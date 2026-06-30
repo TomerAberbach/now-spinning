@@ -1,0 +1,18 @@
+[Unit]
+Description=Record Keeper — vinyl now-playing webhook service
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Adjust User/paths to your Pi. The user must be in the "audio" group.
+User=pi
+WorkingDirectory=/home/pi/record-keeper
+# uv runs the app inside the project's managed virtualenv.
+ExecStart=/home/pi/.local/bin/uv run record-keeper --config config.toml
+Restart=always
+RestartSec=5
+# Secrets are read from the project's .env; no need to duplicate them here.
+
+[Install]
+WantedBy=multi-user.target

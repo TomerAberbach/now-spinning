@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+config.toml
+discogs_cache.json
+.pytest_cache/
+*.egg-info/
