@@ -20,6 +20,8 @@ jobs:
         python: ["3.11", "3.12", "3.13"]
         os: [ubuntu-latest, macOS-latest]
       fail-fast: false
+    env:
+      UV_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v6
 
@@ -29,7 +31,7 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --extra dev --python ${{ matrix.python }}
+        run: uv sync
 
       - name: Format
         run: uv run ruff format --check .

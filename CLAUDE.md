@@ -9,7 +9,7 @@ resolve against the Discogs collection → POST JSON on every state transition.
 Everything runs through `uv` (the project's env/dependency manager):
 
 ```bash
-uv sync --extra dev                    # install runtime + dev deps
+uv sync                                # install runtime + dev deps (incl. dev group)
 uv run record-keeper -c config.toml    # live capture
 uv run record-keeper -c config.toml --file side-a.wav -v   # offline WAV replay
 uv run pytest tests/test_machine.py    # run a single test file (prefer this)
