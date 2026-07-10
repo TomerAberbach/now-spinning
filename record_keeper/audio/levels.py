@@ -1,9 +1,9 @@
 """Per-frame level measurement and adaptive noise-floor tracking.
 
-The state machine needs to tell three things apart: true silence (idle), faint
-surface noise / run-out groove, and music. Absolute thresholds handle music vs.
-quiet, but "is this quiet *truly* silent or just a run-out groove?" depends on
-the record and system, so we learn the noise floor adaptively.
+The state machine tells three things apart: true silence (idle), faint surface
+noise / run-out groove, and music. Absolute thresholds separate music from
+quiet, but whether quiet is truly silent or just a run-out groove depends on the
+record and system, so the noise floor is learned adaptively.
 """
 
 from __future__ import annotations
@@ -50,7 +50,11 @@ class NoiseFloorTracker:
     floor_dbfs: float = SILENCE_FLOOR_DBFS
     quiet_threshold_dbfs: float = -45.0  # only learn from frames below this
     attack: float = 0.5  # weight toward a newly-seen lower level
-    decay: float = 0.001  # weight toward rising back up
+    # Weight toward rising back up. Must converge within seconds at ~10 fps:
+    # a floor seeded during turntable-off silence must climb to the turntable-on
+    # idle noise, or that idle noise reads as "surface noise" forever. The caller
+    # gates updates to states where nothing is playing.
+    decay: float = 0.02
 
     _initialised: bool = False
 

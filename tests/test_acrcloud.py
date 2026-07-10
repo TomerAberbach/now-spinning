@@ -27,9 +27,6 @@ def test_parse_response_success():
                     "duration_ms": 222000,
                     "play_offset_ms": 45000,
                     "score": 93,
-                    "external_metadata": {
-                        "spotify": {"track": {"id": "spid"}},
-                    },
                 }
             ]
         },
@@ -41,7 +38,6 @@ def test_parse_response_success():
     assert ident.acrid == "abc123"
     assert ident.play_offset_ms == 45000
     assert ident.score == 93
-    assert ident.external["spotify"] == "https://open.spotify.com/track/spid"
 
 
 def test_parse_response_no_result():

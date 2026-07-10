@@ -23,8 +23,7 @@ def parse_side(position: str) -> str:
 def parse_duration_ms(duration: str | None) -> int | None:
     """Parse a Discogs duration string ("3:45", "1:02:33") into milliseconds.
 
-    Returns ``None`` for blank/unparseable values so callers can fall back to
-    ACR data or an estimate.
+    Returns ``None`` for blank or unparseable values.
     """
     if not duration:
         return None
@@ -54,7 +53,6 @@ def build_tracks(raw_tracklist: list[dict]) -> tuple[Track, ...]:
         position = (entry.get("position") or "").strip()
         title = (entry.get("title") or "").strip()
         if not position:
-            # Headings / index tracks carry no playable position.
             continue
         index += 1
         tracks.append(

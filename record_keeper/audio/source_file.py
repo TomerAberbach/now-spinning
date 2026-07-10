@@ -26,7 +26,7 @@ class FileSource:
 
     def __init__(self, path: str, *, loop: bool = False):
         with wave.open(path, "rb") as wav:
-            self.samplerate = wav.getframerate()
+            self.sample_rate = wav.getframerate()
             self.channels = wav.getnchannels()
             sampwidth = wav.getsampwidth()
             raw = wav.readframes(wav.getnframes())
@@ -58,7 +58,7 @@ class FileSource:
         if self._start_time is None:
             return 0
         elapsed = time.monotonic() - self._start_time
-        return int(elapsed * self.samplerate)
+        return int(elapsed * self.sample_rate)
 
     def read_latest(self, frames: int) -> np.ndarray:
         with self._lock:
@@ -71,7 +71,7 @@ class FileSource:
             if start < head:
                 return self._data[start:head].copy()
             # The window straddles the loop point: file tail, then the head.
-            # vstack already returns a fresh array, so no extra copy is needed.
+            # vstack returns a fresh array, so it needs no extra copy.
             return np.vstack([self._data[start:], self._data[:head]])
         end = min(head, self._total)
         start = max(0, end - frames)
@@ -83,4 +83,4 @@ class FileSource:
         return window.copy()
 
     def read_seconds(self, seconds: float) -> np.ndarray:
-        return self.read_latest(frames_for(seconds, self.samplerate))
+        return self.read_latest(frames_for(seconds, self.sample_rate))

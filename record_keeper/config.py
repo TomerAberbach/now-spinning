@@ -13,7 +13,7 @@ import tomllib
 from pathlib import Path
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, HttpUrl, field_validator
+from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,18 +22,18 @@ class AudioConfig(BaseModel):
         default=None,
         description="Input device name substring to match, or None for the default.",
     )
-    samplerate: int = Field(default=44_100, gt=0)
+    sample_rate: int = Field(default=44_100, gt=0)
     channels: int = Field(default=2, gt=0)
     block_ms: int = Field(default=100, gt=0)  # analysis frame pulled from the ring
-    sample_seconds: float = Field(default=12.0, gt=0)  # clip length handed to ACRCloud
-    ring_seconds: float = 20.0  # ring buffer capacity (must exceed sample_seconds)
+    sample_s: float = Field(default=12.0, gt=0)  # clip length handed to ACRCloud
+    ring_s: float = 20.0  # ring buffer capacity (must exceed sample_s)
 
-    @field_validator("ring_seconds")
+    @field_validator("ring_s")
     @classmethod
     def ring_must_hold_a_sample(cls, value: float, info) -> float:
-        sample = info.data.get("sample_seconds", 0.0)
+        sample = info.data.get("sample_s", 0.0)
         if value < sample:
-            raise ValueError("ring_seconds must be >= sample_seconds")
+            raise ValueError("ring_s must be >= sample_s")
         return value
 
 
@@ -41,14 +41,24 @@ class StateConfig(BaseModel):
     # Level thresholds in dBFS (negative; closer to 0 is louder).
     silence_threshold_dbfs: float = -55.0  # below this we call it "quiet"
     music_threshold_dbfs: float = -35.0  # above this we call it "music"
+    # The loudest a gap's groove noise plausibly gets. Deadband above this is
+    # quiet playing (a soft passage, a fading tail), not a gap or run-out:
+    # measured sessions show gap/run-out noise below ~-43 dBFS while quiet
+    # music keeps poking above ~-40.
+    groove_noise_max_dbfs: float = -42.0
     noise_floor_margin_db: float = 6.0  # quiet-but-above-floor => surface noise
 
     # Timing windows, in seconds.
-    needle_drop_debounce: float = 0.5
-    silence_debounce: float = 0.5  # sustained quiet before a gap is declared
-    inter_track_max_silence: float = 4.0
-    run_out_min_silence: float = 6.0
-    idle_confirm_silence: float = 8.0
+    needle_drop_debounce_s: float = 0.5
+    music_debounce_s: float = 1.5  # sustained music before declaring "playing"
+    # Music-level peaks this far apart still count as one continuous piece of
+    # music: quiet ballads only cross the music threshold every second or two,
+    # while a real gap has no music-level frames for gap_max_silence_s.
+    music_gap_grace_s: float = 2.0
+    silence_debounce_s: float = 0.5  # sustained quiet before declaring a gap
+    gap_max_silence_s: float = 4.0
+    run_out_min_silence_s: float = 6.0
+    idle_confirm_silence_s: float = 8.0
 
     @field_validator("music_threshold_dbfs")
     @classmethod
@@ -61,23 +71,81 @@ class StateConfig(BaseModel):
             )
         return value
 
+    @model_validator(mode="after")
+    def groove_bound_between_thresholds(self) -> StateConfig:
+        if not (
+            self.silence_threshold_dbfs
+            < self.groove_noise_max_dbfs
+            < self.music_threshold_dbfs
+        ):
+            raise ValueError(
+                "groove_noise_max_dbfs must lie between silence_threshold_dbfs "
+                "and music_threshold_dbfs"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def quiet_windows_escalate(self) -> StateConfig:
+        """The silence cascade judges gap, then run-out, then stopped/idle;
+        each window must be at least as long as the one before it, or later
+        stages could never be reached."""
+        if not (
+            self.gap_max_silence_s
+            <= self.run_out_min_silence_s
+            <= self.idle_confirm_silence_s
+        ):
+            raise ValueError(
+                "quiet windows must escalate: gap_max_silence_s <= "
+                "run_out_min_silence_s <= idle_confirm_silence_s"
+            )
+        return self
+
 
 class AcrConfig(BaseModel):
     host: str = "identify-eu-west-1.acrcloud.com"
     timeout_s: float = 10.0
     min_score: float = 50.0  # ACR score (0-100) below which we re-identify
+    # Lower score bar when the match is also in the Discogs collection; owning
+    # the record is strong evidence a weak fingerprint is still right. Live
+    # sessions show correct collection-confirmed guesses down to ~31; a wrong
+    # guess almost never fuzzy-matches an owned artist+title anyway.
+    min_score_in_collection: float = 25.0
+    identify_max_attempts: int = Field(default=3, ge=1)  # per entry into playing
+    # Playhead this far past the track's expected end with no gap seen means a
+    # gapless transition was probably missed: re-identify to resync.
+    overrun_grace_s: float = Field(default=10.0, ge=0)
+
+    @field_validator("min_score_in_collection")
+    @classmethod
+    def collection_bar_not_stricter(cls, value: float, info) -> float:
+        min_score = info.data.get("min_score")
+        if min_score is not None and value > min_score:
+            raise ValueError("min_score_in_collection must be <= min_score")
+        return value
 
 
 class DiscogsConfig(BaseModel):
     user_agent: str = "RecordKeeper/0.1 +https://github.com/you/record-keeper"
-    username: str | None = None  # defaults to the token's own identity
+    # Collections to merge; empty means just the token's own identity. Every
+    # listed collection other than the token owner's must be public on Discogs.
+    usernames: list[str] = []
+    username: str | None = None  # legacy single-collection key, merged into usernames
     cache_path: Path = Path("discogs_cache.json")
     cache_ttl_hours: float = 24.0
+    # Observed track durations measured from played sessions; fills
+    # duration-less tracklists and feeds the mismatch report.
+    durations_cache_path: Path = Path("durations_cache.json")
     match_threshold: float = 0.7  # difflib ratio floor for a track match
+
+    @model_validator(mode="after")
+    def fold_legacy_username(self) -> DiscogsConfig:
+        if self.username and self.username not in self.usernames:
+            self.usernames = [self.username, *self.usernames]
+        return self
 
 
 class WebhookConfig(BaseModel):
-    url: HttpUrl
+    url: HttpUrl | None = None  # unset: log payloads instead of POSTing
     timeout_s: float = Field(default=5.0, gt=0)
     max_retries: int = Field(default=5, ge=1)  # at least one POST attempt
     backoff_base_s: float = Field(default=1.0, gt=0)
@@ -100,7 +168,7 @@ class Config(BaseModel):
     audio: AudioConfig = AudioConfig()
     acr: AcrConfig = AcrConfig()
     discogs: DiscogsConfig = DiscogsConfig()
-    webhook: WebhookConfig
+    webhook: WebhookConfig = WebhookConfig()
     state: StateConfig = StateConfig()
     secrets: Secrets = Field(default_factory=Secrets)
 
@@ -128,7 +196,7 @@ def load_config(
         raw = tomllib.load(handle)
 
     secrets = Secrets()
-    # An env-supplied ACR host overrides the TOML default when present.
+    # An env-supplied ACR host overrides the TOML default.
     if secrets.acr_host:
         raw.setdefault("acr", {})["host"] = secrets.acr_host
 

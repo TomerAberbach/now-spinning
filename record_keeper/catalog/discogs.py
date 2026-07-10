@@ -1,6 +1,6 @@
-"""Fetch, cache, and match against the user's Discogs collection.
+"""Fetch, cache, and match against the configured Discogs collections.
 
-On startup we page the collection, fetch each release's tracklist, and cache the
+On startup we page each collection, fetch each release's tracklist, and cache the
 normalised result to a JSON file (refreshed on a configurable interval). We
 match an ACR identification against every cached track by fuzzy
 ``artist + title`` similarity; the best above a threshold wins.
@@ -9,6 +9,7 @@ match an ACR identification against every cached track by fuzzy
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
@@ -34,6 +35,46 @@ def _ratio(na: str, nb: str) -> float:
 
 def similarity(a: str, b: str) -> float:
     return _ratio(_normalise(a), _normalise(b))
+
+
+_WORD_RE = re.compile(r"[^\W_]+")
+
+
+def _artist_similarity(na: str, nb: str) -> float:
+    """Artist similarity of two already-normalised strings.
+
+    ACR credits every featured artist while a Discogs release usually
+    credits only the primary, so one string is often a word-level superset
+    of the other ("Abhi The Nomad" vs "Abhi The Nomad, Harrison Sands, …").
+    Edit distance punishes supersets; whole-word containment is a full match.
+    """
+    ta, tb = _WORD_RE.findall(na), _WORD_RE.findall(nb)
+    short, long = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
+    if short and any(
+        long[i : i + len(short)] == short for i in range(len(long) - len(short) + 1)
+    ):
+        return 1.0
+    return _ratio(na, nb)
+
+
+# A trailing qualifier like "(Intro)" / "(Reprise)" / "(Live)"; never a
+# leading one ("(Don't Fear) The Reaper" must stay intact).
+_TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
+
+
+def _title_similarity(nq: str, title: str) -> float:
+    """Similarity of a normalised query to a track title.
+
+    A trailing parenthetical variant ("Song (Intro)") also scores against its
+    base title; ACR's metadata often omits the qualifier even when it matched
+    the variant recording.
+    """
+    title_n = _normalise(title)
+    sim = _ratio(nq, title_n)
+    stripped = _normalise(_TRAILING_PARENTHETICAL_RE.sub("", title))
+    if stripped and stripped != title_n:
+        sim = max(sim, _ratio(nq, stripped))
+    return sim
 
 
 @dataclass(frozen=True)
@@ -69,38 +110,82 @@ class Collection:
     def __init__(self, releases: list[Release]):
         self.releases = releases
 
-    def match(self, ident: Identification, threshold: float) -> Match | None:
+    def match(
+        self,
+        ident: Identification,
+        threshold: float,
+        *,
+        prefer: tuple[int, int] | None = None,
+    ) -> Match | None:
         """Find the best release/track for an ACR identification.
 
         Scores each track by the mean of artist similarity and title
         similarity, and returns the best one whose score clears ``threshold``.
+
+        A trailing parenthetical variant ("Song (Intro)") ties its base
+        title; ACR's metadata often omits the qualifier even when it matched
+        the variant recording. Ties break by how close each track's Discogs
+        duration is to ACR's recording duration; then agreement with
+        ``prefer``, the current tracking context as ``(discogs_id,
+        track_index)`` (an ambiguous fingerprint defers to where the playhead
+        says we are); then the earliest tracklist position (short variants
+        precede their full siblings, and sessions usually start at a side's
+        top). The next identification self-corrects a wrong tie-break.
         """
         # The ACR query is constant across the scan; normalise it once.
         artist_q = _normalise(ident.artist)
         title_q = _normalise(ident.title)
-        best: Match | None = None
+        scored: list[Match] = []  # tracklist order, the tie fallback
         for release in self.releases:
-            artist_sim = _ratio(artist_q, _normalise(release.artist))
+            artist_sim = _artist_similarity(artist_q, _normalise(release.artist))
             for track in release.tracks:
-                title_sim = _ratio(title_q, _normalise(track.title))
-                score = (artist_sim + title_sim) / 2.0
-                if best is None or score > best.score:
-                    best = Match(release=release, track=track, score=score)
-        if best is not None and best.score >= threshold:
-            return best
-        return None
+                score = (artist_sim + _title_similarity(title_q, track.title)) / 2.0
+                scored.append(Match(release=release, track=track, score=score))
+        if not scored:
+            return None
+        best_score = max(m.score for m in scored)
+        if best_score < threshold:
+            return None
+        contenders = [m for m in scored if m.score >= best_score - 1e-6]
+        return _break_tie(contenders, ident, prefer)
 
 
-def save_cache(path: Path, releases: list[Release]) -> None:
+def _break_tie(
+    contenders: list[Match],
+    ident: Identification,
+    prefer: tuple[int, int] | None,
+) -> Match:
+    """Pick among equal-scored matches: duration proximity, then the caller's
+    tracking context, then the earliest tracklist position."""
+    if ident.duration_ms:
+        with_durations = [m for m in contenders if m.track.duration_ms is not None]
+        if with_durations:
+            return min(
+                with_durations,
+                key=lambda m: abs(m.track.duration_ms - ident.duration_ms),
+            )
+    if prefer is not None:
+        for m in contenders:
+            if (m.release.discogs_id, m.track.index) == prefer:
+                return m
+    return contenders[0]
+
+
+def save_cache(path: Path, releases: list[Release], usernames: list[str]) -> None:
     payload = {
         "fetched_at": time.time(),
+        "usernames": usernames,
         "releases": [asdict(r) for r in releases],
     }
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
-def load_cache(path: Path, ttl_hours: float) -> list[Release] | None:
-    """Return cached releases if the file exists and is within its TTL."""
+def load_cache(
+    path: Path, ttl_hours: float, usernames: list[str]
+) -> list[Release] | None:
+    """Return cached releases if the file exists, is within its TTL, and was
+    fetched for the same set of collections (a usernames edit takes effect
+    immediately instead of waiting out the TTL)."""
     if not path.exists():
         return None
     try:
@@ -108,15 +193,23 @@ def load_cache(path: Path, ttl_hours: float) -> list[Release] | None:
         age_hours = (time.time() - payload.get("fetched_at", 0)) / 3600.0
         if age_hours > ttl_hours:
             return None
+        if payload.get("usernames", []) != usernames:
+            return None
         return [_release_from_dict(r) for r in payload.get("releases", [])]
     except (json.JSONDecodeError, OSError, KeyError, TypeError):
         # Unreadable or schema-mismatched cache: fall back to a live fetch.
         return None
 
 
+# Discogs disambiguates same-named artists with a numeric suffix: "Couch (15)"
+# is the 15th artist named Couch. Nothing outside Discogs knows that suffix, so
+# it must not reach matching, search terms, or webhook payloads.
+_DISAMBIGUATION_RE = re.compile(r"\s*\(\d+\)$")
+
+
 def _primary_artist(discogs_release) -> str:
     artists = getattr(discogs_release, "artists", None) or []
-    names = [getattr(a, "name", "") for a in artists]
+    names = (_DISAMBIGUATION_RE.sub("", getattr(a, "name", "")) for a in artists)
     return ", ".join(n for n in names if n).strip()
 
 
@@ -141,6 +234,18 @@ def _raw_tracklist(discogs_release) -> list[dict]:
     ]
 
 
+def _is_vinyl(discogs_release) -> bool:
+    """True when any of the release's formats is Vinyl.
+
+    Collections mix formats (CD + LP of the same album); only vinyl can be
+    on the turntable, and a CD entry brings digital-style tracklists (no
+    sides, often no durations) that starve the timing model.
+    """
+    formats = getattr(discogs_release, "formats", None) or []
+    names = (f.get("name", "") if isinstance(f, dict) else "" for f in formats)
+    return any(name == "Vinyl" for name in names)
+
+
 def _normalise_release(discogs_release) -> Release:
     """Convert one ``discogs_client`` release to our :class:`Release`."""
     return Release(
@@ -153,28 +258,41 @@ def _normalise_release(discogs_release) -> Release:
 
 
 def fetch_collection(config: DiscogsConfig, token: str) -> list[Release]:
-    """Page the user's Discogs collection and normalise each release.
+    """Page each configured Discogs collection and normalise every release.
 
-    Uses ``python3-discogs-client``; its built-in throttling respects the
-    60 req/min cap. Imported lazily so tests and the cache path don't need the
-    dependency installed.
+    ``config.usernames`` lists the collections to merge (a household can have
+    one per person); empty means the token's own collection. A release owned
+    by more than one person is kept once. Uses ``python3-discogs-client``; its
+    built-in throttling respects the 60 req/min cap. Imported lazily so tests
+    and the cache path don't need the dependency installed.
     """
     import discogs_client
 
     client = discogs_client.Client(config.user_agent, user_token=token)
-    identity = client.identity()
-    user = client.user(config.username) if config.username else identity
+    users = (
+        [client.user(name) for name in config.usernames]
+        if config.usernames
+        else [client.identity()]
+    )
 
-    folder = user.collection_folders[0]
-    return [_normalise_release(item.release) for item in folder.releases]
+    releases: list[Release] = []
+    seen: set[int] = set()
+    for user in users:
+        for item in user.collection_folders[0].releases:
+            release = item.release
+            if release.id in seen or not _is_vinyl(release):
+                continue
+            seen.add(release.id)
+            releases.append(_normalise_release(release))
+    return releases
 
 
 def load_or_fetch_collection(config: DiscogsConfig, token: str) -> Collection:
     """Return a :class:`Collection`, preferring a fresh cache over a live fetch."""
-    cached = load_cache(config.cache_path, config.cache_ttl_hours)
+    cached = load_cache(config.cache_path, config.cache_ttl_hours, config.usernames)
     if cached is not None:
         return Collection(cached)
 
     releases = fetch_collection(config, token)
-    save_cache(config.cache_path, releases)
+    save_cache(config.cache_path, releases, config.usernames)
     return Collection(releases)

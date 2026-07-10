@@ -1,31 +1,39 @@
 # Record Keeper configuration. Copy to config.toml and edit.
-# Secrets do NOT go here — put them in .env (see .env.example).
+# Secrets do NOT go here; put them in .env (see .env.example).
 
 [audio]
 # Substring matched against input device names; omit this line to use the
 # system default input. Find names with `uv run python -m sounddevice`.
 device = "USB Audio"
-samplerate = 44100
+sample_rate = 44100
 channels = 2
 block_ms = 100          # analysis frame length pulled from the ring buffer
-sample_seconds = 12.0   # length of the clip sent to ACRCloud (~fingerprint window)
-ring_seconds = 20.0     # ring buffer capacity; must be >= sample_seconds
+sample_s = 12.0   # length of the clip sent to ACRCloud (~fingerprint window)
+ring_s = 20.0     # ring buffer capacity; must be >= sample_s
 
 [acr]
-# host is usually set via ACR_HOST in .env; this is the fallback default.
+# ACR_HOST in .env usually sets host; this is the fallback.
 host = "identify-eu-west-1.acrcloud.com"
 timeout_s = 10.0
 min_score = 50.0        # ACR score (0-100) below which we re-identify
+min_score_in_collection = 25.0  # lower bar when the match is in the collection
+identify_max_attempts = 3   # identify retries per entry into "playing"
+overrun_grace_s = 10.0      # playhead past track end + this => re-identify (gapless segue)
 
 [discogs]
-user_agent = "RecordKeeper/0.1 +https://github.com/you/record-keeper"
-# username = "your-discogs-username"   # optional; defaults to the token owner
+user_agent = "RecordKeeper/0.1 +https://github.com/TomerAberbach/record-keeper"
+# Collections to merge (e.g. yours and your partner's). Omit to use the token
+# owner's collection; any other listed collection must be public on Discogs.
+# usernames = ["your-discogs-username", "partners-discogs-username"]
 cache_path = "discogs_cache.json"
 cache_ttl_hours = 24.0
+durations_cache_path = "durations_cache.json"  # observed track durations
 match_threshold = 0.7   # difflib ratio floor for accepting a track match
 
 [webhook]
-url = "https://example.com/now-playing"   # REQUIRED — where transitions are POSTed
+# Where transitions are POSTed. Comment out to log payloads to the terminal
+# instead of POSTing; handy for testing before you have a receiver.
+url = "https://example.com/now-playing"
 timeout_s = 5.0
 max_retries = 5
 backoff_base_s = 1.0
@@ -34,10 +42,13 @@ backoff_base_s = 1.0
 # Level thresholds in dBFS (negative; closer to 0 is louder).
 silence_threshold_dbfs = -55.0   # below this is "quiet"
 music_threshold_dbfs = -35.0     # above this is "music"
+groove_noise_max_dbfs = -42.0    # deadband above this is quiet playing, not a gap
 noise_floor_margin_db = 6.0      # quiet but this far above the floor = surface noise
 
 # Timing windows, in seconds.
-needle_drop_debounce = 0.5
-inter_track_max_silence = 4.0
-run_out_min_silence = 6.0
-idle_confirm_silence = 8.0
+needle_drop_debounce_s = 0.5
+music_debounce_s = 1.5             # sustained music before "playing" is declared
+music_gap_grace_s = 2.0            # music peaks this far apart are one piece of music
+gap_max_silence_s = 4.0
+run_out_min_silence_s = 6.0
+idle_confirm_silence_s = 8.0

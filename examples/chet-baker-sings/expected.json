@@ -1,0 +1,158 @@
+{
+  "events": [
+    {
+      "t": 14.2,
+      "event": "needle_down"
+    },
+    {
+      "t": 16.5,
+      "event": "playing"
+    },
+    {
+      "t": 28.5,
+      "event": "playing",
+      "track": "A1",
+      "title": "That Old Feeling"
+    },
+    {
+      "t": 204.0,
+      "event": "silence"
+    },
+    {
+      "t": 204.0,
+      "event": "playing",
+      "track": "A2",
+      "title": "It's Always You"
+    },
+    {
+      "t": 430.6,
+      "event": "playing",
+      "track": "A3",
+      "title": "Like Someone In Love"
+    },
+    {
+      "t": 577.5,
+      "event": "playing",
+      "track": "A4",
+      "title": "My Ideal"
+    },
+    {
+      "t": 824.6,
+      "event": "silence"
+    },
+    {
+      "t": 824.6,
+      "event": "playing",
+      "track": "A5",
+      "title": "I've Never Been In Love Before"
+    },
+    {
+      "t": 1095.1,
+      "event": "silence"
+    },
+    {
+      "t": 1095.1,
+      "event": "playing",
+      "track": "A6",
+      "title": "My Buddy"
+    },
+    {
+      "t": 1305.0,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 1309.0,
+      "event": "idle"
+    },
+    {
+      "t": 1336.9,
+      "event": "needle_down"
+    },
+    {
+      "t": 1339.6,
+      "event": "playing"
+    },
+    {
+      "t": 1351.6,
+      "event": "playing",
+      "track": "B1",
+      "title": "But Not For Me"
+    },
+    {
+      "t": 1528.4,
+      "event": "silence"
+    },
+    {
+      "t": 1528.4,
+      "event": "playing",
+      "track": "B2",
+      "title": "Time After Time"
+    },
+    {
+      "t": 1704.4,
+      "event": "silence"
+    },
+    {
+      "t": 1704.4,
+      "event": "playing",
+      "track": "B3",
+      "title": "I Get Along Without You Very Well"
+    },
+    {
+      "t": 1873.7,
+      "event": "silence"
+    },
+    {
+      "t": 1873.7,
+      "event": "playing",
+      "track": "B4",
+      "title": "My Funny Valentine"
+    },
+    {
+      "t": 2014.2,
+      "event": "silence"
+    },
+    {
+      "t": 2014.2,
+      "event": "playing",
+      "track": "B5",
+      "title": "There Will Never Be Another You"
+    },
+    {
+      "t": 2194.3,
+      "event": "silence"
+    },
+    {
+      "t": 2194.3,
+      "event": "playing",
+      "track": "B6",
+      "title": "The Thrill Is Gone"
+    },
+    {
+      "t": 2365.1,
+      "event": "silence"
+    },
+    {
+      "t": 2365.1,
+      "event": "playing",
+      "track": "B7",
+      "title": "I Fall In Love Too Easily"
+    },
+    {
+      "t": 2566.5,
+      "event": "silence"
+    },
+    {
+      "t": 2566.5,
+      "event": "playing",
+      "track": "B8",
+      "title": "Look For The Silver Lining"
+    },
+    {
+      "t": 2739.0,
+      "event": "run_out_groove"
+    }
+  ],
+  "acr_calls": 5,
+  "final_state": "run_out_groove"
+}

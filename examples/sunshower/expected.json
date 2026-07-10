@@ -1,0 +1,140 @@
+{
+  "events": [
+    {
+      "t": 18.9,
+      "event": "needle_down"
+    },
+    {
+      "t": 21.4,
+      "event": "playing"
+    },
+    {
+      "t": 33.5,
+      "event": "playing",
+      "track": "A1",
+      "title": "(I Wanted) Summer With You"
+    },
+    {
+      "t": 239.7,
+      "event": "silence"
+    },
+    {
+      "t": 239.7,
+      "event": "playing",
+      "track": "A2",
+      "title": "L.A."
+    },
+    {
+      "t": 436.2,
+      "event": "silence"
+    },
+    {
+      "t": 436.2,
+      "event": "playing",
+      "track": "A3",
+      "title": "Let Me Hold You"
+    },
+    {
+      "t": 665.6,
+      "event": "silence"
+    },
+    {
+      "t": 665.6,
+      "event": "playing",
+      "track": "A4",
+      "title": "Let Me Hold You (Reprise)"
+    },
+    {
+      "t": 761.3,
+      "event": "silence"
+    },
+    {
+      "t": 761.3,
+      "event": "playing",
+      "track": "A5",
+      "title": "Jessie"
+    },
+    {
+      "t": 996.7,
+      "event": "silence"
+    },
+    {
+      "t": 996.7,
+      "event": "playing",
+      "track": "A6",
+      "title": "Alright"
+    },
+    {
+      "t": 1236.7,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 1248.7,
+      "event": "idle"
+    },
+    {
+      "t": 1278.9,
+      "event": "needle_down"
+    },
+    {
+      "t": 1280.8,
+      "event": "playing"
+    },
+    {
+      "t": 1292.8,
+      "event": "playing",
+      "track": "B1",
+      "title": "(I Wanted) Summer With You (Live in L.A.)"
+    },
+    {
+      "t": 1540.3,
+      "event": "silence"
+    },
+    {
+      "t": 1540.3,
+      "event": "playing",
+      "track": "B2",
+      "title": "L.A. (Live in L.A.)"
+    },
+    {
+      "t": 1736.4,
+      "event": "silence"
+    },
+    {
+      "t": 1736.4,
+      "event": "playing",
+      "track": "B3",
+      "title": "Let Me Hold You (Live in L.A.)"
+    },
+    {
+      "t": 2079.7,
+      "event": "silence"
+    },
+    {
+      "t": 2079.7,
+      "event": "playing",
+      "track": "B4",
+      "title": "Jessie (Live in L.A.)"
+    },
+    {
+      "t": 2336.2,
+      "event": "silence"
+    },
+    {
+      "t": 2336.2,
+      "event": "playing",
+      "track": "B5",
+      "title": "Alright (Live in L.A.)"
+    },
+    {
+      "t": 2582.3,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 2586.3,
+      "event": "idle"
+    }
+  ],
+  "acr_calls": 11,
+  "final_state": "idle"
+}

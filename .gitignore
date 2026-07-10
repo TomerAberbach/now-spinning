@@ -4,5 +4,8 @@ __pycache__/
 .env
 config.toml
 discogs_cache.json
+durations_cache.json
+*.wav
 .pytest_cache/
+.ruff_cache/
 *.egg-info/

@@ -8,23 +8,33 @@ import signal
 import sys
 
 from .catalog.discogs import load_or_fetch_collection
+from .catalog.durations import DurationCache, build_report, format_report
 from .config import load_config
 from .identify.acrcloud import AcrClient
-from .notify.webhook import WebhookNotifier
+from .notify.events import EventDispatcher, LogSink
+from .notify.webhook import WebhookSink
 from .orchestrator import Orchestrator
 
 
 def _build_source(args, config):
+    """Return (source, recorder); recorder is None unless --record is set."""
     if args.file:
         from .audio.source_file import FileSource
 
-        return FileSource(args.file, loop=args.loop)
+        return FileSource(args.file, loop=args.loop), None
     from .audio.capture import DeviceCapture
 
-    return DeviceCapture(config.audio)
+    if args.record:
+        from .audio.recorder import WavRecorder
+
+        recorder = WavRecorder(
+            args.record, config.audio.sample_rate, config.audio.channels
+        )
+        return DeviceCapture(config.audio, on_block=recorder.on_block), recorder
+    return DeviceCapture(config.audio), None
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="record_keeper")
     parser.add_argument(
         "-c", "--config", default="config.toml", help="Path to config.toml"
@@ -36,15 +46,38 @@ def main(argv: list[str] | None = None) -> int:
         "--loop", action="store_true", help="Loop the replay file (with --file)"
     )
     parser.add_argument(
+        "--record",
+        metavar="PATH",
+        help="Also save the live capture to a WAV file (for offline replay/debugging)",
+    )
+    parser.add_argument(
+        "--durations-report",
+        action="store_true",
+        help="Print observed track durations that are missing from or "
+        "contradict Discogs, then exit",
+    )
+    parser.add_argument(
         "-v", "--verbose", action="store_true", help="Enable debug logging"
     )
     args = parser.parse_args(argv)
+    if args.record and args.file:
+        parser.error("--record only applies to live capture, not --file replay")
+    return args
 
+
+def _configure_logging(verbose: bool) -> None:
     logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
+        level=logging.DEBUG if verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    # urllib3's DEBUG log prints full request URLs, including the Discogs
+    # token query param; hold it at INFO even in verbose mode.
+    logging.getLogger("urllib3").setLevel(logging.INFO)
 
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    _configure_logging(args.verbose)
     config = load_config(args.config)
 
     collection = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
@@ -52,15 +85,28 @@ def main(argv: list[str] | None = None) -> int:
         "Loaded %d releases from Discogs collection", len(collection.releases)
     )
 
+    durations = DurationCache(config.discogs.durations_cache_path)
+    if args.durations_report:
+        # Compare against the raw Discogs view; overlay would fill the
+        # blanks the report exists to surface.
+        print(format_report(build_report(collection.releases, durations)))
+        return 0
+    collection.releases = durations.overlay(collection.releases)
+
     acr = AcrClient(
         config.acr,
         config.secrets.acr_access_key,
         config.secrets.acr_access_secret,
     )
-    notifier = WebhookNotifier(config.webhook)
-    source = _build_source(args, config)
+    # Event sinks are the plugin point: anything reacting to playback
+    # events (a now-playing display, a scrobbler) implements EventSink
+    # and joins this list.
+    events = EventDispatcher([LogSink(), WebhookSink(config.webhook)])
+    source, recorder = _build_source(args, config)
 
-    orchestrator = Orchestrator(config, source, collection, acr, notifier)
+    orchestrator = Orchestrator(
+        config, source, collection, acr, events, durations=durations
+    )
 
     def _handle_signal(signum, _frame):
         logging.getLogger("record_keeper").info("Signal %s — shutting down", signum)
@@ -69,7 +115,13 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, _handle_signal)
     signal.signal(signal.SIGTERM, _handle_signal)
 
-    orchestrator.run()
+    if recorder is not None:
+        recorder.start()
+    try:
+        orchestrator.run()
+    finally:
+        if recorder is not None:
+            recorder.stop()
     return 0
 
 

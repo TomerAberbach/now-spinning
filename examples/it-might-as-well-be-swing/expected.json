@@ -1,0 +1,126 @@
+{
+  "events": [
+    {
+      "t": 19.2,
+      "event": "needle_down"
+    },
+    {
+      "t": 30.9,
+      "event": "playing"
+    },
+    {
+      "t": 42.9,
+      "event": "playing",
+      "track": "A1",
+      "title": "Fly Me To The Moon"
+    },
+    {
+      "t": 178.5,
+      "event": "silence"
+    },
+    {
+      "t": 178.5,
+      "event": "playing",
+      "track": "A2",
+      "title": "I Wish You Love"
+    },
+    {
+      "t": 357.1,
+      "event": "silence"
+    },
+    {
+      "t": 357.1,
+      "event": "playing",
+      "track": "A3",
+      "title": "I Believe In You"
+    },
+    {
+      "t": 502.3,
+      "event": "silence"
+    },
+    {
+      "t": 502.3,
+      "event": "playing",
+      "track": "A4",
+      "title": "More"
+    },
+    {
+      "t": 690.6,
+      "event": "silence"
+    },
+    {
+      "t": 690.6,
+      "event": "playing",
+      "track": "A5",
+      "title": "I Can't Stop Loving You"
+    },
+    {
+      "t": 881.2,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 893.2,
+      "event": "idle"
+    },
+    {
+      "t": 919.1,
+      "event": "needle_down"
+    },
+    {
+      "t": 920.7,
+      "event": "playing"
+    },
+    {
+      "t": 932.7,
+      "event": "playing",
+      "track": "B1",
+      "title": "Hello, Dolly!"
+    },
+    {
+      "t": 1096.0,
+      "event": "silence"
+    },
+    {
+      "t": 1096.0,
+      "event": "playing",
+      "track": "B2",
+      "title": "I Wanna Be Around"
+    },
+    {
+      "t": 1241.1,
+      "event": "silence"
+    },
+    {
+      "t": 1241.1,
+      "event": "playing",
+      "track": "B3",
+      "title": "The Best Is Yet To Come"
+    },
+    {
+      "t": 1431.6,
+      "event": "playing",
+      "track": "B4",
+      "title": "The Good Life"
+    },
+    {
+      "t": 1570.4,
+      "event": "silence"
+    },
+    {
+      "t": 1570.4,
+      "event": "playing",
+      "track": "B5",
+      "title": "Wives And Lovers"
+    },
+    {
+      "t": 1750.8,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 1754.8,
+      "event": "idle"
+    }
+  ],
+  "acr_calls": 3,
+  "final_state": "idle"
+}

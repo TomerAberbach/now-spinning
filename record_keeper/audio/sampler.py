@@ -31,13 +31,13 @@ def resample_int16(frame: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarra
     return np.round(resampled).astype(np.int16)
 
 
-def pcm_to_wav_bytes(mono: np.ndarray, samplerate: int) -> bytes:
+def pcm_to_wav_bytes(mono: np.ndarray, sample_rate: int) -> bytes:
     """Encode a mono int16 array as a WAV container."""
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
-        wav.setframerate(samplerate)
+        wav.setframerate(sample_rate)
         wav.writeframes(mono.astype("<i2").tobytes())
     return buffer.getvalue()
 
@@ -54,5 +54,5 @@ def build_sample(
     """
     frame = source.read_seconds(seconds)
     mono = downmix_mono(frame)
-    mono = resample_int16(mono, source.samplerate, target_rate)
+    mono = resample_int16(mono, source.sample_rate, target_rate)
     return pcm_to_wav_bytes(mono, target_rate)

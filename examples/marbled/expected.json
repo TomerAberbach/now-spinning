@@ -1,0 +1,146 @@
+{
+  "events": [
+    {
+      "t": 15.8,
+      "event": "needle_down"
+    },
+    {
+      "t": 18.6,
+      "event": "playing"
+    },
+    {
+      "t": 30.6,
+      "event": "playing",
+      "track": "A1",
+      "title": "Mama Bling"
+    },
+    {
+      "t": 262.0,
+      "event": "silence"
+    },
+    {
+      "t": 262.0,
+      "event": "playing",
+      "track": "A2",
+      "title": "Dogs"
+    },
+    {
+      "t": 484.6,
+      "event": "silence"
+    },
+    {
+      "t": 484.6,
+      "event": "playing",
+      "track": "A3",
+      "title": "Marbled"
+    },
+    {
+      "t": 750.0,
+      "event": "silence"
+    },
+    {
+      "t": 750.0,
+      "event": "playing",
+      "track": "A4",
+      "title": "Sex N' Drugs"
+    },
+    {
+      "t": 965.2,
+      "event": "playing",
+      "track": "A5",
+      "title": "Mindset"
+    },
+    {
+      "t": 1200.6,
+      "event": "silence"
+    },
+    {
+      "t": 1200.6,
+      "event": "playing",
+      "track": "A6",
+      "title": "Letter For God"
+    },
+    {
+      "t": 1443.9,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 1455.9,
+      "event": "idle"
+    },
+    {
+      "t": 1499.6,
+      "event": "needle_down"
+    },
+    {
+      "t": 1501.3,
+      "event": "playing"
+    },
+    {
+      "t": 1513.3,
+      "event": "playing",
+      "track": "B1",
+      "title": "Spacecraft"
+    },
+    {
+      "t": 1697.4,
+      "event": "silence"
+    },
+    {
+      "t": 1697.4,
+      "event": "playing",
+      "track": "B2",
+      "title": "So Long"
+    },
+    {
+      "t": 1903.4,
+      "event": "silence"
+    },
+    {
+      "t": 1903.4,
+      "event": "playing",
+      "track": "B3",
+      "title": "Somebody To Love"
+    },
+    {
+      "t": 2158.6,
+      "event": "silence"
+    },
+    {
+      "t": 2158.6,
+      "event": "playing",
+      "track": "B4",
+      "title": "Headcase"
+    },
+    {
+      "t": 2420.6,
+      "event": "silence"
+    },
+    {
+      "t": 2420.6,
+      "event": "playing",
+      "track": "B5",
+      "title": "Planes"
+    },
+    {
+      "t": 2683.1,
+      "event": "silence"
+    },
+    {
+      "t": 2683.1,
+      "event": "playing",
+      "track": "B6",
+      "title": "Pressure"
+    },
+    {
+      "t": 2908.6,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 2912.6,
+      "event": "idle"
+    }
+  ],
+  "acr_calls": 13,
+  "final_state": "idle"
+}

@@ -9,6 +9,7 @@ FLOOR = -75.0
 DT = 0.1  # 100 ms analysis frames
 
 MUSIC = -20.0  # >= music threshold
+QUIET_MUSIC = -40.0  # deadband, but above the groove-noise bound: quiet playing
 LEAD_IN = -50.0  # not silent, not music: a needle-drop / lead-in groove
 SURFACE = -65.0  # quiet, but above the floor → surface noise / run-out
 SILENCE = -90.0  # true silence, at/below the floor
@@ -17,7 +18,7 @@ SILENCE = -90.0  # true silence, at/below the floor
 def drive(machine, segments):
     """Feed (level, seconds, at_end_of_side) segments; collect transitions.
 
-    Returns the ordered list of target states the machine transitioned into.
+    Returns the target states the machine entered, in order.
     """
     transitions = []
     t = 0.0
@@ -38,9 +39,9 @@ def test_full_session_transition_order():
         [
             (SILENCE, 1.0, False),  # idle, no spurious transition
             (LEAD_IN, 0.8, False),  # needle drop (after 0.5s debounce)
-            (MUSIC, 1.0, False),  # track 1 playing
+            (MUSIC, 2.0, False),  # track 1 playing (after 1.5s music debounce)
             (SURFACE, 2.0, False),  # inter-track gap (< 4s), expect resume
-            (MUSIC, 1.0, False),  # track 2 playing
+            (MUSIC, 2.0, False),  # track 2 playing
             (SURFACE, 7.0, True),  # last track: run-out groove (> 6s, surface)
             (SILENCE, 9.0, True),  # surface noise gone → idle (> 8s)
         ],
@@ -48,7 +49,7 @@ def test_full_session_transition_order():
     assert order == [
         State.NEEDLE_DOWN,
         State.PLAYING,
-        State.INTER_TRACK_SILENCE,
+        State.SILENCE,
         State.PLAYING,
         State.RUN_OUT_GROOVE,
         State.IDLE,
@@ -57,22 +58,22 @@ def test_full_session_transition_order():
 
 def test_expected_silences_do_not_transition():
     machine = StateMachine(StateConfig(), initial=State.PLAYING)
-    # A 3-second inter-track gap (< inter_track_max_silence=4) then resume must
-    # produce exactly one gap and one resume — no spurious run-out/stopped.
+    # A 3-second inter-track gap (< gap_max_silence_s=4) then resume must
+    # produce exactly one gap and one resume, no spurious run-out/stopped.
     order = drive(
         machine,
         [
             (MUSIC, 0.5, False),
             (SURFACE, 3.0, False),
-            (MUSIC, 0.5, False),
+            (MUSIC, 2.0, False),
         ],
     )
-    assert order == [State.INTER_TRACK_SILENCE, State.PLAYING]
+    assert order == [State.SILENCE, State.PLAYING]
 
 
 def test_needle_drop_debounce_rejects_brief_blip():
     machine = StateMachine(StateConfig())
-    # A blip shorter than needle_drop_debounce (0.5s) must not leave idle.
+    # A blip shorter than needle_drop_debounce_s (0.5s) must not leave idle.
     order = drive(
         machine,
         [
@@ -85,20 +86,188 @@ def test_needle_drop_debounce_rejects_brief_blip():
     assert machine.state is State.IDLE
 
 
+def test_needle_thump_does_not_start_playing():
+    machine = StateMachine(StateConfig(), initial=State.NEEDLE_DOWN)
+    # A needle-drop thump (one music-level frame) amid lead-in groove noise
+    # must not read as playback; sustained music must.
+    order = drive(
+        machine,
+        [
+            (MUSIC, 0.1, False),  # the thump
+            (LEAD_IN, 3.0, False),  # lead-in groove, longer than music_gap_grace_s
+            (MUSIC, 2.0, False),  # actual music
+        ],
+    )
+    assert order == [State.PLAYING]
+    assert machine.state is State.PLAYING
+
+
+def test_music_dip_within_grace_keeps_accumulating():
+    machine = StateMachine(StateConfig(), initial=State.NEEDLE_DOWN)
+    # A short dip into the deadband (a fade, a quiet passage) must not restart
+    # the music debounce clock.
+    order = drive(
+        machine,
+        [
+            (MUSIC, 1.0, False),
+            (LEAD_IN, 0.3, False),  # dip shorter than the grace window
+            (MUSIC, 1.0, False),
+        ],
+    )
+    assert order == [State.PLAYING]
+
+
+def test_noisy_gap_that_never_reaches_silence_is_still_a_gap():
+    machine = StateMachine(StateConfig(), initial=State.PLAYING)
+    # Some records' inter-track groove noise stays in the deadband (never
+    # "quiet"). A sustained music-free stretch must still register as a gap,
+    # and the next track as a resume.
+    order = drive(
+        machine,
+        [
+            (MUSIC, 2.0, False),
+            (LEAD_IN, 4.5, False),  # gap: deadband-level surface noise
+            (MUSIC, 2.0, False),
+        ],
+    )
+    assert order == [State.SILENCE, State.PLAYING]
+
+
+def test_brief_deadband_dip_is_not_a_gap():
+    machine = StateMachine(StateConfig(), initial=State.PLAYING)
+    # A quiet passage shorter than gap_max_silence_s stays "playing".
+    order = drive(
+        machine,
+        [
+            (MUSIC, 2.0, False),
+            (LEAD_IN, 3.0, False),  # soft bridge, shorter than the gap window
+            (MUSIC, 2.0, False),
+        ],
+    )
+    assert order == []
+
+
+def test_quiet_passage_above_groove_bound_is_not_a_gap():
+    machine = StateMachine(StateConfig(), initial=State.PLAYING)
+    # A long quiet passage (sparse bass, a fading tail) sits in the deadband
+    # but keeps the level above plausible groove noise: still playing.
+    order = drive(
+        machine,
+        [
+            (MUSIC, 2.0, False),
+            (QUIET_MUSIC, 10.0, False),
+            (MUSIC, 2.0, False),
+        ],
+    )
+    assert order == []
+
+
+def test_quiet_tail_at_end_of_side_is_not_run_out():
+    machine = StateMachine(StateConfig(), initial=State.PLAYING)
+    # The last track's quiet ending must not read as the run-out groove; the
+    # actual run-out (groove noise well below the bound) still must.
+    order = drive(
+        machine,
+        [
+            (MUSIC, 2.0, True),
+            (QUIET_MUSIC, 10.0, True),  # quiet ending, still playing
+            (SURFACE, 10.0, True),  # the real run-out groove
+        ],
+    )
+    assert order == [State.RUN_OUT_GROOVE]
+
+
 def test_stopped_when_true_silence_mid_side():
     machine = StateMachine(StateConfig(), initial=State.PLAYING)
-    # Abrupt true silence while NOT at end of side → inter-track, then (since it
+    # Abrupt true silence while NOT at end of side → silence, then (since it
     # outlasts idle_confirm and has no surface noise) stopped, then idle.
     order = drive(
         machine,
         [
             (MUSIC, 0.5, False),
-            (SILENCE, 9.0, False),  # > idle_confirm_silence, no surface noise
+            (SILENCE, 9.0, False),  # > idle_confirm_silence_s, no surface noise
             (SILENCE, 9.0, False),
         ],
     )
     assert State.STOPPED in order
-    assert order[0] is State.INTER_TRACK_SILENCE
+    assert order[0] is State.SILENCE
+
+
+def drive_near_end(machine, segments):
+    """Like drive(), but with near-track-end gap detection armed."""
+    transitions = []
+    t = 0.0
+    for level, seconds in segments:
+        for _ in range(max(1, round(seconds / DT))):
+            transition = machine.step(level, FLOOR, t, near_track_end=True)
+            if transition is not None:
+                transitions.append(transition.next)
+            t += DT
+    return transitions
+
+
+def test_near_track_end_short_noisy_gap_detected():
+    machine = StateMachine(StateConfig(), initial=State.PLAYING)
+    # A ~3s gap whose groove noise never reads quiet and even pops above the
+    # music threshold: invisible to the strict rules, but near the track's
+    # expected end the music-density collapse is a gap.
+    order = drive_near_end(
+        machine,
+        [
+            (MUSIC, 3.0),
+            (LEAD_IN, 1.4),  # loud groove noise (deadband)
+            (MUSIC, 0.1),  # a crackle pop
+            (LEAD_IN, 1.5),
+            (MUSIC, 3.0),  # next track
+        ],
+    )
+    assert order == [State.SILENCE, State.PLAYING]
+
+
+def test_not_near_end_same_noisy_gap_stays_playing():
+    machine = StateMachine(StateConfig(), initial=State.PLAYING)
+    # The same short noisy dip mid-track must not read as a gap.
+    order = drive(
+        machine,
+        [
+            (MUSIC, 3.0, False),
+            (LEAD_IN, 1.4, False),
+            (MUSIC, 0.1, False),
+            (LEAD_IN, 1.5, False),
+            (MUSIC, 3.0, False),
+        ],
+    )
+    assert order == []
+
+
+def test_noisy_gap_mid_side_never_becomes_run_out():
+    machine = StateMachine(StateConfig(), initial=State.PLAYING)
+    # A long noisy gap mid-side (quiet track tail) must stay a gap until
+    # music resumes; run-out is plausible only at the end of the side.
+    order = drive(
+        machine,
+        [
+            (MUSIC, 2.0, False),
+            (SURFACE, 12.0, False),
+            (MUSIC, 2.0, False),
+        ],
+    )
+    assert order == [State.SILENCE, State.PLAYING]
+
+
+def test_needle_lift_after_noisy_gap_still_reaches_stopped():
+    machine = StateMachine(StateConfig(), initial=State.PLAYING)
+    # Noisy gap first, then true silence: the rolling window must notice the
+    # change of character and confirm a stop without waiting out the noise.
+    order = drive(
+        machine,
+        [
+            (MUSIC, 2.0, False),
+            (SURFACE, 10.0, False),  # noisy gap (undecided)
+            (SILENCE, 20.0, False),  # needle lifted; settles to idle
+        ],
+    )
+    assert order == [State.SILENCE, State.STOPPED, State.IDLE]
 
 
 def test_run_out_requires_surface_noise_else_stopped():

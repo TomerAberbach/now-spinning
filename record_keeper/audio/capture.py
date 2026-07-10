@@ -1,14 +1,15 @@
 """Capture audio from the USB interface into a thread-safe ring buffer.
 
-PortAudio delivers frames on its own high-priority callback thread. We copy each
-block into a fixed-size ring buffer; the analysis loop reads from the other end.
-The buffer is the shared boundary between the two threads, so all access is
-guarded by a lock; short critical sections only (memcpy-style numpy slicing).
+PortAudio delivers frames on its own high-priority callback thread. Each block
+copies into a fixed-size ring buffer; the analysis loop reads from the other
+end. The buffer is the boundary between the two threads, so a lock guards every
+access; critical sections stay short (numpy slicing).
 """
 
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from typing import Protocol
 
 import numpy as np
@@ -20,7 +21,7 @@ from . import frames_for
 class AudioSource(Protocol):
     """Common interface for the live device and the file replay source."""
 
-    samplerate: int
+    sample_rate: int
     channels: int
     finished: bool  # True once a finite source is exhausted (always False live)
 
@@ -92,13 +93,16 @@ class DeviceCapture:
 
     finished = False  # a live device is never exhausted
 
-    def __init__(self, config: AudioConfig):
+    def __init__(self, config: AudioConfig, *, on_block: Callable | None = None):
         self._config = config
-        self.samplerate = config.samplerate
+        self.sample_rate = config.sample_rate
         self.channels = config.channels
-        capacity = frames_for(config.ring_seconds, config.samplerate)
+        capacity = frames_for(config.ring_s, config.sample_rate)
         self._ring = RingBuffer(capacity, config.channels)
         self._stream = None
+        # Optional callback receiving every captured block. Runs on the
+        # PortAudio callback thread, so it must be quick and non-blocking.
+        self._on_block = on_block
 
     @staticmethod
     def resolve_device(name: str | None):
@@ -129,6 +133,8 @@ class DeviceCapture:
             # Overflows/underruns are non-fatal; the ring drops history.
             pass
         self._ring.write(indata)
+        if self._on_block is not None:
+            self._on_block(indata)
 
     def start(self) -> None:
         import sounddevice as sd
@@ -136,10 +142,10 @@ class DeviceCapture:
         device = self.resolve_device(self._config.device)
         self._stream = sd.InputStream(
             device=device,
-            samplerate=self.samplerate,
+            samplerate=self.sample_rate,  # sounddevice's own spelling
             channels=self.channels,
             dtype="int16",
-            blocksize=frames_for(self._config.block_ms / 1000, self.samplerate),
+            blocksize=frames_for(self._config.block_ms / 1000, self.sample_rate),
             callback=self._callback,
         )
         self._stream.start()
@@ -154,4 +160,4 @@ class DeviceCapture:
         return self._ring.read_latest(frames)
 
     def read_seconds(self, seconds: float) -> np.ndarray:
-        return self._ring.read_latest(frames_for(seconds, self.samplerate))
+        return self._ring.read_latest(frames_for(seconds, self.sample_rate))

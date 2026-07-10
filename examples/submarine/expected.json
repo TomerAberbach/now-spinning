@@ -1,0 +1,90 @@
+{
+  "events": [
+    {
+      "t": 9.4,
+      "event": "needle_down"
+    },
+    {
+      "t": 11.3,
+      "event": "playing"
+    },
+    {
+      "t": 23.3,
+      "event": "playing",
+      "track": "A1",
+      "title": "Stuck On The Puzzle (Intro)"
+    },
+    {
+      "t": 79.0,
+      "event": "silence"
+    },
+    {
+      "t": 79.0,
+      "event": "playing",
+      "track": "A2",
+      "title": "Hiding Tonight"
+    },
+    {
+      "t": 264.8,
+      "event": "silence"
+    },
+    {
+      "t": 264.8,
+      "event": "playing",
+      "track": "A3",
+      "title": "Glass In The Park"
+    },
+    {
+      "t": 498.0,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 510.0,
+      "event": "idle"
+    },
+    {
+      "t": 521.5,
+      "event": "needle_down"
+    },
+    {
+      "t": 523.3,
+      "event": "playing"
+    },
+    {
+      "t": 535.3,
+      "event": "playing",
+      "track": "B4",
+      "title": "It\u2019s Hard To Get Around The Wind"
+    },
+    {
+      "t": 786.5,
+      "event": "silence"
+    },
+    {
+      "t": 786.5,
+      "event": "playing",
+      "track": "B5",
+      "title": "Stuck On The Puzzle"
+    },
+    {
+      "t": 1005.2,
+      "event": "silence"
+    },
+    {
+      "t": 1005.2,
+      "event": "playing",
+      "track": "B6",
+      "title": "Piledriver Waltz"
+    },
+    {
+      "t": 1198.1,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 1210.1,
+      "event": "idle"
+    }
+  ],
+  "acr_calls": 6,
+  "final_state": "idle"
+}

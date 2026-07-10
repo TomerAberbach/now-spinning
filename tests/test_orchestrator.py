@@ -1,0 +1,490 @@
+"""Gap webhook suppression: spurious gaps are silent, real gaps are emitted."""
+
+from record_keeper.catalog.discogs import Match
+from record_keeper.config import Config
+from record_keeper.models import Identification, Release, State, Track, Transition
+from record_keeper.notify.events import EventDispatcher
+from record_keeper.orchestrator import Orchestrator
+
+RELEASE = Release(
+    discogs_id=1,
+    title="Album",
+    artist="Artist",
+    tracks=(
+        Track(position="A1", side="A", index=1, title="One", duration_ms=200_000),
+        Track(position="A2", side="A", index=2, title="Two", duration_ms=200_000),
+    ),
+)
+IDENT = Identification(
+    title="One",
+    artist="Artist",
+    album="Album",
+    acrid="x",
+    duration_ms=200_000,
+    play_offset_ms=0,
+    score=90,
+)
+
+
+class FakeSink:
+    """Captures dispatched events as (state, now_playing) pairs."""
+
+    def __init__(self):
+        self.sent = []
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def handle(self, event, previous):
+        self.sent.append((event.state, event.now_playing))
+
+
+def dispatcher_with_sink():
+    sink = FakeSink()
+    return EventDispatcher([sink]), sink
+
+
+def seeded_orchestrator():
+    events, notifier = dispatcher_with_sink()
+    orchestrator = Orchestrator(
+        Config(), source=None, collection=None, acr=None, events=events
+    )
+    orchestrator._tracker.seed(
+        Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
+    )
+    return orchestrator, notifier
+
+
+def gap_at(orchestrator, now):
+    orchestrator._handle(Transition.now(State.PLAYING, State.SILENCE), now)
+
+
+def resume_at(orchestrator, now):
+    orchestrator._handle(Transition.now(State.SILENCE, State.PLAYING), now)
+
+
+def test_spurious_gap_within_track_emits_nothing():
+    orchestrator, notifier = seeded_orchestrator()
+
+    # Quiet passage early in the track: gap + resume well before 50% played.
+    gap_at(orchestrator, now=10.0)
+    resume_at(orchestrator, now=15.0)
+
+    assert notifier.sent == []
+    assert orchestrator._tracker.now_playing.track.index == 1
+
+
+def test_ambiguous_resume_is_suppressed_and_verified_via_acr():
+    orchestrator, notifier = seeded_orchestrator()
+
+    # Resume in the ambiguous band (50-95% of expected duration): could be a
+    # quiet tail or the next track. Nothing is emitted; ACR arbitrates.
+    gap_at(orchestrator, now=145.0)
+    resume_at(orchestrator, now=150.0)
+
+    assert notifier.sent == []
+    assert orchestrator._tracker.now_playing.track.index == 1  # not advanced
+    assert orchestrator._pending_identify is not None  # verification scheduled
+
+
+def test_real_gap_advancing_track_emits_gap_then_playing():
+    orchestrator, notifier = seeded_orchestrator()
+
+    # Resume past the track's expected end: a genuine track boundary.
+    gap_at(orchestrator, now=201.0)
+    resume_at(orchestrator, now=205.0)
+
+    states = [state for state, _ in notifier.sent]
+    assert states == [State.SILENCE, State.PLAYING]
+    playing_data = notifier.sent[1][1]
+    assert playing_data["track_title"] == "Two"
+
+
+def test_overrun_with_no_gap_triggers_one_reidentify():
+    orchestrator, _ = seeded_orchestrator()
+    orchestrator._machine.state = State.PLAYING
+
+    # Track 1 is 200s; playhead far past it with no gap seen.
+    orchestrator._check_overrun(now=215.0)
+
+    assert orchestrator._pending_identify.due == 215.0
+
+    # A long outro must not retrigger for the same track.
+    orchestrator._pending_identify = None  # as if the attempt gave up
+    orchestrator._check_overrun(now=230.0)
+
+    assert orchestrator._pending_identify is None
+
+
+def test_no_overrun_before_expected_end_plus_grace():
+    orchestrator, _ = seeded_orchestrator()
+    orchestrator._machine.state = State.PLAYING
+
+    orchestrator._check_overrun(now=205.0)  # within the 10s grace
+
+    assert orchestrator._pending_identify is None
+
+
+def test_gap_escalating_to_stopped_emits_gap_first():
+    orchestrator, notifier = seeded_orchestrator()
+
+    gap_at(orchestrator, now=10.0)
+    orchestrator._handle(Transition.now(State.SILENCE, State.STOPPED), 18.0)
+
+    states = [state for state, _ in notifier.sent]
+    assert states == [State.SILENCE, State.STOPPED]
+
+
+# -- score gating with the collection as a prior -------------------------------
+
+
+class _FakeSource:
+    sample_rate = 8_000
+
+    def read_seconds(self, seconds):
+        import numpy as np
+
+        return np.zeros((int(self.sample_rate * seconds), 1), dtype=np.int16)
+
+
+class _FakeAcr:
+    def __init__(self, ident):
+        self._ident = ident
+
+    def identify(self, wav):
+        return self._ident
+
+
+class _FakeCollection:
+    def __init__(self, match):
+        self._match = match
+
+    def match(self, ident, threshold, *, prefer=None):
+        return self._match
+
+
+def _identify_with(score, in_collection):
+    from dataclasses import replace
+
+    match = (
+        Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9)
+        if in_collection
+        else None
+    )
+    orchestrator = Orchestrator(
+        Config(),
+        source=_FakeSource(),
+        collection=_FakeCollection(match),
+        acr=_FakeAcr(replace(IDENT, score=score)),
+        events=EventDispatcher([FakeSink()]),
+    )
+    return orchestrator._identify(now=0.0)
+
+
+def test_low_score_accepted_when_release_is_in_the_collection():
+    # Real sessions: correct collection-confirmed guesses at 31 and 40.
+    assert _identify_with(score=31, in_collection=True)
+
+
+def test_low_score_rejected_without_a_collection_match():
+    assert not _identify_with(score=42, in_collection=False)
+
+
+def test_score_below_collection_bar_rejected_even_with_a_match():
+    assert not _identify_with(score=20, in_collection=True)
+
+
+def test_confident_score_still_accepted():
+    assert _identify_with(score=90, in_collection=True)
+
+
+def _strip_durations(orchestrator):
+    from dataclasses import replace as dc_replace
+
+    release = dc_replace(
+        RELEASE, tracks=tuple(dc_replace(t, duration_ms=None) for t in RELEASE.tracks)
+    )
+    ident = replace_ident_duration_none()
+    orchestrator._tracker.seed(
+        Match(release=release, track=release.tracks[0], score=0.9), ident, now=0.0
+    )
+
+
+def replace_ident_duration_none():
+    from dataclasses import replace as dc_replace
+
+    return dc_replace(IDENT, duration_ms=None)
+
+
+def test_verified_same_guard_skipped_without_a_timing_model():
+    # With no durations every resume is VERIFY; a stale verified-same must
+    # not suppress ACR forever (it swallowed half a side on Marbled).
+    orchestrator, _ = seeded_orchestrator()
+    _strip_durations(orchestrator)
+    orchestrator._verified_same = orchestrator._context_key()
+
+    gap_at(orchestrator, now=100.0)
+    resume_at(orchestrator, now=104.0)
+
+    assert orchestrator._pending_identify is not None
+
+
+def test_advance_into_durationless_track_spends_its_identify():
+    from dataclasses import replace as dc_replace
+
+    # Track One has a duration (so the resume advances confidently) but
+    # track Two has none: the advance must schedule the one identify that
+    # seeds ACR's duration.
+    release = dc_replace(
+        RELEASE,
+        tracks=(RELEASE.tracks[0], dc_replace(RELEASE.tracks[1], duration_ms=None)),
+    )
+    orchestrator, notifier = seeded_orchestrator()
+    orchestrator._tracker.seed(
+        Match(release=release, track=release.tracks[0], score=0.9), IDENT, now=0.0
+    )
+
+    gap_at(orchestrator, now=199.0)
+    resume_at(orchestrator, now=203.0)
+
+    assert orchestrator._tracker.now_playing.track.position == "A2"
+    assert orchestrator._pending_identify is not None
+    states = [state for state, _ in notifier.sent]
+    assert states == [State.SILENCE, State.PLAYING]
+
+
+class _RecordingSource(_FakeSource):
+    def __init__(self):
+        self.requested = []
+
+    def read_seconds(self, seconds):
+        self.requested.append(seconds)
+        return super().read_seconds(seconds)
+
+
+def test_identify_retries_back_off_and_send_longer_samples():
+    source = _RecordingSource()
+    orchestrator = Orchestrator(
+        Config(),
+        source=source,
+        collection=_FakeCollection(None),
+        acr=_FakeAcr(None),  # every attempt fails
+        events=EventDispatcher([FakeSink()]),
+    )
+    orchestrator._machine.state = State.PLAYING
+    orchestrator._schedule_identify(0.0)  # due at sample_s = 12
+
+    orchestrator._poll_identify(12.0)
+    assert orchestrator._pending_identify.due == 12.0 + 12.0 * 1.5  # 30
+
+    orchestrator._poll_identify(30.0)
+    assert orchestrator._pending_identify.due == 30.0 + 12.0 * 2.0  # 54
+
+    orchestrator._poll_identify(54.0)
+    assert orchestrator._pending_identify is None  # budget spent
+
+    # First attempt samples sample_s; retries send the whole ring.
+    assert source.requested == [12.0, 20.0, 20.0]
+
+
+# -- gaps held before any identification ---------------------------------------
+
+
+def unseeded_orchestrator(ident, match_track=RELEASE.tracks[0], durations=None):
+    events, notifier = dispatcher_with_sink()
+    orchestrator = Orchestrator(
+        Config(),
+        source=_FakeSource(),
+        collection=_FakeCollection(
+            Match(release=RELEASE, track=match_track, score=0.9)
+        ),
+        acr=_FakeAcr(ident),
+        events=events,
+        durations=durations,
+    )
+    orchestrator._machine.state = State.PLAYING
+    return orchestrator, notifier
+
+
+def test_contextless_gap_dropped_when_identified_track_predates_it():
+    from dataclasses import replace
+
+    # ACR's play offset puts the track's start before the gap began: the gap
+    # was a quiet passage, so only the context update goes out.
+    ident = replace(IDENT, play_offset_ms=27_000)
+    orchestrator, notifier = unseeded_orchestrator(ident)
+
+    gap_at(orchestrator, now=27.0)
+    resume_at(orchestrator, now=37.0)
+    orchestrator._poll_identify(50.0)  # seeds started_at = 50 - 27 = 23
+
+    states = [state for state, _ in notifier.sent]
+    assert states == [State.PLAYING]
+    assert notifier.sent[0][1]["track_title"] == "One"
+
+
+def test_contextless_gap_emitted_when_identified_track_starts_after_it():
+    from dataclasses import replace
+
+    # The identified track started around the resume: the gap was real.
+    ident = replace(IDENT, play_offset_ms=12_000)
+    orchestrator, notifier = unseeded_orchestrator(ident)
+
+    gap_at(orchestrator, now=27.0)
+    resume_at(orchestrator, now=37.0)
+    orchestrator._poll_identify(50.0)  # seeds started_at = 50 - 12 = 38
+
+    states = [state for state, _ in notifier.sent]
+    assert states == [State.SILENCE, State.PLAYING]
+    assert notifier.sent[1][1]["track_title"] == "One"
+
+
+def test_contextless_gap_flushed_when_identification_gives_up():
+    orchestrator, notifier = unseeded_orchestrator(None)  # every attempt fails
+
+    gap_at(orchestrator, now=27.0)
+    resume_at(orchestrator, now=37.0)  # identify due at 49
+    orchestrator._poll_identify(49.0)
+    orchestrator._poll_identify(67.0)
+    orchestrator._poll_identify(91.0)  # third attempt: give up
+
+    states = [state for state, _ in notifier.sent]
+    assert states == [State.SILENCE, State.PLAYING]
+
+
+def test_seeded_boundary_gap_dropped_when_acr_confirms_the_same_track():
+    # ACR seeded the duration, so a resume past its expected end can't be
+    # trusted to advance locally, even after a prior same-track verify.
+    # The fingerprint confirms the same track: a wrong-edit duration, not
+    # a boundary, so nothing goes out.
+    orchestrator, notifier = unseeded_orchestrator(IDENT)
+    orchestrator._tracker.seed(
+        Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
+    )
+    orchestrator._tracker.now_playing.duration_seeded = True
+    orchestrator._verified_same = orchestrator._context_key()
+
+    gap_at(orchestrator, now=201.0)
+    resume_at(orchestrator, now=205.0)
+    orchestrator._poll_identify(217.0)
+
+    assert notifier.sent == []
+    assert orchestrator._tracker.now_playing.track.index == 1
+
+
+def test_seeded_boundary_gap_emitted_when_acr_finds_the_next_track():
+    orchestrator, notifier = unseeded_orchestrator(IDENT, match_track=RELEASE.tracks[1])
+    orchestrator._tracker.seed(
+        Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
+    )
+    orchestrator._tracker.now_playing.duration_seeded = True
+
+    gap_at(orchestrator, now=201.0)
+    resume_at(orchestrator, now=205.0)
+    orchestrator._poll_identify(217.0)
+
+    states = [state for state, _ in notifier.sent]
+    assert states == [State.SILENCE, State.PLAYING]
+    assert notifier.sent[1][1]["track_title"] == "Two"
+
+
+def test_spurious_gap_resumes_the_paused_identify_with_its_budget():
+    orchestrator, _ = seeded_orchestrator()
+    orchestrator._schedule_identify(0.0)
+    orchestrator._pending_identify.attempts = 1
+
+    # A quiet passage misread as a gap pauses the identification; the
+    # same-track resume restarts it against post-gap audio.
+    gap_at(orchestrator, now=10.0)
+    resume_at(orchestrator, now=15.0)
+
+    assert orchestrator._pending_identify.due == 15.0 + 12.0
+    assert orchestrator._pending_identify.attempts == 1
+
+
+def test_boundary_identification_records_observed_duration(tmp_path):
+    from dataclasses import replace
+
+    from record_keeper.catalog.durations import DurationCache
+
+    cache = DurationCache(tmp_path / "durations.json")
+    orchestrator, _ = unseeded_orchestrator(
+        replace(IDENT, play_offset_ms=12_000), durations=cache
+    )
+    orchestrator._schedule_identify(0.0)
+    orchestrator._poll_identify(12.0)  # seeds track One, started at 0
+
+    # The next identification lands on track Two: One's span closes at the
+    # boundary ACR anchors for Two.
+    orchestrator._acr._ident = replace(IDENT, title="Two", play_offset_ms=0)
+    orchestrator._collection._match = Match(
+        release=RELEASE, track=RELEASE.tracks[1], score=0.9
+    )
+    orchestrator._schedule_identify(205.0, delay=0.0)
+    orchestrator._poll_identify(205.0)
+
+    assert cache.observed_ms(1, "A1") == 205_000
+
+
+def test_drifted_reseed_disqualifies_the_observation(tmp_path):
+    from dataclasses import replace
+
+    from record_keeper.catalog.durations import DurationCache
+
+    cache = DurationCache(tmp_path / "durations.json")
+    orchestrator, _ = unseeded_orchestrator(
+        replace(IDENT, play_offset_ms=12_000), durations=cache
+    )
+    orchestrator._schedule_identify(0.0)
+    orchestrator._poll_identify(12.0)  # seeds track One, started at 0
+
+    # A same-track re-seed whose offset moves the start anchor far (a capped
+    # or wrong-edit offset): nothing this span measures can be believed.
+    orchestrator._acr._ident = replace(IDENT, play_offset_ms=10_000)
+    orchestrator._schedule_identify(100.0, delay=0.0)
+    orchestrator._poll_identify(100.0)  # anchor would move to 90
+
+    orchestrator._acr._ident = replace(IDENT, title="Two", play_offset_ms=0)
+    orchestrator._collection._match = Match(
+        release=RELEASE, track=RELEASE.tracks[1], score=0.9
+    )
+    orchestrator._schedule_identify(205.0, delay=0.0)
+    orchestrator._poll_identify(205.0)
+
+    assert cache.observed_ms(1, "A1") is None
+
+
+def test_run_out_blip_reverting_to_playing_emits_nothing():
+    orchestrator, notifier = seeded_orchestrator()
+
+    # A quiet fade can blip into run-out and right back: suppress both.
+    orchestrator._handle(Transition.now(State.PLAYING, State.RUN_OUT_GROOVE), 100.0)
+    orchestrator._handle(Transition.now(State.RUN_OUT_GROOVE, State.PLAYING), 105.0)
+
+    assert notifier.sent == []
+
+
+def test_run_out_surviving_its_window_is_announced():
+    orchestrator, notifier = seeded_orchestrator()
+
+    orchestrator._handle(Transition.now(State.PLAYING, State.RUN_OUT_GROOVE), 100.0)
+    orchestrator._poll_run_out(111.0)  # within the window: still held
+    orchestrator._poll_run_out(112.5)
+
+    states = [state for state, _ in notifier.sent]
+    assert states == [State.RUN_OUT_GROOVE]
+
+
+def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap():
+    orchestrator, notifier = unseeded_orchestrator(None)
+
+    gap_at(orchestrator, now=27.0)
+    resume_at(orchestrator, now=37.0)
+    gap_at(orchestrator, now=40.0)  # quiet again: one continuous gap
+    orchestrator._handle(Transition.now(State.SILENCE, State.STOPPED), 50.0)
+
+    states = [state for state, _ in notifier.sent]
+    assert states == [State.SILENCE, State.STOPPED]

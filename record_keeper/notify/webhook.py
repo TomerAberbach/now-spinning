@@ -1,13 +1,15 @@
 """Webhook delivery: build the payload and POST it off the audio thread.
 
-Transitions are enqueued and delivered by a background worker with exponential
-backoff, so a flaky network or slow webhook never stalls the audio/analysis
-loop. Payload shape matches the plan: ``event``, ``prev_state``,
-``occurred_at``, and a ``now_playing`` object (or ``null``).
+An :class:`~record_keeper.notify.events.EventSink` whose background worker
+delivers events with exponential backoff, so a flaky network or slow
+webhook never stalls the audio/analysis loop. Payload shape: an ``event``
+object (``type`` plus, for ``playing``, the track context spread inline),
+the previously dispatched ``previous_event``, and ``occurred_at``.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import queue
 import threading
@@ -16,25 +18,25 @@ import time
 import requests
 
 from ..config import WebhookConfig
-from ..models import Transition
+from .events import Event
 
 log = logging.getLogger("record_keeper")
 
 
-def build_payload(
-    transition: Transition,
-    now_playing: dict | None,
-) -> dict:
-    """Assemble the JSON body for one transition."""
+def _event_object(event: Event) -> dict:
+    return {"type": event.state.value, **(event.now_playing or {})}
+
+
+def build_payload(event: Event, previous: Event | None) -> dict:
+    """Assemble the JSON body for one event."""
     return {
-        "event": transition.next.value,
-        "prev_state": transition.prev.value,
-        "occurred_at": transition.at.isoformat().replace("+00:00", "Z"),
-        "now_playing": now_playing,
+        "event": _event_object(event),
+        "previous_event": _event_object(previous) if previous is not None else None,
+        "occurred_at": event.occurred_at.isoformat().replace("+00:00", "Z"),
     }
 
 
-class WebhookNotifier:
+class WebhookSink:
     """Background, retrying webhook poster."""
 
     def __init__(
@@ -68,9 +70,9 @@ class WebhookNotifier:
             self._thread.join(timeout=timeout)
             self._thread = None
 
-    def enqueue(self, transition: Transition, now_playing: dict | None) -> None:
-        """Queue a transition for delivery (non-blocking)."""
-        self._queue.put(build_payload(transition, now_playing))
+    def handle(self, event: Event, previous: Event | None) -> None:
+        """Queue an event for delivery (non-blocking)."""
+        self._queue.put(build_payload(event, previous))
 
     # -- worker ---------------------------------------------------------------
 
@@ -91,7 +93,14 @@ class WebhookNotifier:
                 self._queue.task_done()
 
     def _deliver(self, payload: dict) -> bool:
-        """POST with exponential backoff; give up after ``max_retries``."""
+        """POST with exponential backoff; give up after ``max_retries``.
+
+        With no URL configured, log the payload instead, letting a session
+        run end-to-end before a webhook receiver exists.
+        """
+        if self._config.url is None:
+            log.info("Webhook (no url configured): %s", json.dumps(payload))
+            return True
         url = str(self._config.url)
         delay = self._config.backoff_base_s
         for attempt in range(1, self._config.max_retries + 1):

@@ -1,0 +1,136 @@
+{
+  "events": [
+    {
+      "t": 14.4,
+      "event": "needle_down"
+    },
+    {
+      "t": 16.8,
+      "event": "playing"
+    },
+    {
+      "t": 28.8,
+      "event": "playing",
+      "track": "A1",
+      "title": "On The Wire"
+    },
+    {
+      "t": 216.4,
+      "event": "silence"
+    },
+    {
+      "t": 216.4,
+      "event": "playing",
+      "track": "A2",
+      "title": "One Night"
+    },
+    {
+      "t": 405.6,
+      "event": "playing",
+      "track": "A3",
+      "title": "Slow Burn"
+    },
+    {
+      "t": 595.9,
+      "event": "silence"
+    },
+    {
+      "t": 595.9,
+      "event": "playing",
+      "track": "A4",
+      "title": "What Were You Thinking"
+    },
+    {
+      "t": 778.7,
+      "event": "silence"
+    },
+    {
+      "t": 778.7,
+      "event": "playing",
+      "track": "A5",
+      "title": "Window"
+    },
+    {
+      "t": 946.5,
+      "event": "silence"
+    },
+    {
+      "t": 946.5,
+      "event": "playing",
+      "track": "A6",
+      "title": "Little Less Over You"
+    },
+    {
+      "t": 1167.5,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 1171.5,
+      "event": "idle"
+    },
+    {
+      "t": 1202.6,
+      "event": "needle_down"
+    },
+    {
+      "t": 1205.4,
+      "event": "playing"
+    },
+    {
+      "t": 1217.4,
+      "event": "playing",
+      "track": "B1",
+      "title": "Middle Man"
+    },
+    {
+      "t": 1424.1,
+      "event": "silence"
+    },
+    {
+      "t": 1424.1,
+      "event": "playing",
+      "track": "B2",
+      "title": "Transparent"
+    },
+    {
+      "t": 1627.2,
+      "event": "silence"
+    },
+    {
+      "t": 1627.2,
+      "event": "playing",
+      "track": "B3",
+      "title": "Lucky To Be Stuck With You"
+    },
+    {
+      "t": 1789.0,
+      "event": "silence"
+    },
+    {
+      "t": 1789.0,
+      "event": "playing",
+      "track": "B4",
+      "title": "Static & Noise"
+    },
+    {
+      "t": 2016.1,
+      "event": "silence"
+    },
+    {
+      "t": 2016.1,
+      "event": "playing",
+      "track": "B5",
+      "title": "So Myself"
+    },
+    {
+      "t": 2195.1,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 2207.1,
+      "event": "idle"
+    }
+  ],
+  "acr_calls": 4,
+  "final_state": "idle"
+}

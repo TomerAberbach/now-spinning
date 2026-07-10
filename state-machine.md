@@ -1,0 +1,142 @@
+# How playback detection works
+
+Two layers cooperate: the **state machine** (`record_keeper/state/machine.py`)
+turns audio levels into playback states; the **orchestrator + tracker**
+(`orchestrator.py`, `state/tracker.py`) decide what each transition *means*:
+which events to send, when to call ACRCloud, and where the playhead is.
+
+> Maintenance: this document mirrors the code. When changing transition rules
+> in `machine.py`, resume/identify behavior in `orchestrator.py`/`tracker.py`,
+> or the related config keys, update the diagrams and tables here in the same
+> change.
+
+## Frame classification
+
+Every 100 ms block becomes one frame, classified against the thresholds and
+the adaptive noise floor (learned only while `idle`/`stopped`):
+
+| Class | Meaning |
+|---|---|
+| music | level ≥ `music_threshold_dbfs` (−35) |
+| musicish | level ≥ `groove_noise_max_dbfs` (−42) — music, or deadband too loud to be groove noise (quiet playing) |
+| quiet | level ≤ `silence_threshold_dbfs` (−55) |
+| deadband | between quiet and music — lead-in groove, loud crackle, quiet passages, gap groove noise |
+| surface noise | quiet but > noise floor + `noise_floor_margin_db` — stylus in a groove |
+| true silence | quiet at the floor — needle lifted / turntable off |
+
+*Density*, not any single frame, tells quiet playing from gap/run-out groove
+noise: quiet passages keep ≥ ~25% of frames above the groove bound, while real
+gaps and run-out grooves (clicks and swish included) stay ≤ ~15%. The rolling
+musicish fraction over the trailing `gap_max_silence_s`
+gates the deadband-gap rule and the run-out rule below.
+
+## Playback states
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+    idle --> needle_down: signal ≥ needle_drop_debounce_s
+    needle_down --> playing: sustained music (1)
+    needle_down --> idle: quiet ≥ idle_confirm_silence_s (false alarm)
+    playing --> silence: gap detected (2)
+    playing --> run_out_groove: end of side + no music ≥ run_out_min_silence_s + surface noise
+    playing --> stopped: end of side + true silence ≥ idle_confirm_silence_s
+    silence --> playing: sustained music (1) — next track or quiet passage over
+    silence --> run_out_groove: end of side + quiet ≥ run_out_min_silence_s + noisy ≥ 50%
+    silence --> stopped: quiet ≥ idle_confirm_silence_s + true silence
+    run_out_groove --> playing: sustained music (unexpected — re-evaluate)
+    run_out_groove --> idle: idle_confirm_silence_s window ≤ 20% noisy
+    stopped --> needle_down: signal ≥ needle_drop_debounce_s
+    stopped --> idle: quiet ≥ idle_confirm_silence_s
+```
+
+**(1) Sustained music**: music frames persisting `music_debounce_s`, where
+dips shorter than `music_gap_grace_s` don't restart the clock. A needle-drop
+thump or a lone crackle never reads as playback.
+
+**(2) Gap detection** while `playing`, three rules:
+
+| Rule | Condition | Catches |
+|---|---|---|
+| strict quiet | quiet frames sustained `silence_debounce_s` | clean gaps on quiet pressings |
+| deadband gap | no music frame for `gap_max_silence_s` **and** trailing musicish fraction ≤ 20% | gaps whose groove noise never reaches true quiet — without misreading quiet passages |
+| near-end density | armed at ≥ 80% of the track's expected duration (not on the side's last track): trailing 2.5 s window with ≤ 8% music frames | short/noisy gaps between tight tracks, including ones too loud for the deadband rule |
+
+The end-of-side run-out rule carries the same musicish-fraction gate, so a
+last track's quiet ending doesn't read as the run-out groove.
+
+"End of side" and "near track end" come from the tracker: **end of side**
+means the playhead is in the tail (≥ 80%) of the side's last track (the whole
+track when its duration is unknown); **near track end** is the same 80% signal
+for any track. Gap character decides run-out vs stopped: a stylus looping the
+run-out groove keeps surface noise above the floor; a lifted needle reads as
+true silence.
+
+## What transitions mean (orchestrator + tracker)
+
+A `playing → silence` is **held, not sent**: quiet passages inside a track
+look identical to gaps. The resume decides what it was. Two kinds of resume
+resist local judgment; both hold the resume too and let an identification
+arbitrate. Before the first identification, no context exists: an ACR play
+offset reaching back past the gap's onset proves the track was already
+playing. Past the expected end of an **ACR-seeded** duration the number
+itself is suspect (ACR may have matched a different edit of the recording):
+the fingerprint decides, the collection match preferring the *next* track,
+and a confirmed track change also counting as that track's one verify.
+Arbitrated-real events go out back-dated to when they happened; when
+identification gives up, they are sent, not swallowed. A fresh quiet spell
+while holding folds into the original held gap, but the arbitrating
+identification keeps its schedule, so a very quiet next track (each flap
+re-deferring it) can't starve the arbitration. An identification a held gap
+interrupted resumes with its attempt budget intact once the gap proves
+spurious.
+
+A `→ run_out_groove` is likewise held ~12 s before announcing: a last track's
+quiet fade can blip into run-out and right back (real blips revert within
+~6 s), while a genuine run-out persists until the needle lifts. A reversion
+to playing inside the window suppresses both events; the context stands and
+nothing is re-identified:
+
+```mermaid
+flowchart TD
+    G["playing → silence (held)"] --> R{"music resumes:<br/>fraction of expected duration played"}
+    R -->|"no context yet"| HOLD["keep holding both events,<br/>ask ACR to arbitrate"]
+    R -->|"≥ 95% of an ACR-seeded duration"| HOLD
+    HOLD -->|"same track was already playing"| DROP["quiet passage: drop both events"]
+    HOLD -->|"different track / started after the gap"| REAL["emit silence + playing<br/>with the fresh context"]
+    HOLD -->|"identification gives up"| REAL
+    R -->|"past last track"| REID["REIDENTIFY<br/>emit silence + playing, ask ACR"]
+    R -->|"&lt; 50%"| SAME["same track<br/>suppress both events"]
+    R -->|"50–95% (ambiguous)"| V["VERIFY<br/>suppress events, ask ACR once per track"]
+    R -->|"≥ 95% of a Discogs duration"| ADV["advance locally<br/>emit silence + playing, no ACR"]
+    V -->|"ACR says different track"| UPD["emit playing update"]
+    V -->|"ACR confirms same"| NONE["no events; further ambiguity free"]
+    ADV -->|"next track has no duration"| SEED["one identify to seed ACR's duration"]
+    ESC["silence escalates to<br/>run_out / stopped / idle"] --> FLUSH["held gap is real:<br/>emit it first"]
+```
+
+Identification itself ("identify once per track, then track locally"):
+
+- Deferred `sample_s` after `playing` so the clip is music, not the needle
+  drop; up to `identify_max_attempts` tries with growing spacing (~12 s,
+  30 s, 54 s) and full-ring clips on retries; later attempts sample past
+  fingerprint-hostile intros.
+- A match must score ≥ `min_score`, or ≥ `min_score_in_collection` when it
+  fuzzy-matches a release in the Discogs collection (owning the record is a
+  strong prior). Featured-artist credit lists match the primary credit, and a
+  trailing title qualifier ("Song (Intro)") ties its base title, resolved by
+  ACR-vs-Discogs duration closeness, then agreement with the current tracking
+  context, then the earliest tracklist position.
+- The seed adopts ACR's track duration when Discogs lists none; without a
+  duration the verify bands, near-end rule, and overrun check are disarmed.
+  A seeded duration arms the timing model but is never trusted to advance
+  tracks locally: ACR may have matched a different edit of the recording.
+- Confirmed boundaries also *measure* durations: fingerprint-anchored track
+  start to the next track's anchored start, cached per release/position
+  (`durations_cache.json`). Cached medians fill duration-less tracklists on
+  the next play as trusted durations (sides' last tracks are never measured:
+  run-out anchors under-measure fades; a same-track re-seed that moves the
+  start anchor > 10 s distrusts the whole span). `--durations-report` lists
+  observations missing from or contradicting Discogs.
+- A playhead running `overrun_grace_s` past the track's expected end with no
+  gap seen means a missed gapless segue: one re-identify per track.

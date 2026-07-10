@@ -1,28 +1,48 @@
 """Local playhead: follow the tracklist between identifications.
 
 After one ACR identification seeds the current track and play offset, the
-tracker advances locally: inter-track resumes step to the next track, the end
-of a side becomes a run-out expectation, and a flip follows. When reality
-diverges from the model (a resume that doesn't fit the timing, or a fresh
-needle drop), it flags a re-identify so the orchestrator calls ACR again.
+tracker advances locally: a gap resume steps to the next track, the side's end
+becomes a run-out expectation, and a flip follows. When reality diverges from
+the model (a resume that doesn't fit the timing, or a fresh needle drop), it
+flags a re-identify for a fresh ACR call.
 """
 
 from __future__ import annotations
 
 import time
+from dataclasses import replace
+from enum import Enum, auto
 
 from ..catalog.discogs import Match
 from ..models import Identification, NowPlaying, Release, Track
 
-# A resume before this fraction of the current track's expected duration has
-# played is treated as an intra-track quiet passage, not a track boundary.
+# Treat a resume before this fraction of the current track's expected duration
+# has played as an intra-track quiet passage, not a track boundary.
 _RESUME_MIN_PLAYED_FRACTION = 0.5
+# Only a resume past this fraction advances locally with confidence. Between
+# the two fractions the situation is ambiguous, since a quiet tail can read as
+# a gap-plus-resume well before the track's nominal end, so ACR arbitrates.
+_RESUME_CONFIDENT_FRACTION = 0.95
+# Past this fraction the track should end soon: the state machine arms its
+# looser near-end gap detection (short/noisy gaps the strict rules miss).
+_NEAR_END_FRACTION = 0.8
+
+
+class Resume(Enum):
+    """What a resume after a gap turned out to be."""
+
+    SAME_TRACK = auto()  # quiet passage within the current track
+    ADVANCED = auto()  # stepped to the next track locally
+    VERIFY = auto()  # probably the same track; confirm with ACR
+    # Past the expected end of an ACR-seeded duration: probably the next
+    # track, but the duration may belong to a different edit, so ACR decides.
+    VERIFY_BOUNDARY = auto()
+    REIDENTIFY = auto()  # no/diverged context; ACR required
 
 
 class Tracker:
     def __init__(self):
         self.now_playing: NowPlaying | None = None
-        self._track_started_at: float | None = None  # monotonic, for the playhead
 
     # -- seeding from an identification ---------------------------------------
 
@@ -32,71 +52,101 @@ class Tracker:
         """Establish the current track from an ACR match, seeding the playhead."""
         now = time.monotonic() if now is None else now
         offset = ident.play_offset_ms or 0
+        track = match.track
+        duration_seeded = False
+        if track.duration_ms is None and ident.duration_ms:
+            # Discogs left the duration blank but ACR knows the recording's;
+            # without one the whole timing model (verify bands, near-end gap
+            # rule, overrun check) is disarmed. Scoped to this NowPlaying; the
+            # release's own tracklist stays as Discogs published it.
+            track = replace(track, duration_ms=ident.duration_ms)
+            duration_seeded = True
         self.now_playing = NowPlaying(
             release=match.release,
-            track=match.track,
-            play_offset_ms=offset,
+            track=track,
+            # Treat the start of the track as "now minus where ACR found us".
+            started_at=now - offset / 1000.0,
             match_score=match.score,
             acrid=ident.acrid,
-            external=dict(ident.external),
+            duration_seeded=duration_seeded,
         )
-        # Treat the start of the track as "now minus where ACR found us".
-        self._track_started_at = now - offset / 1000.0
         return self.now_playing
 
     # -- queries --------------------------------------------------------------
 
     def playhead_ms(self, *, now: float | None = None) -> int:
-        if self.now_playing is None or self._track_started_at is None:
+        if self.now_playing is None:
             return 0
         now = time.monotonic() if now is None else now
-        return max(0, int((now - self._track_started_at) * 1000))
+        return max(0, int((now - self.now_playing.started_at) * 1000))
 
     def _track_after(self, release: Release, track: Track) -> Track | None:
-        # ``index`` is 1-based and sequential across the tracklist (build_tracks).
+        # ``index`` is 1-based and sequential across the tracklist.
         return next((t for t in release.tracks if t.index == track.index + 1), None)
 
-    def at_end_of_side(self) -> bool:
-        """True when the current track is the last on its side."""
+    def near_track_end(self, *, now: float | None = None) -> bool:
+        """True once the playhead is close to the track's expected end."""
+        if self.now_playing is None:
+            return False
+        duration = self.now_playing.track.duration_ms
+        if duration is None:
+            return False
+        return self.playhead_ms(now=now) >= duration * _NEAR_END_FRACTION
+
+    def at_end_of_side(self, *, now: float | None = None) -> bool:
+        """True in the tail of the side's last track, where run-out is plausible.
+
+        The track scope alone is too coarse: the last track can have quiet
+        passages of its own, and arming run-out detection from its first second
+        misreads them as the run-out groove. So the playhead must also sit near
+        the track's end, unless the duration is unknown, when the whole track
+        counts.
+        """
         if self.now_playing is None:
             return False
         release = self.now_playing.release
         side_tracks = release.tracks_on_side(self.now_playing.track.side)
-        if not side_tracks:
+        if not side_tracks or self.now_playing.track.index != side_tracks[-1].index:
             return False
-        return self.now_playing.track.index == side_tracks[-1].index
+        if self.now_playing.track.duration_ms is None:
+            return True
+        return self.near_track_end(now=now)
 
     # -- advancing ------------------------------------------------------------
 
-    def advance_on_resume(self, *, now: float | None = None) -> bool:
-        """Move to the next track after an inter-track gap.
-
-        Returns ``True`` if the playhead advanced locally, or ``False`` to
-        tell the orchestrator to re-identify (end of side, or no current
-        context).
-        """
+    def advance_on_resume(self, *, now: float | None = None) -> Resume:
+        """Judge a resume after a gap; advance when confident."""
         if self.now_playing is None:
-            return False
+            return Resume.REIDENTIFY
         now = time.monotonic() if now is None else now
         track = self.now_playing.track
-        if track.duration_ms is not None and self._track_started_at is not None:
-            # A resume well before the track's expected end is a long intra-track
-            # gap (a quiet bridge), not a track boundary: keep the same track.
-            elapsed_ms = (now - self._track_started_at) * 1000.0
-            if elapsed_ms < track.duration_ms * _RESUME_MIN_PLAYED_FRACTION:
-                return True
+        if track.duration_ms is None:
+            # No timing model to judge against: let ACR arbitrate.
+            return Resume.VERIFY
+        elapsed_ms = (now - self.now_playing.started_at) * 1000.0
+        if elapsed_ms < track.duration_ms * _RESUME_MIN_PLAYED_FRACTION:
+            # Well before the track's expected end: a quiet bridge.
+            return Resume.SAME_TRACK
+        if elapsed_ms < track.duration_ms * _RESUME_CONFIDENT_FRACTION:
+            return Resume.VERIFY
+        if self.now_playing.duration_seeded:
+            return Resume.VERIFY_BOUNDARY
         nxt = self._track_after(self.now_playing.release, self.now_playing.track)
         if nxt is None:
             # Past the last track: reality has diverged; re-identify.
-            return False
+            return Resume.REIDENTIFY
         self.now_playing.track = nxt
-        self.now_playing.play_offset_ms = 0
-        self._track_started_at = now
-        return True
+        # A local advance is not an identification: the previous track's
+        # acrid/match_score would be stale in the payload. Null until ACR
+        # confirms this track.
+        self.now_playing.acrid = None
+        self.now_playing.match_score = None
+        self.now_playing.started_at = now
+        self.now_playing.duration_seeded = False
+        return Resume.ADVANCED
 
     def reset(self) -> None:
         self.now_playing = None
-        self._track_started_at = None
 
     def current_snapshot(self, *, now: float | None = None) -> dict | None:
         """A JSON-ready snapshot with the playhead refreshed to ``now``."""
@@ -105,8 +155,7 @@ class Tracker:
         offset = self.playhead_ms(now=now)
         duration = self.now_playing.track.duration_ms
         if duration is not None:
-            # The local playhead keeps advancing after playback halts (run-out /
+            # The local playhead keeps advancing after playback halts (run-out,
             # stopped); never report past the track's end.
             offset = min(offset, duration)
-        self.now_playing.play_offset_ms = offset
-        return self.now_playing.snapshot()
+        return self.now_playing.snapshot(play_offset_ms=offset)

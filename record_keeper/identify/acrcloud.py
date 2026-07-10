@@ -1,8 +1,8 @@
 """ACRCloud Identification API client.
 
-We sign and POST the request directly with ``requests`` rather than use the
-official ``pyacrcloud`` SDK: the SDK is a compiled C extension, awkward to
-build on ARM / Raspberry Pi, and the HTTP contract here is small and stable.
+Sign and POST directly with ``requests`` instead of the official
+``pyacrcloud`` SDK, a compiled C extension awkward to build on ARM /
+Raspberry Pi; the HTTP contract is small and stable.
 """
 
 from __future__ import annotations
@@ -39,33 +39,11 @@ def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
     return base64.b64encode(digest).decode("ascii")
 
 
-def _extract_external(music: dict) -> dict[str, str]:
-    """Pull stream/MBID links out of ACR's ``external_metadata`` block."""
-    external: dict[str, str] = {}
-    meta = music.get("external_metadata") or {}
-
-    spotify = ((meta.get("spotify") or {}).get("track") or {}).get("id")
-    if spotify:
-        external["spotify"] = f"https://open.spotify.com/track/{spotify}"
-
-    deezer = ((meta.get("deezer") or {}).get("track") or {}).get("id")
-    if deezer:
-        external["deezer"] = f"https://www.deezer.com/track/{deezer}"
-
-    musicbrainz = meta.get("musicbrainz")
-    if isinstance(musicbrainz, list) and musicbrainz:
-        mbid = musicbrainz[0].get("id")
-        if mbid:
-            external["musicbrainz"] = f"https://musicbrainz.org/recording/{mbid}"
-
-    return external
-
-
 def parse_response(payload: dict) -> Identification | None:
     """Parse an ACR identify JSON response into an :class:`Identification`.
 
-    Returns ``None`` for "no result" (status code 1001) or any non-success
-    status, leaving the caller to handle the missing identification.
+    Return ``None`` for "no result" (status code 1001) or any non-success
+    status.
     """
     status = payload.get("status", {})
     if status.get("code") != 0:
@@ -87,7 +65,6 @@ def parse_response(payload: dict) -> Identification | None:
         duration_ms=music.get("duration_ms"),
         play_offset_ms=music.get("play_offset_ms"),
         score=music.get("score"),
-        external=_extract_external(music),
     )
 
 

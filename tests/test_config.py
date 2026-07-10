@@ -1,0 +1,46 @@
+"""Config validation: cross-field invariants that would break detection."""
+
+import pytest
+from pydantic import ValidationError
+
+from record_keeper.config import AcrConfig, AudioConfig, DiscogsConfig, StateConfig
+
+
+def test_defaults_are_valid():
+    StateConfig()
+    AcrConfig()
+    AudioConfig()
+
+
+def test_legacy_username_key_folds_into_usernames():
+    config = DiscogsConfig(username="tomer")
+
+    assert config.usernames == ["tomer"]
+
+
+def test_legacy_username_key_does_not_duplicate_a_listed_collection():
+    config = DiscogsConfig(username="tomer", usernames=["tomer", "partner"])
+
+    assert config.usernames == ["tomer", "partner"]
+
+
+def test_music_threshold_must_be_louder_than_silence():
+    with pytest.raises(ValidationError):
+        StateConfig(music_threshold_dbfs=-60.0, silence_threshold_dbfs=-55.0)
+
+
+def test_quiet_windows_must_escalate():
+    with pytest.raises(ValidationError):
+        StateConfig(run_out_min_silence_s=10.0, idle_confirm_silence_s=8.0)
+    with pytest.raises(ValidationError):
+        StateConfig(gap_max_silence_s=7.0, run_out_min_silence_s=6.0)
+
+
+def test_collection_score_bar_cannot_exceed_the_strict_bar():
+    with pytest.raises(ValidationError):
+        AcrConfig(min_score=50.0, min_score_in_collection=60.0)
+
+
+def test_ring_must_hold_a_full_sample():
+    with pytest.raises(ValidationError):
+        AudioConfig(sample_s=12.0, ring_s=10.0)

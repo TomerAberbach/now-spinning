@@ -10,14 +10,15 @@ from enum import StrEnum
 class State(StrEnum):
     """Playback states the turntable can be in.
 
-    A ``StrEnum`` is JSON-serialisable and compares against / emits the plain
-    lowercase name used in webhook payloads.
+    A ``StrEnum`` serialises to JSON and both compares against and emits the
+    plain lowercase name used in webhook payloads.
     """
 
     IDLE = "idle"
     NEEDLE_DOWN = "needle_down"
     PLAYING = "playing"
-    INTER_TRACK_SILENCE = "inter_track_silence"
+    # Quiet during playback: between tracks, or after the side's last track.
+    SILENCE = "silence"
     RUN_OUT_GROOVE = "run_out_groove"
     STOPPED = "stopped"
 
@@ -58,26 +59,28 @@ class Identification:
     duration_ms: int | None
     play_offset_ms: int | None
     score: float | None
-    external: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
 class NowPlaying:
-    """The currently-resolved music context, tracked locally between IDs."""
+    """The currently-resolved music context, tracked locally between IDs.
+
+    The playhead is the single ``started_at`` anchor; offsets derive from it
+    at read time, never stored (two copies could drift).
+    """
 
     release: Release
     track: Track
-    play_offset_ms: int = 0
+    started_at: float  # *monotonic* moment the track began, not wall-clock
     match_score: float | None = None
     acrid: str | None = None
-    external: dict[str, str] = field(default_factory=dict)
+    # The track duration comes from ACR rather than Discogs. ACR may have
+    # matched a different edit, so it arms the timing model but never advances
+    # tracks locally.
+    duration_seeded: bool = False
 
-    def snapshot(self) -> dict:
+    def snapshot(self, *, play_offset_ms: int) -> dict:
         """A JSON-ready view for webhook payloads."""
-        external = dict(self.external)
-        external.setdefault(
-            "discogs", f"https://www.discogs.com/release/{self.release.discogs_id}"
-        )
         return {
             "artist": self.release.artist,
             "release_title": self.release.title,
@@ -86,12 +89,11 @@ class NowPlaying:
             "track_position": self.track.position,
             "track_index": self.track.index,
             "track_title": self.track.title,
-            "play_offset_ms": self.play_offset_ms,
+            "play_offset_ms": play_offset_ms,
             "duration_ms": self.track.duration_ms,
             "acrid": self.acrid,
             "match_score": self.match_score,
             "cover_image": self.release.cover_image,
-            "external": external,
         }
 
 

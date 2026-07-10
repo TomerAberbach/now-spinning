@@ -12,6 +12,7 @@ Everything runs through `uv` (the project's env/dependency manager):
 uv sync                                # install runtime + dev deps (incl. dev group)
 uv run record-keeper -c config.toml    # live capture
 uv run record-keeper -c config.toml --file side-a.wav -v   # offline WAV replay
+uv run record-keeper -c config.toml --durations-report     # observed vs Discogs durations
 uv run pytest tests/test_machine.py    # run a single test file (prefer this)
 uv run ruff format --check .           # formatting check (CI gate)
 uv run ruff check .                    # lint (CI gate)
@@ -30,10 +31,17 @@ record_keeper/
   audio/             # capture (ring buffer), levels (dBFS + noise floor), sampler, file replay
   identify/          # acrcloud.py: HMAC-signed multipart identify request (no SDK)
   catalog/           # discogs.py (fetch/cache/fuzzy-match) + tracklist.py (parse positions/durations)
+                     # + durations.py (observed-duration cache, overlay, mismatch report)
   state/             # machine.py (transition rules) + tracker.py (local playhead)
-  notify/            # webhook.py: payload build + background retry/backoff POST queue
+  notify/            # events.py (Event + EventSink protocol + dispatcher + log sink)
+                     # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
 tests/               # one test_*.py per module; no hardware or network needed
+                     # album_sim.py replays examples/ through the real pipeline
+examples/            # real-session level traces + expected output (see examples/readme.md);
+                     # created from --record WAVs via scripts/export_example.py
+scripts/             # setup helpers (sync-to-pi, pi-setup) + export_example.py
 systemd/             # record-keeper.service unit for the Pi (runs via `uv run`)
+state-machine.md     # Mermaid diagrams of states, transition rules, ACR flow
 config.example.toml  # copy to config.toml (gitignored); non-secret settings
 .env.example         # copy to .env (gitignored); secrets only
 ```
@@ -42,6 +50,12 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
 
 - **Secrets live in `.env` only** (`ACR_*`, `DISCOGS_TOKEN`); `config.toml` holds
   non-secret settings. Both are gitignored; copy from the `*.example` files.
+- **Event sinks are the plugin point** (`notify/events.py`): anything reacting
+  to playback events — the log, the webhook, a now-playing display — implements
+  the `EventSink` protocol and joins the `EventDispatcher` list in
+  `__main__.py`. `handle()` runs on the analysis loop thread and must not
+  block; slow I/O belongs on a worker the sink owns (see `WebhookSink`). The
+  dispatcher isolates sink failures and chains each event to its predecessor.
 - **`sounddevice` and `discogs_client` are imported lazily** inside the functions
   that use them, not at module top, so the test suite and the file-replay path
   run without PortAudio/hardware or network. Keep new hardware/network imports
@@ -53,11 +67,45 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   `now` for all timing/debounce math; the emitted `Transition.at` is wall-clock
   (UTC) for the webhook `occurred_at`. Don't conflate the two clocks.
 - **`run_out_groove` is reached directly from `playing`**, not via a second
-  `inter_track_silence`: a quiet stretch is an inter-track gap mid-side but the
+  `silence`: a quiet stretch is an inter-track gap mid-side but the
   run-out on the last track, distinguished by the tracker's `at_end_of_side`
-  signal plus residual surface noise above the adaptive noise floor.
+  signal plus residual surface noise above the adaptive noise floor. Quiet
+  playing is told from gap/run-out groove noise by the rolling density of
+  frames above `groove_noise_max_dbfs`, and the orchestrator holds a run-out
+  event until it persists ~12 s (a quiet fade can blip into run-out and back).
 - **Identify once per track, then track locally:** Record Keeper calls ACRCloud
-  on needle-down and on unexpected resumes; the `state/tracker.py` playhead
-  advances side/track from the Discogs tracklist between identifications to keep
-  API usage low. Don't add per-frame or periodic re-identification.
+  once `playing` is confirmed — deferred `sample_s` so the ring buffer
+  holds actual music rather than the needle drop, retried up to
+  `identify_max_attempts`, then re-emits the `playing` webhook with the track
+  context. The `state/tracker.py` playhead advances side/track from the Discogs
+  tracklist between identifications to keep API usage low: a resume past 95% of
+  the expected duration advances locally, before 50% is the same track, and the
+  ambiguous band between asks ACR to arbitrate (`Resume.VERIFY`, at most once
+  per track). Near a track's expected end the machine also arms a looser
+  rolling music-density gap rule for short/noisy gaps the strict rules can't
+  see; a playhead overrunning the track's duration with no gap seen (gapless
+  segue) triggers one re-identify per track (`overrun_grace_s`). Don't add
+  per-frame or periodic re-identification.
+- **Missing Discogs durations are seeded from ACR** (`tracker.seed` adopts
+  `ident.duration_ms`, scoped to the current `NowPlaying`): some releases list
+  no durations at all, which would otherwise disarm the verify bands, near-end
+  gap rule, and overrun check. A local advance into a still duration-less
+  track spends its one identify immediately, and the verified-same suppression
+  only applies when a duration is known. A seeded duration is never trusted to
+  advance locally, though — ACR may have matched a different edit — so a
+  resume past its expected end holds both events and lets ACR arbitrate.
+- **Observed durations are measured and cached** (`catalog/durations.py`,
+  `durations_cache.json`): a fingerprint-anchored track start to the next
+  track's anchored start, recorded by the orchestrator when a boundary
+  confirms (sides' last tracks excluded — run-out anchors under-measure
+  fades). Cached medians fill duration-less tracklists on the next play as
+  *trusted* durations; where Discogs lists a duration it stays authoritative,
+  and `--durations-report` prints what to fix on Discogs.
+- **The collection fetch keeps only vinyl** (`_is_vinyl`): a CD entry of the
+  same album ties the fuzzy match and brings a sideless, often duration-less
+  tracklist that starves the timing model.
+- **`state-machine.md` mirrors the detection code.** When changing transition
+  rules in `state/machine.py`, resume/identify behavior in `orchestrator.py`
+  or `state/tracker.py`, or their config keys, update the diagrams and tables
+  there in the same change.
 - Targets Python ≥3.11 (uses `StrEnum`, `datetime.UTC`, stdlib `tomllib`).

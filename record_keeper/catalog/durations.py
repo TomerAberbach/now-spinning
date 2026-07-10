@@ -1,0 +1,177 @@
+"""Observed track durations: cache, overlay, and mismatch report.
+
+Discogs tracklists often lack durations or list a different edit's; a
+played session measures the real thing (a fingerprint-anchored track start
+to the gap that ended it). Observations accumulate in a JSON cache, fill
+duration-less tracks on the next play of the same release, and surface as
+a report so the Discogs entries can be corrected at the source. Where
+Discogs *does* list a duration it stays authoritative for the timing
+model; the report only makes the disagreement visible.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+from statistics import median
+
+from ..models import Release
+
+# Observed spans end at the detected gap, which trails the music by up to a
+# few seconds, and start anchors carry ACR-offset noise; only a larger
+# disagreement with Discogs is worth reporting.
+MISMATCH_TOLERANCE_MS = 10_000
+
+
+@dataclass(frozen=True)
+class _Observation:
+    observed_ms: int
+    at: str  # ISO timestamp of the session that measured it
+
+
+def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
+    """Parse the cache file, dropping malformed entries."""
+    if not isinstance(raw, dict):
+        return {}
+    data: dict[str, dict[str, list[_Observation]]] = {}
+    for release_id, positions in raw.items():
+        if not isinstance(positions, dict):
+            continue
+        for position, observations in positions.items():
+            if not isinstance(observations, list):
+                continue
+            parsed = [
+                _Observation(observed_ms=o["observed_ms"], at=str(o.get("at", "")))
+                for o in observations
+                if isinstance(o, dict) and isinstance(o.get("observed_ms"), int)
+            ]
+            if parsed:
+                data.setdefault(release_id, {})[position] = parsed
+    return data
+
+
+class DurationCache:
+    """Per-track duration observations, persisted as JSON."""
+
+    def __init__(self, path: Path):
+        self._path = path
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raw = None
+        self._data = _parse(raw)
+
+    def record(self, release_id: int, position: str, observed_ms: int) -> None:
+        self._data.setdefault(str(release_id), {}).setdefault(position, []).append(
+            _Observation(observed_ms=observed_ms, at=datetime.now(UTC).isoformat())
+        )
+        self._save()
+
+    def _save(self) -> None:
+        serialised = {
+            release_id: {
+                position: [asdict(o) for o in observations]
+                for position, observations in positions.items()
+            }
+            for release_id, positions in self._data.items()
+        }
+        self._path.write_text(json.dumps(serialised, indent=2), encoding="utf-8")
+
+    def observed_ms(self, release_id: int, position: str) -> int | None:
+        """Consensus (median) of the recorded observations, or ``None``."""
+        observations = self._data.get(str(release_id), {}).get(position, [])
+        if not observations:
+            return None
+        return int(median(o.observed_ms for o in observations))
+
+    def overlay(self, releases: list[Release]) -> list[Release]:
+        """Fill duration-less tracks from observations.
+
+        Only blanks are filled: a Discogs-listed duration stays
+        authoritative, so a bad observation can't silently degrade tracking.
+        The report is where disagreements surface.
+        """
+        result = []
+        for release in releases:
+            tracks = tuple(
+                replace(t, duration_ms=observed)
+                if t.duration_ms is None
+                and (observed := self.observed_ms(release.discogs_id, t.position))
+                is not None
+                else t
+                for t in release.tracks
+            )
+            result.append(
+                replace(release, tracks=tracks) if tracks != release.tracks else release
+            )
+        return result
+
+
+@dataclass(frozen=True)
+class ReportRow:
+    position: str
+    title: str
+    observed_ms: int
+    discogs_ms: int | None  # None: Discogs lists no duration at all
+
+
+def build_report(
+    releases: list[Release],
+    cache: DurationCache,
+    *,
+    tolerance_ms: int = MISMATCH_TOLERANCE_MS,
+) -> list[tuple[Release, list[ReportRow]]]:
+    """Tracks whose observed duration is missing from or contradicts Discogs.
+
+    ``releases`` must be the raw Discogs view (pre-overlay), or filled-in
+    blanks would read as agreement.
+    """
+    report = []
+    for release in releases:
+        rows = []
+        for track in release.tracks:
+            observed = cache.observed_ms(release.discogs_id, track.position)
+            if observed is None:
+                continue
+            if (
+                track.duration_ms is None
+                or abs(track.duration_ms - observed) > tolerance_ms
+            ):
+                rows.append(
+                    ReportRow(
+                        position=track.position,
+                        title=track.title,
+                        observed_ms=observed,
+                        discogs_ms=track.duration_ms,
+                    )
+                )
+        if rows:
+            report.append((release, rows))
+    return report
+
+
+def _mmss(ms: int | None) -> str:
+    if ms is None:
+        return "—"
+    seconds = round(ms / 1000)
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def format_report(report: list[tuple[Release, list[ReportRow]]]) -> str:
+    if not report:
+        return "All observed durations agree with Discogs."
+    lines = []
+    for release, rows in report:
+        lines.append(f"{release.artist} — {release.title} ({release.discogs_id})")
+        for row in rows:
+            kind = "missing on Discogs" if row.discogs_ms is None else "mismatch"
+            lines.append(
+                f"  {row.position:4} {row.title:32} "
+                f"observed {_mmss(row.observed_ms):>6}  "
+                f"Discogs {_mmss(row.discogs_ms):>6}  {kind}"
+            )
+    tracks = sum(len(rows) for _, rows in report)
+    lines.append(f"{len(report)} release(s), {tracks} track(s) to fix on Discogs")
+    return "\n".join(lines)

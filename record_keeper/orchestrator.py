@@ -4,31 +4,91 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import dataclass
 
 from .audio import frames_for
 from .audio.capture import AudioSource
 from .audio.levels import NoiseFloorTracker, rms_dbfs
 from .audio.sampler import build_sample
 from .catalog.discogs import Collection
+from .catalog.durations import DurationCache
 from .config import Config
 from .identify.acrcloud import AcrClient
 from .models import State, Transition
-from .notify.webhook import WebhookNotifier
+from .notify.events import Event, EventDispatcher
 from .state.machine import StateMachine
-from .state.tracker import Tracker
+from .state.tracker import Resume, Tracker
 
 log = logging.getLogger("record_keeper")
 
-# States whose webhook payload carries a now-playing snapshot: the live context
-# while playing/between tracks, and the last-known context once it pauses/ends.
-_CONTEXT_STATES = {
-    State.PLAYING,
-    State.INTER_TRACK_SILENCE,
-    State.RUN_OUT_GROOVE,
-    State.STOPPED,
-}
-# Transitions into PLAYING from these states mean "fresh track, identify it".
-_REIDENTIFY_FROM = {State.NEEDLE_DOWN, State.RUN_OUT_GROOVE, State.STOPPED, State.IDLE}
+# The noise floor is what the system sounds like when nothing is playing, so it
+# learns only in these states; otherwise inter-track gaps and run-out surface
+# noise would inflate it until they no longer read as above-floor.
+_FLOOR_LEARN_STATES = {State.IDLE, State.STOPPED}
+
+# Each identify retry waits this much longer than the last (fractions of
+# sample_s): back-to-back retries would all sample the same generic intro that
+# just failed to fingerprint, but drifting too deep costs context latency.
+_IDENTIFY_RETRY_GROWTH = 0.5
+
+# A run_out_groove must survive this long before we announce it: a last
+# track's quiet fade can blip into run-out and right back (real blips revert
+# within ~6 s), while a genuine run-out persists until the needle lifts
+# (16 s+ across recorded sessions).
+_RUN_OUT_CONFIRM_S = 12.0
+
+# Observed-duration capture. A same-track re-seed may sharpen the start
+# anchor a little (ACR offsets carry seconds of noise); moving it further
+# means a capped or wrong-edit offset, and nothing the span measures can be
+# trusted. The length range filters out nonsense spans.
+_SPAN_ANCHOR_DRIFT_S = 10.0
+_SPAN_MIN_S = 30.0
+_SPAN_MAX_S = 40.0 * 60.0
+
+
+@dataclass
+class _PendingIdentify:
+    """An identification waiting to run: when it's due and attempts so far."""
+
+    due: float
+    attempts: int = 0
+
+
+@dataclass
+class _PlaySpan:
+    """One track's playback being measured for an observed duration."""
+
+    release_id: int
+    position: str
+    started_at: float
+    fingerprinted: bool  # start anchor derives from an ACR play offset
+
+
+@dataclass
+class _HeldGap:
+    """A gap held back until it proves real.
+
+    Quiet passages can misread as gaps; if the same track resumes, neither
+    the gap nor the resume is worth telling the sinks about.
+    """
+
+    transition: Transition
+    since: float  # monotonic gap onset
+    # The resume held with the gap when local tracking can't judge it; the
+    # identification arbitrates.
+    resume: Transition | None = None
+    # An identification the hold paused, waiting to learn whether the gap
+    # was real (drop it) or spurious (resume it).
+    interrupted: _PendingIdentify | None = None
+
+
+@dataclass
+class _HeldRunOut:
+    """A run-out held until it survives its confirmation window; a
+    reversion to playing within it was a quiet fade, not the run-out."""
+
+    transition: Transition
+    since: float
 
 
 class Orchestrator:
@@ -38,36 +98,87 @@ class Orchestrator:
         source: AudioSource,
         collection: Collection,
         acr: AcrClient,
-        notifier: WebhookNotifier,
+        events: EventDispatcher,
+        durations: DurationCache | None = None,
     ):
         self._config = config
         self._source = source
         self._collection = collection
         self._acr = acr
-        self._notifier = notifier
+        self._events = events
+        self._durations = durations
+        # The current track's measurement toward an observed duration.
+        self._span: _PlaySpan | None = None
         self._machine = StateMachine(config.state)
         self._tracker = Tracker()
         self._floor = NoiseFloorTracker(
             quiet_threshold_dbfs=config.state.silence_threshold_dbfs
         )
         self._running = False
+        # Identification waits until the ring buffer holds a full sample of
+        # actual music; identifying at the playing transition would send ACR
+        # mostly pre-music audio (lead-in groove, needle drop).
+        self._pending_identify: _PendingIdentify | None = None
+        self._pending_gap: _HeldGap | None = None
+        self._pending_run_out: _HeldRunOut | None = None
+        # Context already overrun-checked, so one overrun triggers one
+        # re-identify per track (a long outro must not retrigger forever).
+        self._overrun_checked: tuple[int, int] | None = None
+        # Context a verify already confirmed: further ambiguous resumes for
+        # the same track are same-track without asking ACR again (a long
+        # quiet tail must not burn a verify call per false gap).
+        self._verified_same: tuple[int, int] | None = None
 
     # -- identification -------------------------------------------------------
 
-    def _identify(self, now: float) -> bool:
+    def _identify(self, now: float, *, attempt: int = 0) -> bool:
         """Sample, identify via ACR, and seed the tracker. Returns success."""
-        wav = build_sample(self._source, seconds=self._config.audio.sample_seconds)
+        # Retries send the whole ring: a longer clip gives ACR more melodic
+        # structure to discriminate with, and by retry time the ring holds
+        # only music. The first attempt stays at sample_s; a longer clip that
+        # early would reach back into the needle drop.
+        seconds = (
+            self._config.audio.sample_s if attempt == 0 else self._config.audio.ring_s
+        )
+        wav = build_sample(self._source, seconds=seconds)
         ident = self._acr.identify(wav)
         if ident is None:
             log.info("ACR returned no match")
             return False
-        if ident.score is not None and ident.score < self._config.acr.min_score:
-            log.info("ACR match below min score (%s)", ident.score)
+        match = self._collection.match(
+            ident,
+            self._config.discogs.match_threshold,
+            # An ambiguous fingerprint (title-variant tie) defers to where
+            # local tracking says we are.
+            prefer=self._preferred_context(),
+        )
+        # Owning the record is a strong prior: a weak fingerprint that also
+        # matches the collection clears a lower score bar.
+        min_score = (
+            self._config.acr.min_score_in_collection
+            if match is not None
+            else self._config.acr.min_score
+        )
+        if ident.score is not None and ident.score < min_score:
+            # Log the guess: a correct one argues for a lower bar, a wrong
+            # one means the bar is working and the audio/pressing is at fault.
+            log.info(
+                "ACR match below min score (%s < %s, %s): %s — %s",
+                ident.score,
+                min_score,
+                "in collection" if match is not None else "not in collection",
+                ident.artist,
+                ident.title,
+            )
             return False
-        match = self._collection.match(ident, self._config.discogs.match_threshold)
         if match is None:
             log.info("No collection match for %s — %s", ident.artist, ident.title)
             return False
+        if ident.score is not None and ident.score < self._config.acr.min_score:
+            log.info(
+                "Low ACR score (%s) accepted — release is in the collection",
+                ident.score,
+            )
         self._tracker.seed(match, ident, now=now)
         log.info(
             "Identified %s — %s (%s)",
@@ -77,32 +188,370 @@ class Orchestrator:
         )
         return True
 
+    # -- observed durations ---------------------------------------------------
+
+    def _begin_span(self) -> None:
+        now_playing = self._tracker.now_playing
+        if now_playing is None:
+            self._span = None
+            return
+        self._span = _PlaySpan(
+            release_id=now_playing.release.discogs_id,
+            position=now_playing.track.position,
+            started_at=now_playing.started_at,
+            fingerprinted=now_playing.acrid is not None,
+        )
+
+    def _refresh_span(self) -> None:
+        """A same-track re-seed moved the start anchor: adopt or distrust it."""
+        span, now_playing = self._span, self._tracker.now_playing
+        if span is None or now_playing is None:
+            return
+        drift = abs(now_playing.started_at - span.started_at)
+        if drift > _SPAN_ANCHOR_DRIFT_S:
+            span.fingerprinted = False
+        elif not span.fingerprinted:
+            # A local advance's rough anchor, confirmed and sharpened by ACR.
+            span.started_at = now_playing.started_at
+            span.fingerprinted = True
+
+    def _finish_span(self, end_anchor: float | None) -> None:
+        span = self._span
+        self._span = None
+        if (
+            span is None
+            or end_anchor is None
+            or self._durations is None
+            or not span.fingerprinted
+        ):
+            return
+        observed_s = end_anchor - span.started_at
+        if not (_SPAN_MIN_S <= observed_s <= _SPAN_MAX_S):
+            return
+        self._durations.record(span.release_id, span.position, int(observed_s * 1000))
+        log.debug("Observed %s at %.1fs", span.position, observed_s)
+
+    def _note_seed(self, context_before: tuple[int, int] | None) -> None:
+        """Update duration spans for what an identification just seeded."""
+        if self._context_key() == context_before:
+            self._refresh_span()
+            return
+        if context_before is not None:
+            # The previous track ended where ACR put the new track's start.
+            # Boundary-to-boundary matches how published durations are cut,
+            # and unlike the held gap's onset it can't be dragged early by
+            # a quiet tail's false gaps folding into the real one.
+            self._finish_span(self._tracker.now_playing.started_at)
+        self._begin_span()
+
+    def _schedule_identify(self, now: float, *, delay: float | None = None) -> None:
+        if delay is None:
+            delay = self._config.audio.sample_s
+        self._pending_identify = _PendingIdentify(due=now + delay)
+
+    def _poll_identify(self, now: float) -> None:
+        """Run a due identification; retry later or give up on failure."""
+        pending = self._pending_identify
+        if (
+            pending is None
+            or self._machine.state is not State.PLAYING
+            or now < pending.due
+        ):
+            return
+        context_before = self._context_key()
+        if self._identify(now, attempt=pending.attempts):
+            self._pending_identify = None
+            self._note_seed(context_before)
+            if self._resolve_held_resume(now, context_before):
+                return
+            # Send a playing update when identification changed what's known:
+            # first context after a bare playing event, or a corrected track.
+            # A verify that confirms the current track needs no update; further
+            # ambiguity on that track won't re-ask ACR.
+            if self._context_key() != context_before:
+                self._emit(Transition.now(State.PLAYING, State.PLAYING), now)
+            elif context_before is not None:
+                self._verified_same = context_before
+            return
+        pending.attempts += 1
+        if pending.attempts >= self._config.acr.identify_max_attempts:
+            log.warning("Giving up identification after %d attempts", pending.attempts)
+            self._pending_identify = None
+            # With no verdict coming, a held gap can't be proven spurious;
+            # emitting beats swallowing a real one.
+            self._flush_pending_gap(now)
+        else:
+            # Growing spacing drifts later attempts past a fingerprint-hostile
+            # intro and into the track proper.
+            pending.due = now + self._config.audio.sample_s * (
+                1 + _IDENTIFY_RETRY_GROWTH * pending.attempts
+            )
+
+    def _check_overrun(self, now: float) -> None:
+        """Catch gapless track transitions the level signal can't see.
+
+        When the playhead runs well past the current track's expected end
+        with no gap detected, the next track has probably segued in
+        unnoticed: re-identify once (per track) to resync.
+        """
+        if (
+            self._machine.state is not State.PLAYING
+            or self._pending_identify is not None
+        ):
+            return
+        now_playing = self._tracker.now_playing
+        if now_playing is None or now_playing.track.duration_ms is None:
+            return
+        key = self._context_key()
+        if self._overrun_checked == key:
+            return
+        overrun_ms = self._config.acr.overrun_grace_s * 1000
+        if (
+            self._tracker.playhead_ms(now=now)
+            > now_playing.track.duration_ms + overrun_ms
+        ):
+            log.info(
+                "%s overran its expected duration with no gap; re-identifying",
+                now_playing.track.title,
+            )
+            self._overrun_checked = key
+            # The ring already holds current music; identify immediately.
+            self._schedule_identify(now, delay=0)
+
     # -- per-transition handling ----------------------------------------------
 
     def _handle(self, transition: Transition, now: float) -> None:
         target = transition.next
 
+        if target is State.SILENCE and transition.prev is State.PLAYING:
+            if self._pending_gap is not None:
+                # Quiet again while a held gap is being arbitrated: the brief
+                # music burst wasn't worth reporting, so the new quiet
+                # continues the original held gap; the arbitrating
+                # identification keeps its schedule, or a very quiet next
+                # track (each flap re-deferring it) could starve it forever.
+                self._pending_gap.resume = None
+                log.debug("Gap resumed; still holding the original")
+                return
+            # Hold the gap event until it proves real: the resume decides.
+            # An in-flight identification pauses with it; a real gap makes the
+            # clip stale, a spurious one resumes it against fresh audio.
+            self._pending_gap = _HeldGap(
+                transition=transition, since=now, interrupted=self._pending_identify
+            )
+            self._pending_identify = None
+            log.debug("Holding silence until the gap proves real")
+            return
+
+        if target is State.PLAYING and transition.prev is State.SILENCE:
+            gap = self._pending_gap
+            interrupted = gap.interrupted if gap is not None else None
+            if gap is not None:
+                gap.interrupted = None
+            result = self._tracker.advance_on_resume(now=now)
+            undecidable = (
+                result is Resume.REIDENTIFY and self._tracker.now_playing is None
+            ) or result is Resume.VERIFY_BOUNDARY
+            if undecidable and gap is not None:
+                # Local tracking can't judge this resume: no context at all,
+                # or a boundary-looking resume against a seeded duration that
+                # may belong to a different edit. Keep holding both events
+                # and let the identification arbitrate. An arbitration already
+                # scheduled before a quiet flap keeps its due time.
+                gap.resume = transition
+                if self._pending_identify is None:
+                    self._schedule_identify(now)
+                log.debug(
+                    "Holding gap and resume until identification arbitrates (%s)",
+                    result.name,
+                )
+                return
+            if result in (Resume.SAME_TRACK, Resume.VERIFY) and gap is not None:
+                # The same track (probably) resumed: externally nothing
+                # happened, so emit neither the gap nor the resume. When it's
+                # only probable, ACR arbitrates; a confirmed track change
+                # then goes out as a playing update.
+                self._pending_gap = None
+                # The verified-same guard assumes durations judge later
+                # resumes; with no timing model every resume is VERIFY, so
+                # honouring it would silence the rest of the side.
+                duration_known = (
+                    self._tracker.now_playing is not None
+                    and self._tracker.now_playing.track.duration_ms is not None
+                )
+                if result is Resume.VERIFY and (
+                    not duration_known or self._verified_same != self._context_key()
+                ):
+                    self._schedule_identify(now)
+                elif interrupted is not None:
+                    # The spurious gap paused an identification: resume it
+                    # against post-gap audio, keeping its attempt budget.
+                    self._pending_identify = _PendingIdentify(
+                        due=now + self._config.audio.sample_s,
+                        attempts=interrupted.attempts,
+                    )
+                log.debug("Suppressed gap within the current track (%s)", result.name)
+                return
+            if result is Resume.ADVANCED:
+                # The advance anchors the next track at this resume; the
+                # previous track's span ends at the same boundary.
+                self._finish_span(now)
+                self._begin_span()
+            self._flush_pending_gap(now)
+            if result is Resume.REIDENTIFY:
+                # Divergence or unseeded tracker: re-identify.
+                self._schedule_identify(now)
+            elif (
+                result is Resume.ADVANCED
+                and self._tracker.now_playing is not None
+                and self._tracker.now_playing.track.duration_ms is None
+            ):
+                # Advanced into a track with no duration: nothing to track
+                # locally with, so spend its one identify now; the seed adopts
+                # ACR's duration and re-arms the timing model.
+                self._schedule_identify(now)
+            self._emit(transition, now)
+            return
+
+        if target is State.RUN_OUT_GROOVE:
+            # Hold the run-out until it survives its confirmation window: a
+            # last track's quiet fade can blip into run-out and right back.
+            self._pending_run_out = _HeldRunOut(transition=transition, since=now)
+            log.debug("Holding run-out until it persists")
+            return
+
+        if (
+            transition.prev is State.RUN_OUT_GROOVE
+            and self._pending_run_out is not None
+        ):
+            if target is State.PLAYING:
+                # Reverted within the window: a quiet fade still playing.
+                # Externally nothing happened; the context stands and the
+                # in-flight identification (if any) keeps polling.
+                self._pending_run_out = None
+                log.debug("Suppressed run-out blip; playback resumed")
+                return
+            # Leaving run-out any other way confirms it was real.
+            self._flush_pending_run_out(now)
+
+        # Any other transition means a held gap was real; emit it first.
+        self._flush_pending_gap(now)
         if target is State.PLAYING:
-            if transition.prev is State.INTER_TRACK_SILENCE:
-                # Expected resume: advance locally; re-identify only on divergence.
-                if not self._tracker.advance_on_resume(now=now):
-                    self._identify(now)
-            elif transition.prev in _REIDENTIFY_FROM:
-                self._identify(now)
+            # Fresh needle drop / side flip: identify once music is captured.
+            self._schedule_identify(now)
+        else:
+            # Playback context is gone; abandon any pending identification.
+            # The current span too: run-out and stop anchors under-measure
+            # deep fades, and a wrong trusted duration is worse than none.
+            self._pending_identify = None
+            self._span = None
 
         if target is State.IDLE:
+            # Fresh session: the same record played again gets fresh
+            # overrun/verify checks along with a fresh tracker.
             self._tracker.reset()
+            self._overrun_checked = None
+            self._verified_same = None
 
         self._emit(transition, now)
 
-    def _emit(self, transition: Transition, now: float) -> None:
-        target = transition.next
-        if target in _CONTEXT_STATES:
-            now_playing = self._tracker.current_snapshot(now=now)
+    def _context_key(self) -> tuple[int, int] | None:
+        """Identity of the currently-tracked track, or None when unseeded."""
+        now_playing = self._tracker.now_playing
+        if now_playing is None:
+            return None
+        return (now_playing.release.discogs_id, now_playing.track.index)
+
+    def _preferred_context(self) -> tuple[int, int] | None:
+        """Where local tracking expects the identification to land.
+
+        While a boundary-looking resume is being arbitrated the likeliest
+        answer is the next track, not the one whose expected end the
+        playhead just crossed.
+        """
+        key = self._context_key()
+        gap = self._pending_gap
+        if key is not None and gap is not None and gap.resume is not None:
+            return (key[0], key[1] + 1)
+        return key
+
+    def _poll_run_out(self, now: float) -> None:
+        """Announce a held run-out once it has survived its window."""
+        run_out = self._pending_run_out
+        if run_out is None or now - run_out.since < _RUN_OUT_CONFIRM_S:
+            return
+        self._flush_pending_run_out(now)
+        # Playback context is over; abandon any pending identification.
+        self._pending_identify = None
+
+    def _flush_pending_run_out(self, now: float) -> None:
+        run_out = self._pending_run_out
+        if run_out is None:
+            return
+        self._pending_run_out = None
+        # The gap that led into the run-out was real; it goes first.
+        self._flush_pending_gap(now)
+        self._emit(run_out.transition, now)
+        # The side is over; its last track gets no observed duration:
+        # run-out anchors under-measure deep fades.
+        self._span = None
+
+    def _flush_pending_gap(self, now: float) -> None:
+        gap = self._pending_gap
+        if gap is None:
+            return
+        self._pending_gap = None
+        self._emit(gap.transition, now)
+        if gap.resume is not None:
+            self._emit(gap.resume, now)
+
+    def _resolve_held_resume(
+        self, now: float, context_before: tuple[int, int] | None
+    ) -> bool:
+        """Arbitrate a held gap+resume once an identification has seeded.
+
+        With prior context (a boundary-looking resume against a seeded
+        duration), the fingerprint decides: a different track means the gap
+        was real. With none, the play offset decides: a track that was
+        already playing when the gap began makes it an intra-track quiet
+        passage. A real gap emits both held events, the resume carrying the
+        fresh context; a spurious one drops both, leaving the context change
+        to go out as an ordinary playing update. Returns True when the held
+        events went out.
+        """
+        gap = self._pending_gap
+        if gap is None or gap.resume is None:
+            return False
+        if context_before is not None:
+            spurious = self._context_key() == context_before
         else:
-            now_playing = None
-        self._notifier.enqueue(transition, now_playing)
-        log.info("%s -> %s", transition.prev.value, target.value)
+            spurious = self._tracker.now_playing.started_at <= gap.since
+        if spurious:
+            self._pending_gap = None
+            log.debug("Suppressed held gap: same track still playing")
+            return False
+        if context_before is not None:
+            # The fingerprint just confirmed the new track: further
+            # ambiguous resumes on it are same-track without asking again.
+            self._verified_same = self._context_key()
+        self._flush_pending_gap(now)
+        return True
+
+    def _emit(self, transition: Transition, now: float) -> None:
+        # Only a playing event carries track context; every other state means
+        # nothing is playing, and the last context lives in previous_event.
+        if transition.next is State.PLAYING:
+            event_data = self._tracker.current_snapshot(now=now)
+        else:
+            event_data = None
+        self._events.dispatch(
+            Event(
+                state=transition.next,
+                previous_state=transition.prev,
+                occurred_at=transition.at,
+                now_playing=event_data,
+            )
+        )
 
     # -- run loop -------------------------------------------------------------
 
@@ -111,24 +560,45 @@ class Orchestrator:
 
     def run(self) -> None:
         cfg = self._config
-        block_frames = frames_for(cfg.audio.block_ms / 1000, self._source.samplerate)
+        block_frames = frames_for(cfg.audio.block_ms / 1000, self._source.sample_rate)
         period = cfg.audio.block_ms / 1000.0
 
         self._source.start()
-        self._notifier.start()
+        self._events.start()
         self._running = True
         log.info("Record Keeper running (state=%s)", self._machine.state.value)
+        last_level_log = 0.0
         try:
             while self._running:
                 now = time.monotonic()
                 frame = self._source.read_latest(block_frames)
                 level = rms_dbfs(frame)
-                floor = self._floor.update(level)
+                if self._machine.state in _FLOOR_LEARN_STATES:
+                    floor = self._floor.update(level)
+                else:
+                    floor = self._floor.floor_dbfs
+                # Once a second in verbose mode, show the numbers the state
+                # machine is acting on, the key data for tuning thresholds.
+                if now - last_level_log >= 1.0:
+                    last_level_log = now
+                    log.debug(
+                        "level=%.1f dBFS floor=%.1f dBFS state=%s",
+                        level,
+                        floor,
+                        self._machine.state.value,
+                    )
                 transition = self._machine.step(
-                    level, floor, now, at_end_of_side=self._tracker.at_end_of_side()
+                    level,
+                    floor,
+                    now,
+                    at_end_of_side=self._tracker.at_end_of_side(now=now),
+                    near_track_end=self._tracker.near_track_end(now=now),
                 )
                 if transition is not None:
                     self._handle(transition, now)
+                self._poll_identify(now)
+                self._check_overrun(now)
+                self._poll_run_out(now)
                 # Stop cleanly when a finite file source is exhausted.
                 if self._source.finished:
                     log.info("Source exhausted; stopping")
@@ -137,4 +607,4 @@ class Orchestrator:
         finally:
             self._running = False
             self._source.stop()
-            self._notifier.stop()
+            self._events.stop()
