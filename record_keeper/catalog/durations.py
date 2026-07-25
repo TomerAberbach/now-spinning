@@ -70,14 +70,14 @@ class DurationCache:
         self._save()
 
     def _save(self) -> None:
-        serialised = {
+        serialized = {
             release_id: {
                 position: [asdict(o) for o in observations]
                 for position, observations in positions.items()
             }
             for release_id, positions in self._data.items()
         }
-        self._path.write_text(json.dumps(serialised, indent=2), encoding="utf-8")
+        self._path.write_text(json.dumps(serialized, indent=2), encoding="utf-8")
 
     def observed_ms(self, release_id: int, position: str) -> int | None:
         """Consensus (median) of the recorded observations, or ``None``."""

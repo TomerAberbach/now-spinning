@@ -1,7 +1,7 @@
 """Fetch, cache, and match against the configured Discogs collections.
 
 On startup we page each collection, fetch each release's tracklist, and cache the
-normalised result to a JSON file (refreshed on a configurable interval). We
+normalized result to a JSON file (refreshed on a configurable interval). We
 match an ACR identification against every cached track by fuzzy
 ``artist + title`` similarity; the best above a threshold wins.
 """
@@ -20,12 +20,12 @@ from ..models import Identification, Release, Track
 from .tracklist import build_tracks
 
 
-def _normalise(text: str) -> str:
+def _normalize(text: str) -> str:
     return " ".join(text.lower().split())
 
 
 def _ratio(na: str, nb: str) -> float:
-    """Similarity of two already-normalised strings."""
+    """Similarity of two already-normalized strings."""
     # SequenceMatcher scores two empty strings as a perfect 1.0; an empty ACR
     # field or untitled track must not produce a false match.
     if not na or not nb:
@@ -34,14 +34,14 @@ def _ratio(na: str, nb: str) -> float:
 
 
 def similarity(a: str, b: str) -> float:
-    return _ratio(_normalise(a), _normalise(b))
+    return _ratio(_normalize(a), _normalize(b))
 
 
 _WORD_RE = re.compile(r"[^\W_]+")
 
 
 def _artist_similarity(na: str, nb: str) -> float:
-    """Artist similarity of two already-normalised strings.
+    """Artist similarity of two already-normalized strings.
 
     ACR credits every featured artist while a Discogs release usually
     credits only the primary, so one string is often a word-level superset
@@ -63,15 +63,15 @@ _TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
 
 
 def _title_similarity(nq: str, title: str) -> float:
-    """Similarity of a normalised query to a track title.
+    """Similarity of a normalized query to a track title.
 
     A trailing parenthetical variant ("Song (Intro)") also scores against its
     base title; ACR's metadata often omits the qualifier even when it matched
     the variant recording.
     """
-    title_n = _normalise(title)
+    title_n = _normalize(title)
     sim = _ratio(nq, title_n)
-    stripped = _normalise(_TRAILING_PARENTHETICAL_RE.sub("", title))
+    stripped = _normalize(_TRAILING_PARENTHETICAL_RE.sub("", title))
     if stripped and stripped != title_n:
         sim = max(sim, _ratio(nq, stripped))
     return sim
@@ -132,12 +132,12 @@ class Collection:
         precede their full siblings, and sessions usually start at a side's
         top). The next identification self-corrects a wrong tie-break.
         """
-        # The ACR query is constant across the scan; normalise it once.
-        artist_q = _normalise(ident.artist)
-        title_q = _normalise(ident.title)
+        # The ACR query is constant across the scan; normalize it once.
+        artist_q = _normalize(ident.artist)
+        title_q = _normalize(ident.title)
         scored: list[Match] = []  # tracklist order, the tie fallback
         for release in self.releases:
-            artist_sim = _artist_similarity(artist_q, _normalise(release.artist))
+            artist_sim = _artist_similarity(artist_q, _normalize(release.artist))
             for track in release.tracks:
                 score = (artist_sim + _title_similarity(title_q, track.title)) / 2.0
                 scored.append(Match(release=release, track=track, score=score))
@@ -246,7 +246,7 @@ def _is_vinyl(discogs_release) -> bool:
     return any(name == "Vinyl" for name in names)
 
 
-def _normalise_release(discogs_release) -> Release:
+def _normalize_release(discogs_release) -> Release:
     """Convert one ``discogs_client`` release to our :class:`Release`."""
     return Release(
         discogs_id=discogs_release.id,
@@ -258,7 +258,7 @@ def _normalise_release(discogs_release) -> Release:
 
 
 def fetch_collection(config: DiscogsConfig, token: str) -> list[Release]:
-    """Page each configured Discogs collection and normalise every release.
+    """Page each configured Discogs collection and normalize every release.
 
     ``config.usernames`` lists the collections to merge (a household can have
     one per person); empty means the token's own collection. A release owned
@@ -283,7 +283,7 @@ def fetch_collection(config: DiscogsConfig, token: str) -> list[Release]:
             if release.id in seen or not _is_vinyl(release):
                 continue
             seen.add(release.id)
-            releases.append(_normalise_release(release))
+            releases.append(_normalize_release(release))
     return releases
 
 

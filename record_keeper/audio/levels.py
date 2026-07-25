@@ -30,7 +30,7 @@ def rms_dbfs(frame: np.ndarray) -> float:
     samples = frame.reshape(-1).astype(np.float64)
     # Sum of squares in one pass (no per-frame square/mean temporaries).
     rms = np.sqrt(float(np.dot(samples, samples)) / samples.size)
-    # Normalise int PCM to [-1, 1]; float input assumed already normalised.
+    # Normalize int PCM to [-1, 1]; float input assumed already normalized.
     if np.issubdtype(frame.dtype, np.integer):
         rms /= _FULL_SCALE
     if rms <= 0.0:
@@ -42,7 +42,7 @@ def rms_dbfs(frame: np.ndarray) -> float:
 class NoiseFloorTracker:
     """Tracks the quietest *sustained* level seen: the true noise floor.
 
-    Drops toward new minima quickly (so a quiet record is recognised) and rises
+    Drops toward new minima quickly (so a quiet record is recognized) and rises
     only slowly (so one loud transient does not inflate the floor). Only quiet
     frames update it, so music never drags the estimate up.
     """
@@ -56,7 +56,7 @@ class NoiseFloorTracker:
     # gates updates to states where nothing is playing.
     decay: float = 0.02
 
-    _initialised: bool = False
+    _initialized: bool = False
 
     def update(self, level_dbfs: float) -> float:
         """Feed one frame's level; return the current floor estimate."""
@@ -64,9 +64,9 @@ class NoiseFloorTracker:
             # Music / loud surface noise: don't let it raise the floor.
             return self.floor_dbfs
 
-        if not self._initialised:
+        if not self._initialized:
             self.floor_dbfs = level_dbfs
-            self._initialised = True
+            self._initialized = True
         elif level_dbfs < self.floor_dbfs:
             self.floor_dbfs += self.attack * (level_dbfs - self.floor_dbfs)
         else:

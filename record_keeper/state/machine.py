@@ -40,7 +40,7 @@ _QUIET_MUSIC_MAX_FRACTION = 0.2
 
 @dataclass(frozen=True)
 class _Frame:
-    """One analysed frame, classified against the thresholds and noise floor."""
+    """One analyzed frame, classified against the thresholds and noise floor."""
 
     music: bool  # loud enough to call music
     quiet: bool  # quiet enough to call silence

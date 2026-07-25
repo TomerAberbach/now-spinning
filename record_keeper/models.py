@@ -10,7 +10,7 @@ from enum import StrEnum
 class State(StrEnum):
     """Playback states the turntable can be in.
 
-    A ``StrEnum`` serialises to JSON and both compares against and emits the
+    A ``StrEnum`` serializes to JSON and both compares against and emits the
     plain lowercase name used in webhook payloads.
     """
 
@@ -25,7 +25,7 @@ class State(StrEnum):
 
 @dataclass(frozen=True)
 class Track:
-    """A track on a release, normalised from a Discogs tracklist entry."""
+    """A track on a release, normalized from a Discogs tracklist entry."""
 
     position: str  # raw Discogs position, e.g. "A2"
     side: str  # letter parsed from the position, e.g. "A"

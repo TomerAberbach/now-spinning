@@ -38,7 +38,7 @@ def test_multichannel_is_flattened():
 def test_noise_floor_drops_quickly_to_quiet_minimum():
     tracker = NoiseFloorTracker(quiet_threshold_dbfs=-45.0, attack=0.5)
     tracker.update(-60.0)
-    # First quiet sample initialises the floor exactly.
+    # First quiet sample initializes the floor exactly.
     assert tracker.floor_dbfs == -60.0
     tracker.update(-70.0)
     # A lower quiet level pulls the floor down fast (attack).
