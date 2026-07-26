@@ -36,7 +36,8 @@ record_keeper/
   notify/            # events.py (Event + EventSink protocol + dispatcher + log sink)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
 tests/               # one test_*.py per module; no hardware or network needed
-                     # album_sim.py replays examples/ through the real pipeline
+                     # replay.py drives the real Orchestrator.run over an example,
+                     # stubbing only the edges (clock, rms_dbfs, source, ACR, fetch)
 examples/            # real-session level traces + expected output (see examples/readme.md);
                      # created from --record WAVs via scripts/export_example.py
 scripts/             # setup helpers (sync-to-pi, pi-setup) + export_example.py

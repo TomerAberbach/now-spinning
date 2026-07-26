@@ -84,7 +84,7 @@ def test_kind_of_blue_session_yields_observed_durations(tmp_path):
     # track close to its true length, and skip the sides' last tracks,
     # whose run-out anchors under-measure deep fades.
     sys.path.insert(0, str(Path(__file__).parent))
-    from album_sim import simulate
+    from replay import simulate
 
     data = json.loads(
         (Path(__file__).parent.parent / "examples/kind-of-blue/data.json").read_text()

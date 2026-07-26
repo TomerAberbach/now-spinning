@@ -1,23 +1,30 @@
-"""Replay an example snapshot through the real pipeline with a virtual clock.
+"""Replay an example through the *real* pipeline with only the edges stubbed.
 
 An example (``examples/<album>/data.json``) carries a level trace, the release
-tracklist, and ground-truth track start times. The simulator drives the real
-Orchestrator/StateMachine/Tracker over the levels; a stub ACR returns whatever
-plays at the virtual time, and network enrichment stays off. The output is the
-webhook event sequence plus the ACR call count, everything an ``expected.json``
-asserts on.
+tracklist, and ground-truth track start times. Rather than reimplement the
+analysis loop, this drives the production :meth:`Orchestrator.run` and stubs
+only what can't run in a test: a virtual clock (``time`` in the orchestrator),
+the audio→level seam (``rms_dbfs`` returns the recorded level for the current
+virtual moment), the audio source (a dummy — its frames only feed the stubbed
+``rms_dbfs`` and the ACR stub), ACR itself (returns the ground truth), and the
+Discogs fetch (the release is built from the example, normalized as production
+would). So the loop, state machine, tracker, and identify logic under test are
+exactly production's.
 """
 
 from __future__ import annotations
 
+from unittest import mock
+
 import numpy as np
 
-from record_keeper.catalog.discogs import Collection
+import record_keeper.orchestrator as _orchestrator
+from record_keeper.catalog.discogs import Collection, _normalize_artist
 from record_keeper.catalog.tracklist import build_tracks
 from record_keeper.config import Config
 from record_keeper.models import Identification, Release
 from record_keeper.notify.events import EventDispatcher
-from record_keeper.orchestrator import _FLOOR_LEARN_STATES, Orchestrator
+from record_keeper.orchestrator import Orchestrator
 
 
 def release_from_data(data: dict) -> Release:
@@ -25,7 +32,9 @@ def release_from_data(data: dict) -> Release:
     return Release(
         discogs_id=release["discogs_id"],
         title=release["title"],
-        artist=release["artist"],
+        # The real fetch normalizes the artist (drops Discogs's "(15)"
+        # disambiguation); mirror it so the replay matches production.
+        artist=_normalize_artist(release["artist"]),
         tracks=build_tracks(release["tracklist"]),
     )
 
@@ -90,15 +99,6 @@ class _TruthAcr:
         )
 
 
-class _SilentSource:
-    sample_rate = 44100
-    channels = 2
-    finished = False
-
-    def read_seconds(self, seconds: float) -> np.ndarray:
-        return np.zeros((10, 2), dtype=np.int16)  # the ACR stub ignores audio
-
-
 class _CapturingSink:
     def __init__(self, clock: dict):
         self._clock = clock
@@ -118,10 +118,15 @@ class _CapturingSink:
         self.events.append(entry)
 
 
-def simulate(data: dict, *, durations=None) -> dict:
-    """Run one example through the pipeline; return its observable output."""
+def drive(data: dict, make_sink, *, durations=None):
+    """Replay an example through :meth:`Orchestrator.run`, into ``make_sink``.
+
+    Returns ``(sink, acr, machine)`` once the level trace is exhausted.
+    """
     release = release_from_data(data)
     clock = {"now": 0.0}
+    levels = data["levels"]
+    block_s = data["block_ms"] / 1000.0
     acr = _TruthAcr(
         clock,
         release,
@@ -131,38 +136,66 @@ def simulate(data: dict, *, durations=None) -> dict:
         durations=data.get("acr_durations", {}),
         titles=data.get("acr_titles", {}),
     )
-    sink = _CapturingSink(clock)
+    sink = make_sink(clock)
+
+    def _index() -> int:
+        return min(int(round(clock["now"] / block_s)), len(levels) - 1)
+
+    class _LevelSource:
+        sample_rate = 44100
+        channels = 2
+
+        def __init__(self):
+            self.finished = False
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+        def read_latest(self, frames):
+            # The recorded levels drive rms_dbfs (stubbed); the frame only has
+            # to exist. Exhaust the source once the last level is reached.
+            if _index() >= len(levels) - 1:
+                self.finished = True
+            return np.zeros((max(1, frames), self.channels), dtype=np.int16)
+
+        def read_seconds(self, seconds):
+            return np.zeros((10, self.channels), dtype=np.int16)  # ACR stub ignores it
+
     orchestrator = Orchestrator(
         Config(),
-        _SilentSource(),
+        _LevelSource(),
         Collection([release]),
         acr,
         EventDispatcher([sink]),
         durations=durations,
     )
-    machine = orchestrator._machine
-    floor_tracker = orchestrator._floor
-    block_s = data["block_ms"] / 1000.0
-    for i, level in enumerate(data["levels"]):
-        t = i * block_s
-        clock["now"] = t
-        if machine.state in _FLOOR_LEARN_STATES:
-            floor = floor_tracker.update(level)
-        else:
-            floor = floor_tracker.floor_dbfs
-        transition = machine.step(
-            level,
-            floor,
-            t,
-            at_end_of_side=orchestrator._tracker.at_end_of_side(now=t),
-            near_track_end=orchestrator._tracker.near_track_end(now=t),
-        )
-        if transition is not None:
-            orchestrator._handle(transition, t)
-        orchestrator._poll_identify(t)
-        orchestrator._check_overrun(t)
-        orchestrator._poll_run_out(t)
 
+    # The loop sleeps once per block, so count sleeps and set the clock to an
+    # exact multiple — accumulating 0.1s drifts and shifts rounded event times.
+    ticks = {"n": 0}
+
+    def _sleep(_dt):
+        ticks["n"] += 1
+        clock["now"] = ticks["n"] * block_s
+
+    fake_time = mock.Mock()
+    fake_time.monotonic.side_effect = lambda: clock["now"]
+    fake_time.sleep.side_effect = _sleep
+    with (
+        mock.patch.object(_orchestrator, "time", fake_time),
+        mock.patch.object(_orchestrator, "rms_dbfs", lambda frame: levels[_index()]),
+    ):
+        orchestrator.run()
+
+    return sink, acr, orchestrator._machine
+
+
+def simulate(data: dict, *, durations=None) -> dict:
+    """Run one example through the pipeline; return its observable output."""
+    sink, acr, machine = drive(data, _CapturingSink, durations=durations)
     return {
         "events": sink.events,
         "acr_calls": acr.calls,

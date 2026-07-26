@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 import pytest
-from album_sim import simulate
+from replay import simulate
 
 EXAMPLES = sorted(
     path.parent for path in Path(__file__).parent.parent.glob("examples/*/data.json")

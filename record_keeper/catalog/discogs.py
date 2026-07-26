@@ -207,10 +207,19 @@ def load_cache(
 _DISAMBIGUATION_RE = re.compile(r"\s*\(\d+\)$")
 
 
+def _normalize_artist(name: str) -> str:
+    """Strip Discogs's same-name disambiguation suffix from each artist.
+
+    "Couch (15)" -> "Couch"; applied per comma-separated credit.
+    """
+    parts = (_DISAMBIGUATION_RE.sub("", part.strip()) for part in name.split(","))
+    return ", ".join(part for part in parts if part)
+
+
 def _primary_artist(discogs_release) -> str:
     artists = getattr(discogs_release, "artists", None) or []
-    names = (_DISAMBIGUATION_RE.sub("", getattr(a, "name", "")) for a in artists)
-    return ", ".join(n for n in names if n).strip()
+    names = (getattr(a, "name", "") for a in artists)
+    return _normalize_artist(", ".join(n for n in names if n))
 
 
 def _cover_image(discogs_release) -> str | None:
