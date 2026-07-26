@@ -47,6 +47,10 @@ class Release:
     def tracks_on_side(self, side: str) -> list[Track]:
         return [t for t in self.tracks if t.side == side]
 
+    def track_after(self, track: Track) -> Track | None:
+        # ``index`` is 1-based and sequential across the tracklist.
+        return next((t for t in self.tracks if t.index == track.index + 1), None)
+
 
 @dataclass(frozen=True)
 class Identification:
@@ -81,6 +85,7 @@ class NowPlaying:
 
     def snapshot(self, *, play_offset_ms: int) -> dict:
         """A JSON-ready view for webhook payloads."""
+        nxt = self.release.track_after(self.track)
         return {
             "artist": self.release.artist,
             "release_title": self.release.title,
@@ -94,6 +99,17 @@ class NowPlaying:
             "acrid": self.acrid,
             "match_score": self.match_score,
             "cover_image": self.release.cover_image,
+            "next_track": (
+                {
+                    "side": nxt.side,
+                    "track_position": nxt.position,
+                    "track_index": nxt.index,
+                    "track_title": nxt.title,
+                    "duration_ms": nxt.duration_ms,
+                }
+                if nxt is not None
+                else None
+            ),
         }
 
 

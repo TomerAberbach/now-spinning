@@ -14,7 +14,7 @@ from dataclasses import replace
 from enum import Enum, auto
 
 from ..catalog.discogs import Match
-from ..models import Identification, NowPlaying, Release, Track
+from ..models import Identification, NowPlaying
 
 # Treat a resume before this fraction of the current track's expected duration
 # has played as an intra-track quiet passage, not a track boundary.
@@ -80,10 +80,6 @@ class Tracker:
         now = time.monotonic() if now is None else now
         return max(0, int((now - self.now_playing.started_at) * 1000))
 
-    def _track_after(self, release: Release, track: Track) -> Track | None:
-        # ``index`` is 1-based and sequential across the tracklist.
-        return next((t for t in release.tracks if t.index == track.index + 1), None)
-
     def near_track_end(self, *, now: float | None = None) -> bool:
         """True once the playhead is close to the track's expected end."""
         if self.now_playing is None:
@@ -131,7 +127,7 @@ class Tracker:
             return Resume.VERIFY
         if self.now_playing.duration_seeded:
             return Resume.VERIFY_BOUNDARY
-        nxt = self._track_after(self.now_playing.release, self.now_playing.track)
+        nxt = self.now_playing.release.track_after(self.now_playing.track)
         if nxt is None:
             # Past the last track: reality has diverged; re-identify.
             return Resume.REIDENTIFY
