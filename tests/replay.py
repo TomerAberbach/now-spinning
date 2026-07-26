@@ -155,7 +155,7 @@ def drive(data: dict, make_sink, *, durations=None):
             pass
 
         def read_latest(self, frames):
-            # The recorded levels drive rms_dbfs (stubbed); the frame only has
+            # The recorded levels drive band_rms_dbfs (stubbed); the frame only has
             # to exist. Exhaust the source once the last level is reached.
             if _index() >= len(levels) - 1:
                 self.finished = True
@@ -186,7 +186,9 @@ def drive(data: dict, make_sink, *, durations=None):
     fake_time.sleep.side_effect = _sleep
     with (
         mock.patch.object(_orchestrator, "time", fake_time),
-        mock.patch.object(_orchestrator, "rms_dbfs", lambda frame: levels[_index()]),
+        mock.patch.object(
+            _orchestrator, "band_rms_dbfs", lambda frame, rate: levels[_index()]
+        ),
     ):
         orchestrator.run()
 

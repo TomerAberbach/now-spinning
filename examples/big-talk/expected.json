@@ -1,15 +1,15 @@
 {
   "events": [
     {
-      "t": 14.4,
+      "t": 19.6,
       "event": "needle_down"
     },
     {
-      "t": 16.8,
+      "t": 21.7,
       "event": "playing"
     },
     {
-      "t": 28.8,
+      "t": 33.7,
       "event": "playing",
       "track": "A1",
       "title": "On The Wire"
@@ -25,7 +25,11 @@
       "title": "One Night"
     },
     {
-      "t": 405.6,
+      "t": 397.0,
+      "event": "silence"
+    },
+    {
+      "t": 397.0,
       "event": "playing",
       "track": "A3",
       "title": "Slow Burn"
@@ -41,31 +45,27 @@
       "title": "What Were You Thinking"
     },
     {
-      "t": 778.7,
+      "t": 789.0,
       "event": "silence"
     },
     {
-      "t": 778.7,
+      "t": 789.0,
       "event": "playing",
       "track": "A5",
       "title": "Window"
     },
     {
-      "t": 946.5,
-      "event": "silence"
-    },
-    {
-      "t": 946.5,
+      "t": 958.5,
       "event": "playing",
       "track": "A6",
       "title": "Little Less Over You"
     },
     {
-      "t": 1167.5,
+      "t": 1161.3,
       "event": "run_out_groove"
     },
     {
-      "t": 1171.5,
+      "t": 1161.3,
       "event": "idle"
     },
     {
@@ -73,11 +73,11 @@
       "event": "needle_down"
     },
     {
-      "t": 1205.4,
+      "t": 1209.8,
       "event": "playing"
     },
     {
-      "t": 1217.4,
+      "t": 1221.8,
       "event": "playing",
       "track": "B1",
       "title": "Middle Man"
@@ -103,34 +103,34 @@
       "title": "Lucky To Be Stuck With You"
     },
     {
-      "t": 1789.0,
+      "t": 1788.9,
       "event": "silence"
     },
     {
-      "t": 1789.0,
+      "t": 1788.9,
       "event": "playing",
       "track": "B4",
       "title": "Static & Noise"
     },
     {
-      "t": 2016.1,
+      "t": 2015.9,
       "event": "silence"
     },
     {
-      "t": 2016.1,
+      "t": 2015.9,
       "event": "playing",
       "track": "B5",
       "title": "So Myself"
     },
     {
-      "t": 2195.1,
+      "t": 2196.3,
       "event": "run_out_groove"
     },
     {
-      "t": 2207.1,
+      "t": 2200.3,
       "event": "idle"
     }
   ],
-  "acr_calls": 4,
+  "acr_calls": 3,
   "final_state": "idle"
 }

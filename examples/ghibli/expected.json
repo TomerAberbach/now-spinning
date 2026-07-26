@@ -1,0 +1,102 @@
+{
+  "events": [
+    {
+      "t": 19.8,
+      "event": "needle_down"
+    },
+    {
+      "t": 29.0,
+      "event": "playing"
+    },
+    {
+      "t": 41.0,
+      "event": "playing",
+      "track": "A1",
+      "title": "Nausica\u00e4 Of The Valley Of The Wind"
+    },
+    {
+      "t": 644.0,
+      "event": "playing",
+      "track": "A2",
+      "title": "Kiki\u2019s Delivery Service"
+    },
+    {
+      "t": 1182.9,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 1186.9,
+      "event": "idle"
+    },
+    {
+      "t": 1214.4,
+      "event": "needle_down"
+    },
+    {
+      "t": 1235.8,
+      "event": "playing"
+    },
+    {
+      "t": 1247.8,
+      "event": "playing",
+      "track": "B1",
+      "title": "Princess Mononoke"
+    },
+    {
+      "t": 1683.6,
+      "event": "playing",
+      "track": "B2",
+      "title": "The Wind Rises"
+    },
+    {
+      "t": 2060.8,
+      "event": "playing",
+      "track": "B3",
+      "title": "Ponyo On The Cliff By The Sea"
+    },
+    {
+      "t": 2626.9,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 2626.9,
+      "event": "idle"
+    },
+    {
+      "t": 2682.4,
+      "event": "needle_down"
+    },
+    {
+      "t": 2684.1,
+      "event": "playing"
+    },
+    {
+      "t": 2696.1,
+      "event": "playing",
+      "track": "C1",
+      "title": "Castle In The Sky"
+    },
+    {
+      "t": 3027.8,
+      "event": "playing",
+      "track": "C2",
+      "title": "Porco Rosso"
+    },
+    {
+      "t": 3298.2,
+      "event": "playing",
+      "track": "C3",
+      "title": "Howl\u2019s Moving Castle"
+    },
+    {
+      "t": 4009.9,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 4009.9,
+      "event": "idle"
+    }
+  ],
+  "acr_calls": 11,
+  "final_state": "idle"
+}

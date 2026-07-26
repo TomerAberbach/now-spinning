@@ -5,11 +5,11 @@
       "event": "needle_down"
     },
     {
-      "t": 30.9,
+      "t": 31.1,
       "event": "playing"
     },
     {
-      "t": 42.9,
+      "t": 43.1,
       "event": "playing",
       "track": "A1",
       "title": "Fly Me To The Moon"
@@ -55,49 +55,49 @@
       "title": "I Can't Stop Loving You"
     },
     {
-      "t": 881.2,
+      "t": 882.3,
       "event": "run_out_groove"
     },
     {
-      "t": 885.2,
+      "t": 886.3,
       "event": "idle"
     },
     {
-      "t": 919.1,
+      "t": 919.2,
       "event": "needle_down"
     },
     {
-      "t": 920.7,
+      "t": 925.6,
       "event": "playing"
     },
     {
-      "t": 932.7,
+      "t": 937.6,
       "event": "playing",
       "track": "B1",
       "title": "Hello, Dolly!"
     },
     {
-      "t": 1096.0,
+      "t": 1095.8,
       "event": "silence"
     },
     {
-      "t": 1096.0,
+      "t": 1095.8,
       "event": "playing",
       "track": "B2",
       "title": "I Wanna Be Around"
     },
     {
-      "t": 1241.1,
+      "t": 1240.6,
       "event": "silence"
     },
     {
-      "t": 1241.1,
+      "t": 1240.6,
       "event": "playing",
       "track": "B3",
       "title": "The Best Is Yet To Come"
     },
     {
-      "t": 1431.6,
+      "t": 1431.4,
       "event": "playing",
       "track": "B4",
       "title": "The Good Life"
@@ -113,11 +113,11 @@
       "title": "Wives And Lovers"
     },
     {
-      "t": 1750.8,
+      "t": 1752.6,
       "event": "run_out_groove"
     },
     {
-      "t": 1754.8,
+      "t": 1756.6,
       "event": "idle"
     }
   ],

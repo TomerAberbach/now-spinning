@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from record_keeper.audio.levels import NoiseFloorTracker, rms_dbfs
+from record_keeper.audio.levels import NoiseFloorTracker, band_rms_dbfs
 from record_keeper.config import StateConfig
 from record_keeper.models import State
 from record_keeper.state.machine import (
@@ -32,7 +32,7 @@ from record_keeper.state.machine import (
 )
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tests"))
-from album_sim import simulate  # noqa: E402
+from replay import simulate  # noqa: E402
 
 BLOCK_MS = 100
 
@@ -44,7 +44,7 @@ def wav_levels(path: str) -> list[float]:
         data = data.reshape(-1, w.getnchannels())
     block = int(rate * BLOCK_MS / 1000)
     return [
-        round(float(rms_dbfs(data[i : i + block])), 1)
+        round(float(band_rms_dbfs(data[i : i + block], rate)), 1)
         for i in range(0, len(data) - block, block)
     ]
 
@@ -283,11 +283,20 @@ def main() -> int:
     sides = split_sides(machine_pass(levels))
     loose = loose_gap_resumes(levels)
     letters = sorted({t.side for t in tracks})
-    if len(sides) != len(letters):
+    if len(sides) > len(letters):
         raise SystemExit(
-            f"detected {len(sides)} sides but the tracklist has "
-            f"{len(letters)} ({letters}); record one WAV per full session"
+            f"detected {len(sides)} sides but the tracklist has only "
+            f"{len(letters)} ({letters}); check the recording for a false side break"
         )
+    if len(sides) < len(letters):
+        # A multi-disc release rarely gets played through in one sitting; the
+        # sides recorded are taken to be the first ones on the tracklist.
+        print(
+            f"  note: {len(sides)} sides recorded of {len(letters)} ({letters}); "
+            f"treating them as {letters[: len(sides)]}"
+        )
+        letters = letters[: len(sides)]
+        tracks = [t for t in tracks if t.side in letters]
     aligned = []
     for side, letter in zip(sides, letters, strict=True):
         side_tracks = [t for t in tracks if t.side == letter]

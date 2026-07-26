@@ -5,76 +5,76 @@
       "event": "needle_down"
     },
     {
-      "t": 24.3,
+      "t": 42.1,
       "event": "playing"
     },
     {
-      "t": 36.3,
+      "t": 54.1,
       "event": "playing",
       "track": "A1",
       "title": "So What"
     },
     {
-      "t": 590.7,
+      "t": 602.7,
       "event": "silence"
     },
     {
-      "t": 590.7,
+      "t": 602.7,
       "event": "playing",
       "track": "A2",
       "title": "Freddie Freeloader"
     },
     {
-      "t": 1226.3,
+      "t": 1227.1,
       "event": "silence"
     },
     {
-      "t": 1226.3,
+      "t": 1227.1,
       "event": "playing",
       "track": "A3",
       "title": "Blue In Green"
     },
     {
-      "t": 1512.5,
+      "t": 1518.3,
       "event": "run_out_groove"
     },
     {
-      "t": 1524.5,
+      "t": 1522.3,
       "event": "idle"
     },
     {
-      "t": 1573.2,
+      "t": 1576.9,
       "event": "needle_down"
     },
     {
-      "t": 1582.2,
+      "t": 1594.4,
       "event": "playing"
     },
     {
-      "t": 1594.2,
+      "t": 1606.4,
       "event": "playing",
       "track": "B1",
       "title": "Flamenco Sketches"
     },
     {
-      "t": 2166.0,
+      "t": 2164.3,
       "event": "silence"
     },
     {
-      "t": 2166.0,
+      "t": 2164.3,
       "event": "playing",
       "track": "B2",
       "title": "All Blues"
     },
     {
-      "t": 2847.7,
+      "t": 2850.3,
       "event": "run_out_groove"
     },
     {
-      "t": 2859.7,
+      "t": 2854.3,
       "event": "idle"
     }
   ],
-  "acr_calls": 9,
+  "acr_calls": 6,
   "final_state": "idle"
 }

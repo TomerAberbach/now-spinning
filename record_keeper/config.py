@@ -39,14 +39,18 @@ class AudioConfig(BaseModel):
 
 
 class StateConfig(BaseModel):
-    # Level thresholds in dBFS (negative; closer to 0 is louder).
-    silence_threshold_dbfs: float = -55.0  # below this we call it "quiet"
-    music_threshold_dbfs: float = -35.0  # above this we call it "music"
+    # Level thresholds in dBFS (negative; closer to 0 is louder), measured over
+    # the music band (see audio/levels.py), not broadband. Rumble and warp sit
+    # below that band and hold a broadband level up through gaps, so broadband
+    # thresholds cannot be carried over — every number here is 20-30 dB lower
+    # than its broadband equivalent.
+    silence_threshold_dbfs: float = -80.0  # below this we call it "quiet"
+    music_threshold_dbfs: float = -44.0  # above this we call it "music"
     # The loudest a gap's groove noise plausibly gets. Deadband above this is
     # quiet playing (a soft passage, a fading tail), not a gap or run-out:
-    # measured sessions show gap/run-out noise below ~-43 dBFS while quiet
-    # music keeps poking above ~-40.
-    groove_noise_max_dbfs: float = -42.0
+    # across measured sessions gaps and run-out settle onto a groove floor near
+    # -83 dBFS in-band, while even pianissimo playing stays above -60.
+    groove_noise_max_dbfs: float = -66.0
     noise_floor_margin_db: float = 6.0  # quiet-but-above-floor => surface noise
 
     # Timing windows, in seconds.

@@ -12,14 +12,23 @@ which events to send, when to call ACRCloud, and where the playhead is.
 
 ## Frame classification
 
-Every 100 ms block becomes one frame, classified against the thresholds and
-the adaptive noise floor (learned only while `idle`/`stopped`/`run_out_groove`):
+Every 100 ms block becomes one frame. Its level is the RMS **over the music
+band only** (300 Hz – 5 kHz, `audio/levels.py`), not broadband: turntable
+rumble and record warp sit below that band and are often the loudest thing on
+the platter, so a broadband meter barely moves between a pianissimo passage
+and a silent groove. In-band, every measured record's gaps and run-out settle
+onto a groove floor near −83 dBFS while even the quietest playing stays above
+−60. Every threshold below is therefore 20–30 dB lower than its broadband
+equivalent would be.
+
+Frames are classified against those thresholds and the adaptive noise floor
+(learned only while `idle`/`stopped`/`run_out_groove`):
 
 | Class | Meaning |
 |---|---|
-| music | level ≥ `music_threshold_dbfs` (−35) |
-| musicish | level ≥ `groove_noise_max_dbfs` (−42) — music, or deadband too loud to be groove noise (quiet playing) |
-| quiet | level ≤ `silence_threshold_dbfs` (−55) |
+| music | level ≥ `music_threshold_dbfs` (−44) |
+| musicish | level ≥ `groove_noise_max_dbfs` (−66) — music, or deadband too loud to be groove noise (quiet playing) |
+| quiet | level ≤ `silence_threshold_dbfs` (−80) |
 | deadband | between quiet and music — lead-in groove, loud crackle, quiet passages, gap groove noise |
 | surface noise | quiet but > noise floor + `noise_floor_margin_db` — stylus in a groove |
 | true silence | quiet at the floor — needle lifted / turntable off |

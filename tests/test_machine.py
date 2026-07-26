@@ -2,17 +2,19 @@ from record_keeper.config import StateConfig
 from record_keeper.models import State
 from record_keeper.state.machine import StateMachine
 
-# Fixed floor for deterministic classification. With the defaults:
-#   silence_threshold = -55, music_threshold = -35, floor margin = 6.
-# So at floor = -75: "above floor" means level > -69.
-FLOOR = -75.0
+# Fixed floor for deterministic classification. Levels are in-band (see
+# audio/levels.py), so these sit well below broadband readings. With the
+# defaults: silence_threshold = -72, music_threshold = -44, groove-noise
+# bound = -66, floor margin = 6. So at floor = -95: "above floor" means
+# level > -89.
+FLOOR = -95.0
 DT = 0.1  # 100 ms analysis frames
 
-MUSIC = -20.0  # >= music threshold
-QUIET_MUSIC = -40.0  # deadband, but above the groove-noise bound: quiet playing
-LEAD_IN = -50.0  # not silent, not music: a needle-drop / lead-in groove
-SURFACE = -65.0  # quiet, but above the floor → surface noise / run-out
-SILENCE = -90.0  # true silence, at/below the floor
+MUSIC = -30.0  # >= music threshold
+QUIET_MUSIC = -55.0  # deadband, but above the groove-noise bound: quiet playing
+LEAD_IN = -68.0  # not silent, not music: a needle-drop / lead-in groove
+SURFACE = -80.0  # quiet, but above the floor → surface noise / run-out
+SILENCE = -110.0  # true silence, at/below the floor
 
 
 def drive(machine, segments, floor=FLOOR):

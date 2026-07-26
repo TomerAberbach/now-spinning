@@ -3,8 +3,16 @@ import numpy as np
 from record_keeper.audio.levels import (
     SILENCE_FLOOR_DBFS,
     NoiseFloorTracker,
+    band_rms_dbfs,
     rms_dbfs,
 )
+
+RATE = 44100
+
+
+def _sine(hz: float, amplitude: int = 32767, seconds: float = 1.0) -> np.ndarray:
+    t = np.linspace(0, seconds, int(RATE * seconds), endpoint=False)
+    return (amplitude * np.sin(2 * np.pi * hz * t)).astype(np.int16)
 
 
 def test_silence_returns_floor():
@@ -33,6 +41,49 @@ def test_multichannel_is_flattened():
     mono = (10000 * np.ones(1000)).astype(np.int16)
     stereo = np.stack([mono, mono], axis=1)
     assert abs(rms_dbfs(mono) - rms_dbfs(stereo)) < 1e-6
+
+
+def test_band_level_matches_plain_rms_inside_the_band():
+    # A tone in the middle of the band loses nothing, so the band measurement
+    # is directly comparable to a plain RMS reading.
+    sine = _sine(1000)
+    assert abs(band_rms_dbfs(sine, RATE) - rms_dbfs(sine)) < 0.1
+
+
+def test_band_level_rejects_rumble_below_the_band():
+    # Turntable rumble and warp live here and say nothing about playback.
+    assert band_rms_dbfs(_sine(40), RATE) < -60.0
+
+
+def test_band_level_rejects_hiss_above_the_band():
+    assert band_rms_dbfs(_sine(12000), RATE) < -60.0
+
+
+def test_rumble_hides_a_quiet_passage_from_plain_rms_but_not_the_band():
+    # The Ghibli failure in miniature: pianissimo music 30 dB down, under
+    # rumble loud enough that broadband reads it as though nothing changed.
+    # Amplitudes stay clear of full scale: clipping their sum would splatter
+    # harmonics across the band and the rumble would no longer be out of it.
+    quiet_music = _sine(1000, amplitude=600)
+    rumble = _sine(40, amplitude=20000)
+    both = (quiet_music.astype(np.int32) + rumble).astype(np.int16)
+
+    assert rms_dbfs(both) - rms_dbfs(rumble) < 1.0
+    assert band_rms_dbfs(both, RATE) - band_rms_dbfs(quiet_music, RATE) < 1.0
+
+
+def test_band_level_averages_channels():
+    mono = _sine(1000)
+    stereo = np.stack([mono, mono], axis=1)
+    assert abs(band_rms_dbfs(mono, RATE) - band_rms_dbfs(stereo, RATE)) < 1e-6
+
+
+def test_band_level_of_silence_returns_floor():
+    assert band_rms_dbfs(np.zeros(1000, dtype=np.int16), RATE) == SILENCE_FLOOR_DBFS
+
+
+def test_band_level_of_empty_frame_returns_floor():
+    assert band_rms_dbfs(np.zeros(0, dtype=np.int16), RATE) == SILENCE_FLOOR_DBFS
 
 
 def test_noise_floor_drops_quickly_to_quiet_minimum():

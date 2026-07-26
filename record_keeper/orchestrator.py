@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from .audio import frames_for
 from .audio.capture import AudioSource
-from .audio.levels import NoiseFloorTracker, rms_dbfs
+from .audio.levels import NoiseFloorTracker, band_rms_dbfs
 from .audio.sampler import build_sample
 from .catalog.discogs import Collection
 from .catalog.durations import DurationCache
@@ -623,7 +623,7 @@ class Orchestrator:
             while self._running:
                 now = time.monotonic()
                 frame = self._source.read_latest(block_frames)
-                level = rms_dbfs(frame)
+                level = band_rms_dbfs(frame, cfg.audio.sample_rate)
                 if self._machine.state in _FLOOR_LEARN_STATES:
                     self._floor.update(level)
                 floor = self._floor.floor_dbfs if self._floor.learned else None

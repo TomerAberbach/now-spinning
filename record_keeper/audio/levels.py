@@ -4,6 +4,14 @@ The state machine tells three things apart: true silence (idle), faint surface
 noise / run-out groove, and music. Absolute thresholds separate music from
 quiet, but whether quiet is truly silent or just a run-out groove depends on the
 record and system, so the noise floor is learned adaptively.
+
+Level is measured over the band music occupies, not broadband. Below that band
+sit turntable rumble and record warp, which carry no indication that music is
+playing yet are often the loudest thing on the platter: measured across four
+records, a run-out groove reads within a few dB of the music broadband while
+sitting 25-30 dB below it in-band. Broadband, then, a quiet passage and a gap
+are indistinguishable; in-band, every record's gaps and run-out land on the
+same groove floor near -83 dBFS while even pianissimo playing stays above -60.
 """
 
 from __future__ import annotations
@@ -16,6 +24,12 @@ import numpy as np
 _FULL_SCALE = 32768.0
 # dBFS reported for a buffer with no energy (avoids -inf).
 SILENCE_FLOOR_DBFS = -120.0
+
+# The band the level is measured over. The low edge clears rumble and warp
+# (both concentrated below ~100 Hz) with margin; the high edge clears the
+# surface hiss and click energy that dominates a silent groove, while keeping
+# the range where orchestral and vocal fundamentals actually live.
+MUSIC_BAND_HZ = (300.0, 5000.0)
 
 
 def rms_dbfs(frame: np.ndarray) -> float:
@@ -38,6 +52,47 @@ def rms_dbfs(frame: np.ndarray) -> float:
     return max(SILENCE_FLOOR_DBFS, 20.0 * np.log10(rms))
 
 
+def band_rms_dbfs(
+    frame: np.ndarray,
+    sample_rate: int,
+    band: tuple[float, float] = MUSIC_BAND_HZ,
+) -> float:
+    """Return a frame's RMS level in dBFS, restricted to ``band``.
+
+    Accepts mono or multi-channel int16/float arrays; channels are averaged so
+    a mostly-mono groove doesn't read twice its level.
+
+    Measured by summing power over the band's spectrum rather than filtering
+    in the time domain: a filter would have to carry state between frames to
+    avoid edge transients, and the transform is the cheaper of the two here.
+    """
+    if frame.size == 0:
+        return SILENCE_FLOOR_DBFS
+
+    samples = frame.astype(np.float64)
+    if samples.ndim > 1:
+        samples = samples.mean(axis=1)
+    if np.issubdtype(frame.dtype, np.integer):
+        samples = samples / _FULL_SCALE
+    if samples.size < 2:
+        return SILENCE_FLOOR_DBFS
+
+    # Taper the frame so a partial cycle at either edge doesn't smear energy
+    # across the whole spectrum and swamp a quiet band.
+    window = np.hanning(samples.size)
+    spectrum = np.abs(np.fft.rfft(samples * window)) ** 2
+    freqs = np.fft.rfftfreq(samples.size, 1.0 / sample_rate)
+
+    low, high = band
+    selected = (freqs >= low) & (freqs < high)
+    # Parseval, with the window's power removed so the result is the band's
+    # share of mean square and stays comparable to a plain RMS.
+    power = 2.0 * spectrum[selected].sum() / (samples.size * np.dot(window, window))
+    if power <= 0.0:
+        return SILENCE_FLOOR_DBFS
+    return max(SILENCE_FLOOR_DBFS, 10.0 * np.log10(power))
+
+
 @dataclass
 class NoiseFloorTracker:
     """Tracks the quietest *sustained* level seen: the true noise floor.
@@ -48,7 +103,9 @@ class NoiseFloorTracker:
     """
 
     floor_dbfs: float = SILENCE_FLOOR_DBFS
-    quiet_threshold_dbfs: float = -45.0  # only learn from frames below this
+    # Only learn from frames below this. Sits under the quietest playing so a
+    # soft passage misread as a gap can't drag the floor up toward the music.
+    quiet_threshold_dbfs: float = -65.0
     attack: float = 0.5  # weight toward a newly-seen lower level
     # Weight toward rising back up. Must converge within seconds at ~10 fps:
     # a floor seeded during turntable-off silence must climb to the turntable-on

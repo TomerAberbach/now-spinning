@@ -29,7 +29,7 @@ record_keeper/
   orchestrator.py    # the analysis/decision loop tying every subsystem together
   config.py          # pydantic-settings: config.toml + .env, validated at startup
   models.py          # State enum + Release/Track/Identification/NowPlaying/Transition
-  audio/             # capture (ring buffer), levels (dBFS + noise floor), sampler, file replay
+  audio/             # capture (ring buffer), levels (in-band dBFS + noise floor), sampler, file replay
   identify/          # acrcloud.py: HMAC-signed multipart identify request (no SDK)
   catalog/           # discogs.py (fetch/cache/fuzzy-match) + tracklist.py (parse positions/durations)
                      # + durations.py (observed-duration cache, overlay, mismatch report)
@@ -75,6 +75,15 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
 - **`audio.capture.AudioSource` is a Protocol**; `DeviceCapture` (live) and
   `FileSource` (WAV replay) are interchangeable. Anything reading audio should
   depend on the protocol, not a concrete source.
+- **Levels are measured in-band, not broadband** (`audio/levels.py`
+  `band_rms_dbfs`, 300 Hz – 5 kHz). Rumble and warp sit below that band and
+  are often louder than the music, so broadband a quiet passage and a silent
+  groove read alike — the failure that made a symphonic record flap between
+  `playing` and `silence` every few seconds. In-band, gaps and run-out land on
+  a groove floor near −83 dBFS across every measured record while the quietest
+  playing stays above −60. Every `[state]` threshold lives in this domain and
+  is 20–30 dB below its broadband equivalent; don't mix the two, and note that
+  `examples/*/data.json` level traces are in-band too.
 - **State machine timing vs. timestamps:** `StateMachine.step` takes a *monotonic*
   `now` for all timing/debounce math; the emitted `Transition.at` is wall-clock
   (UTC) for the webhook `occurred_at`. Don't conflate the two clocks.
