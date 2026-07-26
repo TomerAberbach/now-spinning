@@ -15,7 +15,7 @@ SURFACE = -65.0  # quiet, but above the floor → surface noise / run-out
 SILENCE = -90.0  # true silence, at/below the floor
 
 
-def drive(machine, segments):
+def drive(machine, segments, floor=FLOOR):
     """Feed (level, seconds, at_end_of_side) segments; collect transitions.
 
     Returns the target states the machine entered, in order.
@@ -25,7 +25,7 @@ def drive(machine, segments):
     for level, seconds, at_end in segments:
         steps = max(1, round(seconds / DT))
         for _ in range(steps):
-            transition = machine.step(level, FLOOR, t, at_end_of_side=at_end)
+            transition = machine.step(level, floor, t, at_end_of_side=at_end)
             if transition is not None:
                 transitions.append(transition.next)
             t += DT
@@ -276,3 +276,17 @@ def test_run_out_requires_surface_noise_else_stopped():
     order = drive(machine, [(MUSIC, 0.5, True), (SILENCE, 9.0, True)])
     assert State.RUN_OUT_GROOVE not in order
     assert State.STOPPED in order
+
+
+def test_unlearned_floor_surface_noise_at_end_of_side_reads_stopped():
+    machine = StateMachine(StateConfig(), initial=State.PLAYING)
+    # No learned floor (None): surface noise can't be told from true silence,
+    # so the quiet stretch resolves to stopped instead of run-out.
+    order = drive(machine, [(MUSIC, 0.5, True), (SURFACE, 9.0, True)], floor=None)
+    assert order == [State.STOPPED]
+
+
+def test_run_out_groove_settles_to_idle_without_learned_floor():
+    machine = StateMachine(StateConfig(), initial=State.RUN_OUT_GROOVE)
+    order = drive(machine, [(SURFACE, 9.0, True)], floor=None)
+    assert order == [State.IDLE]

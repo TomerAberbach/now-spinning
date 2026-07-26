@@ -193,7 +193,7 @@ class StateMachine:
     def step(
         self,
         level_dbfs: float,
-        floor_dbfs: float,
+        floor_dbfs: float | None,
         now: float,
         *,
         at_end_of_side: bool = False,
@@ -380,10 +380,14 @@ class StateMachine:
 
     # -- frame classification -------------------------------------------------
 
-    def _classify(self, level_dbfs: float, floor_dbfs: float) -> _Frame:
+    def _classify(self, level_dbfs: float, floor_dbfs: float | None) -> _Frame:
+        # No learned floor (``None``): surface noise and true silence can't be
+        # told apart, so no quiet frame reads as above-floor. Quiet stretches
+        # then resolve toward stopped/idle, where the floor gets learned.
         return _Frame(
             music=level_dbfs >= self._config.music_threshold_dbfs,
             quiet=level_dbfs <= self._config.silence_threshold_dbfs,
-            above_floor=level_dbfs > floor_dbfs + self._config.noise_floor_margin_db,
+            above_floor=floor_dbfs is not None
+            and level_dbfs > floor_dbfs + self._config.noise_floor_margin_db,
             musicish=level_dbfs >= self._config.groove_noise_max_dbfs,
         )

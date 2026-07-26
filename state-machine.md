@@ -13,7 +13,7 @@ which events to send, when to call ACRCloud, and where the playhead is.
 ## Frame classification
 
 Every 100 ms block becomes one frame, classified against the thresholds and
-the adaptive noise floor (learned only while `idle`/`stopped`):
+the adaptive noise floor (learned only while `idle`/`stopped`/`run_out_groove`):
 
 | Class | Meaning |
 |---|---|
@@ -23,6 +23,15 @@ the adaptive noise floor (learned only while `idle`/`stopped`):
 | deadband | between quiet and music — lead-in groove, loud crackle, quiet passages, gap groove noise |
 | surface noise | quiet but > noise floor + `noise_floor_margin_db` — stylus in a groove |
 | true silence | quiet at the floor — needle lifted / turntable off |
+
+Until a floor has actually been learned (a session that goes straight to
+playing, or an input that starts digitally dead), the surface-noise/true-
+silence split is unavailable: no quiet frame reads as surface noise, so long
+quiet resolves toward `stopped`/`idle`, where the floor gets learned. Learning
+during `run_out_groove` serves the same recovery — a lifted needle's residual
+noise must become the floor or the run-out never settles — and means a stylus
+left looping slowly inflates the floor toward the groove noise until the
+run-out reads as silence and settles to `idle` on its own.
 
 *Density*, not any single frame, tells quiet playing from gap/run-out groove
 noise: quiet passages keep ≥ ~25% of frames above the groove bound, while real

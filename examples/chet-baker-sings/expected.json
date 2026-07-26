@@ -61,7 +61,7 @@
       "event": "run_out_groove"
     },
     {
-      "t": 1309.0,
+      "t": 1317.0,
       "event": "idle"
     },
     {
@@ -151,8 +151,12 @@
     {
       "t": 2739.0,
       "event": "run_out_groove"
+    },
+    {
+      "t": 2743.0,
+      "event": "idle"
     }
   ],
   "acr_calls": 5,
-  "final_state": "run_out_groove"
+  "final_state": "idle"
 }

@@ -22,9 +22,13 @@ from .state.tracker import Resume, Tracker
 log = logging.getLogger("record_keeper")
 
 # The noise floor is what the system sounds like when nothing is playing, so it
-# learns only in these states; otherwise inter-track gaps and run-out surface
-# noise would inflate it until they no longer read as above-floor.
-_FLOOR_LEARN_STATES = {State.IDLE, State.STOPPED}
+# learns only in these states; otherwise inter-track gaps would inflate it
+# until they no longer read as above-floor. run_out_groove learns too: a lifted
+# needle's residual noise must become the floor or run-out never settles to
+# idle, and a stylus left looping merely inflates the floor toward the groove
+# noise until the run-out reads as silence and settles — which is what an
+# unattended side end should do.
+_FLOOR_LEARN_STATES = {State.IDLE, State.STOPPED, State.RUN_OUT_GROOVE}
 
 # Each identify retry waits this much longer than the last (fractions of
 # sample_s): back-to-back retries would all sample the same generic intro that
@@ -574,17 +578,16 @@ class Orchestrator:
                 frame = self._source.read_latest(block_frames)
                 level = rms_dbfs(frame)
                 if self._machine.state in _FLOOR_LEARN_STATES:
-                    floor = self._floor.update(level)
-                else:
-                    floor = self._floor.floor_dbfs
+                    self._floor.update(level)
+                floor = self._floor.floor_dbfs if self._floor.learned else None
                 # Once a second in verbose mode, show the numbers the state
                 # machine is acting on, the key data for tuning thresholds.
                 if now - last_level_log >= 1.0:
                     last_level_log = now
                     log.debug(
-                        "level=%.1f dBFS floor=%.1f dBFS state=%s",
+                        "level=%.1f dBFS floor=%s state=%s",
                         level,
-                        floor,
+                        "unlearned" if floor is None else f"{floor:.1f} dBFS",
                         self._machine.state.value,
                     )
                 transition = self._machine.step(

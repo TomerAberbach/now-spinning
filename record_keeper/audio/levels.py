@@ -58,6 +58,17 @@ class NoiseFloorTracker:
 
     _initialized: bool = False
 
+    @property
+    def learned(self) -> bool:
+        """Whether a real floor has been observed.
+
+        False until a quiet frame has been fed, and while the estimate still
+        sits at the silence sentinel (a digitally dead input, not a measured
+        floor). An unlearned floor cannot separate surface noise from true
+        silence and should not be used for that comparison.
+        """
+        return self._initialized and self.floor_dbfs > SILENCE_FLOOR_DBFS
+
     def update(self, level_dbfs: float) -> float:
         """Feed one frame's level; return the current floor estimate."""
         if level_dbfs > self.quiet_threshold_dbfs:

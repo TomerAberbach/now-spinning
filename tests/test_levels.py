@@ -59,3 +59,24 @@ def test_noise_floor_rises_only_slowly():
     tracker.update(-50.0)  # still quiet, but higher than the floor
     # Decay is tiny, so the floor barely moves up.
     assert tracker.floor_dbfs < -79.0
+
+
+def test_floor_unlearned_until_a_quiet_frame_is_seen():
+    tracker = NoiseFloorTracker(quiet_threshold_dbfs=-45.0)
+    assert not tracker.learned
+    tracker.update(-60.0)
+    assert tracker.learned
+
+
+def test_floor_stays_unlearned_on_digitally_dead_input():
+    tracker = NoiseFloorTracker(quiet_threshold_dbfs=-45.0)
+    # Digital zero reports the silence sentinel, not a measured floor.
+    tracker.update(SILENCE_FLOOR_DBFS)
+    assert not tracker.learned
+
+
+def test_floor_learns_once_real_noise_follows_digital_silence():
+    tracker = NoiseFloorTracker(quiet_threshold_dbfs=-45.0)
+    tracker.update(SILENCE_FLOOR_DBFS)
+    tracker.update(-90.0)
+    assert tracker.learned
