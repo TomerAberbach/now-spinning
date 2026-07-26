@@ -130,6 +130,11 @@ Identification itself ("identify once per track, then track locally"):
   drop; up to `identify_max_attempts` tries with growing spacing (~12 s,
   30 s, 54 s) and full-ring clips on retries; later attempts sample past
   fingerprint-hostile intros.
+- Audio bound for ACR is filtered before it is downsampled to 8 kHz.
+  Interpolation alone barely attenuates anything above the new Nyquist, so
+  vinyl's broadband high end would fold back onto the music as a
+  full-strength ghost — enough to lose a quiet intro, or to fingerprint as
+  some other record entirely.
 - A match must score ≥ `min_score`, or ≥ `min_score_in_collection` when it
   fuzzy-matches a release in the Discogs collection (owning the record is a
   strong prior). Featured-artist credit lists match the primary credit, and a
