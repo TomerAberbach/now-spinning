@@ -13,7 +13,7 @@ ring_s = 20.0     # ring buffer capacity; must be >= sample_s
 
 [acr]
 # ACR_HOST in .env usually sets host; this is the fallback.
-host = "identify-eu-west-1.acrcloud.com"
+host = "identify-us-west-2.acrcloud.com"
 timeout_s = 10.0
 min_score = 50.0        # ACR score (0-100) below which we re-identify
 min_score_in_collection = 25.0  # lower bar when the match is in the collection
