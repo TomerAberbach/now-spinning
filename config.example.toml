@@ -17,7 +17,8 @@ host = "identify-us-west-2.acrcloud.com"
 timeout_s = 10.0
 min_score = 50.0        # ACR score (0-100) below which we re-identify
 min_score_in_collection = 25.0  # lower bar when the match is in the collection
-identify_max_attempts = 3   # identify retries per entry into "playing"
+identify_max_attempts = 6   # identify attempts per entry into "playing"
+                            # (~12s, 30s, 54s, 84s, 120s, 162s in: a whole track)
 overrun_grace_s = 10.0      # playhead past track end + this => re-identify (gapless segue)
 
 [discogs]

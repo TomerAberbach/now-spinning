@@ -34,6 +34,22 @@ _FLOOR_LEARN_STATES = {State.IDLE, State.STOPPED, State.RUN_OUT_GROOVE}
 # sample_s): back-to-back retries would all sample the same generic intro that
 # just failed to fingerprint, but drifting too deep costs context latency.
 _IDENTIFY_RETRY_GROWTH = 0.5
+# Ceiling on that growth, so a budget large enough to span a whole track still
+# samples it regularly rather than leaving minutes unexamined at the end.
+_IDENTIFY_RETRY_MAX_S = 45.0
+
+# How many times a resumed playback may push a due identification back before
+# it fires anyway. Sampling the moment music returns would clip the quiet
+# stretch that just interrupted it, but a track flapping in and out of quiet
+# must not defer its identification forever: a contaminated clip that probably
+# fails still beats never asking.
+_MAX_IDENTIFY_DEFERRALS = 3
+
+# Attempts a held gap waits for its arbitration before going out anyway.
+# Identification keeps trying past this, but the events can't be withheld for
+# the whole budget: a webhook minutes late is worse than one a later match
+# corrects.
+_ARBITRATION_MAX_ATTEMPTS = 3
 
 # A run_out_groove must survive this long before we announce it: a last
 # track's quiet fade can blip into run-out and right back (real blips revert
@@ -56,6 +72,7 @@ class _PendingIdentify:
 
     due: float
     attempts: int = 0
+    deferrals: int = 0  # times a resume pushed `due` back off a quiet stretch
 
 
 @dataclass
@@ -253,6 +270,24 @@ class Orchestrator:
             delay = self._config.audio.sample_s
         self._pending_identify = _PendingIdentify(due=now + delay)
 
+    def _defer_identify(self, now: float) -> None:
+        """Hold a due identification back until the ring refills with music.
+
+        A pending identification keeps its due time across the quiet stretch
+        that interrupted it, so by the time playback resumes the clip it would
+        send is mostly that silence and the audio before it. Wait a full
+        sample instead — but only so many times, or a flapping track could
+        defer its identification for the whole side.
+        """
+        pending = self._pending_identify
+        if pending is None or pending.deferrals >= _MAX_IDENTIFY_DEFERRALS:
+            return
+        deferred = now + self._config.audio.sample_s
+        if deferred <= pending.due:
+            return
+        pending.due = deferred
+        pending.deferrals += 1
+
     def _poll_identify(self, now: float) -> None:
         """Run a due identification; retry later or give up on failure."""
         pending = self._pending_identify
@@ -285,10 +320,17 @@ class Orchestrator:
             # emitting beats swallowing a real one.
             self._flush_pending_gap(now)
         else:
+            if pending.attempts >= _ARBITRATION_MAX_ATTEMPTS:
+                # Out of patience: send the held events and let a later match
+                # correct the track with a playing update.
+                self._flush_pending_gap(now)
             # Growing spacing drifts later attempts past a fingerprint-hostile
-            # intro and into the track proper.
-            pending.due = now + self._config.audio.sample_s * (
-                1 + _IDENTIFY_RETRY_GROWTH * pending.attempts
+            # intro and into the track proper; the cap keeps the tail of a long
+            # budget sampling regularly rather than trailing off.
+            pending.due = now + min(
+                self._config.audio.sample_s
+                * (1 + _IDENTIFY_RETRY_GROWTH * pending.attempts),
+                _IDENTIFY_RETRY_MAX_S,
             )
 
     def _check_overrun(self, now: float) -> None:
@@ -326,6 +368,11 @@ class Orchestrator:
 
     def _handle(self, transition: Transition, now: float) -> None:
         target = transition.next
+
+        if target is State.PLAYING:
+            # Music is back. Any identification still carrying a due time from
+            # before the quiet stretch would sample straight through it.
+            self._defer_identify(now)
 
         if target is State.SILENCE and transition.prev is State.PLAYING:
             if self._pending_gap is not None:

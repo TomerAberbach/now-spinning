@@ -95,10 +95,12 @@ and a confirmed track change also counting as that track's one verify.
 Arbitrated-real events go out back-dated to when they happened; when
 identification gives up, they are sent, not swallowed. A fresh quiet spell
 while holding folds into the original held gap, but the arbitrating
-identification keeps its schedule, so a very quiet next track (each flap
-re-deferring it) can't starve the arbitration. An identification a held gap
-interrupted resumes with its attempt budget intact once the gap proves
-spurious.
+identification keeps its schedule (bar the bounded resume deferral), so a
+very quiet next track can't starve the arbitration. An identification a held
+gap interrupted resumes with its attempt budget intact once the gap proves
+spurious. Held events don't wait out the whole identify budget: after three
+failed attempts they go out anyway, and a later match corrects the track with
+a playing update.
 
 A `→ run_out_groove` is likewise held ~12 s before announcing: a last track's
 quiet fade can blip into run-out and right back (real blips revert within
@@ -127,14 +129,21 @@ flowchart TD
 Identification itself ("identify once per track, then track locally"):
 
 - Deferred `sample_s` after `playing` so the clip is music, not the needle
-  drop; up to `identify_max_attempts` tries with growing spacing (~12 s,
-  30 s, 54 s) and full-ring clips on retries; later attempts sample past
-  fingerprint-hostile intros.
+  drop; up to `identify_max_attempts` tries with growing, capped spacing
+  (~12 s, 30 s, 54 s, 84 s, 120 s, 162 s) and full-ring clips on retries.
+  The budget spans a whole track rather than its first minute: a
+  fingerprint-hostile intro must not cost the track, and later attempts
+  sample past it.
 - Audio bound for ACR is filtered before it is downsampled to 8 kHz.
   Interpolation alone barely attenuates anything above the new Nyquist, so
   vinyl's broadband high end would fold back onto the music as a
   full-strength ghost — enough to lose a quiet intro, or to fingerprint as
   some other record entirely.
+- A resume pushes a due identification back a full `sample_s` (at most three
+  times) so the clip holds music rather than the quiet stretch that
+  interrupted it. Firing at the resume samples mostly gap and the audio
+  before it, which reads as the *previous* track and arbitrates a real
+  boundary away.
 - A match must score ≥ `min_score`, or ≥ `min_score_in_collection` when it
   fuzzy-matches a release in the Discogs collection (owning the record is a
   strong prior). Featured-artist credit lists match the primary credit, and a

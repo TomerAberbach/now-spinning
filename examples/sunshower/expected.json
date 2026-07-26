@@ -25,21 +25,21 @@
       "title": "L.A."
     },
     {
-      "t": 436.2,
+      "t": 454.4,
       "event": "silence"
     },
     {
-      "t": 436.2,
+      "t": 454.4,
       "event": "playing",
       "track": "A3",
       "title": "Let Me Hold You"
     },
     {
-      "t": 665.6,
+      "t": 673.5,
       "event": "silence"
     },
     {
-      "t": 665.6,
+      "t": 673.5,
       "event": "playing",
       "track": "A4",
       "title": "Let Me Hold You (Reprise)"
@@ -55,11 +55,11 @@
       "title": "Jessie"
     },
     {
-      "t": 996.7,
+      "t": 1020.5,
       "event": "silence"
     },
     {
-      "t": 996.7,
+      "t": 1020.5,
       "event": "playing",
       "track": "A6",
       "title": "Alright"
@@ -107,21 +107,21 @@
       "title": "Let Me Hold You (Live in L.A.)"
     },
     {
-      "t": 2079.7,
+      "t": 2091.7,
       "event": "silence"
     },
     {
-      "t": 2079.7,
+      "t": 2091.7,
       "event": "playing",
       "track": "B4",
       "title": "Jessie (Live in L.A.)"
     },
     {
-      "t": 2336.2,
+      "t": 2358.9,
       "event": "silence"
     },
     {
-      "t": 2336.2,
+      "t": 2358.9,
       "event": "playing",
       "track": "B5",
       "title": "Alright (Live in L.A.)"

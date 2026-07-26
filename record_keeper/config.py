@@ -110,7 +110,11 @@ class AcrConfig(BaseModel):
     # sessions show correct collection-confirmed guesses down to ~31; a wrong
     # guess almost never fuzzy-matches an owned artist+title anyway.
     min_score_in_collection: float = 25.0
-    identify_max_attempts: int = Field(default=3, ge=1)  # per entry into playing
+    # Attempts per entry into playing. Enough to span a whole LP track rather
+    # than only its first minute: a track whose intro won't fingerprint is
+    # otherwise abandoned while minutes of identifiable audio still play. Only
+    # a track that never matches spends the whole budget.
+    identify_max_attempts: int = Field(default=6, ge=1)
     # Playhead this far past the track's expected end with no gap seen means a
     # gapless transition was probably missed: re-identify to resync.
     overrun_grace_s: float = Field(default=10.0, ge=0)

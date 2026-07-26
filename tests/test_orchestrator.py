@@ -265,29 +265,78 @@ class _RecordingSource(_FakeSource):
         return super().read_seconds(seconds)
 
 
-def test_identify_retries_back_off_and_send_longer_samples():
-    source = _RecordingSource()
-    orchestrator = Orchestrator(
+def failing_orchestrator(source=None):
+    return Orchestrator(
         Config(),
-        source=source,
+        source=source or _RecordingSource(),
         collection=_FakeCollection(None),
         acr=_FakeAcr(None),  # every attempt fails
         events=EventDispatcher([FakeSink()]),
     )
+
+
+def test_identify_retries_back_off_and_send_longer_samples():
+    source = _RecordingSource()
+    orchestrator = failing_orchestrator(source)
     orchestrator._machine.state = State.PLAYING
     orchestrator._schedule_identify(0.0)  # due at sample_s = 12
 
-    orchestrator._poll_identify(12.0)
-    assert orchestrator._pending_identify.due == 12.0 + 12.0 * 1.5  # 30
+    attempted = []
+    while orchestrator._pending_identify is not None:
+        attempted.append(orchestrator._pending_identify.due)
+        orchestrator._poll_identify(attempted[-1])
 
-    orchestrator._poll_identify(30.0)
-    assert orchestrator._pending_identify.due == 30.0 + 12.0 * 2.0  # 54
-
-    orchestrator._poll_identify(54.0)
-    assert orchestrator._pending_identify is None  # budget spent
-
+    # Spacing grows off sample_s, capped, spanning a whole track rather than
+    # only its first minute.
+    assert attempted == [12.0, 30.0, 54.0, 84.0, 120.0, 162.0]
     # First attempt samples sample_s; retries send the whole ring.
-    assert source.requested == [12.0, 20.0, 20.0]
+    assert source.requested == [12.0] + [20.0] * 5
+
+
+def test_retry_spacing_stops_growing_at_the_cap():
+    orchestrator = failing_orchestrator()
+    orchestrator._config.acr.identify_max_attempts = 12
+    orchestrator._machine.state = State.PLAYING
+    orchestrator._schedule_identify(0.0)
+
+    gaps = []
+    while orchestrator._pending_identify is not None:
+        due = orchestrator._pending_identify.due
+        orchestrator._poll_identify(due)
+        if orchestrator._pending_identify is not None:
+            gaps.append(orchestrator._pending_identify.due - due)
+
+    assert max(gaps) == 45.0  # _IDENTIFY_RETRY_MAX_S
+    assert gaps[-1] == 45.0
+
+
+def test_resume_defers_an_identification_that_came_due_during_the_gap():
+    orchestrator = failing_orchestrator()
+    orchestrator._tracker.seed(
+        Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
+    )
+    orchestrator._schedule_identify(0.0)  # due at 12
+
+    gap_at(orchestrator, now=5.0)
+    resume_at(orchestrator, now=40.0)
+
+    # Firing at the resume would clip the 35 s of silence the ring now holds.
+    assert orchestrator._pending_identify.due == 40.0 + 12.0
+
+
+def test_repeated_flapping_stops_deferring_the_identification():
+    orchestrator = failing_orchestrator()
+    orchestrator._machine.state = State.PLAYING
+    orchestrator._schedule_identify(0.0)
+
+    for start in (5.0, 25.0, 45.0, 65.0, 85.0):
+        gap_at(orchestrator, now=start)
+        resume_at(orchestrator, now=start + 10.0)
+
+    # Deferred three times, then left alone: a quiet track must not postpone
+    # its identification for the whole side.
+    assert orchestrator._pending_identify.deferrals == 3
+    assert orchestrator._pending_identify.due == 75.0 + 12.0  # the third resume
 
 
 # -- gaps held before any identification ---------------------------------------
@@ -342,17 +391,19 @@ def test_contextless_gap_emitted_when_identified_track_starts_after_it():
     assert notifier.sent[1][1]["track_title"] == "One"
 
 
-def test_contextless_gap_flushed_when_identification_gives_up():
+def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience():
     orchestrator, notifier = unseeded_orchestrator(None)  # every attempt fails
 
     gap_at(orchestrator, now=27.0)
     resume_at(orchestrator, now=37.0)  # identify due at 49
     orchestrator._poll_identify(49.0)
     orchestrator._poll_identify(67.0)
-    orchestrator._poll_identify(91.0)  # third attempt: give up
+    orchestrator._poll_identify(91.0)  # third attempt: stop withholding
 
     states = [state for state, _ in notifier.sent]
     assert states == [State.SILENCE, State.PLAYING]
+    # Identification carries on with the rest of its budget.
+    assert orchestrator._pending_identify is not None
 
 
 def test_seeded_boundary_gap_dropped_when_acr_confirms_the_same_track():

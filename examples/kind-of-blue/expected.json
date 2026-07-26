@@ -25,11 +25,11 @@
       "title": "Freddie Freeloader"
     },
     {
-      "t": 1193.2,
+      "t": 1226.3,
       "event": "silence"
     },
     {
-      "t": 1193.2,
+      "t": 1226.3,
       "event": "playing",
       "track": "A3",
       "title": "Blue In Green"
@@ -57,11 +57,11 @@
       "title": "Flamenco Sketches"
     },
     {
-      "t": 2154.0,
+      "t": 2166.0,
       "event": "silence"
     },
     {
-      "t": 2154.0,
+      "t": 2166.0,
       "event": "playing",
       "track": "B2",
       "title": "All Blues"
@@ -75,6 +75,6 @@
       "event": "idle"
     }
   ],
-  "acr_calls": 10,
+  "acr_calls": 9,
   "final_state": "idle"
 }
