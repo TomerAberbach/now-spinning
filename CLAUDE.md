@@ -14,6 +14,7 @@ uv run record-keeper -c config.toml    # live capture
 uv run record-keeper -c config.toml --file side-a.wav -v   # offline WAV replay
 uv run record-keeper -c config.toml --durations-report     # observed vs Discogs durations
 uv run pytest tests/test_machine.py    # run a single test file (prefer this)
+UPDATE_SNAPSHOTS=1 uv run pytest tests/test_eink_snapshots.py tests/test_eink_screens.py  # regenerate e-ink goldens
 uv run ruff format --check .           # formatting check (CI gate)
 uv run ruff check .                    # lint (CI gate)
 ```
@@ -35,11 +36,21 @@ record_keeper/
   state/             # machine.py (transition rules) + tracker.py (local playhead)
   notify/            # events.py (Event + EventSink protocol + dispatcher + log sink)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
+  notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
+                     # fonts/ + images/. screen.py (event -> Card/Status/Blank/Held,
+                     # the one place now_playing's dict is read),
+                     # sink.py (the EventSink: refresh policy,
+                     # worker thread, partial vs full), render.py (screen -> frame),
+                     # playing.py + status.py (the two kinds of screen),
+                     # typeset.py (type/spacing scale, measuring, wrapping, fitting),
+                     # icons.py, display.py (the panel), selftest.py (python -m ...)
 tests/               # one test_*.py per module; no hardware or network needed
                      # replay.py drives the real Orchestrator.run over an example,
                      # stubbing only the edges (clock, rms_dbfs, source, ACR, fetch)
 examples/            # real-session level traces + expected output (see examples/readme.md);
-                     # created from --record WAVs via scripts/export_example.py
+                     # created from --record WAVs via scripts/export_example.py;
+                     # <album>/eink/ holds golden e-ink renders (image snapshot tests),
+                     # screens/ the edge-case screens no session produces
 scripts/             # setup helpers (sync-to-pi, pi-setup) + export_example.py
 systemd/             # record-keeper.service unit for the Pi (runs via `uv run`)
 state-machine.md     # Mermaid diagrams of states, transition rules, ACR flow

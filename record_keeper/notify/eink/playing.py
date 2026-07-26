@@ -1,0 +1,247 @@
+"""The now-playing card: header, title block, progress bar, and what's next."""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+from .icons import ICON_RECORD, paste_icon
+from .screen import Card, Progress
+from .typeset import (
+    ALBUM_SIZES,
+    ARTIST_SIZES,
+    ARTIST_TRACKING,
+    MONO,
+    MONO_BOLD,
+    NEXT_SIZES,
+    PAIR_MAX_LINES,
+    SERIF_TEXT,
+    Typesetter,
+)
+
+_MARK_R = 0.045  # radius of the record mark in the header
+_BAR_HALF = 0.011  # half-height of the progress bar
+
+
+def draw_card(
+    t: Typesetter, image, draw, card: Card
+) -> tuple[int, int, int, int] | None:
+    W, H = t.width, t.height
+    m = t.sp(8)
+
+    rule_y = _draw_header(t, image, draw, card, m)
+
+    # Bottom stack first, so the title block knows how much room is left and
+    # can shrink to fit instead of overrunning it. The up-next row's space is
+    # always reserved so the bar keeps a stable position with or without one.
+    progress_box = None
+    baseline = H - t.sp(4)
+    next_font = t.font(SERIF_TEXT, 0.058)
+    bottom = baseline - t.text_h(next_font) - t.sp(1)
+    _draw_up_next(t, draw, card.up_next, m, W - m, baseline)
+    if card.progress is not None:
+        progress_box = _draw_progress(t, draw, card.progress, m, W - m, bottom)
+        info_bottom = bottom - t.sp(7)  # clear of the bar
+    else:
+        info_bottom = bottom - t.sp(2)
+
+    info_top = rule_y + t.sp(2)
+    _draw_info_block(t, draw, card, m, W - m, info_top, info_bottom)
+    return progress_box
+
+
+def _draw_header(t: Typesetter, image, draw, card: Card, m: int) -> int:
+    """Draw "SIDE A · TRACK 2", a small record mark, and the rule under both;
+    return the rule's y."""
+    W, H = t.width, t.height
+    header_font = t.font(MONO, 0.038)
+    header_y = t.sp(8)
+    # The mark sits on the header text's optical center, not a fixed y, and
+    # is sized to leave a clear gap above the rule below it.
+    disc_r = round(H * _MARK_R)
+    disc_cy = round(header_y + t.band_center(header_font, "H"))
+    paste_icon(image, ICON_RECORD, W - m - disc_r, disc_cy, disc_r * 2)
+    t.tracked(draw, (m, header_y), header_text(card), header_font, 4)
+    # Below whichever of the two runs lower — the mark is taller than the text.
+    rule_y = max(header_y + t.text_h(header_font), disc_cy + disc_r) + t.sp(2)
+    draw.line([m, rule_y, W - m, rule_y], fill=0, width=2)
+    return rule_y
+
+
+def header_text(card: Card) -> str:
+    """Where on the record this track sits: "SIDE A · TRACK 2"."""
+    parts = [f"SIDE {card.side}"] if card.side else []
+    if card.number:
+        parts.append(f"TRACK {card.number}")
+    return " · ".join(parts)
+
+
+def _draw_info_block(
+    t: Typesetter, draw, card: Card, left: int, right: int, top: int, bottom: int
+) -> None:
+    """Title + artist + album, kept within ``[top, bottom]``.
+
+    Artist and album are fitted first, each to one line; what they leave is
+    the room the title's own font is then fitted to.
+
+    The block is centered in that range rather than hung from the top: a
+    one-line title would otherwise leave a fifth of the panel blank between
+    the album and the progress bar.
+    """
+    max_w = right - left
+    # Artist and album are one unit under the title: a wider gap above the
+    # pair than between them is what makes the hierarchy read.
+    title_gap = t.sp(3)
+    pair_gap = t.sp(1)
+
+    artist, album = _fit_pair(t, draw, card, max_w)
+    below = 0
+    if artist:
+        below += title_gap + t.block_h(artist.lines, artist.font)
+    if album:
+        below += (pair_gap if artist else title_gap) + t.block_h(
+            album.lines, album.font
+        )
+
+    lines, title_font = t.fit_title(draw, card.title, max_w, (bottom - top) - below)
+    title_h = t.title_h(lines, title_font)
+    y = top + max(0, (bottom - top - (title_h + below)) // 2)
+    _draw_block(t, draw, _Block(lines, title_font, 0), left, y)
+    y += title_h
+    if artist:
+        y += title_gap
+        _draw_block(t, draw, artist, left, y)
+        y += t.block_h(artist.lines, artist.font)
+    if album:
+        y += pair_gap if artist else title_gap
+        _draw_block(t, draw, album, left, y)
+
+
+class _Block(NamedTuple):
+    """Text fitted to a width: its lines, their font, and their letter-spacing."""
+
+    lines: list[str]
+    font: object
+    spacing: float
+
+
+def _fit_pair(
+    t: Typesetter, draw, card: Card, max_w: float
+) -> tuple[_Block | None, _Block | None]:
+    """Fit the artist and album to ``max_w``, each down its own size scale."""
+    artist = album = None
+    if card.artist:
+        artist = _Block(
+            *t.fit_line(
+                draw,
+                card.artist.upper(),
+                MONO_BOLD,
+                ARTIST_SIZES,
+                max_w,
+                ARTIST_TRACKING,
+                PAIR_MAX_LINES,
+            )
+        )
+    if card.album:
+        album = _Block(
+            *t.fit_line(
+                draw,
+                card.album,
+                SERIF_TEXT,
+                ALBUM_SIZES,
+                max_w,
+                max_lines=PAIR_MAX_LINES,
+            )
+        )
+    return artist, album
+
+
+def _draw_block(t: Typesetter, draw, block: _Block, left: int, y: int) -> None:
+    """Draw a fitted block's lines from ``y`` down, letter-spaced if it was
+    fitted that way."""
+    line_h = t.line_height(block.font)
+    for i, line in enumerate(block.lines):
+        at = (left, y + i * line_h)
+        if block.spacing:
+            t.tracked(draw, at, line, block.font, block.spacing)
+        else:
+            draw.text(at, line, font=block.font, fill=0)
+
+
+def _draw_progress(
+    t: Typesetter,
+    draw,
+    progress: Progress,
+    left: int,
+    right: int,
+    bottom: int,
+) -> tuple[int, int, int, int]:
+    line_y = bottom - t.sp(2)
+    # The total sits at the bar's right end, on its center line, the
+    # familiar player arrangement, and it needs no label there. It never
+    # changes within a track, so a partial refresh of the band redraws it
+    # identically and it can't ghost.
+    dur_font = t.font(MONO, 0.038)
+    duration = progress.shown_duration
+    dur_w = draw.textlength(duration, font=dur_font)
+    bar_right = right - round(dur_w) - t.sp(3)
+    draw.text(
+        (right - dur_w, line_y - t.band_center(dur_font, duration)),
+        duration,
+        font=dur_font,
+        fill=0,
+    )
+    # An outlined track, not a rule: at offset 0 a bare rule with a short
+    # stub on it reads as an artifact, where an empty box reads as a bar
+    # waiting to fill. The outline is static, so partial refreshes of the
+    # band only ever grow the fill inside it.
+    half = round(t.height * _BAR_HALF)
+    draw.rectangle([left, line_y - half, bar_right, line_y + half], outline=0, width=2)
+    filled = round((bar_right - left) * progress.fraction)
+    if filled > 0:
+        draw.rectangle([left, line_y - half, left + filled, line_y + half], fill=0)
+    # The partial band is a thin full-width strip around the bar only. The
+    # bar just grows, so refreshing this strip never fights a black->white
+    # transition and stays clean.
+    pad = t.sp(2)
+    return (0, line_y - pad, t.width, line_y + pad)
+
+
+def _draw_up_next(
+    t: Typesetter, draw, up_next: str | None, left: int, right: int, bottom: int
+) -> int:
+    """Draw what follows this track, anchored at ``bottom``; return its top y.
+
+    ``up_next`` is None when this side ends here, and the row then says so: an
+    empty reserved slot reads as a missing line rather than as "nothing
+    follows".
+    """
+    label_font = t.font(MONO, 0.035)
+    label_w = t.tracked_w(draw, "UP NEXT", label_font, 4)
+    # No side/track number: the next track is on this side unless the side
+    # is ending, and that case says so outright.
+    text = "End of side" if up_next is None else up_next
+    # One line only: this row sits in fixed space under the progress bar.
+    (text,), next_font, _ = t.fit_line(
+        draw,
+        text,
+        SERIF_TEXT,
+        NEXT_SIZES,
+        right - left - round(label_w) - 40,
+    )
+    # Anchored at the bottom, so a stepped-down size sits on the same
+    # baseline and leaves the bar above it where it was.
+    title_y = bottom - t.text_h(next_font)
+    t.tracked(
+        draw,
+        (left, t.caps_beside(title_y, label_font, next_font)),
+        "UP NEXT",
+        label_font,
+        4,
+    )
+    draw.text(
+        (left + round(label_w) + t.sp(3), title_y),
+        text,
+        font=next_font,
+        fill=0,
+    )
+    return title_y

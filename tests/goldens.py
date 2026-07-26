@@ -1,0 +1,51 @@
+"""Committed-PNG comparison shared by the e-ink image snapshot tests.
+
+A golden is stale two ways: a rendered screen no longer matches its PNG, or a
+committed PNG is no longer rendered at all. Both fail; ``UPDATE_SNAPSHOTS=1``
+rewrites the first and prunes the second.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterable
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
+TOLERANCE = 0.005  # fraction of pixels allowed to differ (font rasterisation)
+
+
+def _diff_fraction(a: Image.Image, b: Image.Image) -> float:
+    if a.size != b.size:
+        return 1.0
+    return float((np.asarray(a.convert("L")) != np.asarray(b.convert("L"))).mean())
+
+
+def compare(out_dir: Path, screens: Iterable[tuple[str, Image.Image]]) -> list[str]:
+    """Check ``(label, image)`` pairs against ``out_dir``; return what's stale."""
+    current: set[str] = set()
+    mismatched: list[str] = []
+    for label, image in screens:
+        name = f"{label}.png"
+        current.add(name)
+        path = out_dir / name
+        if UPDATE or not path.exists():
+            out_dir.mkdir(parents=True, exist_ok=True)
+            image.save(path)
+            continue
+        fraction = _diff_fraction(image, Image.open(path))
+        if fraction > TOLERANCE:
+            mismatched.append(f"{name} ({fraction:.2%} of pixels differ)")
+
+    orphaned = sorted(
+        path.name for path in out_dir.glob("*.png") if path.name not in current
+    )
+    if UPDATE:
+        for name in orphaned:
+            (out_dir / name).unlink()
+        orphaned = []
+
+    return mismatched + [f"{name} (no longer rendered)" for name in orphaned]

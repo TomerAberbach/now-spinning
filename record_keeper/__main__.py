@@ -11,7 +11,7 @@ from .catalog.discogs import load_or_fetch_collection
 from .catalog.durations import DurationCache, build_report, format_report
 from .config import load_config
 from .identify.acrcloud import AcrClient
-from .notify.events import EventDispatcher, LogSink
+from .notify.events import EventDispatcher, EventSink, LogSink
 from .notify.webhook import WebhookSink
 from .orchestrator import Orchestrator
 
@@ -101,7 +101,12 @@ def main(argv: list[str] | None = None) -> int:
     # Event sinks are the plugin point: anything reacting to playback
     # events (a now-playing display, a scrobbler) implements EventSink
     # and joins this list.
-    events = EventDispatcher([LogSink(), WebhookSink(config.webhook)])
+    sinks: list[EventSink] = [LogSink(), WebhookSink(config.webhook)]
+    if config.eink.enabled:
+        from .notify.eink import EinkSink
+
+        sinks.append(EinkSink(config.eink))
+    events = EventDispatcher(sinks)
     source, recorder = _build_source(args, config)
 
     orchestrator = Orchestrator(

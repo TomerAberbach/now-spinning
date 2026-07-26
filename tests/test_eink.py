@@ -1,0 +1,1021 @@
+"""The e-ink sink: rendering, refresh policy (partial vs full), teardown."""
+
+import random
+from datetime import UTC, datetime
+
+import numpy as np
+import pytest
+
+from record_keeper.config import EinkConfig
+from record_keeper.models import State
+from record_keeper.notify.eink import (
+    Card,
+    EinkSink,
+    Renderer,
+    WaveshareDisplay,
+    playing,
+    status,
+)
+from record_keeper.notify.eink.display import _CLEAR_CYCLES
+from record_keeper.notify.eink.screen import (
+    BLANK_STATES,
+    Blank,
+    LastPlayed,
+    Status,
+    StatusKind,
+    bar,
+    screen_for,
+)
+from record_keeper.notify.eink.sink import _MAX_PARTIALS, _Timed
+from record_keeper.notify.eink.status import (
+    NEEDLE_DOWN_VERBS,
+    STATUS_LABELS,
+)
+from record_keeper.notify.eink.typeset import (
+    ALBUM_SIZES,
+    ARTIST_SIZES,
+    ARTIST_TRACKING,
+    LAST_PLAYED_MAX_LINES,
+    MONO,
+    MONO_BOLD,
+    NEXT_SIZES,
+    PAIR_MAX_LINES,
+    SERIF_DISPLAY,
+    SERIF_TEXT,
+    TITLE_SIZES,
+    Typesetter,
+)
+from record_keeper.notify.events import Event
+
+pytest.importorskip("PIL")
+
+PLAYING_CONTEXT = {
+    "artist": "Bill Evans",
+    "release_title": "Sunday at the Village Vanguard",
+    "discogs_release_id": 1,
+    "side": "A",
+    "track_position": "A2",
+    "track_index": 2,
+    "track_title": "Gloria's Step",
+    "play_offset_ms": 90_000,
+    "duration_ms": 360_000,
+    "next_track": {
+        "side": "A",
+        "track_position": "A3",
+        "track_index": 3,
+        "track_title": "My Man's Gone Now",
+        "duration_ms": 380_000,
+    },
+}
+
+
+def playing_event(**overrides):
+    return Event(
+        state=State.PLAYING,
+        previous_state=State.NEEDLE_DOWN,
+        occurred_at=datetime.now(UTC),
+        now_playing={**PLAYING_CONTEXT, **overrides},
+    )
+
+
+def unidentified_event():
+    """Playing has been entered but ACR hasn't named the track yet."""
+    return Event(
+        state=State.PLAYING,
+        previous_state=State.NEEDLE_DOWN,
+        occurred_at=datetime.now(UTC),
+        now_playing=None,
+    )
+
+
+def status_event(state):
+    return Event(
+        state=state,
+        previous_state=State.PLAYING,
+        occurred_at=datetime.now(UTC),
+    )
+
+
+def card(**overrides) -> Card:
+    """The now-playing card an identified playing event parses to."""
+    return screen_for(playing_event(**overrides), None)
+
+
+def screen(state, previous=None):
+    """The screen a status event parses to, given what played before it."""
+    return screen_for(status_event(state), previous)
+
+
+class FakeDisplay:
+    """A Display that records full/partial refreshes and teardown."""
+
+    def __init__(self, width=480, height=320):
+        self.width = width
+        self.height = height
+        self.full = []  # images
+        self.partial = []  # images
+        self.slept = 0
+        self.closed = False
+
+    def render_full(self, image):
+        self.full.append(image)
+
+    def render_partial(self, image, box):
+        self.partial.append((image, box))
+
+    def clear(self):
+        pass
+
+    def sleep(self):
+        self.slept += 1
+
+    def close(self):
+        self.closed = True
+
+
+def sink_with(display, config=None):
+    sink = EinkSink(config or EinkConfig(), display=display)
+    sink._renderer = Renderer(*sink._logical_size(), config=sink._config)
+    return sink
+
+
+# -- rendering ----------------------------------------------------------------
+
+
+def test_playing_frame_is_one_bit_panel_sized_with_a_full_width_band():
+    frame = Renderer(480, 320, config=EinkConfig()).frame(card())
+
+    assert frame.image.mode == "1"
+    assert frame.image.size == (480, 320)
+    assert frame.image.getextrema() == (0, 1)  # ink was drawn
+    # The progress band spans the full width, so its rows are a contiguous slice.
+    assert frame.progress[0] == 0 and frame.progress[2] == 480
+
+
+@pytest.mark.parametrize(
+    "field", ["track_title", "artist", "release_title", "next_track"]
+)
+def test_no_field_can_overrun_the_margin(field):
+    # The artist is letter-spaced, so measuring it as a plain string
+    # under-reads its width and it used to run off the panel.
+    long = "Nick Cave and the Bad Seeds featuring the London Session Orchestra"
+    value = {**PLAYING_CONTEXT["next_track"], "track_title": long}
+    image = (
+        Renderer(960, 680, config=EinkConfig())
+        .frame(card(**{field: long if field != "next_track" else value}))
+        .image
+    )
+
+    inked = np.where((np.asarray(image.convert("L")) == 0).any(axis=0))[0]
+    margin = Typesetter(960, 680, config=EinkConfig()).sp(8)
+    assert inked.max() <= image.width - margin
+
+
+# Every status screen but needle-down carries a fixed label; needle-down's is a
+# random verb.
+_LABELLED = set(StatusKind) - {StatusKind.NEEDLE_DOWN}
+
+_LAST = LastPlayed("A2", "Gloria's Step", "Bill Evans")
+
+
+@pytest.mark.parametrize("kind", sorted(StatusKind))
+def test_status_screens_render_without_a_band(kind):
+    frame = Renderer(480, 320, config=EinkConfig()).frame(Status(kind, _LAST))
+
+    assert frame.image.size == (480, 320)
+    assert frame.image.getextrema() == (0, 1)
+    assert frame.progress is None
+
+
+def test_exactly_the_headlined_screens_have_a_label():
+    # A new kind added without a label would otherwise fail mid-render.
+    assert set(STATUS_LABELS) == _LABELLED
+
+
+@pytest.mark.parametrize("kind", sorted(_LABELLED))
+def test_every_status_headline_is_prose_not_a_state_name(kind):
+    label = status.headline(kind, random.Random())
+
+    assert label != kind.value
+    assert label[0].isupper()
+
+
+@pytest.mark.parametrize(
+    "name,sizes,tracking",
+    [
+        (MONO_BOLD, ARTIST_SIZES, ARTIST_TRACKING),
+        (SERIF_TEXT, ALBUM_SIZES, 0.0),
+        (SERIF_TEXT, NEXT_SIZES, 0.0),
+    ],
+    ids=["artist", "album", "up-next"],
+)
+def test_a_line_steps_down_its_scale_before_being_elided(name, sizes, tracking):
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    max_w = 960 - 2 * typesetter.sp(8)
+    # Just past what the largest size holds.
+    text = "Wordsworth " * 2
+    while typesetter.measure(draw, text, typesetter.font(name, sizes[0]), 0) <= max_w:
+        text += "Wordsworth "
+
+    lines, font, spacing = typesetter.fit_line(draw, text, name, sizes, max_w, tracking)
+
+    assert lines == [text.strip()]  # one whole line, not elided
+    assert font.size < round(680 * sizes[0])  # it got there by shrinking
+    assert typesetter.measure(draw, lines[0], font, spacing) <= max_w
+
+
+def test_a_pair_line_wraps_only_once_the_whole_scale_has_been_tried():
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    artist = "NICK CAVE AND THE BAD SEEDS FEATURING THE LONDON SESSION ORCHESTRA"
+
+    lines, font, spacing = typesetter.fit_line(
+        draw, artist, MONO_BOLD, ARTIST_SIZES, 818, ARTIST_TRACKING, PAIR_MAX_LINES
+    )
+
+    assert " ".join(lines) == artist  # whole, nothing elided
+    assert len(lines) == 2
+    # Wrapping buys back the size that fitting on one line had to give up.
+    assert font.size == round(680 * max(ARTIST_SIZES))
+    assert max(typesetter.measure(draw, line, font, spacing) for line in lines) <= 818
+
+
+def test_a_pair_line_past_the_last_line_and_size_is_still_elided():
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    album = " ".join(["Whatever People Say I Am That's What I'm Not"] * 4)
+
+    lines, font, _ = typesetter.fit_line(
+        draw, album, SERIF_TEXT, ALBUM_SIZES, 818, max_lines=PAIR_MAX_LINES
+    )
+
+    assert len(lines) == PAIR_MAX_LINES
+    assert lines[-1].endswith("…")
+    assert font.size == round(680 * min(ALBUM_SIZES))
+
+
+def test_the_up_next_row_never_wraps():
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    long = " ".join(["Whatever People Say I Am That's What I'm Not"] * 4)
+
+    # It sits in fixed space under the bar, so a second line would collide.
+    lines, _, _ = typesetter.fit_line(draw, long, SERIF_TEXT, NEXT_SIZES, 668)
+
+    assert len(lines) == 1
+
+
+def test_letter_spacing_shrinks_with_the_artist():
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+
+    spacings = [
+        typesetter.fit_line(draw, "X", MONO_BOLD, (size,), 0, ARTIST_TRACKING)[2]
+        for size in ARTIST_SIZES
+    ]
+
+    # max_w of 0 forces the smallest size, so each call reports that size's spacing.
+    assert spacings == sorted(spacings, reverse=True)
+    assert min(spacings) >= 1
+
+
+def _fitted_title(text):
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    # The room the info block gets on a full playing card, measured once.
+    lines, font = typesetter.fit_title(draw, text, 960 - 2 * typesetter.sp(8), 249)
+    return lines, font.size
+
+
+def test_a_long_title_steps_down_the_scale_rather_than_being_cut():
+    short = "Gloria's Step"
+    long = (
+        "Thus Spake Zarathustra: Of the Backworldsmen and Their Great "
+        "Longing for the Land of the Setting Sun"
+    )
+
+    short_lines, short_size = _fitted_title(short)
+    long_lines, long_size = _fitted_title(long)
+
+    assert " ".join(long_lines) == long  # whole title, nothing elided
+    assert long_size < short_size  # it got there by shrinking
+
+
+def test_every_title_size_stays_above_the_album_line_beneath_it():
+    # A title set smaller than its own album would invert the hierarchy.
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    album = typesetter.font(SERIF_TEXT, 0.066)
+
+    smallest = typesetter.font(SERIF_DISPLAY, min(TITLE_SIZES))
+
+    assert smallest.size > album.size
+
+
+def test_a_title_past_the_smallest_size_is_still_cut():
+    absurd = " ".join(["Everything Everywhere All At Once Forever And Ever"] * 4)
+
+    lines, size = _fitted_title(absurd)
+
+    assert lines[-1].endswith("…")
+    assert size == round(680 * min(TITLE_SIZES))
+
+
+def test_a_long_last_played_line_wraps_within_the_margins():
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    last = LastPlayed(
+        "A2",
+        "Concerto for Group and Orchestra: Second Movement — Andante",
+        "The Royal Philharmonic Orchestra",
+    )
+    # The "LAST" tag shares the line, so the text gets what's left of the width.
+    tag_w = typesetter.tracked_w(draw, "LAST", typesetter.font(MONO, 0.03), 4)
+    font = typesetter.font(SERIF_TEXT, 0.05)
+    max_w = 960 - 2 * typesetter.sp(8) - tag_w - typesetter.sp(3)
+
+    lines = status.last_played(typesetter, draw, last, font, max_w)
+
+    assert len(lines) > 1  # wrapped rather than elided down to one line
+    assert max(draw.textlength(line, font=font) for line in lines) <= max_w
+
+
+def test_the_last_played_line_is_elided_past_the_line_cap():
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    last = LastPlayed("", " ".join(["Everything Everywhere All At Once"] * 8), None)
+
+    font = typesetter.font(SERIF_TEXT, 0.05)
+    lines = status.last_played(typesetter, draw, last, font, 400)
+
+    assert len(lines) == LAST_PLAYED_MAX_LINES
+    assert lines[-1].endswith("…")
+
+
+def _title_wrapping_to(typesetter, lines: int) -> str:
+    """The shortest run of a repeated word that fills exactly ``lines`` lines."""
+    from PIL import Image, ImageDraw
+
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    font = typesetter.font(SERIF_TEXT, 0.05)
+    tag_w = typesetter.tracked_w(draw, "LAST", typesetter.font(MONO, 0.03), 4)
+    max_w = 960 - 2 * typesetter.sp(8) - tag_w - typesetter.sp(3)
+    for words in range(1, 200):
+        title = " ".join(["Wordy"] * words)
+        if len(typesetter.wrap(draw, f"A2  {title}", font, max_w)) == lines:
+            return title
+    raise AssertionError(f"no title wraps to {lines} lines")
+
+
+class RecordingDraw:
+    """An ImageDraw that records where each string was placed, and draws it."""
+
+    def __init__(self, draw):
+        self._draw = draw
+        self.placed = []  # (text, x, y)
+
+    def text(self, xy, text, **kwargs):
+        self.placed.append((text, xy[0], xy[1]))
+        self._draw.text(xy, text, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._draw, name)
+
+
+@pytest.mark.parametrize("wanted", [1, 2, 3])
+def test_the_last_tag_sits_against_the_middle_of_the_wrapped_block(wanted):
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    image = Image.new("1", (960, 680), 1)
+    draw = RecordingDraw(ImageDraw.Draw(image))
+    title = _title_wrapping_to(typesetter, wanted)
+    last = LastPlayed("A2", title, None)
+
+    end_of_side = Status(StatusKind.END_OF_SIDE, last)
+    status.draw_status(typesetter, image, draw, end_of_side, random.Random())
+
+    # The tag is drawn a character at a time (it is letter-spaced); the block's
+    # lines are the only multi-character strings carrying the title's words.
+    tag_y = min(y for text, _, y in draw.placed if len(text) == 1)
+    line_ys = sorted(y for text, _, y in draw.placed if "Wordy" in text)
+    assert len(line_ys) == wanted
+
+    tag_font = typesetter.font(MONO, 0.03)
+    last_font = typesetter.font(SERIF_TEXT, 0.05)
+    # Compare where most of each one's ink sits: the tag's capital band against the
+    # lines' x-height bands, the same pairing the single-line layout uses.
+    tag_mid = tag_y + typesetter.band_center(tag_font, "H")
+    first, last = (
+        y + typesetter.band_center(last_font, "x") for y in (line_ys[0], line_ys[-1])
+    )
+
+    assert tag_mid - first == pytest.approx(last - tag_mid, abs=1)
+
+
+@pytest.mark.parametrize("state", sorted(BLANK_STATES))
+def test_resting_states_leave_the_panel_blank(state):
+    resting = screen(state, playing_event())
+    frame = Renderer(480, 320, config=EinkConfig()).frame(resting)
+
+    assert resting == Blank()  # not even the track that just played
+    assert frame.image.getextrema() == (1, 1)  # all white; nothing to retain
+    assert frame.progress is None
+
+
+def test_needle_down_picks_a_different_word_each_time():
+    rng = random.Random(0)
+
+    words = {status.headline(StatusKind.NEEDLE_DOWN, rng) for _ in range(20)}
+
+    assert len(words) > 1  # not one fixed label
+    assert words <= {f"{word}…" for word in NEEDLE_DOWN_VERBS}
+
+
+def test_every_needle_down_word_fits_the_panel():
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    font = typesetter.font(SERIF_DISPLAY, 0.13)
+
+    # The label is centered at a fixed size, with no shrink-to-fit behind it.
+    widest = max(draw.textlength(f"{word}…", font=font) for word in NEEDLE_DOWN_VERBS)
+    assert widest < 960
+
+
+def test_playing_without_duration_has_no_band():
+    frame = Renderer(480, 320, config=EinkConfig()).frame(
+        card(duration_ms=None, next_track=None)
+    )
+
+    assert frame.progress is None
+
+
+@pytest.mark.parametrize(
+    "track,expected",
+    [
+        ({"side": "A", "track_position": "A2", "track_index": 2}, "SIDE A · TRACK 2"),
+        # Numbered straight through: no side letter, and the number must not
+        # stand in for one.
+        ({"side": "", "track_position": "3", "track_index": 3}, "TRACK 3"),
+        # A side with no number of its own falls back to the tracklist index.
+        ({"side": "C", "track_position": "C", "track_index": 7}, "SIDE C · TRACK 7"),
+        # A two-letter side (a fourth-plus record) strips as a whole.
+        (
+            {"side": "AA", "track_position": "AA1", "track_index": 9},
+            "SIDE AA · TRACK 1",
+        ),
+    ],
+)
+def test_header_names_the_side_and_track(track, expected):
+    assert playing.header_text(card(**track)) == expected
+
+
+def _title_wrap(text, fraction=0.155):
+    """Wrap ``text`` as the title block would, greedily and balanced."""
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680, config=EinkConfig())
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    font = typesetter.font(SERIF_DISPLAY, fraction)
+    width = 960 - 2 * typesetter.sp(8)
+    return (
+        typesetter._wrap_greedy(draw, text, font, width),
+        typesetter.wrap(draw, text, font, width),
+    )
+
+
+def test_wrapping_evens_out_the_lines_instead_of_stranding_a_word():
+    greedy, balanced = _title_wrap("Little Less Over You")
+
+    assert greedy == ["Little Less Over", "You"]
+    assert balanced == ["Little Less", "Over You"]
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Gloria's Step",  # fits on one line
+        "Freddie Freeloader",  # one word per line already
+        "Little Less Over You",
+        "It Might as Well Be Swing",
+        "Concerto for Group and Orchestra: Second Movement — Andante",
+        "Supercalifragilisticexpialidocious",  # single word, wider than the panel
+    ],
+)
+def test_balancing_never_adds_a_line(title):
+    # The title block sizes its font to the lines it gets, so an extra line
+    # would shrink the type or push the block past the room it was given.
+    greedy, balanced = _title_wrap(title)
+
+    assert len(balanced) == len(greedy)
+    assert " ".join(balanced) == " ".join(greedy)  # no words lost or reordered
+
+
+# -- refresh policy -----------------------------------------------------------
+
+
+def test_first_paint_is_full_then_progress_ticks_are_partial():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    sink._paint(card(play_offset_ms=0))
+    sink._paint(card(play_offset_ms=90_000))  # same track, later
+
+    assert len(display.full) == 1
+    assert len(display.partial) == 1
+
+
+def test_a_repaint_that_changes_nothing_visible_is_skipped():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    # Same track, same displayed second: e.g. a redundant re-emit of "playing".
+    sink._paint(card(play_offset_ms=90_000))
+    sink._paint(card(play_offset_ms=90_400))
+
+    assert len(display.full) == 1
+    assert display.partial == []
+
+
+def test_playing_without_context_keeps_the_prior_screen():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    sink._paint(screen(State.NEEDLE_DOWN))  # "Cueing" → full refresh
+    sink._paint(screen_for(unidentified_event(), None))
+
+    assert len(display.full) == 1  # the contextless playing frame was skipped
+    assert display.partial == []
+
+
+def test_silence_is_not_shown_so_the_track_screen_holds_through_a_gap():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    sink._paint(card())  # a track: full refresh
+    assert sink._paint(screen(State.SILENCE)) is False  # gap skipped
+
+    assert len(display.full) == 1  # still showing the track through the gap
+    assert display.partial == []
+
+
+def test_anti_burn_in_redraws_what_is_on_screen_not_the_latest_event():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    sink._paint(card())
+    # A gap the panel deliberately held through. The anti-burn-in pass forces a
+    # redraw, and forcing bypasses the "don't show this" check — so it has to
+    # follow what was drawn, or it flashes a screen that was never shown.
+    sink._paint(screen(State.SILENCE))
+
+    assert sink._painted.screen == card()
+
+
+def test_a_gap_does_not_cost_the_run_out_screen_its_last_track():
+    sink = sink_with(FakeDisplay())
+    track = playing_event()
+
+    # playing → silence → run_out_groove: only playing events carry context, so
+    # the run-out's immediate predecessor is the contextless gap.
+    sink.handle(track, None)
+    sink.handle(status_event(State.SILENCE), track)
+    sink.handle(status_event(State.RUN_OUT_GROOVE), status_event(State.SILENCE))
+
+    assert sink._pending.last == _LAST
+
+
+def test_a_blank_screen_ends_the_run_so_no_last_track_carries_over():
+    sink = sink_with(FakeDisplay())
+    track = playing_event()
+
+    sink.handle(track, None)
+    sink.handle(status_event(State.IDLE), track)  # panel clears
+    sink.handle(status_event(State.NEEDLE_DOWN), status_event(State.IDLE))
+
+    assert sink._pending.last is None
+
+
+def test_the_end_of_side_screen_stands_before_the_panel_blanks():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    sink._paint(screen(State.RUN_OUT_GROOVE, playing_event()))
+    assert sink._paint(screen(State.IDLE)) is False
+
+    assert len(display.full) == 1  # still "End of side"
+    assert sink._blanking is not None  # the blank is owed, not dropped
+
+
+def test_the_panel_blanks_once_the_end_of_side_hold_elapses(monkeypatch):
+    monkeypatch.setattr("record_keeper.notify.eink.sink._END_OF_SIDE_HOLD_S", 0)
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    sink._paint(screen(State.RUN_OUT_GROOVE, playing_event()))
+    assert sink._paint(screen(State.IDLE)) is True
+
+    assert len(display.full) == 2
+    assert sink._blanking is None
+
+
+def test_a_record_going_on_replaces_the_end_of_side_screen_at_once():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    sink._paint(screen(State.RUN_OUT_GROOVE, playing_event()))
+    # The side was flipped well inside the hold: nothing waits on it.
+    assert sink._paint(screen(State.NEEDLE_DOWN)) is True
+
+    assert len(display.full) == 2
+    assert sink._blanking is None
+
+
+def test_music_returning_unidentified_runs_the_held_bar_out_to_the_end():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    # The playhead stopped a few seconds short of the listed duration.
+    sink._paint(card(play_offset_ms=355_000))
+    assert sink._paint(screen_for(unidentified_event(), None)) is True
+
+    assert len(display.partial) == 1  # the bar only grew: no flash
+    assert bar(sink._painted.screen).elapsed_ms == 360_000
+    assert sink._deferred is not None  # still held for identification
+
+
+def test_a_bar_far_from_its_end_is_not_run_out():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    # Half-played: the screen may well still name the track that just resumed.
+    sink._paint(card(play_offset_ms=180_000))
+    assert sink._paint(screen_for(unidentified_event(), None)) is False
+
+    assert display.partial == []
+    assert bar(sink._painted.screen).elapsed_ms == 180_000
+
+
+def test_unidentified_playing_is_deferred_then_shown_on_the_fallback():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    held = screen_for(unidentified_event(), None)
+    assert sink._paint(held) is False  # held back...
+    assert sink._deferred is not None  # ...but remembered
+    assert display.full == []
+
+    # The grace elapsed with no identification: the fallback forces it through.
+    assert sink._paint(held.fallback, force=True) is True
+    assert sink._deferred is None
+    assert len(display.full) == 1
+
+
+def test_identification_supersedes_the_deferred_unknown_screen():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    sink._paint(screen_for(unidentified_event(), None))  # deferred
+    sink._paint(card())  # identified track arrives
+
+    assert sink._deferred is None  # deferral cleared; no stale unknown screen
+    assert len(display.full) == 1
+
+
+def test_a_track_change_forces_a_full_refresh():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    sink._paint(card(track_index=2, track_title="Gloria's Step"))
+    sink._paint(card(track_index=3, track_title="Solar"))
+
+    assert len(display.full) == 2
+    assert display.partial == []
+
+
+def test_ghosting_is_cleared_with_a_full_refresh_after_the_partial_cap():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    sink._paint(card(play_offset_ms=0))  # full
+    for i in range(_MAX_PARTIALS):
+        sink._paint(card(play_offset_ms=1000 * (i + 1)))
+    # The cap is now reached; the next same-track tick flashes to clear ghosting.
+    sink._paint(card(play_offset_ms=999_000))
+
+    assert len(display.partial) == _MAX_PARTIALS
+    assert len(display.full) == 2
+
+
+def test_rotation_yields_the_panel_native_size():
+    display = FakeDisplay(width=480, height=320)
+    sink = sink_with(display, EinkConfig(rotate=90))
+
+    sink._paint(card())
+
+    assert display.full[-1].size == (480, 320)
+
+
+def test_a_forced_repaint_redraws_even_when_nothing_changed():
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    assert sink._paint(screen(State.IDLE)) is True
+    assert sink._paint(screen(State.IDLE)) is False  # deduped
+    assert sink._paint(screen(State.IDLE), force=True) is True
+
+    assert len(display.full) == 2
+
+
+def test_progressing_only_while_the_bar_advances():
+    sink = sink_with(FakeDisplay())
+    sink._current = _Timed(card(), 0.0)
+    assert sink._progressing()
+
+    sink._current = _Timed(screen(State.IDLE), 0.0)
+    assert not sink._progressing()
+
+    sink._current = _Timed(card(duration_ms=None), 0.0)
+    assert not sink._progressing()  # no running time → no bar to advance
+
+    off = sink_with(FakeDisplay(), EinkConfig(progress_refresh_s=0))
+    off._current = _Timed(card(), 0.0)
+    assert not off._progressing()  # bar disabled → treated as static
+
+
+# -- power management (per the panel manual) ----------------------------------
+
+
+def _wait(pred, timeout=5.0):
+    import time
+
+    deadline = time.monotonic() + timeout
+    while not pred() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return pred()
+
+
+def test_a_static_screen_sleeps_after_the_grace_period(monkeypatch):
+    monkeypatch.setattr("record_keeper.notify.eink.sink._SLEEP_GRACE_S", 0.05)
+    display = FakeDisplay()
+    sink = EinkSink(EinkConfig(), display=display)
+
+    sink.start()
+    try:
+        sink.handle(status_event(State.IDLE), None)
+        assert _wait(lambda: display.slept >= 1)
+    finally:
+        sink.stop()
+
+    assert len(display.full) == 1  # drawn once, then slept to spare the panel
+
+
+def test_a_held_blank_is_not_dropped_by_the_worker(monkeypatch):
+    monkeypatch.setattr("record_keeper.notify.eink.sink._END_OF_SIDE_HOLD_S", 0.2)
+    display = FakeDisplay()
+    sink = EinkSink(EinkConfig(), display=display)
+
+    sink.start()
+    try:
+        sink.handle(status_event(State.RUN_OUT_GROOVE), playing_event())
+        assert _wait(lambda: len(display.full) == 1)
+        sink.handle(status_event(State.IDLE), None)
+        # Nothing more arrives: the wake interval alone has to release the blank.
+        assert _wait(lambda: len(display.full) == 2)
+    finally:
+        sink.stop()
+
+
+def test_a_blank_panel_at_startup_sleeps_after_the_grace(monkeypatch):
+    monkeypatch.setattr("record_keeper.notify.eink.sink._SLEEP_GRACE_S", 0.05)
+    display = FakeDisplay()
+    sink = EinkSink(EinkConfig(), display=display)
+
+    sink.start()
+    try:
+        # No event ever arrives (the turntable is idle from boot).
+        assert _wait(lambda: display.slept >= 1)
+    finally:
+        sink.stop()
+
+    assert display.full == []  # nothing drawn, but the idle panel isn't held on
+
+
+def test_playing_with_a_bar_keeps_the_panel_awake():
+    import time
+
+    display = FakeDisplay()
+    # A long interval so no tick fires mid-test, but > 0 so it counts as active.
+    sink = EinkSink(EinkConfig(progress_refresh_s=3600), display=display)
+
+    sink.start()
+    try:
+        sink.handle(playing_event(), None)
+        assert _wait(lambda: len(display.full) >= 1)
+        time.sleep(0.15)  # let the worker settle past the paint
+    finally:
+        sink.stop()
+
+    assert display.slept == 0  # stayed awake for the upcoming bar ticks
+
+
+# -- teardown -----------------------------------------------------------------
+
+
+def test_stop_closes_the_display():
+    display = FakeDisplay()
+    sink = EinkSink(EinkConfig(), display=display)
+
+    sink.stop()
+
+    assert display.closed
+
+
+def test_missing_panel_disables_the_sink_without_crashing():
+    sink = EinkSink(EinkConfig(driver="does-not-exist"))
+
+    sink.start()  # WaveshareDisplay.open returns None; no thread, no panel
+    sink.handle(playing_event(), None)
+    sink.stop()
+
+    assert sink._thread is None
+
+
+# -- driver mapping -----------------------------------------------------------
+
+
+class FakeEpd:
+    width = 480
+    height = 320
+    cs_pin = 8
+
+    def __init__(self):
+        self.calls = []
+
+    def getbuffer(self, image):
+        self.calls.append(("getbuffer", (image,)))
+        return bytearray(self.width // 8 * self.height)  # sliceable, right size
+
+    def __getattr__(self, name):
+        def record(*args):
+            self.calls.append((name, args))
+            return args[0] if args else None
+
+        return record
+
+
+def test_waveshare_full_refresh_sets_a_base_and_arms_partial():
+    epd = FakeEpd()
+    display = WaveshareDisplay(epd)
+
+    display.render_full(object())
+    names = [c[0] for c in epd.calls]
+
+    # A fresh panel is already clean (open() cleared it), so no extra Clear.
+    assert names == ["getbuffer", "init", "display_Base", "init_Part"]
+    assert display._partial_armed
+
+
+def test_waveshare_full_refresh_clears_once_when_waking_from_sleep():
+    epd = FakeEpd()
+    display = WaveshareDisplay(epd)
+
+    display.sleep()
+    epd.calls.clear()
+    display.render_full(object())
+    names = [c[0] for c in epd.calls]
+
+    assert names == ["getbuffer", "init", "Clear", "display_Base", "init_Part"]
+
+
+def test_waveshare_partial_refresh_addresses_rows_with_the_full_high_byte():
+    # A band starting at row 530 (>= 512) exposes the driver's `& 0x01` bug:
+    # its high byte must be sent whole (0x02), not masked to 0.
+    epd = FakeEpd()
+    display = WaveshareDisplay(epd)
+    display._partial_armed = True
+
+    display.render_partial(object(), (0, 530, epd.width, 564))
+    calls = epd.calls
+
+    # 0x45 (RAM Y start/end): start low=530&0xff=18, start high=530>>8=2.
+    y_window = calls[calls.index(("send_command", (0x45,))) + 1 :][:4]
+    assert y_window == [
+        ("send_data", (18,)),
+        ("send_data", (2,)),
+        ("send_data", (563 & 0xFF,)),
+        ("send_data", (563 >> 8,)),
+    ]
+    # The band's rows go to the new-image bank (0x24), then a partial refresh.
+    names = [c[0] for c in calls]
+    assert names.index("send_data2") > names.index("send_command")
+    assert names[-1] == "TurnOnDisplay_Part"
+
+
+def test_waveshare_partial_refresh_falls_back_to_full_when_unarmed():
+    epd = FakeEpd()
+    display = WaveshareDisplay(epd)  # _partial_armed is False
+
+    display.render_partial(object(), (0, 530, epd.width, 564))
+    names = [c[0] for c in epd.calls]
+
+    assert "display_Base" in names  # a full refresh, not a partial one
+    assert "TurnOnDisplay_Part" not in names
+
+
+def test_waveshare_close_cycles_black_and_white_then_sleeps():
+    epd = FakeEpd()
+
+    WaveshareDisplay(epd).close()
+    names = [c[0] for c in epd.calls]
+
+    # Several black (display) / white (Clear) flushes reset the particles so no
+    # ghost develops on the unpowered panel, ending on white, then deep sleep.
+    assert names.count("display") == _CLEAR_CYCLES
+    assert names.count("Clear") == _CLEAR_CYCLES
+    assert names.index("display") < names.index("Clear") < names.index("sleep")
+    assert names[-1] == "sleep"
+
+
+# -- chip select parking ------------------------------------------------------
+
+
+@pytest.fixture
+def driven_pins(monkeypatch):
+    """Records every level the chip select is driven to."""
+    levels: list[tuple[int, str]] = []
+
+    def fake_drive(pin, level):
+        levels.append((pin, level))
+        return True
+
+    monkeypatch.setattr("record_keeper.notify.eink.display._drive_pin", fake_drive)
+    return levels
+
+
+def test_sleeping_parks_the_chip_select_low(driven_pins):
+    # Left driven high, it back-feeds the powered-down panel through the pin's
+    # protection diode and the image drifts to gray.
+    WaveshareDisplay(FakeEpd()).sleep()
+
+    assert driven_pins == [(8, "dl")]
+
+
+def test_closing_parks_the_chip_select_low(driven_pins):
+    WaveshareDisplay(FakeEpd()).close()
+
+    assert driven_pins == [(8, "dl")]
+
+
+def test_refreshing_restores_the_chip_select_before_talking_to_the_panel(driven_pins):
+    display = WaveshareDisplay(FakeEpd())
+
+    display.sleep()
+    display.render_full(object())
+
+    assert driven_pins == [(8, "dl"), (8, "dh")]
+
+
+def test_the_chip_select_is_parked_once_per_sleep(driven_pins):
+    display = WaveshareDisplay(FakeEpd())
+
+    display.sleep()
+    display.sleep()
+
+    assert driven_pins == [(8, "dl")]
+
+
+def test_an_awake_panel_does_not_touch_the_chip_select(driven_pins):
+    WaveshareDisplay(FakeEpd()).render_full(object())
+
+    assert driven_pins == []
+
+
+def test_parking_is_skipped_when_no_pin_tool_is_available(monkeypatch):
+    monkeypatch.setattr(
+        "record_keeper.notify.eink.display._drive_pin", lambda pin, level: False
+    )
+    display = WaveshareDisplay(FakeEpd())
+
+    display.sleep()
+    display.render_full(object())  # must still refresh, not crash
+
+    assert display._cs_pin is None

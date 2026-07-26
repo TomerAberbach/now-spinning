@@ -1,0 +1,266 @@
+"""The type and spacing scale, and the measuring a screen composes against.
+
+A :class:`Typesetter` lays out every screen: it owns the panel's dimensions,
+loads the bundled fonts at sizes relative to the panel's height, and measures,
+wraps, and fits text to a given box. Nothing here knows what a screen says,
+only how big it comes out.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from ...config import EinkConfig
+
+_FONT_DIR = Path(__file__).parent / "fonts"
+SERIF_DISPLAY = "DMSerifDisplay-Regular.ttf"  # big title
+SERIF_TEXT = "InstrumentSerif-Regular.ttf"  # album, next-track title
+MONO = "SpaceMono-Regular.ttf"  # technical labels
+MONO_BOLD = "SpaceMono-Bold.ttf"  # artist, times
+
+# Spacing scale. Every gap in the layout is a step on it, expressed as a
+# fraction of panel height so one step is the same physical distance
+# horizontally and vertically. Sizes and positions that aren't gaps are named
+# by the screen that draws them instead of being snapped to the scale.
+_SPACE = (0.0, 0.013, 0.026, 0.039, 0.052, 0.065, 0.078, 0.091, 0.104)
+
+# Sizes the title steps down through until it fits, largest first. A scale
+# rather than a fitted size, so titles across a session share a few deliberate
+# sizes instead of each landing on its own. The smallest stays above the album
+# line below it (0.066): a title set smaller than its own album inverts the
+# hierarchy, and by then a couple of elided words cost less than that.
+TITLE_SIZES = (0.155, 0.135, 0.115, 0.10, 0.088, 0.076)
+
+# The single-line fields step down their own short scales, largest first, and
+# are elided only past the smallest size. Each scale's smallest stays clear of
+# the line under it in the hierarchy, so shrinking to fit never reorders the three.
+ARTIST_SIZES = (0.045, 0.040, 0.035)
+ALBUM_SIZES = (0.066, 0.058, 0.050)
+NEXT_SIZES = (0.058, 0.051, 0.045)
+
+# The artist's letter-spacing, as a fraction of its size, so a stepped-down
+# artist keeps the same texture rather than looking more loosely spaced as it
+# shrinks.
+ARTIST_TRACKING = 0.1
+
+# Artist and album wrap once the whole scale has been tried on one line. A
+# second line is room taken from the title, so they get no more than the two.
+PAIR_MAX_LINES = 2
+
+# A status screen's "last played" line wraps, but only so far: past this the
+# rest is elided, so a long title can't crowd out the headline above it.
+LAST_PLAYED_MAX_LINES = 3
+
+
+class Typesetter:
+    """A panel to lay text out on: fonts, metrics, wrapping, and fitting."""
+
+    def __init__(self, width: int, height: int, *, config: EinkConfig):
+        self.width = width
+        self.height = height
+        self._config = config
+        self._fonts: dict[tuple[str, int], object] = {}
+
+    # -- fonts ----------------------------------------------------------------
+
+    def font(self, name: str, fraction: float):
+        px = max(10, round(self.height * fraction))
+        source = name
+        if name == SERIF_DISPLAY and self._config.font_path is not None:
+            source = str(self._config.font_path)
+        cached = self._fonts.get((source, px))
+        if cached is not None:
+            return cached
+        from PIL import ImageFont
+
+        try:
+            font = ImageFont.truetype(str(_FONT_DIR / source), px)
+        except OSError:
+            try:
+                font = ImageFont.truetype(source, px)  # an absolute override path
+            except OSError:
+                font = ImageFont.load_default()
+        self._fonts[(source, px)] = font
+        return font
+
+    # -- metrics --------------------------------------------------------------
+
+    def text_h(self, font) -> int:
+        bbox = font.getbbox("AgÉ")
+        return bbox[3] - bbox[1]
+
+    def line_height(self, font) -> int:
+        """Leading for wrapped display-serif text.
+
+        Under 1, because ``text_h`` measures a descender and an accent that a
+        typical title line has neither of. Wrapped lines of one title must sit
+        closer together than the title sits to the artist below it, or the two
+        read as separate blocks instead of a heading and its subtitle.
+        """
+        return round(self.text_h(font) * 0.86)
+
+    def sp(self, step: int) -> int:
+        """A step on the spacing scale, in pixels."""
+        return round(self.height * _SPACE[step])
+
+    def band_center(self, font, sample: str) -> float:
+        """Vertical center of a sample glyph's band, relative to the draw origin."""
+        _, top, _, bottom = font.getbbox(sample)
+        return (top + bottom) / 2
+
+    def caps_beside(self, y: float, font, ref_font) -> float:
+        """Top-y placing an all-caps label beside mixed-case text drawn at ``y``.
+
+        Matches the label's capital band to the text's x-height band, because
+        that is where most of each one's ink sits — centering their full ink
+        boxes instead leaves the label visibly misaligned. Sampling fixed glyphs
+        rather than the strings themselves keeps the label from shifting between
+        screens when one happens to have a descender.
+        """
+        return y + self.band_center(ref_font, "x") - self.band_center(font, "H")
+
+    def title_h(self, lines: list[str], font) -> int:
+        """Height of a wrapped title, down to a full descender on its last line.
+
+        A fixed sample, not the last line's own ink: the space below a title is
+        the same whether or not it happens to end in a descender, which simply
+        hangs into that space. Measuring the actual string instead would drop
+        the artist 20-odd pixels on "One Night" but not on "Slow Burn". The
+        leading is tighter than the font's full extent, so the descender does
+        fall past its notional line box — hence measuring past it here.
+        """
+        if not lines:
+            return 0
+        return self.line_height(font) * (len(lines) - 1) + font.getbbox("Hg")[3]
+
+    def block_h(self, lines: list[str], font) -> int:
+        """Height of wrapped body text, from its cap line to its last descender."""
+        return self.line_height(font) * (len(lines) - 1) + self.text_h(font)
+
+    # -- drawing and measuring text -------------------------------------------
+
+    def tracked(self, draw, xy, text: str, font, spacing: float, fill=0) -> float:
+        """Draw letter-spaced text; return the x past the last glyph."""
+        x, y = xy
+        for ch in text:
+            draw.text((x, y), ch, font=font, fill=fill)
+            x += draw.textlength(ch, font=font) + spacing
+        return x - spacing
+
+    def tracked_w(self, draw, text: str, font, spacing: float) -> float:
+        return sum(draw.textlength(ch, font=font) + spacing for ch in text) - spacing
+
+    def measure(self, draw, text: str, font, spacing: float) -> float:
+        """Rendered width, letter-spacing included. Untracked text is measured
+        as a whole string so its kerning counts; tracked text glyph by glyph,
+        as :meth:`tracked` draws it."""
+        if not spacing:
+            return draw.textlength(text, font=font)
+        return self.tracked_w(draw, text, font, spacing)
+
+    # -- wrapping and fitting -------------------------------------------------
+
+    def wrap(
+        self, draw, text: str, font, max_w: float, spacing: float = 0
+    ) -> list[str]:
+        """Wrap to ``max_w``, with the lines evened out.
+
+        Filling each line before starting the next packs the early lines and
+        strands whatever is left on the last one — "Little Less Over" above a
+        lone "You". Since the line count is already settled by then, narrowing
+        the column until one more line would be needed spreads the words over
+        the lines it does use, which is what CSS's ``text-wrap: balance`` does.
+        """
+        lines = self._wrap_greedy(draw, text, font, max_w, spacing)
+        if len(lines) < 2:
+            return lines
+        # Narrowest column known to still hold them, and widest known not to.
+        holds, breaks = max_w, 0.0
+        while holds - breaks > 1:
+            trial = (holds + breaks) / 2
+            if len(self._wrap_greedy(draw, text, font, trial, spacing)) <= len(lines):
+                holds = trial
+            else:
+                breaks = trial
+        return self._wrap_greedy(draw, text, font, holds, spacing)
+
+    def _wrap_greedy(
+        self, draw, text: str, font, max_w: float, spacing: float = 0
+    ) -> list[str]:
+        """Break into lines, each taking as many words as it can hold.
+
+        The gaps between words are carried through as written rather than
+        normalized, so a line that pads a separator wider than a single space
+        keeps that padding.
+        """
+        words = re.split(r"(\s+)", text.strip())
+        lines: list[str] = []
+        current = words[0] if words else ""
+        for gap, word in zip(words[1::2], words[2::2], strict=True):
+            trial = f"{current}{gap}{word}"
+            if not current or self.measure(draw, trial, font, spacing) <= max_w:
+                current = trial
+            else:
+                lines.append(current)
+                current = word
+        if current:
+            lines.append(current)
+        return lines
+
+    def truncate(self, draw, text: str, font, max_w: float, spacing: float = 0) -> str:
+        """Always end with an ellipsis (for a line whose continuation is cut)."""
+        while text and self.measure(draw, text + "…", font, spacing) > max_w:
+            text = text[:-1]
+        return text.rstrip() + "…"
+
+    def fit_title(self, draw, text: str, max_w: float, max_h: float):
+        """Wrap the title, shrinking the font until it fits ``(max_w, max_h)``."""
+        lines, font = [], None
+        for fraction in TITLE_SIZES:
+            font = self.font(SERIF_DISPLAY, fraction)
+            lines = self.wrap(draw, text, font, max_w)
+            if self.title_h(lines, font) <= max_h:
+                return lines, font
+        # Smallest tried: cap to the lines that fit; the last shows it was cut.
+        line_h = self.line_height(font)
+        keep = max(1, int(max_h // line_h))
+        if len(lines) > keep:
+            lines = lines[:keep]
+            lines[-1] = self.truncate(draw, lines[-1], font, max_w)
+        return lines, font
+
+    def fit_line(
+        self, draw, text: str, name: str, sizes, max_w: float, tracking=0.0, max_lines=1
+    ):
+        """Fit ``text`` to ``max_w``, stepping down ``sizes`` until it holds.
+
+        Returns the lines, their font, and their letter-spacing, which scales
+        with the size so a stepped-down line keeps the texture of a full-size
+        one. Each line budget is tried across the whole scale before the next
+        one is allowed: one line at the smallest size reads tighter than two at
+        the largest, and every wrapped line is room taken from the title. Only
+        text too long for the last size at the last line is elided.
+        """
+        for budget in range(1, max_lines + 1):
+            for fraction in sizes:
+                font = self.font(name, fraction)
+                spacing = self._spacing(font, tracking)
+                lines = self.wrap(draw, text, font, max_w, spacing)
+                widest = max(self.measure(draw, line, font, spacing) for line in lines)
+                # A word too long to break sits on its own line over the width,
+                # so the line count alone doesn't prove it fits.
+                if len(lines) <= budget and widest <= max_w:
+                    return lines, font, spacing
+        font = self.font(name, sizes[-1])
+        spacing = self._spacing(font, tracking)
+        lines = self.wrap(draw, text, font, max_w, spacing)
+        # Elide from everything the kept lines don't reach, not from the line
+        # the wrap happened to break there, so the last line fills the width.
+        kept = lines[: max_lines - 1]
+        rest = " ".join(lines[max_lines - 1 :])
+        kept.append(self.truncate(draw, rest, font, max_w, spacing))
+        return kept, font, spacing
+
+    def _spacing(self, font, tracking: float) -> int:
+        return max(1, round(font.size * tracking)) if tracking else 0

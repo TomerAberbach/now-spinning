@@ -19,6 +19,8 @@ Record Keeper...
 5. Cross-references your [Discogs](https://www.discogs.com/) collection to
    resolve the exact record, side, and track
 6. POSTs a JSON payload to a webhook on every state transition
+7. Optionally mirrors now-playing (track, album, artist, side/track, next
+   track, progress) to a Waveshare e-ink display
 
 [state-machine.md](state-machine.md) diagrams the detection: states,
 transition rules, and when ACR is called.
@@ -31,6 +33,11 @@ built-in or inline preamp. A bare phono signal is too quiet and bass-light; it
 breaks the level thresholds.
 
 Wiring: turntable RCA → (phono preamp, if needed) → interface line in → USB → Pi.
+
+A Waveshare e-ink panel (the 13.3" mono HAT by default) can show the current
+track. `pi-setup.sh` sets it up unless you pass `--no-eink`, and the app runs
+fine with no panel attached; see the e-ink section in
+[setup.md](setup.md#e-ink-now-playing-display) for details.
 
 ## Install
 

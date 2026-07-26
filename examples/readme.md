@@ -1,7 +1,7 @@
 # Examples: real-session regression fixtures
 
-Each directory is one recorded listening session, reduced to derived data
-(no audio, so safe to commit):
+Every directory but `screens/` is one recorded listening session, reduced to
+derived data (no audio, so safe to commit):
 
 - `data.json` — per-100ms RMS level trace, the release's Discogs tracklist,
   and the ground-truth track start times (what was actually playing when).
@@ -23,6 +23,26 @@ recovery paths (all optional):
 - `acr_titles` — reported title by position, when ACR's metadata differs
   from the Discogs tracklist (e.g. dropping an "(Intro)" qualifier — see
   `examples/submarine/`)
+
+## E-ink goldens
+
+`<session>/eink/` holds a PNG of every screen the panel would show while
+replaying that session, in order (`tests/test_eink_snapshots.py`).
+
+`screens/` holds the ones no session produces — identification never landing,
+a title too long for the panel, an empty or full progress bar, a missing
+artist, the blank resting screens (`tests/test_eink_screens.py`). Add a case
+there by appending to its `_SCREENS` list.
+
+Both are written on first run and compared after that. Regenerate them, and
+prune the ones no longer rendered, with:
+
+```bash
+UPDATE_SNAPSHOTS=1 uv run pytest tests/test_eink_snapshots.py tests/test_eink_screens.py
+```
+
+Review the diff before committing — it's the only place a layout change is
+visible.
 
 ## Adding an example
 

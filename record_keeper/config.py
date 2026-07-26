@@ -1,7 +1,8 @@
 """Configuration loading and validation.
 
 Non-secret settings live in ``config.toml`` (sections ``[audio]``, ``[acr]``,
-``[discogs]``, ``[webhook]``, ``[state]``). Secrets come from the environment or
+``[discogs]``, ``[webhook]``, ``[state]``, ``[eink]``). Secrets come from the
+environment or
 ``.env`` (``ACR_ACCESS_KEY``, ``ACR_ACCESS_SECRET``, ``ACR_HOST``,
 ``DISCOGS_TOKEN``). Everything is validated up front so a misconfigured Pi fails
 loudly at startup instead of silently mis-detecting playback.
@@ -155,6 +156,28 @@ class WebhookConfig(BaseModel):
     backoff_base_s: float = Field(default=1.0, gt=0)
 
 
+class EinkConfig(BaseModel):
+    enabled: bool = True  # a missing/failed panel disables itself, harmlessly
+    # waveshare_epd driver module to import on the Pi, e.g. "epd13in3k" for the
+    # 13.3" mono HAT. Imported lazily; a missing driver disables the display
+    # rather than crashing.
+    driver: str = "epd13in3k"
+    rotate: int = 0  # quarter turn applied to the rendered frame
+    # TrueType font for the big title, replacing the bundled display serif.
+    # A font that fails to load falls back to PIL's built-in bitmap font.
+    font_path: Path | None = None
+    # Advance the progress bar this often (seconds) via flash-free partial
+    # refreshes; 0 leaves the bar at its offset when the event arrived.
+    progress_refresh_s: float = Field(default=30.0, ge=0)
+
+    @field_validator("rotate")
+    @classmethod
+    def rotate_is_quarter_turn(cls, value: int) -> int:
+        if value not in (0, 90, 180, 270):
+            raise ValueError("rotate must be one of 0, 90, 180, 270")
+        return value
+
+
 class Secrets(BaseSettings):
     """Secret values loaded from the environment / ``.env``."""
 
@@ -174,6 +197,7 @@ class Config(BaseModel):
     discogs: DiscogsConfig = DiscogsConfig()
     webhook: WebhookConfig = WebhookConfig()
     state: StateConfig = StateConfig()
+    eink: EinkConfig = EinkConfig()
     secrets: Secrets = Field(default_factory=Secrets)
 
 

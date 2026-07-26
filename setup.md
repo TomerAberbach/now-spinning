@@ -50,8 +50,13 @@ scripts/pi-setup.sh
 ```
 
 This installs `libportaudio2` and `uv`, runs `uv sync`, creates `config.toml`
-and `.env` from their examples if missing, and ensures your user is in the
-`audio` group.
+and `.env` from their examples if missing, ensures your user is in the `audio`
+group, and sets up the e-ink display (see below). Pass `--no-eink` to skip the
+display:
+
+```bash
+scripts/pi-setup.sh --no-eink
+```
 
 **Then exit and re-enter SSH.** The `uv` installer puts `uv` on your `PATH`
 via `~/.profile`, which takes effect only on a new login shell; without it,
@@ -144,6 +149,86 @@ substituted in), enables it at boot, and starts it. Follow logs with:
 ```bash
 journalctl -u record-keeper -f
 ```
+
+## e-ink now-playing display
+
+`pi-setup.sh` sets up a Waveshare e-ink panel by default: it installs Pillow
+(the `eink` extra), enables SPI, installs the GPIO/SPI deps and Waveshare's
+`waveshare_epd` driver library (from their e-Paper repo, since it isn't on
+PyPI). `[eink] enabled` defaults to on in `config.toml`. Run
+`scripts/pi-setup.sh --no-eink` to skip all of that and leave the display off.
+
+These driver/GPIO packages aren't in `pyproject.toml`, so a later `uv sync`
+prunes them; re-running `pi-setup.sh` reinstalls them.
+
+All that's left is matching the panel in `config.toml`:
+
+```toml
+[eink]
+enabled = true
+driver = "epd13in3k"   # the waveshare_epd module for your exact panel
+rotate = 0             # 0/90/180/270 to match how the panel is mounted
+```
+
+`driver` must name the `waveshare_epd` module for your panel; a wrong or missing
+one logs a warning and disables the display rather than crashing, so it's safe
+to iterate. Reboot to apply SPI, then restart the service and watch
+`journalctl -u record-keeper -f` for the panel to come up (or the warning).
+
+To check the panel directly, draw a test frame (audio's `python -m sounddevice`
+for the display):
+
+```bash
+uv run python -m record_keeper.notify.eink            # uses config.toml's driver
+uv run python -m record_keeper.notify.eink --driver epd13in3k   # try another
+```
+
+It prints the panel size and paints a test frame, or explains why the panel
+couldn't be opened.
+
+### Panel care
+
+Following the [Waveshare 13.3inch e-Paper HAT (K)
+manual](https://www.waveshare.com/wiki/13.3inch_e-Paper_HAT_(K)_Manual), Record
+Keeper protects the panel automatically, with nothing to configure:
+
+- **Sleeps when idle.** A panel held powered sits in a high-voltage state the
+  manual warns "will damage the e-Paper and cannot be repaired." So once a
+  screen has been static for ~3 minutes (long enough to outlast track gaps and
+  side flips) it deep-sleeps; the shown image stays visible. Idle is the usual
+  state, so the panel is usually asleep.
+- **Re-draws twice a day.** A sleeping static screen is refreshed every 12 h so
+  it can't burn in (the manual asks for a refresh at least every 24 h).
+- **Blanks on shutdown.** On `Ctrl+C` / `systemctl stop` it cycles the panel
+  fully clean (a few black/white passes) and sleeps, so no ghost is left for
+  storage. Shutdown then takes ~15–30 s: expected, not a hang.
+- **Parks the SPI chip select.** Sleeping cuts the panel's supply, but the Pi's
+  SPI driver leaves its chip select (GPIO 8) driven at 3.3 V, which back-feeds
+  the powered-down controller through the pin's protection diode and drifts the
+  screen to a mottled gray over a few minutes. Record Keeper drives the pin low
+  whenever the panel sleeps, using `pinctrl` (or `raspi-gpio` on older Pi OS);
+  both ship with Raspberry Pi OS. Without them the display still works; it just
+  grays while idle, which the next refresh undoes.
+
+**Progress-bar rate (`progress_refresh_s`).** The bar advances by flash-free
+partial refreshes, which the manual exempts from its 180 s interval, but every
+refresh counts toward the panel's ~1,000,000-refresh rated life. At 30 s that's
+decades of normal listening; 10 s is still fine (a few years of heavy use).
+Avoid very low values (e.g. 3 s) on an always-on build: heavy use could reach
+the rated life within a year or two, and the panel needs a clean-up
+full-refresh flash every ~1 minute. 15–30 s is the best balance.
+
+A ghosted panel (faint retained image) is almost always recoverable retention,
+not permanent burn-in. Deep-clean it:
+
+```bash
+uv run python -m record_keeper.notify.eink --clear
+```
+
+Keep the panel indoors at room temperature: its rated operating range is
+**0–40 °C**. Below freezing it won't refresh cleanly (Waveshare says to let it
+sit at ~25 °C for 6 hours first), and direct sunlight/UV permanently damages
+the film.
 
 ## Debugging a past session
 

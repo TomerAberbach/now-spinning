@@ -14,8 +14,13 @@ dependencies = [
     "python-dotenv>=1.0",
 ]
 
+[project.optional-dependencies]
+# The e-ink now-playing display. Pillow renders the frames; the panel driver
+# (waveshare_epd) is installed on the Pi separately and imported lazily.
+eink = ["Pillow>=10"]
+
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+dev = ["pytest>=8.0", "ruff>=0.6", "Pillow>=10"]
 
 [project.scripts]
 record-keeper = "record_keeper.__main__:main"
@@ -26,6 +31,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["record_keeper*"]
+
+[tool.setuptools.package-data]
+"record_keeper.notify.eink" = ["fonts/*.ttf", "fonts/*.txt", "images/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

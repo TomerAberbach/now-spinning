@@ -39,6 +39,20 @@ timeout_s = 5.0
 max_retries = 5
 backoff_base_s = 1.0
 
+[eink]
+# Now-playing display on a Waveshare e-ink panel. On by default; with no panel
+# wired up (or the driver missing) it disables itself and the rest of the app
+# runs unaffected. `pi-setup.sh` installs the render dep and driver — set
+# enabled = false here (or run it with --no-eink) to leave the display off.
+enabled = true
+driver = "epd13in3k"   # waveshare_epd module for the panel (13.3" mono HAT)
+rotate = 0             # 0/90/180/270 to match how the panel is mounted
+# font_path = "/path/to/Title.ttf"   # override the title font (bundled serif by default)
+# Advance the bar this often (flash-free); 0 = off. Every refresh counts toward
+# the panel's ~1M-refresh life, so 15-30s is the best balance; avoid very low
+# values (e.g. 3s) on an always-on build. See setup.md "Panel care".
+progress_refresh_s = 30.0
+
 [state]
 # Level thresholds in dBFS (negative; closer to 0 is louder).
 silence_threshold_dbfs = -55.0   # below this is "quiet"
