@@ -3,7 +3,9 @@
 Refreshes are rationed to spare the eye and the panel. A full refresh, the one
 that flashes black to clear ghosting, happens only when the screen's content
 changes (a new track, a new state). Between those the progress bar advances by
-flash-free *partial* refreshes of a thin strip around the bar. The bar only
+flash-free *partial* refreshes of a thin strip around the bar, paced so a
+track's ticks fit the partial budget instead of flashing partway through. The
+bar only
 ever grows, so the strip only sees clean white->black transitions; the panel's
 partial waveform smears the black->white transitions of changing text, so the
 strip carries none, only the track's fixed total duration. Repaints that would
@@ -235,9 +237,36 @@ class EinkSink:
             # that has drawn nothing yet just waits for the next event.
             return _ANTI_BURN_IN_S if self._painted is not None else None
         if self._progressing():
-            return self._config.progress_refresh_s
+            return self._progress_interval()
         # Awake and static, or blank at startup: sleep once the grace elapses.
         return _SLEEP_GRACE_S
+
+    def _progress_interval(self) -> float:
+        """How often to advance the bar: the configured cadence, stretched so
+        the rest of the track fits the partial-refresh budget.
+
+        At a fixed cadence a long track exhausts the budget partway through and
+        flashes a full refresh mid-song. Pacing the ticks over what's left of
+        the track spends the budget evenly instead, and re-reading the count
+        each time re-paces around any full refresh that intervenes.
+        """
+        configured = self._config.progress_refresh_s
+        remaining_s = self._progress_remaining_s()
+        if remaining_s is None:
+            return configured
+        # Hold one partial back for the bar's completion at the track's end.
+        budget = max(1, _MAX_PARTIALS - self._partials - 1)
+        return max(configured, remaining_s / budget)
+
+    def _progress_remaining_s(self) -> float | None:
+        """Seconds left on the bar, or None without one."""
+        if self._current is None:
+            return None
+        progress = bar(self._current.screen)
+        if progress is None:
+            return None
+        elapsed_ms = progress.elapsed_ms + (time.monotonic() - self._current.at) * 1000
+        return max(0.0, (progress.duration_ms - elapsed_ms) / 1000)
 
     def _progressing(self) -> bool:
         """True while the bar is advancing, so the panel stays awake for ticks."""

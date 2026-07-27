@@ -47,11 +47,11 @@
       "title": "I've Never Been In Love Before"
     },
     {
-      "t": 1084.9,
+      "t": 1093.7,
       "event": "silence"
     },
     {
-      "t": 1084.9,
+      "t": 1093.7,
       "event": "playing",
       "track": "A6",
       "title": "My Buddy"
@@ -109,11 +109,11 @@
       "title": "My Funny Valentine"
     },
     {
-      "t": 2003.4,
+      "t": 2014.2,
       "event": "silence"
     },
     {
-      "t": 2003.4,
+      "t": 2014.2,
       "event": "playing",
       "track": "B5",
       "title": "There Will Never Be Another You"
@@ -157,6 +157,6 @@
       "event": "idle"
     }
   ],
-  "acr_calls": 7,
+  "acr_calls": 4,
   "final_state": "idle"
 }

@@ -218,6 +218,11 @@ Avoid very low values (e.g. 3 s) on an always-on build: heavy use could reach
 the rated life within a year or two, and the panel needs a clean-up
 full-refresh flash every ~1 minute. 15–30 s is the best balance.
 
+The setting is a floor, not a fixed rate. A long track's ticks are spaced out
+so they fit the run of partial refreshes allowed between clean-up flashes —
+otherwise a side-long piece flashes partway through, with nothing on screen
+having changed. Tracks short enough to fit tick at the configured rate.
+
 A ghosted panel (faint retained image) is almost always recoverable retention,
 not permanent burn-in. Deep-clean it:
 

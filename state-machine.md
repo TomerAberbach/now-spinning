@@ -46,7 +46,10 @@ run-out reads as silence and settles to `idle` on its own.
 noise: quiet passages keep ≥ ~25% of frames above the groove bound, while real
 gaps and run-out grooves (clicks and swish included) stay ≤ ~15%. The rolling
 musicish fraction over the trailing `gap_max_silence_s`
-gates the deadband-gap rule and the run-out rule below.
+gates the deadband-gap rule and the run-out rule below. The near-end rule is
+gated the same way, but over its own 2.5 s window: the wider one still holds
+the music that preceded the collapse, and would veto every gap it exists to
+catch.
 
 ## Playback states
 
@@ -78,7 +81,7 @@ thump or a lone crackle never reads as playback.
 |---|---|---|
 | strict quiet | quiet frames sustained `silence_debounce_s` | clean gaps on quiet pressings |
 | deadband gap | no music frame for `gap_max_silence_s` **and** trailing musicish fraction ≤ 20% | gaps whose groove noise never reaches true quiet — without misreading quiet passages |
-| near-end density | armed at ≥ 80% of the track's expected duration (not on the side's last track): trailing 2.5 s window with ≤ 8% music frames | short/noisy gaps between tight tracks, including ones too loud for the deadband rule |
+| near-end density | armed at ≥ 80% of the track's expected duration (not on the side's last track): trailing 2.5 s window with ≤ 8% music frames **and** ≤ 20% musicish frames | short/noisy gaps between tight tracks, including ones too loud for the deadband rule |
 
 The end-of-side run-out rule carries the same musicish-fraction gate, so a
 last track's quiet ending doesn't read as the run-out groove.

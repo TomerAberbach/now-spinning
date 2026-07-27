@@ -186,6 +186,9 @@ class StateMachine:
         # Music-frame density near a track's end; rolling, so a short gap
         # can't hide across a window boundary.
         self._end_gap = _RollingDensity(_TRACK_END_GAP_WINDOW)
+        # Musicish density over the same window as ``_end_gap``: the wider
+        # ``_quiet_music`` window still holds the music before the collapse.
+        self._end_quiet_music = _RollingDensity(_TRACK_END_GAP_WINDOW)
         # Musicish-frame density while playing: tells quiet passages (which
         # keep poking above the groove-noise bound) from real gaps/run-out.
         self._quiet_music = _RollingDensity(config.gap_max_silence_s)
@@ -248,14 +251,19 @@ class StateMachine:
             # The track should end soon: a window where music-frame density
             # collapses is a gap, even one too short and noisy for the strict
             # rules below (tight transitions with loud groove noise/crackle).
+            # A collapse that stays above the groove-noise bound is a quiet
+            # passage, not a gap, so the same guard as the strict rules applies.
             self._end_gap.count(frame.music, now)
+            self._end_quiet_music.count(frame.musicish, now)
             if (
                 self._end_gap.full(now)
                 and self._end_gap.fraction() <= _TRACK_END_MUSIC_MAX_FRACTION
+                and self._end_quiet_music.fraction() <= _QUIET_MUSIC_MAX_FRACTION
             ):
                 return self._to(State.SILENCE, now)
         else:
             self._end_gap.reset()
+            self._end_quiet_music.reset()
         if frame.music:
             # Music breaks any gap / run-out accounting.
             self._music.mark_music(now)
@@ -375,6 +383,7 @@ class StateMachine:
         self._music.reset()
         self._gap.restart(now)
         self._end_gap.reset()
+        self._end_quiet_music.reset()
         self._quiet_music.reset()
         return transition
 

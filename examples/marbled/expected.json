@@ -51,11 +51,11 @@
       "title": "Mindset"
     },
     {
-      "t": 1198.5,
+      "t": 1190.8,
       "event": "silence"
     },
     {
-      "t": 1198.5,
+      "t": 1190.8,
       "event": "playing",
       "track": "A6",
       "title": "Letter For God"
@@ -109,22 +109,8 @@
       "title": "Headcase"
     },
     {
-      "t": 2403.5,
+      "t": 2420.1,
       "event": "silence"
-    },
-    {
-      "t": 2403.5,
-      "event": "stopped"
-    },
-    {
-      "t": 2404.6,
-      "event": "needle_down"
-    },
-    {
-      "t": 2408.1,
-      "event": "playing",
-      "track": "B4",
-      "title": "Headcase"
     },
     {
       "t": 2420.1,

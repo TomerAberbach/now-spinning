@@ -48,9 +48,10 @@ enabled = true
 driver = "epd13in3k"   # waveshare_epd module for the panel (13.3" mono HAT)
 rotate = 0             # 0/90/180/270 to match how the panel is mounted
 # font_path = "/path/to/Title.ttf"   # override the title font (bundled serif by default)
-# Advance the bar this often (flash-free); 0 = off. Every refresh counts toward
-# the panel's ~1M-refresh life, so 15-30s is the best balance; avoid very low
-# values (e.g. 3s) on an always-on build. See setup.md "Panel care".
+# Advance the bar at most this often (flash-free); 0 = off. A long track ticks
+# more slowly so its ticks fit between clean-up flashes. Every refresh counts
+# toward the panel's ~1M-refresh life, so 15-30s is the best balance; avoid very
+# low values (e.g. 3s) on an always-on build. See setup.md "Panel care".
 progress_refresh_s = 30.0
 
 [state]

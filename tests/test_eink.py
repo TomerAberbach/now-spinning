@@ -800,6 +800,49 @@ def test_progressing_only_while_the_bar_advances():
     assert not off._progressing()  # bar disabled → treated as static
 
 
+def test_a_track_that_fits_the_partial_budget_keeps_the_configured_cadence():
+    import time
+
+    six_minutes_ms = 360_000
+    sink = sink_with(FakeDisplay(), EinkConfig(progress_refresh_s=30))
+    sink._current = _Timed(
+        card(duration_ms=six_minutes_ms, play_offset_ms=0), time.monotonic()
+    )
+
+    assert sink._progress_interval() == pytest.approx(30, abs=0.5)
+
+
+def test_a_long_track_stretches_its_ticks_to_fit_the_partial_budget():
+    import time
+
+    twenty_minutes_s = 1200
+    sink = sink_with(FakeDisplay(), EinkConfig(progress_refresh_s=30))
+    sink._current = _Timed(
+        card(duration_ms=twenty_minutes_s * 1000, play_offset_ms=0), time.monotonic()
+    )
+
+    interval = sink._progress_interval()
+
+    # The fixed cadence would spend the budget partway in and flash mid-track.
+    assert interval > 30
+    assert twenty_minutes_s / interval <= _MAX_PARTIALS
+
+
+def test_ticks_re_pace_around_partials_already_spent():
+    import time
+
+    twenty_minutes_ms = 1_200_000
+    sink = sink_with(FakeDisplay(), EinkConfig(progress_refresh_s=30))
+    sink._current = _Timed(
+        card(duration_ms=twenty_minutes_ms, play_offset_ms=0), time.monotonic()
+    )
+    unspent = sink._progress_interval()
+
+    sink._partials = _MAX_PARTIALS - 5
+
+    assert sink._progress_interval() > unspent
+
+
 # -- power management (per the panel manual) ----------------------------------
 
 
