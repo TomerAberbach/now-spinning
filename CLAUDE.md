@@ -33,6 +33,7 @@ record_keeper/
   identify/          # acrcloud.py: HMAC-signed multipart identify request (no SDK)
   catalog/           # discogs.py (fetch/cache/fuzzy-match) + tracklist.py (parse positions/durations)
                      # + durations.py (observed-duration cache, overlay, mismatch report)
+                     # + refresh.py (background re-fetch on the cache TTL)
   state/             # machine.py (transition rules) + tracker.py (local playhead)
   notify/            # events.py (Event + EventSink protocol + dispatcher + log sink)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)

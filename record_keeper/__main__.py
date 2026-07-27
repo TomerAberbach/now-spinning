@@ -10,6 +10,7 @@ import sys
 from .audio.capture import AudioStalled
 from .catalog.discogs import load_or_fetch_collection
 from .catalog.durations import DurationCache, build_report, format_report
+from .catalog.refresh import CollectionRefresher
 from .config import load_config
 from .identify.acrcloud import AcrClient
 from .notify.events import EventDispatcher, EventSink, LogSink
@@ -113,6 +114,15 @@ def main(argv: list[str] | None = None) -> int:
     orchestrator = Orchestrator(
         config, source, collection, acr, events, durations=durations
     )
+    # A replay is offline by definition, and its collection is whatever the
+    # example fixed; only a live session outlives its collection.
+    refresher = (
+        None
+        if args.file
+        else CollectionRefresher(
+            collection, config.discogs, config.secrets.discogs_token, durations
+        )
+    )
 
     def _handle_signal(signum, _frame):
         logging.getLogger("record_keeper").info("Signal %s — shutting down", signum)
@@ -123,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if recorder is not None:
         recorder.start()
+    if refresher is not None:
+        refresher.start()
     try:
         orchestrator.run()
     except AudioStalled as stall:
@@ -131,6 +143,8 @@ def main(argv: list[str] | None = None) -> int:
         logging.getLogger("record_keeper").error("Capture stalled: %s", stall)
         return 1
     finally:
+        if refresher is not None:
+            refresher.stop()
         if recorder is not None:
             recorder.stop()
     return 0
