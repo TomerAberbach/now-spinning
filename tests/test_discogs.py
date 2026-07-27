@@ -199,6 +199,59 @@ def test_duration_evidence_beats_the_context_hint():
     assert match.track.position == "A1"
 
 
+def _ghibli():
+    tracks = (
+        Track("C3", "C", 8, "Howl’s Moving Castle", None),
+        Track("D1", "D", 9, "Spirited Away", None),
+        Track("D2", "D", 10, "My Neighbor Totoro", None),
+    )
+    return Collection(
+        [
+            Release(
+                discogs_id=35860810,
+                title="A Symphonic Celebration",
+                artist="Joe Hisaishi, Royal Philharmonic Orchestra",
+                tracks=tracks,
+            )
+        ]
+    )
+
+
+def test_a_credited_source_work_matches_the_compilation_track():
+    # ACR names the cue; the compilation lists the film it comes from.
+    match = _ghibli().match(
+        _ident(
+            "Joe Hisaishi, Royal Philharmonic Orchestra",
+            "One Summer's Day (The Name of Life) "
+            "(Japanese Version / from 'Spirited Away')",
+        ),
+        threshold=0.7,
+    )
+
+    assert match.track.position == "D1"
+
+
+def test_a_venue_qualifier_is_not_a_source_work():
+    # "(Live from Wembley)" credits where the recording was made; only a
+    # qualifier that is itself the credit names a work.
+    collection = Collection(
+        [
+            Release(
+                discogs_id=1,
+                title="Live",
+                artist="A Band",
+                tracks=(Track("A1", "A", 1, "Wembley", None),),
+            )
+        ]
+    )
+
+    match = collection.match(
+        _ident("A Band", "Take Me Home (Live from Wembley)"), threshold=0.7
+    )
+
+    assert match is None
+
+
 def _fake_discogs_release(release_id, title):
     return SimpleNamespace(
         id=release_id,

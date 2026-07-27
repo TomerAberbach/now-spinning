@@ -1,102 +1,154 @@
 {
   "events": [
     {
-      "t": 19.8,
+      "t": 23.4,
       "event": "needle_down"
     },
     {
-      "t": 29.0,
+      "t": 34.4,
       "event": "playing"
     },
     {
-      "t": 41.0,
+      "t": 46.4,
       "event": "playing",
       "track": "A1",
       "title": "Nausica\u00e4 Of The Valley Of The Wind"
     },
     {
-      "t": 644.0,
+      "t": 636.8,
+      "event": "silence"
+    },
+    {
+      "t": 636.8,
       "event": "playing",
       "track": "A2",
       "title": "Kiki\u2019s Delivery Service"
     },
     {
-      "t": 1182.9,
+      "t": 1187.4,
       "event": "run_out_groove"
     },
     {
-      "t": 1186.9,
+      "t": 1191.4,
       "event": "idle"
     },
     {
-      "t": 1214.4,
+      "t": 1254.7,
       "event": "needle_down"
     },
     {
-      "t": 1235.8,
+      "t": 1276.0,
       "event": "playing"
     },
     {
-      "t": 1247.8,
+      "t": 1288.0,
       "event": "playing",
       "track": "B1",
       "title": "Princess Mononoke"
     },
     {
-      "t": 1683.6,
+      "t": 1711.2,
+      "event": "silence"
+    },
+    {
+      "t": 1711.2,
       "event": "playing",
       "track": "B2",
       "title": "The Wind Rises"
     },
     {
-      "t": 2060.8,
+      "t": 2088.1,
+      "event": "silence"
+    },
+    {
+      "t": 2088.1,
       "event": "playing",
       "track": "B3",
       "title": "Ponyo On The Cliff By The Sea"
     },
     {
-      "t": 2626.9,
+      "t": 2661.5,
       "event": "run_out_groove"
     },
     {
-      "t": 2626.9,
+      "t": 2661.5,
       "event": "idle"
     },
     {
-      "t": 2682.4,
+      "t": 2707.7,
       "event": "needle_down"
     },
     {
-      "t": 2684.1,
+      "t": 2709.4,
       "event": "playing"
     },
     {
-      "t": 2696.1,
+      "t": 2721.4,
       "event": "playing",
       "track": "C1",
       "title": "Castle In The Sky"
     },
     {
-      "t": 3027.8,
+      "t": 3041.6,
+      "event": "silence"
+    },
+    {
+      "t": 3041.6,
       "event": "playing",
       "track": "C2",
       "title": "Porco Rosso"
     },
     {
-      "t": 3298.2,
+      "t": 3310.2,
+      "event": "silence"
+    },
+    {
+      "t": 3310.2,
       "event": "playing",
       "track": "C3",
       "title": "Howl\u2019s Moving Castle"
     },
     {
-      "t": 4009.9,
+      "t": 4035.1,
       "event": "run_out_groove"
     },
     {
-      "t": 4009.9,
+      "t": 4035.1,
+      "event": "idle"
+    },
+    {
+      "t": 4061.7,
+      "event": "needle_down"
+    },
+    {
+      "t": 4069.4,
+      "event": "playing"
+    },
+    {
+      "t": 4081.4,
+      "event": "playing",
+      "track": "D1",
+      "title": "Spirited Away"
+    },
+    {
+      "t": 4549.4,
+      "event": "silence"
+    },
+    {
+      "t": 4549.4,
+      "event": "playing",
+      "track": "D2",
+      "title": "My Neighbor Totoro"
+    },
+    {
+      "t": 5026.0,
+      "event": "run_out_groove"
+    },
+    {
+      "t": 5026.0,
       "event": "idle"
     }
   ],
-  "acr_calls": 11,
+  "acr_calls": 8,
   "final_state": "idle"
 }

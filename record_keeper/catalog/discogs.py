@@ -66,19 +66,45 @@ def _artist_similarity(na: str, nb: str) -> float:
 _TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
 
 
-def _title_similarity(nq: str, title: str) -> float:
-    """Similarity of a normalized query to a track title.
+_PARENTHETICAL_RE = re.compile(r"\(([^)]*)\)")
+_SOURCE_WORK_RE = re.compile(
+    r"^from\s+(?:the\s+(?:film|movie|motion picture)\s+)?(.+)$"
+)
+_QUOTES = "\"'“”‘’«»"
+
+
+def _title_queries(nq: str) -> tuple[str, ...]:
+    """A normalized query title, plus any work it credits as its source.
+
+    ACR names a cue and credits the work it comes from ("One Summer's Day
+    (Japanese Version / from 'Spirited Away')"), while a soundtrack
+    compilation lists the work itself as the track. Only a credit inside a
+    qualifier counts, so an ordinary "from" in a title stays part of it.
+    """
+    queries = [nq]
+    for qualifier in _PARENTHETICAL_RE.findall(nq):
+        for part in re.split(r"[/;,]", qualifier):
+            credit = _SOURCE_WORK_RE.match(part.strip())
+            if credit:
+                work = credit.group(1).strip(_QUOTES + " ")
+                if work:
+                    queries.append(work)
+    return tuple(queries)
+
+
+def _title_similarity(queries: tuple[str, ...], title: str) -> float:
+    """Similarity of a query's title candidates to a track title.
 
     A trailing parenthetical variant ("Song (Intro)") also scores against its
     base title; ACR's metadata often omits the qualifier even when it matched
     the variant recording.
     """
     title_n = _normalize(title)
-    sim = _ratio(nq, title_n)
+    candidates = [title_n]
     stripped = _normalize(_TRAILING_PARENTHETICAL_RE.sub("", title))
     if stripped and stripped != title_n:
-        sim = max(sim, _ratio(nq, stripped))
-    return sim
+        candidates.append(stripped)
+    return max(_ratio(q, c) for q in queries for c in candidates)
 
 
 @dataclass(frozen=True)
@@ -128,8 +154,11 @@ class Collection:
 
         A trailing parenthetical variant ("Song (Intro)") ties its base
         title; ACR's metadata often omits the qualifier even when it matched
-        the variant recording. Ties break by how close each track's Discogs
-        duration is to ACR's recording duration; then agreement with
+        the variant recording. A work the query credits as its source ("…
+        (from 'Spirited Away')") scores as a title of its own, for the
+        soundtrack compilation that lists the work as the track. Ties break
+        by how close each track's Discogs duration is to ACR's recording
+        duration; then agreement with
         ``prefer``, the current tracking context as ``(discogs_id,
         track_index)`` (an ambiguous fingerprint defers to where the playhead
         says we are); then the earliest tracklist position (short variants
@@ -138,12 +167,12 @@ class Collection:
         """
         # The ACR query is constant across the scan; normalize it once.
         artist_q = _normalize(ident.artist)
-        title_q = _normalize(ident.title)
+        title_qs = _title_queries(_normalize(ident.title))
         scored: list[Match] = []  # tracklist order, the tie fallback
         for release in self.releases:
             artist_sim = _artist_similarity(artist_q, _normalize(release.artist))
             for track in release.tracks:
-                score = (artist_sim + _title_similarity(title_q, track.title)) / 2.0
+                score = (artist_sim + _title_similarity(title_qs, track.title)) / 2.0
                 scored.append(Match(release=release, track=track, score=score))
         if not scored:
             return None
