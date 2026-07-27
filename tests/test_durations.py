@@ -131,3 +131,19 @@ def test_an_oversized_cache_from_an_older_version_is_trimmed_on_load(tmp_path):
     cache = DurationCache(path)
 
     assert cache.observed_ms(7, "A2") == 180_035  # median of the last nine
+
+
+def unwritable(monkeypatch):
+    def _die(path, payload, **kwargs):
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr("record_keeper.catalog.durations.write_json", _die)
+
+
+def test_an_unwritable_cache_does_not_stop_the_session(tmp_path, monkeypatch):
+    cache = DurationCache(tmp_path / "durations.json")
+    unwritable(monkeypatch)
+
+    cache.record(7, "A2", 180_000)
+
+    assert cache.observed_ms(7, "A2") == 180_000  # still known for this session

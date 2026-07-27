@@ -289,3 +289,22 @@ def test_unreachable_discogs_with_no_cache_at_all_still_raises(monkeypatch, tmp_
         load_or_fetch_collection(
             DiscogsConfig(cache_path=tmp_path / "missing.json"), "token"
         )
+
+
+def test_an_unwritable_cache_does_not_stop_a_fetched_collection(monkeypatch, tmp_path):
+    import record_keeper.catalog.discogs as discogs
+    from record_keeper.catalog.discogs import load_or_fetch_collection
+    from record_keeper.config import DiscogsConfig
+
+    monkeypatch.setattr(discogs, "fetch_collection", lambda config, token: [_release()])
+
+    def _die(path, payload, **kwargs):
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(discogs, "write_json", _die)
+
+    collection = load_or_fetch_collection(
+        DiscogsConfig(cache_path=tmp_path / "cache.json"), "token"
+    )
+
+    assert [r.discogs_id for r in collection.releases] == [_release().discogs_id]

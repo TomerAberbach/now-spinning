@@ -176,12 +176,22 @@ def _break_tie(
 
 
 def save_cache(path: Path, releases: list[Release], usernames: list[str]) -> None:
+    """Persist the fetched collection, best effort.
+
+    The cache only saves the next startup a fetch, so a filesystem that won't
+    take it (a read-only SD card, a full one) costs nothing this session and
+    must not cost the session itself.
+    """
     payload = {
         "fetched_at": time.time(),
         "usernames": usernames,
         "releases": [asdict(r) for r in releases],
     }
-    write_json(path, payload)
+    try:
+        write_json(path, payload)
+    except OSError:
+        log.warning("Cannot write %s; the collection will be re-fetched", path)
+        log.debug("Collection cache write error", exc_info=True)
 
 
 def load_cache(

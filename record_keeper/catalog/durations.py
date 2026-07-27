@@ -12,6 +12,7 @@ model; the report only makes the disagreement visible.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +20,8 @@ from statistics import median
 
 from ..models import Release
 from .cachefile import write_json
+
+log = logging.getLogger("record_keeper")
 
 # Observed spans end at the detected gap, which trails the music by up to a
 # few seconds, and start anchors carry ACR-offset noise; only a larger
@@ -65,6 +68,7 @@ class DurationCache:
 
     def __init__(self, path: Path):
         self._path = path
+        self._unwritable = False  # whether the last save failed
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -89,7 +93,21 @@ class DurationCache:
             }
             for release_id, positions in self._data.items()
         }
-        write_json(self._path, serialized)
+        # An SD card gone read-only is how a Pi's storage usually ends, and it
+        # would otherwise raise from a track boundary, through the analysis
+        # loop, and out of the program. Measuring durations is an optimization;
+        # it may not cost the session that was playing.
+        try:
+            write_json(self._path, serialized)
+        except OSError:
+            if not self._unwritable:
+                log.warning("Cannot write %s; durations are session-only", self._path)
+                log.debug("Duration cache write error", exc_info=True)
+            self._unwritable = True
+            return
+        if self._unwritable:
+            log.info("Writing %s again", self._path)
+            self._unwritable = False
 
     def observed_ms(self, release_id: int, position: str) -> int | None:
         """Consensus (median) of the recorded observations, or ``None``."""
