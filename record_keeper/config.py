@@ -64,6 +64,11 @@ class StateConfig(BaseModel):
     gap_max_silence_s: float = 4.0
     run_out_min_silence_s: float = 6.0
     idle_confirm_silence_s: float = 8.0
+    # A needle drop that hasn't reached music within this is not a needle drop:
+    # it is hum, a ground loop, or a turntable left running. Generous next to
+    # any lead-in groove, since the cost of giving up early is a missed first
+    # track, while never giving up parks the machine in needle_down for good.
+    needle_down_timeout_s: float = 30.0
 
     @field_validator("music_threshold_dbfs")
     @classmethod
@@ -103,6 +108,15 @@ class StateConfig(BaseModel):
                 "quiet windows must escalate: gap_max_silence_s <= "
                 "run_out_min_silence_s <= idle_confirm_silence_s"
             )
+        return self
+
+    @model_validator(mode="after")
+    def needle_down_outlasts_a_quiet_lead_in(self) -> StateConfig:
+        """A needle drop onto a silent lead-in already falls back to idle after
+        idle_confirm_silence_s; giving up on a noisy one sooner than that would
+        make deadband lead-in grooves the stricter case."""
+        if self.needle_down_timeout_s < self.idle_confirm_silence_s:
+            raise ValueError("needle_down_timeout_s must be >= idle_confirm_silence_s")
         return self
 
 

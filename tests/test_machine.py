@@ -292,3 +292,42 @@ def test_run_out_groove_settles_to_idle_without_learned_floor():
     machine = StateMachine(StateConfig(), initial=State.RUN_OUT_GROOVE)
     order = drive(machine, [(SURFACE, 9.0, True)], floor=None)
     assert order == [State.IDLE]
+
+
+def test_signal_that_never_becomes_music_gives_up_on_needle_down():
+    machine = StateMachine(StateConfig())
+
+    order = drive(machine, [(LEAD_IN, 40.0, False)])
+
+    assert order == [State.NEEDLE_DOWN, State.IDLE]
+
+
+def test_unbroken_hum_raises_one_needle_down_and_no_more():
+    machine = StateMachine(StateConfig())
+
+    order = drive(machine, [(LEAD_IN, 600.0, False)])
+
+    assert order == [State.NEEDLE_DOWN, State.IDLE]
+
+
+def test_music_still_starts_playing_over_a_signal_already_given_up_on():
+    machine = StateMachine(StateConfig())
+
+    order = drive(machine, [(LEAD_IN, 40.0, False), (MUSIC, 5.0, False)])
+
+    assert order == [State.NEEDLE_DOWN, State.IDLE, State.NEEDLE_DOWN, State.PLAYING]
+
+
+def test_quiet_restores_belief_in_a_bare_signal():
+    machine = StateMachine(StateConfig())
+
+    order = drive(
+        machine,
+        [
+            (LEAD_IN, 40.0, False),  # hum: needle_down, then given up on
+            (SILENCE, 1.0, False),  # the input goes properly quiet
+            (LEAD_IN, 1.0, False),  # a fresh onset is believed again
+        ],
+    )
+
+    assert order == [State.NEEDLE_DOWN, State.IDLE, State.NEEDLE_DOWN]

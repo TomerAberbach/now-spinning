@@ -57,8 +57,10 @@ catch.
 stateDiagram-v2
     [*] --> idle
     idle --> needle_down: signal ≥ needle_drop_debounce_s
+    idle --> needle_down: sustained music (1), once signal alone is stale (3)
     needle_down --> playing: sustained music (1)
     needle_down --> idle: quiet ≥ idle_confirm_silence_s (false alarm)
+    needle_down --> idle: no music within needle_down_timeout_s (3)
     playing --> silence: gap detected (2)
     playing --> run_out_groove: end of side + no music ≥ run_out_min_silence_s + surface noise
     playing --> stopped: end of side + true silence ≥ idle_confirm_silence_s
@@ -85,6 +87,15 @@ thump or a lone crackle never reads as playback.
 
 The end-of-side run-out rule carries the same musicish-fraction gate, so a
 last track's quiet ending doesn't read as the run-out groove.
+
+**(3) Stale signal**: `needle_down` is entered on signal but can only be left
+on *music* or on *quiet*, so a level parked in the deadband — hum, a ground
+loop, a turntable left running — satisfies neither and holds the state for as
+long as the noise does. `needle_down_timeout_s` (30 s, generous next to any
+lead-in groove) gives up and returns to `idle`, marking that signal stale:
+until the input goes quiet again, only sustained music leaves `idle`, so the
+same noise raises one `needle_down` rather than one every timeout. A record
+put on over the hum still plays, one music debounce later than usual.
 
 "End of side" and "near track end" come from the tracker: **end of side**
 means the playhead is in the tail (≥ 80%) of the side's last track (the whole

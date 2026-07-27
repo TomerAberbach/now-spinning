@@ -192,6 +192,9 @@ class StateMachine:
         # Musicish-frame density while playing: tells quiet passages (which
         # keep poking above the groove-noise bound) from real gaps/run-out.
         self._quiet_music = _RollingDensity(config.gap_max_silence_s)
+        # Set when a needle_down times out: the signal that raised it is the
+        # system's own noise, so mere signal no longer buys another one.
+        self._stale_signal = False
 
     def step(
         self,
@@ -224,10 +227,21 @@ class StateMachine:
     # -- per-state handling ---------------------------------------------------
 
     def _step_idle(self, frame: _Frame, now: float) -> Transition | None:
-        # Signal onset after idle, debounced, is a needle drop.
         if frame.quiet:
+            # The input fell quiet, so whatever failed to become music is
+            # gone and the next onset is worth believing again.
             self._signal.reset()
-        elif self._signal.elapsed(now) >= self._config.needle_drop_debounce_s:
+            self._stale_signal = False
+            return None
+        if self._stale_signal:
+            # This signal already sat out a whole needle_down without becoming
+            # music, so it is the system humming, not a needle in a groove.
+            # Only real music gets out of idle until the input goes quiet.
+            if self._music.update(frame, now):
+                return self._to(State.NEEDLE_DOWN, now)
+            return None
+        # Signal onset after idle, debounced, is a needle drop.
+        if self._signal.elapsed(now) >= self._config.needle_drop_debounce_s:
             return self._to(State.NEEDLE_DOWN, now)
         return None
 
@@ -237,6 +251,13 @@ class StateMachine:
             return self._to(State.PLAYING, now)
         if not frame.quiet:
             self._quiet.reset()
+            if self._state_elapsed(now) >= cfg.needle_down_timeout_s:
+                # Signal that never became music and never went quiet either:
+                # hum, a ground loop, a turntable left running. Quiet is
+                # otherwise the only way out, so this holds needle_down for as
+                # long as the noise lasts — which is to say forever.
+                self._stale_signal = True
+                return self._to(State.IDLE, now)
         elif self._quiet.elapsed(now) >= cfg.idle_confirm_silence_s:
             # Onset was a false alarm; settle back to idle.
             return self._to(State.IDLE, now)
@@ -314,9 +335,7 @@ class StateMachine:
             # timeout must not read these loud frames as a gap.
             return None
         self._gap.count(frame.noisy, now)
-        quiet_elapsed = now - (
-            self._state_since if self._state_since is not None else now
-        )
+        quiet_elapsed = self._state_elapsed(now)
         if quiet_elapsed < cfg.gap_max_silence_s:
             return None
         # Gap has outlasted a normal track gap. Run-out is plausible only at
@@ -363,12 +382,15 @@ class StateMachine:
                 return self._to(State.NEEDLE_DOWN, now)
             return None
         self._signal.reset()
-        state_elapsed = now - (
-            self._state_since if self._state_since is not None else now
-        )
-        if state_elapsed >= cfg.idle_confirm_silence_s:
+        if self._state_elapsed(now) >= cfg.idle_confirm_silence_s:
             return self._to(State.IDLE, now)
         return None
+
+    def _state_elapsed(self, now: float) -> float:
+        """How long the machine has held the current state."""
+        if self._state_since is None:
+            return 0.0
+        return now - self._state_since
 
     # -- driving --------------------------------------------------------------
 
