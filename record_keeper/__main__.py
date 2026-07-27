@@ -18,6 +18,7 @@ from .identify.acrcloud import AcrClient
 from .notify.events import EventDispatcher, EventSink, LogSink
 from .notify.webhook import WebhookSink
 from .orchestrator import Orchestrator
+from .service import ServiceNotifier
 
 
 def _build_source(args, config):
@@ -163,14 +164,17 @@ def main(argv: list[str] | None = None) -> int:
         recorder.start()
     if refresher is not None:
         refresher.start()
+    notifier = ServiceNotifier()
+    notifier.ready()
     try:
-        orchestrator.run()
+        orchestrator.run(heartbeat=notifier.ping)
     except AudioStalled as stall:
         # The device is gone; a restart re-opens it. Report failure so the
         # service manager does exactly that.
         logging.getLogger("record_keeper").error("Capture stalled: %s", stall)
         return 1
     finally:
+        notifier.stopping()
         if refresher is not None:
             refresher.stop()
         if recorder is not None:

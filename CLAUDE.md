@@ -29,6 +29,7 @@ record_keeper/
   orchestrator.py    # the analysis/decision loop tying every subsystem together
   config.py          # pydantic-settings: config.toml + .env, validated at startup
   models.py          # State enum + Release/Track/Identification/NowPlaying/Transition
+  service.py         # sd_notify readiness + watchdog pings (no-op outside systemd)
   audio/             # capture (ring buffer), levels (in-band dBFS + noise floor), sampler, file replay
   identify/          # acrcloud.py: HMAC-signed multipart identify request (no SDK)
   catalog/           # discogs.py (fetch/cache/fuzzy-match) + tracklist.py (parse positions/durations)

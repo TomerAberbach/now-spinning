@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .audio import frames_for
@@ -641,7 +642,7 @@ class Orchestrator:
     def stop(self) -> None:
         self._running = False
 
-    def run(self) -> None:
+    def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
         cfg = self._config
         block_frames = frames_for(cfg.audio.block_ms / 1000, self._source.sample_rate)
         period = cfg.audio.block_ms / 1000.0
@@ -682,6 +683,10 @@ class Orchestrator:
                 self._poll_identify(now)
                 self._check_overrun(now)
                 self._poll_run_out(now)
+                if heartbeat is not None:
+                    # Reached only by a loop that measured a frame and acted on
+                    # it, which is what the service manager is watching for.
+                    heartbeat()
                 # A device that stopped delivering leaves the ring holding its
                 # last audio forever, which reads as a record frozen mid-state.
                 # Nothing in-process can revive it, so fail loudly and let the

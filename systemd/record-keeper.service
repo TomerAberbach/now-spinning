@@ -7,7 +7,15 @@ After=network-online.target sound.target time-sync.target
 Wants=network-online.target time-sync.target
 
 [Service]
-Type=simple
+# The app reports readiness and pings the watchdog; a loop that stops turning
+# without exiting (a wedged driver call, a deadlock) is otherwise invisible to
+# Restart=always, and the turntable quietly stops being watched.
+Type=notify
+WatchdogSec=60
+# Startup pages the whole Discogs collection on a cold cache.
+TimeoutStartSec=300
+# A backstop, not a working limit: the ring buffer and caches are all bounded.
+MemoryMax=512M
 # Adjust User/paths to your Pi. The user must be in the "audio" group.
 User=pi
 WorkingDirectory=/home/pi/record-keeper
@@ -15,6 +23,9 @@ WorkingDirectory=/home/pi/record-keeper
 ExecStart=/home/pi/.local/bin/uv run record-keeper --config config.toml
 Restart=always
 RestartSec=5
+# An appliance keeps trying: a device left unplugged for a week must still come
+# back when it is plugged in, rather than leaving the unit failed.
+StartLimitIntervalSec=0
 # Secrets are read from the project's .env; no need to duplicate them here.
 
 [Install]
