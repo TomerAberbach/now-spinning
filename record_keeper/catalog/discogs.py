@@ -18,6 +18,7 @@ from pathlib import Path
 
 from ..config import DiscogsConfig
 from ..models import Identification, Release, Track
+from .cachefile import write_json
 from .tracklist import build_tracks
 
 log = logging.getLogger("record_keeper")
@@ -180,7 +181,7 @@ def save_cache(path: Path, releases: list[Release], usernames: list[str]) -> Non
         "usernames": usernames,
         "releases": [asdict(r) for r in releases],
     }
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    write_json(path, payload)
 
 
 def load_cache(

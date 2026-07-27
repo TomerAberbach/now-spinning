@@ -18,6 +18,7 @@ from pathlib import Path
 from statistics import median
 
 from ..models import Release
+from .cachefile import write_json
 
 # Observed spans end at the detected gap, which trails the music by up to a
 # few seconds, and start anchors carry ACR-offset noise; only a larger
@@ -88,7 +89,7 @@ class DurationCache:
             }
             for release_id, positions in self._data.items()
         }
-        self._path.write_text(json.dumps(serialized, indent=2), encoding="utf-8")
+        write_json(self._path, serialized)
 
     def observed_ms(self, release_id: int, position: str) -> int | None:
         """Consensus (median) of the recorded observations, or ``None``."""
