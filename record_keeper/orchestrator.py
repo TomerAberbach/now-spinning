@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 
 from .audio import frames_for
-from .audio.capture import AudioSource
+from .audio.capture import AudioSource, AudioStalled
 from .audio.levels import NoiseFloorTracker, band_rms_dbfs
 from .audio.sampler import build_sample
 from .catalog.discogs import Collection, Match
@@ -681,6 +681,12 @@ class Orchestrator:
                 self._poll_identify(now)
                 self._check_overrun(now)
                 self._poll_run_out(now)
+                # A device that stopped delivering leaves the ring holding its
+                # last audio forever, which reads as a record frozen mid-state.
+                # Nothing in-process can revive it, so fail loudly and let the
+                # service manager restart with a fresh stream.
+                if self._source.stalled:
+                    raise AudioStalled("no audio from the capture device")
                 # Stop cleanly when a finite file source is exhausted.
                 if self._source.finished:
                     log.info("Source exhausted; stopping")

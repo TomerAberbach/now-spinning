@@ -144,6 +144,7 @@ def drive(data: dict, make_sink, *, durations=None):
     class _LevelSource:
         sample_rate = 44100
         channels = 2
+        stalled = False
 
         def __init__(self):
             self.finished = False

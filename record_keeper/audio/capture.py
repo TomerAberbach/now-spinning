@@ -9,6 +9,7 @@ access; critical sections stay short (numpy slicing).
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from typing import Protocol
 
@@ -17,6 +18,15 @@ import numpy as np
 from ..config import AudioConfig
 from . import frames_for
 
+# How long the device may go without delivering a block before the capture is
+# declared dead. Blocks arrive every ``block_ms`` (100 ms by default), so this
+# is orders of magnitude beyond any scheduling hiccup.
+_STALL_AFTER_S = 5.0
+
+
+class AudioStalled(RuntimeError):
+    """The capture device stopped delivering audio."""
+
 
 class AudioSource(Protocol):
     """Common interface for the live device and the file replay source."""
@@ -24,6 +34,7 @@ class AudioSource(Protocol):
     sample_rate: int
     channels: int
     finished: bool  # True once a finite source is exhausted (always False live)
+    stalled: bool  # True once the source has stopped delivering audio
 
     def start(self) -> None: ...
 
@@ -89,7 +100,14 @@ class RingBuffer:
 
 
 class DeviceCapture:
-    """Live capture from a ``sounddevice`` input stream into a ring buffer."""
+    """Live capture from a ``sounddevice`` input stream into a ring buffer.
+
+    A USB interface that re-enumerates, browns out, or has its stream aborted
+    by PortAudio simply stops calling the callback. The ring keeps the last
+    audio it received, so every read after that returns the same stale frames
+    and playback looks like whatever the record was doing at the moment the
+    device died. ``stalled`` is how a reader tells the difference.
+    """
 
     finished = False  # a live device is never exhausted
 
@@ -103,6 +121,11 @@ class DeviceCapture:
         # Optional callback receiving every captured block. Runs on the
         # PortAudio callback thread, so it must be quick and non-blocking.
         self._on_block = on_block
+        # Last block's arrival, and the count of over/underruns PortAudio has
+        # reported. Both are written on the callback thread and read on the
+        # analysis loop; single stores of an int/float need no lock.
+        self._last_block_at: float | None = None
+        self.overruns = 0
 
     @staticmethod
     def resolve_device(name: str | None):
@@ -130,11 +153,19 @@ class DeviceCapture:
 
     def _callback(self, indata, frames, time_info, status):  # noqa: ARG002
         if status:
-            # Overflows/underruns are non-fatal; the ring drops history.
-            pass
+            # Overflows/underruns are non-fatal; the ring drops history. Only
+            # counted here — the callback thread must not touch the log.
+            self.overruns += 1
+        self._last_block_at = time.monotonic()
         self._ring.write(indata)
         if self._on_block is not None:
             self._on_block(indata)
+
+    @property
+    def stalled(self) -> bool:
+        """Whether the device has gone quiet as a *device*, not as a record."""
+        last = self._last_block_at
+        return last is not None and time.monotonic() - last > _STALL_AFTER_S
 
     def start(self) -> None:
         import sounddevice as sd
@@ -148,9 +179,13 @@ class DeviceCapture:
             blocksize=frames_for(self._config.block_ms / 1000, self.sample_rate),
             callback=self._callback,
         )
+        # Start the clock here, so a stream that never delivers its first block
+        # stalls like one that stops delivering later.
+        self._last_block_at = time.monotonic()
         self._stream.start()
 
     def stop(self) -> None:
+        self._last_block_at = None
         if self._stream is not None:
             self._stream.stop()
             self._stream.close()

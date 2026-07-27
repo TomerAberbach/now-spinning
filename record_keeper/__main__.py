@@ -7,6 +7,7 @@ import logging
 import signal
 import sys
 
+from .audio.capture import AudioStalled
 from .catalog.discogs import load_or_fetch_collection
 from .catalog.durations import DurationCache, build_report, format_report
 from .config import load_config
@@ -124,6 +125,11 @@ def main(argv: list[str] | None = None) -> int:
         recorder.start()
     try:
         orchestrator.run()
+    except AudioStalled as stall:
+        # The device is gone; a restart re-opens it. Report failure so the
+        # service manager does exactly that.
+        logging.getLogger("record_keeper").error("Capture stalled: %s", stall)
+        return 1
     finally:
         if recorder is not None:
             recorder.stop()

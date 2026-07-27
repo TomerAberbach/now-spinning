@@ -24,6 +24,8 @@ class FileSource:
     the end yields silence.
     """
 
+    stalled = False  # a file always delivers; it runs out instead
+
     def __init__(self, path: str, *, loop: bool = False):
         with wave.open(path, "rb") as wav:
             self.sample_rate = wav.getframerate()

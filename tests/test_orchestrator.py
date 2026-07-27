@@ -1,5 +1,9 @@
 """Gap webhook suppression: spurious gaps are silent, real gaps are emitted."""
 
+import numpy as np
+import pytest
+
+from record_keeper.audio.capture import AudioStalled
 from record_keeper.catalog.discogs import Match
 from record_keeper.config import Config
 from record_keeper.models import Identification, Release, State, Track, Transition
@@ -621,3 +625,40 @@ def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap():
 
     states = [state for state, _ in notifier.sent]
     assert states == [State.SILENCE, State.STOPPED]
+
+
+class SilentSource:
+    """A source whose audio is all silence; ``stalled`` is the test's lever."""
+
+    sample_rate = 44100
+    channels = 2
+    finished = False
+
+    def __init__(self, *, stalled: bool):
+        self.stalled = stalled
+        self.stopped = False
+
+    def start(self):
+        pass
+
+    def stop(self):
+        self.stopped = True
+
+    def read_latest(self, frames):
+        return np.zeros((frames, self.channels), dtype=np.int16)
+
+    def read_seconds(self, seconds):
+        return np.zeros((10, self.channels), dtype=np.int16)
+
+
+def test_stalled_source_aborts_the_run_loop_instead_of_reading_stale_audio():
+    events, _ = dispatcher_with_sink()
+    source = SilentSource(stalled=True)
+    orchestrator = Orchestrator(
+        Config(), source, collection=None, acr=None, events=events
+    )
+
+    with pytest.raises(AudioStalled):
+        orchestrator.run()
+
+    assert source.stopped
