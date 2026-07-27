@@ -9,6 +9,7 @@ match an ACR identification against every cached track by fuzzy
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from dataclasses import asdict, dataclass
@@ -18,6 +19,8 @@ from pathlib import Path
 from ..config import DiscogsConfig
 from ..models import Identification, Release, Track
 from .tracklist import build_tracks
+
+log = logging.getLogger("record_keeper")
 
 
 def _normalize(text: str) -> str:
@@ -297,11 +300,28 @@ def fetch_collection(config: DiscogsConfig, token: str) -> list[Release]:
 
 
 def load_or_fetch_collection(config: DiscogsConfig, token: str) -> Collection:
-    """Return a :class:`Collection`, preferring a fresh cache over a live fetch."""
+    """Return a :class:`Collection`, preferring a fresh cache over a live fetch.
+
+    A fetch that fails falls back to the expired cache. The alternative is an
+    appliance that a Discogs outage, an expired token, or a boot that beat the
+    network takes off the air entirely — while a perfectly serviceable
+    day-old collection sits on disk.
+    """
     cached = load_cache(config.cache_path, config.cache_ttl_hours, config.usernames)
     if cached is not None:
         return Collection(cached)
 
-    releases = fetch_collection(config, token)
+    try:
+        releases = fetch_collection(config, token)
+    except Exception:
+        stale = load_cache(config.cache_path, float("inf"), config.usernames)
+        if stale is None:
+            raise
+        log.warning(
+            "Discogs fetch failed; falling back to the expired cache (%d releases)",
+            len(stale),
+            exc_info=True,
+        )
+        return Collection(stale)
     save_cache(config.cache_path, releases, config.usernames)
     return Collection(releases)

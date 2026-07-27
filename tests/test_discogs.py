@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from record_keeper.catalog.discogs import Collection, _primary_artist
 from record_keeper.models import Identification, Release, Track
 
@@ -245,3 +247,45 @@ def test_cache_is_ignored_when_the_configured_collections_change(tmp_path):
 
     assert load_cache(path, ttl_hours=24.0, usernames=["tomer"]) is not None
     assert load_cache(path, ttl_hours=24.0, usernames=["tomer", "partner"]) is None
+
+
+def _unreachable_discogs(monkeypatch):
+    """Stub the live fetch as unreachable; returns the list of attempts made."""
+    import record_keeper.catalog.discogs as discogs
+
+    attempts = []
+
+    def _fail(config, token):
+        attempts.append(token)
+        raise ConnectionError("discogs is down")
+
+    monkeypatch.setattr(discogs, "fetch_collection", _fail)
+    return attempts
+
+
+def test_expired_cache_is_used_when_discogs_cannot_be_reached(monkeypatch, tmp_path):
+    from record_keeper.catalog.discogs import load_or_fetch_collection, save_cache
+    from record_keeper.config import DiscogsConfig
+
+    path = tmp_path / "cache.json"
+    save_cache(path, [_release()], usernames=[])
+    attempts = _unreachable_discogs(monkeypatch)
+
+    collection = load_or_fetch_collection(
+        DiscogsConfig(cache_path=path, cache_ttl_hours=0.0), "token"
+    )
+
+    assert attempts == ["token"]  # the cache really had expired
+    assert [r.discogs_id for r in collection.releases] == [_release().discogs_id]
+
+
+def test_unreachable_discogs_with_no_cache_at_all_still_raises(monkeypatch, tmp_path):
+    from record_keeper.catalog.discogs import load_or_fetch_collection
+    from record_keeper.config import DiscogsConfig
+
+    _unreachable_discogs(monkeypatch)
+
+    with pytest.raises(ConnectionError):
+        load_or_fetch_collection(
+            DiscogsConfig(cache_path=tmp_path / "missing.json"), "token"
+        )
