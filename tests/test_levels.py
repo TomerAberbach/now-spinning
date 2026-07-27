@@ -131,3 +131,29 @@ def test_floor_learns_once_real_noise_follows_digital_silence():
     tracker.update(SILENCE_FLOOR_DBFS)
     tracker.update(-90.0)
     assert tracker.learned
+
+
+def test_band_level_follows_the_band_it_is_given_for_one_frame_length():
+    # The window and band mask are cached per (length, rate, band); a cache
+    # that missed part of that key would report the same level for both.
+    sine = _sine(1000)
+
+    in_band = band_rms_dbfs(sine, RATE, band=(300.0, 5000.0))
+    out_of_band = band_rms_dbfs(sine, RATE, band=(5000.0, 15000.0))
+
+    assert in_band > -10.0
+    assert out_of_band < -60.0
+
+
+def test_band_level_follows_the_sample_rate_it_is_given():
+    # Reading a 44.1 kHz tone as if it were 8 kHz moves it out of the band.
+    sine = _sine(1000)
+
+    assert band_rms_dbfs(sine, RATE) > -10.0
+    assert band_rms_dbfs(sine, 8000) < -10.0
+
+
+def test_repeated_measurements_of_a_frame_agree():
+    sine = _sine(1000)
+
+    assert band_rms_dbfs(sine, RATE) == band_rms_dbfs(sine, RATE)

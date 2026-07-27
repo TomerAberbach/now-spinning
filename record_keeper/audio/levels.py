@@ -17,6 +17,7 @@ same groove floor near -83 dBFS while even pianissimo playing stays above -60.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -52,6 +53,23 @@ def rms_dbfs(frame: np.ndarray) -> float:
     return max(SILENCE_FLOOR_DBFS, 20.0 * np.log10(rms))
 
 
+@lru_cache(maxsize=8)
+def _spectrum_constants(
+    size: int, sample_rate: int, band: tuple[float, float]
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """The window, band mask, and window power for a given frame length.
+
+    None of the three depends on the audio, and the analysis loop measures the
+    same handful of frame lengths for as long as the program runs — so they are
+    built once each rather than ten times a second forever. The arrays are
+    shared with every caller and must not be written to.
+    """
+    window = np.hanning(size)
+    freqs = np.fft.rfftfreq(size, 1.0 / sample_rate)
+    low, high = band
+    return window, (freqs >= low) & (freqs < high), float(np.dot(window, window))
+
+
 def band_rms_dbfs(
     frame: np.ndarray,
     sample_rate: int,
@@ -79,15 +97,14 @@ def band_rms_dbfs(
 
     # Taper the frame so a partial cycle at either edge doesn't smear energy
     # across the whole spectrum and swamp a quiet band.
-    window = np.hanning(samples.size)
+    window, selected, window_power = _spectrum_constants(
+        samples.size, sample_rate, band
+    )
     spectrum = np.abs(np.fft.rfft(samples * window)) ** 2
-    freqs = np.fft.rfftfreq(samples.size, 1.0 / sample_rate)
 
-    low, high = band
-    selected = (freqs >= low) & (freqs < high)
     # Parseval, with the window's power removed so the result is the band's
     # share of mean square and stays comparable to a plain RMS.
-    power = 2.0 * spectrum[selected].sum() / (samples.size * np.dot(window, window))
+    power = 2.0 * spectrum[selected].sum() / (samples.size * window_power)
     if power <= 0.0:
         return SILENCE_FLOOR_DBFS
     return max(SILENCE_FLOOR_DBFS, 10.0 * np.log10(power))
