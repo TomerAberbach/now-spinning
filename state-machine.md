@@ -194,3 +194,10 @@ Identification itself ("identify once per track, then track locally"):
   observations missing from or contradicting Discogs.
 - A playhead running `overrun_grace_s` past the track's expected end with no
   gap seen means a missed gapless segue: one re-identify per track.
+- "Nothing matched" and "the service is refusing us" both arrive as a status
+  code in a 200 response, and only the first is a normal part of playing
+  records. An exhausted quota, a rate limit, or a rotated key is logged as
+  what it is and puts the client on a 10-minute cool-off, rather than
+  spending every track's whole identify budget on calls that cannot succeed.
+  Codes about the *audio* (no result, no fingerprint) are answers, not
+  refusals, and keep their retries.

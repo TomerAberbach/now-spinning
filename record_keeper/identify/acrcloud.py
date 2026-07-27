@@ -3,6 +3,12 @@
 Sign and POST directly with ``requests`` instead of the official
 ``pyacrcloud`` SDK, a compiled C extension awkward to build on ARM /
 Raspberry Pi; the HTTP contract is small and stable.
+
+"Nothing matched" and "the service is refusing us" arrive the same way — a
+status code in an otherwise-fine 200 response — and only the first is a normal
+part of playing records. Rejections are logged for what they are and put the
+client on a cool-off, so an exhausted quota or a rotated key doesn't spend
+every track's whole identify budget on calls that cannot succeed.
 """
 
 from __future__ import annotations
@@ -10,6 +16,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 import time
 
 import requests
@@ -17,9 +24,25 @@ import requests
 from ..config import AcrConfig
 from ..models import Identification
 
+log = logging.getLogger("record_keeper")
+
 _ENDPOINT = "/v1/identify"
 _DATA_TYPE = "audio"
 _SIGNATURE_VERSION = "1"
+
+# Status codes that are answers, not failures: the request was served and the
+# audio simply didn't match anything.
+_SUCCESS = 0
+_NO_RESULT = 1001
+# Codes for audio ACR couldn't work with (unusable recording, no fingerprint).
+# Ours to fix by sampling again, so they don't trigger a cool-off.
+_AUDIO_REJECTED = frozenset({2004, 2005, 3014})
+
+# How long to stop calling after ACR refuses us: a quota or rate limit that
+# needs time to reset, credentials that need a human. Long enough not to hammer
+# a service that has said no, short enough that a lifted limit is picked up the
+# same evening.
+_COOL_OFF_S = 600.0
 
 
 def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
@@ -39,6 +62,21 @@ def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
     return base64.b64encode(digest).decode("ascii")
 
 
+def refused(payload: dict) -> tuple[int, str] | None:
+    """The (code, message) of a response ACR refused to serve, else ``None``.
+
+    A no-match and a rejected clip are answers about the audio. Anything else
+    non-zero — an exhausted quota, a rate limit, a key that no longer works,
+    a server error — means the request never got as far as the fingerprint,
+    and calling again with different audio won't help.
+    """
+    status = payload.get("status") or {}
+    code = status.get("code")
+    if code in (_SUCCESS, _NO_RESULT) or code in _AUDIO_REJECTED:
+        return None
+    return (code, str(status.get("msg", "")))
+
+
 def parse_response(payload: dict) -> Identification | None:
     """Parse an ACR identify JSON response into an :class:`Identification`.
 
@@ -46,7 +84,7 @@ def parse_response(payload: dict) -> Identification | None:
     status.
     """
     status = payload.get("status", {})
-    if status.get("code") != 0:
+    if status.get("code") != _SUCCESS:
         return None
 
     music_list = (payload.get("metadata") or {}).get("music") or []
@@ -78,11 +116,14 @@ class AcrClient:
         self._access_key = access_key
         self._access_secret = access_secret
         self._url = f"https://{config.host}{_ENDPOINT}"
+        self._cool_off_until = 0.0
 
     def identify(
         self, wav_bytes: bytes, *, timestamp: str | None = None
     ) -> Identification | None:
         """Identify a WAV clip. Returns ``None`` on no-match or soft errors."""
+        if time.monotonic() < self._cool_off_until:
+            return None
         timestamp = timestamp or str(int(time.time()))
         signature = build_signature(self._access_key, self._access_secret, timestamp)
         data = {
@@ -99,7 +140,21 @@ class AcrClient:
                 self._url, data=data, files=files, timeout=self._config.timeout_s
             )
             response.raise_for_status()
-            return parse_response(response.json())
+            payload = response.json()
         except (requests.RequestException, ValueError):
             # Network error or unparseable body: treat as no-result (soft).
             return None
+        rejection = refused(payload)
+        if rejection is not None:
+            self._begin_cool_off(*rejection)
+            return None
+        return parse_response(payload)
+
+    def _begin_cool_off(self, code: int, message: str) -> None:
+        log.warning(
+            "ACRCloud refused the request (%s: %s); pausing identification for %d min",
+            code,
+            message,
+            int(_COOL_OFF_S / 60),
+        )
+        self._cool_off_until = time.monotonic() + _COOL_OFF_S

@@ -1,4 +1,15 @@
-from record_keeper.identify.acrcloud import build_signature, parse_response
+from types import SimpleNamespace
+
+import pytest
+
+import record_keeper.identify.acrcloud as acrcloud
+from record_keeper.config import AcrConfig
+from record_keeper.identify.acrcloud import (
+    AcrClient,
+    build_signature,
+    parse_response,
+    refused,
+)
 
 
 def test_signature_matches_precomputed_hmac():
@@ -47,3 +58,67 @@ def test_parse_response_no_result():
 def test_parse_response_empty_music():
     payload = {"status": {"code": 0}, "metadata": {"music": []}}
     assert parse_response(payload) is None
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        0,  # success
+        1001,  # no result: the audio just didn't match
+        2004,  # unable to generate a fingerprint from this clip
+    ],
+)
+def test_answers_about_the_audio_are_not_refusals(code):
+    assert refused({"status": {"code": code, "msg": "..."}}) is None
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        3001,  # invalid access key
+        3003,  # limit exceeded
+        3000,  # internal server error
+    ],
+)
+def test_service_level_rejections_are_refusals(code):
+    assert refused({"status": {"code": code, "msg": "..."}}) == (code, "...")
+
+
+class FakeAcrEndpoint:
+    """Stands in for the ACR HTTP endpoint; counts the requests it serves."""
+
+    def __init__(self, payload):
+        self._payload = payload
+        self.requests = 0
+
+    def post(self, url, data, files, timeout):
+        self.requests += 1
+        return SimpleNamespace(
+            raise_for_status=lambda: None, json=lambda: self._payload
+        )
+
+
+def client_against(monkeypatch, payload):
+    endpoint = FakeAcrEndpoint(payload)
+    monkeypatch.setattr(acrcloud.requests, "post", endpoint.post)
+    return AcrClient(AcrConfig(), "key", "secret"), endpoint
+
+
+def test_a_refused_request_stops_further_calls(monkeypatch):
+    quota_exceeded = {"status": {"code": 3003, "msg": "limit exceeded"}}
+    client, endpoint = client_against(monkeypatch, quota_exceeded)
+
+    results = [client.identify(b"wav") for _ in range(5)]
+
+    assert results == [None] * 5
+    assert endpoint.requests == 1
+
+
+def test_a_no_match_keeps_the_client_calling(monkeypatch):
+    no_result = {"status": {"code": 1001, "msg": "No result"}}
+    client, endpoint = client_against(monkeypatch, no_result)
+
+    results = [client.identify(b"wav") for _ in range(5)]
+
+    assert results == [None] * 5
+    assert endpoint.requests == 5
