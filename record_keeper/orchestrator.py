@@ -651,6 +651,7 @@ class Orchestrator:
         self._running = True
         log.info("Record Keeper running (state=%s)", self._machine.state.value)
         last_level_log = 0.0
+        deadline = time.monotonic()
         try:
             while self._running:
                 now = time.monotonic()
@@ -691,7 +692,19 @@ class Orchestrator:
                 if self._source.finished:
                     log.info("Source exhausted; stopping")
                     break
-                time.sleep(period)
+                # Sleep to the next frame's deadline rather than for a whole
+                # period: sleeping a full period *after* the work means every
+                # frame costs a period plus however long the frame took, so
+                # the loop always runs slower than the audio it is measuring.
+                deadline += period
+                behind = time.monotonic() - deadline
+                if behind > period:
+                    # A blocking identify, or a busy Pi, put us well behind.
+                    # Catching up would only re-read audio already analyzed,
+                    # so pick the cadence up again from here.
+                    deadline = time.monotonic()
+                elif behind < 0:
+                    time.sleep(-behind)
         finally:
             self._running = False
             self._source.stop()
