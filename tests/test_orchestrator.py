@@ -201,6 +201,88 @@ def test_confident_score_still_accepted():
     assert _identify_with(score=90, in_collection=True)
 
 
+# -- a weak match must land where the needle could have got to -----------------
+
+# Four tracks, so a match can miss the playhead in either direction.
+_SUITE = Release(
+    discogs_id=1,
+    title="Album",
+    artist="Artist",
+    tracks=tuple(
+        Track(position=f"A{i}", side="A", index=i, title=f"T{i}", duration_ms=200_000)
+        for i in range(1, 5)
+    ),
+)
+# Below acr.min_score (50) but above min_score_in_collection (25): the band
+# where owning the record is what carries the match.
+_WEAK = 31
+
+
+def _identify_landing_on(index, *, score, playhead=None):
+    """Identify onto track ``index`` with the playhead sitting on ``playhead``."""
+    from dataclasses import replace
+
+    def _match(i):
+        return Match(release=_SUITE, track=_SUITE.tracks[i - 1], score=0.9)
+
+    orchestrator = Orchestrator(
+        Config(),
+        source=_FakeSource(),
+        collection=_FakeCollection(_match(index)),
+        acr=_FakeAcr(replace(IDENT, score=score)),
+        events=EventDispatcher([FakeSink()]),
+    )
+    if playhead is not None:
+        orchestrator._tracker.seed(_match(playhead), IDENT, now=0.0)
+    return orchestrator._identify(now=0.0)
+
+
+def test_weak_match_on_the_tracked_track_is_accepted():
+    assert _identify_landing_on(2, score=_WEAK, playhead=2)
+
+
+def test_weak_match_on_the_next_track_is_accepted():
+    assert _identify_landing_on(3, score=_WEAK, playhead=2)
+
+
+def test_weak_match_jumping_backwards_loses_to_the_playhead():
+    # The needle cannot have gone from track 4 back to track 2 unaided; on a
+    # record of variations a weak fingerprint matches the wrong track easily.
+    assert not _identify_landing_on(2, score=_WEAK, playhead=4)
+
+
+def test_weak_match_skipping_a_track_loses_to_the_playhead():
+    assert not _identify_landing_on(4, score=_WEAK, playhead=2)
+
+
+def test_confident_match_may_land_anywhere():
+    # A lift and re-drop mid-side; only weak matches defer to the playhead.
+    assert _identify_landing_on(2, score=90, playhead=4)
+
+
+def test_weak_match_is_unconstrained_before_anything_is_tracked():
+    assert _identify_landing_on(4, score=_WEAK, playhead=None)
+
+
+def test_rejected_weak_match_leaves_the_playhead_alone():
+    from dataclasses import replace
+
+    def _match(i):
+        return Match(release=_SUITE, track=_SUITE.tracks[i - 1], score=0.9)
+
+    orchestrator = Orchestrator(
+        Config(),
+        source=_FakeSource(),
+        collection=_FakeCollection(_match(2)),
+        acr=_FakeAcr(replace(IDENT, score=_WEAK)),
+        events=EventDispatcher([FakeSink()]),
+    )
+    orchestrator._tracker.seed(_match(4), IDENT, now=0.0)
+
+    assert not orchestrator._identify(now=0.0)
+    assert orchestrator._tracker.now_playing.track.position == "A4"
+
+
 def _strip_durations(orchestrator):
     from dataclasses import replace as dc_replace
 

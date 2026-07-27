@@ -159,6 +159,14 @@ Identification itself ("identify once per track, then track locally"):
   trailing title qualifier ("Song (Intro)") ties its base title, resolved by
   ACR-vs-Discogs duration closeness, then agreement with the current tracking
   context, then the earliest tracklist position.
+- A match riding on that lower in-collection bar must also land where the
+  needle could have reached: the tracked track or the one after it. The lower
+  bar confirms the *release*, and a weak fingerprint still picks the wrong
+  *track* of the right release easily — worst on a record whose tracks share
+  material — so a weak match that jumps backwards or skips ahead is dropped and
+  the local playhead stands. A match clearing the full `min_score` may land
+  anywhere (a lift and re-drop mid-side), as may any match once nothing is
+  tracked, since the tracker resets at `idle`.
 - The seed adopts ACR's track duration when Discogs lists none; without a
   duration the verify bands, near-end rule, and overrun check are disarmed.
   A seeded duration arms the timing model but is never trusted to advance

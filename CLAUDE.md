@@ -107,6 +107,14 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   see; a playhead overrunning the track's duration with no gap seen (gapless
   segue) triggers one re-identify per track (`overrun_grace_s`). Don't add
   per-frame or periodic re-identification.
+- **A weak match must be reachable from the playhead**
+  (`orchestrator._reachable_from_playhead`): `min_score_in_collection` lets a
+  weak fingerprint through on the strength of owning the record, but that only
+  confirms the *release* — picking the wrong *track* of the right release is
+  the common failure on albums whose tracks share material. So a match below
+  the full `min_score` is accepted only onto the tracked track or the next one;
+  otherwise it is dropped and the local playhead stands. Keep the constraint on
+  weak matches only: a confident match must stay free to say the needle moved.
 - **Missing Discogs durations are seeded from ACR** (`tracker.seed` adopts
   `ident.duration_ms`, scoped to the current `NowPlaying`): some releases list
   no durations at all, which would otherwise disarm the verify bands, near-end

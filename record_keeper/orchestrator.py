@@ -10,7 +10,7 @@ from .audio import frames_for
 from .audio.capture import AudioSource
 from .audio.levels import NoiseFloorTracker, band_rms_dbfs
 from .audio.sampler import build_sample
-from .catalog.discogs import Collection
+from .catalog.discogs import Collection, Match
 from .catalog.durations import DurationCache
 from .config import Config
 from .identify.acrcloud import AcrClient
@@ -196,6 +196,14 @@ class Orchestrator:
             log.info("No collection match for %s — %s", ident.artist, ident.title)
             return False
         if ident.score is not None and ident.score < self._config.acr.min_score:
+            if not self._reachable_from_playhead(match):
+                log.info(
+                    "Low ACR score (%s) rejected — %s is not reachable from %s",
+                    ident.score,
+                    match.track.position,
+                    self._tracker.now_playing.track.position,
+                )
+                return False
             log.info(
                 "Low ACR score (%s) accepted — release is in the collection",
                 ident.score,
@@ -512,6 +520,30 @@ class Orchestrator:
         if now_playing is None:
             return None
         return (now_playing.release.discogs_id, now_playing.track.index)
+
+    def _reachable_from_playhead(self, match: Match) -> bool:
+        """Whether a match lands where the needle could actually have got to.
+
+        Owning the record buys a weak fingerprint a lower score bar, but a weak
+        fingerprint still picks the wrong *track* of the right release easily —
+        most of all on a record that works one composer's themes over and over,
+        where every track shares material. Local tracking knows the needle is
+        either still on its track or has just crossed into the next one, so a
+        weak match claiming anywhere else is outvoted by the playhead.
+
+        Only a weak match is held to this: a confident fingerprint is allowed
+        to say the needle moved somewhere unexpected, which is what a lift and
+        re-drop mid-side looks like. Nothing is tracked after a side ends (the
+        tracker resets at idle), so the next side starts unconstrained.
+        """
+        key = self._context_key()
+        if key is None:
+            return True
+        release_id, index = key
+        if match.release.discogs_id != release_id:
+            # A different record went on; the playhead says nothing about it.
+            return True
+        return 0 <= match.track.index - index <= 1
 
     def _preferred_context(self) -> tuple[int, int] | None:
         """Where local tracking expects the identification to land.
