@@ -24,6 +24,13 @@ from ..models import Release
 # disagreement with Discogs is worth reporting.
 MISMATCH_TOLERANCE_MS = 10_000
 
+# Observations kept per track, newest last. A median wants a handful, not a
+# running log of every play the record has ever had: unbounded, a favourite
+# album's entry grows for as long as the program runs, and observations from
+# a pressing or a Discogs entry since corrected outvote current ones forever.
+# Odd, so the median is an observation rather than the mean of two.
+_MAX_OBSERVATIONS = 9
+
 
 @dataclass(frozen=True)
 class _Observation:
@@ -48,7 +55,7 @@ def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
                 if isinstance(o, dict) and isinstance(o.get("observed_ms"), int)
             ]
             if parsed:
-                data.setdefault(release_id, {})[position] = parsed
+                data.setdefault(release_id, {})[position] = parsed[-_MAX_OBSERVATIONS:]
     return data
 
 
@@ -64,9 +71,13 @@ class DurationCache:
         self._data = _parse(raw)
 
     def record(self, release_id: int, position: str, observed_ms: int) -> None:
-        self._data.setdefault(str(release_id), {}).setdefault(position, []).append(
+        observations = self._data.setdefault(str(release_id), {}).setdefault(
+            position, []
+        )
+        observations.append(
             _Observation(observed_ms=observed_ms, at=datetime.now(UTC).isoformat())
         )
+        del observations[:-_MAX_OBSERVATIONS]
         self._save()
 
     def _save(self) -> None:

@@ -99,3 +99,35 @@ def test_kind_of_blue_session_yields_observed_durations(tmp_path):
     assert 550_000 <= cache.observed_ms(release_id, "B1") <= 570_000  # ~9:26
     assert cache.observed_ms(release_id, "A3") is None  # side-A closer
     assert cache.observed_ms(release_id, "B2") is None  # side-B closer
+
+
+def test_a_track_played_many_times_keeps_only_recent_observations(tmp_path):
+    path = tmp_path / "durations.json"
+    cache = DurationCache(path)
+    for _ in range(50):
+        cache.record(7, "A2", 180_000)
+
+    stored = json.loads(path.read_text(encoding="utf-8"))
+
+    assert len(stored["7"]["A2"]) == 9
+
+
+def test_observations_that_age_out_stop_counting_toward_the_median(tmp_path):
+    cache = DurationCache(tmp_path / "durations.json")
+    for _ in range(9):
+        cache.record(7, "A2", 300_000)  # an old, wrong pressing
+
+    for _ in range(9):
+        cache.record(7, "A2", 180_000)  # the record actually on the shelf now
+
+    assert cache.observed_ms(7, "A2") == 180_000
+
+
+def test_an_oversized_cache_from_an_older_version_is_trimmed_on_load(tmp_path):
+    path = tmp_path / "durations.json"
+    observations = [{"observed_ms": 180_000 + i, "at": ""} for i in range(40)]
+    path.write_text(json.dumps({"7": {"A2": observations}}), encoding="utf-8")
+
+    cache = DurationCache(path)
+
+    assert cache.observed_ms(7, "A2") == 180_035  # median of the last nine
