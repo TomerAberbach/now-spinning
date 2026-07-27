@@ -1,7 +1,10 @@
 [Unit]
 Description=Record Keeper — vinyl now-playing webhook service
-After=network-online.target sound.target
-Wants=network-online.target
+# A Pi has no battery-backed clock, and every webhook carries a wall-clock
+# occurred_at: start after the clock has been set, or the first events of the
+# boot are stamped from whatever fake-hwclock restored.
+After=network-online.target sound.target time-sync.target
+Wants=network-online.target time-sync.target
 
 [Service]
 Type=simple

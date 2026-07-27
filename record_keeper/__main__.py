@@ -6,6 +6,8 @@ import argparse
 import logging
 import signal
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
 
 from .audio.capture import AudioStalled
 from .catalog.discogs import load_or_fetch_collection
@@ -77,9 +79,35 @@ def _configure_logging(verbose: bool) -> None:
     logging.getLogger("urllib3").setLevel(logging.INFO)
 
 
+def _warn_if_clock_is_unset(config_path: str) -> None:
+    """Warn when the wall clock predates a file that already exists.
+
+    Every webhook carries an ``occurred_at`` read from the wall clock, and a
+    Pi has no battery-backed one: booting without a network leaves it at
+    whatever fake-hwclock restored, so the first events of a session can be
+    stamped hours or years off. The config file's own timestamp is a lower
+    bound on the present that needs no hardcoded date. The service unit orders
+    itself after time-sync.target, so this catches the boots where that
+    couldn't be honored.
+    """
+    try:
+        written_at = datetime.fromtimestamp(Path(config_path).stat().st_mtime, UTC)
+    except OSError:
+        return
+    now = datetime.now(UTC)
+    if now < written_at:
+        logging.getLogger("record_keeper").warning(
+            "System clock reads %s, before this config was written (%s): "
+            "event timestamps will be wrong until the clock syncs",
+            now.isoformat(),
+            written_at.isoformat(),
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     _configure_logging(args.verbose)
+    _warn_if_clock_is_unset(args.config)
     config = load_config(args.config)
 
     collection = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
