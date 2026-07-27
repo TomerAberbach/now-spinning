@@ -290,6 +290,10 @@ def test_letter_spacing_shrinks_with_the_artist():
     assert min(spacings) >= 1
 
 
+def _title_size(fraction):
+    return Typesetter(960, 680, config=EinkConfig()).font(SERIF_DISPLAY, fraction).size
+
+
 def _fitted_title(text):
     from PIL import Image, ImageDraw
 
@@ -298,6 +302,32 @@ def _fitted_title(text):
     # The room the info block gets on a full playing card, measured once.
     lines, font = typesetter.fit_title(draw, text, 960 - 2 * typesetter.sp(8), 249)
     return lines, font.size
+
+
+def test_a_title_takes_one_step_down_to_come_out_on_a_single_line():
+    two_lines_at_full_size = "Flamenco Sketches"
+
+    lines, size = _fitted_title(two_lines_at_full_size)
+
+    assert lines == [two_lines_at_full_size]
+    assert size == _title_size(TITLE_SIZES[1])
+
+
+def test_an_evenly_wrapped_title_takes_no_more_than_the_one_step():
+    # It comes out whole three sizes down, but its two lines are even, and even
+    # lines are worth more than the size that reaching one line would cost.
+    lines, size = _fitted_title("It Might As Well Be Swing")
+
+    assert len(lines) == 2
+    assert size == _title_size(TITLE_SIZES[0])
+
+
+def test_a_title_whose_balance_was_refused_steps_down_as_far_as_it_takes():
+    # No break worth keeping, so the size is the only thing left to trade.
+    lines, size = _fitted_title("Howl's Moving Castle")
+
+    assert lines == ["Howl's Moving Castle"]
+    assert size < _title_size(TITLE_SIZES[1])
 
 
 def test_a_long_title_steps_down_the_scale_rather_than_being_cut():
@@ -507,6 +537,15 @@ def test_wrapping_evens_out_the_lines_instead_of_stranding_a_word():
 
     assert greedy == ["Little Less Over", "You"]
     assert balanced == ["Little Less", "Over You"]
+
+
+def test_balancing_is_dropped_when_it_strands_the_short_line_on_top():
+    # Three words of similar length: both splits are lopsided, and evening out
+    # picks the one whose short line reads as an orphan rather than a rag.
+    greedy, balanced = _title_wrap("Howl's Moving Castle")
+
+    assert greedy == ["Howl's Moving", "Castle"]
+    assert balanced == greedy
 
 
 @pytest.mark.parametrize(

@@ -25,12 +25,14 @@ MONO_BOLD = "SpaceMono-Bold.ttf"  # artist, times
 # by the screen that draws them instead of being snapped to the scale.
 _SPACE = (0.0, 0.013, 0.026, 0.039, 0.052, 0.065, 0.078, 0.091, 0.104)
 
-# Sizes the title steps down through until it fits, largest first. A scale
-# rather than a fitted size, so titles across a session share a few deliberate
-# sizes instead of each landing on its own. The smallest stays above the album
+# Sizes the title steps down through until it fits, largest first: a tenth off
+# at every step. A scale rather than a fitted size, so titles across a session
+# share a few deliberate sizes instead of each landing on its own; a tenth is
+# the coarsest step that still lands a stepped-down title near the full width
+# of its column rather than short of it. The smallest stays above the album
 # line below it (0.066): a title set smaller than its own album inverts the
 # hierarchy, and by then a couple of elided words cost less than that.
-TITLE_SIZES = (0.155, 0.135, 0.115, 0.10, 0.088, 0.076)
+TITLE_SIZES = (0.155, 0.140, 0.126, 0.113, 0.102, 0.092, 0.082)
 
 # The single-line fields step down their own short scales, largest first, and
 # are elided only past the smallest size. Each scale's smallest stays clear of
@@ -47,6 +49,13 @@ ARTIST_TRACKING = 0.1
 # Artist and album wrap once the whole scale has been tried on one line. A
 # second line is room taken from the title, so they get no more than the two.
 PAIR_MAX_LINES = 2
+
+# How short balancing may leave the first line, against the longest line it
+# produced. Evening out three words of similar length only picks which of two
+# lopsided splits to take, and it decides that on a few percent of width; below
+# this the short line has moved to the top, where it reads as an orphan rather
+# than as a rag, and the greedy split is the better-looking of the two.
+BALANCE_MIN_FIRST_LINE = 2 / 3
 
 # A status screen's "last played" line wraps, but only so far: past this the
 # rest is elided, so a long title can't crowd out the headline above it.
@@ -171,19 +180,32 @@ class Typesetter:
         lone "You". Since the line count is already settled by then, narrowing
         the column until one more line would be needed spreads the words over
         the lines it does use, which is what CSS's ``text-wrap: balance`` does.
+
+        Kept only while it leaves a first line worth having
+        (``BALANCE_MIN_FIRST_LINE``).
         """
-        lines = self._wrap_greedy(draw, text, font, max_w, spacing)
-        if len(lines) < 2:
-            return lines
+        return self._wrap_balanced(draw, text, font, max_w, spacing)[0]
+
+    def _wrap_balanced(
+        self, draw, text: str, font, max_w: float, spacing: float = 0
+    ) -> tuple[list[str], bool]:
+        """Wrap as :meth:`wrap` does, and say whether the balance was kept."""
+        greedy = self._wrap_greedy(draw, text, font, max_w, spacing)
+        if len(greedy) < 2:
+            return greedy, True
         # Narrowest column known to still hold them, and widest known not to.
         holds, breaks = max_w, 0.0
         while holds - breaks > 1:
             trial = (holds + breaks) / 2
-            if len(self._wrap_greedy(draw, text, font, trial, spacing)) <= len(lines):
+            if len(self._wrap_greedy(draw, text, font, trial, spacing)) <= len(greedy):
                 holds = trial
             else:
                 breaks = trial
-        return self._wrap_greedy(draw, text, font, holds, spacing)
+        balanced = self._wrap_greedy(draw, text, font, holds, spacing)
+        widths = [self.measure(draw, line, font, spacing) for line in balanced]
+        if widths[0] < max(widths) * BALANCE_MIN_FIRST_LINE:
+            return greedy, False
+        return balanced, True
 
     def _wrap_greedy(
         self, draw, text: str, font, max_w: float, spacing: float = 0
@@ -215,12 +237,26 @@ class Typesetter:
         return text.rstrip() + "…"
 
     def fit_title(self, draw, text: str, max_w: float, max_h: float):
-        """Wrap the title, shrinking the font until it fits ``(max_w, max_h)``."""
+        """Wrap the title, shrinking the font until it fits ``(max_w, max_h)``.
+
+        A title one step down the scale that comes out whole on a single line
+        beats a wrapped one at the size above it: the step is a size the eye
+        reads as deliberate, while the break is one the title didn't ask for.
+        Only the one step for a title that wraps well — past that it is giving
+        up more presence than an evened-out break costs. A title whose balance
+        was refused has no good break to weigh against the size, so it may go
+        as far down the scale as it takes to come out on one line.
+        """
         lines, font = [], None
-        for fraction in TITLE_SIZES:
+        for i, fraction in enumerate(TITLE_SIZES):
             font = self.font(SERIF_DISPLAY, fraction)
-            lines = self.wrap(draw, text, font, max_w)
+            lines, balanced = self._wrap_balanced(draw, text, font, max_w)
             if self.title_h(lines, font) <= max_h:
+                if len(lines) > 1:
+                    steps = 1 if balanced else len(TITLE_SIZES)
+                    whole = self._single_line_below(draw, text, max_w, i, steps)
+                    if whole is not None:
+                        return whole
                 return lines, font
         # Smallest tried: cap to the lines that fit; the last shows it was cut.
         line_h = self.line_height(font)
@@ -229,6 +265,18 @@ class Typesetter:
             lines = lines[:keep]
             lines[-1] = self.truncate(draw, lines[-1], font, max_w)
         return lines, font
+
+    def _single_line_below(
+        self, draw, text: str, max_w: float, start: int, steps: int
+    ) -> tuple[list[str], object] | None:
+        """The largest size within ``steps`` under ``start`` setting ``text``
+        whole on one line, if any size does."""
+        for fraction in TITLE_SIZES[start + 1 : start + 1 + steps]:
+            font = self.font(SERIF_DISPLAY, fraction)
+            lines = self.wrap(draw, text, font, max_w)
+            if len(lines) == 1:
+                return lines, font
+        return None
 
     def fit_line(
         self, draw, text: str, name: str, sizes, max_w: float, tracking=0.0, max_lines=1
