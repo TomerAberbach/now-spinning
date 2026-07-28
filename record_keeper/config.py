@@ -1,7 +1,8 @@
 """Configuration loading and validation.
 
 Non-secret settings live in ``config.toml`` (sections ``[audio]``, ``[acr]``,
-``[discogs]``, ``[webhook]``, ``[state]``, ``[eink]``). Secrets come from the
+``[discogs]``, ``[webhook]``, ``[state]``, ``[eink]``, ``[journal]``). Secrets
+come from the
 environment or
 ``.env`` (``ACR_ACCESS_KEY``, ``ACR_ACCESS_SECRET``, ``ACR_HOST``,
 ``DISCOGS_TOKEN``). Everything is validated up front so a misconfigured Pi fails
@@ -207,6 +208,23 @@ class EinkConfig(BaseModel):
         return value
 
 
+class JournalConfig(BaseModel):
+    """The session journal (see journal.md).
+
+    On by default: a session's journal is ~350 KB against the ~400 MB of a
+    recorded WAV, and its value is being there for the session nobody planned
+    to debug.
+    """
+
+    enabled: bool = True
+    dir: Path = Path("journals")
+    # Oldest journals are deleted at startup past this many.
+    keep_sessions: int = Field(default=50, ge=1)
+    # The per-block level trace, which is most of a journal's size and all of
+    # what makes a journal-only session sufficient to build an example from.
+    levels: bool = True
+
+
 class Secrets(BaseSettings):
     """Secret values loaded from the environment / ``.env``."""
 
@@ -227,7 +245,16 @@ class Config(BaseModel):
     webhook: WebhookConfig = WebhookConfig()
     state: StateConfig = StateConfig()
     eink: EinkConfig = EinkConfig()
+    journal: JournalConfig = JournalConfig()
     secrets: Secrets = Field(default_factory=Secrets)
+
+    def snapshot(self) -> dict:
+        """The settings in force, for the journal; secrets are left out.
+
+        A recording outlives the thresholds it was made under, so a journal
+        that can't say what they were is far less useful a year later.
+        """
+        return self.model_dump(mode="json", exclude={"secrets"})
 
 
 def load_config(

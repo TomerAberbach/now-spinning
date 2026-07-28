@@ -12,16 +12,16 @@ model; the report only makes the disagreement visible.
 from __future__ import annotations
 
 import json
-import logging
+import traceback
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import median
 
+from .. import journal
+from ..journal import records
 from ..models import Release
 from .cachefile import write_json
-
-log = logging.getLogger("record_keeper")
 
 # Observed spans end at the detected gap, which trails the music by up to a
 # few seconds, and start anchors carry ACR-offset noise; only a larger
@@ -99,14 +99,19 @@ class DurationCache:
         # it may not cost the session that was playing.
         try:
             write_json(self._path, serialized)
-        except OSError:
+        except OSError as error:
             if not self._unwritable:
-                log.warning("Cannot write %s; durations are session-only", self._path)
-                log.debug("Duration cache write error", exc_info=True)
+                journal.write(
+                    records.DurationCacheUnwritable(
+                        path=str(self._path),
+                        error=repr(error),
+                        traceback=traceback.format_exc(),
+                    )
+                )
             self._unwritable = True
             return
         if self._unwritable:
-            log.info("Writing %s again", self._path)
+            journal.write(records.DurationCacheWritable(path=str(self._path)))
             self._unwritable = False
 
     def observed_ms(self, release_id: int, position: str) -> int | None:

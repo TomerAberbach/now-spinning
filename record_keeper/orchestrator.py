@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from . import journal
 from .audio import frames_for
 from .audio.capture import AudioSource, AudioStalled
 from .audio.levels import NoiseFloorTracker, band_rms_dbfs
@@ -16,12 +16,11 @@ from .catalog.durations import DurationCache
 from .catalog.refresh import CollectionRefresher
 from .config import Config
 from .identify.acrcloud import AcrClient
+from .journal import records
 from .models import Identification, State, Transition
 from .notify.events import Event, EventDispatcher
 from .state.machine import StateMachine
 from .state.tracker import Resume, Tracker
-
-log = logging.getLogger("record_keeper")
 
 # The noise floor is what the system sounds like when nothing is playing, so it
 # learns only in these states; otherwise inter-track gaps would inflate it
@@ -153,6 +152,10 @@ class Orchestrator:
             quiet_threshold_dbfs=config.state.silence_threshold_dbfs
         )
         self._running = False
+        # Level blocks accumulate into one journal record per second; per-block
+        # records would be most of the file's size for no added fidelity.
+        self._level_batch: list[float] = []
+        self._blocks_per_level_record = max(1, round(1000 / config.audio.block_ms))
         # Identification waits until the ring buffer holds a full sample of
         # actual music; identifying at the playing transition would send ACR
         # mostly pre-music audio (lead-in groove, needle drop).
@@ -179,9 +182,19 @@ class Orchestrator:
             self._config.audio.sample_s if attempt == 0 else self._config.audio.ring_s
         )
         wav = build_sample(self._source, seconds=seconds)
+        clip_end = journal.elapsed(now)
+        journal.write(
+            records.IdentifyRequest(
+                attempt=attempt + 1,
+                seconds=seconds,
+                clip_start_t=round(clip_end - seconds, 3),
+                clip_end_t=clip_end,
+                bytes=len(wav),
+            )
+        )
         ident = self._acr.identify(wav)
         if ident is None:
-            log.info("ACR returned no match")
+            journal.write(records.IdentifyNoMatch(attempt=attempt + 1))
             return False
         match = self._collection.match(
             ident,
@@ -198,19 +211,22 @@ class Orchestrator:
             else self._config.acr.min_score
         )
         if ident.score is not None and ident.score < min_score:
-            # Log the guess: a correct one argues for a lower bar, a wrong
-            # one means the bar is working and the audio/pressing is at fault.
-            log.info(
-                "ACR match below min score (%s < %s, %s): %s — %s",
-                ident.score,
-                min_score,
-                "in collection" if match is not None else "not in collection",
-                ident.artist,
-                ident.title,
+            journal.write(
+                records.IdentifyBelowMinScore(
+                    artist=ident.artist,
+                    title=ident.title,
+                    score=ident.score,
+                    min_score=min_score,
+                    in_collection=match is not None,
+                )
             )
             return False
         if match is None:
-            log.info("No collection match for %s — %s", ident.artist, ident.title)
+            journal.write(
+                records.IdentifyNoCollectionMatch(
+                    artist=ident.artist, title=ident.title, score=ident.score
+                )
+            )
             # A confident fingerprint for a record the collection doesn't have
             # is what a record bought since startup looks like. Ask for the
             # collection's new additions and keep the identification: if the
@@ -220,16 +236,18 @@ class Orchestrator:
             return False
         if ident.score is not None and ident.score < self._config.acr.min_score:
             if not self._reachable_from_playhead(match):
-                log.info(
-                    "Low ACR score (%s) rejected — %s is not reachable from %s",
-                    ident.score,
-                    match.track.position,
-                    self._tracker.now_playing.track.position,
+                journal.write(
+                    records.IdentifyRejectedUnreachable(
+                        score=ident.score,
+                        matched=match.track.position,
+                        playhead=self._tracker.now_playing.track.position,
+                    )
                 )
                 return False
-            log.info(
-                "Low ACR score (%s) accepted — release is in the collection",
-                ident.score,
+            journal.write(
+                records.IdentifyAcceptedLowScore(
+                    score=ident.score, position=match.track.position
+                )
             )
         self._accept(match, ident, now)
         return True
@@ -239,11 +257,15 @@ class Orchestrator:
         # re-seeding from it once the collection grows would undo this.
         self._unmatched = None
         self._tracker.seed(match, ident, now=now)
-        log.info(
-            "Identified %s — %s (%s)",
-            match.release.artist,
-            match.track.title,
-            match.track.position,
+        journal.write(
+            records.IdentifyAccepted(
+                release_id=match.release.discogs_id,
+                artist=match.release.artist,
+                position=match.track.position,
+                title=match.track.title,
+                score=ident.score,
+                play_offset_ms=ident.play_offset_ms,
+            )
         )
 
     def _announce_seed(
@@ -267,6 +289,9 @@ class Orchestrator:
     def _await_new_releases(self, ident: Identification) -> None:
         if self._refresher is None or not self._refresher.request_additions():
             return
+        journal.write(
+            records.CollectionAwaitingNew(artist=ident.artist, title=ident.title)
+        )
         self._unmatched = _Unmatched(ident=ident, generation=self._refresher.generation)
 
     def _poll_new_releases(self, now: float) -> None:
@@ -333,8 +358,15 @@ class Orchestrator:
         observed_s = end_anchor - span.started_at
         if not (_SPAN_MIN_S <= observed_s <= _SPAN_MAX_S):
             return
-        self._durations.record(span.release_id, span.position, int(observed_s * 1000))
-        log.debug("Observed %s at %.1fs", span.position, observed_s)
+        observed_ms = int(observed_s * 1000)
+        self._durations.record(span.release_id, span.position, observed_ms)
+        journal.write(
+            records.DurationObserved(
+                release_id=span.release_id,
+                position=span.position,
+                observed_ms=observed_ms,
+            )
+        )
 
     def _note_seed(self, context_before: tuple[int, int] | None) -> None:
         """Update duration spans for what an identification just seeded."""
@@ -349,9 +381,12 @@ class Orchestrator:
             self._finish_span(self._tracker.now_playing.started_at)
         self._begin_span()
 
-    def _schedule_identify(self, now: float, *, delay: float | None = None) -> None:
+    def _schedule_identify(
+        self, now: float, reason: str, *, delay: float | None = None
+    ) -> None:
         if delay is None:
             delay = self._config.audio.sample_s
+        journal.write(records.IdentifyScheduled(reason=reason, delay_s=delay))
         self._pending_identify = _PendingIdentify(due=now + delay)
 
     def _defer_identify(self, now: float) -> None:
@@ -371,6 +406,11 @@ class Orchestrator:
             return
         pending.due = deferred
         pending.deferrals += 1
+        journal.write(
+            records.IdentifyDeferred(
+                deferrals=pending.deferrals, delay_s=self._config.audio.sample_s
+            )
+        )
 
     def _poll_identify(self, now: float) -> None:
         """Run a due identification; retry later or give up on failure."""
@@ -388,7 +428,7 @@ class Orchestrator:
             return
         pending.attempts += 1
         if pending.attempts >= self._config.acr.identify_max_attempts:
-            log.warning("Giving up identification after %d attempts", pending.attempts)
+            journal.write(records.IdentifyGaveUp(attempts=pending.attempts))
             self._pending_identify = None
             # With no verdict coming, a held gap can't be proven spurious;
             # emitting beats swallowing a real one.
@@ -430,13 +470,18 @@ class Orchestrator:
             self._tracker.playhead_ms(now=now)
             > now_playing.track.duration_ms + overrun_ms
         ):
-            log.info(
-                "%s overran its expected duration with no gap; re-identifying",
-                now_playing.track.title,
+            journal.write(
+                records.TrackerOverrun(
+                    position=now_playing.track.position,
+                    title=now_playing.track.title,
+                    playhead_ms=self._tracker.playhead_ms(now=now),
+                    duration_ms=now_playing.track.duration_ms,
+                    grace_s=self._config.acr.overrun_grace_s,
+                )
             )
             self._overrun_checked = key
             # The ring already holds current music; identify immediately.
-            self._schedule_identify(now, delay=0)
+            self._schedule_identify(now, "overrun", delay=0)
 
     # -- per-transition handling ----------------------------------------------
 
@@ -456,7 +501,7 @@ class Orchestrator:
                 # identification keeps its schedule, or a very quiet next
                 # track (each flap re-deferring it) could starve it forever.
                 self._pending_gap.resume = None
-                log.debug("Gap resumed; still holding the original")
+                journal.write(records.GapContinued())
                 return
             # Hold the gap event until it proves real: the resume decides.
             # An in-flight identification pauses with it; a real gap makes the
@@ -465,7 +510,7 @@ class Orchestrator:
                 transition=transition, since=now, interrupted=self._pending_identify
             )
             self._pending_identify = None
-            log.debug("Holding silence until the gap proves real")
+            journal.write(records.GapHeld())
             return
 
         if target is State.PLAYING and transition.prev is State.SILENCE:
@@ -473,7 +518,16 @@ class Orchestrator:
             interrupted = gap.interrupted if gap is not None else None
             if gap is not None:
                 gap.interrupted = None
+            before = self._tracker.now_playing
+            playhead_ms = self._tracker.playhead_ms(now=now)
             result = self._tracker.advance_on_resume(now=now)
+            journal.write(
+                records.TrackerResume(
+                    result=result.name,
+                    playhead_ms=playhead_ms,
+                    duration_ms=before.track.duration_ms if before else None,
+                )
+            )
             undecidable = (
                 result is Resume.REIDENTIFY and self._tracker.now_playing is None
             ) or result is Resume.VERIFY_BOUNDARY
@@ -484,12 +538,9 @@ class Orchestrator:
                 # and let the identification arbitrate. An arbitration already
                 # scheduled before a quiet flap keeps its due time.
                 gap.resume = transition
+                journal.write(records.GapArbitrating(resume=result.name))
                 if self._pending_identify is None:
-                    self._schedule_identify(now)
-                log.debug(
-                    "Holding gap and resume until identification arbitrates (%s)",
-                    result.name,
-                )
+                    self._schedule_identify(now, "arbitrate")
                 return
             if result in (Resume.SAME_TRACK, Resume.VERIFY) and gap is not None:
                 # The same track (probably) resumed: externally nothing
@@ -507,15 +558,20 @@ class Orchestrator:
                 if result is Resume.VERIFY and (
                     not duration_known or self._verified_same != self._context_key()
                 ):
-                    self._schedule_identify(now)
+                    self._schedule_identify(now, "verify")
                 elif interrupted is not None:
                     # The spurious gap paused an identification: resume it
                     # against post-gap audio, keeping its attempt budget.
+                    journal.write(
+                        records.IdentifyScheduled(
+                            reason="resumed", delay_s=self._config.audio.sample_s
+                        )
+                    )
                     self._pending_identify = _PendingIdentify(
                         due=now + self._config.audio.sample_s,
                         attempts=interrupted.attempts,
                     )
-                log.debug("Suppressed gap within the current track (%s)", result.name)
+                journal.write(records.GapSuppressed(resume=result.name))
                 return
             if result is Resume.ADVANCED:
                 # The advance anchors the next track at this resume; the
@@ -525,7 +581,7 @@ class Orchestrator:
             self._flush_pending_gap(now)
             if result is Resume.REIDENTIFY:
                 # Divergence or unseeded tracker: re-identify.
-                self._schedule_identify(now)
+                self._schedule_identify(now, "reidentify")
             elif (
                 result is Resume.ADVANCED
                 and self._tracker.now_playing is not None
@@ -534,7 +590,7 @@ class Orchestrator:
                 # Advanced into a track with no duration: nothing to track
                 # locally with, so spend its one identify now; the seed adopts
                 # ACR's duration and re-arms the timing model.
-                self._schedule_identify(now)
+                self._schedule_identify(now, "advanced_without_duration")
             self._emit(transition, now)
             return
 
@@ -542,7 +598,7 @@ class Orchestrator:
             # Hold the run-out until it survives its confirmation window: a
             # last track's quiet fade can blip into run-out and right back.
             self._pending_run_out = _HeldRunOut(transition=transition, since=now)
-            log.debug("Holding run-out until it persists")
+            journal.write(records.RunOutHeld())
             return
 
         if (
@@ -554,7 +610,7 @@ class Orchestrator:
                 # Externally nothing happened; the context stands and the
                 # in-flight identification (if any) keeps polling.
                 self._pending_run_out = None
-                log.debug("Suppressed run-out blip; playback resumed")
+                journal.write(records.RunOutSuppressed())
                 return
             # Leaving run-out any other way confirms it was real.
             self._flush_pending_run_out(now)
@@ -563,7 +619,7 @@ class Orchestrator:
         self._flush_pending_gap(now)
         if target is State.PLAYING:
             # Fresh needle drop / side flip: identify once music is captured.
-            self._schedule_identify(now)
+            self._schedule_identify(now, "needle_down")
         else:
             # Playback context is gone; abandon any pending identification.
             # The current span too: run-out and stop anchors under-measure
@@ -574,6 +630,7 @@ class Orchestrator:
         if target is State.IDLE:
             # Fresh session: the same record played again gets fresh
             # overrun/verify checks along with a fresh tracker.
+            journal.write(records.TrackerReset())
             self._tracker.reset()
             self._overrun_checked = None
             self._verified_same = None
@@ -638,6 +695,7 @@ class Orchestrator:
         if run_out is None:
             return
         self._pending_run_out = None
+        journal.write(records.RunOutConfirmed())
         # The gap that led into the run-out was real; it goes first.
         self._flush_pending_gap(now)
         self._emit(run_out.transition, now)
@@ -650,6 +708,7 @@ class Orchestrator:
         if gap is None:
             return
         self._pending_gap = None
+        journal.write(records.GapFlushed(with_resume=gap.resume is not None))
         self._emit(gap.transition, now)
         if gap.resume is not None:
             self._emit(gap.resume, now)
@@ -677,7 +736,7 @@ class Orchestrator:
             spurious = self._tracker.now_playing.started_at <= gap.since
         if spurious:
             self._pending_gap = None
-            log.debug("Suppressed held gap: same track still playing")
+            journal.write(records.GapSuppressed(resume=None, held=True))
             return False
         if context_before is not None:
             # The fingerprint just confirmed the new track: further
@@ -704,6 +763,32 @@ class Orchestrator:
 
     # -- run loop -------------------------------------------------------------
 
+    def _record_level(self, level: float, floor: float | None) -> None:
+        """Accumulate the level trace, journaling one record per second.
+
+        The floor and state are sampled at the batch's last block: both move
+        far slower than a block, and per-block copies would double the file.
+        """
+        if not self._config.journal.levels:
+            return
+        self._level_batch.append(round(level, 1))
+        if len(self._level_batch) < self._blocks_per_level_record:
+            return
+        self._flush_levels(floor)
+
+    def _flush_levels(self, floor: float | None) -> None:
+        if not self._level_batch:
+            return
+        journal.write(
+            records.Levels(
+                block_ms=self._config.audio.block_ms,
+                dbfs=tuple(self._level_batch),
+                floor=None if floor is None else round(floor, 1),
+                state=self._machine.state.value,
+            )
+        )
+        self._level_batch.clear()
+
     def stop(self) -> None:
         self._running = False
 
@@ -715,8 +800,7 @@ class Orchestrator:
         self._source.start()
         self._events.start()
         self._running = True
-        log.info("Record Keeper running (state=%s)", self._machine.state.value)
-        last_level_log = 0.0
+        journal.write(records.SessionRunning(state=self._machine.state.value))
         deadline = time.monotonic()
         try:
             while self._running:
@@ -726,16 +810,7 @@ class Orchestrator:
                 if self._machine.state in _FLOOR_LEARN_STATES:
                     self._floor.update(level)
                 floor = self._floor.floor_dbfs if self._floor.learned else None
-                # Once a second in verbose mode, show the numbers the state
-                # machine is acting on, the key data for tuning thresholds.
-                if now - last_level_log >= 1.0:
-                    last_level_log = now
-                    log.debug(
-                        "level=%.1f dBFS floor=%s state=%s",
-                        level,
-                        "unlearned" if floor is None else f"{floor:.1f} dBFS",
-                        self._machine.state.value,
-                    )
+                self._record_level(level, floor)
                 transition = self._machine.step(
                     level,
                     floor,
@@ -744,6 +819,15 @@ class Orchestrator:
                     near_track_end=self._tracker.near_track_end(now=now),
                 )
                 if transition is not None:
+                    journal.write(
+                        records.StateTransition(
+                            prev=transition.prev.value,
+                            next=transition.next.value,
+                            at=transition.at.isoformat(),
+                            level_dbfs=level,
+                            floor=floor,
+                        )
+                    )
                     self._handle(transition, now)
                 self._poll_identify(now)
                 self._poll_new_releases(now)
@@ -761,7 +845,7 @@ class Orchestrator:
                     raise AudioStalled("no audio from the capture device")
                 # Stop cleanly when a finite file source is exhausted.
                 if self._source.finished:
-                    log.info("Source exhausted; stopping")
+                    journal.write(records.SourceExhausted())
                     break
                 # Sleep to the next frame's deadline rather than for a whole
                 # period: sleeping a full period *after* the work means every
@@ -778,5 +862,6 @@ class Orchestrator:
                     time.sleep(-behind)
         finally:
             self._running = False
+            self._flush_levels(self._floor.floor_dbfs if self._floor.learned else None)
             self._source.stop()
             self._events.stop()

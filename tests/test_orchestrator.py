@@ -365,7 +365,7 @@ def test_identify_retries_back_off_and_send_longer_samples():
     source = _RecordingSource()
     orchestrator = failing_orchestrator(source)
     orchestrator._machine.state = State.PLAYING
-    orchestrator._schedule_identify(0.0)  # due at sample_s = 12
+    orchestrator._schedule_identify(0.0, "needle_down")  # due at sample_s = 12
 
     attempted = []
     while orchestrator._pending_identify is not None:
@@ -383,7 +383,7 @@ def test_retry_spacing_stops_growing_at_the_cap():
     orchestrator = failing_orchestrator()
     orchestrator._config.acr.identify_max_attempts = 12
     orchestrator._machine.state = State.PLAYING
-    orchestrator._schedule_identify(0.0)
+    orchestrator._schedule_identify(0.0, "needle_down")
 
     gaps = []
     while orchestrator._pending_identify is not None:
@@ -401,7 +401,7 @@ def test_resume_defers_an_identification_that_came_due_during_the_gap():
     orchestrator._tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
     )
-    orchestrator._schedule_identify(0.0)  # due at 12
+    orchestrator._schedule_identify(0.0, "needle_down")  # due at 12
 
     gap_at(orchestrator, now=5.0)
     resume_at(orchestrator, now=40.0)
@@ -413,7 +413,7 @@ def test_resume_defers_an_identification_that_came_due_during_the_gap():
 def test_repeated_flapping_stops_deferring_the_identification():
     orchestrator = failing_orchestrator()
     orchestrator._machine.state = State.PLAYING
-    orchestrator._schedule_identify(0.0)
+    orchestrator._schedule_identify(0.0, "needle_down")
 
     for start in (5.0, 25.0, 45.0, 65.0, 85.0):
         gap_at(orchestrator, now=start)
@@ -530,7 +530,7 @@ def test_seeded_boundary_gap_emitted_when_acr_finds_the_next_track():
 
 def test_spurious_gap_resumes_the_paused_identify_with_its_budget():
     orchestrator, _ = seeded_orchestrator()
-    orchestrator._schedule_identify(0.0)
+    orchestrator._schedule_identify(0.0, "needle_down")
     orchestrator._pending_identify.attempts = 1
 
     # A quiet passage misread as a gap pauses the identification; the
@@ -551,7 +551,7 @@ def test_boundary_identification_records_observed_duration(tmp_path):
     orchestrator, _ = unseeded_orchestrator(
         replace(IDENT, play_offset_ms=12_000), durations=cache
     )
-    orchestrator._schedule_identify(0.0)
+    orchestrator._schedule_identify(0.0, "needle_down")
     orchestrator._poll_identify(12.0)  # seeds track One, started at 0
 
     # The next identification lands on track Two: One's span closes at the
@@ -560,7 +560,7 @@ def test_boundary_identification_records_observed_duration(tmp_path):
     orchestrator._collection._match = Match(
         release=RELEASE, track=RELEASE.tracks[1], score=0.9
     )
-    orchestrator._schedule_identify(205.0, delay=0.0)
+    orchestrator._schedule_identify(205.0, "overrun", delay=0.0)
     orchestrator._poll_identify(205.0)
 
     assert cache.observed_ms(1, "A1") == 205_000
@@ -575,20 +575,20 @@ def test_drifted_reseed_disqualifies_the_observation(tmp_path):
     orchestrator, _ = unseeded_orchestrator(
         replace(IDENT, play_offset_ms=12_000), durations=cache
     )
-    orchestrator._schedule_identify(0.0)
+    orchestrator._schedule_identify(0.0, "needle_down")
     orchestrator._poll_identify(12.0)  # seeds track One, started at 0
 
     # A same-track re-seed whose offset moves the start anchor far (a capped
     # or wrong-edit offset): nothing this span measures can be believed.
     orchestrator._acr._ident = replace(IDENT, play_offset_ms=10_000)
-    orchestrator._schedule_identify(100.0, delay=0.0)
+    orchestrator._schedule_identify(100.0, "overrun", delay=0.0)
     orchestrator._poll_identify(100.0)  # anchor would move to 90
 
     orchestrator._acr._ident = replace(IDENT, title="Two", play_offset_ms=0)
     orchestrator._collection._match = Match(
         release=RELEASE, track=RELEASE.tracks[1], score=0.9
     )
-    orchestrator._schedule_identify(205.0, delay=0.0)
+    orchestrator._schedule_identify(205.0, "overrun", delay=0.0)
     orchestrator._poll_identify(205.0)
 
     assert cache.observed_ms(1, "A1") is None

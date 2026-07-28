@@ -7,7 +7,6 @@ disk.
 
 from __future__ import annotations
 
-import logging
 import queue
 import threading
 import wave
@@ -15,7 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
-log = logging.getLogger("record_keeper")
+from .. import journal
+from ..journal import records
 
 
 class WavRecorder:
@@ -28,9 +28,15 @@ class WavRecorder:
         self._queue: queue.Queue[np.ndarray] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
+        self._anchored = False
 
     def on_block(self, block: np.ndarray) -> None:
         """Enqueue a copy of a captured block. Safe on the callback thread."""
+        if not self._anchored:
+            # The recorder starts before the analysis loop, so the file's
+            # sample 0 is not journal time zero; anchor the two here.
+            self._anchored = True
+            journal.write(records.RecordingFirstBlock(path=str(self._path)))
         self._queue.put(np.asarray(block, dtype=np.int16).copy())
 
     def start(self) -> None:
@@ -41,7 +47,7 @@ class WavRecorder:
             target=self._run, name="wav-recorder", daemon=True
         )
         self._thread.start()
-        log.info("Recording audio to %s", self._path)
+        journal.write(records.RecordingStarted(path=str(self._path)))
 
     def stop(self, *, timeout: float = 5.0) -> None:
         self._stop.set()
@@ -63,4 +69,4 @@ class WavRecorder:
                 if block.ndim == 1:
                     block = block.reshape(-1, 1)
                 wav.writeframes(block.astype("<i2").tobytes())
-        log.info("Recording saved to %s", self._path)
+        journal.write(records.RecordingStopped(path=str(self._path)))

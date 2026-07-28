@@ -1,25 +1,28 @@
 """Event fan-out: one dispatcher, any number of sinks.
 
-A sink reacts to playback events: the application log, the webhook POSTer,
-a now-playing display. Implement :class:`EventSink`; the dispatcher hands
-every event to every sink and isolates one sink's failure from the rest.
+A sink reacts to playback events: the webhook POSTer, a now-playing display.
+Implement :class:`EventSink`; the dispatcher hands every event to every sink
+and isolates one sink's failure from the rest.
 
 ``handle`` runs on the analysis loop thread and must not block: slow work
 (network, device I/O) belongs on a worker the sink owns, started and
 stopped with the sink.
+
+The dispatcher journals every event itself, so nothing needs a sink to see
+what went out (see journal.md).
 """
 
 from __future__ import annotations
 
-import logging
+import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from .. import journal
+from ..journal import records
 from ..models import State
-
-log = logging.getLogger("record_keeper")
 
 
 @dataclass(frozen=True)
@@ -61,26 +64,32 @@ class EventDispatcher:
         for sink in reversed(self._sinks):
             try:
                 sink.stop()
-            except Exception:
-                log.exception("Event sink %s failed to stop", type(sink).__name__)
+            except Exception as error:
+                self._failed(sink, "stop", error)
 
     def dispatch(self, event: Event) -> None:
+        journal.write(
+            records.EventDispatched(
+                state=event.state.value,
+                previous_state=event.previous_state.value,
+                at=event.occurred_at.isoformat(),
+                now_playing=event.now_playing,
+            )
+        )
         for sink in self._sinks:
             try:
                 sink.handle(event, self._previous)
-            except Exception:
-                log.exception("Event sink %s failed", type(sink).__name__)
+            except Exception as error:
+                self._failed(sink, "handle", error)
         self._previous = event
 
-
-class LogSink:
-    """Writes each transition to the application log."""
-
-    def start(self) -> None:
-        pass
-
-    def stop(self) -> None:
-        pass
-
-    def handle(self, event: Event, previous: Event | None) -> None:
-        log.info("%s -> %s", event.previous_state.value, event.state.value)
+    @staticmethod
+    def _failed(sink: EventSink, phase: str, error: Exception) -> None:
+        journal.write(
+            records.SinkFailed(
+                sink=type(sink).__name__,
+                phase=phase,
+                error=repr(error),
+                traceback=traceback.format_exc(),
+            )
+        )

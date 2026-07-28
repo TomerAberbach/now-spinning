@@ -11,11 +11,12 @@ select is parked low so nothing back-feeds the powered-down panel.
 from __future__ import annotations
 
 import importlib
-import logging
 import subprocess
+import traceback
 from typing import Protocol
 
-log = logging.getLogger("record_keeper")
+from ... import journal
+from ...journal import records
 
 # Black/white flushes done on shutdown. One pass leaves a ghost that deepens as
 # the unpowered panel's particles keep settling; several fully reset them.
@@ -172,10 +173,7 @@ class WaveshareDisplay:
             _white_border(epd)
             epd.Clear()
         except Exception:
-            log.warning(
-                "e-ink driver waveshare_epd.%s unavailable; display disabled",
-                driver,
-            )
+            journal.write(records.EinkUnavailable(driver=driver))
             return None
         return cls(epd)
 
@@ -194,7 +192,7 @@ class WaveshareDisplay:
             self._cs_parked = True
         else:
             self._cs_pin = None  # no tool available; stop trying
-            log.debug("cannot park the e-ink chip select; panel may gray when idle")
+            journal.write(records.EinkCsUnparkable())
 
     def _wake_bus(self) -> None:
         """Restore the chip select's idle level before talking to the panel."""
@@ -328,8 +326,12 @@ class WaveshareDisplay:
         # next refresh must be a full one (init re-arms partials).
         try:
             self._epd.sleep()
-        except Exception:
-            log.exception("e-ink panel failed to sleep")
+        except Exception as error:
+            journal.write(
+                records.EinkPanelFailed(
+                    action="sleep", error=repr(error), traceback=traceback.format_exc()
+                )
+            )
         self._park_cs()
         self._partial_armed = False
         self._slept = True
@@ -355,8 +357,12 @@ class WaveshareDisplay:
     def close(self) -> None:
         try:
             self._flush(_CLEAR_CYCLES)  # leave the panel blank for storage
-        except Exception:
-            log.exception("e-ink panel failed to clear/sleep")
+        except Exception as error:
+            journal.write(
+                records.EinkPanelFailed(
+                    action="clear", error=repr(error), traceback=traceback.format_exc()
+                )
+            )
 
     def deep_clean(self, cycles: int = 8) -> None:
         """Aggressively clear retained ghosting with many black/white flushes."""

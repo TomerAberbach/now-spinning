@@ -7,15 +7,18 @@ import logging
 import signal
 import sys
 from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from . import journal
 from .audio.capture import AudioStalled
 from .catalog.discogs import load_or_fetch_collection
 from .catalog.durations import DurationCache, build_report, format_report
 from .catalog.refresh import CollectionRefresher
-from .config import load_config
+from .config import Config, load_config
 from .identify.acrcloud import AcrClient
-from .notify.events import EventDispatcher, EventSink, LogSink
+from .journal import records
+from .notify.events import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
 from .orchestrator import Orchestrator
 from .service import ServiceNotifier
@@ -80,6 +83,35 @@ def _configure_logging(verbose: bool) -> None:
     logging.getLogger("urllib3").setLevel(logging.INFO)
 
 
+def _open_journal(config: Config, args, started_at: datetime) -> None:
+    """Start this session's journal (see journal.md).
+
+    Verbosity is not consulted: ``-v`` decides what reaches the terminal,
+    while the journal always records everything.
+    """
+    if not config.journal.enabled or args.durations_report:
+        journal.configure(None)
+        return
+    journal.prune(config.journal.dir, config.journal.keep_sessions - 1)
+    path = config.journal.dir / f"{started_at.strftime('%Y%m%d-%H%M%S')}.jsonl"
+    journal.configure(path)
+    journal.write(
+        records.SessionStarted(
+            version=_version(),
+            started_at=started_at.isoformat(),
+            config=config.snapshot(),
+            wav=args.record,
+        )
+    )
+
+
+def _version() -> str:
+    try:
+        return version("record-keeper")
+    except PackageNotFoundError:
+        return "unknown"
+
+
 def _warn_if_clock_is_unset(config_path: str) -> None:
     """Warn when the wall clock predates a file that already exists.
 
@@ -97,24 +129,23 @@ def _warn_if_clock_is_unset(config_path: str) -> None:
         return
     now = datetime.now(UTC)
     if now < written_at:
-        logging.getLogger("record_keeper").warning(
-            "System clock reads %s, before this config was written (%s): "
-            "event timestamps will be wrong until the clock syncs",
-            now.isoformat(),
-            written_at.isoformat(),
+        journal.write(
+            records.ClockUnset(
+                now=now.isoformat(), config_written_at=written_at.isoformat()
+            )
         )
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     _configure_logging(args.verbose)
-    _warn_if_clock_is_unset(args.config)
+    started_at = datetime.now(UTC)
     config = load_config(args.config)
+    _open_journal(config, args, started_at)
+    _warn_if_clock_is_unset(args.config)
 
     collection = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
-    logging.getLogger("record_keeper").info(
-        "Loaded %d releases from Discogs collection", len(collection.releases)
-    )
+    journal.write(records.CollectionLoaded(releases=len(collection.releases)))
 
     durations = DurationCache(config.discogs.durations_cache_path)
     if args.durations_report:
@@ -132,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     # Event sinks are the plugin point: anything reacting to playback
     # events (a now-playing display, a scrobbler) implements EventSink
     # and joins this list.
-    sinks: list[EventSink] = [LogSink(), WebhookSink(config.webhook)]
+    sinks: list[EventSink] = [WebhookSink(config.webhook)]
     if config.eink.enabled:
         from .notify.eink import EinkSink
 
@@ -160,11 +191,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     def _handle_signal(signum, _frame):
-        logging.getLogger("record_keeper").info("Signal %s — shutting down", signum)
+        journal.write(records.SessionSignal(signum=signum))
         orchestrator.stop()
 
-    def _handle_refresh_signal(_signum, _frame):
-        logging.getLogger("record_keeper").info("SIGHUP — refreshing the collection")
+    def _handle_refresh_signal(signum, _frame):
+        journal.write(records.CollectionRefreshRequested(signum=signum))
         if refresher is not None:
             refresher.request_full_refresh()
 
@@ -180,12 +211,14 @@ def main(argv: list[str] | None = None) -> int:
         refresher.start()
     notifier = ServiceNotifier()
     notifier.ready()
+    reason = "stopped"
     try:
         orchestrator.run(heartbeat=notifier.ping)
     except AudioStalled as stall:
         # The device is gone; a restart re-opens it. Report failure so the
         # service manager does exactly that.
-        logging.getLogger("record_keeper").error("Capture stalled: %s", stall)
+        journal.write(records.AudioStalled(detail=str(stall)))
+        reason = "audio_stalled"
         return 1
     finally:
         notifier.stopping()
@@ -193,6 +226,8 @@ def main(argv: list[str] | None = None) -> int:
             refresher.stop()
         if recorder is not None:
             recorder.stop()
+        journal.write(records.SessionStopped(reason=reason))
+        journal.close()
     return 0
 
 

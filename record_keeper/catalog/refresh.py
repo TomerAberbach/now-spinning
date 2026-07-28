@@ -19,16 +19,16 @@ against has been replaced.
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
+import traceback
 
+from .. import journal
 from ..config import DiscogsConfig
+from ..journal import records
 from ..models import Release
 from .discogs import Collection, fetch_collection, fetch_new_releases, save_cache
 from .durations import DurationCache
-
-log = logging.getLogger("record_keeper")
 
 
 class CollectionRefresher:
@@ -114,13 +114,16 @@ class CollectionRefresher:
         """
         try:
             releases = fetch_collection(self._config, self._token)
-        except Exception:
-            log.warning("Collection refresh failed; keeping the current one")
-            log.debug("Collection refresh error", exc_info=True)
+        except Exception as error:
+            journal.write(
+                records.CollectionRefreshFailed(
+                    error=repr(error), traceback=traceback.format_exc()
+                )
+            )
             return False
         save_cache(self._config.cache_path, releases, self._config.usernames)
         self._swap(releases)
-        log.info("Refreshed Discogs collection: %d releases", len(releases))
+        journal.write(records.CollectionRefreshed(releases=len(releases)))
         return True
 
     def refresh_additions(self) -> bool:
@@ -136,20 +139,24 @@ class CollectionRefresher:
             added = fetch_new_releases(
                 self._config, self._token, {r.discogs_id for r in known}
             )
-        except Exception:
-            log.warning("Collection additions fetch failed")
-            log.debug("Collection additions error", exc_info=True)
+        except Exception as error:
+            journal.write(
+                records.CollectionAdditionsFailed(
+                    error=repr(error), traceback=traceback.format_exc()
+                )
+            )
             return False
         if not added:
-            log.info("No new releases in the Discogs collection")
+            journal.write(records.CollectionNoAdditions())
             return False
         releases = [*known, *added]
         save_cache(self._config.cache_path, releases, self._config.usernames)
         self._swap(releases)
-        log.info(
-            "Added %d new release(s) to the collection: %s",
-            len(added),
-            ", ".join(f"{r.artist} — {r.title}" for r in added),
+        journal.write(
+            records.CollectionAdditions(
+                added=len(added),
+                releases=tuple(f'{r.artist} — "{r.title}"' for r in added),
+            )
         )
         return True
 

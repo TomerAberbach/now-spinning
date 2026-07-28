@@ -16,15 +16,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import logging
 import time
 
 import requests
 
+from .. import journal
 from ..config import AcrConfig
+from ..journal import records
 from ..models import Identification
-
-log = logging.getLogger("record_keeper")
 
 _ENDPOINT = "/v1/identify"
 _DATA_TYPE = "audio"
@@ -135,26 +134,40 @@ class AcrClient:
             "signature_version": _SIGNATURE_VERSION,
         }
         files = {"sample": ("sample.wav", wav_bytes, "audio/wav")}
+        started = time.monotonic()
         try:
             response = requests.post(
                 self._url, data=data, files=files, timeout=self._config.timeout_s
             )
             response.raise_for_status()
             payload = response.json()
-        except (requests.RequestException, ValueError):
+        except (requests.RequestException, ValueError) as error:
             # Network error or unparseable body: treat as no-result (soft).
+            self._journal_response(started, matched=False, raw={"error": repr(error)})
             return None
         rejection = refused(payload)
         if rejection is not None:
+            self._journal_response(started, matched=False, raw=payload)
             self._begin_cool_off(*rejection)
             return None
-        return parse_response(payload)
+        ident = parse_response(payload)
+        # The whole body, not just the parsed subset: it is small, and it
+        # carries the fields the parser ignores today.
+        self._journal_response(started, matched=ident is not None, raw=payload)
+        return ident
+
+    @staticmethod
+    def _journal_response(started: float, *, matched: bool, raw: dict) -> None:
+        journal.write(
+            records.IdentifyResponse(
+                matched=matched,
+                latency_ms=int((time.monotonic() - started) * 1000),
+                raw=raw,
+            )
+        )
 
     def _begin_cool_off(self, code: int, message: str) -> None:
-        log.warning(
-            "ACRCloud refused the request (%s: %s); pausing identification for %d min",
-            code,
-            message,
-            int(_COOL_OFF_S / 60),
+        journal.write(
+            records.IdentifyRefused(code=code, detail=message, cool_off_s=_COOL_OFF_S)
         )
         self._cool_off_until = time.monotonic() + _COOL_OFF_S

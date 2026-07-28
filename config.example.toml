@@ -81,3 +81,15 @@ gap_max_silence_s = 4.0
 run_out_min_silence_s = 6.0
 idle_confirm_silence_s = 8.0
 needle_down_timeout_s = 30.0       # signal that never becomes music: hum, not a needle
+
+[journal]
+# The session journal: one JSONL record per thing that happens, on the audio's
+# own time base, and the source of every line the terminal shows. See
+# journal.md. Always on — a session's journal is ~500 KB against the ~400 MB of
+# a recorded WAV, and its worth is being there for the session nobody planned
+# to debug.
+enabled = true
+dir = "journals"
+keep_sessions = 50    # oldest are deleted at startup past this many
+levels = true         # the per-block level trace: most of the size, and what
+                      # lets a journal alone reconstruct a session's shape

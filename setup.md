@@ -237,19 +237,35 @@ the film.
 
 ## Debugging a past session
 
-Logs persist across reboots (`pi-setup.sh` enables persistent journald
-storage; if your Pi was set up before that existed, re-run it once). To
-pull a session's logs off the Pi, e.g. from your computer:
+Every run writes a session journal — one JSONL record per thing that happened,
+on the audio's own time base, including every ACR request and response and
+every decision the tracker made. It is written whatever the log level, so a
+session that misbehaved is diagnosable without having anticipated it. Pull the
+newest one off the Pi:
+
+```bash
+scp "pi@record-keeper.local:record-keeper/journals/$(
+  ssh pi@record-keeper.local ls -t record-keeper/journals | head -1)" .
+```
+
+See journal.md for the record kinds; `jq -r 'select(.kind != "levels")'` gives
+a readable session summary.
+
+Terminal logs persist across reboots too (`pi-setup.sh` enables persistent
+journald storage; if your Pi was set up before that existed, re-run it once),
+and are a rendering of the same records:
 
 ```bash
 ssh pi@record-keeper.local journalctl -u record-keeper --since "-2h" > session.log
 ```
 
 `--since`/`--until` take `"-2h"`-style offsets or `"2026-07-10 13:00"`
-timestamps; `-b` limits to the current boot. For issues the logs can't
-explain, re-run in the foreground with `-v --record session.wav`; the WAV
-replays offline (`--file`) and can become a regression fixture
-(see `examples/readme.md`).
+timestamps; `-b` limits to the current boot.
+
+Audio is the one thing the journal can't reconstruct. For questions about the
+level measurement itself, or about what ACR was given, re-run with
+`-v --record session.wav`; the WAV replays offline (`--file`) and can become a
+regression fixture (see `examples/readme.md`).
 
 ## Updating later
 

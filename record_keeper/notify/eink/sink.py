@@ -19,12 +19,14 @@ least twice a day so it can't burn in.
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
+import traceback
 from dataclasses import dataclass, replace
 
+from ... import journal
 from ...config import EinkConfig
+from ...journal import records
 from ..events import Event
 from .display import Display, WaveshareDisplay
 from .render import Frame, Renderer
@@ -42,8 +44,6 @@ from .screen import (
     screen_for,
     signature,
 )
-
-log = logging.getLogger("record_keeper")
 
 # The manual warns never to partial-refresh indefinitely, so force a full
 # refresh after this many. The bar only ever grows, which already avoids
@@ -341,8 +341,12 @@ class EinkSink:
             self._refresh(self._renderer.frame(screen), screen, force)
             self._painted = _Timed(screen, time.monotonic())
             return True
-        except Exception:
-            log.exception("e-ink render failed")
+        except Exception as error:
+            journal.write(
+                records.EinkRenderFailed(
+                    error=repr(error), traceback=traceback.format_exc()
+                )
+            )
             return False
 
     def _hold(self, fallback: Status | None) -> bool:

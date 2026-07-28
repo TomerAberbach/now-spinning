@@ -9,3 +9,4 @@ durations_cache.json
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+journals/

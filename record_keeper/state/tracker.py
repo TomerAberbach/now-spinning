@@ -13,7 +13,9 @@ import time
 from dataclasses import replace
 from enum import Enum, auto
 
+from .. import journal
 from ..catalog.discogs import Match
+from ..journal import records
 from ..models import Identification, NowPlaying
 
 # Treat a resume before this fraction of the current track's expected duration
@@ -26,6 +28,20 @@ _RESUME_CONFIDENT_FRACTION = 0.95
 # Past this fraction the track should end soon: the state machine arms its
 # looser near-end gap detection (short/noisy gaps the strict rules miss).
 _NEAR_END_FRACTION = 0.8
+
+
+def _duration_source(duration_ms: int | None, seeded: bool) -> str:
+    """Where the duration arming the timing model came from.
+
+    An ACR-seeded duration may belong to a different edit, so it arms the
+    model but never advances the playhead on its own; a tracklist duration
+    does both. Cached observed durations reach the tracklist before the
+    tracker sees it and are trusted the same way, so they read as
+    ``tracklist`` here.
+    """
+    if duration_ms is None:
+        return "none"
+    return "acr" if seeded else "tracklist"
 
 
 class Resume(Enum):
@@ -69,6 +85,16 @@ class Tracker:
             match_score=match.score,
             acrid=ident.acrid,
             duration_seeded=duration_seeded,
+        )
+        journal.write(
+            records.TrackerSeeded(
+                release_id=match.release.discogs_id,
+                position=track.position,
+                title=track.title,
+                started_at=round(self.now_playing.started_at, 3),
+                duration_ms=track.duration_ms,
+                duration_source=_duration_source(track.duration_ms, duration_seeded),
+            )
         )
         return self.now_playing
 

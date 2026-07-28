@@ -95,6 +95,10 @@ uv run record-keeper --config config.toml --file side-a.wav -v
 uv run record-keeper --config config.toml --record session.wav -v
 ```
 
+Every run also writes a session journal to `journals/` — one JSONL record per
+thing that happened, on the audio's own time base, and the source of every line
+printed to the terminal. See [journal.md](journal.md).
+
 Find your device first with:
 
 ```bash

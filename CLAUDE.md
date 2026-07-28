@@ -36,8 +36,11 @@ record_keeper/
                      # + durations.py (observed-duration cache, overlay, mismatch report)
                      # + refresh.py (background re-fetch: full on the cache TTL,
                      #   targeted when an unknown record asks)
+  journal/           # the session journal (see journal.md): records.py (one
+                     # frozen dataclass per kind, each with its log level and
+                     # its terminal rendering) + writer.py (JSONL + logger)
   state/             # machine.py (transition rules) + tracker.py (local playhead)
-  notify/            # events.py (Event + EventSink protocol + dispatcher + log sink)
+  notify/            # events.py (Event + EventSink protocol + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
                      # fonts/ + images/. screen.py (event -> Card/Status/Blank/Held,
@@ -58,6 +61,7 @@ examples/            # real-session level traces + expected output (see examples
 scripts/             # setup helpers (sync-to-pi, pi-setup) + export_example.py
 systemd/             # record-keeper.service unit for the Pi (runs via `uv run`)
 state-machine.md     # Mermaid diagrams of states, transition rules, ACR flow
+journal.md           # the session journal: format, record kinds, message style
 config.example.toml  # copy to config.toml (gitignored); non-secret settings
 .env.example         # copy to .env (gitignored); secrets only
 ```
@@ -66,6 +70,24 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
 
 - **Secrets live in `.env` only** (`ACR_*`, `DISCOGS_TOKEN`); `config.toml` holds
   non-secret settings. Both are gitignored; copy from the `*.example` files.
+- **Nothing is logged that isn't journaled** (`journal/`, and journal.md).
+  Every run appends JSONL records on the audio's own time base, and each
+  terminal line is one record's `message()`. So there are no `logging` calls
+  outside `journal/writer.py`: add a record type in `journal/records.py` and
+  `journal.write(...)` it. Two rules follow. The journal is **never filtered
+  by log level** — `-v` decides only what reaches the terminal, while a
+  production session still journals every debug-level decision, which is the
+  entire point. And messages follow one shape,
+  `Statement[; consequence] [(key=value, ...)]`: sentence case, no trailing
+  period, numbers and flags only in the trailing group, `Artist — "Title"` for
+  a release and `A1 "Title"` for a track. `tests/test_journal.py` holds the
+  style to it.
+- **A journal is always written; a WAV only on `--record`.** A session's
+  journal is ~500 KB against the ~400 MB of its audio, so the journal is on by
+  default (`[journal] keep_sessions` bounds the directory) while recording
+  stays opt-in. Audio is needed only to change the layer *below* the journal —
+  how levels are measured, or what clip goes to ACR; everything downstream of
+  levels and ACR responses the journal covers alone.
 - **Event sinks are the plugin point** (`notify/events.py`): anything reacting
   to playback events — the log, the webhook, a now-playing display — implements
   the `EventSink` protocol and joins the `EventDispatcher` list in

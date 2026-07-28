@@ -9,19 +9,19 @@ match an ACR identification against every cached track by fuzzy
 from __future__ import annotations
 
 import json
-import logging
 import re
 import time
+import traceback
 from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from .. import journal
 from ..config import DiscogsConfig
+from ..journal import records
 from ..models import Identification, Release, Track
 from .cachefile import write_json
 from .tracklist import build_tracks
-
-log = logging.getLogger("record_keeper")
 
 
 def _normalize(text: str) -> str:
@@ -218,9 +218,12 @@ def save_cache(path: Path, releases: list[Release], usernames: list[str]) -> Non
     }
     try:
         write_json(path, payload)
-    except OSError:
-        log.warning("Cannot write %s; the collection will be re-fetched", path)
-        log.debug("Collection cache write error", exc_info=True)
+    except OSError as error:
+        journal.write(
+            records.CollectionCacheUnwritable(
+                path=str(path), error=repr(error), traceback=traceback.format_exc()
+            )
+        )
 
 
 def load_cache(
@@ -401,14 +404,16 @@ def load_or_fetch_collection(config: DiscogsConfig, token: str) -> Collection:
 
     try:
         releases = fetch_collection(config, token)
-    except Exception:
+    except Exception as error:
         stale = load_cache(config.cache_path, float("inf"), config.usernames)
         if stale is None:
             raise
-        log.warning(
-            "Discogs fetch failed; falling back to the expired cache (%d releases)",
-            len(stale),
-            exc_info=True,
+        journal.write(
+            records.CollectionCacheStale(
+                releases=len(stale),
+                error=repr(error),
+                traceback=traceback.format_exc(),
+            )
         )
         return Collection(stale)
     save_cache(config.cache_path, releases, config.usernames)

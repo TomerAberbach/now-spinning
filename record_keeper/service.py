@@ -13,12 +13,12 @@ datagram socket, which is not worth a dependency to send.
 
 from __future__ import annotations
 
-import logging
 import os
 import socket
 import time
 
-log = logging.getLogger("record_keeper")
+from . import journal
+from .journal import records
 
 
 class ServiceNotifier:
@@ -70,7 +70,7 @@ class ServiceNotifier:
             with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
                 sock.connect(address)
                 sock.sendall(message.encode("utf-8"))
-        except OSError:
+        except OSError as error:
             # Reporting liveness must never be the thing that ends the
             # process; a manager that stops listening just stops hearing.
-            log.debug("Could not notify the service manager", exc_info=True)
+            journal.write(records.ServiceNotifyFailed(error=repr(error)))
