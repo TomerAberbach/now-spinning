@@ -662,3 +662,134 @@ def test_stalled_source_aborts_the_run_loop_instead_of_reading_stale_audio():
         orchestrator.run()
 
     assert source.stopped
+
+
+# -- a record bought since startup ---------------------------------------------
+
+
+class _GrowingCollection:
+    """A collection with nothing in it until the record is added."""
+
+    def __init__(self):
+        self._match = None
+
+    def add(self, match):
+        self._match = match
+
+    def match(self, ident, threshold, *, prefer=None):
+        return self._match
+
+
+class _FakeRefresher:
+    def __init__(self, *, accepts_requests=True):
+        self.generation = 0
+        self.requests = 0
+        self._accepts_requests = accepts_requests
+
+    def request_additions(self):
+        self.requests += 1
+        return self._accepts_requests
+
+    def finds_the_record(self, collection, match):
+        collection.add(match)
+        self.generation += 1
+
+
+class _CountingAcr(_FakeAcr):
+    def __init__(self, ident):
+        super().__init__(ident)
+        self.calls = 0
+
+    def identify(self, wav):
+        self.calls += 1
+        return super().identify(wav)
+
+
+BOUGHT_TODAY = Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9)
+
+
+def orchestrator_over(collection, refresher, acr):
+    events, notifier = dispatcher_with_sink()
+    orchestrator = Orchestrator(
+        Config(),
+        source=_FakeSource(),
+        collection=collection,
+        acr=acr,
+        events=events,
+        refresher=refresher,
+    )
+    orchestrator._machine.state = State.PLAYING
+    return orchestrator, notifier
+
+
+def test_unrecognized_record_asks_for_the_collections_new_additions():
+    refresher = _FakeRefresher()
+    orchestrator, _ = orchestrator_over(
+        _GrowingCollection(), refresher, _CountingAcr(IDENT)
+    )
+
+    identified = orchestrator._identify(now=0.0)
+
+    assert not identified
+    assert refresher.requests == 1
+
+
+def test_a_record_the_refresh_turns_up_is_matched_without_asking_acr_again():
+    collection, refresher, acr = (
+        _GrowingCollection(),
+        _FakeRefresher(),
+        _CountingAcr(IDENT),
+    )
+    orchestrator, notifier = orchestrator_over(collection, refresher, acr)
+    orchestrator._identify(now=0.0)
+
+    refresher.finds_the_record(collection, BOUGHT_TODAY)
+    orchestrator._poll_new_releases(now=5.0)
+
+    assert orchestrator._tracker.now_playing.track.title == "One"
+    assert [state for state, _ in notifier.sent] == [State.PLAYING]
+    assert acr.calls == 1
+
+
+def test_nothing_is_rematched_while_the_collection_is_unchanged():
+    collection, refresher = _GrowingCollection(), _FakeRefresher()
+    orchestrator, notifier = orchestrator_over(
+        collection, refresher, _CountingAcr(IDENT)
+    )
+    orchestrator._identify(now=0.0)
+
+    collection.add(BOUGHT_TODAY)  # arrived, but no refresh announced it
+    orchestrator._poll_new_releases(now=5.0)
+
+    assert orchestrator._tracker.now_playing is None
+    assert notifier.sent == []
+
+
+def test_a_held_identification_is_dropped_once_playback_ends():
+    collection, refresher = _GrowingCollection(), _FakeRefresher()
+    orchestrator, notifier = orchestrator_over(
+        collection, refresher, _CountingAcr(IDENT)
+    )
+    orchestrator._identify(now=0.0)
+
+    orchestrator._machine.state = State.IDLE
+    refresher.finds_the_record(collection, BOUGHT_TODAY)
+    orchestrator._poll_new_releases(now=5.0)
+
+    assert orchestrator._tracker.now_playing is None
+    assert notifier.sent == []
+
+
+def test_a_refused_request_holds_no_identification_to_rematch():
+    collection = _GrowingCollection()
+    refresher = _FakeRefresher(accepts_requests=False)
+    orchestrator, notifier = orchestrator_over(
+        collection, refresher, _CountingAcr(IDENT)
+    )
+    orchestrator._identify(now=0.0)
+
+    refresher.finds_the_record(collection, BOUGHT_TODAY)
+    orchestrator._poll_new_releases(now=5.0)
+
+    assert orchestrator._tracker.now_playing is None
+    assert notifier.sent == []

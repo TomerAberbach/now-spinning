@@ -83,3 +83,115 @@ def test_refresh_rewrites_the_cache_for_the_next_startup(monkeypatch, config):
     refresher.refresh_once()
 
     assert "Bought Later" in config.cache_path.read_text(encoding="utf-8")
+
+
+# -- the targeted pass, for a record bought since startup ----------------------
+
+
+def refresher_finding_additions(monkeypatch, config, additions, durations=None):
+    """A refresher over a one-release collection whose additions fetch
+    returns ``additions`` (or raises, if it is an exception), recording the
+    ids it was told were already known."""
+    asked_about = []
+
+    def _fetch_new(_config, _token, known_ids):
+        asked_about.append(known_ids)
+        if isinstance(additions, Exception):
+            raise additions
+        return additions
+
+    monkeypatch.setattr(refresh, "fetch_new_releases", _fetch_new)
+    collection = Collection([OWNED])
+    refresher = CollectionRefresher(collection, config, "token", durations)
+    return refresher, collection, asked_about
+
+
+def test_targeted_pass_appends_a_release_bought_since_startup(monkeypatch, config):
+    refresher, collection, asked_about = refresher_finding_additions(
+        monkeypatch, config, [BOUGHT_LATER]
+    )
+
+    refresher.refresh_additions()
+
+    assert [r.discogs_id for r in collection.releases] == [1, 2]
+    assert asked_about == [{OWNED.discogs_id}]
+
+
+def test_targeted_pass_leaves_the_collection_alone_when_nothing_is_new(
+    monkeypatch, config
+):
+    refresher, collection, _ = refresher_finding_additions(monkeypatch, config, [])
+
+    added = refresher.refresh_additions()
+
+    assert not added
+    assert [r.discogs_id for r in collection.releases] == [1]
+
+
+def test_failed_targeted_pass_keeps_the_collection_it_already_had(monkeypatch, config):
+    refresher, collection, _ = refresher_finding_additions(
+        monkeypatch, config, ConnectionError("discogs is down")
+    )
+
+    added = refresher.refresh_additions()
+
+    assert not added
+    assert [r.discogs_id for r in collection.releases] == [1]
+
+
+def test_targeted_pass_applies_durations_observed_during_this_run(
+    monkeypatch, config, tmp_path
+):
+    durations = DurationCache(tmp_path / "durations.json")
+    durations.record(BOUGHT_LATER.discogs_id, "A1", 190_000)
+    refresher, collection, _ = refresher_finding_additions(
+        monkeypatch, config, [BOUGHT_LATER], durations
+    )
+
+    refresher.refresh_additions()
+
+    assert collection.releases[1].tracks[0].duration_ms == 190_000
+
+
+def test_targeted_pass_rewrites_the_cache_for_the_next_startup(monkeypatch, config):
+    refresher, _, _ = refresher_finding_additions(monkeypatch, config, [BOUGHT_LATER])
+
+    refresher.refresh_additions()
+
+    assert "Bought Later" in config.cache_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("refresh_pass", "additions"),
+    [("refresh_once", [OWNED, BOUGHT_LATER]), ("refresh_additions", [BOUGHT_LATER])],
+)
+def test_a_swapped_collection_announces_a_new_generation(
+    monkeypatch, config, refresh_pass, additions
+):
+    refresher, _ = refresher_fetching(monkeypatch, config, additions)
+    monkeypatch.setattr(refresh, "fetch_new_releases", lambda *_: additions)
+    before = refresher.generation
+
+    getattr(refresher, refresh_pass)()
+
+    assert refresher.generation != before
+
+
+def test_a_second_request_within_the_interval_is_refused(monkeypatch, config):
+    config.additions_min_interval_s = 3600.0
+    refresher, _ = refresher_fetching(monkeypatch, config, [])
+
+    first = refresher.request_additions()
+    second = refresher.request_additions()
+
+    assert first
+    assert not second
+
+
+def test_a_request_is_allowed_again_once_the_interval_has_passed(monkeypatch, config):
+    config.additions_min_interval_s = 0.0
+    refresher, _ = refresher_fetching(monkeypatch, config, [])
+
+    refresher.request_additions()
+
+    assert refresher.request_additions()

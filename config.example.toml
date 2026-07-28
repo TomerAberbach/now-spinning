@@ -27,7 +27,11 @@ user_agent = "RecordKeeper/0.1 +https://github.com/TomerAberbach/record-keeper"
 # owner's collection; any other listed collection must be public on Discogs.
 # usernames = ["your-discogs-username", "partners-discogs-username"]
 cache_path = "discogs_cache.json"
-cache_ttl_hours = 24.0
+cache_ttl_hours = 24.0  # also the interval of the in-process full re-fetch
+# A record the collection doesn't recognize triggers a targeted fetch of
+# recent additions, no more often than this. Send SIGHUP to force a full
+# re-fetch (e.g. after editing durations on Discogs).
+additions_min_interval_s = 3600.0
 durations_cache_path = "durations_cache.json"  # observed track durations
 match_threshold = 0.7   # difflib ratio floor for accepting a track match
 

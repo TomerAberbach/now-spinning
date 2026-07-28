@@ -34,7 +34,8 @@ record_keeper/
   identify/          # acrcloud.py: HMAC-signed multipart identify request (no SDK)
   catalog/           # discogs.py (fetch/cache/fuzzy-match) + tracklist.py (parse positions/durations)
                      # + durations.py (observed-duration cache, overlay, mismatch report)
-                     # + refresh.py (background re-fetch on the cache TTL)
+                     # + refresh.py (background re-fetch: full on the cache TTL,
+                     #   targeted when an unknown record asks)
   state/             # machine.py (transition rules) + tracker.py (local playhead)
   notify/            # events.py (Event + EventSink protocol + dispatcher + log sink)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
@@ -133,6 +134,17 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   fades). Cached medians fill duration-less tracklists on the next play as
   *trusted* durations; where Discogs lists a duration it stays authoritative,
   and `--durations-report` prints what to fix on Discogs.
+- **An unrecognized record refreshes the collection** (`catalog/refresh.py`):
+  a full fetch costs one request per release, so the TTL pass answers "did
+  anything change" but is too slow to answer "is this a record I bought this
+  afternoon". A confident ACR match that no release fuzzy-matches asks for a
+  targeted pass instead — the collection listing sorted newest-first, one
+  request plus one per genuinely-new record — and the orchestrator holds the
+  identification, re-matching it when `CollectionRefresher.generation` moves
+  rather than spending another ACR call. The targeted pass is additive only;
+  removals wait for the TTL. Keep the full pass on the TTL: it is the only
+  thing that pulls Discogs *metadata* edits (a corrected duration) through, and
+  `SIGHUP` forces one on demand.
 - **The collection fetch keeps only vinyl** (`_is_vinyl`): a CD entry of the
   same album ties the fuzzy match and brings a sideless, often duration-less
   tracklist that starves the timing model.

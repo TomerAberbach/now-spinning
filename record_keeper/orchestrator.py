@@ -13,9 +13,10 @@ from .audio.levels import NoiseFloorTracker, band_rms_dbfs
 from .audio.sampler import build_sample
 from .catalog.discogs import Collection, Match
 from .catalog.durations import DurationCache
+from .catalog.refresh import CollectionRefresher
 from .config import Config
 from .identify.acrcloud import AcrClient
-from .models import State, Transition
+from .models import Identification, State, Transition
 from .notify.events import Event, EventDispatcher
 from .state.machine import StateMachine
 from .state.tracker import Resume, Tracker
@@ -105,6 +106,16 @@ class _HeldGap:
 
 
 @dataclass
+class _Unmatched:
+    """An identification awaiting a collection that might yet contain it."""
+
+    ident: Identification
+    # The collection generation it failed against; a later one is worth
+    # re-matching against.
+    generation: int
+
+
+@dataclass
 class _HeldRunOut:
     """A run-out held until it survives its confirmation window; a
     reversion to playing within it was a quiet fade, not the run-out."""
@@ -122,6 +133,7 @@ class Orchestrator:
         acr: AcrClient,
         events: EventDispatcher,
         durations: DurationCache | None = None,
+        refresher: CollectionRefresher | None = None,
     ):
         self._config = config
         self._source = source
@@ -129,6 +141,10 @@ class Orchestrator:
         self._acr = acr
         self._events = events
         self._durations = durations
+        self._refresher = refresher
+        # An identification no collection release matched, held while the
+        # collection re-fetches in case the record is simply a new one.
+        self._unmatched: _Unmatched | None = None
         # The current track's measurement toward an observed duration.
         self._span: _PlaySpan | None = None
         self._machine = StateMachine(config.state)
@@ -195,6 +211,12 @@ class Orchestrator:
             return False
         if match is None:
             log.info("No collection match for %s — %s", ident.artist, ident.title)
+            # A confident fingerprint for a record the collection doesn't have
+            # is what a record bought since startup looks like. Ask for the
+            # collection's new additions and keep the identification: if the
+            # record turns up, it can be matched without spending another ACR
+            # call, while this side is still playing.
+            self._await_new_releases(ident)
             return False
         if ident.score is not None and ident.score < self._config.acr.min_score:
             if not self._reachable_from_playhead(match):
@@ -209,6 +231,13 @@ class Orchestrator:
                 "Low ACR score (%s) accepted — release is in the collection",
                 ident.score,
             )
+        self._accept(match, ident, now)
+        return True
+
+    def _accept(self, match: Match, ident: Identification, now: float) -> None:
+        # Something matched, so an earlier unmatched identification is stale;
+        # re-seeding from it once the collection grows would undo this.
+        self._unmatched = None
         self._tracker.seed(match, ident, now=now)
         log.info(
             "Identified %s — %s (%s)",
@@ -216,7 +245,53 @@ class Orchestrator:
             match.track.title,
             match.track.position,
         )
-        return True
+
+    def _announce_seed(
+        self, now: float, context_before: tuple[int, int] | None
+    ) -> None:
+        """Settle spans and events for a seed that just landed."""
+        self._note_seed(context_before)
+        if self._resolve_held_resume(now, context_before):
+            return
+        # Send a playing update when identification changed what's known:
+        # first context after a bare playing event, or a corrected track.
+        # A verify that confirms the current track needs no update; further
+        # ambiguity on that track won't re-ask ACR.
+        if self._context_key() != context_before:
+            self._emit(Transition.now(State.PLAYING, State.PLAYING), now)
+        elif context_before is not None:
+            self._verified_same = context_before
+
+    # -- unrecognized records -------------------------------------------------
+
+    def _await_new_releases(self, ident: Identification) -> None:
+        if self._refresher is None or not self._refresher.request_additions():
+            return
+        self._unmatched = _Unmatched(ident=ident, generation=self._refresher.generation)
+
+    def _poll_new_releases(self, now: float) -> None:
+        """Re-match an unrecognized identification against a grown collection."""
+        unmatched = self._unmatched
+        if unmatched is None or self._refresher is None:
+            return
+        if self._machine.state is not State.PLAYING:
+            # Whatever was playing is over; the identification is stale.
+            self._unmatched = None
+            return
+        if self._refresher.generation == unmatched.generation:
+            return
+        self._unmatched = None
+        match = self._collection.match(
+            unmatched.ident,
+            self._config.discogs.match_threshold,
+            prefer=self._preferred_context(),
+        )
+        if match is None:
+            return
+        context_before = self._context_key()
+        self._accept(match, unmatched.ident, now)
+        self._pending_identify = None
+        self._announce_seed(now, context_before)
 
     # -- observed durations ---------------------------------------------------
 
@@ -309,17 +384,7 @@ class Orchestrator:
         context_before = self._context_key()
         if self._identify(now, attempt=pending.attempts):
             self._pending_identify = None
-            self._note_seed(context_before)
-            if self._resolve_held_resume(now, context_before):
-                return
-            # Send a playing update when identification changed what's known:
-            # first context after a bare playing event, or a corrected track.
-            # A verify that confirms the current track needs no update; further
-            # ambiguity on that track won't re-ask ACR.
-            if self._context_key() != context_before:
-                self._emit(Transition.now(State.PLAYING, State.PLAYING), now)
-            elif context_before is not None:
-                self._verified_same = context_before
+            self._announce_seed(now, context_before)
             return
         pending.attempts += 1
         if pending.attempts >= self._config.acr.identify_max_attempts:
@@ -681,6 +746,7 @@ class Orchestrator:
                 if transition is not None:
                     self._handle(transition, now)
                 self._poll_identify(now)
+                self._poll_new_releases(now)
                 self._check_overrun(now)
                 self._poll_run_out(now)
                 if heartbeat is not None:

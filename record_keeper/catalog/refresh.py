@@ -9,15 +9,23 @@ The re-fetch pages the whole collection, so it runs on a worker of its own and
 swaps the finished list in. Re-applying the observed-duration overlay is part
 of the same pass, which is also how durations measured during this run reach
 the tracklists that use them.
+
+A day is still a long time to wait with a record you bought this afternoon on
+the turntable, so an unrecognized record can also ask for a targeted pass
+(``request_additions``) that looks only at what was added since. Both passes
+bump ``generation``, which is how a caller learns the collection it matched
+against has been replaced.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 
 from ..config import DiscogsConfig
-from .discogs import Collection, fetch_collection, save_cache
+from ..models import Release
+from .discogs import Collection, fetch_collection, fetch_new_releases, save_cache
 from .durations import DurationCache
 
 log = logging.getLogger("record_keeper")
@@ -38,7 +46,13 @@ class CollectionRefresher:
         self._token = token
         self._durations = durations
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._thread: threading.Thread | None = None
+        #: Bumped on every successful swap; a caller that remembers the value
+        #: it matched against can tell when the collection beneath it changed.
+        self.generation = 0
+        self._last_request: float | None = None
+        self._full_requested = False
 
     def start(self) -> None:
         if self._thread is not None:
@@ -51,14 +65,45 @@ class CollectionRefresher:
 
     def stop(self, *, timeout: float = 5.0) -> None:
         self._stop.set()
+        self._wake.set()
         if self._thread is not None:
             self._thread.join(timeout=timeout)
             self._thread = None
 
+    def request_additions(self) -> bool:
+        """Ask the worker for a targeted pass; False if one was too recent.
+
+        Returns as soon as the request is queued — the caller is the analysis
+        loop, which cannot wait on Discogs.
+        """
+        now = time.monotonic()
+        interval_s = self._config.additions_min_interval_s
+        if self._last_request is not None and now - self._last_request < interval_s:
+            return False
+        self._last_request = now
+        self._wake.set()
+        return True
+
+    def request_full_refresh(self) -> None:
+        """Ask the worker for a full pass, on top of the TTL's own."""
+        self._full_requested = True
+        self._wake.set()
+
     def _run(self) -> None:
         interval_s = self._config.cache_ttl_hours * 3600.0
-        while not self._stop.wait(interval_s):
-            self.refresh_once()
+        next_full = time.monotonic() + interval_s
+        while not self._stop.is_set():
+            self._wake.wait(timeout=max(0.0, next_full - time.monotonic()))
+            if self._stop.is_set():
+                return
+            woken = self._wake.is_set()
+            self._wake.clear()
+            if time.monotonic() >= next_full or self._full_requested:
+                self._full_requested = False
+                self.refresh_once()
+                next_full = time.monotonic() + interval_s
+            elif woken:
+                self.refresh_additions()
 
     def refresh_once(self) -> bool:
         """Re-fetch and swap the collection in; False if the fetch failed.
@@ -74,10 +119,44 @@ class CollectionRefresher:
             log.debug("Collection refresh error", exc_info=True)
             return False
         save_cache(self._config.cache_path, releases, self._config.usernames)
+        self._swap(releases)
+        log.info("Refreshed Discogs collection: %d releases", len(releases))
+        return True
+
+    def refresh_additions(self) -> bool:
+        """Append the collection's newest additions; False if the fetch failed.
+
+        Only additive: a release removed from the collection since startup
+        stays until the next full pass. Losing a record you no longer own a
+        day late costs nothing, and the whole point of this pass is to not
+        page the collection to find out.
+        """
+        known = self._collection.releases
+        try:
+            added = fetch_new_releases(
+                self._config, self._token, {r.discogs_id for r in known}
+            )
+        except Exception:
+            log.warning("Collection additions fetch failed")
+            log.debug("Collection additions error", exc_info=True)
+            return False
+        if not added:
+            log.info("No new releases in the Discogs collection")
+            return False
+        releases = [*known, *added]
+        save_cache(self._config.cache_path, releases, self._config.usernames)
+        self._swap(releases)
+        log.info(
+            "Added %d new release(s) to the collection: %s",
+            len(added),
+            ", ".join(f"{r.artist} — {r.title}" for r in added),
+        )
+        return True
+
+    def _swap(self, releases: list[Release]) -> None:
         if self._durations is not None:
             releases = self._durations.overlay(releases)
         # One assignment: a match already scanning the old list finishes
         # against it rather than seeing a half-swapped collection.
         self._collection.releases = releases
-        log.info("Refreshed Discogs collection: %d releases", len(releases))
-        return True
+        self.generation += 1

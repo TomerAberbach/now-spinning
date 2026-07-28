@@ -155,6 +155,10 @@ class DiscogsConfig(BaseModel):
     username: str | None = None  # legacy single-collection key, merged into usernames
     cache_path: Path = Path("discogs_cache.json")
     cache_ttl_hours: float = 24.0
+    # Floor between the targeted re-fetches an unrecognized record triggers.
+    # A record that isn't in anyone's collection (a friend's, a borrowed one)
+    # would otherwise ask Discogs again on every track it fails to match.
+    additions_min_interval_s: float = Field(default=3600.0, ge=0)
     # Observed track durations measured from played sessions; fills
     # duration-less tracklists and feeds the mismatch report.
     durations_cache_path: Path = Path("durations_cache.json")

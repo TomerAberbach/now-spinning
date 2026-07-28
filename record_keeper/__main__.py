@@ -140,9 +140,6 @@ def main(argv: list[str] | None = None) -> int:
     events = EventDispatcher(sinks)
     source, recorder = _build_source(args, config)
 
-    orchestrator = Orchestrator(
-        config, source, collection, acr, events, durations=durations
-    )
     # A replay is offline by definition, and its collection is whatever the
     # example fixed; only a live session outlives its collection.
     refresher = (
@@ -152,13 +149,30 @@ def main(argv: list[str] | None = None) -> int:
             collection, config.discogs, config.secrets.discogs_token, durations
         )
     )
+    orchestrator = Orchestrator(
+        config,
+        source,
+        collection,
+        acr,
+        events,
+        durations=durations,
+        refresher=refresher,
+    )
 
     def _handle_signal(signum, _frame):
         logging.getLogger("record_keeper").info("Signal %s — shutting down", signum)
         orchestrator.stop()
 
+    def _handle_refresh_signal(_signum, _frame):
+        logging.getLogger("record_keeper").info("SIGHUP — refreshing the collection")
+        if refresher is not None:
+            refresher.request_full_refresh()
+
     signal.signal(signal.SIGINT, _handle_signal)
     signal.signal(signal.SIGTERM, _handle_signal)
+    # A full pass on demand: the way to pull a Discogs metadata edit through
+    # without waiting out the TTL or restarting the service.
+    signal.signal(signal.SIGHUP, _handle_refresh_signal)
 
     if recorder is not None:
         recorder.start()

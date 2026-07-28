@@ -194,6 +194,13 @@ Identification itself ("identify once per track, then track locally"):
   observations missing from or contradicting Discogs.
 - A playhead running `overrun_grace_s` past the track's expected end with no
   gap seen means a missed gapless segue: one re-identify per track.
+- A confident match that no collection release fuzzy-matches is what a record
+  bought since startup looks like, so it asks the refresher for the
+  collection's newest additions (at most once per `additions_min_interval_s`)
+  and keeps the identification. If the record turns up, it seeds from the held
+  identification rather than spending another ACR call, while the side is
+  still playing. The identification is dropped once anything else matches or
+  playback leaves `playing`.
 - "Nothing matched" and "the service is refusing us" both arrive as a status
   code in a 200 response, and only the first is a normal part of playing
   records. An exhausted quota, a rate limit, or a rotated key is logged as

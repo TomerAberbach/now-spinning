@@ -286,6 +286,11 @@ def _raw_tracklist(discogs_release) -> list[dict]:
     ]
 
 
+def _formats_are_vinyl(formats) -> bool:
+    names = (f.get("name", "") if isinstance(f, dict) else "" for f in formats or [])
+    return any(name == "Vinyl" for name in names)
+
+
 def _is_vinyl(discogs_release) -> bool:
     """True when any of the release's formats is Vinyl.
 
@@ -293,9 +298,7 @@ def _is_vinyl(discogs_release) -> bool:
     on the turntable, and a CD entry brings digital-style tracklists (no
     sides, often no durations) that starve the timing model.
     """
-    formats = getattr(discogs_release, "formats", None) or []
-    names = (f.get("name", "") if isinstance(f, dict) else "" for f in formats)
-    return any(name == "Vinyl" for name in names)
+    return _formats_are_vinyl(getattr(discogs_release, "formats", None))
 
 
 def _normalize_release(discogs_release) -> Release:
@@ -318,14 +321,7 @@ def fetch_collection(config: DiscogsConfig, token: str) -> list[Release]:
     built-in throttling respects the 60 req/min cap. Imported lazily so tests
     and the cache path don't need the dependency installed.
     """
-    import discogs_client
-
-    client = discogs_client.Client(config.user_agent, user_token=token)
-    users = (
-        [client.user(name) for name in config.usernames]
-        if config.usernames
-        else [client.identity()]
-    )
+    client, users = _client_and_users(config, token)
 
     releases: list[Release] = []
     seen: set[int] = set()
@@ -336,6 +332,58 @@ def fetch_collection(config: DiscogsConfig, token: str) -> list[Release]:
                 continue
             seen.add(release.id)
             releases.append(_normalize_release(release))
+    return releases
+
+
+def _client_and_users(config: DiscogsConfig, token: str):
+    import discogs_client
+
+    client = discogs_client.Client(config.user_agent, user_token=token)
+    users = (
+        [client.user(name) for name in config.usernames]
+        if config.usernames
+        else [client.identity()]
+    )
+    return client, users
+
+
+# One listing page is 100 items; a session's worth of new additions is a
+# handful, so the newest page always covers them.
+_ADDITIONS_PAGE = (
+    "/collection/folders/0/releases?sort=added&sort_order=desc&per_page=100"
+)
+
+
+def fetch_new_releases(
+    config: DiscogsConfig, token: str, known_ids: set[int]
+) -> list[Release]:
+    """Normalize the collection's newest additions that aren't already known.
+
+    A full fetch costs one request per release, which answers "did anything
+    change anywhere" but takes a minute to answer "is the record on the
+    turntable one I just bought". Sorting newest-first puts every addition on
+    the first page, so this costs one listing request per collection plus one
+    per genuinely-new record — an answer while the first track is still
+    playing.
+
+    Format comes from the listing itself, so a newly-added CD costs nothing.
+    """
+    client, users = _client_and_users(config, token)
+
+    releases: list[Release] = []
+    seen: set[int] = set(known_ids)
+    for user in users:
+        # The client models the collection listing without the sort
+        # parameters, and its pagination would fetch every page; this needs
+        # one specific page.
+        page = client._get(f"{client._base_url}/users/{user.username}{_ADDITIONS_PAGE}")
+        for item in page.get("releases", []):
+            info = item.get("basic_information") or {}
+            release_id = info.get("id")
+            if release_id in seen or not _formats_are_vinyl(info.get("formats")):
+                continue
+            seen.add(release_id)
+            releases.append(_normalize_release(client.release(release_id)))
     return releases
 
 

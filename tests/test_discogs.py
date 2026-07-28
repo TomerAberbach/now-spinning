@@ -292,6 +292,66 @@ def test_fetch_merges_multiple_collections_and_keeps_shared_releases_once(
     assert [r.discogs_id for r in releases] == [1, 2, 3]
 
 
+def _fake_additions_client(monkeypatch, listing, releases):
+    """A client whose newest-additions page returns ``listing`` and whose
+    release lookups resolve from ``releases``, counting the lookups."""
+    import sys
+
+    fetched = []
+
+    def _release(release_id):
+        fetched.append(release_id)
+        return releases[release_id]
+
+    fake_client = SimpleNamespace(
+        _base_url="https://api.discogs.com",
+        identity=lambda: SimpleNamespace(username="tomer"),
+        _get=lambda url: {"releases": listing},
+        release=_release,
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "discogs_client",
+        SimpleNamespace(Client=lambda user_agent, user_token: fake_client),
+    )
+    return fetched
+
+
+def _listed(release_id, *, format_name="Vinyl"):
+    return {"basic_information": {"id": release_id, "formats": [{"name": format_name}]}}
+
+
+def test_additions_fetch_returns_only_releases_not_already_known(monkeypatch):
+    from record_keeper.catalog.discogs import fetch_new_releases
+    from record_keeper.config import DiscogsConfig
+
+    bought_today = 2
+    fetched = _fake_additions_client(
+        monkeypatch,
+        listing=[_listed(bought_today), _listed(1)],
+        releases={bought_today: _fake_discogs_release(bought_today, "Bought Today")},
+    )
+
+    releases = fetch_new_releases(DiscogsConfig(), "token", known_ids={1})
+
+    assert [r.discogs_id for r in releases] == [bought_today]
+    assert fetched == [bought_today]
+
+
+def test_additions_fetch_skips_a_newly_added_cd_without_fetching_it(monkeypatch):
+    from record_keeper.catalog.discogs import fetch_new_releases
+    from record_keeper.config import DiscogsConfig
+
+    fetched = _fake_additions_client(
+        monkeypatch, listing=[_listed(2, format_name="CD")], releases={}
+    )
+
+    releases = fetch_new_releases(DiscogsConfig(), "token", known_ids={1})
+
+    assert releases == []
+    assert fetched == []
+
+
 def test_cache_is_ignored_when_the_configured_collections_change(tmp_path):
     from record_keeper.catalog.discogs import load_cache, save_cache
 
