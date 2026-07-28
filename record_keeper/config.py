@@ -14,9 +14,22 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+import httpx2
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def http_timeout(seconds: float) -> httpx2.Timeout:
+    """A ``timeout_s`` setting as the four deadlines HTTP actually has.
+
+    The number is a bound on each phase separately — connecting (name
+    resolution included), writing the request, reading the response, and
+    waiting for a free connection — rather than on the exchange as a whole.
+    A call can therefore run to just under four times it before every
+    deadline has been given its due.
+    """
+    return httpx2.Timeout(seconds)
 
 
 class AudioConfig(BaseModel):

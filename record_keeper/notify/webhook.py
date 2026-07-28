@@ -13,10 +13,10 @@ import queue
 import threading
 import time
 
-import requests
+import httpx2
 
 from .. import journal
-from ..config import WebhookConfig
+from ..config import WebhookConfig, http_timeout
 from ..journal import records
 from .events import Event
 
@@ -41,11 +41,9 @@ def build_payload(event: Event, previous: Event | None) -> dict:
 class WebhookSink:
     """Background, retrying webhook poster."""
 
-    def __init__(
-        self, config: WebhookConfig, *, session: requests.Session | None = None
-    ):
+    def __init__(self, config: WebhookConfig, *, session: httpx2.Client | None = None):
         self._config = config
-        self._session = session or requests.Session()
+        self._session = session or httpx2.Client()
         self._queue: queue.Queue[dict] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -111,14 +109,14 @@ class WebhookSink:
         for attempt in range(1, self._config.max_retries + 1):
             try:
                 response = self._session.post(
-                    url, json=payload, timeout=self._config.timeout_s
+                    url, json=payload, timeout=http_timeout(self._config.timeout_s)
                 )
                 response.raise_for_status()
                 journal.write(
                     records.WebhookPosted(event=_event_type(payload), attempt=attempt)
                 )
                 return True
-            except requests.RequestException:
+            except httpx2.HTTPError:
                 if attempt >= self._config.max_retries or self._stop.is_set():
                     return False
                 # Exponential backoff, interruptible by stop().

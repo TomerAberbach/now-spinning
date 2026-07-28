@@ -1,8 +1,8 @@
 """ACRCloud Identification API client.
 
-Sign and POST directly with ``requests`` instead of the official
-``pyacrcloud`` SDK, a compiled C extension awkward to build on ARM /
-Raspberry Pi; the HTTP contract is small and stable.
+Sign and POST directly instead of using the official ``pyacrcloud`` SDK, a
+compiled C extension awkward to build on ARM / Raspberry Pi; the HTTP
+contract is small and stable.
 
 "Nothing matched" and "the service is refusing us" arrive the same way — a
 status code in an otherwise-fine 200 response — and only the first is a normal
@@ -18,10 +18,10 @@ import hashlib
 import hmac
 import time
 
-import requests
+import httpx2
 
 from .. import journal
-from ..config import AcrConfig
+from ..config import AcrConfig, http_timeout
 from ..journal import records
 from ..models import Identification
 
@@ -114,7 +114,7 @@ class AcrClient:
         access_key: str,
         access_secret: str,
         *,
-        session: requests.Session | None = None,
+        session: httpx2.Client | None = None,
     ):
         if not access_key or not access_secret:
             raise ValueError("ACR_ACCESS_KEY and ACR_ACCESS_SECRET are required")
@@ -122,12 +122,10 @@ class AcrClient:
         self._access_key = access_key
         self._access_secret = access_secret
         self._url = f"https://{config.host}{_ENDPOINT}"
-        # One session for the process: identifies come minutes apart but a
+        # One client for the process: identifies come minutes apart but a
         # session lasts hours, and a fresh connection per call pays for DNS and
-        # a TLS handshake on a Pi every time. Name resolution in particular is
-        # not covered by ``timeout_s``, so making it rarer shortens the worst
-        # case the analysis loop can block for.
-        self._session = session or requests.Session()
+        # a TLS handshake on a Pi every time.
+        self._session = session or httpx2.Client()
         self._cool_off_until = 0.0
 
     @property
@@ -160,11 +158,14 @@ class AcrClient:
         started = time.monotonic()
         try:
             response = self._session.post(
-                self._url, data=data, files=files, timeout=self._config.timeout_s
+                self._url,
+                data=data,
+                files=files,
+                timeout=http_timeout(self._config.timeout_s),
             )
             response.raise_for_status()
             payload = response.json()
-        except (requests.RequestException, ValueError) as error:
+        except (httpx2.HTTPError, ValueError) as error:
             # Network error or unparseable body: treat as no-result (soft).
             self._journal_response(started, matched=False, raw={"error": repr(error)})
             return None

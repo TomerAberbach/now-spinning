@@ -7,6 +7,11 @@ requires-python = ">=3.11"
 dependencies = [
     "sounddevice>=0.4",
     "numpy>=1.24",
+    # Pinned rather than floored: httpx2 is young and releasing fast, and an
+    # appliance that identifies records unattended for months is the wrong
+    # place to find out what changed.
+    "httpx2==2.9.1",
+    # Not ours: discogs-client posts with it. Nothing here imports it.
     "requests>=2.31",
     "python3-discogs-client>=2.6",
     "pydantic>=2.5",
