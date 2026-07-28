@@ -866,6 +866,21 @@ def test_progressing_only_while_the_bar_advances():
     assert not off._progressing()  # bar disabled → treated as static
 
 
+def test_a_bar_drawn_full_stops_ticking_so_the_panel_can_sleep():
+    sink = sink_with(FakeDisplay())
+    playing = card(duration_ms=200_000)
+    sink._current = _Timed(playing, 0.0)
+
+    sink._painted = _Timed(card(play_offset_ms=100_000, duration_ms=200_000), 0.0)
+    assert sink._progressing()  # halfway: still somewhere to advance to
+
+    sink._painted = _Timed(card(play_offset_ms=200_000, duration_ms=200_000), 0.0)
+    # Elapsed is clamped into the running time, so every later tick renders the
+    # identical screen; ticking on would hold the panel awake for the rest of
+    # the track redrawing what cannot change.
+    assert not sink._progressing()
+
+
 def test_a_track_that_fits_the_partial_budget_keeps_the_configured_cadence():
     import time
 

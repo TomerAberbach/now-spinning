@@ -269,10 +269,21 @@ class EinkSink:
         return max(0.0, (progress.duration_ms - elapsed_ms) / 1000)
 
     def _progressing(self) -> bool:
-        """True while the bar is advancing, so the panel stays awake for ticks."""
+        """True while the bar still has somewhere to advance to, which is what
+        keeps the panel awake for ticks.
+
+        A bar drawn full has nowhere left to go: elapsed is clamped into the
+        running time, so every later tick renders the identical screen. Ticking
+        on would hold the panel awake — the manual's damaging state — for as
+        long as ``playing`` lasts, redrawing a screen that cannot change.
+        """
         if self._config.progress_refresh_s <= 0 or self._current is None:
             return False
-        return bar(self._current.screen) is not None
+        progress = bar(self._current.screen)
+        if progress is None:
+            return False
+        painted = bar(self._painted.screen) if self._painted is not None else None
+        return painted is None or painted.elapsed_ms < progress.duration_ms
 
     def _progress_refresh(self) -> Card | None:
         if self._current is None:
