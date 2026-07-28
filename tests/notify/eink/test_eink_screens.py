@@ -1,6 +1,6 @@
 """Image snapshot tests for e-ink screens no recorded session produces.
 
-``tests/test_eink_snapshots.py`` covers what the panel shows on a normal
+``tests/notify/eink/test_eink_snapshots.py`` covers what the panel shows on a normal
 session, so it only ever renders what those sessions happened to contain: an
 identified track, a wrapping-but-not-truncating title, a next track on the same
 side. The edge cases — identification never landing, a title too long for the
@@ -19,21 +19,20 @@ one would only prove the layout survives text nobody will ever play.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PIL")
 
-import goldens
-
 from record_keeper.config import EinkConfig
 from record_keeper.models import State
 from record_keeper.notify.eink import Held, Renderer, screen_for
 from record_keeper.notify.events import Event
+from tests import goldens
+from tests.paths import EXAMPLES
 
 _W, _H = 960, 680
-_OUT_DIR = Path(__file__).parent.parent / "examples" / "screens"
+_OUT_DIR = EXAMPLES / "screens"
 
 
 def _track(

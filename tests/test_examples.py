@@ -5,16 +5,14 @@ see examples/readme.md.
 """
 
 import json
-from pathlib import Path
 
 import pytest
-from replay import simulate
 
 from record_keeper.journal import fixture
+from tests.paths import EXAMPLES as _EXAMPLES_DIR
+from tests.replay import simulate
 
-EXAMPLES = sorted(
-    path.parent for path in Path(__file__).parent.parent.glob("examples/*/data.jsonl")
-)
+EXAMPLES = sorted(path.parent for path in _EXAMPLES_DIR.glob("*/data.jsonl"))
 
 
 @pytest.mark.parametrize(
@@ -34,7 +32,7 @@ def test_scripted_acr_failures_are_survived_by_retries():
     # Same session, but ACR misses the first two calls and scores the third
     # low-but-in-collection (the real Marbled session): the retry budget
     # and the collection-score rescue must still identify track one.
-    example = Path(__file__).parent.parent / "examples" / "marbled"
+    example = _EXAMPLES_DIR / "marbled"
     if not example.exists():
         pytest.skip("marbled example not recorded")
     example_fixture = fixture.load(example / "data.jsonl")

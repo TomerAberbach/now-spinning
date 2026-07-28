@@ -29,12 +29,12 @@ import re
 import sys
 from pathlib import Path
 
-from record_keeper.journal import fixture
-from record_keeper.journal.reader import read
-from record_keeper.models import Release, Track
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "tests"))
-from replay import simulate  # noqa: E402
+from record_keeper.journal import fixture  # noqa: E402
+from record_keeper.journal.reader import read  # noqa: E402
+from record_keeper.models import Release, Track  # noqa: E402
+from tests.replay import simulate  # noqa: E402
 
 # Two identifications of the same track this far apart are the record being
 # played twice in one session, not two measurements of one playing.

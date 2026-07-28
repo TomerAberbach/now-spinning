@@ -215,7 +215,7 @@ most of the interesting cases, so both are recorded.
 
 The `config` snapshot on `session.started` omits the `secrets` section
 entirely. `identify.request` records the clip's size and window but never the
-access key, the timestamp or the HMAC signature. `tests/test_journal.py`
+access key, the timestamp or the HMAC signature. `tests/journal/test_journal.py`
 asserts a journal written from a config carrying credentials contains none of
 them.
 

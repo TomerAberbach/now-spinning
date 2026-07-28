@@ -1,15 +1,16 @@
 """Observed track durations: cache, overlay, report, and session capture."""
 
 import json
-import sys
-from pathlib import Path
 
 from record_keeper.catalog.durations import (
     DurationCache,
     build_report,
     format_report,
 )
+from record_keeper.journal import fixture
 from record_keeper.models import Release, Track
+from tests.paths import EXAMPLES
+from tests.replay import simulate
 
 RELEASE = Release(
     discogs_id=7,
@@ -83,14 +84,7 @@ def test_kind_of_blue_session_yields_observed_durations(tmp_path):
     # End-to-end: the recorded session must observe every gap/segue-bounded
     # track close to its true length, and skip the sides' last tracks,
     # whose run-out anchors under-measure deep fades.
-    sys.path.insert(0, str(Path(__file__).parent))
-    from replay import simulate
-
-    from record_keeper.journal import fixture
-
-    example = fixture.load(
-        Path(__file__).parent.parent / "examples/kind-of-blue/data.jsonl"
-    )
+    example = fixture.load(EXAMPLES / "kind-of-blue/data.jsonl")
     cache = DurationCache(tmp_path / "durations.json")
 
     simulate(example, durations=cache)

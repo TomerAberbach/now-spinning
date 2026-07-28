@@ -13,8 +13,8 @@ uv sync                                # install runtime + dev deps (incl. dev g
 uv run record-keeper -c config.toml    # live capture
 uv run record-keeper -c config.toml --file side-a.wav -v   # offline WAV replay
 uv run record-keeper -c config.toml --durations-report     # observed vs Discogs durations
-uv run pytest tests/test_machine.py    # run a single test file (prefer this)
-UPDATE_SNAPSHOTS=1 uv run pytest tests/test_eink_snapshots.py tests/test_eink_screens.py  # regenerate e-ink goldens
+uv run pytest tests/state/test_machine.py    # run a single test file (prefer this)
+UPDATE_SNAPSHOTS=1 uv run pytest tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py  # regenerate e-ink goldens
 uv run ruff format --check .           # formatting check (CI gate)
 uv run ruff check .                    # lint (CI gate)
 ```
@@ -53,9 +53,13 @@ record_keeper/
                      # playing.py + status.py (the two kinds of screen),
                      # typeset.py (type/spacing scale, measuring, wrapping, fitting),
                      # icons.py, display.py (the panel), selftest.py (python -m ...)
-tests/               # one test_*.py per module; no hardware or network needed
-                     # replay.py drives the real Orchestrator.run over an example,
-                     # stubbing only the edges (clock, rms_dbfs, source, ACR, fetch)
+tests/               # a package mirroring record_keeper's layout, one test_*.py
+                     # per module; no hardware or network needed. Shared helpers
+                     # sit at the root and import as `tests.<name>`: replay.py
+                     # drives the real Orchestrator.run over an example, stubbing
+                     # only the edges (clock, rms_dbfs, source, ACR, fetch);
+                     # goldens.py compares rendered screens to committed PNGs;
+                     # paths.py locates examples/
 examples/            # real-session fixtures in journal format (see examples/readme.md);
                      # created from session journals via scripts/export_example.py;
                      # <album>/eink/ holds golden e-ink renders (image snapshot tests),
@@ -82,7 +86,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   entire point. And messages follow one shape,
   `Statement[; consequence] [(key=value, ...)]`: sentence case, no trailing
   period, numbers and flags only in the trailing group, `Artist — "Title"` for
-  a release and `A1 "Title"` for a track. `tests/test_journal.py` holds the
+  a release and `A1 "Title"` for a track. `tests/journal/test_journal.py` holds the
   style to it.
 - **A journal is always written; a WAV only on `--record`.** A session's
   journal is ~500 KB against the ~400 MB of its audio, so the journal is on by

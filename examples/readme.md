@@ -46,18 +46,18 @@ track, because they are scripted rather than recorded.
 ## E-ink goldens
 
 `<session>/eink/` holds a PNG of every screen the panel would show while
-replaying that session, in order (`tests/test_eink_snapshots.py`).
+replaying that session, in order (`tests/notify/eink/test_eink_snapshots.py`).
 
 `screens/` holds the ones no session produces — identification never landing,
 a title too long for the panel, an empty or full progress bar, a missing
-artist, the blank resting screens (`tests/test_eink_screens.py`). Add a case
+artist, the blank resting screens (`tests/notify/eink/test_eink_screens.py`). Add a case
 there by appending to its `_SCREENS` list.
 
 Both are written on first run and compared after that. Regenerate them, and
 prune the ones no longer rendered, with:
 
 ```bash
-UPDATE_SNAPSHOTS=1 uv run pytest tests/test_eink_snapshots.py tests/test_eink_screens.py
+UPDATE_SNAPSHOTS=1 uv run pytest tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py
 ```
 
 Review the diff before committing — it's the only place a layout change is

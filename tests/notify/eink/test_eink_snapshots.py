@@ -4,9 +4,9 @@ Renders every screen the panel would actually show while replaying each
 ``examples/*/data.jsonl`` and compares it to a committed golden PNG under
 ``examples/<album>/eink/``. The first run writes the goldens; a committed
 golden the replay no longer renders fails the run rather than lingering.
-Regenerate after an intended change with
-``UPDATE_SNAPSHOTS=1 uv run pytest tests/test_eink_snapshots.py``, which also
-prunes the goldens that are no longer rendered.
+Regenerate after an intended change with ``UPDATE_SNAPSHOTS=1 uv run pytest
+tests/notify/eink/test_eink_snapshots.py``, which also prunes the goldens that
+are no longer rendered.
 
 "What the panel shows" comes from parsing each event into its screen exactly as
 the sink does (so the ones that hold the panel — silence, pre-identify frames —
@@ -20,26 +20,23 @@ from __future__ import annotations
 
 import random
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PIL")
 
-import goldens
-from replay import drive
-
 from record_keeper.config import EinkConfig
 from record_keeper.journal import fixture
 from record_keeper.notify.eink import Held, Renderer, screen_for
 from record_keeper.notify.eink.screen import bar
+from tests import goldens
+from tests.paths import EXAMPLES as _EXAMPLES_DIR
+from tests.replay import drive
 
 _W, _H = 960, 680
 _BAR_TICK_S = 120  # sample a playing track's bar this often, to show it advance
 
-EXAMPLES = sorted(
-    p.parent for p in Path(__file__).parent.parent.glob("examples/*/data.jsonl")
-)
+EXAMPLES = sorted(p.parent for p in _EXAMPLES_DIR.glob("*/data.jsonl"))
 
 
 def _capture(data) -> list[tuple]:
