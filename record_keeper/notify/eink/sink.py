@@ -10,8 +10,9 @@ ever grows, so the strip only sees clean white->black transitions; the panel's
 partial waveform smears the black->white transitions of changing text, so the
 strip carries none, only the track's fixed total duration. Repaints that would
 change nothing on screen are skipped. Rendering and the multi-second refresh
-run on a worker thread, never the analysis loop, and only the latest frame is
-drawn.
+happen on a worker task of the sink's own, never in the analysis loop's own
+step, and only the latest frame is drawn — Pillow and the panel's SPI both
+block, so the worker hands them to a thread rather than running them itself.
 
 The panel sleeps whenever it isn't updating, and a static screen is re-drawn at
 least twice a day so it can't burn in.
@@ -19,7 +20,7 @@ least twice a day so it can't burn in.
 
 from __future__ import annotations
 
-import threading
+import asyncio
 import time
 import traceback
 from dataclasses import dataclass, replace
@@ -27,6 +28,7 @@ from dataclasses import dataclass, replace
 from ... import journal
 from ...config import EinkConfig
 from ...journal import records
+from ...offload import to_thread
 from ..events import Event
 from .display import Display, WaveshareDisplay
 from .render import Frame, Renderer
@@ -94,7 +96,6 @@ class EinkSink:
         self._config = config
         self._display = display
         self._renderer: Renderer | None = None
-        self._lock = threading.Lock()
         self._pending: Screen | None = None
         # The latest screen to arrive, and when: the bar advances from there.
         self._current: _Timed | None = None
@@ -116,39 +117,51 @@ class EinkSink:
         self._deferred: _Timed | None = None
         # A blank screen waiting out the end-of-side hold.
         self._blanking: Blank | None = None
-        self._wake = threading.Event()
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
+        self._wake = asyncio.Event()
+        self._stopping = asyncio.Event()
+        self._worker: asyncio.Task | None = None
 
-    def start(self) -> None:
-        if self._thread is not None:
+    async def start(self) -> None:
+        if self._worker is not None:
             return
         if self._display is None:
-            self._display = WaveshareDisplay.open(self._config.driver)
+            self._display = await to_thread(WaveshareDisplay.open, self._config.driver)
         if self._display is None:
             return  # no panel: the sink stays a no-op for the run
         if not shaping_available():
             journal.write(records.EinkUnshapedText())
         self._renderer = Renderer(*self._logical_size(), config=self._config)
-        self._stop.clear()
-        self._thread = threading.Thread(
-            target=self._run, name="eink-display", daemon=True
-        )
-        self._thread.start()
+        self._stopping.clear()
+        self._worker = asyncio.create_task(self._run(), name="eink-display")
 
-    def stop(self, *, timeout: float = 30.0) -> None:
-        self._stop.set()
-        self._wake.set()
-        if self._thread is not None:
-            self._thread.join(timeout=timeout)
-            self._thread = None
-        if self._display is not None:
-            self._display.close()
+    async def stop(self, *, timeout: float = 30.0) -> None:
+        panel_is_ours = True
+        if self._worker is not None:
+            # Ask the worker to finish rather than cancelling it outright: a
+            # refresh already on the wire is seconds of SPI, and the closing
+            # flush that follows drives the same panel. Cancelling only
+            # abandons the await, so the two would overlap on the bus.
+            self._stopping.set()
+            self._wake.set()
+            try:
+                await asyncio.wait_for(self._worker, timeout)
+            except TimeoutError:
+                # The refresh outlasted the grace, and cancelling the await
+                # left it writing. Leave the panel showing whatever that
+                # refresh ends up drawing rather than closing across it.
+                panel_is_ours = False
+                journal.write(records.EinkCloseSkipped(waited_s=timeout))
+            except Exception:
+                pass  # the worker was already dead; the panel is ours
+            self._worker = None
+        if self._display is not None and panel_is_ours:
+            # The closing flush cycles the panel black and white; it is
+            # seconds of SPI and belongs nowhere near the loop.
+            await to_thread(self._display.close)
 
-    def handle(self, event: Event, previous: Event | None) -> None:
-        """Queue the latest screen (non-blocking); older unrendered ones drop."""
-        with self._lock:
-            self._pending = screen_for(event, self._context_for(event, previous))
+    async def handle(self, event: Event, previous: Event | None) -> None:
+        """Queue the latest screen; older unrendered ones drop."""
+        self._pending = screen_for(event, self._context_for(event, previous))
         self._wake.set()
 
     def _context_for(self, event: Event, previous: Event | None) -> Event | None:
@@ -170,34 +183,37 @@ class EinkSink:
 
     # -- worker ---------------------------------------------------------------
 
-    def _run(self) -> None:
-        while not self._stop.is_set():
-            self._wake.wait(timeout=self._wake_interval())
+    async def _run(self) -> None:
+        while not self._stopping.is_set():
+            try:
+                await asyncio.wait_for(self._wake.wait(), self._wake_interval())
+            except TimeoutError:
+                pass  # nothing arrived; a timer has come due instead
             self._wake.clear()
-            if self._stop.is_set():
+            if self._stopping.is_set():
                 break
-            self._draw_whatever_is_due()
+            await self._draw_whatever_is_due()
 
-    def _draw_whatever_is_due(self) -> None:
+    async def _draw_whatever_is_due(self) -> None:
         """Draw the queued screen, a timer that has come due, or a progress
         tick; with nothing to draw, sleep the panel."""
-        job = self._take_pending()
+        job, self._pending = self._pending, None
         if job is not None:
             self._current = _Timed(job, time.monotonic())
-            drew = self._paint(job)
+            drew = await self._paint(job)
         elif self._unidentified_grace_elapsed():
             # Identification never landed: show the unknown-track screen.
-            drew = self._paint(self._deferred.screen, force=True)
+            drew = await self._paint(self._deferred.screen, force=True)
         elif self._end_of_side_hold_elapsed():
             # The end-of-side screen has stood long enough; let it go.
-            drew = self._paint(self._blanking)
+            drew = await self._paint(self._blanking)
         elif self._progressing():
             tick = self._progress_refresh()
-            drew = tick is not None and self._paint(tick)
+            drew = tick is not None and await self._paint(tick)
         elif self._asleep:
             # Anti-burn-in wake: redraw the static screen (a full refresh
             # wakes it), then the grace timer will sleep it again.
-            drew = self._painted is not None and self._paint(
+            drew = self._painted is not None and await self._paint(
                 self._painted.screen, force=True
             )
         else:
@@ -205,17 +221,11 @@ class EinkSink:
             # blank panel at startup before any record plays. Sleep so it
             # isn't held in the manual's damaging high-voltage state; the
             # retained image (if any) stays visible.
-            self._display.sleep()
+            await to_thread(self._display.sleep)
             self._asleep = True
             return
         if drew:
             self._asleep = False  # a refresh wakes the panel
-
-    def _take_pending(self) -> Screen | None:
-        with self._lock:
-            job = self._pending
-            self._pending = None
-        return job
 
     def _unidentified_grace_elapsed(self) -> bool:
         return (
@@ -298,7 +308,7 @@ class EinkSink:
         elapsed_ms = int((time.monotonic() - self._current.at) * 1000)
         return replace(card, progress=progress.advanced_by(elapsed_ms))
 
-    def _complete_bar(self) -> bool:
+    async def _complete_bar(self) -> bool:
         """Run the bar on the held screen out to the end; return whether it drew.
 
         Music is playing again while the screen still shows the track before
@@ -316,7 +326,7 @@ class EinkSink:
             return False
         if progress.elapsed_ms < progress.duration_ms * _BAR_DONE_FRACTION:
             return False
-        return self._paint(replace(card, progress=progress.completed()))
+        return await self._paint(replace(card, progress=progress.completed()))
 
     def _end_of_side_hold_until(self) -> float | None:
         """When the end-of-side screen may be let go, or None when that isn't
@@ -331,7 +341,7 @@ class EinkSink:
         until = self._end_of_side_hold_until()
         return until is not None and time.monotonic() < until
 
-    def _paint(self, screen: Screen, *, force: bool = False) -> bool:
+    async def _paint(self, screen: Screen, *, force: bool = False) -> bool:
         """Draw the screen; return whether the panel was actually refreshed.
 
         ``force`` redraws (full) even if nothing changed — for the anti-burn-in
@@ -340,7 +350,7 @@ class EinkSink:
         try:
             if not force:
                 if isinstance(screen, Held):
-                    return self._hold(screen.fallback)
+                    return await self._hold(screen.fallback)
                 if isinstance(screen, Blank) and self._within_end_of_side_hold():
                     # Blanking is the one thing the end-of-side screen
                     # postpones: nothing is playing, so nothing newer is owed.
@@ -352,7 +362,8 @@ class EinkSink:
             if not force and painted is not None:
                 if signature(screen) == signature(painted.screen):
                     return False  # nothing visible would change; leave the panel
-            self._refresh(self._renderer.frame(screen), screen, force)
+            frame = await to_thread(self._renderer.frame, screen)
+            await self._refresh(frame, screen, force)
             self._painted = _Timed(screen, time.monotonic())
             return True
         except Exception as error:
@@ -363,7 +374,7 @@ class EinkSink:
             )
             return False
 
-    def _hold(self, fallback: Status | None) -> bool:
+    async def _hold(self, fallback: Status | None) -> bool:
         """Keep the screen a held event can't replace; return whether the panel
         was refreshed anyway.
 
@@ -374,11 +385,11 @@ class EinkSink:
         """
         if fallback is None:
             return False
-        drawn = self._complete_bar()
+        drawn = await self._complete_bar()
         self._deferred = _Timed(fallback, time.monotonic())
         return drawn
 
-    def _refresh(self, frame: Frame, screen: Drawable, force: bool) -> None:
+    async def _refresh(self, frame: Frame, screen: Drawable, force: bool) -> None:
         """Draw the frame, partially where the bar's band is all that moved.
 
         Same track and the bar only grew: advance its band flash-free. A new
@@ -387,7 +398,7 @@ class EinkSink:
         """
         image = frame.image
         if self._config.rotate:
-            image = image.rotate(self._config.rotate, expand=True)
+            image = await to_thread(_rotated, image, self._config.rotate)
         box = self._native_box(frame.progress)
         shown = self._painted.screen if self._painted is not None else None
         if (
@@ -398,10 +409,10 @@ class EinkSink:
             and _bar_grew(screen, shown)
             and self._partials < _MAX_PARTIALS
         ):
-            self._display.render_partial(image, box)
+            await to_thread(self._display.render_partial, image, box)
             self._partials += 1
         else:
-            self._display.render_full(image)
+            await to_thread(self._display.render_full, image)
             self._partials = 0
 
     def _native_box(
@@ -424,6 +435,10 @@ class EinkSink:
     def _logical_size(self) -> tuple[int, int]:
         w, h = self._display.width, self._display.height
         return (h, w) if self._config.rotate in (90, 270) else (w, h)
+
+
+def _rotated(image, degrees: int):
+    return image.rotate(degrees, expand=True)
 
 
 def _is_end_of_side(screen: Screen) -> bool:

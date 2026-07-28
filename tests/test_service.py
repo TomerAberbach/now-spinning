@@ -57,8 +57,8 @@ def test_pings_are_rationed_to_a_quarter_of_the_watchdog_deadline(manager):
     notifier.ping(now=1010.0)  # too soon
     notifier.ping(now=1016.0)
 
-    # A quarter, not the protocol's half: the loop's one blocking step can
-    # start just after a ping and must still finish inside what's left.
+    # A quarter, not the protocol's half: at half, the second ping falls due
+    # exactly at the deadline, so one stretched step is enough to be killed.
     assert messages(manager) == ["WATCHDOG=1", "WATCHDOG=1"]
 
 

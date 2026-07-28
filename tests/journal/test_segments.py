@@ -276,7 +276,7 @@ def test_a_slug_survives_punctuation_and_length():
 # -- against a real session ---------------------------------------------------
 
 
-def test_a_whole_record_replays_into_one_journal(tmp_path):
+async def test_a_whole_record_replays_into_one_journal(tmp_path):
     """Side A, idle, side B: one record, so one file — driven by the real
     orchestrator over a real session, not by calling the hooks by hand."""
     from record_keeper.journal import fixture
@@ -286,7 +286,7 @@ def test_a_whole_record_replays_into_one_journal(tmp_path):
     example = fixture.load(EXAMPLES / "ghibli" / "data.jsonl")  # a four-sided set
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    drive(example, _CapturingSink, segments=segments)
+    await drive(example, _CapturingSink, segments=segments)
     journal.close()
 
     (name,) = journals(tmp_path)

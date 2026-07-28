@@ -1,5 +1,6 @@
 """The e-ink sink: rendering, refresh policy (partial vs full), teardown."""
 
+import asyncio
 import random
 from datetime import UTC, datetime
 
@@ -637,215 +638,215 @@ def test_balancing_never_adds_a_line(title):
 # -- refresh policy -----------------------------------------------------------
 
 
-def test_first_paint_is_full_then_progress_ticks_are_partial():
+async def test_first_paint_is_full_then_progress_ticks_are_partial():
     display = FakeDisplay()
     sink = sink_with(display)
 
-    sink._paint(card(play_offset_ms=0))
-    sink._paint(card(play_offset_ms=90_000))  # same track, later
+    await sink._paint(card(play_offset_ms=0))
+    await sink._paint(card(play_offset_ms=90_000))  # same track, later
 
     assert len(display.full) == 1
     assert len(display.partial) == 1
 
 
-def test_a_repaint_that_changes_nothing_visible_is_skipped():
+async def test_a_repaint_that_changes_nothing_visible_is_skipped():
     display = FakeDisplay()
     sink = sink_with(display)
 
     # Same track, same displayed second: e.g. a redundant re-emit of "playing".
-    sink._paint(card(play_offset_ms=90_000))
-    sink._paint(card(play_offset_ms=90_400))
+    await sink._paint(card(play_offset_ms=90_000))
+    await sink._paint(card(play_offset_ms=90_400))
 
     assert len(display.full) == 1
     assert display.partial == []
 
 
-def test_playing_without_context_keeps_the_prior_screen():
+async def test_playing_without_context_keeps_the_prior_screen():
     display = FakeDisplay()
     sink = sink_with(display)
 
-    sink._paint(screen(State.NEEDLE_DOWN))  # "Cueing" → full refresh
-    sink._paint(screen_for(unidentified_event(), None))
+    await sink._paint(screen(State.NEEDLE_DOWN))  # "Cueing" → full refresh
+    await sink._paint(screen_for(unidentified_event(), None))
 
     assert len(display.full) == 1  # the contextless playing frame was skipped
     assert display.partial == []
 
 
-def test_silence_is_not_shown_so_the_track_screen_holds_through_a_gap():
+async def test_silence_is_not_shown_so_the_track_screen_holds_through_a_gap():
     display = FakeDisplay()
     sink = sink_with(display)
 
-    sink._paint(card())  # a track: full refresh
-    assert sink._paint(screen(State.SILENCE)) is False  # gap skipped
+    await sink._paint(card())  # a track: full refresh
+    assert await sink._paint(screen(State.SILENCE)) is False  # gap skipped
 
     assert len(display.full) == 1  # still showing the track through the gap
     assert display.partial == []
 
 
-def test_anti_burn_in_redraws_what_is_on_screen_not_the_latest_event():
+async def test_anti_burn_in_redraws_what_is_on_screen_not_the_latest_event():
     display = FakeDisplay()
     sink = sink_with(display)
 
-    sink._paint(card())
+    await sink._paint(card())
     # A gap the panel deliberately held through. The anti-burn-in pass forces a
     # redraw, and forcing bypasses the "don't show this" check — so it has to
     # follow what was drawn, or it flashes a screen that was never shown.
-    sink._paint(screen(State.SILENCE))
+    await sink._paint(screen(State.SILENCE))
 
     assert sink._painted.screen == card()
 
 
-def test_a_gap_does_not_cost_the_run_out_screen_its_last_track():
+async def test_a_gap_does_not_cost_the_run_out_screen_its_last_track():
     sink = sink_with(FakeDisplay())
     track = playing_event()
 
     # playing → silence → run_out_groove: only playing events carry context, so
     # the run-out's immediate predecessor is the contextless gap.
-    sink.handle(track, None)
-    sink.handle(status_event(State.SILENCE), track)
-    sink.handle(status_event(State.RUN_OUT_GROOVE), status_event(State.SILENCE))
+    await sink.handle(track, None)
+    await sink.handle(status_event(State.SILENCE), track)
+    await sink.handle(status_event(State.RUN_OUT_GROOVE), status_event(State.SILENCE))
 
     assert sink._pending.last == _LAST
 
 
-def test_a_blank_screen_ends_the_run_so_no_last_track_carries_over():
+async def test_a_blank_screen_ends_the_run_so_no_last_track_carries_over():
     sink = sink_with(FakeDisplay())
     track = playing_event()
 
-    sink.handle(track, None)
-    sink.handle(status_event(State.IDLE), track)  # panel clears
-    sink.handle(status_event(State.NEEDLE_DOWN), status_event(State.IDLE))
+    await sink.handle(track, None)
+    await sink.handle(status_event(State.IDLE), track)  # panel clears
+    await sink.handle(status_event(State.NEEDLE_DOWN), status_event(State.IDLE))
 
     assert sink._pending.last is None
 
 
-def test_the_end_of_side_screen_stands_before_the_panel_blanks():
+async def test_the_end_of_side_screen_stands_before_the_panel_blanks():
     display = FakeDisplay()
     sink = sink_with(display)
 
-    sink._paint(screen(State.RUN_OUT_GROOVE, playing_event()))
-    assert sink._paint(screen(State.IDLE)) is False
+    await sink._paint(screen(State.RUN_OUT_GROOVE, playing_event()))
+    assert await sink._paint(screen(State.IDLE)) is False
 
     assert len(display.full) == 1  # still "End of side"
     assert sink._blanking is not None  # the blank is owed, not dropped
 
 
-def test_the_panel_blanks_once_the_end_of_side_hold_elapses(monkeypatch):
+async def test_the_panel_blanks_once_the_end_of_side_hold_elapses(monkeypatch):
     monkeypatch.setattr("record_keeper.notify.eink.sink._END_OF_SIDE_HOLD_S", 0)
     display = FakeDisplay()
     sink = sink_with(display)
 
-    sink._paint(screen(State.RUN_OUT_GROOVE, playing_event()))
-    assert sink._paint(screen(State.IDLE)) is True
+    await sink._paint(screen(State.RUN_OUT_GROOVE, playing_event()))
+    assert await sink._paint(screen(State.IDLE)) is True
 
     assert len(display.full) == 2
     assert sink._blanking is None
 
 
-def test_a_record_going_on_replaces_the_end_of_side_screen_at_once():
+async def test_a_record_going_on_replaces_the_end_of_side_screen_at_once():
     display = FakeDisplay()
     sink = sink_with(display)
 
-    sink._paint(screen(State.RUN_OUT_GROOVE, playing_event()))
+    await sink._paint(screen(State.RUN_OUT_GROOVE, playing_event()))
     # The side was flipped well inside the hold: nothing waits on it.
-    assert sink._paint(screen(State.NEEDLE_DOWN)) is True
+    assert await sink._paint(screen(State.NEEDLE_DOWN)) is True
 
     assert len(display.full) == 2
     assert sink._blanking is None
 
 
-def test_music_returning_unidentified_runs_the_held_bar_out_to_the_end():
+async def test_music_returning_unidentified_runs_the_held_bar_out_to_the_end():
     display = FakeDisplay()
     sink = sink_with(display)
 
     # The playhead stopped a few seconds short of the listed duration.
-    sink._paint(card(play_offset_ms=355_000))
-    assert sink._paint(screen_for(unidentified_event(), None)) is True
+    await sink._paint(card(play_offset_ms=355_000))
+    assert await sink._paint(screen_for(unidentified_event(), None)) is True
 
     assert len(display.partial) == 1  # the bar only grew: no flash
     assert bar(sink._painted.screen).elapsed_ms == 360_000
     assert sink._deferred is not None  # still held for identification
 
 
-def test_a_bar_far_from_its_end_is_not_run_out():
+async def test_a_bar_far_from_its_end_is_not_run_out():
     display = FakeDisplay()
     sink = sink_with(display)
 
     # Half-played: the screen may well still name the track that just resumed.
-    sink._paint(card(play_offset_ms=180_000))
-    assert sink._paint(screen_for(unidentified_event(), None)) is False
+    await sink._paint(card(play_offset_ms=180_000))
+    assert await sink._paint(screen_for(unidentified_event(), None)) is False
 
     assert display.partial == []
     assert bar(sink._painted.screen).elapsed_ms == 180_000
 
 
-def test_unidentified_playing_is_deferred_then_shown_on_the_fallback():
+async def test_unidentified_playing_is_deferred_then_shown_on_the_fallback():
     display = FakeDisplay()
     sink = sink_with(display)
 
     held = screen_for(unidentified_event(), None)
-    assert sink._paint(held) is False  # held back...
+    assert await sink._paint(held) is False  # held back...
     assert sink._deferred is not None  # ...but remembered
     assert display.full == []
 
     # The grace elapsed with no identification: the fallback forces it through.
-    assert sink._paint(held.fallback, force=True) is True
+    assert await sink._paint(held.fallback, force=True) is True
     assert sink._deferred is None
     assert len(display.full) == 1
 
 
-def test_identification_supersedes_the_deferred_unknown_screen():
+async def test_identification_supersedes_the_deferred_unknown_screen():
     display = FakeDisplay()
     sink = sink_with(display)
 
-    sink._paint(screen_for(unidentified_event(), None))  # deferred
-    sink._paint(card())  # identified track arrives
+    await sink._paint(screen_for(unidentified_event(), None))  # deferred
+    await sink._paint(card())  # identified track arrives
 
     assert sink._deferred is None  # deferral cleared; no stale unknown screen
     assert len(display.full) == 1
 
 
-def test_a_track_change_forces_a_full_refresh():
+async def test_a_track_change_forces_a_full_refresh():
     display = FakeDisplay()
     sink = sink_with(display)
 
-    sink._paint(card(track_index=2, track_title="Gloria's Step"))
-    sink._paint(card(track_index=3, track_title="Solar"))
+    await sink._paint(card(track_index=2, track_title="Gloria's Step"))
+    await sink._paint(card(track_index=3, track_title="Solar"))
 
     assert len(display.full) == 2
     assert display.partial == []
 
 
-def test_ghosting_is_cleared_with_a_full_refresh_after_the_partial_cap():
+async def test_ghosting_is_cleared_with_a_full_refresh_after_the_partial_cap():
     display = FakeDisplay()
     sink = sink_with(display)
 
-    sink._paint(card(play_offset_ms=0))  # full
+    await sink._paint(card(play_offset_ms=0))  # full
     for i in range(_MAX_PARTIALS):
-        sink._paint(card(play_offset_ms=1000 * (i + 1)))
+        await sink._paint(card(play_offset_ms=1000 * (i + 1)))
     # The cap is now reached; the next same-track tick flashes to clear ghosting.
-    sink._paint(card(play_offset_ms=999_000))
+    await sink._paint(card(play_offset_ms=999_000))
 
     assert len(display.partial) == _MAX_PARTIALS
     assert len(display.full) == 2
 
 
-def test_rotation_yields_the_panel_native_size():
+async def test_rotation_yields_the_panel_native_size():
     display = FakeDisplay(width=480, height=320)
     sink = sink_with(display, EinkConfig(rotate=90))
 
-    sink._paint(card())
+    await sink._paint(card())
 
     assert display.full[-1].size == (480, 320)
 
 
-def test_a_forced_repaint_redraws_even_when_nothing_changed():
+async def test_a_forced_repaint_redraws_even_when_nothing_changed():
     display = FakeDisplay()
     sink = sink_with(display)
 
-    assert sink._paint(screen(State.IDLE)) is True
-    assert sink._paint(screen(State.IDLE)) is False  # deduped
-    assert sink._paint(screen(State.IDLE), force=True) is True
+    assert await sink._paint(screen(State.IDLE)) is True
+    assert await sink._paint(screen(State.IDLE)) is False  # deduped
+    assert await sink._paint(screen(State.IDLE), force=True) is True
 
     assert len(display.full) == 2
 
@@ -927,75 +928,82 @@ def test_ticks_re_pace_around_partials_already_spent():
 # -- power management (per the panel manual) ----------------------------------
 
 
-def _wait(pred, timeout=5.0):
+async def _wait(pred, timeout=5.0):
+    """Give the worker the loop until ``pred`` holds, or the timeout runs out.
+
+    Polled with an await rather than a sleep: the worker is a task on this
+    same loop, so blocking here is the one thing that guarantees it never
+    gets to run.
+    """
+    import asyncio
     import time
 
     deadline = time.monotonic() + timeout
     while not pred() and time.monotonic() < deadline:
-        time.sleep(0.02)
+        await asyncio.sleep(0.02)
     return pred()
 
 
-def test_a_static_screen_sleeps_after_the_grace_period(monkeypatch):
+async def test_a_static_screen_sleeps_after_the_grace_period(monkeypatch):
     monkeypatch.setattr("record_keeper.notify.eink.sink._SLEEP_GRACE_S", 0.05)
     display = FakeDisplay()
     sink = EinkSink(EinkConfig(), display=display)
 
-    sink.start()
+    await sink.start()
     try:
-        sink.handle(status_event(State.IDLE), None)
-        assert _wait(lambda: display.slept >= 1)
+        await sink.handle(status_event(State.IDLE), None)
+        assert await _wait(lambda: display.slept >= 1)
     finally:
-        sink.stop()
+        await sink.stop()
 
     assert len(display.full) == 1  # drawn once, then slept to spare the panel
 
 
-def test_a_held_blank_is_not_dropped_by_the_worker(monkeypatch):
+async def test_a_held_blank_is_not_dropped_by_the_worker(monkeypatch):
     monkeypatch.setattr("record_keeper.notify.eink.sink._END_OF_SIDE_HOLD_S", 0.2)
     display = FakeDisplay()
     sink = EinkSink(EinkConfig(), display=display)
 
-    sink.start()
+    await sink.start()
     try:
-        sink.handle(status_event(State.RUN_OUT_GROOVE), playing_event())
-        assert _wait(lambda: len(display.full) == 1)
-        sink.handle(status_event(State.IDLE), None)
+        await sink.handle(status_event(State.RUN_OUT_GROOVE), playing_event())
+        assert await _wait(lambda: len(display.full) == 1)
+        await sink.handle(status_event(State.IDLE), None)
         # Nothing more arrives: the wake interval alone has to release the blank.
-        assert _wait(lambda: len(display.full) == 2)
+        assert await _wait(lambda: len(display.full) == 2)
     finally:
-        sink.stop()
+        await sink.stop()
 
 
-def test_a_blank_panel_at_startup_sleeps_after_the_grace(monkeypatch):
+async def test_a_blank_panel_at_startup_sleeps_after_the_grace(monkeypatch):
     monkeypatch.setattr("record_keeper.notify.eink.sink._SLEEP_GRACE_S", 0.05)
     display = FakeDisplay()
     sink = EinkSink(EinkConfig(), display=display)
 
-    sink.start()
+    await sink.start()
     try:
         # No event ever arrives (the turntable is idle from boot).
-        assert _wait(lambda: display.slept >= 1)
+        assert await _wait(lambda: display.slept >= 1)
     finally:
-        sink.stop()
+        await sink.stop()
 
     assert display.full == []  # nothing drawn, but the idle panel isn't held on
 
 
-def test_playing_with_a_bar_keeps_the_panel_awake():
-    import time
+async def test_playing_with_a_bar_keeps_the_panel_awake():
+    import asyncio
 
     display = FakeDisplay()
     # A long interval so no tick fires mid-test, but > 0 so it counts as active.
     sink = EinkSink(EinkConfig(progress_refresh_s=3600), display=display)
 
-    sink.start()
+    await sink.start()
     try:
-        sink.handle(playing_event(), None)
-        assert _wait(lambda: len(display.full) >= 1)
-        time.sleep(0.15)  # let the worker settle past the paint
+        await sink.handle(playing_event(), None)
+        assert await _wait(lambda: len(display.full) >= 1)
+        await asyncio.sleep(0.15)  # let the worker settle past the paint
     finally:
-        sink.stop()
+        await sink.stop()
 
     assert display.slept == 0  # stayed awake for the upcoming bar ticks
 
@@ -1003,23 +1011,36 @@ def test_playing_with_a_bar_keeps_the_panel_awake():
 # -- teardown -----------------------------------------------------------------
 
 
-def test_stop_closes_the_display():
+async def test_stop_closes_the_display():
     display = FakeDisplay()
     sink = EinkSink(EinkConfig(), display=display)
 
-    sink.stop()
+    await sink.stop()
 
     assert display.closed
 
 
-def test_missing_panel_disables_the_sink_without_crashing():
+async def test_a_refresh_outlasting_the_grace_leaves_the_panel_unclosed():
+    display = FakeDisplay()
+    sink = EinkSink(EinkConfig(), display=display)
+    sink._worker = asyncio.create_task(asyncio.sleep(60))
+
+    await sink.stop(timeout=0.01)
+
+    # Cancelling the wait abandons the refresh rather than stopping it, and
+    # the closing flush drives the same panel: closing now would put a second
+    # writer on the bus.
+    assert not display.closed
+
+
+async def test_missing_panel_disables_the_sink_without_crashing():
     sink = EinkSink(EinkConfig(driver="does-not-exist"))
 
-    sink.start()  # WaveshareDisplay.open returns None; no thread, no panel
-    sink.handle(playing_event(), None)
-    sink.stop()
+    await sink.start()  # WaveshareDisplay.open returns None; no worker, no panel
+    await sink.handle(playing_event(), None)
+    await sink.stop()
 
-    assert sink._thread is None
+    assert sink._worker is None
 
 
 # -- driver mapping -----------------------------------------------------------

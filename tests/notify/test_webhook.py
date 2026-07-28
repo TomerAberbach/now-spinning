@@ -43,15 +43,30 @@ def test_non_playing_payload_has_bare_event_and_chained_previous():
     assert payload["previous_event"] == {"type": "playing", **TRACK_CONTEXT}
 
 
-def test_sink_queues_payloads_in_order():
+async def test_sink_queues_payloads_in_order():
     sink = WebhookSink(WebhookConfig())  # url unset: no delivery needed
     playing = playing_event()
 
-    sink.handle(playing, None)
-    sink.handle(stopped_event(), playing)
+    await sink.handle(playing, None)
+    await sink.handle(stopped_event(), playing)
 
     first = sink._queue.get_nowait()
     second = sink._queue.get_nowait()
     assert first["previous_event"] is None
     assert second["previous_event"] == {"type": "playing", **TRACK_CONTEXT}
     assert second["event"] == {"type": "stopped"}
+
+
+async def test_stop_leaves_a_borrowed_client_open():
+    class FakeClient:
+        closed = False
+
+        async def aclose(self):
+            self.closed = True
+
+    client = FakeClient()
+    sink = WebhookSink(WebhookConfig(), session=client)
+
+    await sink.stop()
+
+    assert not client.closed  # the caller's to share and to close

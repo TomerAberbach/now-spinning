@@ -28,6 +28,7 @@ side-a.wav` writes a journal like any other run.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import sys
@@ -470,7 +471,7 @@ def main() -> int:
 
     print("\nSimulating the pipeline for expected.json...")
     (out_dir / "expected.json").write_text(
-        json.dumps(simulate(fixture.load(data_path)), indent=2) + "\n"
+        json.dumps(asyncio.run(simulate(fixture.load(data_path))), indent=2) + "\n"
     )
 
     print(f"\nWrote {data_path} and {out_dir}/expected.json")

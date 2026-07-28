@@ -1,12 +1,21 @@
 """Write captured audio to a WAV file for offline replay and debugging.
 
 Blocks arrive on the PortAudio callback thread, which must never touch disk;
-``on_block`` copies into a queue, and a background thread streams the frames to
-disk.
+``on_block`` copies into a queue, and a thread of its own streams the frames
+to disk. The queue stays a thread-safe ``queue.Queue`` rather than an asyncio
+one because the thread filling it is PortAudio's, which cannot reach the loop.
+
+Draining is one long-lived thread rather than a hop per block: blocks arrive
+ten times a second for the length of a side, and a thread apiece would be
+thousands of them on the machine whose loop this is all meant to keep free.
+It also keeps every write and the close on the same thread, so a shutdown
+that runs out of patience cannot finalize the header underneath a write still
+in progress.
 """
 
 from __future__ import annotations
 
+import asyncio
 import queue
 import threading
 import wave
@@ -16,6 +25,7 @@ import numpy as np
 
 from .. import journal
 from ..journal import records
+from ..offload import to_thread
 
 
 class WavRecorder:
@@ -26,7 +36,7 @@ class WavRecorder:
         self._sample_rate = sample_rate
         self._channels = channels
         self._queue: queue.Queue[np.ndarray] = queue.Queue()
-        self._thread: threading.Thread | None = None
+        self._worker: asyncio.Task | None = None
         self._stop = threading.Event()
         self._anchored = False
 
@@ -39,23 +49,26 @@ class WavRecorder:
             journal.write(records.RecordingFirstBlock(path=str(self._path)))
         self._queue.put(np.asarray(block, dtype=np.int16).copy())
 
-    def start(self) -> None:
-        if self._thread is not None:
+    async def start(self) -> None:
+        if self._worker is not None:
             return
         self._stop.clear()
-        self._thread = threading.Thread(
-            target=self._run, name="wav-recorder", daemon=True
-        )
-        self._thread.start()
+        self._worker = asyncio.create_task(to_thread(self._drain), name="wav-recorder")
         journal.write(records.RecordingStarted(path=str(self._path)))
 
-    def stop(self, *, timeout: float = 5.0) -> None:
+    async def stop(self, *, timeout: float = 5.0) -> None:
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=timeout)
-            self._thread = None
+        if self._worker is not None:
+            try:
+                await asyncio.wait_for(self._worker, timeout)
+            except Exception:
+                # Only the waiting gave up; the thread still owns the file and
+                # closes it on its own. A file that would not close in time is
+                # not worth a failed exit.
+                pass
+            self._worker = None
 
-    def _run(self) -> None:
+    def _drain(self) -> None:
         with wave.open(str(self._path), "wb") as wav:
             wav.setnchannels(self._channels)
             wav.setsampwidth(2)

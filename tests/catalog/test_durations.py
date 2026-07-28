@@ -80,14 +80,14 @@ def test_corrupt_cache_file_starts_empty(tmp_path):
     assert DurationCache(path).observed_ms(7, "A1") is None
 
 
-def test_kind_of_blue_session_yields_observed_durations(tmp_path):
+async def test_kind_of_blue_session_yields_observed_durations(tmp_path):
     # End-to-end: the recorded session must observe every gap/segue-bounded
     # track close to its true length, and skip the sides' last tracks,
     # whose run-out anchors under-measure deep fades.
     example = fixture.load(EXAMPLES / "kind-of-blue/data.jsonl")
     cache = DurationCache(tmp_path / "durations.json")
 
-    simulate(example, durations=cache)
+    await simulate(example, durations=cache)
 
     release_id = example.release.discogs_id
     assert 555_000 <= cache.observed_ms(release_id, "A1") <= 570_000  # ~9:22

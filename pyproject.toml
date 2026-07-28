@@ -25,7 +25,12 @@ dependencies = [
 eink = ["Pillow>=10"]
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.6", "Pillow>=10"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "Pillow>=10",
+    "pytest-asyncio>=1.4.0",
+]
 
 [project.scripts]
 record-keeper = "record_keeper.__main__:main"
@@ -42,6 +47,9 @@ include = ["record_keeper*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The program is one asyncio loop, so most of what a test drives is a
+# coroutine; auto mode saves marking every one of them.
+asyncio_mode = "auto"
 
 [tool.ruff]
 target-version = "py311"

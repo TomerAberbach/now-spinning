@@ -16,27 +16,27 @@ class CapturingSink:
     def __init__(self):
         self.seen = []
 
-    def start(self):
+    async def start(self):
         pass
 
-    def stop(self):
+    async def stop(self):
         pass
 
-    def handle(self, event, previous):
+    async def handle(self, event, previous):
         self.seen.append((event.state, previous.state if previous else None))
 
 
 class BrokenSink(CapturingSink):
-    def handle(self, event, previous):
+    async def handle(self, event, previous):
         raise RuntimeError("display fell off the shelf")
 
 
-def test_dispatcher_chains_each_event_to_its_predecessor():
+async def test_dispatcher_chains_each_event_to_its_predecessor():
     sink = CapturingSink()
     dispatcher = EventDispatcher([sink])
 
-    dispatcher.dispatch(event(State.NEEDLE_DOWN, State.IDLE))
-    dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
+    await dispatcher.dispatch(event(State.NEEDLE_DOWN, State.IDLE))
+    await dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
 
     assert sink.seen == [
         (State.NEEDLE_DOWN, None),
@@ -44,26 +44,26 @@ def test_dispatcher_chains_each_event_to_its_predecessor():
     ]
 
 
-def test_failing_sink_does_not_reach_the_others():
+async def test_failing_sink_does_not_reach_the_others():
     healthy = CapturingSink()
     dispatcher = EventDispatcher([BrokenSink(), healthy])
 
-    dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
+    await dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
 
     assert healthy.seen == [(State.PLAYING, None)]
 
 
 class UnstartableSink(CapturingSink):
-    def start(self):
+    async def start(self):
         raise RuntimeError("no panel on the bus")
 
 
-def test_sink_that_cannot_start_does_not_take_the_session_with_it():
+async def test_sink_that_cannot_start_does_not_take_the_session_with_it():
     healthy = CapturingSink()
     dispatcher = EventDispatcher([UnstartableSink(), healthy])
 
-    dispatcher.start()
-    dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
+    await dispatcher.start()
+    await dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
 
     # A panel that fails to initialize is one output missing. Left to
     # propagate it kills the process before the loop starts, and the service

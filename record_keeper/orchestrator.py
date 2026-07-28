@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -195,7 +196,7 @@ class Orchestrator:
 
     # -- identification -------------------------------------------------------
 
-    def _identify(self, now: float, *, attempt: int = 0) -> bool:
+    async def _identify(self, now: float, *, attempt: int = 0) -> bool:
         """Sample, identify via ACR, and seed the tracker. Returns success."""
         # Retries send the whole ring: a longer clip gives ACR more melodic
         # structure to discriminate with, and by retry time the ring holds
@@ -301,19 +302,19 @@ class Orchestrator:
             )
         )
 
-    def _announce_seed(
+    async def _announce_seed(
         self, now: float, context_before: tuple[int, int] | None
     ) -> None:
         """Settle spans and events for a seed that just landed."""
         self._note_seed(context_before)
-        if self._resolve_held_resume(now, context_before):
+        if await self._resolve_held_resume(now, context_before):
             return
         # Send a playing update when identification changed what's known:
         # first context after a bare playing event, or a corrected track.
         # A verify that confirms the current track needs no update; further
         # ambiguity on that track won't re-ask ACR.
         if self._context_key() != context_before:
-            self._emit(Transition.now(State.PLAYING, State.PLAYING), now)
+            await self._emit(Transition.now(State.PLAYING, State.PLAYING), now)
         elif context_before is not None:
             self._verified_same = context_before
 
@@ -327,7 +328,7 @@ class Orchestrator:
         )
         self._unmatched = _Unmatched(ident=ident, generation=self._refresher.generation)
 
-    def _poll_new_releases(self, now: float) -> None:
+    async def _poll_new_releases(self, now: float) -> None:
         """Re-match an unrecognized identification against a grown collection."""
         unmatched = self._unmatched
         if unmatched is None or self._refresher is None:
@@ -349,7 +350,7 @@ class Orchestrator:
         context_before = self._context_key()
         self._accept(match, unmatched.ident, now)
         self._pending_identify = None
-        self._announce_seed(now, context_before)
+        await self._announce_seed(now, context_before)
 
     # -- observed durations ---------------------------------------------------
 
@@ -445,7 +446,7 @@ class Orchestrator:
             )
         )
 
-    def _poll_identify(self, now: float) -> None:
+    async def _poll_identify(self, now: float) -> None:
         """Run a due identification; retry later or give up on failure."""
         pending = self._pending_identify
         if (
@@ -464,9 +465,9 @@ class Orchestrator:
             journal.write(records.IdentifyCoolingOff(remaining_s=round(cool_off_s, 1)))
             return
         context_before = self._context_key()
-        if self._identify(now, attempt=pending.attempts):
+        if await self._identify(now, attempt=pending.attempts):
             self._pending_identify = None
-            self._announce_seed(now, context_before)
+            await self._announce_seed(now, context_before)
             return
         pending.attempts += 1
         if pending.attempts >= self._config.acr.identify_max_attempts:
@@ -474,12 +475,12 @@ class Orchestrator:
             self._pending_identify = None
             # With no verdict coming, a held gap can't be proven spurious;
             # emitting beats swallowing a real one.
-            self._flush_pending_gap(now)
+            await self._flush_pending_gap(now)
         else:
             if pending.attempts >= _ARBITRATION_MAX_ATTEMPTS:
                 # Out of patience: send the held events and let a later match
                 # correct the track with a playing update.
-                self._flush_pending_gap(now)
+                await self._flush_pending_gap(now)
             # Growing spacing drifts later attempts past a fingerprint-hostile
             # intro and into the track proper; the cap keeps the tail of a long
             # budget sampling regularly rather than trailing off.
@@ -527,7 +528,7 @@ class Orchestrator:
 
     # -- per-transition handling ----------------------------------------------
 
-    def _handle(self, transition: Transition, now: float) -> None:
+    async def _handle(self, transition: Transition, now: float) -> None:
         target = transition.next
 
         if transition.prev is State.IDLE and self._segments is not None:
@@ -626,7 +627,7 @@ class Orchestrator:
                 # previous track's span ends at the same boundary.
                 self._finish_span(now)
                 self._begin_span()
-            self._flush_pending_gap(now)
+            await self._flush_pending_gap(now)
             if result is Resume.REIDENTIFY:
                 # Divergence or unseeded tracker: re-identify.
                 self._schedule_identify(now, "reidentify")
@@ -639,7 +640,7 @@ class Orchestrator:
                 # locally with, so spend its one identify now; the seed adopts
                 # ACR's duration and re-arms the timing model.
                 self._schedule_identify(now, "advanced_without_duration")
-            self._emit(transition, now)
+            await self._emit(transition, now)
             return
 
         if target is State.RUN_OUT_GROOVE:
@@ -661,10 +662,10 @@ class Orchestrator:
                 journal.write(records.RunOutSuppressed())
                 return
             # Leaving run-out any other way confirms it was real.
-            self._flush_pending_run_out(now)
+            await self._flush_pending_run_out(now)
 
         # Any other transition means a held gap was real; emit it first.
-        self._flush_pending_gap(now)
+        await self._flush_pending_gap(now)
         if target is State.PLAYING:
             # Fresh needle drop / side flip: identify once music is captured.
             self._schedule_identify(now, "needle_down")
@@ -689,7 +690,7 @@ class Orchestrator:
                     played=transition.prev is not State.NEEDLE_DOWN
                 )
 
-        self._emit(transition, now)
+        await self._emit(transition, now)
 
     def _context_key(self) -> tuple[int, int] | None:
         """Identity of the currently-tracked track, or None when unseeded."""
@@ -735,39 +736,39 @@ class Orchestrator:
             return (key[0], key[1] + 1)
         return key
 
-    def _poll_run_out(self, now: float) -> None:
+    async def _poll_run_out(self, now: float) -> None:
         """Announce a held run-out once it has survived its window."""
         run_out = self._pending_run_out
         if run_out is None or now - run_out.since < _RUN_OUT_CONFIRM_S:
             return
-        self._flush_pending_run_out(now)
+        await self._flush_pending_run_out(now)
         # Playback context is over; abandon any pending identification.
         self._pending_identify = None
 
-    def _flush_pending_run_out(self, now: float) -> None:
+    async def _flush_pending_run_out(self, now: float) -> None:
         run_out = self._pending_run_out
         if run_out is None:
             return
         self._pending_run_out = None
         journal.write(records.RunOutConfirmed())
         # The gap that led into the run-out was real; it goes first.
-        self._flush_pending_gap(now)
-        self._emit(run_out.transition, now)
+        await self._flush_pending_gap(now)
+        await self._emit(run_out.transition, now)
         # The side is over; its last track gets no observed duration:
         # run-out anchors under-measure deep fades.
         self._span = None
 
-    def _flush_pending_gap(self, now: float) -> None:
+    async def _flush_pending_gap(self, now: float) -> None:
         gap = self._pending_gap
         if gap is None:
             return
         self._pending_gap = None
         journal.write(records.GapFlushed(with_resume=gap.resume is not None))
-        self._emit(gap.transition, now)
+        await self._emit(gap.transition, now)
         if gap.resume is not None:
-            self._emit(gap.resume, now)
+            await self._emit(gap.resume, now)
 
-    def _resolve_held_resume(
+    async def _resolve_held_resume(
         self, now: float, context_before: tuple[int, int] | None
     ) -> bool:
         """Arbitrate a held gap+resume once an identification has seeded.
@@ -796,17 +797,17 @@ class Orchestrator:
             # The fingerprint just confirmed the new track: further
             # ambiguous resumes on it are same-track without asking again.
             self._verified_same = self._context_key()
-        self._flush_pending_gap(now)
+        await self._flush_pending_gap(now)
         return True
 
-    def _emit(self, transition: Transition, now: float) -> None:
+    async def _emit(self, transition: Transition, now: float) -> None:
         # Only a playing event carries track context; every other state means
         # nothing is playing, and the last context lives in previous_event.
         if transition.next is State.PLAYING:
             event_data = self._tracker.current_snapshot(now=now)
         else:
             event_data = None
-        self._events.dispatch(
+        await self._events.dispatch(
             Event(
                 state=transition.next,
                 previous_state=transition.prev,
@@ -902,21 +903,23 @@ class Orchestrator:
     def stop(self) -> None:
         self._running = False
 
-    def begin(self) -> None:
+    async def begin(self) -> None:
         """Open the source and the sinks, ready for the first :meth:`step`."""
         self._source.start()
-        self._events.start()
+        await self._events.start()
         self._running = True
         journal.write(records.SessionRunning(state=self._machine.state.value))
 
-    def end(self) -> None:
+    async def end(self) -> None:
         """Close what :meth:`begin` opened, flushing the level trace."""
         self._running = False
         self._flush_levels(self._floor.floor_dbfs if self._floor.learned else None)
         self._source.stop()
-        self._events.stop()
+        await self._events.stop()
 
-    def step(self, now: float, *, heartbeat: Callable[[], None] | None = None) -> None:
+    async def step(
+        self, now: float, *, heartbeat: Callable[[], None] | None = None
+    ) -> None:
         """Measure one block, act on it, and poll everything time-driven."""
         cfg = self._config
         block_frames = frames_for(cfg.audio.block_ms / 1000, self._source.sample_rate)
@@ -943,7 +946,7 @@ class Orchestrator:
                     floor=floor,
                 )
             )
-            self._handle(transition, now)
+            await self._handle(transition, now)
         if heartbeat is not None:
             # Reached only by a step that measured a frame and acted on it,
             # which is what the service manager is watching for. Sent here
@@ -951,21 +954,21 @@ class Orchestrator:
             # blocks on the network starts with the whole watchdog deadline
             # ahead of it.
             heartbeat()
-        self._poll_identify(now)
-        self._poll_new_releases(now)
+        await self._poll_identify(now)
+        await self._poll_new_releases(now)
         self._check_overrun(now)
-        self._poll_run_out(now)
+        await self._poll_run_out(now)
         if self._segments is not None:
             self._segments.poll(now)
         self._report_overruns(now)
 
-    def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
+    async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
         period = self._config.audio.block_ms / 1000.0
-        self.begin()
+        await self.begin()
         deadline = time.monotonic()
         try:
             while self._running:
-                self.step(time.monotonic(), heartbeat=heartbeat)
+                await self.step(time.monotonic(), heartbeat=heartbeat)
                 # A device that stopped delivering leaves the ring holding its
                 # last audio forever, which reads as a record frozen mid-state.
                 # Nothing in-process can revive it, so fail loudly and let the
@@ -983,11 +986,13 @@ class Orchestrator:
                 deadline += period
                 behind = time.monotonic() - deadline
                 if behind > period:
-                    # A blocking identify, or a busy Pi, put us well behind.
-                    # Catching up would only re-read audio already analyzed,
-                    # so pick the cadence up again from here.
+                    # A busy Pi put us well behind. Catching up would only
+                    # re-read audio already analyzed, so pick the cadence up
+                    # again from here.
                     deadline = time.monotonic()
-                elif behind < 0:
-                    time.sleep(-behind)
+                # Always yield, even with nothing left to wait for: a loop
+                # that only ever runs its own step never lets the tasks it
+                # started — the identify, the sinks — run at all.
+                await asyncio.sleep(max(0.0, -behind))
         finally:
-            self.end()
+            await self.end()

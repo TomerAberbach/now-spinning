@@ -19,12 +19,12 @@ EXAMPLES = sorted(path.parent for path in _EXAMPLES_DIR.glob("*/data.jsonl"))
 @pytest.mark.parametrize(
     "example", EXAMPLES or [None], ids=[e.name for e in EXAMPLES] or ["no-examples"]
 )
-def test_example_reproduces_expected_output(example):
+async def test_example_reproduces_expected_output(example):
     if example is None:
         pytest.skip("no examples recorded yet")
     expected = json.loads((example / "expected.json").read_text())
 
-    result = simulate(fixture.load(example / "data.jsonl"))
+    result = await simulate(fixture.load(example / "data.jsonl"))
 
     assert result == expected
 
@@ -124,7 +124,7 @@ def _side_with_its_gap_under_the_identify():
     strict=True,
     reason="the identify blocks the analysis loop; the concurrent one won't",
 )
-def test_a_gap_under_an_identify_is_still_seen():
+async def test_a_gap_under_an_identify_is_still_seen():
     """A round trip must not cost the gap it happens to span.
 
     While an identification blocks the loop, no audio is measured, and a
@@ -133,13 +133,13 @@ def test_a_gap_under_an_identify_is_still_seen():
     """
     example_fixture = _side_with_its_gap_under_the_identify()
 
-    prompt = simulate(example_fixture)
-    slow = simulate(example_fixture, acr_latency_s=ACR_LATENCY_S)
+    prompt = await simulate(example_fixture)
+    slow = await simulate(example_fixture, acr_latency_s=ACR_LATENCY_S)
 
     assert prompt["events"] == slow["events"]
 
 
-def test_scripted_acr_failures_are_survived_by_retries():
+async def test_scripted_acr_failures_are_survived_by_retries():
     # Same session, but ACR misses the first two calls and scores the third
     # low-but-in-collection (the real Marbled session): the retry budget
     # and the collection-score rescue must still identify track one.
@@ -150,7 +150,7 @@ def test_scripted_acr_failures_are_survived_by_retries():
     example_fixture.acr_no_match = {1, 2}
     example_fixture.acr_scores = {3: 42}
 
-    result = simulate(example_fixture)
+    result = await simulate(example_fixture)
 
     first_tracked = next(e for e in result["events"] if "track" in e)
     assert first_tracked["track"] == "A1"

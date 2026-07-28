@@ -20,10 +20,12 @@ import time
 from . import journal
 from .journal import records
 
-# Pings per watchdog deadline. The protocol asks for half the deadline; a
-# quarter buys back the difference for the loop's one blocking step, the ACR
-# identify, which can start just after a ping and must still finish inside what
-# is left. Extra pings cost a datagram each.
+# Pings per watchdog deadline. The protocol asks for half the deadline, which
+# leaves no margin at all: the second ping falls due exactly when the manager
+# gives up, so a single long step kills the service. Nothing on the loop waits
+# on the network any more, but a step still writes the journal to disk and
+# waits on an offloaded sample build, either of which a loaded Pi can stretch.
+# A quarter buys back a whole missed step. Extra pings cost a datagram each.
 _PINGS_PER_DEADLINE = 4.0
 
 
@@ -92,6 +94,11 @@ class ServiceNotifier:
         address = "\0" + self._address[1:] if self._address[0] == "@" else self._address
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+                # Non-blocking: this is called from the analysis loop, and a
+                # manager that stopped draining its socket must cost a
+                # dropped ping rather than a stalled step. A datagram either
+                # fits in the buffer now or is not worth waiting for.
+                sock.settimeout(0)
                 sock.connect(address)
                 sock.sendall(message.encode("utf-8"))
         except OSError as error:

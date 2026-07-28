@@ -42,28 +42,28 @@ def refresher_fetching(monkeypatch, config, releases, durations=None):
     return CollectionRefresher(collection, config, "token", durations), collection
 
 
-def test_refresh_picks_up_a_release_added_after_startup(monkeypatch, config):
+async def test_refresh_picks_up_a_release_added_after_startup(monkeypatch, config):
     refresher, collection = refresher_fetching(
         monkeypatch, config, [OWNED, BOUGHT_LATER]
     )
 
-    refresher.refresh_once()
+    await refresher.refresh_once()
 
     assert [r.discogs_id for r in collection.releases] == [1, 2]
 
 
-def test_failed_refresh_keeps_the_collection_it_already_had(monkeypatch, config):
+async def test_failed_refresh_keeps_the_collection_it_already_had(monkeypatch, config):
     refresher, collection = refresher_fetching(
         monkeypatch, config, ConnectionError("discogs is down")
     )
 
-    refreshed = refresher.refresh_once()
+    refreshed = await refresher.refresh_once()
 
     assert not refreshed
     assert [r.discogs_id for r in collection.releases] == [1]
 
 
-def test_refresh_applies_durations_observed_during_this_run(
+async def test_refresh_applies_durations_observed_during_this_run(
     monkeypatch, config, tmp_path
 ):
     durations = DurationCache(tmp_path / "durations.json")
@@ -72,15 +72,15 @@ def test_refresh_applies_durations_observed_during_this_run(
         monkeypatch, config, [BOUGHT_LATER], durations
     )
 
-    refresher.refresh_once()
+    await refresher.refresh_once()
 
     assert collection.releases[0].tracks[0].duration_ms == 190_000
 
 
-def test_refresh_rewrites_the_cache_for_the_next_startup(monkeypatch, config):
+async def test_refresh_rewrites_the_cache_for_the_next_startup(monkeypatch, config):
     refresher, _ = refresher_fetching(monkeypatch, config, [OWNED, BOUGHT_LATER])
 
-    refresher.refresh_once()
+    await refresher.refresh_once()
 
     assert "Bought Later" in config.cache_path.read_text(encoding="utf-8")
 
@@ -106,40 +106,44 @@ def refresher_finding_additions(monkeypatch, config, additions, durations=None):
     return refresher, collection, asked_about
 
 
-def test_targeted_pass_appends_a_release_bought_since_startup(monkeypatch, config):
+async def test_targeted_pass_appends_a_release_bought_since_startup(
+    monkeypatch, config
+):
     refresher, collection, asked_about = refresher_finding_additions(
         monkeypatch, config, [BOUGHT_LATER]
     )
 
-    refresher.refresh_additions()
+    await refresher.refresh_additions()
 
     assert [r.discogs_id for r in collection.releases] == [1, 2]
     assert asked_about == [{OWNED.discogs_id}]
 
 
-def test_targeted_pass_leaves_the_collection_alone_when_nothing_is_new(
+async def test_targeted_pass_leaves_the_collection_alone_when_nothing_is_new(
     monkeypatch, config
 ):
     refresher, collection, _ = refresher_finding_additions(monkeypatch, config, [])
 
-    added = refresher.refresh_additions()
+    added = await refresher.refresh_additions()
 
     assert not added
     assert [r.discogs_id for r in collection.releases] == [1]
 
 
-def test_failed_targeted_pass_keeps_the_collection_it_already_had(monkeypatch, config):
+async def test_failed_targeted_pass_keeps_the_collection_it_already_had(
+    monkeypatch, config
+):
     refresher, collection, _ = refresher_finding_additions(
         monkeypatch, config, ConnectionError("discogs is down")
     )
 
-    added = refresher.refresh_additions()
+    added = await refresher.refresh_additions()
 
     assert not added
     assert [r.discogs_id for r in collection.releases] == [1]
 
 
-def test_targeted_pass_applies_durations_observed_during_this_run(
+async def test_targeted_pass_applies_durations_observed_during_this_run(
     monkeypatch, config, tmp_path
 ):
     durations = DurationCache(tmp_path / "durations.json")
@@ -148,15 +152,17 @@ def test_targeted_pass_applies_durations_observed_during_this_run(
         monkeypatch, config, [BOUGHT_LATER], durations
     )
 
-    refresher.refresh_additions()
+    await refresher.refresh_additions()
 
     assert collection.releases[1].tracks[0].duration_ms == 190_000
 
 
-def test_targeted_pass_rewrites_the_cache_for_the_next_startup(monkeypatch, config):
+async def test_targeted_pass_rewrites_the_cache_for_the_next_startup(
+    monkeypatch, config
+):
     refresher, _, _ = refresher_finding_additions(monkeypatch, config, [BOUGHT_LATER])
 
-    refresher.refresh_additions()
+    await refresher.refresh_additions()
 
     assert "Bought Later" in config.cache_path.read_text(encoding="utf-8")
 
@@ -165,14 +171,14 @@ def test_targeted_pass_rewrites_the_cache_for_the_next_startup(monkeypatch, conf
     ("refresh_pass", "additions"),
     [("refresh_once", [OWNED, BOUGHT_LATER]), ("refresh_additions", [BOUGHT_LATER])],
 )
-def test_a_swapped_collection_announces_a_new_generation(
+async def test_a_swapped_collection_announces_a_new_generation(
     monkeypatch, config, refresh_pass, additions
 ):
     refresher, _ = refresher_fetching(monkeypatch, config, additions)
     monkeypatch.setattr(refresh, "fetch_new_releases", lambda *_: additions)
     before = refresher.generation
 
-    getattr(refresher, refresh_pass)()
+    await getattr(refresher, refresh_pass)()
 
     assert refresher.generation != before
 

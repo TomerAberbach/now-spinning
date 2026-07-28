@@ -5,10 +5,11 @@ never sees a record bought after it booted: ACR identifies the new album and
 the collection match drops it, forever. ``cache_ttl_hours`` only ever meant
 anything across restarts; this makes it mean something within one.
 
-The re-fetch pages the whole collection, so it runs on a worker of its own and
-swaps the finished list in. Re-applying the observed-duration overlay is part
-of the same pass, which is also how durations measured during this run reach
-the tracklists that use them.
+The re-fetch pages the whole collection through ``discogs_client``, which is
+synchronous, so it runs on a task of its own that hands each fetch to a
+thread, and swaps the finished list in. Re-applying the observed-duration
+overlay is part of the same pass, which is also how durations measured during
+this run reach the tracklists that use them.
 
 A day is still a long time to wait with a record you bought this afternoon on
 the turntable, so an unrecognized record can also ask for a targeted pass
@@ -19,7 +20,7 @@ against has been replaced.
 
 from __future__ import annotations
 
-import threading
+import asyncio
 import time
 import traceback
 
@@ -27,6 +28,7 @@ from .. import journal
 from ..config import DiscogsConfig
 from ..journal import records
 from ..models import Release
+from ..offload import to_thread
 from .discogs import Collection, fetch_collection, fetch_new_releases, save_cache
 from .durations import DurationCache
 
@@ -51,30 +53,24 @@ class CollectionRefresher:
         self._config = config
         self._token = token
         self._durations = durations
-        self._stop = threading.Event()
-        self._wake = threading.Event()
-        self._thread: threading.Thread | None = None
+        self._wake = asyncio.Event()
+        self._worker: asyncio.Task | None = None
         #: Bumped on every successful swap; a caller that remembers the value
         #: it matched against can tell when the collection beneath it changed.
         self.generation = 0
         self._last_request: float | None = None
         self._full_requested = False
 
-    def start(self) -> None:
-        if self._thread is not None:
+    async def start(self) -> None:
+        if self._worker is not None:
             return
-        self._stop.clear()
-        self._thread = threading.Thread(
-            target=self._run, name="collection-refresh", daemon=True
-        )
-        self._thread.start()
+        self._worker = asyncio.create_task(self._run(), name="collection-refresh")
 
-    def stop(self, *, timeout: float = 5.0) -> None:
-        self._stop.set()
-        self._wake.set()
-        if self._thread is not None:
-            self._thread.join(timeout=timeout)
-            self._thread = None
+    async def stop(self, *, timeout: float = 5.0) -> None:
+        if self._worker is not None:
+            self._worker.cancel()
+            await asyncio.gather(self._worker, return_exceptions=True)
+            self._worker = None
 
     def request_additions(self) -> bool:
         """Ask the worker for a targeted pass; False if one was too recent.
@@ -104,22 +100,25 @@ class CollectionRefresher:
         # retry well inside it, but never less often than it asks for.
         return min(_RETRY_AFTER_FAILURE_S, interval_s)
 
-    def _run(self) -> None:
+    async def _run(self) -> None:
         next_full = time.monotonic() + self.next_full_delay(succeeded=True)
-        while not self._stop.is_set():
-            self._wake.wait(timeout=max(0.0, next_full - time.monotonic()))
-            if self._stop.is_set():
-                return
-            woken = self._wake.is_set()
+        while True:
+            woken = True
+            try:
+                await asyncio.wait_for(
+                    self._wake.wait(), max(0.0, next_full - time.monotonic())
+                )
+            except TimeoutError:
+                woken = False  # the TTL came round, nobody asked
             self._wake.clear()
             if time.monotonic() >= next_full or self._full_requested:
                 self._full_requested = False
-                succeeded = self.refresh_once()
+                succeeded = await self.refresh_once()
                 next_full = time.monotonic() + self.next_full_delay(succeeded=succeeded)
             elif woken:
-                self.refresh_additions()
+                await self.refresh_additions()
 
-    def refresh_once(self) -> bool:
+    async def refresh_once(self) -> bool:
         """Re-fetch and swap the collection in; False if the fetch failed.
 
         A failure leaves the current releases in place — the caller retries
@@ -127,7 +126,7 @@ class CollectionRefresher:
         everything owned when the process started.
         """
         try:
-            releases = fetch_collection(self._config, self._token)
+            releases = await to_thread(fetch_collection, self._config, self._token)
         except Exception as error:
             journal.write(
                 records.CollectionRefreshFailed(
@@ -135,12 +134,12 @@ class CollectionRefresher:
                 )
             )
             return False
-        save_cache(self._config.cache_path, releases, self._config.usernames)
+        await self._save(releases)
         self._swap(releases)
         journal.write(records.CollectionRefreshed(releases=len(releases)))
         return True
 
-    def refresh_additions(self) -> bool:
+    async def refresh_additions(self) -> bool:
         """Append the collection's newest additions; False if the fetch failed.
 
         Only additive: a release removed from the collection since startup
@@ -150,8 +149,11 @@ class CollectionRefresher:
         """
         known = self._collection.releases
         try:
-            added = fetch_new_releases(
-                self._config, self._token, {r.discogs_id for r in known}
+            added = await to_thread(
+                fetch_new_releases,
+                self._config,
+                self._token,
+                {r.discogs_id for r in known},
             )
         except Exception as error:
             journal.write(
@@ -164,7 +166,7 @@ class CollectionRefresher:
             journal.write(records.CollectionNoAdditions())
             return False
         releases = [*known, *added]
-        save_cache(self._config.cache_path, releases, self._config.usernames)
+        await self._save(releases)
         self._swap(releases)
         journal.write(
             records.CollectionAdditions(
@@ -173,6 +175,16 @@ class CollectionRefresher:
             )
         )
         return True
+
+    async def _save(self, releases: list[Release]) -> None:
+        """Write the collection cache without stopping the loop for the disk.
+
+        Serializing the whole collection and fsyncing it is tens of
+        milliseconds of SD card, which is an audio block or more.
+        """
+        await to_thread(
+            save_cache, self._config.cache_path, releases, self._config.usernames
+        )
 
     def _swap(self, releases: list[Release]) -> None:
         if self._durations is not None:

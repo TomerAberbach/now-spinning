@@ -265,6 +265,7 @@ session again without reaching Discogs.
 | `eink.unavailable` | warning | `driver` |
 | `eink.render_failed` / `eink.panel_failed` | error | `error` |
 | `eink.cs_unparkable` | debug | — |
+| `eink.close_skipped` | warning | `waited_s` |
 | `service.notify_failed` | debug | `error` |
 
 `event.dispatched` is what the sinks received; `state.transition` is what the

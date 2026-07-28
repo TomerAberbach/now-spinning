@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
 import signal
 import sys
@@ -138,7 +139,7 @@ def _warn_if_clock_is_unset(config_path: str) -> None:
         )
 
 
-def main(argv: list[str] | None = None) -> int:
+async def _main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     _configure_logging(args.verbose)
     started_at = datetime.now(UTC)
@@ -195,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
 
     notifier = ServiceNotifier()
 
-    def _handle_signal(signum, _frame):
+    def _handle_signal(signum):
         journal.write(records.SessionSignal(signum=signum))
         # Before the teardown rather than after it: stopping the sinks can take
         # longer than the watchdog deadline, and until the manager is told this
@@ -203,25 +204,28 @@ def main(argv: list[str] | None = None) -> int:
         notifier.stopping()
         orchestrator.stop()
 
-    def _handle_refresh_signal(signum, _frame):
+    def _handle_refresh_signal(signum):
         journal.write(records.CollectionRefreshRequested(signum=signum))
         if refresher is not None:
             refresher.request_full_refresh()
 
-    signal.signal(signal.SIGINT, _handle_signal)
-    signal.signal(signal.SIGTERM, _handle_signal)
+    # Handled on the loop rather than between bytecodes, so a signal cannot
+    # land in the middle of a step and leave half of one behind.
+    loop = asyncio.get_running_loop()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(signum, _handle_signal, signum)
     # A full pass on demand: the way to pull a Discogs metadata edit through
     # without waiting out the TTL or restarting the service.
-    signal.signal(signal.SIGHUP, _handle_refresh_signal)
+    loop.add_signal_handler(signal.SIGHUP, _handle_refresh_signal, signal.SIGHUP)
 
     if recorder is not None:
-        recorder.start()
+        await recorder.start()
     if refresher is not None:
-        refresher.start()
+        await refresher.start()
     notifier.ready()
     reason = "stopped"
     try:
-        orchestrator.run(heartbeat=notifier.ping)
+        await orchestrator.run(heartbeat=notifier.ping)
     except AudioStalled as stall:
         # The device is gone; a restart re-opens it. Report failure so the
         # service manager does exactly that.
@@ -231,12 +235,16 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         notifier.stopping()
         if refresher is not None:
-            refresher.stop()
+            await refresher.stop()
         if recorder is not None:
-            recorder.stop()
+            await recorder.stop()
         journal.write(records.SessionStopped(reason=reason))
         journal.close()
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    return asyncio.run(_main(argv))
 
 
 if __name__ == "__main__":

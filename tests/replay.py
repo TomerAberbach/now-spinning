@@ -153,13 +153,13 @@ class _CapturingSink:
         self._clock = clock
         self.events: list[dict] = []
 
-    def start(self) -> None:
+    async def start(self) -> None:
         pass
 
-    def stop(self) -> None:
+    async def stop(self) -> None:
         pass
 
-    def handle(self, event, previous) -> None:
+    async def handle(self, event, previous) -> None:
         entry = {"t": round(self._clock["now"], 1), "event": event.state.value}
         if event.now_playing:
             entry["track"] = event.now_playing["track_position"]
@@ -167,7 +167,7 @@ class _CapturingSink:
         self.events.append(entry)
 
 
-def drive(
+async def drive(
     fixture: Fixture, make_sink, *, durations=None, segments=None, acr_latency_s=0.0
 ):
     """Replay an example a block at a time, into ``make_sink``.
@@ -232,24 +232,24 @@ def drive(
     with mock.patch.object(
         _orchestrator, "band_rms_dbfs", lambda frame, rate: levels[_index()]
     ):
-        orchestrator.begin()
+        await orchestrator.begin()
         try:
             for tick in range(len(levels)):
                 clock["now"] = tick * block_s
                 if clock["now"] < getattr(acr, "blocked_until", 0.0):
                     continue  # the loop is still inside a blocking identify
-                orchestrator.step(clock["now"])
+                await orchestrator.step(clock["now"])
                 if source.finished:
                     break
         finally:
-            orchestrator.end()
+            await orchestrator.end()
 
     return sink, acr, orchestrator._machine
 
 
-def simulate(fixture: Fixture, *, durations=None, acr_latency_s=0.0) -> dict:
+async def simulate(fixture: Fixture, *, durations=None, acr_latency_s=0.0) -> dict:
     """Run one example through the pipeline; return its observable output."""
-    sink, acr, machine = drive(
+    sink, acr, machine = await drive(
         fixture, _CapturingSink, durations=durations, acr_latency_s=acr_latency_s
     )
     return {

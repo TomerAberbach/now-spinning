@@ -4,9 +4,9 @@ A sink reacts to playback events: the webhook POSTer, a now-playing display.
 Implement :class:`EventSink`; the dispatcher hands every event to every sink
 and isolates one sink's failure from the rest.
 
-``handle`` runs on the analysis loop thread and must not block: slow work
-(network, device I/O) belongs on a worker the sink owns, started and
-stopped with the sink.
+``handle`` is awaited on the analysis loop and must not block it: slow work
+(network, device I/O) belongs on a task or a thread the sink owns, started
+and stopped with the sink.
 
 The dispatcher journals every event itself, so nothing needs a sink to see
 what went out (see journal.md).
@@ -40,11 +40,11 @@ class Event:
 class EventSink(Protocol):
     """A destination for playback events."""
 
-    def start(self) -> None: ...
+    async def start(self) -> None: ...
 
-    def stop(self) -> None: ...
+    async def stop(self) -> None: ...
 
-    def handle(self, event: Event, previous: Event | None) -> None:
+    async def handle(self, event: Event, previous: Event | None) -> None:
         """React to one event; ``previous`` is the last event dispatched."""
         ...
 
@@ -56,7 +56,7 @@ class EventDispatcher:
         self._sinks = list(sinks)
         self._previous: Event | None = None
 
-    def start(self) -> None:
+    async def start(self) -> None:
         # Isolated like handle() and stop(): a sink that cannot open its device
         # is one output missing, not a reason for the session not to run. Left
         # to propagate, a panel that fails to initialize takes the process down
@@ -64,18 +64,18 @@ class EventDispatcher:
         # same failure for as long as the hardware stays broken.
         for sink in self._sinks:
             try:
-                sink.start()
+                await sink.start()
             except Exception as error:
                 self._failed(sink, "start", error)
 
-    def stop(self) -> None:
+    async def stop(self) -> None:
         for sink in reversed(self._sinks):
             try:
-                sink.stop()
+                await sink.stop()
             except Exception as error:
                 self._failed(sink, "stop", error)
 
-    def dispatch(self, event: Event) -> None:
+    async def dispatch(self, event: Event) -> None:
         journal.write(
             records.EventDispatched(
                 state=event.state.value,
@@ -86,7 +86,7 @@ class EventDispatcher:
         )
         for sink in self._sinks:
             try:
-                sink.handle(event, self._previous)
+                await sink.handle(event, self._previous)
             except Exception as error:
                 self._failed(sink, "handle", error)
         self._previous = event

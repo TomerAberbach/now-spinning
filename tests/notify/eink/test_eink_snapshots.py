@@ -39,7 +39,7 @@ _BAR_TICK_S = 120  # sample a playing track's bar this often, to show it advance
 EXAMPLES = sorted(p.parent for p in _EXAMPLES_DIR.glob("*/data.jsonl"))
 
 
-def _capture(data) -> list[tuple]:
+async def _capture(data) -> list[tuple]:
     """Every (event, previous, wall-clock t) the pipeline dispatches."""
     captured: list[tuple] = []
 
@@ -47,16 +47,16 @@ def _capture(data) -> list[tuple]:
         def __init__(self, clock):
             self._clock = clock
 
-        def start(self):
+        async def start(self):
             pass
 
-        def stop(self):
+        async def stop(self):
             pass
 
-        def handle(self, event, previous):
+        async def handle(self, event, previous):
             captured.append((event, previous, self._clock["now"]))
 
-    drive(data, _Sink)
+    await drive(data, _Sink)
     return captured
 
 
@@ -72,12 +72,11 @@ def _at(offset_ms: int) -> str:
     return f"__at{total // 60:02d}m{total % 60:02d}s"
 
 
-def _screens(data):
+def _screens(captured):
     """Yield (label, PIL image) for every screen the panel would show.
 
     Labels carry a running index, so lexicographic order is chronological.
     """
-    captured = _capture(data)
     # Seeded: the needle-down label is picked at random, so the goldens would
     # otherwise differ run to run.
     renderer = Renderer(_W, _H, config=EinkConfig(), rng=random.Random(0))
@@ -116,15 +115,15 @@ def _screens(data):
 @pytest.mark.parametrize(
     "example", EXAMPLES or [None], ids=[e.name for e in EXAMPLES] or ["no-examples"]
 )
-def test_transition_snapshots(example):
+async def test_transition_snapshots(example):
     if example is None:
         pytest.skip("no examples recorded yet")
-    data = fixture.load(example / "data.jsonl")
+    captured = await _capture(fixture.load(example / "data.jsonl"))
 
     # A golden the replay no longer renders is a behavior change as much as a
     # changed pixel is: screens the panel used to show it now skips, or shows
     # under a different label.
-    stale = goldens.compare(example / "eink", _screens(data))
+    stale = goldens.compare(example / "eink", _screens(captured))
 
     assert not stale, (
         f"{example.name}: goldens out of date — if intended, rerun with "

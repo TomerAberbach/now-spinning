@@ -967,6 +967,20 @@ class EinkPanelFailed(Record):
 
 
 @dataclass(frozen=True)
+class EinkCloseSkipped(Record):
+    kind = "eink.close_skipped"
+    level = logging.WARNING
+    waited_s: float
+
+    def message(self) -> str:
+        return (
+            "A refresh outlasted the shutdown grace; left the panel unclosed "
+            "rather than driving it from two threads"
+            + _detail(waited_s=f"{self.waited_s:.1f}")
+        )
+
+
+@dataclass(frozen=True)
 class EinkCsUnparkable(Record):
     kind = "eink.cs_unparkable"
     level = logging.DEBUG
