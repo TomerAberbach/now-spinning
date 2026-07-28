@@ -836,14 +836,17 @@ class Orchestrator:
                         )
                     )
                     self._handle(transition, now)
+                if heartbeat is not None:
+                    # Reached only by a loop that measured a frame and acted on
+                    # it, which is what the service manager is watching for.
+                    # Sent here rather than at the foot of the loop so that the
+                    # one step that blocks on the network starts with the whole
+                    # watchdog deadline ahead of it.
+                    heartbeat()
                 self._poll_identify(now)
                 self._poll_new_releases(now)
                 self._check_overrun(now)
                 self._poll_run_out(now)
-                if heartbeat is not None:
-                    # Reached only by a loop that measured a frame and acted on
-                    # it, which is what the service manager is watching for.
-                    heartbeat()
                 # A device that stopped delivering leaves the ring holding its
                 # last audio forever, which reads as a record frozen mid-state.
                 # Nothing in-process can revive it, so fail loudly and let the

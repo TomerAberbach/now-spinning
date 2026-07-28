@@ -57,8 +57,16 @@ class EventDispatcher:
         self._previous: Event | None = None
 
     def start(self) -> None:
+        # Isolated like handle() and stop(): a sink that cannot open its device
+        # is one output missing, not a reason for the session not to run. Left
+        # to propagate, a panel that fails to initialize takes the process down
+        # before the loop starts, and the service manager restarts it into the
+        # same failure for as long as the hardware stays broken.
         for sink in self._sinks:
-            sink.start()
+            try:
+                sink.start()
+            except Exception as error:
+                self._failed(sink, "start", error)
 
     def stop(self) -> None:
         for sink in reversed(self._sinks):

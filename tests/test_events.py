@@ -51,3 +51,22 @@ def test_failing_sink_does_not_reach_the_others():
     dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
 
     assert healthy.seen == [(State.PLAYING, None)]
+
+
+class UnstartableSink(CapturingSink):
+    def start(self):
+        raise RuntimeError("no panel on the bus")
+
+
+def test_sink_that_cannot_start_does_not_take_the_session_with_it():
+    healthy = CapturingSink()
+    dispatcher = EventDispatcher([UnstartableSink(), healthy])
+
+    dispatcher.start()
+    dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
+
+    # A panel that fails to initialize is one output missing. Left to
+    # propagate it kills the process before the loop starts, and the service
+    # manager restarts into the same failure for as long as the hardware is
+    # broken.
+    assert healthy.seen == [(State.PLAYING, None)]

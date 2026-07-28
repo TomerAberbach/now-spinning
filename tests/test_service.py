@@ -50,13 +50,15 @@ def test_readiness_reaches_the_manager(manager):
     assert messages(manager) == ["READY=1"]
 
 
-def test_pings_are_rationed_to_half_the_watchdog_deadline(manager):
+def test_pings_are_rationed_to_a_quarter_of_the_watchdog_deadline(manager):
     notifier = notifier_for(manager, watchdog_us="60000000")  # 60 s deadline
 
     notifier.ping(now=1000.0)
     notifier.ping(now=1010.0)  # too soon
-    notifier.ping(now=1040.0)
+    notifier.ping(now=1016.0)
 
+    # A quarter, not the protocol's half: the loop's one blocking step can
+    # start just after a ping and must still finish inside what's left.
     assert messages(manager) == ["WATCHDOG=1", "WATCHDOG=1"]
 
 
@@ -89,3 +91,26 @@ def test_a_manager_that_stopped_listening_does_not_take_the_process_down(
     notifier.ready()
 
     assert notifier.enabled
+
+
+def test_pings_are_left_to_the_process_the_deadline_names(manager):
+    notifier = ServiceNotifier(
+        {
+            "NOTIFY_SOCKET": manager.getsockname(),
+            "WATCHDOG_USEC": "60000000",
+            "WATCHDOG_PID": "1",  # not us; we only inherited the environment
+        }
+    )
+
+    notifier.ping(now=1000.0)
+
+    assert messages(manager) == []
+
+
+def test_shutdown_is_announced_once_however_often_it_is_reported(manager):
+    notifier = notifier_for(manager)
+
+    notifier.stopping()  # from the signal handler, before teardown
+    notifier.stopping()  # and again on the way out
+
+    assert messages(manager) == ["STOPPING=1"]

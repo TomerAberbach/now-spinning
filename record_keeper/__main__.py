@@ -190,8 +190,14 @@ def main(argv: list[str] | None = None) -> int:
         refresher=refresher,
     )
 
+    notifier = ServiceNotifier()
+
     def _handle_signal(signum, _frame):
         journal.write(records.SessionSignal(signum=signum))
+        # Before the teardown rather than after it: stopping the sinks can take
+        # longer than the watchdog deadline, and until the manager is told this
+        # is a shutdown it reads the silence as a wedged loop and kills us.
+        notifier.stopping()
         orchestrator.stop()
 
     def _handle_refresh_signal(signum, _frame):
@@ -209,7 +215,6 @@ def main(argv: list[str] | None = None) -> int:
         recorder.start()
     if refresher is not None:
         refresher.start()
-    notifier = ServiceNotifier()
     notifier.ready()
     reason = "stopped"
     try:
