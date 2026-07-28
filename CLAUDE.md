@@ -27,6 +27,7 @@ uv run ruff check .                    # lint (CI gate)
 record_keeper/
   __main__.py        # CLI entry: parse args, load config, wire components, signals
   orchestrator.py    # the analysis/decision loop tying every subsystem together
+  offload.py         # DaemonExecutor + to_thread: blocking work, off the loop
   config.py          # pydantic-settings: config.toml + .env, validated at startup
   models.py          # State enum + Release/Track/Identification/NowPlaying/Transition
   service.py         # sd_notify readiness + watchdog pings (no-op outside systemd)
@@ -50,7 +51,7 @@ record_keeper/
                      # fonts/ + images/. screen.py (event -> Card/Status/Blank/Held,
                      # the one place now_playing's dict is read),
                      # sink.py (the EventSink: refresh policy,
-                     # worker thread, partial vs full), render.py (screen -> frame,
+                     # worker task, partial vs full), render.py (screen -> frame,
                      # quantized to 4 gray levels; progress band flattened to bilevel),
                      # playing.py + status.py (the two kinds of screen),
                      # typeset.py (type/spacing scale, measuring, wrapping, fitting),
@@ -58,8 +59,8 @@ record_keeper/
 tests/               # a package mirroring record_keeper's layout, one test_*.py
                      # per module; no hardware or network needed. Shared helpers
                      # sit at the root and import as `tests.<name>`: replay.py
-                     # drives the real Orchestrator.run over an example, stubbing
-                     # only the edges (clock, rms_dbfs, source, ACR, fetch);
+                     # drives the real Orchestrator.step over an example, stubbing
+                     # only the edges (clock, rms_dbfs, source, ACR, fetch, to_thread);
                      # goldens.py compares rendered screens to committed PNGs;
                      # paths.py locates examples/
 examples/            # real-session fixtures in journal format (see examples/readme.md);
@@ -122,16 +123,41 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   written at, so a `levels` record is no longer uniformly per-block: anything
   reading a trace (`fixture.load`, `export_example.level_trace`) must lay each
   record out at its own stride.
+- **The program is one asyncio loop, and blocking work goes to a thread**
+  (`offload.py`). Three things cannot be coroutines and are the reason the
+  executor exists: PortAudio's callback is a foreign C thread, the e-ink panel
+  is seconds of blocking SPI, and `discogs_client` is synchronous. Reach them
+  with `offload.to_thread`, never `asyncio.to_thread` — the executor matters.
+  Both a `ThreadPoolExecutor` and asyncio's default one join their workers at
+  interpreter exit, so the process cannot go down until the last job comes
+  back, while `DaemonExecutor`'s one-daemon-thread-per-job leaves a hung job
+  behind. An appliance the service manager is restarting has to be able to do
+  that. Homogeneity is at the orchestration layer only; underneath, blocking
+  work is still blocking — asyncio just stops the loop waiting on it.
+- **Offloaded work follows four staleness rules**, because the session moves
+  while it runs. (1) The coroutine closes over copies — the clip, the attempt,
+  the capture time — and never reads mutable orchestrator state. (2) Anything
+  compared against what we believed before is read fresh at apply, which is
+  why `context_before` is read there and not at submit. (3) Anything the
+  result anchors in time uses `captured_at`, never the moment it returned;
+  this is the one that corrupts data silently rather than failing (see the
+  identify bullet). (4) A loop-side guard is re-checked at apply — the
+  `epoch` counter, bumped on tracker reset, on the transition to `IDLE`, and
+  on each accepted seed — and a mismatch drops the result and journals
+  `work.stale`.
 - **Event sinks are the plugin point** (`notify/events.py`): anything reacting
   to playback events — the log, the webhook, a now-playing display — implements
   the `EventSink` protocol and joins the `EventDispatcher` list in
-  `__main__.py`. `handle()` runs on the analysis loop thread and must not
-  block; slow I/O belongs on a worker the sink owns (see `WebhookSink`). The
-  dispatcher isolates sink failures and chains each event to its predecessor.
+  `__main__.py`. `start`, `stop` and `handle` are all coroutines awaited on the
+  analysis loop, so `handle()` must not block it; slow I/O belongs on a task or
+  thread the sink owns (see `WebhookSink`). The dispatcher isolates sink
+  failures and chains each event to its predecessor.
 - **`sounddevice` and `discogs_client` are imported lazily** inside the functions
   that use them, not at module top, so the test suite and the file-replay path
   run without PortAudio/hardware or network. Keep new hardware/network imports
-  lazy too.
+  lazy too. `discogs_client` is also why `requests` is still a dependency —
+  nothing here imports it; everything of ours posts with `httpx2`, pinned
+  rather than floored because it is young and releasing fast.
 - **`audio.capture.AudioSource` is a Protocol**; `DeviceCapture` (live) and
   `FileSource` (WAV replay) are interchangeable. Anything reading audio should
   depend on the protocol, not a concrete source.
@@ -158,7 +184,23 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   once `playing` is confirmed — deferred `sample_s` so the ring buffer
   holds actual music rather than the needle drop, retried up to
   `identify_max_attempts`, then re-emits the `playing` webhook with the track
-  context. The `state/tracker.py` playhead advances side/track from the Discogs
+  context. The call is **submit/apply, never inline** (`_submit_identify` and
+  `_apply_identify`): a synchronous POST stopped the loop measuring audio, and
+  a stall as long as an inter-track gap made that gap vanish outright — no
+  silence, no resume, no boundary, no webhook. The clip goes out in one step
+  and the answer is weighed in a later one, on the loop, where `_accept`,
+  `_announce_seed` and `_segments.identified` all belong. **The seed is
+  anchored to `captured_at`, never to the moment the answer arrived**: ACR
+  measures its play offset against the clip it was sent, so anchoring to the
+  reply slides every track start later by the whole round trip and drags the
+  playhead, `at_end_of_side`, the overrun check and every observed duration
+  with it. A gap landing on an in-flight identify **cancels** it — the clip is
+  from before the gap and cannot be seeded into a side that has moved on — and
+  the existing resume path re-schedules on what is left of the attempt budget.
+  The cancelled call is **charged** to that budget: it went out and was paid
+  for, and a quiet track flapping in and out of silence would otherwise cancel
+  and re-schedule forever, spending an ACR call a flap without ever reaching
+  the cap that exists to stop exactly that. The `state/tracker.py` playhead advances side/track from the Discogs
   tracklist between identifications to keep API usage low: a resume past 95% of
   the expected duration advances locally, before 50% is the same track, and the
   ambiguous band between asks ACR to arbitrate (`Resume.VERIFY`, at most once

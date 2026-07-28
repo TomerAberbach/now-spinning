@@ -160,6 +160,38 @@ flowchart TD
 
 Identification itself ("identify once per track, then track locally"):
 
+- **Identification is submit/apply, not a call.** One step builds the clip,
+  journals `identify.request` and starts a task; the loop carries on measuring
+  audio while the task is out; a later step weighs whatever came back. It used
+  to be a blocking POST, and a stall as long as an inter-track gap made that
+  gap vanish outright — the machine never saw the quiet, so there was no
+  silence, no resume, no boundary and no webhook. Everything downstream of the
+  answer still happens on the loop: the score gates, the seed, the events, and
+  the journal-file placement.
+
+  ```mermaid
+  flowchart TD
+      DUE["identification due<br/>(and none already out)"] --> CLIP["build the clip<br/>journal identify.request"]
+      CLIP --> TASK["task: POST to ACR,<br/>then match the collection"]
+      CLIP --> LOOP["the loop keeps measuring<br/>levels, gaps, transitions"]
+      TASK --> BACK{"back, on a later step"}
+      BACK -->|"epoch moved"| STALE["drop; journal work.stale"]
+      BACK -->|"deadline passed"| TO["journal work.timed_out<br/>count the attempt, retry"]
+      BACK -->|"answer"| GATE["score gates → accept → seed → events"]
+      LOOP -->|"a gap is held"| CANCEL["cancel it; journal work.stale<br/>charge the attempt; the resume re-schedules"]
+  ```
+
+- The seed subtracts ACR's play offset from **when the clip was captured**,
+  never from when the answer arrived. The offset is measured against the clip,
+  so anchoring to the reply would push every track start later by the round
+  trip, and the playhead, `at_end_of_side`, the overrun check and every
+  observed duration with it.
+- A gap held while an identification is out **cancels** it: the clip is from
+  before the gap, and an answer about the previous track cannot be seeded into
+  a side that has moved on. The resume path re-schedules against post-gap
+  audio, on what is left of the budget: the cancelled call is charged to it,
+  because it was made either way, and a track flapping in and out of quiet
+  would otherwise re-schedule forever without ever reaching the cap.
 - Deferred `sample_s` after `playing` so the clip is music, not the needle
   drop; up to `identify_max_attempts` tries with growing, capped spacing
   (~12 s, 30 s, 54 s, 84 s, 120 s, 162 s) and full-ring clips on retries.

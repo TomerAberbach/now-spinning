@@ -180,6 +180,23 @@ zero offset.
 | `audio.stalled` | error | `detail` |
 | `audio.overruns` | warning | `total`, `since_last` |
 
+### Offloaded work
+
+Nothing that takes seconds runs in the analysis loop's own step any more, so
+these say what happened to work that ran beside it. `loop.behind` is the
+one to grep for on a live Pi: the loop falling a block behind is precisely the
+symptom that stopped the pipeline seeing inter-track gaps, and a session with
+none of these records is the evidence that it stayed gone. It is rationed to
+one a minute — a loaded Pi is behind on every block, and a record per block
+would be the loop reporting itself into being later still.
+
+| kind | level | payload |
+| --- | --- | --- |
+| `work.timed_out` | warning | `work`, `waited_s` |
+| `work.failed` | error | `work`, `error` |
+| `work.stale` | debug | `work`, `reason` |
+| `loop.behind` | warning | `behind_s` |
+
 ### Levels and state
 
 | kind | level | payload |

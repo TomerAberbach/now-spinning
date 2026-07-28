@@ -1151,10 +1151,7 @@ class Orchestrator:
             await self._handle(transition, now)
         if heartbeat is not None:
             # Reached only by a step that measured a frame and acted on it,
-            # which is what the service manager is watching for. Sent here
-            # rather than at the foot of the step so that the one part that
-            # blocks on the network starts with the whole watchdog deadline
-            # ahead of it.
+            # which is what the service manager is watching for.
             heartbeat()
         await self._apply_identify(now)
         await self._poll_identify(now)
@@ -1192,12 +1189,12 @@ class Orchestrator:
                 if behind > period:
                     # A busy Pi put us well behind. Catching up would only
                     # re-read audio already analyzed, so pick the cadence up
-                    # again from here — journaled, because falling behind is
-                    # exactly the symptom the concurrent identify removed, and
-                    # a run with none of these is the proof it stayed removed.
-                    # Rationed, though: a Pi loaded enough to stay behind is
-                    # behind on every block, and a warning per block is a
-                    # write and a terminal line making the loop later still.
+                    # again from here. Journaled because a loop that skips
+                    # blocks is a loop that can miss an inter-track gap, and
+                    # nothing else in a session would show it. Rationed,
+                    # though: a Pi loaded enough to stay behind is behind on
+                    # every block, and a warning per block is a write and a
+                    # terminal line making the loop later still.
                     if time.monotonic() >= report_behind_at:
                         journal.write(records.LoopBehind(behind_s=behind))
                         report_behind_at = time.monotonic() + _LOOP_BEHIND_REPORT_S
