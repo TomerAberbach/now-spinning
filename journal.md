@@ -138,6 +138,7 @@ zero offset.
 | --- | --- | --- |
 | `identify.scheduled` | debug | `reason`, `delay_s` |
 | `identify.deferred` | debug | `deferrals`, `delay_s` |
+| `identify.cooling_off` | debug | `remaining_s` |
 | `identify.request` | debug | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes` |
 | `identify.response` | debug | `matched`, `latency_ms`, `raw` |
 | `identify.no_match` | info | `attempt` |

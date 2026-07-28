@@ -155,6 +155,8 @@ class _FakeSource:
 
 
 class _FakeAcr:
+    cool_off_remaining_s = 0
+
     def __init__(self, ident):
         self._ident = ident
 
@@ -793,3 +795,59 @@ def test_a_refused_request_holds_no_identification_to_rematch():
 
     assert orchestrator._tracker.now_playing is None
     assert notifier.sent == []
+
+
+# -- an ACRCloud cool-off -------------------------------------------------------
+
+
+class _CoolingOffAcr(_FakeAcr):
+    """A client sitting out a refusal: it makes no call and returns nothing."""
+
+    def __init__(self, remaining_s):
+        super().__init__(None)
+        self.cool_off_remaining_s = remaining_s
+        self.calls = 0
+
+    def identify(self, wav):
+        self.calls += 1
+        return None
+
+
+def cooling_off_orchestrator(remaining_s):
+    acr = _CoolingOffAcr(remaining_s)
+    orchestrator = Orchestrator(
+        Config(),
+        source=_FakeSource(),
+        collection=_FakeCollection(None),
+        acr=acr,
+        events=EventDispatcher([FakeSink()]),
+    )
+    orchestrator._machine.state = State.PLAYING
+    return orchestrator, acr
+
+
+def test_a_cool_off_spends_no_identify_attempts():
+    orchestrator, acr = cooling_off_orchestrator(600.0)
+    orchestrator._schedule_identify(0.0, "needle_down")
+
+    for now in (12.0, 100.0, 400.0):
+        orchestrator._poll_identify(now)
+
+    # The call was never made, so an attempt spent here would reach nothing
+    # and leave the track unidentified once the cool-off lifts.
+    assert acr.calls == 0
+    assert orchestrator._pending_identify.attempts == 0
+
+
+def test_identification_resumes_when_the_cool_off_runs_out():
+    orchestrator, acr = cooling_off_orchestrator(60.0)
+    orchestrator._schedule_identify(0.0, "needle_down")
+
+    orchestrator._poll_identify(12.0)
+    assert orchestrator._pending_identify.due == 72.0  # the far side of it
+
+    acr.cool_off_remaining_s = 0
+    orchestrator._poll_identify(72.0)
+
+    assert acr.calls == 1
+    assert orchestrator._pending_identify.attempts == 1

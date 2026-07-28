@@ -108,20 +108,43 @@ def parse_response(payload: dict) -> Identification | None:
 class AcrClient:
     """Thin signed client over the ACRCloud identify endpoint."""
 
-    def __init__(self, config: AcrConfig, access_key: str, access_secret: str):
+    def __init__(
+        self,
+        config: AcrConfig,
+        access_key: str,
+        access_secret: str,
+        *,
+        session: requests.Session | None = None,
+    ):
         if not access_key or not access_secret:
             raise ValueError("ACR_ACCESS_KEY and ACR_ACCESS_SECRET are required")
         self._config = config
         self._access_key = access_key
         self._access_secret = access_secret
         self._url = f"https://{config.host}{_ENDPOINT}"
+        # One session for the process: identifies come minutes apart but a
+        # session lasts hours, and a fresh connection per call pays for DNS and
+        # a TLS handshake on a Pi every time. Name resolution in particular is
+        # not covered by ``timeout_s``, so making it rarer shortens the worst
+        # case the analysis loop can block for.
+        self._session = session or requests.Session()
         self._cool_off_until = 0.0
+
+    @property
+    def cool_off_remaining_s(self) -> float:
+        """Seconds until identification resumes; 0 when it isn't cooling off.
+
+        ACR has refused us and no call will be made until this runs out, which
+        a caller rationing identify attempts needs to know: an attempt spent
+        here reaches nothing.
+        """
+        return max(0.0, self._cool_off_until - time.monotonic())
 
     def identify(
         self, wav_bytes: bytes, *, timestamp: str | None = None
     ) -> Identification | None:
         """Identify a WAV clip. Returns ``None`` on no-match or soft errors."""
-        if time.monotonic() < self._cool_off_until:
+        if self.cool_off_remaining_s > 0:
             return None
         timestamp = timestamp or str(int(time.time()))
         signature = build_signature(self._access_key, self._access_secret, timestamp)
@@ -136,7 +159,7 @@ class AcrClient:
         files = {"sample": ("sample.wav", wav_bytes, "audio/wav")}
         started = time.monotonic()
         try:
-            response = requests.post(
+            response = self._session.post(
                 self._url, data=data, files=files, timeout=self._config.timeout_s
             )
             response.raise_for_status()

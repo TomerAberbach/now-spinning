@@ -98,15 +98,14 @@ class FakeAcrEndpoint:
         )
 
 
-def client_against(monkeypatch, payload):
+def client_against(payload):
     endpoint = FakeAcrEndpoint(payload)
-    monkeypatch.setattr(acrcloud.requests, "post", endpoint.post)
-    return AcrClient(AcrConfig(), "key", "secret"), endpoint
+    return AcrClient(AcrConfig(), "key", "secret", session=endpoint), endpoint
 
 
-def test_a_refused_request_stops_further_calls(monkeypatch):
+def test_a_refused_request_stops_further_calls():
     quota_exceeded = {"status": {"code": 3003, "msg": "limit exceeded"}}
-    client, endpoint = client_against(monkeypatch, quota_exceeded)
+    client, endpoint = client_against(quota_exceeded)
 
     results = [client.identify(b"wav") for _ in range(5)]
 
@@ -114,11 +113,22 @@ def test_a_refused_request_stops_further_calls(monkeypatch):
     assert endpoint.requests == 1
 
 
-def test_a_no_match_keeps_the_client_calling(monkeypatch):
+def test_a_no_match_keeps_the_client_calling():
     no_result = {"status": {"code": 1001, "msg": "No result"}}
-    client, endpoint = client_against(monkeypatch, no_result)
+    client, endpoint = client_against(no_result)
 
     results = [client.identify(b"wav") for _ in range(5)]
 
     assert results == [None] * 5
     assert endpoint.requests == 5
+
+
+def test_a_refusal_reports_how_long_identification_is_paused():
+    client, _ = client_against({"status": {"code": 3003, "msg": "limit exceeded"}})
+    assert client.cool_off_remaining_s == 0
+
+    client.identify(b"wav")
+
+    # The caller rations identify attempts and needs to know an attempt spent
+    # here would reach nothing.
+    assert 0 < client.cool_off_remaining_s <= acrcloud._COOL_OFF_S

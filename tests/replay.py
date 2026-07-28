@@ -53,6 +53,10 @@ class _TruthAcr:
     exercise the recovery paths.
     """
 
+    # A recorded session never replays a cool-off: the real client's refusals
+    # aren't part of what an example captures.
+    cool_off_remaining_s = 0
+
     def __init__(self, clock: dict, fixture: Fixture):
         self._clock = clock
         self._fixture = fixture

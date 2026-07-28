@@ -428,6 +428,15 @@ class Orchestrator:
             or now < pending.due
         ):
             return
+        cool_off_s = self._acr.cool_off_remaining_s
+        if cool_off_s > 0:
+            # ACR is refusing us and no call will be made, so this must not
+            # spend an attempt: a budget burned on calls that never happened
+            # leaves the track unidentified even once the cool-off lifts.
+            # Wait it out with the budget intact instead.
+            pending.due = now + cool_off_s
+            journal.write(records.IdentifyCoolingOff(remaining_s=round(cool_off_s, 1)))
+            return
         context_before = self._context_key()
         if self._identify(now, attempt=pending.attempts):
             self._pending_identify = None
