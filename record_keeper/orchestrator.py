@@ -902,57 +902,70 @@ class Orchestrator:
     def stop(self) -> None:
         self._running = False
 
-    def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
-        cfg = self._config
-        block_frames = frames_for(cfg.audio.block_ms / 1000, self._source.sample_rate)
-        period = cfg.audio.block_ms / 1000.0
-
+    def begin(self) -> None:
+        """Open the source and the sinks, ready for the first :meth:`step`."""
         self._source.start()
         self._events.start()
         self._running = True
         journal.write(records.SessionRunning(state=self._machine.state.value))
+
+    def end(self) -> None:
+        """Close what :meth:`begin` opened, flushing the level trace."""
+        self._running = False
+        self._flush_levels(self._floor.floor_dbfs if self._floor.learned else None)
+        self._source.stop()
+        self._events.stop()
+
+    def step(self, now: float, *, heartbeat: Callable[[], None] | None = None) -> None:
+        """Measure one block, act on it, and poll everything time-driven."""
+        cfg = self._config
+        block_frames = frames_for(cfg.audio.block_ms / 1000, self._source.sample_rate)
+        frame = self._source.read_latest(block_frames)
+        level = band_rms_dbfs(frame, cfg.audio.sample_rate)
+        if self._machine.state in _FLOOR_LEARN_STATES:
+            self._floor.update(level)
+        floor = self._floor.floor_dbfs if self._floor.learned else None
+        self._record_level(level, floor)
+        transition = self._machine.step(
+            level,
+            floor,
+            now,
+            at_end_of_side=self._tracker.at_end_of_side(now=now),
+            near_track_end=self._tracker.near_track_end(now=now),
+        )
+        if transition is not None:
+            journal.write(
+                records.StateTransition(
+                    prev=transition.prev.value,
+                    next=transition.next.value,
+                    at=transition.at.isoformat(),
+                    level_dbfs=level,
+                    floor=floor,
+                )
+            )
+            self._handle(transition, now)
+        if heartbeat is not None:
+            # Reached only by a step that measured a frame and acted on it,
+            # which is what the service manager is watching for. Sent here
+            # rather than at the foot of the step so that the one part that
+            # blocks on the network starts with the whole watchdog deadline
+            # ahead of it.
+            heartbeat()
+        self._poll_identify(now)
+        self._poll_new_releases(now)
+        self._check_overrun(now)
+        self._poll_run_out(now)
+        if self._segments is not None:
+            self._segments.poll(now)
+        self._report_overruns(now)
+
+    def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
+        period = self._config.audio.block_ms / 1000.0
+        self.begin()
         deadline = time.monotonic()
         try:
             while self._running:
-                now = time.monotonic()
-                frame = self._source.read_latest(block_frames)
-                level = band_rms_dbfs(frame, cfg.audio.sample_rate)
-                if self._machine.state in _FLOOR_LEARN_STATES:
-                    self._floor.update(level)
-                floor = self._floor.floor_dbfs if self._floor.learned else None
-                self._record_level(level, floor)
-                transition = self._machine.step(
-                    level,
-                    floor,
-                    now,
-                    at_end_of_side=self._tracker.at_end_of_side(now=now),
-                    near_track_end=self._tracker.near_track_end(now=now),
-                )
-                if transition is not None:
-                    journal.write(
-                        records.StateTransition(
-                            prev=transition.prev.value,
-                            next=transition.next.value,
-                            at=transition.at.isoformat(),
-                            level_dbfs=level,
-                            floor=floor,
-                        )
-                    )
-                    self._handle(transition, now)
-                if heartbeat is not None:
-                    # Reached only by a loop that measured a frame and acted on
-                    # it, which is what the service manager is watching for.
-                    # Sent here rather than at the foot of the loop so that the
-                    # one step that blocks on the network starts with the whole
-                    # watchdog deadline ahead of it.
-                    heartbeat()
-                self._poll_identify(now)
-                self._poll_new_releases(now)
-                self._check_overrun(now)
-                self._poll_run_out(now)
-                if self._segments is not None:
-                    self._segments.poll(now)
-                self._report_overruns(now)
+                self.step(time.monotonic(), heartbeat=heartbeat)
                 # A device that stopped delivering leaves the ring holding its
                 # last audio forever, which reads as a record frozen mid-state.
                 # Nothing in-process can revive it, so fail loudly and let the
@@ -977,7 +990,4 @@ class Orchestrator:
                 elif behind < 0:
                     time.sleep(-behind)
         finally:
-            self._running = False
-            self._flush_levels(self._floor.floor_dbfs if self._floor.learned else None)
-            self._source.stop()
-            self._events.stop()
+            self.end()

@@ -82,11 +82,20 @@ class _TruthAcr:
         return recorded[min(asked, len(recorded) - 1)]
 
     def identify(self, wav: bytes) -> Identification | None:
+        return self._answer_about(self._clock["now"])
+
+    def _answer_about(self, captured_at: float) -> Identification | None:
+        """What ACR said about the audio playing at ``captured_at``.
+
+        The clip, not the answer, is what fixes the moment: an offset read
+        against the moment the answer came back would stretch every track
+        start by however long the round trip took.
+        """
         self.calls += 1
         fixture = self._fixture
         if self.calls in fixture.acr_no_match:
             return None
-        truth = _truth_at(fixture.track_starts, self._clock["now"])
+        truth = _truth_at(fixture.track_starts, captured_at)
         if truth is None:
             return None
         start, position = truth
@@ -109,9 +118,34 @@ class _TruthAcr:
                 if answer and answer.duration_ms is not None
                 else track.duration_ms
             ),
-            play_offset_ms=int((self._clock["now"] - start) * 1000),
+            play_offset_ms=int((captured_at - start) * 1000),
             score=fixture.acr_scores.get(self.calls, score),
         )
+
+
+class _LatentAcr(_TruthAcr):
+    """Answers as :class:`_TruthAcr` does, but only after a network round trip.
+
+    A recorded example models ACR as free — the stub answers in the same
+    virtual instant it is asked — so nothing in the suite exercises what the
+    loop does while an identification is outstanding. A real identify uploads
+    ~190 KB from a Pi and waits on a service, which takes seconds: long
+    enough to span an entire inter-track gap.
+
+    The wait is measured on the replay clock. The clip is still fixed at the
+    moment it was captured, so the answer is about the audio actually sent.
+    """
+
+    def __init__(self, clock: dict, fixture: Fixture, latency_s: float):
+        super().__init__(clock, fixture)
+        self._latency_s = latency_s
+        #: The virtual moment the caller is free again; the driver reads it.
+        self.blocked_until = 0.0
+
+    def identify(self, wav: bytes) -> Identification | None:
+        captured_at = self._clock["now"]
+        self.blocked_until = captured_at + self._latency_s
+        return self._answer_about(captured_at)
 
 
 class _CapturingSink:
@@ -133,15 +167,25 @@ class _CapturingSink:
         self.events.append(entry)
 
 
-def drive(fixture: Fixture, make_sink, *, durations=None, segments=None):
-    """Replay an example through :meth:`Orchestrator.run`, into ``make_sink``.
+def drive(
+    fixture: Fixture, make_sink, *, durations=None, segments=None, acr_latency_s=0.0
+):
+    """Replay an example a block at a time, into ``make_sink``.
 
     Returns ``(sink, acr, machine)`` once the level trace is exhausted.
+
+    ``acr_latency_s`` gives the ACR stub a round trip on the replay clock;
+    with the loop blocked on it, the blocks that elapse meanwhile go
+    unmeasured, which is what an inter-track gap disappearing looks like.
     """
     clock = {"now": 0.0}
     levels = fixture.levels
     block_s = fixture.block_ms / 1000.0
-    acr = _TruthAcr(clock, fixture)
+    acr = (
+        _LatentAcr(clock, fixture, acr_latency_s)
+        if acr_latency_s
+        else _TruthAcr(clock, fixture)
+    )
     sink = make_sink(clock)
 
     def _index() -> int:
@@ -172,9 +216,10 @@ def drive(fixture: Fixture, make_sink, *, durations=None, segments=None):
         def read_seconds(self, seconds):
             return np.zeros((10, self.channels), dtype=np.int16)  # ACR stub ignores it
 
+    source = _LevelSource()
     orchestrator = Orchestrator(
         Config(),
-        _LevelSource(),
+        source,
         Collection([fixture.release]),
         acr,
         EventDispatcher([sink]),
@@ -182,31 +227,31 @@ def drive(fixture: Fixture, make_sink, *, durations=None, segments=None):
         segments=segments,
     )
 
-    # The loop sleeps once per block, so count sleeps and set the clock to an
-    # exact multiple — accumulating 0.1s drifts and shifts rounded event times.
-    ticks = {"n": 0}
-
-    def _sleep(_dt):
-        ticks["n"] += 1
-        clock["now"] = ticks["n"] * block_s
-
-    fake_time = mock.Mock()
-    fake_time.monotonic.side_effect = lambda: clock["now"]
-    fake_time.sleep.side_effect = _sleep
-    with (
-        mock.patch.object(_orchestrator, "time", fake_time),
-        mock.patch.object(
-            _orchestrator, "band_rms_dbfs", lambda frame, rate: levels[_index()]
-        ),
+    # The clock is set to an exact multiple of the block rather than
+    # accumulated — accumulating 0.1s drifts and shifts rounded event times.
+    with mock.patch.object(
+        _orchestrator, "band_rms_dbfs", lambda frame, rate: levels[_index()]
     ):
-        orchestrator.run()
+        orchestrator.begin()
+        try:
+            for tick in range(len(levels)):
+                clock["now"] = tick * block_s
+                if clock["now"] < getattr(acr, "blocked_until", 0.0):
+                    continue  # the loop is still inside a blocking identify
+                orchestrator.step(clock["now"])
+                if source.finished:
+                    break
+        finally:
+            orchestrator.end()
 
     return sink, acr, orchestrator._machine
 
 
-def simulate(fixture: Fixture, *, durations=None) -> dict:
+def simulate(fixture: Fixture, *, durations=None, acr_latency_s=0.0) -> dict:
     """Run one example through the pipeline; return its observable output."""
-    sink, acr, machine = drive(fixture, _CapturingSink, durations=durations)
+    sink, acr, machine = drive(
+        fixture, _CapturingSink, durations=durations, acr_latency_s=acr_latency_s
+    )
     return {
         "events": sink.events,
         "acr_calls": acr.calls,

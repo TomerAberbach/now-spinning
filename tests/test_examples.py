@@ -77,6 +77,68 @@ def test_a_track_the_session_never_asked_about_answers_confidently():
     assert answer.play_offset_ms == 12_000
 
 
+BLOCK_MS = 100
+QUIET_DBFS = -85.0
+MUSIC_DBFS = -30.0
+# What a 190 KB upload from a Pi and a fingerprint lookup cost, and squarely
+# inside the 2-5 s an inter-track gap runs for.
+ACR_LATENCY_S = 4.0
+
+
+def _side_with_its_gap_under_the_identify():
+    """A side whose first inter-track gap opens as the identify goes out.
+
+    Identification is scheduled a sample after playback is confirmed, so a
+    first track that ends a sample in puts the gap and the round trip on top
+    of each other — which is the one alignment where a blocking identify
+    costs a gap rather than a little latency.
+    """
+    lead_s, first_s, gap_s, second_s, tail_s = 5.0, 14.0, 4.0, 60.0, 30.0
+
+    def blocks(seconds: float, level: float) -> list[float]:
+        return [level] * int(seconds * 1000 / BLOCK_MS)
+
+    return fixture.Fixture(
+        release=Release(
+            discogs_id=1,
+            title="Test Pressing",
+            artist="Artist",
+            tracks=(
+                Track("A1", "A", 1, "One", int(first_s * 1000)),
+                Track("A2", "A", 2, "Two", int(second_s * 1000)),
+            ),
+        ),
+        block_ms=BLOCK_MS,
+        levels=[
+            *blocks(lead_s, QUIET_DBFS),
+            *blocks(first_s, MUSIC_DBFS),
+            *blocks(gap_s, QUIET_DBFS),
+            *blocks(second_s, MUSIC_DBFS),
+            *blocks(tail_s, QUIET_DBFS),
+        ],
+        track_starts=[(lead_s, "A1"), (lead_s + first_s + gap_s, "A2")],
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="the identify blocks the analysis loop; the concurrent one won't",
+)
+def test_a_gap_under_an_identify_is_still_seen():
+    """A round trip must not cost the gap it happens to span.
+
+    While an identification blocks the loop, no audio is measured, and a
+    block at least as long as an inter-track gap makes that gap vanish
+    outright: no silence, no resume, no track boundary, no webhook.
+    """
+    example_fixture = _side_with_its_gap_under_the_identify()
+
+    prompt = simulate(example_fixture)
+    slow = simulate(example_fixture, acr_latency_s=ACR_LATENCY_S)
+
+    assert prompt["events"] == slow["events"]
+
+
 def test_scripted_acr_failures_are_survived_by_retries():
     # Same session, but ACR misses the first two calls and scores the third
     # low-but-in-collection (the real Marbled session): the retry budget
