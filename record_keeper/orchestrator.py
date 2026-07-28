@@ -58,6 +58,13 @@ _ARBITRATION_MAX_ATTEMPTS = 3
 # (16 s+ across recorded sessions).
 _RUN_OUT_CONFIRM_S = 12.0
 
+# How often a growing dropped-block count is worth another journal record.
+# PortAudio can only count over/underruns on its callback thread, and they are
+# the signal a USB interface, cable or power supply is on its way out — but a
+# failing one drops blocks continuously, so the count is reported at a cadence
+# rather than per block.
+_OVERRUN_REPORT_INTERVAL_S = 60.0
+
 # Observed-duration capture. A same-track re-seed may sharpen the start
 # anchor a little (ACR offsets carry seconds of noise); moving it further
 # means a capped or wrong-edit offset, and nothing the span measures can be
@@ -156,6 +163,9 @@ class Orchestrator:
         # records would be most of the file's size for no added fidelity.
         self._level_batch: list[float] = []
         self._blocks_per_level_record = max(1, round(1000 / config.audio.block_ms))
+        # The dropped-block count last journaled, and when.
+        self._overruns_reported = 0
+        self._overruns_reported_at = 0.0
         # Identification waits until the ring buffer holds a full sample of
         # actual music; identifying at the playing transition would send ACR
         # mostly pre-music audio (lead-in groove, needle drop).
@@ -792,6 +802,21 @@ class Orchestrator:
             return
         self._flush_levels(floor)
 
+    def _report_overruns(self, now: float) -> None:
+        """Journal the source's dropped-block count while it keeps growing."""
+        total = self._source.overruns
+        if total == self._overruns_reported:
+            return
+        if now - self._overruns_reported_at < _OVERRUN_REPORT_INTERVAL_S:
+            return
+        journal.write(
+            records.AudioOverruns(
+                total=total, since_last=total - self._overruns_reported
+            )
+        )
+        self._overruns_reported = total
+        self._overruns_reported_at = now
+
     def _flush_levels(self, floor: float | None) -> None:
         if not self._level_batch:
             return
@@ -856,6 +881,7 @@ class Orchestrator:
                 self._poll_new_releases(now)
                 self._check_overrun(now)
                 self._poll_run_out(now)
+                self._report_overruns(now)
                 # A device that stopped delivering leaves the ring holding its
                 # last audio forever, which reads as a record frozen mid-state.
                 # Nothing in-process can revive it, so fail loudly and let the

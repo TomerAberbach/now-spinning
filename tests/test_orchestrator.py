@@ -1,8 +1,11 @@
 """Gap webhook suppression: spurious gaps are silent, real gaps are emitted."""
 
+import json
+
 import numpy as np
 import pytest
 
+from record_keeper import journal
 from record_keeper.audio.capture import AudioStalled
 from record_keeper.catalog.discogs import Match
 from record_keeper.config import Config
@@ -147,6 +150,7 @@ def test_gap_escalating_to_stopped_emits_gap_first():
 
 class _FakeSource:
     sample_rate = 8_000
+    overruns = 0
 
     def read_seconds(self, seconds):
         import numpy as np
@@ -635,6 +639,7 @@ class SilentSource:
     sample_rate = 44100
     channels = 2
     finished = False
+    overruns = 0
 
     def __init__(self, *, stalled: bool):
         self.stalled = stalled
@@ -851,3 +856,51 @@ def test_identification_resumes_when_the_cool_off_runs_out():
 
     assert acr.calls == 1
     assert orchestrator._pending_identify.attempts == 1
+
+
+# -- a capture interface dropping blocks ----------------------------------------
+
+
+class _DroppingSource(SilentSource):
+    def __init__(self):
+        super().__init__(stalled=False)
+        self.overruns = 0
+
+
+def journaled_overruns(tmp_path) -> list[dict]:
+    journal.close()
+    return [
+        json.loads(line)
+        for line in (tmp_path / "session.jsonl").read_text().splitlines()
+        if json.loads(line)["kind"] == "audio.overruns"
+    ]
+
+
+def overrun_orchestrator(tmp_path, source):
+    journal.configure(tmp_path / "session.jsonl")
+    return Orchestrator(
+        Config(), source, collection=None, acr=None, events=EventDispatcher([])
+    )
+
+
+def test_dropped_blocks_are_journaled_as_the_count_grows(tmp_path):
+    source = _DroppingSource()
+    orchestrator = overrun_orchestrator(tmp_path, source)
+
+    source.overruns = 3
+    orchestrator._report_overruns(now=100.0)
+    source.overruns = 5
+    orchestrator._report_overruns(now=120.0)  # inside the reporting interval
+    orchestrator._report_overruns(now=200.0)
+
+    reported = journaled_overruns(tmp_path)
+    assert [(r["total"], r["since_last"]) for r in reported] == [(3, 3), (5, 2)]
+
+
+def test_a_healthy_interface_journals_nothing(tmp_path):
+    orchestrator = overrun_orchestrator(tmp_path, _DroppingSource())
+
+    orchestrator._report_overruns(now=100.0)
+    orchestrator._report_overruns(now=500.0)
+
+    assert journaled_overruns(tmp_path) == []

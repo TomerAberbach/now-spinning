@@ -35,6 +35,7 @@ class AudioSource(Protocol):
     channels: int
     finished: bool  # True once a finite source is exhausted (always False live)
     stalled: bool  # True once the source has stopped delivering audio
+    overruns: int  # blocks the source has reported dropping (always 0 offline)
 
     def start(self) -> None: ...
 

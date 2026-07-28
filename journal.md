@@ -118,6 +118,7 @@ zero offset.
 | `collection.loaded` | info | `releases` |
 | `source.exhausted` | info | — |
 | `audio.stalled` | error | `detail` |
+| `audio.overruns` | warning | `total`, `since_last` |
 
 ### Levels and state
 

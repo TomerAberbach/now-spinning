@@ -120,6 +120,7 @@ def drive(fixture: Fixture, make_sink, *, durations=None):
         sample_rate = 44100
         channels = 2
         stalled = False
+        overruns = 0
 
         def __init__(self):
             self.finished = False

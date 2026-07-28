@@ -25,6 +25,7 @@ class FileSource:
     """
 
     stalled = False  # a file always delivers; it runs out instead
+    overruns = 0  # nothing to drop: the audio is already in memory
 
     def __init__(self, path: str, *, loop: bool = False):
         with wave.open(path, "rb") as wav:

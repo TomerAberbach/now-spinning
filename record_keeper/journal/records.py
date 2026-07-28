@@ -177,6 +177,19 @@ class AudioStalled(Record):
         )
 
 
+@dataclass(frozen=True)
+class AudioOverruns(Record):
+    kind = "audio.overruns"
+    level = logging.WARNING
+    total: int
+    since_last: int
+
+    def message(self) -> str:
+        return "Capture dropped blocks; the interface may be failing" + _detail(
+            total=self.total, since_last=self.since_last
+        )
+
+
 # -- levels and state ---------------------------------------------------------
 
 
