@@ -70,6 +70,13 @@ class StateConfig(BaseModel):
     # any lead-in groove, since the cost of giving up early is a missed first
     # track, while never giving up parks the machine in needle_down for good.
     needle_down_timeout_s: float = 30.0
+    # Music with no gap at all for this long is not a record side: it is a
+    # locked groove, or a line input left connected to something that isn't the
+    # turntable. Nothing else ends `playing` without the music stopping, so
+    # without this the state is held for as long as the source lasts. Well
+    # clear of the longest LP side (~30 min), since giving up early on a
+    # gapless side would drop a record that really is playing.
+    playing_timeout_s: float = 45.0 * 60.0
 
     @field_validator("music_threshold_dbfs")
     @classmethod
@@ -118,6 +125,15 @@ class StateConfig(BaseModel):
         make deadband lead-in grooves the stricter case."""
         if self.needle_down_timeout_s < self.idle_confirm_silence_s:
             raise ValueError("needle_down_timeout_s must be >= idle_confirm_silence_s")
+        return self
+
+    @model_validator(mode="after")
+    def playing_is_the_most_patient_timeout(self) -> StateConfig:
+        """Both timeouts give up on an input that never ends, but music is far
+        better evidence of a record than signal is; giving up on it sooner than
+        on mere signal would have the machine trust the weaker one longer."""
+        if self.playing_timeout_s <= self.needle_down_timeout_s:
+            raise ValueError("playing_timeout_s must be > needle_down_timeout_s")
         return self
 
 

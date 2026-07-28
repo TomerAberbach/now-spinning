@@ -81,6 +81,7 @@ gap_max_silence_s = 4.0
 run_out_min_silence_s = 6.0
 idle_confirm_silence_s = 8.0
 needle_down_timeout_s = 30.0       # signal that never becomes music: hum, not a needle
+playing_timeout_s = 2700.0         # music with no gap for longer than any side: a locked groove
 
 [journal]
 # The session journal: one JSONL record per thing that happens, on the audio's

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+from enum import Enum, auto
 
 from ..config import StateConfig
 from ..models import State, Transition
@@ -36,6 +37,23 @@ _TRACK_END_MUSIC_MAX_FRACTION = 0.08
 # run ≥ ~0.25 of frames above it, while real gaps and run-out grooves (with
 # their click spikes and swish) stay ≤ ~0.15.
 _QUIET_MUSIC_MAX_FRACTION = 0.2
+
+
+class _Rejected(Enum):
+    """Why the input was sent back to idle, and what it takes to believe again.
+
+    Both are inputs that never stopped: the machine cannot wait them out, so it
+    gives up and records what it gave up on. They differ in what would change
+    its mind, which is the difference between the two timeouts.
+    """
+
+    # Signal that never became music. Real music is still a needle drop, so a
+    # record put on over the hum plays one music debounce later than usual.
+    SIGNAL = auto()
+    # Music that outlasted any real side. It is a locked groove or a line input
+    # left connected to something else, and more of it is not evidence: only
+    # quiet clears this.
+    MUSIC = auto()
 
 
 @dataclass(frozen=True)
@@ -192,9 +210,9 @@ class StateMachine:
         # Musicish-frame density while playing: tells quiet passages (which
         # keep poking above the groove-noise bound) from real gaps/run-out.
         self._quiet_music = _RollingDensity(config.gap_max_silence_s)
-        # Set when a needle_down times out: the signal that raised it is the
-        # system's own noise, so mere signal no longer buys another one.
-        self._stale_signal = False
+        # Set when a state times out on an input that never ends; cleared when
+        # the input finally goes quiet.
+        self._rejected: _Rejected | None = None
 
     def step(
         self,
@@ -228,12 +246,17 @@ class StateMachine:
 
     def _step_idle(self, frame: _Frame, now: float) -> Transition | None:
         if frame.quiet:
-            # The input fell quiet, so whatever failed to become music is
-            # gone and the next onset is worth believing again.
+            # The input fell quiet, so whatever the machine gave up on is gone
+            # and the next onset is worth believing again.
             self._signal.reset()
-            self._stale_signal = False
+            self._rejected = None
             return None
-        if self._stale_signal:
+        if self._rejected is _Rejected.MUSIC:
+            # Music already ran past the length of any side without a single
+            # gap. More of it says the same thing, so nothing but quiet gets
+            # out of idle.
+            return None
+        if self._rejected is _Rejected.SIGNAL:
             # This signal already sat out a whole needle_down without becoming
             # music, so it is the system humming, not a needle in a groove.
             # Only real music gets out of idle until the input goes quiet.
@@ -256,7 +279,7 @@ class StateMachine:
                 # hum, a ground loop, a turntable left running. Quiet is
                 # otherwise the only way out, so this holds needle_down for as
                 # long as the noise lasts — which is to say forever.
-                self._stale_signal = True
+                self._rejected = _Rejected.SIGNAL
                 return self._to(State.IDLE, now)
         elif self._quiet.elapsed(now) >= cfg.idle_confirm_silence_s:
             # Onset was a false alarm; settle back to idle.
@@ -267,6 +290,14 @@ class StateMachine:
         self, frame: _Frame, now: float, at_end_of_side: bool, near_track_end: bool
     ) -> Transition | None:
         cfg = self._config
+        if self._state_elapsed(now) >= cfg.playing_timeout_s:
+            # Music running this long with no gap at all is not a side: it is a
+            # locked groove, or a line input left connected to something that
+            # is not the turntable. Every other exit from playing needs the
+            # music to stop, and this one never does, so the state would be
+            # held for as long as the source lasts — which is to say forever.
+            self._rejected = _Rejected.MUSIC
+            return self._to(State.IDLE, now)
         self._quiet_music.count(frame.musicish, now)
         if near_track_end and not at_end_of_side:
             # The track should end soon: a window where music-frame density

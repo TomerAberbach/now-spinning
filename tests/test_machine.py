@@ -331,3 +331,69 @@ def test_quiet_restores_belief_in_a_bare_signal():
     )
 
     assert order == [State.NEEDLE_DOWN, State.IDLE, State.NEEDLE_DOWN]
+
+
+# Shortened so the test doesn't have to drive 45 minutes of frames; must stay
+# above needle_down_timeout_s, which the config validates.
+BRIEF_SIDE = StateConfig(playing_timeout_s=60.0)
+
+
+def test_music_that_never_gaps_gives_up_on_playing():
+    machine = StateMachine(BRIEF_SIDE)
+
+    order = drive(machine, [(MUSIC, 70.0, False)])
+
+    # A locked groove, or a line input left connected to something that isn't
+    # the turntable: nothing else ends playing without the music stopping.
+    assert order == [State.NEEDLE_DOWN, State.PLAYING, State.IDLE]
+
+
+def test_music_given_up_on_does_not_start_playing_again():
+    machine = StateMachine(BRIEF_SIDE)
+
+    order = drive(machine, [(MUSIC, 600.0, False)])
+
+    # Unlike a bare signal, more music is not evidence: it says exactly what
+    # the machine already rejected.
+    assert order == [State.NEEDLE_DOWN, State.PLAYING, State.IDLE]
+
+
+def test_quiet_restores_belief_in_music():
+    machine = StateMachine(BRIEF_SIDE)
+
+    order = drive(
+        machine,
+        [
+            (MUSIC, 70.0, False),  # gapless: playing, then given up on
+            (SILENCE, 1.0, False),  # the needle is lifted
+            (MUSIC, 5.0, False),  # the next record plays normally
+        ],
+    )
+
+    assert order == [
+        State.NEEDLE_DOWN,
+        State.PLAYING,
+        State.IDLE,
+        State.NEEDLE_DOWN,
+        State.PLAYING,
+    ]
+
+
+def test_an_ordinary_gap_restarts_the_patience_for_a_side():
+    machine = StateMachine(BRIEF_SIDE)
+
+    order = drive(
+        machine,
+        [
+            (MUSIC, 40.0, False),  # most of the timeout, then a real gap
+            (SURFACE, 2.0, False),
+            (MUSIC, 40.0, False),  # the next track gets the whole window again
+        ],
+    )
+
+    assert order == [
+        State.NEEDLE_DOWN,
+        State.PLAYING,
+        State.SILENCE,
+        State.PLAYING,
+    ]

@@ -57,10 +57,11 @@ catch.
 stateDiagram-v2
     [*] --> idle
     idle --> needle_down: signal ≥ needle_drop_debounce_s
-    idle --> needle_down: sustained music (1), once signal alone is stale (3)
+    idle --> needle_down: sustained music (1), once signal alone is rejected (3)
     needle_down --> playing: sustained music (1)
     needle_down --> idle: quiet ≥ idle_confirm_silence_s (false alarm)
     needle_down --> idle: no music within needle_down_timeout_s (3)
+    playing --> idle: no gap within playing_timeout_s (3)
     playing --> silence: gap detected (2)
     playing --> run_out_groove: end of side + no music ≥ run_out_min_silence_s + surface noise
     playing --> stopped: end of side + true silence ≥ idle_confirm_silence_s
@@ -88,14 +89,22 @@ thump or a lone crackle never reads as playback.
 The end-of-side run-out rule carries the same musicish-fraction gate, so a
 last track's quiet ending doesn't read as the run-out groove.
 
-**(3) Stale signal**: `needle_down` is entered on signal but can only be left
-on *music* or on *quiet*, so a level parked in the deadband — hum, a ground
-loop, a turntable left running — satisfies neither and holds the state for as
-long as the noise does. `needle_down_timeout_s` (30 s, generous next to any
-lead-in groove) gives up and returns to `idle`, marking that signal stale:
-until the input goes quiet again, only sustained music leaves `idle`, so the
-same noise raises one `needle_down` rather than one every timeout. A record
-put on over the hum still plays, one music debounce later than usual.
+**(3) Giving up on an input that never ends**: two states are entered on a
+level and can only be left when that level changes, so an input that never
+changes holds them for as long as it lasts. Each has a timeout back to `idle`,
+and `idle` remembers what it gave up on until the input finally goes quiet —
+so the same noise raises one transition rather than one every timeout.
+
+| State | Timeout | What it catches | What gets out of `idle` afterwards |
+|---|---|---|---|
+| `needle_down` | `needle_down_timeout_s` (30 s) | signal that never becomes music: hum, a ground loop, a turntable left running | sustained music — a record put on over the hum still plays, one music debounce later than usual |
+| `playing` | `playing_timeout_s` (45 min) | music with no gap at all: a locked groove, or a line input left connected to something that isn't the turntable | nothing; more music says the same thing, so only quiet clears it |
+
+`needle_down`'s timeout is the generous one next to any lead-in groove;
+`playing`'s is well clear of the longest LP side, since the cost of giving up
+early is dropping a record that really is playing. `playing → idle` is
+produced by nothing else, so the `state.transition` record identifies it
+without a reason field.
 
 "End of side" and "near track end" come from the tracker: **end of side**
 means the playhead is in the tail (≥ 80%) of the side's last track (the whole

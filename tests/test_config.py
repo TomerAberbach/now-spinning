@@ -36,6 +36,11 @@ def test_quiet_windows_must_escalate():
         StateConfig(gap_max_silence_s=7.0, run_out_min_silence_s=6.0)
 
 
+def test_playing_must_be_given_more_patience_than_bare_signal():
+    with pytest.raises(ValidationError):
+        StateConfig(needle_down_timeout_s=60.0, playing_timeout_s=45.0)
+
+
 def test_collection_score_bar_cannot_exceed_the_strict_bar():
     with pytest.raises(ValidationError):
         AcrConfig(min_score=50.0, min_score_in_collection=60.0)
