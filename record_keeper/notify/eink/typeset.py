@@ -16,8 +16,8 @@ from ...config import EinkConfig
 _FONT_DIR = Path(__file__).parent / "fonts"
 SERIF_DISPLAY = "DMSerifDisplay-Regular.ttf"  # big title
 SERIF_TEXT = "InstrumentSerif-Regular.ttf"  # album, next-track title
-MONO = "SpaceMono-Regular.ttf"  # technical labels
-MONO_BOLD = "SpaceMono-Bold.ttf"  # artist, times
+MONO = "JetBrainsMono-Regular.ttf"  # technical labels, times
+MONO_BOLD = "JetBrainsMono-Bold.ttf"  # artist
 
 # Spacing scale. Every gap in the layout is a step on it, expressed as a
 # fraction of panel height so one step is the same physical distance
