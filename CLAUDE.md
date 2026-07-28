@@ -42,7 +42,8 @@ record_keeper/
                      # fonts/ + images/. screen.py (event -> Card/Status/Blank/Held,
                      # the one place now_playing's dict is read),
                      # sink.py (the EventSink: refresh policy,
-                     # worker thread, partial vs full), render.py (screen -> frame),
+                     # worker thread, partial vs full), render.py (screen -> frame,
+                     # quantized to 4 gray levels; progress band flattened to bilevel),
                      # playing.py + status.py (the two kinds of screen),
                      # typeset.py (type/spacing scale, measuring, wrapping, fitting),
                      # icons.py, display.py (the panel), selftest.py (python -m ...)
@@ -135,6 +136,32 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
 - **The collection fetch keeps only vinyl** (`_is_vinyl`): a CD entry of the
   same album ties the fuzzy match and brings a sideless, often duration-less
   tracklist that starves the timing model.
+- **The panel's two waveforms disagree about which bit is ink.** Under the
+  bilevel waveform the "new" RAM bank alone is the image and a set bit is
+  paper; under 4-gray the `(0x24, 0x26)` pair is a two-bit level with the
+  opposite polarity (white `(0,0)`, black `(1,1)`). Black and white land on
+  matching bits, so a strictly bilevel region survives inside a gray frame —
+  which is the whole reason the progress band can still be partial-refreshed.
+  **A partial update drives the whole panel, not the rows `_address_band`
+  addresses**: the RAM window only says where written bytes land. What spares
+  the rest of the screen is that both banks already agree there, holding each
+  pixel at what it already shows. So after a gray frame `_render_gray`
+  rewrites *the whole frame*, flattened to one bit in the bilevel polarity,
+  into both banks (RAM only, no update). Resyncing only the band leaves paper
+  at `(0,0)`, which the bilevel waveform reads as black-holding-black and
+  drives dark, and the picture creeps into its own negative as the bar ticks.
+  Don't let a midtone into the band, and don't narrow that resync back to it.
+  That alone isn't enough, though: flattening makes every gray count as
+  *unchanged*, and stock, unchanged does not mean undriven — `Lut_Partial`'s
+  five ten-byte rows are the per-transition waveforms, and the held rows 0
+  (black→black, `0x15`) and 3 (white→white, `0x08`) both carry drive, enough
+  to take a held midtone the rest of the way to its pole on the first tick.
+  So `_holding_lut` zeroes those two rows and `_render_gray` loads it after
+  `init_Part`. Row 2 (white→black) is the bar's own growth and must stay.
+  The bilevel path keeps the stock waveform, where that drive is invisible and
+  helps hold a black solid. Waveshare's own
+  `getbuffer_4Gray`/`display_4Gray` are unused: the first collapses two levels
+  into one, and the second sends 163,200 single-byte SPI writes.
 - **`state-machine.md` mirrors the detection code.** When changing transition
   rules in `state/machine.py`, resume/identify behavior in `orchestrator.py`
   or `state/tracker.py`, or their config keys, update the diagrams and tables

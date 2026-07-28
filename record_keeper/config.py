@@ -181,6 +181,13 @@ class EinkConfig(BaseModel):
     # rather than crashing.
     driver: str = "epd13in3k"
     rotate: int = 0  # quarter turn applied to the rendered frame
+    # Render text antialiased into the panel's four gray levels rather than
+    # bilevel. At 88 PPI a bilevel grid quantizes a serif's hairlines to one
+    # pixel or none, which reads as uneven stroke weight; four levels carry the
+    # partial coverage instead. Full refreshes go through the 4-gray waveform,
+    # which is slower and flashes more; the progress bar's band stays bilevel so
+    # it keeps its flash-free partial refresh.
+    grayscale: bool = True
     # TrueType font for the big title, replacing the bundled display serif.
     # A font that fails to load falls back to PIL's built-in bitmap font.
     font_path: Path | None = None

@@ -26,6 +26,23 @@ _CLEAR_CYCLES = 3
 # character device; these write the pin registers behind its back.
 _PIN_TOOLS = ("pinctrl", "raspi-gpio")
 
+# The panel holds two one-bit RAM banks. Under the bilevel waveform the "new"
+# bank alone is the image and a set bit is paper; under the 4-gray waveform the
+# pair is a two-bit level and the polarity is the other way up. These are the
+# 4-gray bank bits per level, darkest first, read out of the driver's own
+# display_4Gray and confirmed against the panel with ``--gray``: the middle
+# two are the pair whose order only the panel's lookup table knows. Black and
+# white land on matching bits, which is what lets a bilevel band survive in a
+# 4-gray frame.
+_GRAY_NEW = (1, 0, 1, 0)
+_GRAY_OLD = (1, 1, 0, 0)
+
+# The partial waveform is five ten-byte rows — one per transition between the
+# banks' old and new bit, then VCOM. These two are the rows for a pixel whose
+# bit did not change: black holding black, and white holding white.
+_LUT_ROW = 10
+_LUT_HELD_ROWS = (0, 3)
+
 
 def _drive_pin(pin: int, level: str) -> bool:
     """Drive a GPIO pin high ("dh") or low ("dl"). False if no tool worked."""
@@ -41,6 +58,57 @@ def _drive_pin(pin: int, level: str) -> bool:
             continue
         return True
     return False
+
+
+def _levels(image, width: int, height: int):
+    """The image as a row-major array of level indices, or None if it isn't in
+    the panel's own orientation.
+
+    A rotation that swaps the axes leaves the driver's own packing as the only
+    thing that knows how to transpose it, so the fast paths stand aside.
+    """
+    import numpy as np
+
+    if image.size != (width, height):
+        return None
+    return np.asarray(image.convert("L"), dtype=np.uint8) >> 6
+
+
+def _pack_mono(levels) -> bytes:
+    """Pack level indices into the bilevel waveform's bank: a set bit is paper."""
+    import numpy as np
+
+    return np.packbits(levels >= 2, axis=1).tobytes()
+
+
+def _pack_gray(levels) -> tuple[bytes, bytes]:
+    """Pack level indices into the 4-gray waveform's pair of banks."""
+    import numpy as np
+
+    new = np.array(_GRAY_NEW, dtype=np.uint8)[levels]
+    old = np.array(_GRAY_OLD, dtype=np.uint8)[levels]
+    return np.packbits(new, axis=1).tobytes(), np.packbits(old, axis=1).tobytes()
+
+
+def _holding_lut(epd):
+    """The partial waveform with its two no-change transitions zeroed.
+
+    Stock, "black holds black" carries a real drive (0x15) and "white holds
+    white" a lighter one, which is invisible on a panel that is already pure
+    black and white and ruinous on one that isn't: a gray pixel's two banks
+    agree, so it counts as unchanged, and the drive it is given for holding
+    still takes it the rest of the way to the pole it was nearest. That is a
+    frame's antialiasing gone on the first tick of the bar. Undriven, a pixel
+    simply keeps its charge, which is what holding ought to mean; the bar's own
+    white-to-black growth is a different row and is left alone.
+    """
+    stock = getattr(epd, "Lut_Partial", None)
+    if stock is None:
+        return None
+    lut = list(stock)
+    for row in _LUT_HELD_ROWS:
+        lut[row * _LUT_ROW : (row + 1) * _LUT_ROW] = [0x00] * _LUT_ROW
+    return lut
 
 
 class Display(Protocol):
@@ -114,19 +182,68 @@ class WaveshareDisplay:
         self._cs_parked = False
 
     def render_full(self, image) -> None:
-        # display_Base flashes once and registers this frame as the base for
-        # subsequent partials; init_Part then arms partial-refresh mode.
+        levels = _levels(image, self.width, self.height)
+        # Only a frame that actually carries a midtone is worth the 4-gray
+        # waveform; a blank or bilevel one keeps the faster, calmer bilevel path.
+        gray = levels is not None and bool((levels % 3).any())
         self._wake_bus()
-        buffer = self._epd.getbuffer(image)
         self._epd.init()
         if self._slept:
             # The manual notes the first refresh after deep sleep can be
             # unclean; clear once on wake.
             self._epd.Clear()
             self._slept = False
-        self._epd.display_Base(buffer)
-        self._epd.init_Part()
+        if gray:
+            self._render_gray(levels)
+        else:
+            # display_Base flashes once and registers this frame as the base for
+            # subsequent partials; init_Part then arms partial-refresh mode.
+            buffer = (
+                _pack_mono(levels) if levels is not None else self._epd.getbuffer(image)
+            )
+            self._epd.display_Base(buffer)
+            self._epd.init_Part()
         self._partial_armed = True
+
+    def _render_gray(self, levels) -> None:
+        """Draw a frame through the 4-gray waveform, then re-arm partials.
+
+        A partial update refreshes the whole panel, not the addressed rows: the
+        RAM window says where the written bytes land, nothing more. What spares
+        the rest of the screen is that both banks already agree there, so every
+        pixel outside the bar is held at the value it is already showing.
+
+        A gray frame breaks that twice over. The two waveforms disagree about
+        which bit is ink, so it leaves paper at (0, 0), which the bilevel
+        waveform reads as black holding black and drives dark, and ink at
+        (1, 1), which it lightens: the picture turns into its own negative as
+        the bar ticks. So the banks are rewritten with the frame flattened to
+        one bit, in the polarity the bilevel waveform expects, RAM only and
+        with no update — the panel goes on showing its grays while the
+        bookkeeping agrees with what a partial will assume it finds.
+
+        That leaves every gray counting as a pixel that did not change, which
+        is only worth anything if not changing means not being driven; stock,
+        it doesn't (see :func:`_holding_lut`), and the frame flattens to match
+        its own bookkeeping on the first tick. So the held rows of the partial
+        waveform are zeroed too, and the two together are what keep the grays.
+        """
+        new, old = _pack_gray(levels)
+        self._epd.init_4GRAY()
+        self._epd.send_command(0x24)
+        self._epd.send_data2(new)
+        self._epd.send_command(0x26)
+        self._epd.send_data2(old)
+        self._epd.TurnOnDisplay_4GRAY()
+        self._epd.init_Part()
+        held = _holding_lut(self._epd)
+        if held is not None:
+            self._epd.Lut(held)  # after init_Part, which loads the stock one
+        flattened = _pack_mono(levels)
+        for command in (0x24, 0x26):
+            self._address_band(0, self.height)
+            self._epd.send_command(command)
+            self._epd.send_data2(flattened)
 
     def render_partial(self, image, box: tuple[int, int, int, int]) -> None:
         if not self._partial_armed:
@@ -135,7 +252,8 @@ class WaveshareDisplay:
         _, y0, _, y1 = box  # the band spans the full width; only rows vary
         self._wake_bus()
         epd = self._epd
-        buffer = epd.getbuffer(image)
+        levels = _levels(image, self.width, self.height)
+        buffer = _pack_mono(levels) if levels is not None else epd.getbuffer(image)
         stride = self.width // 8
         self._address_band(y0, y1)
         epd.send_command(0x24)  # write the band's rows to the new-image bank

@@ -31,7 +31,11 @@ def paste_icon(image, name: str, cx: int, cy: int, height: int) -> None:
     icon = _icon(name)
     size = (max(1, round(icon.width * height / icon.height)), max(1, height))
     scaled = icon.resize(size, Image.LANCZOS)
-    # The artwork is black on transparent, so alpha is its silhouette; threshold
-    # it to a hard 1-bit mask rather than letting antialiased edges dither.
-    mask = scaled.getchannel("A").point(lambda v: 255 if v >= 128 else 0, mode="1")
+    # The artwork is black on transparent, so alpha is its silhouette. A panel
+    # carrying gray takes it as it is, and the disc's curves come out as smooth
+    # as the type beside them; a bilevel one has to threshold it, since there
+    # the alternative is a dithered edge.
+    mask = scaled.getchannel("A")
+    if image.mode != "L":
+        mask = mask.point(lambda v: 255 if v >= 128 else 0, mode="1")
     image.paste(0, (cx - size[0] // 2, cy - size[1] // 2), mask)

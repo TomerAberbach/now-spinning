@@ -16,7 +16,13 @@ from record_keeper.notify.eink import (
     playing,
     status,
 )
-from record_keeper.notify.eink.display import _CLEAR_CYCLES
+from record_keeper.notify.eink.display import (
+    _CLEAR_CYCLES,
+    _LUT_HELD_ROWS,
+    _LUT_ROW,
+    _levels,
+    _pack_mono,
+)
 from record_keeper.notify.eink.screen import (
     BLANK_STATES,
     Blank,
@@ -142,14 +148,40 @@ def sink_with(display, config=None):
 # -- rendering ----------------------------------------------------------------
 
 
-def test_playing_frame_is_one_bit_panel_sized_with_a_full_width_band():
-    frame = Renderer(480, 320, config=EinkConfig()).frame(card())
+@pytest.mark.parametrize(
+    "grayscale,mode,ink", [(True, "L", (0, 255)), (False, "1", (0, 1))]
+)
+def test_playing_frame_is_panel_sized_with_a_full_width_band(grayscale, mode, ink):
+    config = EinkConfig(grayscale=grayscale)
+    frame = Renderer(480, 320, config=config).frame(card())
 
-    assert frame.image.mode == "1"
+    assert frame.image.mode == mode
     assert frame.image.size == (480, 320)
-    assert frame.image.getextrema() == (0, 1)  # ink was drawn
+    assert frame.image.getextrema() == ink  # ink was drawn
     # The progress band spans the full width, so its rows are a contiguous slice.
     assert frame.progress[0] == 0 and frame.progress[2] == 480
+
+
+def test_a_grayscale_frame_is_antialiased_everywhere_but_the_progress_band():
+    """The band is the one region a partial refresh writes, and the bilevel
+    waveform it writes under cannot carry a midtone."""
+    frame = Renderer(960, 680, config=EinkConfig()).frame(card())
+    levels = np.asarray(frame.image) >> 6
+    _, y0, _, y1 = frame.progress
+
+    assert set(np.unique(levels[y0:y1]).tolist()) <= {0, 3}
+    assert set(np.unique(levels).tolist()) == {0, 1, 2, 3}
+
+
+@pytest.mark.parametrize("grayscale,levels", [(True, {0, 1, 2, 3}), (False, {0, 3})])
+def test_an_icon_is_as_smooth_as_the_type_beside_it(grayscale, levels):
+    """The artwork's alpha is a silhouette with soft edges; only a bilevel panel
+    has to throw them away."""
+    config = EinkConfig(grayscale=grayscale)
+    image = Renderer(960, 680, config=config).frame(card()).image
+    disc = np.asarray(image.convert("L").crop((820, 40, 940, 160))) >> 6
+
+    assert set(np.unique(disc).tolist()) == levels
 
 
 @pytest.mark.parametrize(
@@ -183,7 +215,7 @@ def test_status_screens_render_without_a_band(kind):
     frame = Renderer(480, 320, config=EinkConfig()).frame(Status(kind, _LAST))
 
     assert frame.image.size == (480, 320)
-    assert frame.image.getextrema() == (0, 1)
+    assert frame.image.getextrema() == (0, 255)
     assert frame.progress is None
 
 
@@ -465,7 +497,7 @@ def test_resting_states_leave_the_panel_blank(state):
     frame = Renderer(480, 320, config=EinkConfig()).frame(resting)
 
     assert resting == Blank()  # not even the track that just played
-    assert frame.image.getextrema() == (1, 1)  # all white; nothing to retain
+    assert frame.image.getextrema() == (255, 255)  # all white; nothing to retain
     assert frame.progress is None
 
 
@@ -948,6 +980,20 @@ class FakeEpd:
     width = 480
     height = 320
     cs_pin = 8
+    # Five ten-byte transition rows then timing, shaped like the driver's own:
+    # rows 0 and 3 (the held ones) carry a drive that has to be taken out.
+    Lut_Partial = (
+        [0x15]
+        + [0x00] * 9
+        + [0x2A, 0x88]
+        + [0x00] * 8
+        + [0x15, 0x44]
+        + [0x00] * 8
+        + [0x00, 0x08]
+        + [0x00] * 8
+        + [0x00] * 10
+        + [0x00] * 60
+    )
 
     def __init__(self):
         self.calls = []
@@ -964,16 +1010,95 @@ class FakeEpd:
         return record
 
 
+def panel_image(epd, *, gray=False):
+    """A frame the size of the panel: bilevel, or carrying a midtone."""
+    from PIL import Image
+
+    image = Image.new("L" if gray else "1", (epd.width, epd.height), 255 if gray else 1)
+    if gray:
+        image.paste(170, (0, 0, epd.width, 8))  # a midtone forces the 4-gray path
+    return image
+
+
 def test_waveshare_full_refresh_sets_a_base_and_arms_partial():
     epd = FakeEpd()
     display = WaveshareDisplay(epd)
 
-    display.render_full(object())
+    display.render_full(panel_image(epd))
     names = [c[0] for c in epd.calls]
 
     # A fresh panel is already clean (open() cleared it), so no extra Clear.
-    assert names == ["getbuffer", "init", "display_Base", "init_Part"]
+    assert names == ["init", "display_Base", "init_Part"]
     assert display._partial_armed
+
+
+def test_waveshare_full_refresh_takes_the_gray_waveform_only_for_a_midtone():
+    epd = FakeEpd()
+    display = WaveshareDisplay(epd)
+
+    display.render_full(panel_image(epd, gray=True))
+    names = [c[0] for c in epd.calls]
+
+    assert "init_4GRAY" in names and "TurnOnDisplay_4GRAY" in names
+    assert "display_Base" not in names  # that is the bilevel waveform's entry
+    assert "init_Part" in names  # partials are re-armed, not given up
+    assert display._partial_armed
+
+
+def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel():
+    """A partial update drives the whole panel, not the rows it addresses, so
+    every pixel's banks must agree with what it is showing — not just the bar's.
+    Left in the 4-gray polarity, paper reads as black holding black and the
+    picture creeps into its own negative as the bar ticks."""
+    epd = FakeEpd()
+    display = WaveshareDisplay(epd)
+    image = panel_image(epd, gray=True)
+
+    display.render_full(image)
+    after = epd.calls[[c[0] for c in epd.calls].index("init_Part") :]
+    names = [c[0] for c in after]
+
+    assert names.count("send_data2") == 2  # the frame, into 0x24 and 0x26
+    assert ("send_command", (0x24,)) in after and ("send_command", (0x26,)) in after
+    # RAM only: nothing activates a display update, so the panel keeps its grays.
+    assert "TurnOnDisplay_Part" not in names and ("send_command", (0x20,)) not in after
+    whole = epd.height * (epd.width // 8)
+    assert all(len(c[1][0]) == whole for c in after if c[0] == "send_data2")
+    # And what is written is the bilevel polarity: a set bit is paper.
+    flattened = _pack_mono(_levels(image, epd.width, epd.height))
+    assert all(bytes(c[1][0]) == flattened for c in after if c[0] == "send_data2")
+
+
+def test_a_gray_refresh_stops_the_partial_waveform_driving_held_pixels():
+    """Flattening the banks makes every gray count as unchanged, which only
+    preserves it if unchanged means undriven. Stock it doesn't: black-holds-black
+    carries a real drive, so a held midtone is taken the rest of the way to the
+    pole and the frame flattens to match its own bookkeeping on the first tick."""
+    epd = FakeEpd()
+
+    WaveshareDisplay(epd).render_full(panel_image(epd, gray=True))
+    loaded = [c[1][0] for c in epd.calls if c[0] == "Lut"]
+
+    assert len(loaded) == 1  # after init_Part, replacing the stock waveform
+    lut = loaded[0]
+    for row in _LUT_HELD_ROWS:
+        assert set(lut[row * _LUT_ROW : (row + 1) * _LUT_ROW]) == {0x00}
+    # The bar's own growth is a different transition and must survive untouched.
+    assert (
+        lut[2 * _LUT_ROW : 3 * _LUT_ROW]
+        == FakeEpd.Lut_Partial[2 * _LUT_ROW : 3 * _LUT_ROW]
+    )
+    assert lut[5 * _LUT_ROW :] == FakeEpd.Lut_Partial[5 * _LUT_ROW :]  # timing
+
+
+def test_the_bilevel_path_keeps_the_stock_waveform():
+    """Nothing is held at a midtone there, so the drive is invisible — and it is
+    what keeps a held black solid over a run of partials."""
+    epd = FakeEpd()
+
+    WaveshareDisplay(epd).render_full(panel_image(epd))
+
+    assert not [c for c in epd.calls if c[0] == "Lut"]
 
 
 def test_waveshare_full_refresh_clears_once_when_waking_from_sleep():
@@ -982,10 +1107,10 @@ def test_waveshare_full_refresh_clears_once_when_waking_from_sleep():
 
     display.sleep()
     epd.calls.clear()
-    display.render_full(object())
+    display.render_full(panel_image(epd))
     names = [c[0] for c in epd.calls]
 
-    assert names == ["getbuffer", "init", "Clear", "display_Base", "init_Part"]
+    assert names == ["init", "Clear", "display_Base", "init_Part"]
 
 
 def test_waveshare_partial_refresh_addresses_rows_with_the_full_high_byte():
@@ -995,7 +1120,7 @@ def test_waveshare_partial_refresh_addresses_rows_with_the_full_high_byte():
     display = WaveshareDisplay(epd)
     display._partial_armed = True
 
-    display.render_partial(object(), (0, 530, epd.width, 564))
+    display.render_partial(panel_image(epd), (0, 530, epd.width, 564))
     calls = epd.calls
 
     # 0x45 (RAM Y start/end): start low=530&0xff=18, start high=530>>8=2.
@@ -1016,7 +1141,7 @@ def test_waveshare_partial_refresh_falls_back_to_full_when_unarmed():
     epd = FakeEpd()
     display = WaveshareDisplay(epd)  # _partial_armed is False
 
-    display.render_partial(object(), (0, 530, epd.width, 564))
+    display.render_partial(panel_image(epd), (0, 530, epd.width, 564))
     names = [c[0] for c in epd.calls]
 
     assert "display_Base" in names  # a full refresh, not a partial one
@@ -1068,10 +1193,10 @@ def test_closing_parks_the_chip_select_low(driven_pins):
 
 
 def test_refreshing_restores_the_chip_select_before_talking_to_the_panel(driven_pins):
-    display = WaveshareDisplay(FakeEpd())
+    display = WaveshareDisplay(epd := FakeEpd())
 
     display.sleep()
-    display.render_full(object())
+    display.render_full(panel_image(epd))
 
     assert driven_pins == [(8, "dl"), (8, "dh")]
 
@@ -1086,7 +1211,7 @@ def test_the_chip_select_is_parked_once_per_sleep(driven_pins):
 
 
 def test_an_awake_panel_does_not_touch_the_chip_select(driven_pins):
-    WaveshareDisplay(FakeEpd()).render_full(object())
+    WaveshareDisplay(epd := FakeEpd()).render_full(panel_image(epd))
 
     assert driven_pins == []
 
@@ -1095,9 +1220,9 @@ def test_parking_is_skipped_when_no_pin_tool_is_available(monkeypatch):
     monkeypatch.setattr(
         "record_keeper.notify.eink.display._drive_pin", lambda pin, level: False
     )
-    display = WaveshareDisplay(FakeEpd())
+    display = WaveshareDisplay(epd := FakeEpd())
 
     display.sleep()
-    display.render_full(object())  # must still refresh, not crash
+    display.render_full(panel_image(epd))  # must still refresh, not crash
 
     assert display._cs_pin is None

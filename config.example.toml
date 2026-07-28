@@ -47,6 +47,11 @@ backoff_base_s = 1.0
 enabled = true
 driver = "epd13in3k"   # waveshare_epd module for the panel (13.3" mono HAT)
 rotate = 0             # 0/90/180/270 to match how the panel is mounted
+# Antialias text into the panel's four gray levels instead of pure black and
+# white. At 88 PPI a bilevel grid rounds a serif's hairlines to one pixel or
+# none, which reads as uneven stroke weight. Full refreshes take the slower,
+# more visible 4-gray waveform; the progress bar keeps its flash-free partials.
+grayscale = true
 # font_path = "/path/to/Title.ttf"   # override the title font (bundled serif by default)
 # Advance the bar at most this often (flash-free); 0 = off. A long track ticks
 # more slowly so its ticks fit between clean-up flashes. Every refresh counts

@@ -37,10 +37,48 @@ def selftest(argv: list[str] | None = None) -> int:
         print("Deep-cleaned the panel — it should now be blank and ghost-free.")
         return 0
 
-    display.render_full(_test_frame(config, display.width, display.height))
-    display.close()
-    print("Drew a test frame — check the panel.")
+    # Sleep rather than close: the panel keeps showing what it was given, so
+    # there is as long as it takes to look at it. `--clear` blanks it again.
+    if args.gray:
+        display.render_full(_ramp(display.width, display.height))
+        display.sleep()
+        print(
+            "Drew a four-step ramp, labelled 0 to 3 left to right. It should "
+            "darken to the right, in four distinct steps. If steps 1 and 2 are "
+            "swapped, flip _GRAY_NEW/_GRAY_OLD in display.py."
+        )
+    else:
+        display.render_full(_test_frame(config, display.width, display.height))
+        display.sleep()
+        print("Drew a test frame — check the panel.")
+    print("It stays up until something else draws; --clear blanks it.")
     return 0
+
+
+def _ramp(width: int, height: int):
+    """A labelled step wedge through the four gray levels, darkest last.
+
+    The two middle levels are the pair whose order the driver never states: it
+    lives in the panel's own lookup table, so only the panel can settle it.
+    """
+    from PIL import Image, ImageDraw, ImageFont
+
+    from .render import GRAY_LEVELS
+
+    image = Image.new("L", (width, height), 255)
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=round(height * 0.06))
+    step = width // len(GRAY_LEVELS)
+    for i, level in enumerate(reversed(GRAY_LEVELS)):
+        draw.rectangle([i * step, 0, (i + 1) * step, height], fill=level)
+        draw.text(
+            ((i + 0.5) * step, height * 0.5),
+            str(i),
+            font=font,
+            fill=0 if level > 128 else 255,
+            anchor="mm",
+        )
+    return image
 
 
 def _parse_args(argv: list[str] | None):
@@ -57,6 +95,12 @@ def _parse_args(argv: list[str] | None):
         action="store_true",
         help="Deep-clean retained ghosting (many black/white flushes) instead "
         "of drawing a test frame",
+    )
+    parser.add_argument(
+        "--gray",
+        action="store_true",
+        help="Draw a four-step gray ramp instead of a test frame, to check the "
+        "panel's level order",
     )
     return parser.parse_args(argv)
 
