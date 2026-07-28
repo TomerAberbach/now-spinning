@@ -195,3 +195,22 @@ def test_a_request_is_allowed_again_once_the_interval_has_passed(monkeypatch, co
     refresher.request_additions()
 
     assert refresher.request_additions()
+
+
+def test_a_failed_pass_retries_well_inside_the_ttl(monkeypatch, config):
+    config.cache_ttl_hours = 24.0
+    refresher, _ = refresher_fetching(
+        monkeypatch, config, ConnectionError("discogs is down")
+    )
+
+    # A nightly network blip clears in minutes; treating it as "nothing
+    # changed today" costs a day of a stale collection for no reason.
+    assert refresher.next_full_delay(succeeded=False) == refresh._RETRY_AFTER_FAILURE_S
+    assert refresher.next_full_delay(succeeded=True) == 24 * 3600.0
+
+
+def test_a_ttl_shorter_than_the_retry_is_not_made_less_frequent(monkeypatch, config):
+    config.cache_ttl_hours = 0.05  # 3 minutes
+    refresher, _ = refresher_fetching(monkeypatch, config, [])
+
+    assert refresher.next_full_delay(succeeded=False) == pytest.approx(180.0)

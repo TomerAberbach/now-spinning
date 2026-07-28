@@ -30,6 +30,12 @@ from ..models import Release
 from .discogs import Collection, fetch_collection, fetch_new_releases, save_cache
 from .durations import DurationCache
 
+# How long a failed full pass waits before trying again, rather than the whole
+# TTL. A nightly network blip is the common failure and it clears in minutes,
+# so treating it as "nothing changed today" costs a day of a stale collection
+# for no reason. Capped by the TTL, so a short one is never made less frequent.
+_RETRY_AFTER_FAILURE_S = 900.0
+
 
 class CollectionRefresher:
     """Re-fetches the Discogs collection on the cache's TTL, in the background."""
@@ -89,9 +95,17 @@ class CollectionRefresher:
         self._full_requested = True
         self._wake.set()
 
-    def _run(self) -> None:
+    def next_full_delay(self, *, succeeded: bool) -> float:
+        """How long until the next full pass, given how the last one went."""
         interval_s = self._config.cache_ttl_hours * 3600.0
-        next_full = time.monotonic() + interval_s
+        if succeeded:
+            return interval_s
+        # A fetch that failed answered nothing, so the TTL has not been served;
+        # retry well inside it, but never less often than it asks for.
+        return min(_RETRY_AFTER_FAILURE_S, interval_s)
+
+    def _run(self) -> None:
+        next_full = time.monotonic() + self.next_full_delay(succeeded=True)
         while not self._stop.is_set():
             self._wake.wait(timeout=max(0.0, next_full - time.monotonic()))
             if self._stop.is_set():
@@ -100,17 +114,17 @@ class CollectionRefresher:
             self._wake.clear()
             if time.monotonic() >= next_full or self._full_requested:
                 self._full_requested = False
-                self.refresh_once()
-                next_full = time.monotonic() + interval_s
+                succeeded = self.refresh_once()
+                next_full = time.monotonic() + self.next_full_delay(succeeded=succeeded)
             elif woken:
                 self.refresh_additions()
 
     def refresh_once(self) -> bool:
         """Re-fetch and swap the collection in; False if the fetch failed.
 
-        A failure leaves the current releases in place — the next pass tries
-        again, and a stale collection still identifies everything owned when
-        the process started.
+        A failure leaves the current releases in place — the caller retries
+        well before the TTL, and a stale collection still identifies
+        everything owned when the process started.
         """
         try:
             releases = fetch_collection(self._config, self._token)
