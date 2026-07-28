@@ -114,7 +114,7 @@ class AcrClient:
         access_key: str,
         access_secret: str,
         *,
-        session: httpx2.Client | None = None,
+        session: httpx2.AsyncClient | None = None,
     ):
         if not access_key or not access_secret:
             raise ValueError("ACR_ACCESS_KEY and ACR_ACCESS_SECRET are required")
@@ -125,8 +125,16 @@ class AcrClient:
         # One client for the process: identifies come minutes apart but a
         # session lasts hours, and a fresh connection per call pays for DNS and
         # a TLS handshake on a Pi every time.
-        self._session = session or httpx2.Client()
+        self._session = session or httpx2.AsyncClient()
+        # Only a client of our own making is ours to close: a caller passing
+        # one in gets it back open.
+        self._owns_session = session is None
         self._cool_off_until = 0.0
+
+    async def aclose(self) -> None:
+        """Release the connection pool, leaving nothing open at exit."""
+        if self._owns_session:
+            await self._session.aclose()
 
     @property
     def cool_off_remaining_s(self) -> float:
@@ -138,10 +146,14 @@ class AcrClient:
         """
         return max(0.0, self._cool_off_until - time.monotonic())
 
-    def identify(
+    async def identify(
         self, wav_bytes: bytes, *, timestamp: str | None = None
     ) -> Identification | None:
-        """Identify a WAV clip. Returns ``None`` on no-match or soft errors."""
+        """Identify a WAV clip. Returns ``None`` on no-match or soft errors.
+
+        Awaited from the analysis loop, so the upload and the wait for a
+        fingerprint happen while the loop goes on measuring audio.
+        """
         if self.cool_off_remaining_s > 0:
             return None
         timestamp = timestamp or str(int(time.time()))
@@ -157,7 +169,7 @@ class AcrClient:
         files = {"sample": ("sample.wav", wav_bytes, "audio/wav")}
         started = time.monotonic()
         try:
-            response = self._session.post(
+            response = await self._session.post(
                 self._url,
                 data=data,
                 files=files,

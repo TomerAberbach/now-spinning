@@ -238,6 +238,7 @@ async def _main(argv: list[str] | None = None) -> int:
             await refresher.stop()
         if recorder is not None:
             await recorder.stop()
+        await acr.aclose()
         journal.write(records.SessionStopped(reason=reason))
         journal.close()
     return 0

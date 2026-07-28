@@ -29,7 +29,7 @@ async def test_example_reproduces_expected_output(example):
     assert result == expected
 
 
-def test_recorded_acr_answers_are_replayed_in_the_order_they_were_given():
+async def test_recorded_acr_answers_are_replayed_in_the_order_they_were_given():
     example_fixture = fixture.Fixture(
         release=Release(
             discogs_id=1,
@@ -48,16 +48,16 @@ def test_recorded_acr_answers_are_replayed_in_the_order_they_were_given():
     )
     acr = _TruthAcr({"now": 0.0}, example_fixture)
 
-    answers = [acr.identify(b""), acr.identify(b""), acr.identify(b"")]
+    answers = [await acr.identify(b"") for _ in range(3)]
 
     assert answers[0] is None  # ACR matched nothing that time
     assert [a.score for a in answers[1:]] == [31, 88]
     assert answers[2].album == "Marbled Remixes"
     # Asked once more than the session was, the last answer stands.
-    assert acr.identify(b"").score == 88
+    assert (await acr.identify(b"")).score == 88
 
 
-def test_a_track_the_session_never_asked_about_answers_confidently():
+async def test_a_track_the_session_never_asked_about_answers_confidently():
     example_fixture = fixture.Fixture(
         release=Release(
             discogs_id=1,
@@ -70,7 +70,7 @@ def test_a_track_the_session_never_asked_about_answers_confidently():
         track_starts=[(0.0, "A1")],
     )
 
-    answer = _TruthAcr({"now": 12.0}, example_fixture).identify(b"")
+    answer = await _TruthAcr({"now": 12.0}, example_fixture).identify(b"")
 
     assert (answer.title, answer.album) == ("Mama Bling", "Marbled")
     assert answer.score == 95
@@ -120,23 +120,39 @@ def _side_with_its_gap_under_the_identify():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the identify blocks the analysis loop; the concurrent one won't",
-)
+def _boundary(result) -> list[tuple]:
+    """The gap and the track it led into, as the sinks were told about them."""
+    return [
+        (event["event"], event.get("track"))
+        for event in result["events"]
+        if event["event"] == "silence" or event.get("track") == "A2"
+    ]
+
+
 async def test_a_gap_under_an_identify_is_still_seen():
     """A round trip must not cost the gap it happens to span.
 
-    While an identification blocks the loop, no audio is measured, and a
-    block at least as long as an inter-track gap makes that gap vanish
-    outright: no silence, no resume, no track boundary, no webhook.
+    While an identification blocked the loop no audio was measured at all,
+    so a gap that fitted inside the round trip left no trace: no silence,
+    no resume, no track boundary, no webhook — the side simply appeared to
+    play straight through. The identification is a task now, the blocks go
+    on being measured while it is out, and the boundary lands where it
+    always did.
+
+    What the wait does still cost is the answer it was carrying. The clip
+    was captured before the gap, so once the gap is held the identification
+    is dropped rather than seeded into a side that has moved on (see
+    ``_cancel_identify``); the first track goes unnamed and the
+    arbitration after the resume names the second. One track's context
+    against the whole boundary is the trade this makes deliberately.
     """
     example_fixture = _side_with_its_gap_under_the_identify()
 
     prompt = await simulate(example_fixture)
     slow = await simulate(example_fixture, acr_latency_s=ACR_LATENCY_S)
 
-    assert prompt["events"] == slow["events"]
+    assert _boundary(prompt) == [("silence", None), ("playing", "A2")]
+    assert _boundary(slow) == _boundary(prompt)
 
 
 async def test_scripted_acr_failures_are_survived_by_retries():

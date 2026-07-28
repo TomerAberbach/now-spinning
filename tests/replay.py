@@ -18,6 +18,7 @@ example's ``session.started``: a threshold change has to show up as an
 
 from __future__ import annotations
 
+import asyncio
 from unittest import mock
 
 import numpy as np
@@ -81,7 +82,7 @@ class _TruthAcr:
             return None
         return recorded[min(asked, len(recorded) - 1)]
 
-    def identify(self, wav: bytes) -> Identification | None:
+    async def identify(self, wav: bytes) -> Identification | None:
         return self._answer_about(self._clock["now"])
 
     def _answer_about(self, captured_at: float) -> Identification | None:
@@ -132,20 +133,48 @@ class _LatentAcr(_TruthAcr):
     ~190 KB from a Pi and waits on a service, which takes seconds: long
     enough to span an entire inter-track gap.
 
-    The wait is measured on the replay clock. The clip is still fixed at the
-    moment it was captured, so the answer is about the audio actually sent.
+    The wait is measured on the replay clock, which only the driver's own
+    loop advances, so waiting here does not hold the loop up — exactly as a
+    real round trip no longer does. The clip is still fixed at the moment it
+    was captured, so the answer is about the audio actually sent.
     """
 
     def __init__(self, clock: dict, fixture: Fixture, latency_s: float):
         super().__init__(clock, fixture)
         self._latency_s = latency_s
-        #: The virtual moment the caller is free again; the driver reads it.
-        self.blocked_until = 0.0
 
-    def identify(self, wav: bytes) -> Identification | None:
+    async def identify(self, wav: bytes) -> Identification | None:
         captured_at = self._clock["now"]
-        self.blocked_until = captured_at + self._latency_s
+        answer_at = captured_at + self._latency_s
+        while self._clock["now"] < answer_at:
+            await asyncio.sleep(0)
         return self._answer_about(captured_at)
+
+
+async def _inline(fn, *args, **kwargs):
+    """Stand in for :func:`~record_keeper.offload.to_thread`, without a thread.
+
+    What the orchestrator offloads here is pure and fast — building a clip
+    from a dummy source, matching one release — and a real thread would make
+    the replay depend on how quickly one happened to get scheduled. Running
+    it inline keeps every example reproducible to the block.
+    """
+    return fn(*args, **kwargs)
+
+
+# How many turns of the loop each block is given before the next one starts.
+# The real loop sleeps out the rest of its block and the tasks it started run
+# in that time; here the clock does not move on its own, so the yields have to
+# be counted out. Comfortably more than an identification needs to get from
+# submitted to settled, which is what fixes the answer to the block after the
+# one that asked rather than some later one.
+_TURNS_PER_BLOCK = 8
+
+
+async def _settle() -> None:
+    """Give whatever the step started its share of the loop."""
+    for _ in range(_TURNS_PER_BLOCK):
+        await asyncio.sleep(0)
 
 
 class _CapturingSink:
@@ -174,9 +203,9 @@ async def drive(
 
     Returns ``(sink, acr, machine)`` once the level trace is exhausted.
 
-    ``acr_latency_s`` gives the ACR stub a round trip on the replay clock;
-    with the loop blocked on it, the blocks that elapse meanwhile go
-    unmeasured, which is what an inter-track gap disappearing looks like.
+    ``acr_latency_s`` gives the ACR stub a round trip on the replay clock,
+    so an identification is outstanding across several blocks rather than
+    answering in the instant it was asked.
     """
     clock = {"now": 0.0}
     levels = fixture.levels
@@ -229,16 +258,18 @@ async def drive(
 
     # The clock is set to an exact multiple of the block rather than
     # accumulated — accumulating 0.1s drifts and shifts rounded event times.
-    with mock.patch.object(
-        _orchestrator, "band_rms_dbfs", lambda frame, rate: levels[_index()]
+    with (
+        mock.patch.object(
+            _orchestrator, "band_rms_dbfs", lambda frame, rate: levels[_index()]
+        ),
+        mock.patch.object(_orchestrator, "to_thread", _inline),
     ):
         await orchestrator.begin()
         try:
             for tick in range(len(levels)):
                 clock["now"] = tick * block_s
-                if clock["now"] < getattr(acr, "blocked_until", 0.0):
-                    continue  # the loop is still inside a blocking identify
                 await orchestrator.step(clock["now"])
+                await _settle()
                 if source.finished:
                     break
         finally:

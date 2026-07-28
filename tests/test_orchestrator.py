@@ -164,8 +164,53 @@ class _FakeAcr:
     def __init__(self, ident):
         self._ident = ident
 
-    def identify(self, wav):
+    async def identify(self, wav):
         return self._ident
+
+
+async def identify_once(orchestrator, now=0.0, *, attempt=0):
+    """Run one identification end to end; returns whether it was accepted.
+
+    Production splits this across two steps — the clip goes out in one and
+    the answer lands in a later one — so a test that wants a whole
+    identification has to drive both halves.
+    """
+    epoch = orchestrator._epoch
+    await orchestrator._submit_identify(now, attempt=attempt)
+    await settle(orchestrator)
+    await orchestrator._apply_identify(now)
+    await flush_durations(orchestrator)
+    return orchestrator._epoch != epoch
+
+
+async def settle(orchestrator):
+    """Wait for an identification already on its way, if there is one."""
+    import asyncio
+
+    flight = orchestrator._in_flight
+    if flight is not None:
+        await asyncio.gather(flight.task, return_exceptions=True)
+
+
+async def flush_durations(orchestrator):
+    """Wait for an observed duration still being written out.
+
+    The write is fire-and-forget in production — a track boundary does not
+    stop for an fsync — so a test reading the cache back has to wait for it.
+    """
+    import asyncio
+
+    if orchestrator._duration_write is not None:
+        await asyncio.gather(orchestrator._duration_write, return_exceptions=True)
+
+
+async def poll_identify(orchestrator, now):
+    """Poll for a due identification and let its answer land."""
+    await orchestrator._apply_identify(now)
+    await orchestrator._poll_identify(now)
+    await settle(orchestrator)
+    await orchestrator._apply_identify(now)
+    await flush_durations(orchestrator)
 
 
 class _FakeCollection:
@@ -191,7 +236,7 @@ async def _identify_with(score, in_collection):
         acr=_FakeAcr(replace(IDENT, score=score)),
         events=EventDispatcher([FakeSink()]),
     )
-    return await orchestrator._identify(now=0.0)
+    return await identify_once(orchestrator, 0.0)
 
 
 async def test_low_score_accepted_when_release_is_in_the_collection():
@@ -244,7 +289,7 @@ async def _identify_landing_on(index, *, score, playhead=None):
     )
     if playhead is not None:
         orchestrator._tracker.seed(_match(playhead), IDENT, now=0.0)
-    return await orchestrator._identify(now=0.0)
+    return await identify_once(orchestrator, 0.0)
 
 
 async def test_weak_match_on_the_tracked_track_is_accepted():
@@ -289,7 +334,7 @@ async def test_rejected_weak_match_leaves_the_playhead_alone():
     )
     orchestrator._tracker.seed(_match(4), IDENT, now=0.0)
 
-    assert not await orchestrator._identify(now=0.0)
+    assert not await identify_once(orchestrator, 0.0)
     assert orchestrator._tracker.now_playing.track.position == "A4"
 
 
@@ -376,7 +421,7 @@ async def test_identify_retries_back_off_and_send_longer_samples():
     attempted = []
     while orchestrator._pending_identify is not None:
         attempted.append(orchestrator._pending_identify.due)
-        await orchestrator._poll_identify(attempted[-1])
+        await poll_identify(orchestrator, attempted[-1])
 
     # Spacing grows off sample_s, capped, spanning a whole track rather than
     # only its first minute.
@@ -394,7 +439,7 @@ async def test_retry_spacing_stops_growing_at_the_cap():
     gaps = []
     while orchestrator._pending_identify is not None:
         due = orchestrator._pending_identify.due
-        await orchestrator._poll_identify(due)
+        await poll_identify(orchestrator, due)
         if orchestrator._pending_identify is not None:
             gaps.append(orchestrator._pending_identify.due - due)
 
@@ -414,6 +459,55 @@ async def test_resume_defers_an_identification_that_came_due_during_the_gap():
 
     # Firing at the resume would clip the 35 s of silence the ring now holds.
     assert orchestrator._pending_identify.due == 40.0 + 12.0
+
+
+async def test_flapping_quiet_cannot_keep_re_spending_the_identify_budget():
+    orchestrator = failing_orchestrator()
+    orchestrator._tracker.seed(
+        Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
+    )
+    orchestrator._machine.state = State.PLAYING
+    orchestrator._schedule_identify(0.0, "needle_down")
+
+    # Each flap drops a clip already on the network and re-schedules against
+    # post-gap audio. The call was still made, so the budget has to shrink.
+    calls = 0
+    while orchestrator._pending_identify is not None and calls < 20:
+        now = orchestrator._pending_identify.due
+        await orchestrator._poll_identify(now)
+        calls += 1
+        await gap_at(orchestrator, now=now + 1.0)
+        await resume_at(orchestrator, now=now + 2.0)
+
+    assert calls == orchestrator._config.acr.identify_max_attempts
+
+
+async def test_an_identification_that_errored_before_being_dropped_is_journaled(
+    tmp_path,
+):
+    class _BrokenAcr:
+        cool_off_remaining_s = 0
+
+        async def identify(self, wav):
+            raise RuntimeError("boom")
+
+    journal.configure(tmp_path / "session.jsonl")
+    orchestrator = failing_orchestrator()
+    orchestrator._acr = _BrokenAcr()
+    await orchestrator._submit_identify(0.0)
+    await settle(orchestrator)
+
+    orchestrator._cancel_identify("gap")
+
+    journal.close()
+    failures = [
+        json.loads(line)
+        for line in (tmp_path / "session.jsonl").read_text().splitlines()
+        if json.loads(line)["kind"] == "work.failed"
+    ]
+    # Cancelling a task that already returned never reads its exception, so
+    # without this the only trace is asyncio's own warning at collection.
+    assert [f["work"] for f in failures] == ["identify"]
 
 
 async def test_repeated_flapping_stops_deferring_the_identification():
@@ -450,6 +544,28 @@ def unseeded_orchestrator(ident, match_track=RELEASE.tracks[0], durations=None):
     return orchestrator, notifier
 
 
+async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken():
+    """The round trip must not push the track's start later by its own length.
+
+    ACR measures its play offset against the clip it was sent, so the only
+    moment it can be subtracted from is the moment that clip was captured.
+    Subtracting it from the moment the answer arrived instead would slide
+    every start later by the whole round trip — and with it the playhead,
+    the end-of-side signal, the overrun check, and every observed duration.
+    """
+    from dataclasses import replace
+
+    captured_at, round_trip_s = 40.0, 9.0
+    orchestrator, _ = unseeded_orchestrator(replace(IDENT, play_offset_ms=30_000))
+
+    await orchestrator._submit_identify(captured_at)
+    await settle(orchestrator)
+    # The answer lands nine seconds of loop later, as a real one would.
+    await orchestrator._apply_identify(captured_at + round_trip_s)
+
+    assert orchestrator._tracker.now_playing.started_at == captured_at - 30.0
+
+
 async def test_contextless_gap_dropped_when_identified_track_predates_it():
     from dataclasses import replace
 
@@ -460,7 +576,7 @@ async def test_contextless_gap_dropped_when_identified_track_predates_it():
 
     await gap_at(orchestrator, now=27.0)
     await resume_at(orchestrator, now=37.0)
-    await orchestrator._poll_identify(50.0)  # seeds started_at = 50 - 27 = 23
+    await poll_identify(orchestrator, 50.0)  # seeds started_at = 50 - 27 = 23
 
     states = [state for state, _ in notifier.sent]
     assert states == [State.PLAYING]
@@ -476,7 +592,7 @@ async def test_contextless_gap_emitted_when_identified_track_starts_after_it():
 
     await gap_at(orchestrator, now=27.0)
     await resume_at(orchestrator, now=37.0)
-    await orchestrator._poll_identify(50.0)  # seeds started_at = 50 - 12 = 38
+    await poll_identify(orchestrator, 50.0)  # seeds started_at = 50 - 12 = 38
 
     states = [state for state, _ in notifier.sent]
     assert states == [State.SILENCE, State.PLAYING]
@@ -488,9 +604,9 @@ async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience():
 
     await gap_at(orchestrator, now=27.0)
     await resume_at(orchestrator, now=37.0)  # identify due at 49
-    await orchestrator._poll_identify(49.0)
-    await orchestrator._poll_identify(67.0)
-    await orchestrator._poll_identify(91.0)  # third attempt: stop withholding
+    await poll_identify(orchestrator, 49.0)
+    await poll_identify(orchestrator, 67.0)
+    await poll_identify(orchestrator, 91.0)  # third attempt: stop withholding
 
     states = [state for state, _ in notifier.sent]
     assert states == [State.SILENCE, State.PLAYING]
@@ -512,7 +628,7 @@ async def test_seeded_boundary_gap_dropped_when_acr_confirms_the_same_track():
 
     await gap_at(orchestrator, now=201.0)
     await resume_at(orchestrator, now=205.0)
-    await orchestrator._poll_identify(217.0)
+    await poll_identify(orchestrator, 217.0)
 
     assert notifier.sent == []
     assert orchestrator._tracker.now_playing.track.index == 1
@@ -527,7 +643,7 @@ async def test_seeded_boundary_gap_emitted_when_acr_finds_the_next_track():
 
     await gap_at(orchestrator, now=201.0)
     await resume_at(orchestrator, now=205.0)
-    await orchestrator._poll_identify(217.0)
+    await poll_identify(orchestrator, 217.0)
 
     states = [state for state, _ in notifier.sent]
     assert states == [State.SILENCE, State.PLAYING]
@@ -558,7 +674,7 @@ async def test_boundary_identification_records_observed_duration(tmp_path):
         replace(IDENT, play_offset_ms=12_000), durations=cache
     )
     orchestrator._schedule_identify(0.0, "needle_down")
-    await orchestrator._poll_identify(12.0)  # seeds track One, started at 0
+    await poll_identify(orchestrator, 12.0)  # seeds track One, started at 0
 
     # The next identification lands on track Two: One's span closes at the
     # boundary ACR anchors for Two.
@@ -567,7 +683,7 @@ async def test_boundary_identification_records_observed_duration(tmp_path):
         release=RELEASE, track=RELEASE.tracks[1], score=0.9
     )
     orchestrator._schedule_identify(205.0, "overrun", delay=0.0)
-    await orchestrator._poll_identify(205.0)
+    await poll_identify(orchestrator, 205.0)
 
     assert cache.observed_ms(1, "A1") == 205_000
 
@@ -582,20 +698,20 @@ async def test_drifted_reseed_disqualifies_the_observation(tmp_path):
         replace(IDENT, play_offset_ms=12_000), durations=cache
     )
     orchestrator._schedule_identify(0.0, "needle_down")
-    await orchestrator._poll_identify(12.0)  # seeds track One, started at 0
+    await poll_identify(orchestrator, 12.0)  # seeds track One, started at 0
 
     # A same-track re-seed whose offset moves the start anchor far (a capped
     # or wrong-edit offset): nothing this span measures can be believed.
     orchestrator._acr._ident = replace(IDENT, play_offset_ms=10_000)
     orchestrator._schedule_identify(100.0, "overrun", delay=0.0)
-    await orchestrator._poll_identify(100.0)  # anchor would move to 90
+    await poll_identify(orchestrator, 100.0)  # anchor would move to 90
 
     orchestrator._acr._ident = replace(IDENT, title="Two", play_offset_ms=0)
     orchestrator._collection._match = Match(
         release=RELEASE, track=RELEASE.tracks[1], score=0.9
     )
     orchestrator._schedule_identify(205.0, "overrun", delay=0.0)
-    await orchestrator._poll_identify(205.0)
+    await poll_identify(orchestrator, 205.0)
 
     assert cache.observed_ms(1, "A1") is None
 
@@ -713,9 +829,9 @@ class _CountingAcr(_FakeAcr):
         super().__init__(ident)
         self.calls = 0
 
-    def identify(self, wav):
+    async def identify(self, wav):
         self.calls += 1
-        return super().identify(wav)
+        return await super().identify(wav)
 
 
 BOUGHT_TODAY = Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9)
@@ -741,7 +857,7 @@ async def test_unrecognized_record_asks_for_the_collections_new_additions():
         _GrowingCollection(), refresher, _CountingAcr(IDENT)
     )
 
-    identified = await orchestrator._identify(now=0.0)
+    identified = await identify_once(orchestrator, 0.0)
 
     assert not identified
     assert refresher.requests == 1
@@ -754,7 +870,7 @@ async def test_a_record_the_refresh_turns_up_is_matched_without_asking_acr_again
         _CountingAcr(IDENT),
     )
     orchestrator, notifier = orchestrator_over(collection, refresher, acr)
-    await orchestrator._identify(now=0.0)
+    await identify_once(orchestrator, 0.0)
 
     refresher.finds_the_record(collection, BOUGHT_TODAY)
     await orchestrator._poll_new_releases(now=5.0)
@@ -769,7 +885,7 @@ async def test_nothing_is_rematched_while_the_collection_is_unchanged():
     orchestrator, notifier = orchestrator_over(
         collection, refresher, _CountingAcr(IDENT)
     )
-    await orchestrator._identify(now=0.0)
+    await identify_once(orchestrator, 0.0)
 
     collection.add(BOUGHT_TODAY)  # arrived, but no refresh announced it
     await orchestrator._poll_new_releases(now=5.0)
@@ -783,7 +899,7 @@ async def test_a_held_identification_is_dropped_once_playback_ends():
     orchestrator, notifier = orchestrator_over(
         collection, refresher, _CountingAcr(IDENT)
     )
-    await orchestrator._identify(now=0.0)
+    await identify_once(orchestrator, 0.0)
 
     orchestrator._machine.state = State.IDLE
     refresher.finds_the_record(collection, BOUGHT_TODAY)
@@ -799,7 +915,7 @@ async def test_a_refused_request_holds_no_identification_to_rematch():
     orchestrator, notifier = orchestrator_over(
         collection, refresher, _CountingAcr(IDENT)
     )
-    await orchestrator._identify(now=0.0)
+    await identify_once(orchestrator, 0.0)
 
     refresher.finds_the_record(collection, BOUGHT_TODAY)
     await orchestrator._poll_new_releases(now=5.0)
@@ -819,7 +935,7 @@ class _CoolingOffAcr(_FakeAcr):
         self.cool_off_remaining_s = remaining_s
         self.calls = 0
 
-    def identify(self, wav):
+    async def identify(self, wav):
         self.calls += 1
         return None
 
@@ -842,7 +958,7 @@ async def test_a_cool_off_spends_no_identify_attempts():
     orchestrator._schedule_identify(0.0, "needle_down")
 
     for now in (12.0, 100.0, 400.0):
-        await orchestrator._poll_identify(now)
+        await poll_identify(orchestrator, now)
 
     # The call was never made, so an attempt spent here would reach nothing
     # and leave the track unidentified once the cool-off lifts.
@@ -854,11 +970,11 @@ async def test_identification_resumes_when_the_cool_off_runs_out():
     orchestrator, acr = cooling_off_orchestrator(60.0)
     orchestrator._schedule_identify(0.0, "needle_down")
 
-    await orchestrator._poll_identify(12.0)
+    await poll_identify(orchestrator, 12.0)
     assert orchestrator._pending_identify.due == 72.0  # the far side of it
 
     acr.cool_off_remaining_s = 0
-    await orchestrator._poll_identify(72.0)
+    await poll_identify(orchestrator, 72.0)
 
     assert acr.calls == 1
     assert orchestrator._pending_identify.attempts == 1

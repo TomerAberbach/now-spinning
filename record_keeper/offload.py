@@ -18,6 +18,7 @@ asyncio was already ``daemon=True``.
 from __future__ import annotations
 
 import asyncio
+import functools
 import threading
 from concurrent.futures import Executor, Future
 from typing import Any
@@ -53,11 +54,12 @@ class DaemonExecutor(Executor):
 _EXECUTOR = DaemonExecutor()
 
 
-async def to_thread(fn, *args) -> Any:
-    """Await ``fn(*args)`` on a daemon thread.
+async def to_thread(fn, *args, **kwargs) -> Any:
+    """Await ``fn(*args, **kwargs)`` on a daemon thread.
 
     Cancelling the await abandons the thread rather than stopping it — there
     is no way to interrupt arbitrary blocking code — so only offload work
     whose completion is harmless once nobody is listening.
     """
-    return await asyncio.get_running_loop().run_in_executor(_EXECUTOR, fn, *args)
+    call = functools.partial(fn, *args, **kwargs)
+    return await asyncio.get_running_loop().run_in_executor(_EXECUTOR, call)

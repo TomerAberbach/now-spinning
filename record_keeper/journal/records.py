@@ -251,6 +251,59 @@ class AudioOverruns(Record):
         )
 
 
+# -- offloaded work -----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WorkTimedOut(Record):
+    kind = "work.timed_out"
+    level = logging.WARNING
+    work: str
+    waited_s: float
+
+    def message(self) -> str:
+        return "Gave up waiting on offloaded work" + _detail(
+            work=self.work, waited_s=f"{self.waited_s:.1f}"
+        )
+
+
+@dataclass(frozen=True)
+class WorkFailed(Record):
+    kind = "work.failed"
+    level = logging.ERROR
+    work: str
+    error: str
+    traceback: str | None = None
+
+    def message(self) -> str:
+        return "Offloaded work failed" + _detail(work=self.work, error=self.error)
+
+
+@dataclass(frozen=True)
+class WorkStale(Record):
+    kind = "work.stale"
+    level = logging.DEBUG
+    work: str
+    reason: str
+
+    def message(self) -> str:
+        return "Dropped a result the session had moved past" + _detail(
+            work=self.work, reason=self.reason
+        )
+
+
+@dataclass(frozen=True)
+class LoopBehind(Record):
+    kind = "loop.behind"
+    level = logging.WARNING
+    behind_s: float
+
+    def message(self) -> str:
+        return "The analysis loop fell a block behind; picking the cadence up here" + (
+            _detail(behind_s=f"{self.behind_s:.2f}")
+        )
+
+
 # -- levels and state ---------------------------------------------------------
 
 

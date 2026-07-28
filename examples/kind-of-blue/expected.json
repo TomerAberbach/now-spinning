@@ -9,27 +9,27 @@
       "event": "playing"
     },
     {
-      "t": 54.1,
+      "t": 54.2,
       "event": "playing",
       "track": "A1",
       "title": "So What"
     },
     {
-      "t": 602.7,
+      "t": 602.8,
       "event": "silence"
     },
     {
-      "t": 602.7,
+      "t": 602.8,
       "event": "playing",
       "track": "A2",
       "title": "Freddie Freeloader"
     },
     {
-      "t": 1195.7,
+      "t": 1195.8,
       "event": "silence"
     },
     {
-      "t": 1195.7,
+      "t": 1195.8,
       "event": "playing",
       "track": "A3",
       "title": "Blue In Green"
@@ -51,17 +51,17 @@
       "event": "playing"
     },
     {
-      "t": 1606.4,
+      "t": 1606.5,
       "event": "playing",
       "track": "B1",
       "title": "Flamenco Sketches"
     },
     {
-      "t": 2157.9,
+      "t": 2158.0,
       "event": "silence"
     },
     {
-      "t": 2157.9,
+      "t": 2158.0,
       "event": "playing",
       "track": "B2",
       "title": "All Blues"

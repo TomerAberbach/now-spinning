@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -21,6 +22,7 @@ from .journal import records
 from .journal.segments import Segmenter
 from .models import Identification, State, Transition
 from .notify.events import Event, EventDispatcher
+from .offload import to_thread
 from .state.machine import StateMachine
 from .state.tracker import Resume, Tracker
 
@@ -79,6 +81,17 @@ _SPAN_ANCHOR_DRIFT_S = 10.0
 _SPAN_MIN_S = 30.0
 _SPAN_MAX_S = 40.0 * 60.0
 
+# Backstop on a whole identify: the POST plus the collection match behind it.
+# httpx2 bounds connecting, writing, reading and pooling separately, so a
+# request that keeps just barely making progress can outlive `timeout_s`
+# several times over without any one phase ever expiring. Four of them is
+# what all four phases together are allowed to come to.
+_IDENTIFY_DEADLINE_PHASES = 4
+
+# How often a loop that stays behind says so. The first one goes out at once;
+# after that the record is a symptom report, not a per-block counter.
+_LOOP_BEHIND_REPORT_S = 60.0
+
 
 @dataclass
 class _PendingIdentify:
@@ -87,6 +100,21 @@ class _PendingIdentify:
     due: float
     attempts: int = 0
     deferrals: int = 0  # times a resume pushed `due` back off a quiet stretch
+
+
+@dataclass
+class _InFlightIdentify:
+    """An identification out on the network, and what it was asked about.
+
+    ``captured_at`` fixes the clip in time, and ``epoch`` fixes the session
+    it belongs to: an answer that comes back into a different one is about
+    a record no longer on the turntable.
+    """
+
+    task: asyncio.Task
+    attempt: int
+    captured_at: float
+    epoch: int
 
 
 @dataclass
@@ -193,11 +221,26 @@ class Orchestrator:
         self._verified_same: tuple[int, int] | None = None
         # Releases whose tracklist has been journaled this session.
         self._journaled_releases: set[int] = set()
+        # An identification out on the network, if any.
+        self._in_flight: _InFlightIdentify | None = None
+        # What the session believes it is playing, as a number that changes
+        # whenever that belief is replaced. An answer stamped with an older
+        # one arrived too late to be about anything still on the turntable.
+        self._epoch = 0
+        # The last observed duration being written to disk. Held so the task
+        # isn't collected mid-write, and so each write waits for the one
+        # before it rather than racing it through the same file.
+        self._duration_write: asyncio.Task | None = None
 
     # -- identification -------------------------------------------------------
 
-    async def _identify(self, now: float, *, attempt: int = 0) -> bool:
-        """Sample, identify via ACR, and seed the tracker. Returns success."""
+    async def _submit_identify(self, now: float, *, attempt: int = 0) -> None:
+        """Send a clip to ACR, and leave the answer to :meth:`_apply_identify`.
+
+        Only the clip and the moment it was taken cross into the task: it
+        must not read anything the loop can change while it runs, since by
+        the time it returns the needle may be somewhere else entirely.
+        """
         # Retries send the whole ring: a longer clip gives ACR more melodic
         # structure to discriminate with, and by retry time the ring holds
         # only music. The first attempt stays at sample_s; a longer clip that
@@ -205,7 +248,9 @@ class Orchestrator:
         seconds = (
             self._config.audio.sample_s if attempt == 0 else self._config.audio.ring_s
         )
-        wav = build_sample(self._source, seconds=seconds)
+        # A 301-tap convolution and a resample: tens of milliseconds, which is
+        # most of a block on a Pi.
+        wav = await to_thread(build_sample, self._source, seconds=seconds)
         clip_end = journal.elapsed(now)
         journal.write(
             records.IdentifyRequest(
@@ -216,17 +261,54 @@ class Orchestrator:
                 bytes=len(wav),
             )
         )
-        ident = self._acr.identify(wav)
+        self._in_flight = _InFlightIdentify(
+            task=asyncio.create_task(
+                self._ask_acr(wav, self._preferred_context()), name="identify"
+            ),
+            attempt=attempt,
+            captured_at=now,
+            epoch=self._epoch,
+        )
+
+    async def _ask_acr(
+        self, wav: bytes, prefer: tuple[int, int] | None
+    ) -> tuple[Identification | None, Match | None]:
+        """The whole round trip: fingerprint the clip, then match it.
+
+        Both halves are slow — one on the network, one a fuzzy match over
+        the collection — and neither touches anything the loop owns.
+        """
+        deadline = self._config.acr.timeout_s * _IDENTIFY_DEADLINE_PHASES
+        ident = await asyncio.wait_for(self._acr.identify(wav), deadline)
         if ident is None:
-            journal.write(records.IdentifyNoMatch(attempt=attempt + 1))
-            return False
-        match = self._collection.match(
+            return None, None
+        match = await to_thread(
+            self._collection.match,
             ident,
             self._config.discogs.match_threshold,
             # An ambiguous fingerprint (title-variant tie) defers to where
-            # local tracking says we are.
-            prefer=self._preferred_context(),
+            # local tracking said we were when the clip was taken.
+            prefer=prefer,
         )
+        return ident, match
+
+    async def _accept_identification(
+        self,
+        ident: Identification | None,
+        match: Match | None,
+        *,
+        attempt: int,
+        captured_at: float,
+    ) -> bool:
+        """Weigh what ACR said and seed the tracker. Returns success.
+
+        Runs on the loop, so everything it consults — the playhead, the held
+        gap, the journal's own file — is what the session believes *now*,
+        not what it believed when the clip went out.
+        """
+        if ident is None:
+            journal.write(records.IdentifyNoMatch(attempt=attempt + 1))
+            return False
         # Owning the record is a strong prior: a weak fingerprint that also
         # matches the collection clears a lower score bar.
         min_score = (
@@ -273,10 +355,18 @@ class Orchestrator:
                     score=ident.score, position=match.track.position
                 )
             )
-        self._accept(match, ident, now)
+        # Anchored to when the clip was taken, never to when the answer came
+        # back: ACR's play offset is measured against the clip, so seeding
+        # from the return would push the track's start later by the whole
+        # round trip and drag the playhead, the end-of-side signal and every
+        # observed duration along with it.
+        self._accept(match, ident, captured_at)
         return True
 
     def _accept(self, match: Match, ident: Identification, now: float) -> None:
+        # A new belief about what is playing; anything still out on the
+        # network was asked about the old one.
+        self._epoch += 1
         # Something matched, so an earlier unmatched identification is stale;
         # re-seeding from it once the collection grows would undo this.
         self._unmatched = None
@@ -393,7 +483,7 @@ class Orchestrator:
         if not (_SPAN_MIN_S <= observed_s <= _SPAN_MAX_S):
             return
         observed_ms = int(observed_s * 1000)
-        self._durations.record(span.release_id, span.position, observed_ms)
+        self._record_duration(span.release_id, span.position, observed_ms)
         journal.write(
             records.DurationObserved(
                 release_id=span.release_id,
@@ -401,6 +491,27 @@ class Orchestrator:
                 observed_ms=observed_ms,
             )
         )
+
+    def _record_duration(
+        self, release_id: int, position: str, observed_ms: int
+    ) -> None:
+        """Cache an observed duration without waiting for the disk.
+
+        The write rewrites the whole cache and fsyncs it, which is not
+        something a track boundary should stop to do. Each write waits for
+        the one before it instead of racing it through the same file.
+        """
+        if self._durations is None:
+            return
+        previous = self._duration_write
+        durations = self._durations
+
+        async def write() -> None:
+            if previous is not None:
+                await asyncio.gather(previous, return_exceptions=True)
+            await to_thread(durations.record, release_id, position, observed_ms)
+
+        self._duration_write = asyncio.create_task(write(), name="durations")
 
     def _note_seed(self, context_before: tuple[int, int] | None) -> None:
         """Update duration spans for what an identification just seeded."""
@@ -446,11 +557,53 @@ class Orchestrator:
             )
         )
 
+    def _cancel_identify(self, reason: str) -> None:
+        """Drop an identification the session has moved past.
+
+        A clip already sent cannot be recalled or paused, and what comes
+        back describes audio from before whatever just happened. Cancelling
+        costs the one ACR call; keeping it risks seeding the tracker from
+        the wrong side of a track boundary.
+        """
+        flight = self._in_flight
+        if flight is None:
+            return
+        self._in_flight = None
+        if flight.task.done():
+            # Cancelling a task that already came back does nothing, so an
+            # error it carries would go unretrieved and surface only as a
+            # stray warning at collection, with no record behind it.
+            self._journal_flight_error(flight)
+        else:
+            flight.task.cancel()
+        journal.write(records.WorkStale(work="identify", reason=reason))
+        # The call was spent whether or not its answer was any use. Leaving
+        # the budget untouched would let a side that keeps flapping quiet
+        # cancel and re-schedule forever, one ACR call a flap, never reaching
+        # the cap that exists to stop exactly that.
+        if self._pending_identify is not None:
+            self._pending_identify.attempts = flight.attempt + 1
+
+    def _journal_flight_error(self, flight: _InFlightIdentify) -> None:
+        if flight.task.cancelled():
+            return
+        error = flight.task.exception()
+        if error is None:
+            return
+        journal.write(
+            records.WorkFailed(
+                work="identify",
+                error=repr(error),
+                traceback="".join(traceback.format_exception(error)),
+            )
+        )
+
     async def _poll_identify(self, now: float) -> None:
-        """Run a due identification; retry later or give up on failure."""
+        """Send a due identification, if one isn't already out."""
         pending = self._pending_identify
         if (
             pending is None
+            or self._in_flight is not None
             or self._machine.state is not State.PLAYING
             or now < pending.due
         ):
@@ -464,11 +617,41 @@ class Orchestrator:
             pending.due = now + cool_off_s
             journal.write(records.IdentifyCoolingOff(remaining_s=round(cool_off_s, 1)))
             return
+        await self._submit_identify(now, attempt=pending.attempts)
+
+    async def _apply_identify(self, now: float) -> None:
+        """Act on an identification that has come back."""
+        flight = self._in_flight
+        if flight is None or not flight.task.done():
+            return
+        self._in_flight = None
+        if flight.epoch != self._epoch:
+            # The needle moved while this was out: the answer is about a
+            # record the session has already stopped believing in.
+            journal.write(records.WorkStale(work="identify", reason="epoch"))
+            return
+        try:
+            ident, match = flight.task.result()
+        except TimeoutError:
+            deadline = self._config.acr.timeout_s * _IDENTIFY_DEADLINE_PHASES
+            journal.write(records.WorkTimedOut(work="identify", waited_s=deadline))
+            ident, match = None, None
+        except asyncio.CancelledError:
+            return
+        # Read here rather than at submit: this is what the session believed
+        # in the instant before the seed lands, which is the only reading
+        # that makes "the identification changed our mind" mean anything.
         context_before = self._context_key()
-        if await self._identify(now, attempt=pending.attempts):
+        accepted = await self._accept_identification(
+            ident, match, attempt=flight.attempt, captured_at=flight.captured_at
+        )
+        pending = self._pending_identify
+        if accepted:
             self._pending_identify = None
             await self._announce_seed(now, context_before)
             return
+        if pending is None:
+            return  # nothing is waiting on this any more
         pending.attempts += 1
         if pending.attempts >= self._config.acr.identify_max_attempts:
             journal.write(records.IdentifyGaveUp(attempts=pending.attempts))
@@ -555,6 +738,11 @@ class Orchestrator:
             # Hold the gap event until it proves real: the resume decides.
             # An in-flight identification pauses with it; a real gap makes the
             # clip stale, a spurious one resumes it against fresh audio.
+            # An identification already on the network sent pre-gap audio and
+            # cannot be paused with the rest. Drop it; a spurious gap resumes
+            # the schedule below against fresh audio, on what is left of the
+            # budget the dropped call has already been charged to.
+            self._cancel_identify("gap")
             self._pending_gap = _HeldGap(
                 transition=transition, since=now, interrupted=self._pending_identify
             )
@@ -610,16 +798,21 @@ class Orchestrator:
                     self._schedule_identify(now, "verify")
                 elif interrupted is not None:
                     # The spurious gap paused an identification: resume it
-                    # against post-gap audio, keeping its attempt budget.
-                    journal.write(
-                        records.IdentifyScheduled(
-                            reason="resumed", delay_s=self._config.audio.sample_s
+                    # against post-gap audio, on what is left of its budget.
+                    if interrupted.attempts >= self._config.acr.identify_max_attempts:
+                        journal.write(
+                            records.IdentifyGaveUp(attempts=interrupted.attempts)
                         )
-                    )
-                    self._pending_identify = _PendingIdentify(
-                        due=now + self._config.audio.sample_s,
-                        attempts=interrupted.attempts,
-                    )
+                    else:
+                        journal.write(
+                            records.IdentifyScheduled(
+                                reason="resumed", delay_s=self._config.audio.sample_s
+                            )
+                        )
+                        self._pending_identify = _PendingIdentify(
+                            due=now + self._config.audio.sample_s,
+                            attempts=interrupted.attempts,
+                        )
                 journal.write(records.GapSuppressed(resume=result.name))
                 return
             if result is Resume.ADVANCED:
@@ -673,6 +866,7 @@ class Orchestrator:
             # Playback context is gone; abandon any pending identification.
             # The current span too: run-out and stop anchors under-measure
             # deep fades, and a wrong trusted duration is worse than none.
+            self._cancel_identify("playback_ended")
             self._pending_identify = None
             self._span = None
 
@@ -681,6 +875,7 @@ class Orchestrator:
             # overrun/verify checks along with a fresh tracker.
             journal.write(records.TrackerReset())
             self._tracker.reset()
+            self._epoch += 1
             self._overrun_checked = None
             self._verified_same = None
             if self._segments is not None:
@@ -743,6 +938,7 @@ class Orchestrator:
             return
         await self._flush_pending_run_out(now)
         # Playback context is over; abandon any pending identification.
+        self._cancel_identify("run_out")
         self._pending_identify = None
 
     async def _flush_pending_run_out(self, now: float) -> None:
@@ -913,6 +1109,12 @@ class Orchestrator:
     async def end(self) -> None:
         """Close what :meth:`begin` opened, flushing the level trace."""
         self._running = False
+        self._cancel_identify("shutdown")
+        if self._duration_write is not None:
+            # A duration measured seconds before a shutdown is still worth
+            # keeping, and the write is one small file.
+            await asyncio.gather(self._duration_write, return_exceptions=True)
+            self._duration_write = None
         self._flush_levels(self._floor.floor_dbfs if self._floor.learned else None)
         self._source.stop()
         await self._events.stop()
@@ -954,6 +1156,7 @@ class Orchestrator:
             # blocks on the network starts with the whole watchdog deadline
             # ahead of it.
             heartbeat()
+        await self._apply_identify(now)
         await self._poll_identify(now)
         await self._poll_new_releases(now)
         self._check_overrun(now)
@@ -966,6 +1169,7 @@ class Orchestrator:
         period = self._config.audio.block_ms / 1000.0
         await self.begin()
         deadline = time.monotonic()
+        report_behind_at = 0.0
         try:
             while self._running:
                 await self.step(time.monotonic(), heartbeat=heartbeat)
@@ -988,7 +1192,15 @@ class Orchestrator:
                 if behind > period:
                     # A busy Pi put us well behind. Catching up would only
                     # re-read audio already analyzed, so pick the cadence up
-                    # again from here.
+                    # again from here — journaled, because falling behind is
+                    # exactly the symptom the concurrent identify removed, and
+                    # a run with none of these is the proof it stayed removed.
+                    # Rationed, though: a Pi loaded enough to stay behind is
+                    # behind on every block, and a warning per block is a
+                    # write and a terminal line making the loop later still.
+                    if time.monotonic() >= report_behind_at:
+                        journal.write(records.LoopBehind(behind_s=behind))
+                        report_behind_at = time.monotonic() + _LOOP_BEHIND_REPORT_S
                     deadline = time.monotonic()
                 # Always yield, even with nothing left to wait for: a loop
                 # that only ever runs its own step never lets the tasks it

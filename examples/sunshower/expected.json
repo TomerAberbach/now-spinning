@@ -9,57 +9,57 @@
       "event": "playing"
     },
     {
-      "t": 46.1,
+      "t": 46.2,
       "event": "playing",
       "track": "A1",
       "title": "(I Wanted) Summer With You"
     },
     {
-      "t": 241.6,
+      "t": 241.7,
       "event": "silence"
     },
     {
-      "t": 241.6,
+      "t": 241.7,
       "event": "playing",
       "track": "A2",
       "title": "L.A."
     },
     {
-      "t": 429.3,
+      "t": 429.4,
       "event": "silence"
     },
     {
-      "t": 429.3,
+      "t": 429.4,
       "event": "playing",
       "track": "A3",
       "title": "Let Me Hold You"
     },
     {
-      "t": 659.8,
+      "t": 659.9,
       "event": "silence"
     },
     {
-      "t": 659.8,
+      "t": 659.9,
       "event": "playing",
       "track": "A4",
       "title": "Let Me Hold You (Reprise)"
     },
     {
-      "t": 757.5,
+      "t": 757.6,
       "event": "silence"
     },
     {
-      "t": 757.5,
+      "t": 757.6,
       "event": "playing",
       "track": "A5",
       "title": "Jessie"
     },
     {
-      "t": 996.2,
+      "t": 996.3,
       "event": "silence"
     },
     {
-      "t": 996.2,
+      "t": 996.3,
       "event": "playing",
       "track": "A6",
       "title": "Alright"
@@ -81,43 +81,43 @@
       "event": "playing"
     },
     {
-      "t": 1300.6,
+      "t": 1300.7,
       "event": "playing",
       "track": "B1",
       "title": "(I Wanted) Summer With You (Live in L.A.)"
     },
     {
-      "t": 1538.8,
+      "t": 1538.9,
       "event": "silence"
     },
     {
-      "t": 1538.8,
+      "t": 1538.9,
       "event": "playing",
       "track": "B2",
       "title": "L.A. (Live in L.A.)"
     },
     {
-      "t": 1728.6,
+      "t": 1728.7,
       "event": "playing",
       "track": "B3",
       "title": "Let Me Hold You (Live in L.A.)"
     },
     {
-      "t": 2091.8,
+      "t": 2091.9,
       "event": "silence"
     },
     {
-      "t": 2091.8,
+      "t": 2091.9,
       "event": "playing",
       "track": "B4",
       "title": "Jessie (Live in L.A.)"
     },
     {
-      "t": 2335.1,
+      "t": 2335.2,
       "event": "silence"
     },
     {
-      "t": 2335.1,
+      "t": 2335.2,
       "event": "playing",
       "track": "B5",
       "title": "Alright (Live in L.A.)"
