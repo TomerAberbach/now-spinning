@@ -37,6 +37,22 @@ def _encode(value: object) -> object:
     return str(value)
 
 
+def entry(record: Record, *, seq: int, t: float) -> dict:
+    """One record as it appears on a journal line, reserved keys first.
+
+    Fields that are ``None`` are left out rather than written as nulls: they
+    mean "not applicable" everywhere in the schema, a reader reaches them
+    through ``.get`` either way, and on the level trace — most of a journal's
+    bulk — the two always-null telemetry fields are a fifth of each record.
+    """
+    fields = {key: value for key, value in asdict(record).items() if value is not None}
+    return {"seq": seq, "t": round(t, 3), "kind": record.kind, **fields}
+
+
+def dumps(line: dict) -> str:
+    return json.dumps(line, default=_encode)
+
+
 class Journal:
     """A session's record file, plus its rendering to the log.
 
@@ -79,13 +95,8 @@ class Journal:
             return
         with self._lock:
             self._seq += 1
-            line = {
-                "seq": self._seq,
-                "t": round(self._clock() - self._epoch, 3),
-                "kind": record.kind,
-                **asdict(record),
-            }
-            self._file.write(json.dumps(line, default=_encode) + "\n")
+            line = entry(record, seq=self._seq, t=self._clock() - self._epoch)
+            self._file.write(dumps(line) + "\n")
             self._file.flush()
 
     def close(self) -> None:

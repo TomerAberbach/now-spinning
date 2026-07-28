@@ -8,10 +8,10 @@ record formatted for a human, and nothing is logged that isn't journaled.
 Two problems motivated it. Field debugging: a session that misbehaved on the
 Pi left only unstructured log text on a clock unrelated to the recording, so
 "why was B2 missed" could only be answered by re-running and hoping. And
-fixture-making: `examples/*/data.json` track starts were *inferred* offline by
-aligning detected gaps against Discogs durations, then hand-corrected, while
-ACR's real behavior had to be re-scripted by hand. The journal records what
-actually happened instead.
+fixture-making: `examples/` track starts were *inferred* offline by aligning
+detected gaps against Discogs durations, then hand-corrected, while ACR's real
+behavior had to be re-scripted by hand. The journal records what actually
+happened instead, and the examples are now journals themselves.
 
 ## Format
 
@@ -81,12 +81,7 @@ state are sampled once per record, at its last block, because both move far
 slower than a block. One second is also the cadence at which the level line
 was already logged, so the terminal output is unchanged.
 
-It is also what a journal-only session needs to become an example: everything
-`data.json` holds — a level trace, the release's tracklist, the track starts —
-is in the journal, the last of them measured (`identify.accepted`'s
-`play_offset_ms` against its record's `t`) rather than inferred from gap
-alignment as `scripts/export_example.py` does today. That script still reads a
-WAV; teaching it to read a journal is the follow-on this format is built for.
+It is also what lets a journal-only session become a test example; see below.
 
 ## What is always on, and what is not
 
@@ -180,6 +175,7 @@ same way, so they read as `tracklist`.
 
 | kind | level | payload |
 | --- | --- | --- |
+| `collection.release` | debug | `discogs_id`, `artist`, `title`, `tracklist[]`, `cover_image` |
 | `collection.refreshed` | info | `releases` |
 | `collection.refresh_failed` | warning | `error` |
 | `collection.additions` | info | `added`, `releases[]` |
@@ -188,6 +184,12 @@ same way, so they read as `tracklist`.
 | `collection.awaiting_new` | info | `artist`, `title` |
 | `collection.cache_unwritable` | warning | `path`, `error` |
 | `collection.cache_stale` | warning | `releases`, `error` |
+
+`collection.release` is written once per release per session, the first time
+one is matched. Which tracklist was in force decides the whole timing model,
+and a Discogs edit or an observed-duration overlay changes it under sessions
+that otherwise look alike — it is also everything a replay needs to run the
+session again without reaching Discogs.
 
 ### Output
 
@@ -214,6 +216,32 @@ entirely. `identify.request` records the clip's size and window but never the
 access key, the timestamp or the HMAC signature. `tests/test_journal.py`
 asserts a journal written from a config carrying credentials contains none of
 them.
+
+## Test fixtures are journals
+
+`examples/<name>/data.jsonl` is a journal — same reserved keys, same record
+classes, same reader, written through the same `entry()`. Most of its records
+come straight out of a session's own journal: `session.started`,
+`collection.release`, `levels`. `scripts/export_example.py` reads a journal
+and writes one.
+
+The one thing a journal cannot supply is ground truth. It records what the
+pipeline *believed*, and a fixture has to say what was actually playing — a
+track the pipeline missed entirely leaves nothing to recover it from. That is
+the `truth.*` namespace in `journal/fixture.py`, whose records subclass
+`Record` like any other, so the *format* never diverges even though the
+meaning does:
+
+| kind | payload |
+| --- | --- |
+| `truth.track_start` | `position`, `anchor` (`fingerprint` \| `extrapolated` \| `manual` \| `legacy`) |
+| `truth.acr` | `position`, `title`, `duration_ms`, `score` |
+
+Most track starts are now *measured*: `identify.accepted`'s `play_offset_ms`
+against its own `t` gives the moment the track began, and re-identifications
+of the same track are independent measurements of it. Only a track nothing
+identified falls back to running durations out, and it is marked as the guess
+it is. See examples/readme.md for the workflow.
 
 ## Errors
 

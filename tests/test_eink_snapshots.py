@@ -1,7 +1,7 @@
 """Image snapshot tests for the e-ink renderer.
 
 Renders every screen the panel would actually show while replaying each
-``examples/*/data.json`` and compares it to a committed golden PNG under
+``examples/*/data.jsonl`` and compares it to a committed golden PNG under
 ``examples/<album>/eink/``. The first run writes the goldens; a committed
 golden the replay no longer renders fails the run rather than lingering.
 Regenerate after an intended change with
@@ -18,7 +18,6 @@ catching layout regressions.
 
 from __future__ import annotations
 
-import json
 import random
 from dataclasses import replace
 from pathlib import Path
@@ -31,6 +30,7 @@ import goldens
 from replay import drive
 
 from record_keeper.config import EinkConfig
+from record_keeper.journal import fixture
 from record_keeper.notify.eink import Held, Renderer, screen_for
 from record_keeper.notify.eink.screen import bar
 
@@ -38,7 +38,7 @@ _W, _H = 960, 680
 _BAR_TICK_S = 120  # sample a playing track's bar this often, to show it advance
 
 EXAMPLES = sorted(
-    p.parent for p in Path(__file__).parent.parent.glob("examples/*/data.json")
+    p.parent for p in Path(__file__).parent.parent.glob("examples/*/data.jsonl")
 )
 
 
@@ -122,7 +122,7 @@ def _screens(data):
 def test_transition_snapshots(example):
     if example is None:
         pytest.skip("no examples recorded yet")
-    data = json.loads((example / "data.json").read_text())
+    data = fixture.load(example / "data.jsonl")
 
     # A golden the replay no longer renders is a behavior change as much as a
     # changed pixel is: screens the panel used to show it now skips, or shows

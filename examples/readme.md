@@ -1,10 +1,11 @@
 # Examples: real-session regression fixtures
 
-Every directory but `screens/` is one recorded listening session, reduced to
-derived data (no audio, so safe to commit):
+Every directory but `screens/` is one recorded listening session:
 
-- `data.json` — per-100ms RMS level trace, the release's Discogs tracklist,
-  and the ground-truth track start times (what was actually playing when).
+- `data.jsonl` — the session's own journal, distilled: the release's tracklist
+  (`collection.release`), the level trace (`levels`), and the ground truth the
+  journal itself cannot hold (`truth.*`). Same format as a live journal, same
+  reader — see [journal.md](../journal.md). No audio, so it's safe to commit.
 - `expected.json` — the webhook event sequence, ACR call count, and final
   state the pipeline must produce for that session.
 
@@ -12,17 +13,35 @@ derived data (no audio, so safe to commit):
 orchestrator/state machine/tracker (ACR stubbed with the ground truth,
 network lookups disabled) and asserts the output matches `expected.json`.
 
-`data.json` can also script ACR's imperfections, to regression-test the
-recovery paths (all optional):
+The replay always uses current `Config()` defaults, never the config recorded
+on an example's `session.started`: a threshold change has to show up as an
+`expected.json` diff, which is what these examples are for.
 
-- `acr_no_match` — 1-based identify-call numbers that return no match
-- `acr_scores` — per-call score overrides (e.g. `{"2": 49}`)
-- `acr_durations` — recording length by position, what real ACR reports;
-  required when the Discogs tracklist has no durations, since the tracker
-  adopts ACR's duration then (see `examples/marbled/`)
-- `acr_titles` — reported title by position, when ACR's metadata differs
-  from the Discogs tracklist (e.g. dropping an "(Intro)" qualifier — see
-  `examples/submarine/`)
+## Ground truth
+
+`truth.track_start` says what was actually playing, and carries an `anchor`
+recording where its time came from:
+
+- `fingerprint` — measured, from a real identification's play offset against
+  the moment the clip was taken. Most starts are these.
+- `extrapolated` — a guess, running tracklist durations out from the last
+  anchored track. These are the tracks the pipeline missed, so they are
+  exactly the ones to check.
+- `manual` — someone listened and corrected it.
+- `legacy` — carried over from the examples that predate anchors; most were
+  hand-corrected, so they count as reviewed.
+
+Re-exporting is safe: a measurement may overwrite anything, but a guess never
+overwrites a start already marked `manual` or `legacy`.
+
+`truth.acr` scripts ACR's imperfections where they matter — the recording
+length ACR reports when the tracklist has none (the tracker adopts it, and
+without it the timing model replays disarmed), and a title that differs from
+the tracklist, e.g. dropping an "(Intro)" qualifier.
+
+A test that needs ACR to *fail* injects that on the loaded `Fixture`
+(`acr_no_match`, `acr_scores`). Those are keyed by call number rather than by
+track, because they are scripted rather than recorded.
 
 ## E-ink goldens
 
@@ -46,22 +65,23 @@ visible.
 
 ## Adding an example
 
-1. Record a session on the Pi: `uv run record-keeper -c config.toml --record session.wav`
-2. Copy the WAV to this repo's root and run:
+1. Play the record. Every run journals itself, so there is nothing to enable;
+   the journal lands in `journals/`. (A session you only have audio for still
+   works — `record-keeper -c config.toml --file side-a.wav` replays it and
+   writes a journal like any other run.)
+2. Copy the journal off the Pi and run:
 
    ```bash
-   uv run python scripts/export_example.py session.wav <discogs-release-id> <example-name>
+   uv run python scripts/export_example.py journals/20260728-193015.jsonl <name>
    ```
 
-3. Review the printed track starts and the generated `expected.json`:
-   they're inferred (gap detection aligned against tracklist durations,
-   including the loose music-density gaps the strict rules can't see;
-   gapless segues extrapolated from durations and flagged `REVIEW`).
-   `expected.json` is what the test asserts, so make sure it matches what
-   actually happened in the session.
-4. Run `uv run pytest tests/test_examples.py` and commit the directory.
+3. Review what it prints. Starts marked `REVIEW` were extrapolated because
+   nothing identified that track; listen, then correct them by editing the
+   `truth.track_start` line's `t` and setting its `anchor` to `manual`.
+4. Review `expected.json` — it's what the test asserts, so make sure it
+   matches what actually happened in the session.
+5. Run `uv run pytest tests/test_examples.py` and commit the directory.
 
-After changing state machine/tracker/orchestrator behavior on purpose,
-regenerate an example's `expected.json` by re-running the export (data.json
-is stable for a given WAV) and review the diff; it documents exactly how
-the behavior changed.
+After changing state machine/tracker/orchestrator behavior on purpose, re-run
+the export against the same journal and review the `expected.json` diff; it
+documents exactly how the behavior changed.

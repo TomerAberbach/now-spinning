@@ -161,7 +161,10 @@ def test_non_json_values_are_encoded(tmp_path):
     lines = read(tmp_path / "s.jsonl")
     assert lines[0]["path"] == "a/b.wav"
     assert lines[1]["dbfs"] == [-52.3, -51.0]
-    assert lines[1]["floor"] is None
+    # A None field is left out rather than written as a null; readers reach
+    # it through .get either way.
+    assert "floor" not in lines[1]
+    assert lines[1].get("floor") is None
 
 
 # -- secrets ------------------------------------------------------------------
@@ -213,3 +216,94 @@ def test_prune_ignores_a_missing_directory(tmp_path):
 def _restore_default_journal():
     yield
     journal.configure(None)
+
+
+# -- fixtures -----------------------------------------------------------------
+
+
+def a_fixture(**overrides):
+    from record_keeper.journal.fixture import Fixture
+    from record_keeper.models import Release, Track
+
+    return Fixture(
+        release=Release(
+            discogs_id=1,
+            title="Marbled",
+            artist="Abhi the Nomad",
+            tracks=(
+                Track("A1", "A", 1, "Mama Bling", 221_000),
+                Track("A2", "A", 2, "Dogs", None),
+            ),
+        ),
+        block_ms=100,
+        levels=[-52.3, -51.0, -83.1] * 7,
+        track_starts=[(1.5, "A1"), (2.0, "A2")],
+        anchors={"A1": "fingerprint", "A2": "manual"},
+        acr_durations={"A2": 228_000},
+        **overrides,
+    )
+
+
+def test_a_fixture_round_trips(tmp_path):
+    from record_keeper.journal import fixture
+
+    original = a_fixture()
+    fixture.write(tmp_path / "data.jsonl", original)
+    back = fixture.load(tmp_path / "data.jsonl")
+
+    assert back.release == original.release
+    assert back.levels == original.levels
+    assert back.track_starts == original.track_starts
+    assert back.anchors == original.anchors
+    assert back.acr_durations == original.acr_durations
+
+
+def test_a_fixture_is_a_journal(tmp_path):
+    """Same reserved keys and record kinds as a session's own journal."""
+    from record_keeper.journal import fixture
+
+    fixture.write(tmp_path / "data.jsonl", a_fixture())
+    lines = read(tmp_path / "data.jsonl")
+
+    assert all({"seq", "t", "kind"} <= line.keys() for line in lines)
+    assert [line["seq"] for line in lines] == list(range(1, len(lines) + 1))
+    assert [line["t"] for line in lines] == sorted(line["t"] for line in lines)
+    assert {line["kind"] for line in lines} == {
+        "collection.release",
+        "truth.acr",
+        "truth.track_start",
+        "levels",
+    }
+
+
+def test_a_header_is_carried_through_verbatim(tmp_path):
+    from record_keeper.journal import fixture
+
+    header = [{"seq": 99, "t": 0.0, "kind": "session.started", "version": "0.1.0"}]
+    fixture.write(tmp_path / "data.jsonl", a_fixture(), header=header)
+
+    first = read(tmp_path / "data.jsonl")[0]
+    assert first["kind"] == "session.started"
+    assert first["version"] == "0.1.0"
+    assert first["seq"] == 1  # renumbered into the file's own sequence
+
+
+def test_loading_a_fixture_without_a_release_is_an_error(tmp_path):
+    from record_keeper.journal import fixture
+
+    (tmp_path / "data.jsonl").write_text(
+        '{"seq": 1, "t": 0.0, "kind": "levels", "block_ms": 100, "dbfs": [-50.0]}\n'
+    )
+    with pytest.raises(ValueError, match="no collection.release"):
+        fixture.load(tmp_path / "data.jsonl")
+
+
+def test_a_truncated_final_line_is_skipped(tmp_path):
+    """A session killed mid-write still has a journal worth reading."""
+    from record_keeper.journal import fixture
+
+    fixture.write(tmp_path / "data.jsonl", a_fixture())
+    body = (tmp_path / "data.jsonl").read_text()
+    (tmp_path / "data.jsonl").write_text(body + '{"seq": 99, "t": 1.0, "ki')
+
+    assert fixture.load(tmp_path / "data.jsonl").release.discogs_id == 1

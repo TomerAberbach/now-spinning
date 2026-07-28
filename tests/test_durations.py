@@ -86,14 +86,16 @@ def test_kind_of_blue_session_yields_observed_durations(tmp_path):
     sys.path.insert(0, str(Path(__file__).parent))
     from replay import simulate
 
-    data = json.loads(
-        (Path(__file__).parent.parent / "examples/kind-of-blue/data.json").read_text()
+    from record_keeper.journal import fixture
+
+    example = fixture.load(
+        Path(__file__).parent.parent / "examples/kind-of-blue/data.jsonl"
     )
     cache = DurationCache(tmp_path / "durations.json")
 
-    simulate(data, durations=cache)
+    simulate(example, durations=cache)
 
-    release_id = data["release"]["discogs_id"]
+    release_id = example.release.discogs_id
     assert 555_000 <= cache.observed_ms(release_id, "A1") <= 570_000  # ~9:22
     assert 570_000 <= cache.observed_ms(release_id, "A2") <= 590_000  # ~9:46
     assert 550_000 <= cache.observed_ms(release_id, "B1") <= 570_000  # ~9:26

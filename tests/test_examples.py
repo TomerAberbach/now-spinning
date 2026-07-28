@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 from replay import simulate
 
+from record_keeper.journal import fixture
+
 EXAMPLES = sorted(
-    path.parent for path in Path(__file__).parent.parent.glob("examples/*/data.json")
+    path.parent for path in Path(__file__).parent.parent.glob("examples/*/data.jsonl")
 )
 
 
@@ -21,10 +23,9 @@ EXAMPLES = sorted(
 def test_example_reproduces_expected_output(example):
     if example is None:
         pytest.skip("no examples recorded yet")
-    data = json.loads((example / "data.json").read_text())
     expected = json.loads((example / "expected.json").read_text())
 
-    result = simulate(data)
+    result = simulate(fixture.load(example / "data.jsonl"))
 
     assert result == expected
 
@@ -36,11 +37,11 @@ def test_scripted_acr_failures_are_survived_by_retries():
     example = Path(__file__).parent.parent / "examples" / "marbled"
     if not example.exists():
         pytest.skip("marbled example not recorded")
-    data = json.loads((example / "data.json").read_text())
-    data["acr_no_match"] = [1, 2]
-    data["acr_scores"] = {"3": 42}
+    example_fixture = fixture.load(example / "data.jsonl")
+    example_fixture.acr_no_match = {1, 2}
+    example_fixture.acr_scores = {3: 42}
 
-    result = simulate(data)
+    result = simulate(example_fixture)
 
     first_tracked = next(e for e in result["events"] if "track" in e)
     assert first_tracked["track"] == "A1"

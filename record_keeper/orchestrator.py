@@ -169,6 +169,8 @@ class Orchestrator:
         # the same track are same-track without asking ACR again (a long
         # quiet tail must not burn a verify call per false gap).
         self._verified_same: tuple[int, int] | None = None
+        # Releases whose tracklist has been journaled this session.
+        self._journaled_releases: set[int] = set()
 
     # -- identification -------------------------------------------------------
 
@@ -256,6 +258,11 @@ class Orchestrator:
         # Something matched, so an earlier unmatched identification is stale;
         # re-seeding from it once the collection grows would undo this.
         self._unmatched = None
+        if match.release.discogs_id not in self._journaled_releases:
+            # Once per release per session: the tracklist in force is what the
+            # whole timing model rests on, and it is all a replay needs.
+            self._journaled_releases.add(match.release.discogs_id)
+            journal.write(records.CollectionRelease.of(match.release))
         self._tracker.seed(match, ident, now=now)
         journal.write(
             records.IdentifyAccepted(

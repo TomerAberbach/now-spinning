@@ -193,12 +193,15 @@ class Levels(Record):
     level = logging.DEBUG
     block_ms: int
     dbfs: tuple[float, ...]
-    floor: float | None
-    state: str
+    # Both are telemetry, and both are absent from a trace recovered from
+    # audio rather than observed live.
+    floor: float | None = None
+    state: str | None = None
 
     def message(self) -> str:
         return f"Level {self.dbfs[-1]:.1f} dBFS" + _detail(
-            floor=_dbfs(self.floor), state=self.state
+            floor=_dbfs(self.floor) if self.floor is not None else None,
+            state=self.state,
         )
 
 
@@ -592,6 +595,53 @@ class DurationCacheWritable(Record):
 
 
 # -- collection ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CollectionRelease(Record):
+    """The tracklist in force for a release that has started playing.
+
+    Which tracklist was in force decides the whole timing model, and a
+    Discogs edit or an observed-duration overlay changes it under sessions
+    that otherwise look alike. It is also everything a fixture needs to
+    replay the session without reaching Discogs.
+    """
+
+    kind = "collection.release"
+    level = logging.DEBUG
+    discogs_id: int
+    artist: str
+    title: str
+    # Parsed tracks, not raw Discogs entries: position, side, index, title,
+    # duration_ms.
+    tracklist: tuple[dict, ...]
+    cover_image: str | None = None
+
+    @classmethod
+    def of(cls, release) -> CollectionRelease:
+        return cls(
+            discogs_id=release.discogs_id,
+            artist=release.artist,
+            title=release.title,
+            tracklist=tuple(
+                {
+                    "position": track.position,
+                    "side": track.side,
+                    "index": track.index,
+                    "title": track.title,
+                    "duration_ms": track.duration_ms,
+                }
+                for track in release.tracks
+            ),
+            cover_image=release.cover_image,
+        )
+
+    def message(self) -> str:
+        return (
+            "Release in play: "
+            + _release(self.artist, self.title)
+            + _detail(discogs_id=self.discogs_id, tracks=len(self.tracklist))
+        )
 
 
 @dataclass(frozen=True)

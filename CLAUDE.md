@@ -39,6 +39,8 @@ record_keeper/
   journal/           # the session journal (see journal.md): records.py (one
                      # frozen dataclass per kind, each with its log level and
                      # its terminal rendering) + writer.py (JSONL + logger)
+                     # + reader.py + fixture.py (examples/, in the same format:
+                     # journal records plus the truth.* a journal can't hold)
   state/             # machine.py (transition rules) + tracker.py (local playhead)
   notify/            # events.py (Event + EventSink protocol + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
@@ -54,8 +56,8 @@ record_keeper/
 tests/               # one test_*.py per module; no hardware or network needed
                      # replay.py drives the real Orchestrator.run over an example,
                      # stubbing only the edges (clock, rms_dbfs, source, ACR, fetch)
-examples/            # real-session level traces + expected output (see examples/readme.md);
-                     # created from --record WAVs via scripts/export_example.py;
+examples/            # real-session fixtures in journal format (see examples/readme.md);
+                     # created from session journals via scripts/export_example.py;
                      # <album>/eink/ holds golden e-ink renders (image snapshot tests),
                      # screens/ the edge-case screens no session produces
 scripts/             # setup helpers (sync-to-pi, pi-setup) + export_example.py
@@ -109,7 +111,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   a groove floor near −83 dBFS across every measured record while the quietest
   playing stays above −60. Every `[state]` threshold lives in this domain and
   is 20–30 dB below its broadband equivalent; don't mix the two, and note that
-  `examples/*/data.json` level traces are in-band too.
+  `examples/*/data.jsonl` level traces are in-band too.
 - **State machine timing vs. timestamps:** `StateMachine.step` takes a *monotonic*
   `now` for all timing/debounce math; the emitted `Transition.at` is wall-clock
   (UTC) for the webhook `occurred_at`. Don't conflate the two clocks.
@@ -206,6 +208,15 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   black→black (solid), and `init_Part` holds VCOM (drifts across a run of
   partials). `_white_border` pins it to a fixed VSL — the pole the waveform's
   white-holding row drives to — and follows every init.
+- **A fixture is a journal.** `examples/*/data.jsonl` holds the same records
+  a live run writes, plus the `truth.*` ones for what was actually playing —
+  the only thing a journal can't record, since it holds what the pipeline
+  *believed*. So track starts are measured from `identify.accepted`'s play
+  offset rather than inferred, and re-exporting is safe: a measurement may
+  overwrite anything, a guess never overwrites a reviewed start. The replay
+  ignores the config on an example's `session.started` and uses current
+  `Config()` defaults, or a threshold change would stop showing up as an
+  `expected.json` diff.
 - **`state-machine.md` mirrors the detection code.** When changing transition
   rules in `state/machine.py`, resume/identify behavior in `orchestrator.py`
   or `state/tracker.py`, or their config keys, update the diagrams and tables

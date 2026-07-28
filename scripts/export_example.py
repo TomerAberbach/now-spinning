@@ -1,327 +1,285 @@
-"""Turn a session WAV into a test example (data.json + expected.json).
+"""Turn a session journal into a test example (data.jsonl + expected.json).
 
 Usage:
-    uv run python scripts/export_example.py <session.wav> <release_id> [name]
+    uv run python scripts/export_example.py <journal.jsonl> [name]
 
-Writes examples/<name>/ (default: the WAV's basename):
-    data.json      level trace + release tracklist + inferred track starts
-    expected.json  emitted events per the current pipeline; REVIEW THIS
+Writes examples/<name>/ (default: the release's title, slugified):
+    data.jsonl     the journal's own records, plus the ground truth
+    expected.json  the events the current pipeline emits; REVIEW THIS
 
-Stores only derived level data, never audio, so examples are safe to commit.
-Aligning the detected gaps against the tracklist durations infers track starts
-(dynamic programming, robust to false gaps and imprecise Discogs durations);
-double-check them if expected.json looks wrong.
+Track starts come from the session's own identifications — a fingerprint's
+play offset against the moment it was taken — so most are *measured*. A track
+nothing identified has no anchor and is extrapolated from tracklist durations;
+those are the ones to check, and they are exactly the tracks the pipeline
+missed. Correct one by editing its `truth.track_start` line and setting its
+anchor to `manual`.
+
+Re-exporting over an existing example is safe: a measurement may overwrite
+anything, but a guess never overwrites a start someone has already reviewed.
+
+To make an example from a session recorded before journals, or from a WAV,
+replay it through the app first — `record-keeper -c config.toml --file
+side-a.wav` writes a journal like any other run.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sys
-import wave
 from pathlib import Path
 
-import numpy as np
-
-from record_keeper.audio.levels import NoiseFloorTracker, band_rms_dbfs
-from record_keeper.config import StateConfig
-from record_keeper.models import State
-from record_keeper.state.machine import (
-    _TRACK_END_GAP_WINDOW,
-    _TRACK_END_MUSIC_MAX_FRACTION,
-    StateMachine,
-)
+from record_keeper.journal import fixture
+from record_keeper.journal.reader import read
+from record_keeper.models import Release, Track
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tests"))
 from replay import simulate  # noqa: E402
 
-BLOCK_MS = 100
+# Two identifications of the same track this far apart are the record being
+# played twice in one session, not two measurements of one playing.
+_SAME_PLAY_TOLERANCE_S = 60.0
 
 
-def wav_levels(path: str) -> list[float]:
-    with wave.open(path) as w:
-        rate = w.getframerate()
-        data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
-        data = data.reshape(-1, w.getnchannels())
-    block = int(rate * BLOCK_MS / 1000)
-    return [
-        round(float(band_rms_dbfs(data[i : i + block], rate)), 1)
-        for i in range(0, len(data) - block, block)
-    ]
-
-
-def fetch_release(release_id: int) -> dict:
-    import requests
-
-    response = requests.get(
-        f"https://api.discogs.com/releases/{release_id}",
-        headers={"User-Agent": "RecordKeeper/0.1"},
-        timeout=10,
+def release_from(entry: dict) -> Release:
+    return Release(
+        discogs_id=entry["discogs_id"],
+        title=entry["title"],
+        artist=entry["artist"],
+        tracks=tuple(Track(**t) for t in entry["tracklist"]),
+        cover_image=entry.get("cover_image"),
     )
-    response.raise_for_status()
-    payload = response.json()
-    return {
-        "discogs_id": release_id,
-        "title": payload["title"],
-        "artist": ", ".join(a["name"] for a in payload["artists"]),
-        "tracklist": [
-            {
-                "position": t["position"],
-                "title": t["title"],
-                "duration": t["duration"],
-            }
-            for t in payload["tracklist"]
-            if t.get("position")
-        ],
-    }
 
 
-def machine_pass(levels: list[float]) -> list[tuple[float, str, str]]:
-    """Run the raw state machine (no tracker) to find the session's shape."""
-    cfg = StateConfig()
-    machine = StateMachine(cfg)
-    floor = NoiseFloorTracker(quiet_threshold_dbfs=cfg.silence_threshold_dbfs)
-    transitions = []
-    for i, level in enumerate(levels):
-        t = i * BLOCK_MS / 1000.0
-        f = (
-            floor.update(level)
-            if machine.state in {State.IDLE, State.STOPPED}
-            else floor.floor_dbfs
-        )
-        tr = machine.step(level, f, t)
-        if tr is not None:
-            transitions.append((t, tr.prev.value, tr.next.value))
-    return transitions
+def anchored_starts(entries: list[dict]) -> dict[str, float]:
+    """Each identified track's start, measured from its play offsets.
 
-
-def split_sides(transitions) -> list[dict]:
-    """Group transitions into sides: first-music time, resumes, end-of-music."""
-    sides = []
-    side = None
-    for t, prev, nxt in transitions:
-        if nxt == "playing" and side is None:
-            side = {"start": t, "resumes": [], "end": None}
-        elif nxt == "playing" and prev == "silence":
-            side["resumes"].append(t)
-        elif nxt in ("stopped", "idle", "run_out_groove") and side is not None:
-            # The first departure that never resumed ends the side; the gap
-            # start, from the last resume, marks the end of music.
-            side["end"] = t
-            sides.append(side)
-            side = None
-    if side is not None:
-        side["end"] = None
-        sides.append(side)
-    return sides
-
-
-def loose_gap_resumes(levels: list[float]) -> list[float]:
-    """Resumes after music-density collapses, per the machine's near-track-end
-    rule. The strict rules miss short, noisy gaps the real pipeline catches
-    (the tracker arms this rule there), leaving the alignment to extrapolate
-    boundaries the session actually shows. Scanning the whole trace over-fires;
-    quiet passages mid-track can collapse too. But a false candidate just costs
-    the DP its deviation and loses.
-
-    Returns the time of the first music frame after each collapse.
+    An identification puts the needle at ``play_offset_ms`` into the track, so
+    the track began that much before the clip was taken. Re-identifications of
+    the same track measure the same start again; ACR offsets carry a second or
+    two of noise, so take the median of the cluster.
     """
-    cfg = StateConfig()
-    window = int(_TRACK_END_GAP_WINDOW * 1000 / BLOCK_MS)
-    music = [level >= cfg.music_threshold_dbfs for level in levels]
-    resumes = []
-    in_gap = False
-    hits = 0
-    for i, m in enumerate(music):
-        hits += m
-        if i < window:
+    measured: dict[str, list[float]] = {}
+    for entry in entries:
+        if entry["kind"] != "identify.accepted":
             continue
-        hits -= music[i - window]
-        if not in_gap and hits / window <= _TRACK_END_MUSIC_MAX_FRACTION:
-            in_gap = True
-        elif in_gap and m:
-            resumes.append(i * BLOCK_MS / 1000.0)
-            in_gap = False
-    return resumes
+        offset_ms = entry.get("play_offset_ms") or 0
+        measured.setdefault(entry["position"], []).append(entry["t"] - offset_ms / 1000)
 
-
-# Seconds-equivalent cost of placing a boundary with no detected gap (a
-# gapless segue): a detected gap within this deviation of its expected spot
-# beats extrapolating; farther away, extrapolating wins.
-_EXTRAPOLATION_PENALTY = 12.0
-
-
-def align_track_starts(side: dict, tracks: list) -> list[tuple[float, str, bool]]:
-    """Place each track boundary at a detected gap or extrapolate it.
-
-    Detected gaps include false ones (quiet passages) and miss gapless segues,
-    and Discogs durations are approximate. So assign boundaries globally: each
-    is either a detected resume (costing its deviation from the duration-
-    expected spot) or extrapolated at the expected spot (costing a fixed
-    penalty), minimizing total cost via DP.
-
-    Returns (time, position, extrapolated) triples.
-    """
-    durations = [(t.duration_ms or 0) / 1000.0 for t in tracks]
-    candidates = side["resumes"]
-    n = len(tracks)
-    if n == 1:
-        return [(side["start"], tracks[0].position, False)]
-
-    # Anchors are the real time points a run of extrapolations hangs off:
-    # anchor 0 is the side start; anchor i+1 is candidates[i].
-    def anchor_time(a: int) -> float:
-        return side["start"] if a == 0 else candidates[a - 1]
-
-    def expected(a: int, from_track: int, k: int) -> float:
-        """Expected time of boundary k, extrapolating from anchor a placed
-        at boundary ``from_track`` (boundary k = start of tracks[k])."""
-        return anchor_time(a) + sum(durations[from_track:k])
-
-    # dp[(k, a)] = min cost with boundary k real at anchor a (a >= 1);
-    # (0, 0) is the fixed side start. Boundaries between real ones are
-    # extrapolated from the earlier anchor.
-    inf = float("inf")
-    dp: dict[tuple[int, int], float] = {(0, 0): 0.0}
-    back: dict[tuple[int, int], tuple[int, int]] = {}
-    for k in range(1, n):
-        for a in range(1, len(candidates) + 1):
-            best_cost, best_prev = inf, None
-            for (m, prev_a), prior in list(dp.items()):
-                if m >= k or prev_a >= a:
-                    continue
-                deviation = abs(anchor_time(a) - expected(prev_a, m, k))
-                cost = prior + _EXTRAPOLATION_PENALTY * (k - m - 1) + deviation
-                if cost < best_cost:
-                    best_cost, best_prev = cost, (m, prev_a)
-            if best_prev is not None:
-                dp[(k, a)] = best_cost
-                back[(k, a)] = best_prev
-
-    def closing_cost(k: int, a: int) -> float:
-        """Extrapolate boundaries after the last real one and close the side."""
-        cost = _EXTRAPOLATION_PENALTY * (n - 1 - k)
-        if side["end"] is not None:
-            cost += abs(side["end"] - expected(a, k, n))
-        return cost
-
-    final_key = min(dp, key=lambda key: dp[key] + closing_cost(*key))
-
-    # Walk back the chain of real boundaries, then fill in extrapolations.
-    real: dict[int, int] = {}
-    key = final_key
-    while key != (0, 0):
-        real[key[0]] = key[1]
-        key = back[key]
-
-    starts = [(side["start"], tracks[0].position, False)]
-    last_anchor, last_k = 0, 0
-    for k in range(1, n):
-        if k in real:
-            last_anchor, last_k = real[k], k
-            starts.append((anchor_time(last_anchor), tracks[k].position, False))
-        else:
-            starts.append(
-                (round(expected(last_anchor, last_k, k), 1), tracks[k].position, True)
-            )
+    starts = {}
+    for position, times in measured.items():
+        times.sort()
+        # Keep the first cluster; a second one is a replay of the same side,
+        # which an example doesn't try to represent.
+        cluster = [t for t in times if t - times[0] <= _SAME_PLAY_TOLERANCE_S]
+        starts[position] = round(cluster[len(cluster) // 2], 1)
     return starts
 
 
-def refine_with_loose_gaps(
-    side: dict,
-    tracks: list,
-    starts: list[tuple[float, str, bool]],
-    loose: list[float],
-) -> list[tuple[float, str, bool]]:
-    """Re-align with loose-rule resumes admitted near extrapolated boundaries.
+def acr_reports(entries: list[dict], release: Release) -> tuple[dict, dict]:
+    """What ACR said about each track, where it differs from the tracklist.
 
-    Trust loose candidates only where the strict alignment had to extrapolate,
-    and only within the deviation at which a candidate can beat extrapolation.
-    This mirrors the pipeline, which arms the loose rule only near an expected
-    track end. Admitting them everywhere lets quiet passages hijack the
-    alignment, catastrophically so on duration-less tracklists where every
-    deviation cost degenerates.
+    Pairs each acceptance with the response that produced it: the two are
+    written back to back, an acceptance always following its own response.
     """
-    if not all(t.duration_ms for t in tracks):
-        # Without durations, no expected spot exists to judge a candidate
-        # against, and the alignment costs degenerate too.
-        return starts
-    end = side["end"] if side["end"] is not None else float("inf")
-    admitted = []
-    for expected_t, _, extrapolated in starts:
-        near = [
-            c
-            for c in loose
-            if side["start"] < c < end
-            and abs(c - expected_t) < _EXTRAPOLATION_PENALTY
-            and all(abs(c - r) > _TRACK_END_GAP_WINDOW * 2 for r in side["resumes"])
+    titles: dict[str, str] = {}
+    durations: dict[str, int] = {}
+    by_position = {t.position: t for t in release.tracks}
+    pending: dict | None = None
+    for entry in entries:
+        if entry["kind"] == "identify.response":
+            pending = entry
+        elif entry["kind"] == "identify.accepted" and pending is not None:
+            music = ((pending.get("raw") or {}).get("metadata") or {}).get("music")
+            position = entry["position"]
+            track = by_position.get(position)
+            if music and track is not None:
+                reported = music[0]
+                if reported.get("title") and reported["title"] != track.title:
+                    titles[position] = reported["title"]
+                # Only where the tracklist has none: there the tracker adopts
+                # ACR's, and the example has to supply it or the timing model
+                # replays disarmed.
+                if track.duration_ms is None and reported.get("duration_ms"):
+                    durations[position] = reported["duration_ms"]
+            pending = None
+    return titles, durations
+
+
+def fill_unanchored(
+    release: Release, anchored: dict[str, float]
+) -> tuple[list[tuple[float, str]], dict[str, str]]:
+    """Place the tracks nothing identified, by running out durations.
+
+    Each follows the last anchored track by the durations between them. This
+    is a guess and is marked one: a track no fingerprint reached is a track
+    the pipeline missed, and where it really began is a question for someone
+    who listens. Snapping these onto detected gaps was tried and measured
+    against the reviewed examples — it placed them further out than plain
+    extrapolation did.
+
+    With no duration to run out, the track cannot be placed at all: it is
+    dropped and reported, a made-up time being worse than an admitted hole.
+    """
+    starts: list[tuple[float, str]] = []
+    anchors: dict[str, str] = {}
+    last_anchor: tuple[float, int] | None = None
+    for track in release.tracks:
+        if track.position in anchored:
+            starts.append((anchored[track.position], track.position))
+            anchors[track.position] = "fingerprint"
+            last_anchor = (anchored[track.position], track.index)
+            continue
+        if last_anchor is None:
+            continue
+        spanned = [
+            t.duration_ms
+            for t in release.tracks
+            if last_anchor[1] <= t.index < track.index
         ]
-        if extrapolated and near:
-            # Only the nearest: a quiet intro right after the real gap keeps
-            # re-collapsing, and those extra resumes would offer the DP wrong
-            # spots that its side-end closing cost can prefer.
-            admitted.append(min(near, key=lambda c: abs(c - expected_t)))
-    if not admitted:
-        return starts
-    refined = dict(side, resumes=sorted({*side["resumes"], *admitted}))
-    return align_track_starts(refined, tracks)
+        if any(d is None for d in spanned):
+            continue
+        starts.append((round(last_anchor[0] + sum(spanned) / 1000, 1), track.position))
+        anchors[track.position] = "extrapolated"
+    return sorted(starts), anchors
+
+
+# Starts a human is answerable for: a re-export's *guess* must never
+# overwrite one, however the guess was arrived at.
+_REVIEWED = ("manual", "legacy")
+
+
+def keep_reviewed_starts(
+    path: Path, starts: list[tuple[float, str]], anchors: dict[str, str]
+) -> tuple[list[tuple[float, str]], dict[str, str]]:
+    """Carry the committed example's reviewed starts through a re-export.
+
+    A measurement may overwrite anything — a fingerprint's play offset is
+    better evidence than any guess and better than a stale correction. A
+    guess may overwrite nothing that someone has already looked at, which is
+    what makes re-exporting an existing example safe.
+    """
+    if not path.exists():
+        return starts, anchors
+    previous = fixture.load(path)
+    reviewed = {
+        position: t
+        for t, position in previous.track_starts
+        if previous.anchors.get(position) in _REVIEWED
+    }
+    kept: dict[str, tuple[float, str]] = {}
+    for t, position in starts:
+        if position in reviewed and anchors[position] != "fingerprint":
+            kept[position] = (reviewed[position], previous.anchors[position])
+        else:
+            kept[position] = (t, anchors[position])
+    # A track this export couldn't place at all keeps whatever it had.
+    for position, t in reviewed.items():
+        kept.setdefault(position, (t, previous.anchors[position]))
+    return (
+        sorted((t, position) for position, (t, _) in kept.items()),
+        {position: anchor for position, (_, anchor) in kept.items()},
+    )
+
+
+def keep_recorded_acr(
+    path: Path, titles: dict[str, str], durations: dict[str, int]
+) -> tuple[dict[str, str], dict[str, int]]:
+    """Carry the committed example's ACR reports through a re-export.
+
+    A journal that predates ``identify.response``, or one exported from a
+    replay rather than a live session, has no responses to read these back
+    out of. Dropping them would quietly disarm the timing model on a
+    duration-less tracklist, so what the example already records stands
+    unless this export found something for the same track.
+    """
+    if not path.exists():
+        return titles, durations
+    previous = fixture.load(path)
+    return (
+        {**previous.acr_titles, **titles},
+        {**previous.acr_durations, **durations},
+    )
+
+
+def slugify(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
 def main() -> int:
-    wav_path = sys.argv[1]
-    release_id = int(sys.argv[2])
-    name = sys.argv[3] if len(sys.argv) > 3 else Path(wav_path).stem
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    journal_path = Path(sys.argv[1])
+    entries = list(read(journal_path))
 
-    from record_keeper.catalog.tracklist import build_tracks
-
-    print(f"Computing levels from {wav_path}...")
-    levels = wav_levels(wav_path)
-    print(f"Fetching Discogs release {release_id}...")
-    release = fetch_release(release_id)
-    tracks = build_tracks(release["tracklist"])
-
-    print("Inferring track starts...")
-    sides = split_sides(machine_pass(levels))
-    loose = loose_gap_resumes(levels)
-    letters = sorted({t.side for t in tracks})
-    if len(sides) > len(letters):
+    releases = [e for e in entries if e["kind"] == "collection.release"]
+    if not releases:
         raise SystemExit(
-            f"detected {len(sides)} sides but the tracklist has only "
-            f"{len(letters)} ({letters}); check the recording for a false side break"
+            f"{journal_path}: no collection.release record — nothing was "
+            "identified in this session, so there is no example to make"
         )
-    if len(sides) < len(letters):
-        # A multi-disc release rarely gets played through in one sitting; the
-        # sides recorded are taken to be the first ones on the tracklist.
-        print(
-            f"  note: {len(sides)} sides recorded of {len(letters)} ({letters}); "
-            f"treating them as {letters[: len(sides)]}"
+    if len({e["discogs_id"] for e in releases}) > 1:
+        raise SystemExit(
+            f"{journal_path}: {len(releases)} releases played; an example is "
+            "one record, so split the journal first"
         )
-        letters = letters[: len(sides)]
-        tracks = [t for t in tracks if t.side in letters]
-    aligned = []
-    for side, letter in zip(sides, letters, strict=True):
-        side_tracks = [t for t in tracks if t.side == letter]
-        starts = align_track_starts(side, side_tracks)
-        aligned += refine_with_loose_gaps(side, side_tracks, starts, loose)
-    for start, position, extrapolated in aligned:
-        note = "  (extrapolated from durations — REVIEW)" if extrapolated else ""
-        print(f"  {start:8.1f}s  {position}{note}")
-
-    data = {
-        "source": Path(wav_path).name,
-        "block_ms": BLOCK_MS,
-        "release": release,
-        "track_starts": [[start, position] for start, position, _ in aligned],
-        "levels": levels,
-    }
+    release = release_from(releases[0])
+    name = sys.argv[2] if len(sys.argv) > 2 else slugify(release.title)
     out_dir = Path("examples") / name
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "data.json").write_text(json.dumps(data) + "\n")
+    data_path = out_dir / "data.jsonl"
 
-    print("Simulating pipeline for expected.json...")
-    expected = simulate(data)
-    (out_dir / "expected.json").write_text(json.dumps(expected, indent=2) + "\n")
+    levels: list[float] = []
+    block_ms = 100
+    for entry in entries:
+        if entry["kind"] == "levels":
+            block_ms = entry["block_ms"]
+            levels.extend(entry["dbfs"])
+    if not levels:
+        raise SystemExit(
+            f"{journal_path}: no level trace — the session ran with "
+            "[journal] levels = false"
+        )
 
-    print(f"\nWrote {out_dir}/data.json and {out_dir}/expected.json")
+    titles, durations = keep_recorded_acr(data_path, *acr_reports(entries, release))
+    starts, anchors = fill_unanchored(release, anchored_starts(entries))
+    starts, anchors = keep_reviewed_starts(data_path, starts, anchors)
+
+    placed = {p for _, p in starts}
+    for track in release.tracks:
+        if track.position not in placed:
+            print(
+                f"  {track.position}: NOT PLACED — nothing identified it and "
+                "no duration to run out from; add a truth.track_start by hand"
+            )
+    for start, position in starts:
+        note = {
+            "fingerprint": "",
+            "manual": "  (reviewed, kept)",
+            "legacy": "  (reviewed before anchors were recorded, kept)",
+            "extrapolated": "  (extrapolated from durations — REVIEW)",
+        }[anchors[position]]
+        print(f"  {start:8.1f}s  {position}{note}")
+
+    header = [e for e in entries if e["kind"] == "session.started"]
+    example = fixture.Fixture(
+        release=release,
+        block_ms=block_ms,
+        levels=levels,
+        track_starts=starts,
+        anchors=anchors,
+        acr_titles=titles,
+        acr_durations=durations,
+    )
+    fixture.write(data_path, example, header=header)
+
+    print("\nSimulating the pipeline for expected.json...")
+    (out_dir / "expected.json").write_text(
+        json.dumps(simulate(fixture.load(data_path)), indent=2) + "\n"
+    )
+
+    print(f"\nWrote {data_path} and {out_dir}/expected.json")
     print("REVIEW expected.json — it asserts what the pipeline should emit.")
     print("Run the example tests with: uv run pytest tests/test_examples.py")
     return 0
