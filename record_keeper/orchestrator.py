@@ -17,6 +17,7 @@ from .catalog.refresh import CollectionRefresher
 from .config import Config
 from .identify.acrcloud import AcrClient
 from .journal import records
+from .journal.segments import Segmenter
 from .models import Identification, State, Transition
 from .notify.events import Event, EventDispatcher
 from .state.machine import StateMachine
@@ -57,6 +58,10 @@ _ARBITRATION_MAX_ATTEMPTS = 3
 # within ~6 s), while a genuine run-out persists until the needle lifts
 # (16 s+ across recorded sessions).
 _RUN_OUT_CONFIRM_S = 12.0
+
+# Levels per record while idle: one line a minute at the default stride,
+# against one a second while a record plays.
+_IDLE_LEVELS_PER_RECORD = 60
 
 # How often a growing dropped-block count is worth another journal record.
 # PortAudio can only count over/underruns on its callback thread, and they are
@@ -140,6 +145,7 @@ class Orchestrator:
         events: EventDispatcher,
         durations: DurationCache | None = None,
         refresher: CollectionRefresher | None = None,
+        segments: Segmenter | None = None,
     ):
         self._config = config
         self._source = source
@@ -148,6 +154,7 @@ class Orchestrator:
         self._events = events
         self._durations = durations
         self._refresher = refresher
+        self._segments = segments
         # An identification no collection release matched, held while the
         # collection re-fetches in case the record is simply a new one.
         self._unmatched: _Unmatched | None = None
@@ -162,6 +169,10 @@ class Orchestrator:
         # Level blocks accumulate into one journal record per second; per-block
         # records would be most of the file's size for no added fidelity.
         self._level_batch: list[float] = []
+        # Blocks awaiting aggregation into one journaled level, and how many
+        # of them go into each (one, except while idle).
+        self._level_group: list[float] = []
+        self._level_stride = 1
         self._blocks_per_level_record = max(1, round(1000 / config.audio.block_ms))
         # The dropped-block count last journaled, and when.
         self._overruns_reported = 0
@@ -268,6 +279,11 @@ class Orchestrator:
         # Something matched, so an earlier unmatched identification is stale;
         # re-seeding from it once the collection grows would undo this.
         self._unmatched = None
+        if self._segments is not None and self._segments.identified(
+            match.release, match.track
+        ):
+            # A new journal file, holding nothing of what earlier ones did.
+            self._journaled_releases.clear()
         if match.release.discogs_id not in self._journaled_releases:
             # Once per release per session: the tracklist in force is what the
             # whole timing model rests on, and it is all a replay needs.
@@ -514,6 +530,12 @@ class Orchestrator:
     def _handle(self, transition: Transition, now: float) -> None:
         target = transition.next
 
+        if transition.prev is State.IDLE and self._segments is not None:
+            # A needle went down on something. Hold the journal until an
+            # identification says whether it is the next side of the record
+            # the open file already holds, or a different record entirely.
+            self._segments.playback_began(now)
+
         if target is State.PLAYING:
             # Music is back. Any identification still carrying a due time from
             # before the quiet stretch would sample straight through it.
@@ -660,6 +682,12 @@ class Orchestrator:
             self._tracker.reset()
             self._overrun_checked = None
             self._verified_same = None
+            if self._segments is not None:
+                # needle_down is the one way back to idle without music: the
+                # onset was a false alarm, and nothing came off the shelf.
+                self._segments.playback_ended(
+                    played=transition.prev is not State.NEEDLE_DOWN
+                )
 
         self._emit(transition, now)
 
@@ -794,13 +822,49 @@ class Orchestrator:
 
         The floor and state are sampled at the batch's last block: both move
         far slower than a block, and per-block copies would double the file.
+
+        Idle is traced coarsely (see :meth:`_level_shape`), so the record on
+        the turntable is what a journal's size is spent on rather than the
+        days of quiet either side of it.
         """
         if not self._config.journal.levels:
             return
-        self._level_batch.append(round(level, 1))
-        if len(self._level_batch) < self._blocks_per_level_record:
+        stride, per_record = self._level_shape()
+        if stride != self._level_stride:
+            # The resolution changed: close the batch off at the old one
+            # rather than write a record whose block_ms fits half of it.
+            self._flush_levels(floor)
+            self._level_stride = stride
+        self._level_group.append(level)
+        if len(self._level_group) < stride:
             return
-        self._flush_levels(floor)
+        # The loudest block of the group, not the mean: the trace exists to
+        # show what crossed a threshold, and averaging a needle drop into the
+        # silence around it hides the one thing worth seeing at this
+        # resolution.
+        self._level_batch.append(round(max(self._level_group), 1))
+        self._level_group.clear()
+        if len(self._level_batch) >= per_record:
+            self._flush_levels(floor)
+
+    def _level_shape(self) -> tuple[int, int]:
+        """Blocks per journaled level, and levels per record.
+
+        Playing is traced at full resolution, one record per second. Idle is
+        the state a turntable spends its months in, and tracing it per block
+        costs ~12 MB a day to say the room was quiet; one level per
+        ``idle_level_s`` is enough to show a needle drop that never became
+        music, which is the only thing anyone reads an idle trace for.
+        """
+        if self._machine.state is not State.IDLE:
+            return 1, self._blocks_per_level_record
+        stride = max(
+            1,
+            round(
+                self._config.journal.idle_level_s * 1000 / self._config.audio.block_ms
+            ),
+        )
+        return stride, _IDLE_LEVELS_PER_RECORD
 
     def _report_overruns(self, now: float) -> None:
         """Journal the source's dropped-block count while it keeps growing."""
@@ -818,11 +882,16 @@ class Orchestrator:
         self._overruns_reported_at = now
 
     def _flush_levels(self, floor: float | None) -> None:
+        if self._level_group:
+            self._level_batch.append(round(max(self._level_group), 1))
+            self._level_group.clear()
         if not self._level_batch:
             return
         journal.write(
             records.Levels(
-                block_ms=self._config.audio.block_ms,
+                # The record's own resolution, so a reader needs nothing else
+                # to lay its levels back on the run's time base.
+                block_ms=self._config.audio.block_ms * self._level_stride,
                 dbfs=tuple(self._level_batch),
                 floor=None if floor is None else round(floor, 1),
                 state=self._machine.state.value,
@@ -881,6 +950,8 @@ class Orchestrator:
                 self._poll_new_releases(now)
                 self._check_overrun(now)
                 self._poll_run_out(now)
+                if self._segments is not None:
+                    self._segments.poll(now)
                 self._report_overruns(now)
                 # A device that stopped delivering leaves the ring holding its
                 # last audio forever, which reads as a record frozen mid-state.

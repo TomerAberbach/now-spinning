@@ -61,14 +61,26 @@ class Record:
 
 @dataclass(frozen=True)
 class SessionStarted(Record):
+    """The header every journal file opens with.
+
+    A run writes a succession of files, and each carries this so that any one
+    of them reads — and replays — on its own. ``previous`` names the file
+    before it, absent only on the first.
+    """
+
     kind = "session.started"
     version: str
     started_at: str
     config: dict
     wav: str | None = None
+    previous: str | None = None
     schema: int = SCHEMA
 
     def message(self) -> str:
+        if self.previous is not None:
+            return "Journal continuing in a new file" + _detail(
+                version=self.version, previous=self.previous
+            )
         return "Record Keeper starting" + _detail(version=self.version, wav=self.wav)
 
 
@@ -97,6 +109,55 @@ class SessionSignal(Record):
 
     def message(self) -> str:
         return "Received a signal; shutting down" + _detail(signum=self.signum)
+
+
+# -- journal files ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class JournalHeld(Record):
+    kind = "journal.held"
+    level = logging.DEBUG
+
+    def message(self) -> str:
+        return "Holding the journal until the record playing is identified"
+
+
+@dataclass(frozen=True)
+class JournalContinued(Record):
+    kind = "journal.continued"
+    level = logging.DEBUG
+    reason: str
+    side: str | None = None
+
+    def message(self) -> str:
+        return "Journal continuing in the same file" + _detail(
+            reason=self.reason, side=self.side
+        )
+
+
+@dataclass(frozen=True)
+class JournalSplit(Record):
+    """Written last in the file being left, naming the one taking over."""
+
+    kind = "journal.split"
+    path: str
+    reason: str
+
+    def message(self) -> str:
+        return "Journal continuing in a new file" + _detail(
+            path=self.path, reason=self.reason
+        )
+
+
+@dataclass(frozen=True)
+class JournalNamed(Record):
+    kind = "journal.named"
+    level = logging.DEBUG
+    path: str
+
+    def message(self) -> str:
+        return "Named the journal for the record playing" + _detail(path=self.path)
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,8 @@
 # The session journal
 
-Every run writes a JSONL journal: one line per thing that happened, on the
-same time base as the audio. It is the primary record of a session. The
+Every run writes JSONL journals: one line per thing that happened, on the
+same time base as the audio, split into one file per record played (see
+[Files](#files)). They are the primary record of a session. The
 terminal log is a rendering of it — every log line you see is one journal
 record formatted for a human, and nothing is logged that isn't journaled.
 
@@ -23,10 +24,15 @@ JSONL, append-only, one record per line, flat:
 
 Three reserved keys on every record; everything else is that kind's payload.
 
-- **`t`** — seconds since the session epoch, from the monotonic clock. This is
-  the audio's time base: `t` is directly a position in the recorded WAV.
-- **`seq`** — strictly increasing across the session. Records can share a `t`,
-  and writers on several threads interleave, so `seq` is the total order.
+- **`t`** — seconds since the *run's* epoch, from the monotonic clock. This is
+  the audio's time base: `t` is directly a position in the recorded WAV. One
+  epoch spans every file a run writes, so the second file's records start
+  wherever the first left off rather than back at zero — which is what keeps
+  each record's own `clip_start_t`, `clip_end_t` and the like comparable with
+  the `t` beside them.
+- **`seq`** — strictly increasing within a file, restarting at 1 in each.
+  Records can share a `t`, and writers on several threads interleave, so
+  `seq` is the total order.
 - **`kind`** — dotted namespace (`identify.*`, `gap.*`, `tracker.*`).
 
 `t` is deliberately not wall clock. A Pi has no battery-backed clock, and
@@ -68,6 +74,48 @@ Statement[; consequence] [(key=value, key=value)]
 So `Identified Sault — A1 "Mama Bling" (score=95, offset_ms=11380)`, not
 `Identified Sault — Mama Bling (A1)`.
 
+## Files
+
+The service runs for months, so a journal per process is a file that only
+grows — at a second of level trace apiece it passes a gigabyte inside a year,
+and `keep_sessions` never gets to bound a directory holding one file. A
+journal per *record* is the useful unit anyway: what anyone goes looking for
+is the session where a particular side misbehaved.
+
+Files are named `<timestamp>-<artist>-<title>.jsonl`. The timestamp leads so
+that lexical order stays chronological, and a file whose record is not yet
+known carries the timestamp alone until the first identification renames it.
+
+The boundary is idle, but it cannot be *drawn* there. Playing side B after
+side A crosses idle exactly like putting a different record on, and the two
+are told apart only by what plays next — which takes an identification to
+learn. So a needle drop **holds** the journal, and the identification settles
+where the held records land:
+
+| what plays next | where its records go |
+| --- | --- |
+| the next side of the same record | the open file (`next_side`) |
+| the same side again — a needle lifted long enough to settle to idle | the open file (`same_side`) |
+| the first record identified into the file | the open file (`first_record`) |
+| an onset that never became music | the open file (`false_start`) |
+| a different record | a new file (`different_record`) |
+| a side out of order — side A after side B | a new file (`different_record`) |
+| a side nothing could identify | a new file (`unidentified`) |
+
+The reason appears on `journal.continued` or `journal.split`. A hold that
+lasts past the whole identify budget (four minutes) settles as
+`unidentified`, so a crash can never lose more than that.
+
+Each file is self-describing: it opens with its own `session.started`,
+carrying the config snapshot and — on every file but the first — `previous`,
+naming the one before it. The file being left ends with `journal.split`
+naming the one taking over, so the chain reads in either direction.
+
+`keep_sessions` bounds the directory, pruned at startup and at each new file.
+Unnamed journals go first: a boot that fails before the needle goes down
+leaves one, and a restart loop producing dozens of them would otherwise push
+every named journal out in the minutes before anyone noticed.
+
 ## Levels
 
 Level records are batched one per second — ten 100 ms blocks per record:
@@ -81,14 +129,22 @@ state are sampled once per record, at its last block, because both move far
 slower than a block. One second is also the cadence at which the level line
 was already logged, so the terminal output is unchanged.
 
+Idle is the exception. It is the state a turntable spends its months in, and
+tracing it per block costs ~12 MB a day to say the room was quiet. So while
+idle each journaled level is the loudest block of a `[journal] idle_level_s`
+window — the loudest, not the mean, because the trace exists to show what
+crossed a threshold and averaging a needle drop into the silence around it
+hides the one thing worth seeing. `block_ms` carries the resolution the
+record was written at (1000 rather than 100 at the default), so a reader
+needs nothing else to lay its levels back on the run's time base.
+
 It is also what lets a journal-only session become a test example; see below.
 
 ## What is always on, and what is not
 
-**The journal is always on.** It costs roughly 350 KB for a full session
+**The journal is always on.** It costs roughly 350 KB for a record played
 against the ~400 MB of a WAV, and its value is being there for the session
-you did not plan to debug. `[journal] keep_sessions` bounds the directory by
-deleting the oldest journals at startup.
+you did not plan to debug.
 
 **The WAV stays opt-in**, on `--record`, unchanged. Audio is only needed to
 work on the layer below the journal: changing how levels are measured (band
@@ -108,10 +164,14 @@ zero offset.
 
 | kind | level | payload |
 | --- | --- | --- |
-| `session.started` | info | `schema`, `version`, `started_at`, `config` (secrets omitted), `wav` |
+| `session.started` | info | `schema`, `version`, `started_at`, `config` (secrets omitted), `wav`, `previous` |
 | `session.running` | info | `state` |
 | `session.stopped` | info | `reason` |
 | `session.signal` | info | `signum`, `action` |
+| `journal.held` | debug | — |
+| `journal.continued` | debug | `reason`, `side` |
+| `journal.split` | info | `path`, `reason` |
+| `journal.named` | debug | `path` |
 | `clock.unset` | warning | `now`, `config_written_at` |
 | `recording.started` / `recording.stopped` | info | `path` |
 | `recording.first_block` | debug | `path` |
@@ -225,7 +285,11 @@ them.
 classes, same reader, written through the same `entry()`. Most of its records
 come straight out of a session's own journal: `session.started`,
 `collection.release`, `levels`. `scripts/export_example.py` reads a journal
-and writes one.
+and writes one; since a journal already holds one record played, the file to
+export is usually the one named for it. The export shifts `t` so the level
+trace starts at zero (a file opened hours into a run does not) and lays coarse
+idle levels back out at the trace's own resolution, which `fixture.load` does
+too.
 
 The one thing a journal cannot supply is ground truth. It records what the
 pipeline *believed*, and a fixture has to say what was actually playing — a
@@ -271,6 +335,13 @@ drift apart.
 Writes go under a lock rather than through a queue: they are small and
 buffered, several threads produce them (sink workers, the collection
 refresher), and a lock keeps `seq` in emission order where a queue would not.
+
+`record_keeper/journal/segments.py` decides which file each record belongs
+in, and drives the `Journal`'s `hold`/`commit`/`rotate`/`rename` to put it
+there. Only the orchestrator talks to it, on three moments: a needle leaving
+idle, an identification landing, and playback settling back to idle. Holding
+is what the split rule costs — journaling to a file a later record may prove
+to be the wrong one is the alternative, and it cannot be taken back.
 
 The journal is a module-level singleton, configured once in `__main__`,
 mirroring how `logging` is used everywhere in this codebase. Unconfigured, it

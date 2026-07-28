@@ -133,7 +133,7 @@ class _CapturingSink:
         self.events.append(entry)
 
 
-def drive(fixture: Fixture, make_sink, *, durations=None):
+def drive(fixture: Fixture, make_sink, *, durations=None, segments=None):
     """Replay an example through :meth:`Orchestrator.run`, into ``make_sink``.
 
     Returns ``(sink, acr, machine)`` once the level trace is exhausted.
@@ -179,6 +179,7 @@ def drive(fixture: Fixture, make_sink, *, durations=None):
         acr,
         EventDispatcher([sink]),
         durations=durations,
+        segments=segments,
     )
 
     # The loop sleeps once per block, so count sleeps and set the clock to an

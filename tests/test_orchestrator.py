@@ -904,3 +904,61 @@ def test_a_healthy_interface_journals_nothing(tmp_path):
     orchestrator._report_overruns(now=500.0)
 
     assert journaled_overruns(tmp_path) == []
+
+
+# -- the level trace ------------------------------------------------------------
+
+
+def journaled_levels(tmp_path) -> list[dict]:
+    journal.close()
+    return [
+        json.loads(line)
+        for line in (tmp_path / "session.jsonl").read_text().splitlines()
+        if json.loads(line)["kind"] == "levels"
+    ]
+
+
+def level_orchestrator(tmp_path, state):
+    journal.configure(tmp_path / "session.jsonl")
+    orchestrator = Orchestrator(
+        Config(), source=None, collection=None, acr=None, events=EventDispatcher([])
+    )
+    orchestrator._machine.state = state
+    return orchestrator
+
+
+def test_playing_is_traced_a_block_at_a_time(tmp_path):
+    orchestrator = level_orchestrator(tmp_path, State.PLAYING)
+    for level in range(-60, -50):  # one second of 100 ms blocks
+        orchestrator._record_level(float(level), floor=-83.0)
+
+    (record,) = journaled_levels(tmp_path)
+    assert record["block_ms"] == 100
+    assert record["dbfs"] == [float(level) for level in range(-60, -50)]
+
+
+def test_idle_is_traced_a_second_at_a_time(tmp_path):
+    """The state a turntable spends its months in costs a tenth as much."""
+    orchestrator = level_orchestrator(tmp_path, State.IDLE)
+    for _ in range(60):
+        for level in range(-90, -80):  # ten blocks make one journaled level
+            orchestrator._record_level(float(level), floor=-83.0)
+
+    (record,) = journaled_levels(tmp_path)
+    assert record["block_ms"] == 1000
+    # The loudest block of each second: an average would bury a needle drop.
+    assert record["dbfs"] == [-81.0] * 60
+
+
+def test_leaving_idle_closes_the_coarse_batch_off(tmp_path):
+    """A record's block_ms has to fit every level in it."""
+    orchestrator = level_orchestrator(tmp_path, State.IDLE)
+    for _ in range(20):
+        orchestrator._record_level(-90.0, floor=-83.0)
+    orchestrator._machine.state = State.PLAYING
+    for _ in range(10):
+        orchestrator._record_level(-50.0, floor=-83.0)
+
+    coarse, fine = journaled_levels(tmp_path)
+    assert (coarse["block_ms"], coarse["dbfs"]) == (1000, [-90.0, -90.0])
+    assert (fine["block_ms"], fine["dbfs"]) == (100, [-50.0] * 10)

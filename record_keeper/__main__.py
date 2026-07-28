@@ -18,6 +18,7 @@ from .catalog.refresh import CollectionRefresher
 from .config import Config, load_config
 from .identify.acrcloud import AcrClient
 from .journal import records
+from .journal.segments import Segmenter
 from .notify.events import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
 from .orchestrator import Orchestrator
@@ -83,26 +84,27 @@ def _configure_logging(verbose: bool) -> None:
     logging.getLogger("urllib3").setLevel(logging.INFO)
 
 
-def _open_journal(config: Config, args, started_at: datetime) -> None:
-    """Start this session's journal (see journal.md).
+def _open_journal(config: Config, args, started_at: datetime) -> Segmenter | None:
+    """Start this run's journal (see journal.md).
+
+    Returns the segmenter that will go on splitting it, one file per record
+    played, or None when nothing is being written to.
 
     Verbosity is not consulted: ``-v`` decides what reaches the terminal,
     while the journal always records everything.
     """
     if not config.journal.enabled or args.durations_report:
         journal.configure(None)
-        return
-    journal.prune(config.journal.dir, config.journal.keep_sessions - 1)
-    path = config.journal.dir / f"{started_at.strftime('%Y%m%d-%H%M%S')}.jsonl"
-    journal.configure(path)
-    journal.write(
-        records.SessionStarted(
-            version=_version(),
-            started_at=started_at.isoformat(),
-            config=config.snapshot(),
-            wav=args.record,
-        )
+        return None
+    segments = Segmenter(
+        config.journal.dir,
+        keep=config.journal.keep_sessions,
+        version=_version(),
+        config=config.snapshot(),
+        wav=args.record,
     )
+    segments.start(started_at)
+    return segments
 
 
 def _version() -> str:
@@ -141,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     _configure_logging(args.verbose)
     started_at = datetime.now(UTC)
     config = load_config(args.config)
-    _open_journal(config, args, started_at)
+    segments = _open_journal(config, args, started_at)
     _warn_if_clock_is_unset(args.config)
 
     collection = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
@@ -188,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         events,
         durations=durations,
         refresher=refresher,
+        segments=segments,
     )
 
     notifier = ServiceNotifier()

@@ -182,11 +182,29 @@ def write(path, fixture: Fixture, *, header: list[dict] | None = None) -> None:
     Path(path).write_text("\n".join(dumps(line) for line in lines) + "\n")
 
 
+def _flatten(traced: list[tuple[int, list[float]]]) -> tuple[int, list[float]]:
+    """One trace at one resolution, from records written at several.
+
+    A session traces idle coarsely, so a journal's ``levels`` records do not
+    all cover the same span per value. Each carries its own ``block_ms``, and
+    a coarse level holds for the blocks it stands in for — which is what the
+    quiet it was measuring did.
+    """
+    if not traced:
+        return 100, []
+    block_ms = min(block for block, _ in traced)
+    levels: list[float] = []
+    for block, dbfs in traced:
+        repeat = max(1, round(block / block_ms))
+        for level in dbfs:
+            levels.extend([level] * repeat)
+    return block_ms, levels
+
+
 def load(path) -> Fixture:
     """Read an ``examples/<name>/data.jsonl``."""
     release = None
-    block_ms = 100
-    levels: list[float] = []
+    traced: list[tuple[int, list[float]]] = []
     track_starts: list[tuple[float, str]] = []
     anchors: dict[str, str] = {}
     reports: list[tuple[float, TruthAcr]] = []
@@ -202,8 +220,7 @@ def load(path) -> Fixture:
                 cover_image=line.get("cover_image"),
             )
         elif kind == "levels":
-            block_ms = line["block_ms"]
-            levels.extend(line["dbfs"])
+            traced.append((line["block_ms"], line["dbfs"]))
         elif kind == "truth.track_start":
             track_starts.append((line["t"], line["position"]))
             anchors[line["position"]] = line.get("anchor", "manual")
@@ -224,6 +241,7 @@ def load(path) -> Fixture:
 
     if release is None:
         raise ValueError(f"{path}: no collection.release record")
+    block_ms, levels = _flatten(traced)
     return Fixture(
         release=release,
         block_ms=block_ms,

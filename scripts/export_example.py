@@ -54,10 +54,44 @@ _ONSET_TOLERANCE_S = 30.0
 _GROOVE_NOISE_MAX_DBFS = -66.0
 
 
+def _level_records(entries: list[dict]) -> list[tuple[float, int, list[float]]]:
+    return [
+        (entry["t"], entry["block_ms"], entry["dbfs"])
+        for entry in entries
+        if entry["kind"] == "levels"
+    ]
+
+
+def rebase(entries: list[dict]) -> list[dict]:
+    """Shift the time base so the level trace starts at zero.
+
+    ``t`` counts from the moment the run started, and a run writes a
+    succession of journals (see journal.md), so a file opened hours in starts
+    hours in. Everything below reads ``t`` as an offset into the trace, which
+    needs the file's own origin.
+    """
+    records = _level_records(entries)
+    origin = min(
+        (t - len(dbfs) * block / 1000.0 for t, block, dbfs in records), default=0.0
+    )
+    if origin <= 0:
+        return entries
+    return [
+        {
+            key: (round(value - origin, 3) if key in _TIME_KEYS else value)
+            for key, value in entry.items()
+        }
+        for entry in entries
+    ]
+
+
+_TIME_KEYS = frozenset({"t", "clip_start_t", "clip_end_t"})
+
+
 def level_trace(entries: list[dict]) -> tuple[int, list[float]]:
     """Lay the level records back onto the journal's own time base.
 
-    A record is written after its last block, so its blocks fill the second
+    A record is written after its last block, so its blocks fill the span
     ending at its ``t``, and the trace has holes: the analysis loop measures
     nothing while it waits on an ACR response, and none at all before it
     starts. Concatenating the records would pull everything after a hole
@@ -67,23 +101,23 @@ def level_trace(entries: list[dict]) -> tuple[int, list[float]]:
 
     A hole is filled with the level before it: the needle was still where it
     was, and the missing seconds are the ones nothing was deciding anything
-    about anyway.
+    about anyway. A coarse record — idle is traced at one level per second,
+    not per block — fills its span the same way.
     """
-    records = [
-        (entry["t"], entry["block_ms"], entry["dbfs"])
-        for entry in entries
-        if entry["kind"] == "levels"
-    ]
+    records = _level_records(entries)
     if not records:
         return 100, []
-    block_ms = records[0][1]
+    block_ms = min(block for _, block, _ in records)
     block_s = block_ms / 1000.0
     placed: list[float | None] = [None] * round(records[-1][0] / block_s)
-    for t, _, dbfs in records:
+    for t, block, dbfs in records:
+        stride = max(1, round(block / block_ms))
         end = round(t / block_s)
-        for offset, level in enumerate(dbfs, start=end - len(dbfs)):
-            if 0 <= offset < len(placed):
-                placed[offset] = level
+        for index, level in enumerate(dbfs):
+            start = end - (len(dbfs) - index) * stride
+            for offset in range(start, start + stride):
+                if 0 <= offset < len(placed):
+                    placed[offset] = level
 
     trace = []
     held = next(level for level in placed if level is not None)
@@ -379,7 +413,7 @@ def main() -> int:
         print(__doc__)
         return 2
     journal_path = Path(sys.argv[1])
-    entries = list(read(journal_path))
+    entries = rebase(list(read(journal_path)))
 
     releases = [e for e in entries if e["kind"] == "collection.release"]
     if not releases:

@@ -227,18 +227,23 @@ class EinkConfig(BaseModel):
 class JournalConfig(BaseModel):
     """The session journal (see journal.md).
 
-    On by default: a session's journal is ~350 KB against the ~400 MB of a
+    On by default: a record's journal is ~350 KB against the ~400 MB of a
     recorded WAV, and its value is being there for the session nobody planned
     to debug.
     """
 
     enabled: bool = True
     dir: Path = Path("journals")
-    # Oldest journals are deleted at startup past this many.
+    # One journal per record played. Oldest are deleted past this many, at
+    # startup and at each new file.
     keep_sessions: int = Field(default=50, ge=1)
     # The per-block level trace, which is most of a journal's size and all of
     # what makes a journal-only session sufficient to build an example from.
     levels: bool = True
+    # Seconds of idle per journaled level. The service is idle almost all of
+    # the time, and tracing that per block is most of what a long-running
+    # journal would cost.
+    idle_level_s: float = Field(default=1.0, gt=0)
 
 
 class Secrets(BaseSettings):

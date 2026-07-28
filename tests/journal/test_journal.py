@@ -167,6 +167,78 @@ def test_non_json_values_are_encoded(tmp_path):
     assert lines[1].get("floor") is None
 
 
+# -- holding and rotating -----------------------------------------------------
+
+
+def test_held_records_reach_the_file_only_on_commit(tmp_path):
+    written = journal.configure(tmp_path / "s.jsonl")
+    written.hold()
+    written.write(records.GapHeld())
+    assert read(tmp_path / "s.jsonl") == []
+
+    written.commit()
+    written.write(records.SourceExhausted())
+    written.close()
+    assert [entry["kind"] for entry in read(tmp_path / "s.jsonl")] == [
+        "gap.held",
+        "source.exhausted",
+    ]
+
+
+def test_rotating_brackets_the_held_records(tmp_path):
+    written = journal.configure(tmp_path / "one.jsonl")
+    written.write(records.SessionRunning(state="idle"))
+    written.hold()
+    written.write(records.GapHeld())
+    written.rotate(
+        tmp_path / "two.jsonl",
+        last=records.JournalSplit(path="two.jsonl", reason="different_record"),
+        first=records.SessionRunning(state="playing"),
+    )
+    written.close()
+
+    assert [entry["kind"] for entry in read(tmp_path / "one.jsonl")] == [
+        "session.running",
+        "journal.split",
+    ]
+    # The new file opens with its header, then the records held for it.
+    two = read(tmp_path / "two.jsonl")
+    assert [entry["kind"] for entry in two] == ["session.running", "gap.held"]
+    # seq restarts per file; t keeps counting from the run's own epoch.
+    assert [entry["seq"] for entry in two] == [1, 2]
+    assert two[0]["t"] >= read(tmp_path / "one.jsonl")[-1]["t"]
+
+
+def test_closing_writes_out_what_is_still_held(tmp_path):
+    """A shutdown mid-hold is not a reason to drop the records."""
+    written = journal.configure(tmp_path / "s.jsonl")
+    written.hold()
+    written.write(records.GapHeld())
+    written.close()
+    assert [entry["kind"] for entry in read(tmp_path / "s.jsonl")] == ["gap.held"]
+
+
+def test_renaming_carries_the_open_file(tmp_path):
+    written = journal.configure(tmp_path / "s.jsonl")
+    written.write(records.SessionRunning(state="idle"))
+    written.rename(tmp_path / "s-marbled.jsonl")
+    written.write(records.SourceExhausted())
+    written.close()
+
+    assert not (tmp_path / "s.jsonl").exists()
+    assert written.path == tmp_path / "s-marbled.jsonl"
+    assert len(read(tmp_path / "s-marbled.jsonl")) == 2
+
+
+def test_an_unconfigured_journal_holds_nothing(caplog):
+    """With no file there is nothing to decide, so a hold must not swallow."""
+    journal.configure(None)
+    journal.hold()
+    with caplog.at_level(logging.INFO, logger="record_keeper"):
+        journal.write(records.SourceExhausted())
+    assert caplog.messages == ["Source exhausted; stopping"]
+
+
 # -- secrets ------------------------------------------------------------------
 
 
@@ -204,6 +276,22 @@ def test_prune_keeps_the_newest_journals(tmp_path):
     journal.prune(tmp_path, keep=2)
     assert sorted(p.name for p in tmp_path.glob("*.jsonl")) == [
         "20260102-000000.jsonl",
+        "20260103-000000.jsonl",
+    ]
+
+
+def test_prune_deletes_unnamed_journals_first(tmp_path):
+    """A restart loop leaves boot journals that named no record; those go
+    before a journal anyone would go looking for."""
+    for name in (
+        "20260101-000000-abhi-the-nomad-marbled",
+        "20260102-000000",
+        "20260103-000000",
+    ):
+        (tmp_path / f"{name}.jsonl").write_text("{}\n")
+    journal.prune(tmp_path, keep=2)
+    assert sorted(p.name for p in tmp_path.glob("*.jsonl")) == [
+        "20260101-000000-abhi-the-nomad-marbled.jsonl",
         "20260103-000000.jsonl",
     ]
 
@@ -296,6 +384,60 @@ def test_loading_a_fixture_without_a_release_is_an_error(tmp_path):
     )
     with pytest.raises(ValueError, match="no collection.release"):
         fixture.load(tmp_path / "data.jsonl")
+
+
+def test_a_coarse_level_record_expands_to_the_traces_own_resolution(tmp_path):
+    """Idle is traced at one level a second, playing at one a block."""
+    from record_keeper.journal import fixture
+
+    (tmp_path / "data.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "seq": 1,
+                        "t": 0.0,
+                        "kind": "collection.release",
+                        "discogs_id": 1,
+                        "title": "Marbled",
+                        "artist": "Abhi the Nomad",
+                        "tracklist": [
+                            {
+                                "position": "A1",
+                                "side": "A",
+                                "index": 1,
+                                "title": "Mama Bling",
+                                "duration_ms": 221_000,
+                            }
+                        ],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "seq": 2,
+                        "t": 1.0,
+                        "kind": "levels",
+                        "block_ms": 1000,
+                        "dbfs": [-83.0],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "seq": 3,
+                        "t": 2.0,
+                        "kind": "levels",
+                        "block_ms": 100,
+                        "dbfs": [-52.0, -51.0],
+                    }
+                ),
+            ]
+        )
+        + "\n"
+    )
+
+    loaded = fixture.load(tmp_path / "data.jsonl")
+    assert loaded.block_ms == 100
+    assert loaded.levels == [-83.0] * 10 + [-52.0, -51.0]
 
 
 def test_a_truncated_final_line_is_skipped(tmp_path):

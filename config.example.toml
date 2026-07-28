@@ -85,12 +85,16 @@ playing_timeout_s = 2700.0         # music with no gap for longer than any side:
 
 [journal]
 # The session journal: one JSONL record per thing that happens, on the audio's
-# own time base, and the source of every line the terminal shows. See
-# journal.md. Always on — a session's journal is ~500 KB against the ~400 MB of
-# a recorded WAV, and its worth is being there for the session nobody planned
-# to debug.
+# own time base, and the source of every line the terminal shows. One file per
+# record played, named for it. See journal.md. Always on — a record's journal
+# is ~500 KB against the ~400 MB of a recorded WAV, and its worth is being
+# there for the session nobody planned to debug.
 enabled = true
 dir = "journals"
-keep_sessions = 50    # oldest are deleted at startup past this many
+keep_sessions = 50    # records kept; oldest are deleted at startup and at
+                      # each new file, unnamed ones first
 levels = true         # the per-block level trace: most of the size, and what
                       # lets a journal alone reconstruct a session's shape
+idle_level_s = 1.0    # seconds of idle per journaled level. The deck is idle
+                      # almost always, and tracing that per block costs ~12 MB
+                      # a day to say the room was quiet

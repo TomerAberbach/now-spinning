@@ -38,7 +38,9 @@ record_keeper/
                      #   targeted when an unknown record asks)
   journal/           # the session journal (see journal.md): records.py (one
                      # frozen dataclass per kind, each with its log level and
-                     # its terminal rendering) + writer.py (JSONL + logger)
+                     # its terminal rendering) + writer.py (JSONL + logger,
+                     # hold/rotate/prune) + segments.py (one file per record
+                     # played: the split rule and the naming)
                      # + reader.py + fixture.py (examples/, in the same format:
                      # journal records plus the truth.* a journal can't hold)
   state/             # machine.py (transition rules) + tracker.py (local playhead)
@@ -88,12 +90,38 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   period, numbers and flags only in the trailing group, `Artist — "Title"` for
   a release and `A1 "Title"` for a track. `tests/journal/test_journal.py` holds the
   style to it.
-- **A journal is always written; a WAV only on `--record`.** A session's
+- **A journal is always written; a WAV only on `--record`.** A record's
   journal is ~500 KB against the ~400 MB of its audio, so the journal is on by
   default (`[journal] keep_sessions` bounds the directory) while recording
   stays opt-in. Audio is needed only to change the layer *below* the journal —
   how levels are measured, or what clip goes to ACR; everything downstream of
   levels and ACR responses the journal covers alone.
+- **One journal per record played, not per run** (`journal/segments.py`): the
+  service runs for months, so a journal per process is a file that only grows
+  past a gigabyte a year, and `keep_sessions` never gets to bound a directory
+  holding one file. The boundary is idle but cannot be *drawn* there — side B
+  after side A crosses idle exactly like a different record going on, and only
+  what plays next tells them apart. So a needle drop **holds** the journal and
+  the identification settles where the held records land: the open file for
+  the next side, the same side again, or an onset that never became music; a
+  new one for a different record, a side out of order, or a side nothing could
+  identify. A hold outlasting the identify budget settles as unidentified, so
+  a crash loses at most that. `t` keeps one epoch across every file of a run
+  (a record's own `clip_start_t` must stay comparable with the `t` beside it),
+  while `seq` restarts per file. Files lead with their timestamp so `prune`
+  can still sort them chronologically, and it deletes unnamed journals first —
+  a restart loop leaves one per boot and would otherwise evict every named
+  journal in minutes.
+- **Idle is traced coarsely** (`orchestrator._level_shape`): the level trace
+  is most of a journal's bulk, and a turntable is idle almost all the time —
+  per-block idle costs ~12 MB a day to say the room was quiet. Each journaled
+  idle level is the *loudest* block of an `idle_level_s` window, since the
+  trace exists to show what crossed a threshold and a mean would bury the
+  needle drop that failed to register, which is the only thing anyone reads an
+  idle trace for. `Levels.block_ms` carries the resolution the record was
+  written at, so a `levels` record is no longer uniformly per-block: anything
+  reading a trace (`fixture.load`, `export_example.level_trace`) must lay each
+  record out at its own stride.
 - **Event sinks are the plugin point** (`notify/events.py`): anything reacting
   to playback events — the log, the webhook, a now-playing display — implements
   the `EventSink` protocol and joins the `EventDispatcher` list in

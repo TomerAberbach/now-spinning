@@ -6,6 +6,12 @@ record's fields to the file and hands its ``message()`` to the logger.
 The file is never filtered by log level. ``-v`` decides what reaches the
 terminal; a production session still journals every debug-level decision,
 which is the whole reason the journal exists.
+
+A run writes a succession of files rather than one (see ``segments.py``), so
+``rotate`` moves to the next while ``hold``/``commit`` park the records
+written before it is known which file they belong to. ``t`` is unaffected:
+one epoch spans the run, so a later file's records simply start further from
+zero, and every ``*_t`` field a record carries stays comparable with them.
 """
 
 from __future__ import annotations
@@ -54,7 +60,7 @@ def dumps(line: dict) -> str:
 
 
 class Journal:
-    """A session's record file, plus its rendering to the log.
+    """A run's record files, plus their rendering to the log.
 
     Constructed without a path it logs only, which is what tests and the
     reporting subcommands get.
@@ -77,9 +83,11 @@ class Journal:
         self._lock = threading.Lock()
         self._seq = 0
         self._file = None
+        # Records written while which file they belong to is still undecided.
+        # None means writing straight through, which is the usual state.
+        self._held: list[tuple[Record, float]] | None = None
         if path is not None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            self._file = path.open("a", encoding="utf-8")
+            self._open(path)
 
     @property
     def path(self) -> Path | None:
@@ -94,27 +102,112 @@ class Journal:
         if self._file is None:
             return
         with self._lock:
-            self._seq += 1
-            line = entry(record, seq=self._seq, t=self._clock() - self._epoch)
-            self._file.write(dumps(line) + "\n")
-            self._file.flush()
+            t = self._clock() - self._epoch
+            if self._held is not None:
+                self._held.append((record, t))
+                return
+            self._emit(record, t)
+
+    # -- files ----------------------------------------------------------------
+
+    def hold(self) -> None:
+        """Park records rather than writing them, until a file is chosen.
+
+        Journaling to a file that a later record may prove to be the wrong
+        one is the alternative, and it cannot be taken back.
+        """
+        with self._lock:
+            if self._file is not None and self._held is None:
+                self._held = []
+
+    def commit(self) -> None:
+        """Write everything held into the file already open."""
+        with self._lock:
+            self._release()
+
+    def rotate(
+        self, path: Path, *, last: Record | None = None, first: Record | None = None
+    ) -> None:
+        """Continue in ``path``: close the open file, open that one, and move
+        the held records across.
+
+        ``last`` closes out the file being left and ``first`` opens the new
+        one, both written past the hold so they bracket the records rather
+        than following them.
+        """
+        with self._lock:
+            if last is not None:
+                self._log.log(last.level, "%s", last.message())
+                self._emit(last, self._clock() - self._epoch)
+            if self._file is not None:
+                self._file.close()
+            self._seq = 0
+            self._open(path)
+            if first is not None:
+                self._log.log(first.level, "%s", first.message())
+                self._emit(first, self._clock() - self._epoch)
+            self._release()
+
+    def rename(self, path: Path) -> None:
+        """Rename the open file; the handle follows it."""
+        with self._lock:
+            if self._file is None or self._path is None or path == self._path:
+                return
+            self._path.rename(path)
+            self._path = path
 
     def close(self) -> None:
         with self._lock:
+            self._release()
             if self._file is not None:
                 self._file.close()
                 self._file = None
 
+    # -- internals; the caller holds the lock ---------------------------------
+
+    def _open(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._path = path
+        self._file = path.open("a", encoding="utf-8")
+
+    def _emit(self, record: Record, t: float) -> None:
+        if self._file is None:
+            return
+        self._seq += 1
+        self._file.write(dumps(entry(record, seq=self._seq, t=t)) + "\n")
+        self._file.flush()
+
+    def _release(self) -> None:
+        held, self._held = self._held, None
+        for record, t in held or ():
+            self._emit(record, t)
+
+
+# Length of the leading timestamp every journal is named with.
+_STAMP_LEN = len("20260728-211558")
+
+
+def named(path: Path) -> bool:
+    """Whether a journal is named for the record it holds."""
+    return len(path.stem) > _STAMP_LEN
+
 
 def prune(directory: Path, keep: int) -> None:
-    """Delete all but the newest ``keep`` journals.
+    """Delete all but the newest ``keep`` journals, unnamed ones first.
 
-    Names are timestamps, so lexical order is chronological.
+    Names lead with a timestamp, so lexical order is chronological. A journal
+    named for a record outlives one that never identified anything: a boot
+    that fails before the needle goes down leaves the latter, and a restart
+    loop producing dozens of them would otherwise push every named journal
+    out of the directory in the minutes before anyone noticed.
     """
     if not directory.is_dir():
         return
     journals = sorted(directory.glob("*.jsonl"))
-    for stale in journals[: max(0, len(journals) - keep)]:
+    excess = len(journals) - keep
+    if excess <= 0:
+        return
+    for stale in sorted(journals, key=lambda path: (named(path), path.name))[:excess]:
         try:
             stale.unlink()
         except OSError:
@@ -143,6 +236,24 @@ def configure(
 
 def current() -> Journal:
     return _journal
+
+
+def hold() -> None:
+    _journal.hold()
+
+
+def commit() -> None:
+    _journal.commit()
+
+
+def rotate(
+    path: Path, *, last: Record | None = None, first: Record | None = None
+) -> None:
+    _journal.rotate(path, last=last, first=first)
+
+
+def rename(path: Path) -> None:
+    _journal.rename(path)
 
 
 def write(record: Record) -> None:
