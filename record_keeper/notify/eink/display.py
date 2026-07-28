@@ -22,10 +22,16 @@ from ...journal import records
 # the unpowered panel's particles keep settling; several fully reset them.
 _CLEAR_CYCLES = 3
 
-# Tools that can set a pin's level directly, newest first. The chip select is
-# owned by the kernel's SPI driver, so it can't be claimed through the GPIO
-# character device; these write the pin registers behind its back.
+# Tools that can set a pin's function and level directly, newest first. The
+# chip select is owned by the kernel's SPI driver, so it can't be claimed
+# through the GPIO character device; these write the pin registers behind its
+# back.
 _PIN_TOOLS = ("pinctrl", "raspi-gpio")
+
+# The chip select's alt function: SPI0_CE0 is alt 0 on every Pi that runs this,
+# alongside MISO/MOSI/SCLK. Parking drives the pin as an ordinary output, which
+# takes it away from the SPI controller until it is handed back.
+_CS_ALT = "a0"
 
 # The panel holds two one-bit RAM banks. Under the bilevel waveform the "new"
 # bank alone is the image and a set bit is paper; under the 4-gray waveform the
@@ -53,12 +59,12 @@ _LUT_ROW = 10
 _LUT_HELD_ROWS = (0, 3)
 
 
-def _drive_pin(pin: int, level: str) -> bool:
-    """Drive a GPIO pin high ("dh") or low ("dl"). False if no tool worked."""
+def _set_pin(pin: int, *options: str) -> bool:
+    """Set a pin's function and level ("op", "dl"; "a0"). False if no tool worked."""
     for tool in _PIN_TOOLS:
         try:
             subprocess.run(
-                [tool, "set", str(pin), "op", level],
+                [tool, "set", str(pin), *options],
                 check=True,
                 capture_output=True,
                 timeout=5,
@@ -153,12 +159,14 @@ class Display(Protocol):
 class WaveshareDisplay:
     """A Waveshare e-paper panel driven through its ``waveshare_epd`` module."""
 
-    def __init__(self, epd):
+    def __init__(self, epd, epdconfig):
         self._epd = epd
+        self._epdconfig = epdconfig
         self.width: int = epd.width
         self.height: int = epd.height
         self._partial_armed = False
         self._slept = False  # a fresh panel is clean (open() clears it)
+        self._bus_open = True
         cs_pin = getattr(epd, "cs_pin", None)
         self._cs_pin: int | None = cs_pin if isinstance(cs_pin, int) else None
         self._cs_parked = False
@@ -175,7 +183,7 @@ class WaveshareDisplay:
         except Exception:
             journal.write(records.EinkUnavailable(driver=driver))
             return None
-        return cls(epd)
+        return cls(epd, module.epdconfig)
 
     def _park_cs(self) -> None:
         """Hold the chip select low while the panel's supply is off.
@@ -188,18 +196,29 @@ class WaveshareDisplay:
         """
         if self._cs_pin is None or self._cs_parked:
             return
-        if _drive_pin(self._cs_pin, "dl"):
+        if _set_pin(self._cs_pin, "op", "dl"):
             self._cs_parked = True
         else:
             self._cs_pin = None  # no tool available; stop trying
             journal.write(records.EinkCsUnparkable())
 
     def _wake_bus(self) -> None:
-        """Restore the chip select's idle level before talking to the panel."""
-        if not self._cs_parked:
-            return
-        _drive_pin(self._cs_pin, "dh")
-        self._cs_parked = False
+        """Reopen the SPI device and hand the chip select back to it.
+
+        Sleeping the panel ends in the driver's ``module_exit``, which closes
+        the SPI device and cuts the module's power pin, and no later ``init()``
+        opens either again: without this, the first command after a sleep
+        fails on a closed descriptor, and the panel stays frozen for the rest
+        of the run. Parking left the chip select an ordinary output, which the
+        SPI controller cannot assert through, so it goes back to its alt
+        function rather than merely to an idle level.
+        """
+        if not self._bus_open:
+            self._epdconfig.module_init()
+            self._bus_open = True
+        if self._cs_parked:
+            _set_pin(self._cs_pin, _CS_ALT)
+            self._cs_parked = False
 
     def render_full(self, image) -> None:
         levels = _levels(image, self.width, self.height)
@@ -332,6 +351,10 @@ class WaveshareDisplay:
                     action="sleep", error=repr(error), traceback=traceback.format_exc()
                 )
             )
+        # Marked closed even when the command failed: a sleep that raised
+        # part-way is itself most likely a bus that has already gone, and
+        # reopening it is what recovers.
+        self._bus_open = False
         self._park_cs()
         self._partial_armed = False
         self._slept = True
@@ -349,10 +372,7 @@ class WaveshareDisplay:
         for _ in range(cycles):
             self._epd.display(black)
             self._epd.Clear()
-        self._epd.sleep()
-        self._park_cs()
-        self._partial_armed = False
-        self._slept = True
+        self.sleep()
 
     def close(self) -> None:
         try:
@@ -363,6 +383,10 @@ class WaveshareDisplay:
                     action="clear", error=repr(error), traceback=traceback.format_exc()
                 )
             )
+            # A flush that failed part-way left the panel powered, in the
+            # manual's damaging high voltage state, with the chip select
+            # feeding it. Losing the blank screen is the smaller price.
+            self.sleep()
 
     def deep_clean(self, cycles: int = 8) -> None:
         """Aggressively clear retained ghosting with many black/white flushes."""

@@ -1059,6 +1059,29 @@ class FakeEpd:
         return record
 
 
+class FakeEpdConfig:
+    """The driver's hardware layer: the panel's sleep closes the SPI device
+    through it, and only ``module_init`` opens one."""
+
+    def __init__(self):
+        self.opens = 0
+
+    def module_init(self):
+        self.opens += 1
+        return 0
+
+
+def waveshare(epd, epdconfig=None):
+    return WaveshareDisplay(epd, epdconfig or FakeEpdConfig())
+
+
+def _raising(error):
+    def fail(*args):
+        raise error
+
+    return fail
+
+
 def panel_image(epd, *, gray=False):
     """A frame the size of the panel: bilevel, or carrying a midtone."""
     from PIL import Image
@@ -1076,7 +1099,7 @@ def driver_calls(epd):
 
 def test_waveshare_full_refresh_sets_a_base_and_arms_partial():
     epd = FakeEpd()
-    display = WaveshareDisplay(epd)
+    display = waveshare(epd)
 
     display.render_full(panel_image(epd))
     names = driver_calls(epd)
@@ -1088,7 +1111,7 @@ def test_waveshare_full_refresh_sets_a_base_and_arms_partial():
 
 def test_waveshare_full_refresh_takes_the_gray_waveform_only_for_a_midtone():
     epd = FakeEpd()
-    display = WaveshareDisplay(epd)
+    display = waveshare(epd)
 
     display.render_full(panel_image(epd, gray=True))
     names = [c[0] for c in epd.calls]
@@ -1104,7 +1127,7 @@ def test_every_init_leaves_the_border_held_at_paper():
     white: left alone the margin flashes on a bilevel frame, goes solid on a
     gray one, and drifts across a run of partials."""
     epd = FakeEpd()
-    display = WaveshareDisplay(epd)
+    display = waveshare(epd)
 
     for draw in (
         lambda: display.render_full(panel_image(epd)),
@@ -1126,7 +1149,7 @@ def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel():
     Left in the 4-gray polarity, paper reads as black holding black and the
     picture creeps into its own negative as the bar ticks."""
     epd = FakeEpd()
-    display = WaveshareDisplay(epd)
+    display = waveshare(epd)
     image = panel_image(epd, gray=True)
 
     display.render_full(image)
@@ -1151,7 +1174,7 @@ def test_a_gray_refresh_stops_the_partial_waveform_driving_held_pixels():
     pole and the frame flattens to match its own bookkeeping on the first tick."""
     epd = FakeEpd()
 
-    WaveshareDisplay(epd).render_full(panel_image(epd, gray=True))
+    waveshare(epd).render_full(panel_image(epd, gray=True))
     loaded = [c[1][0] for c in epd.calls if c[0] == "Lut"]
 
     assert len(loaded) == 1  # after init_Part, replacing the stock waveform
@@ -1171,14 +1194,14 @@ def test_the_bilevel_path_keeps_the_stock_waveform():
     what keeps a held black solid over a run of partials."""
     epd = FakeEpd()
 
-    WaveshareDisplay(epd).render_full(panel_image(epd))
+    waveshare(epd).render_full(panel_image(epd))
 
     assert not [c for c in epd.calls if c[0] == "Lut"]
 
 
 def test_waveshare_full_refresh_clears_once_when_waking_from_sleep():
     epd = FakeEpd()
-    display = WaveshareDisplay(epd)
+    display = waveshare(epd)
 
     display.sleep()
     epd.calls.clear()
@@ -1192,7 +1215,7 @@ def test_waveshare_partial_refresh_addresses_rows_with_the_full_high_byte():
     # A band starting at row 530 (>= 512) exposes the driver's `& 0x01` bug:
     # its high byte must be sent whole (0x02), not masked to 0.
     epd = FakeEpd()
-    display = WaveshareDisplay(epd)
+    display = waveshare(epd)
     display._partial_armed = True
 
     display.render_partial(panel_image(epd), (0, 530, epd.width, 564))
@@ -1214,7 +1237,7 @@ def test_waveshare_partial_refresh_addresses_rows_with_the_full_high_byte():
 
 def test_waveshare_partial_refresh_falls_back_to_full_when_unarmed():
     epd = FakeEpd()
-    display = WaveshareDisplay(epd)  # _partial_armed is False
+    display = waveshare(epd)  # _partial_armed is False
 
     display.render_partial(panel_image(epd), (0, 530, epd.width, 564))
     names = [c[0] for c in epd.calls]
@@ -1226,7 +1249,7 @@ def test_waveshare_partial_refresh_falls_back_to_full_when_unarmed():
 def test_waveshare_close_cycles_black_and_white_then_sleeps():
     epd = FakeEpd()
 
-    WaveshareDisplay(epd).close()
+    waveshare(epd).close()
     names = [c[0] for c in epd.calls]
 
     # Several black (display) / white (Clear) flushes reset the particles so no
@@ -1237,67 +1260,119 @@ def test_waveshare_close_cycles_black_and_white_then_sleeps():
     assert names[-1] == "sleep"
 
 
+def test_a_flush_that_fails_still_sleeps_the_panel(driven_pins):
+    # Half-flushed, the panel is left powered in the manual's damaging high
+    # voltage state, with the chip select feeding it. Losing the blank screen
+    # it was being flushed to is the smaller price.
+    epd = FakeEpd()
+    epd.init = _raising(OSError(9, "Bad file descriptor"))
+
+    waveshare(epd).close()
+
+    assert "sleep" in [c[0] for c in epd.calls]
+    assert driven_pins == [(8, ("op", "dl"))]
+
+
 # -- chip select parking ------------------------------------------------------
 
 
 @pytest.fixture
 def driven_pins(monkeypatch):
-    """Records every level the chip select is driven to."""
-    levels: list[tuple[int, str]] = []
+    """Records every way the chip select is set."""
+    settings: list[tuple[int, tuple[str, ...]]] = []
 
-    def fake_drive(pin, level):
-        levels.append((pin, level))
+    def fake_set(pin, *options):
+        settings.append((pin, options))
         return True
 
-    monkeypatch.setattr("record_keeper.notify.eink.display._drive_pin", fake_drive)
-    return levels
+    monkeypatch.setattr("record_keeper.notify.eink.display._set_pin", fake_set)
+    return settings
 
 
 def test_sleeping_parks_the_chip_select_low(driven_pins):
     # Left driven high, it back-feeds the powered-down panel through the pin's
     # protection diode and the image drifts to gray.
-    WaveshareDisplay(FakeEpd()).sleep()
+    waveshare(FakeEpd()).sleep()
 
-    assert driven_pins == [(8, "dl")]
+    assert driven_pins == [(8, ("op", "dl"))]
 
 
 def test_closing_parks_the_chip_select_low(driven_pins):
-    WaveshareDisplay(FakeEpd()).close()
+    waveshare(FakeEpd()).close()
 
-    assert driven_pins == [(8, "dl")]
+    assert driven_pins == [(8, ("op", "dl"))]
 
 
-def test_refreshing_restores_the_chip_select_before_talking_to_the_panel(driven_pins):
-    display = WaveshareDisplay(epd := FakeEpd())
+def test_refreshing_gives_the_chip_select_back_to_the_spi_controller(driven_pins):
+    # Driving it high would leave it an ordinary output, which the controller
+    # cannot assert through: every command after the sleep would go unheard.
+    display = waveshare(epd := FakeEpd())
 
     display.sleep()
     display.render_full(panel_image(epd))
 
-    assert driven_pins == [(8, "dl"), (8, "dh")]
+    assert driven_pins == [(8, ("op", "dl")), (8, ("a0",))]
 
 
 def test_the_chip_select_is_parked_once_per_sleep(driven_pins):
-    display = WaveshareDisplay(FakeEpd())
+    display = waveshare(FakeEpd())
 
     display.sleep()
     display.sleep()
 
-    assert driven_pins == [(8, "dl")]
+    assert driven_pins == [(8, ("op", "dl"))]
 
 
 def test_an_awake_panel_does_not_touch_the_chip_select(driven_pins):
-    WaveshareDisplay(epd := FakeEpd()).render_full(panel_image(epd))
+    waveshare(epd := FakeEpd()).render_full(panel_image(epd))
 
     assert driven_pins == []
 
 
 def test_parking_is_skipped_when_no_pin_tool_is_available(monkeypatch):
     monkeypatch.setattr(
-        "record_keeper.notify.eink.display._drive_pin", lambda pin, level: False
+        "record_keeper.notify.eink.display._set_pin", lambda pin, *options: False
     )
-    display = WaveshareDisplay(epd := FakeEpd())
+    display = waveshare(epd := FakeEpd())
 
     display.sleep()
     display.render_full(panel_image(epd))  # must still refresh, not crash
 
     assert display._cs_pin is None
+
+
+# -- the SPI device -----------------------------------------------------------
+
+
+def test_waking_reopens_the_spi_device_before_the_first_command():
+    # The panel's sleep closes it (the driver's module_exit) and no later
+    # init() opens it again; unhandled, every command after a sleep fails on
+    # the closed descriptor and the panel stays frozen for the rest of the run.
+    display = waveshare(epd := FakeEpd(), config := FakeEpdConfig())
+
+    display.sleep()
+    epd.calls.clear()
+    display.render_full(panel_image(epd))
+
+    assert config.opens == 1
+
+
+def test_an_awake_panel_is_not_reopened():
+    display = waveshare(epd := FakeEpd(), config := FakeEpdConfig())
+
+    display.render_full(panel_image(epd))
+    display.render_full(panel_image(epd))
+
+    assert config.opens == 0
+
+
+def test_a_sleep_that_failed_still_leaves_the_bus_to_be_reopened():
+    # A sleep raising part-way is most likely a bus that has already gone.
+    epd = FakeEpd()
+    epd.sleep = _raising(OSError(9, "Bad file descriptor"))
+    display = waveshare(epd, config := FakeEpdConfig())
+
+    display.sleep()
+    display.render_full(panel_image(epd))
+
+    assert config.opens == 1

@@ -240,6 +240,17 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   black→black (solid), and `init_Part` holds VCOM (drifts across a run of
   partials). `_white_border` pins it to a fixed VSL — the pole the waveform's
   white-holding row drives to — and follows every init.
+- **Sleeping the panel tears the bus down, and only `_wake_bus` builds it back
+  up.** The driver's `sleep()` ends in `epdconfig.module_exit()`, which closes
+  the SPI device and cuts the module's power pin, while `module_init()` — the
+  only thing that opens either — runs once, in `EPD.__init__`. A later `init()`
+  does not reopen it, so a woken panel takes an explicit `module_init()`.
+  Parking the chip select costs the second half: `pinctrl set 8 op dl` makes it
+  an ordinary output, and the SPI controller cannot assert a pin it no longer
+  owns, so waking hands it back to its alt function (`a0`) rather than driving
+  it to an idle high. Both failures land on the *first command after an idle
+  sleep* — the bus reads as a closed descriptor, the mux as a panel that hears
+  nothing — so keep every panel entry point going through `_wake_bus` first.
 - **Type is shaped, and shaping needs fribidi present** (`typeset.font`): the
   bundled serif faces carry their kerning in `GPOS`, which only Pillow's Raqm
   layout reads, so the same string measures wider without it and wraps, steps
