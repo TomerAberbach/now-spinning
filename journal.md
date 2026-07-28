@@ -236,14 +236,22 @@ meaning does:
 
 | kind | payload |
 | --- | --- |
-| `truth.track_start` | `position`, `anchor` (`fingerprint` \| `extrapolated` \| `manual` \| `legacy`) |
-| `truth.acr` | `position`, `title`, `duration_ms`, `score` |
+| `truth.track_start` | `position`, `anchor` (`fingerprint` \| `mismatch` \| `boundary` \| `extrapolated` \| `manual` \| `legacy`) |
+| `truth.acr` | `position`, `title`, `album`, `duration_ms`, `score`, `matched` |
 
-Most track starts are now *measured*: `identify.accepted`'s `play_offset_ms`
-against its own `t` gives the moment the track began, and re-identifications
-of the same track are independent measurements of it. Only a track nothing
-identified falls back to running durations out, and it is marked as the guess
-it is. See examples/readme.md for the workflow.
+Track starts are *measured*, and the anchor says by what. A fingerprint's
+`play_offset_ms` is where the needle had got to in the recording by
+`sample_end_time_offset_ms` into the clip, so the track began that far before
+`clip_start_t` — retries of the same track then agree to a tenth of a second.
+Where ACR named nothing, the level trace does the timing instead: music rising
+out of the gap before a track lands within a tenth of a second of a
+fingerprint measuring the same start. Only a track with neither falls back to
+running durations out, and it is marked as the guess it is.
+
+A `truth.acr` is one answer ACR gave, in the order it gave it — its score, the
+album it named, a title the tracklist doesn't have, or `matched: false`. A
+replay is answered as the session was answered. See examples/readme.md for the
+workflow.
 
 ## Errors
 

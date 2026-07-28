@@ -25,7 +25,7 @@ import numpy as np
 import record_keeper.orchestrator as _orchestrator
 from record_keeper.catalog.discogs import Collection
 from record_keeper.config import Config
-from record_keeper.journal.fixture import Fixture
+from record_keeper.journal.fixture import Fixture, TruthAcr
 from record_keeper.models import Identification
 from record_keeper.notify.events import EventDispatcher
 from record_keeper.orchestrator import Orchestrator
@@ -40,27 +40,46 @@ def _truth_at(track_starts: list, t: float):
 
 
 class _TruthAcr:
-    """Returns what ACR would hear at the current virtual time.
+    """Answers as ACR answered, about whatever is playing at the virtual time.
 
-    Real sessions include ACR's imperfections, which the example records:
-    ``acr_durations`` (by position) are the recording lengths ACR reports,
-    needed when the tracklist has none because the tracker then adopts ACR's
-    duration, and ``acr_titles`` (by position) cover metadata that differs
-    from the tracklist, e.g. ACR dropping an "(Intro)" qualifier.
+    The example records everything ACR said (``truth.acr``): its scores, the
+    albums it named, the recording lengths a tracklist lacks, the titles that
+    differ, and the asks it matched nothing at all. Those are replayed in the
+    order they were said, per track — a track ACR was asked about three times
+    answers the first ask as it answered the first, and a fourth ask keeps the
+    last answer. What is *not* recorded is the play offset: it is recomputed
+    from the virtual clock, so an example stays coherent when a timing change
+    moves when the pipeline asks.
+
+    Only a track the session never asked about has no recorded answer, and
+    that alone is invented: a confident match built from the tracklist, which
+    is what ACR would almost certainly have said had anything asked.
 
     ``acr_no_match`` and ``acr_scores`` are keyed by call number instead of by
     track: they are not recorded from a session but injected by a test, to
-    exercise the recovery paths.
+    exercise recovery paths a session didn't happen to exercise.
     """
 
     # A recorded session never replays a cool-off: the real client's refusals
     # aren't part of what an example captures.
     cool_off_remaining_s = 0
 
+    _UNRECORDED_SCORE = 95
+
     def __init__(self, clock: dict, fixture: Fixture):
         self._clock = clock
         self._fixture = fixture
+        self._asked: dict[str, int] = {}
         self.calls = 0
+
+    def _answer(self, position: str) -> TruthAcr | None:
+        """The recorded answer to this ask about ``position``, if any."""
+        recorded = self._fixture.reports_for(position)
+        asked = self._asked.get(position, 0)
+        self._asked[position] = asked + 1
+        if not recorded:
+            return None
+        return recorded[min(asked, len(recorded) - 1)]
 
     def identify(self, wav: bytes) -> Identification | None:
         self.calls += 1
@@ -72,14 +91,26 @@ class _TruthAcr:
             return None
         start, position = truth
         track = next(t for t in fixture.release.tracks if t.position == position)
+        answer = self._answer(position)
+        if answer is not None and not answer.matched:
+            return None
+        score = (
+            answer.score
+            if answer is not None and answer.score is not None
+            else self._UNRECORDED_SCORE
+        )
         return Identification(
-            title=fixture.acr_titles.get(position, track.title),
+            title=(answer.title if answer and answer.title else track.title),
             artist=fixture.release.artist,
-            album=fixture.release.title,
+            album=(answer.album if answer and answer.album else fixture.release.title),
             acrid=f"sim-{position}",
-            duration_ms=fixture.acr_durations.get(position, track.duration_ms),
+            duration_ms=(
+                answer.duration_ms
+                if answer and answer.duration_ms is not None
+                else track.duration_ms
+            ),
             play_offset_ms=int((self._clock["now"] - start) * 1000),
-            score=fixture.acr_scores.get(self.calls, 95),
+            score=fixture.acr_scores.get(self.calls, score),
         )
 
 

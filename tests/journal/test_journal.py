@@ -222,7 +222,7 @@ def _restore_default_journal():
 
 
 def a_fixture(**overrides):
-    from record_keeper.journal.fixture import Fixture
+    from record_keeper.journal.fixture import Fixture, TruthAcr
     from record_keeper.models import Release, Track
 
     return Fixture(
@@ -239,7 +239,7 @@ def a_fixture(**overrides):
         levels=[-52.3, -51.0, -83.1] * 7,
         track_starts=[(1.5, "A1"), (2.0, "A2")],
         anchors={"A1": "fingerprint", "A2": "manual"},
-        acr_durations={"A2": 228_000},
+        acr_reports=[(2.1, TruthAcr(position="A2", duration_ms=228_000, score=61))],
         **overrides,
     )
 
@@ -255,7 +255,7 @@ def test_a_fixture_round_trips(tmp_path):
     assert back.levels == original.levels
     assert back.track_starts == original.track_starts
     assert back.anchors == original.anchors
-    assert back.acr_durations == original.acr_durations
+    assert back.acr_reports == original.acr_reports
 
 
 def test_a_fixture_is_a_journal(tmp_path):

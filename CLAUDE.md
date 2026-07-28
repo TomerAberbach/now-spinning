@@ -226,10 +226,18 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
 - **A fixture is a journal.** `examples/*/data.jsonl` holds the same records
   a live run writes, plus the `truth.*` ones for what was actually playing —
   the only thing a journal can't record, since it holds what the pipeline
-  *believed*. So track starts are measured from `identify.accepted`'s play
-  offset rather than inferred, and re-exporting is safe: a measurement may
-  overwrite anything, a guess never overwrites a reviewed start. The replay
-  ignores the config on an example's `session.started` and uses current
+  *believed*. Nothing in an example is inferred where the session measured it:
+  a track ACR named is timed by its fingerprint (`clip_start_t` plus ACR's
+  `sample_end_time_offset_ms` less its `play_offset_ms` — reading the offset
+  against the response's own `t` instead stretches every start by the ACR
+  round trip), a track it didn't is timed by the level trace's music onset
+  after the gap before it, and only a track with neither is extrapolated from
+  durations. `truth.acr` carries every answer ACR gave — score, album, title,
+  or no match — so a replay is answered as the session was answered rather
+  than by an invented confident match; only a track the session never asked
+  about gets one. Re-exporting is safe: ACR's own measurement may overwrite
+  anything, nothing worked out around it overwrites a reviewed start. The
+  replay ignores the config on an example's `session.started` and uses current
   `Config()` defaults, or a threshold change would stop showing up as an
   `expected.json` diff.
 - **`state-machine.md` mirrors the detection code.** When changing transition

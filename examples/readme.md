@@ -22,26 +22,37 @@ on an example's `session.started`: a threshold change has to show up as an
 `truth.track_start` says what was actually playing, and carries an `anchor`
 recording where its time came from:
 
-- `fingerprint` — measured, from a real identification's play offset against
-  the moment the clip was taken. Most starts are these.
+- `fingerprint` — ACR named this track and measured how far into it the needle
+  was. Time and identity both measured, to a tenth of a second.
+- `mismatch` — ACR fingerprinted the audio but gave a title the tracklist
+  doesn't have, which is what a hidden or untitled track looks like. The time
+  is ACR's; the identity comes from the tracklist order.
+- `boundary` — the moment music rose out of the gap before it, read off the
+  level trace. The time is measured; the identity comes from the tracklist
+  order.
 - `extrapolated` — a guess, running tracklist durations out from the last
-  anchored track. These are the tracks the pipeline missed, so they are
-  exactly the ones to check.
+  placed track. Left only where the session measured nothing at all.
 - `manual` — someone listened and corrected it.
 - `legacy` — carried over from the examples that predate anchors; most were
   hand-corrected, so they count as reviewed.
 
-Re-exporting is safe: a measurement may overwrite anything, but a guess never
+Everything but `fingerprint` is worth checking, because everything but
+`fingerprint` assumes no track was skipped. Re-exporting is safe: ACR's own
+measurement may overwrite anything, but nothing worked out around it
 overwrites a start already marked `manual` or `legacy`.
 
-`truth.acr` scripts ACR's imperfections where they matter — the recording
-length ACR reports when the tracklist has none (the tracker adopts it, and
-without it the timing model replays disarmed), and a title that differs from
-the tracklist, e.g. dropping an "(Intro)" qualifier.
+`truth.acr` is what ACR actually said, one record per answer, replayed in the
+order it was said: the score it gave, the album it named — not always the one
+on the turntable — a recording length the tracklist lacks (the tracker adopts
+it, and without it the timing model replays disarmed), a title that differs
+from the tracklist, or `matched: false` for an ask it matched nothing at all.
+A track ACR was asked about three times has three of these; a track it was
+never asked about has none, and a replay that asks anyway gets a confident
+match from the tracklist, which is the one invented thing in an example.
 
-A test that needs ACR to *fail* injects that on the loaded `Fixture`
-(`acr_no_match`, `acr_scores`). Those are keyed by call number rather than by
-track, because they are scripted rather than recorded.
+A test that needs ACR to fail somewhere the session didn't injects that on the
+loaded `Fixture` (`acr_no_match`, `acr_scores`). Those are keyed by call number
+rather than by track, because they are scripted rather than recorded.
 
 ## E-ink goldens
 
@@ -75,9 +86,10 @@ visible.
    uv run python scripts/export_example.py journals/20260728-193015.jsonl <name>
    ```
 
-3. Review what it prints. Starts marked `REVIEW` were extrapolated because
-   nothing identified that track; listen, then correct them by editing the
-   `truth.track_start` line's `t` and setting its `anchor` to `manual`.
+3. Review what it prints. Starts marked `REVIEW` are the ones ACR didn't name
+   itself, so their identity rests on no track having been skipped; listen,
+   then correct them by editing the `truth.track_start` line's `t` and setting
+   its `anchor` to `manual`.
 4. Review `expected.json` — it's what the test asserts, so make sure it
    matches what actually happened in the session.
 5. Run `uv run pytest tests/test_examples.py` and commit the directory.
