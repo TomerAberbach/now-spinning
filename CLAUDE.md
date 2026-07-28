@@ -208,6 +208,17 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   black→black (solid), and `init_Part` holds VCOM (drifts across a run of
   partials). `_white_border` pins it to a fixed VSL — the pole the waveform's
   white-holding row drives to — and follows every init.
+- **Type is shaped, and shaping needs fribidi present** (`typeset.font`): the
+  bundled serif faces carry their kerning in `GPOS`, which only Pillow's Raqm
+  layout reads, so the same string measures wider without it and wraps, steps
+  down a size, or elides where it otherwise wouldn't — a layout difference, not
+  a rasterization one, and far past the goldens' tolerance. Pillow compiles
+  Raqm in but loads fribidi at runtime and falls back silently, so the layout
+  engine is pinned to `RAQM` rather than left to what a machine happens to
+  have: the image snapshot tests refuse to run without it, and a session
+  journals `eink.unshaped_text` rather than quietly drawing something no golden
+  shows. Linux packages it as `libfribidi0`; on macOS dyld finds it only
+  through `DYLD_FALLBACK_LIBRARY_PATH` or `/usr/local/lib`.
 - **A fixture is a journal.** `examples/*/data.jsonl` holds the same records
   a live run writes, plus the `truth.*` ones for what was actually playing —
   the only thing a journal can't record, since it holds what the pipeline

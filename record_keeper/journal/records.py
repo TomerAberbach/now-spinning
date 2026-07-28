@@ -870,6 +870,17 @@ class EinkUnavailable(Record):
 
 
 @dataclass(frozen=True)
+class EinkUnshapedText(Record):
+    kind = "eink.unshaped_text"
+    level = logging.WARNING
+
+    def message(self) -> str:
+        return "Text shaping unavailable; the panel sets type unkerned" + _detail(
+            library="fribidi"
+        )
+
+
+@dataclass(frozen=True)
 class EinkRenderFailed(Record):
     kind = "eink.render_failed"
     level = logging.ERROR

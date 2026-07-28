@@ -30,6 +30,17 @@ jobs:
         with:
           enable-cache: true
 
+      # Pillow shapes text through Raqm, which it loads by asking dyld for
+      # fribidi by leaf name. The Linux runners already carry it; macOS has it
+      # only through Homebrew, whose prefix dyld doesn't search on its own. The
+      # e-ink snapshot tests fail loudly rather than quietly setting unkerned
+      # type, so a runner without it doesn't go unnoticed.
+      - name: Install fribidi
+        if: runner.os == 'macOS'
+        run: |
+          brew install fribidi
+          echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib:/usr/local/lib:/usr/lib" >> "$GITHUB_ENV"
+
       - name: Install dependencies
         run: uv sync
 

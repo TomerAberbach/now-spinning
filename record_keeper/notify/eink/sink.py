@@ -44,6 +44,7 @@ from .screen import (
     screen_for,
     signature,
 )
+from .typeset import shaping_available
 
 # The manual warns never to partial-refresh indefinitely, so force a full
 # refresh after this many. The bar only ever grows, which already avoids
@@ -126,6 +127,8 @@ class EinkSink:
             self._display = WaveshareDisplay.open(self._config.driver)
         if self._display is None:
             return  # no panel: the sink stays a no-op for the run
+        if not shaping_available():
+            journal.write(records.EinkUnshapedText())
         self._renderer = Renderer(*self._logical_size(), config=self._config)
         self._stop.clear()
         self._thread = threading.Thread(

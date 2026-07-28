@@ -16,9 +16,11 @@ for arg in "$@"; do
   esac
 done
 
-echo "==> Installing PortAudio runtime"
+echo "==> Installing PortAudio and text shaping runtimes"
 sudo apt-get update
-sudo apt-get install -y libportaudio2
+# Pillow loads fribidi at runtime to shape text, and sets type unkerned when it
+# is missing, so the panel would quietly disagree with the rendering goldens.
+sudo apt-get install -y libportaudio2 libfribidi0
 
 if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
   echo "==> Installing uv"

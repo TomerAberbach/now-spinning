@@ -14,6 +14,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from record_keeper.notify.eink.typeset import shaping_available
+
 UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
 TOLERANCE = 0.005  # fraction of pixels allowed to differ (font rasterisation)
 
@@ -26,6 +28,13 @@ def _diff_fraction(a: Image.Image, b: Image.Image) -> float:
 
 def compare(out_dir: Path, screens: Iterable[tuple[str, Image.Image]]) -> list[str]:
     """Check ``(label, image)`` pairs against ``out_dir``; return what's stale."""
+    if not shaping_available():
+        raise RuntimeError(
+            "Raqm is unavailable, so type is set unkerned and every golden would "
+            "differ. Install fribidi where the process can dlopen it: on macOS "
+            "that means libfribidi.dylib on DYLD_FALLBACK_LIBRARY_PATH or in "
+            "/usr/local/lib, on Linux the libfribidi0 package."
+        )
     current: set[str] = set()
     mismatched: list[str] = []
     for label, image in screens:

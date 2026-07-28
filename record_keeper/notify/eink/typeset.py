@@ -62,6 +62,21 @@ BALANCE_MIN_FIRST_LINE = 2 / 3
 LAST_PLAYED_MAX_LINES = 3
 
 
+def shaping_available() -> bool:
+    """Whether Raqm — HarfBuzz shaping plus FriBiDi — is loadable.
+
+    Pillow's wheels compile Raqm in but load FriBiDi at runtime, and quietly
+    fall back to an unshaped layout when it isn't found. The two disagree: the
+    bundled serif faces carry their kerning in ``GPOS``, which only the shaped
+    layout reads, so the same string measures wider unshaped and wraps, steps
+    down a size, or elides where it otherwise wouldn't. Nothing here can tell
+    the two apart after the fact, so what's set is worth checking up front.
+    """
+    from PIL import features
+
+    return bool(features.check("raqm"))
+
+
 class Typesetter:
     """A panel to lay text out on: fonts, metrics, wrapping, and fitting."""
 
@@ -83,11 +98,13 @@ class Typesetter:
             return cached
         from PIL import ImageFont
 
+        layout = ImageFont.Layout.RAQM
         try:
-            font = ImageFont.truetype(str(_FONT_DIR / source), px)
+            font = ImageFont.truetype(str(_FONT_DIR / source), px, layout_engine=layout)
         except OSError:
             try:
-                font = ImageFont.truetype(source, px)  # an absolute override path
+                # an absolute override path
+                font = ImageFont.truetype(source, px, layout_engine=layout)
             except OSError:
                 font = ImageFont.load_default()
         self._fonts[(source, px)] = font
