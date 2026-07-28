@@ -173,6 +173,39 @@ def test_a_grayscale_frame_is_antialiased_everywhere_but_the_progress_band():
     assert set(np.unique(levels).tolist()) == {0, 1, 2, 3}
 
 
+def test_the_running_time_sits_clear_of_the_band_so_it_keeps_its_antialiasing():
+    """Found by diffing two cards that differ only in their running time: the
+    rows that change are the numeral's, and none of them may be in the band,
+    which is flattened to one bit for the partial refresh."""
+    # Same fraction either side, so the bar is drawn identically and the only
+    # thing that can differ is the numeral: "3:02" against "10:02".
+    render = Renderer(960, 680, config=EinkConfig()).frame
+    a = render(card(play_offset_ms=91_000, duration_ms=182_000))
+    b = render(card(play_offset_ms=301_000, duration_ms=602_000))
+    changed = np.where((np.asarray(a.image) != np.asarray(b.image)).any(axis=1))[0]
+    _, y0, _, y1 = a.progress
+
+    assert len(changed) > 0  # the numeral really did move/redraw
+    assert changed.max() < y0, "the running time reaches into the refresh band"
+    # And being outside it, it is drawn with the rest of the card's gray.
+    numeral = np.asarray(a.image)[changed.min() : changed.max() + 1] >> 6
+    assert {1, 2} & set(np.unique(numeral).tolist())
+
+
+def test_the_band_holds_the_bar_and_nothing_else():
+    """The bar spans the column, so the band's ink starts at the left margin on
+    every row it has any — no text sitting beside it."""
+    frame = Renderer(960, 680, config=EinkConfig()).frame(card())
+    _, y0, _, y1 = frame.progress
+    band = np.asarray(frame.image)[y0:y1]
+    margin = Typesetter(960, 680, config=EinkConfig()).sp(8)
+
+    inked = np.where((band == 0).any(axis=1))[0]
+    assert len(inked) > 0
+    for row in inked:
+        assert np.where(band[row] == 0)[0].min() == margin
+
+
 @pytest.mark.parametrize("grayscale,levels", [(True, {0, 1, 2, 3}), (False, {0, 3})])
 def test_an_icon_is_as_smooth_as_the_type_beside_it(grayscale, levels):
     """The artwork's alpha is a silhouette with soft edges; only a bilevel panel

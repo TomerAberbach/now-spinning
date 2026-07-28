@@ -150,7 +150,10 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   into both banks (RAM only, no update). Resyncing only the band leaves paper
   at `(0,0)`, which the bilevel waveform reads as black-holding-black and
   drives dark, and the picture creeps into its own negative as the bar ticks.
-  Don't let a midtone into the band, and don't narrow that resync back to it.
+  Don't let a midtone into the band — which is why the band holds the bar
+  alone, and the running time sits above it rather than beside it: rectangles
+  lose nothing to one-bit rendering, a numeral does. Don't narrow that resync
+  back to the band either.
   That alone isn't enough, though: flattening makes every gray count as
   *unchanged*, and stock, unchanged does not mean undriven — `Lut_Partial`'s
   five ten-byte rows are the per-transition waveforms, and the held rows 0

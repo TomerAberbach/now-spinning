@@ -33,20 +33,21 @@ def draw_card(
     # Bottom stack first, so the title block knows how much room is left and
     # can shrink to fit instead of overrunning it. The up-next row's space is
     # always reserved so the bar keeps a stable position with or without one.
-    progress_box = None
+    band = None
     baseline = H - t.sp(4)
     next_font = t.font(SERIF_TEXT, 0.058)
     bottom = baseline - t.text_h(next_font) - t.sp(1)
     _draw_up_next(t, draw, card.up_next, m, W - m, baseline)
     if card.progress is not None:
-        progress_box = _draw_progress(t, draw, card.progress, m, W - m, bottom)
-        info_bottom = bottom - t.sp(7)  # clear of the bar
+        progress = _draw_progress(t, draw, card.progress, m, W - m, bottom)
+        band = progress.band
+        info_bottom = progress.top - t.sp(2)  # clear of the running time
     else:
         info_bottom = bottom - t.sp(2)
 
     info_top = rule_y + t.sp(2)
     _draw_info_block(t, draw, card, m, W - m, info_top, info_bottom)
-    return progress_box
+    return band
 
 
 def _draw_header(t: Typesetter, image, draw, card: Card, m: int) -> int:
@@ -167,6 +168,13 @@ def _draw_block(t: Typesetter, draw, block: _Block, left: int, y: int) -> None:
             draw.text(at, line, font=block.font, fill=0)
 
 
+class _ProgressBox(NamedTuple):
+    """Where the progress block ended up: its refresh band, and its top y."""
+
+    band: tuple[int, int, int, int]
+    top: int
+
+
 def _draw_progress(
     t: Typesetter,
     draw,
@@ -174,36 +182,39 @@ def _draw_progress(
     left: int,
     right: int,
     bottom: int,
-) -> tuple[int, int, int, int]:
+) -> _ProgressBox:
+    """Draw the bar across the column, with the running time above its right end.
+
+    The total sits above the bar rather than beside it because the band is the
+    one place a partial refresh writes, and a partial write is one bit deep:
+    anything inside it is drawn without antialiasing. A bar is rectangles and
+    loses nothing that way, but a numeral has curves, and set beside the bar it
+    was the one piece of text on the card rendered coarser than the rest. Above
+    the band it is ordinary text again, and the bar gets the whole width.
+    """
     line_y = bottom - t.sp(2)
-    # The total sits at the bar's right end, on its center line, the
-    # familiar player arrangement, and it needs no label there. It never
-    # changes within a track, so a partial refresh of the band redraws it
-    # identically and it can't ghost.
-    dur_font = t.font(MONO, 0.038)
-    duration = progress.shown_duration
-    dur_w = draw.textlength(duration, font=dur_font)
-    bar_right = right - round(dur_w) - t.sp(3)
-    draw.text(
-        (right - dur_w, line_y - t.band_center(dur_font, duration)),
-        duration,
-        font=dur_font,
-        fill=0,
-    )
+    half = round(t.height * _BAR_HALF)
     # An outlined track, not a rule: at offset 0 a bare rule with a short
     # stub on it reads as an artifact, where an empty box reads as a bar
     # waiting to fill. The outline is static, so partial refreshes of the
     # band only ever grow the fill inside it.
-    half = round(t.height * _BAR_HALF)
-    draw.rectangle([left, line_y - half, bar_right, line_y + half], outline=0, width=2)
-    filled = round((bar_right - left) * progress.fraction)
+    draw.rectangle([left, line_y - half, right, line_y + half], outline=0, width=2)
+    filled = round((right - left) * progress.fraction)
     if filled > 0:
         draw.rectangle([left, line_y - half, left + filled, line_y + half], fill=0)
-    # The partial band is a thin full-width strip around the bar only. The
-    # bar just grows, so refreshing this strip never fights a black->white
-    # transition and stays clean.
-    pad = t.sp(2)
-    return (0, line_y - pad, t.width, line_y + pad)
+    # Right-aligned over the bar's far end, where the bar is heading.
+    dur_font = t.font(MONO, 0.038)
+    duration = progress.shown_duration
+    dur_w = draw.textlength(duration, font=dur_font)
+    dur_h = t.text_h(dur_font)
+    dur_y = line_y - half - t.sp(2) - dur_h
+    draw.text((right - dur_w, dur_y), duration, font=dur_font, fill=0)
+    # The band is a thin full-width strip around the bar alone. Its padding is
+    # a step narrower than the gap holding the time off the bar, so the strip
+    # closes below the numeral however that numeral is measured. The bar just
+    # grows, so refreshing this strip never fights a black->white transition.
+    pad = t.sp(1)
+    return _ProgressBox((0, line_y - half - pad, t.width, line_y + half + pad), dur_y)
 
 
 def _draw_up_next(
