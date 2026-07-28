@@ -165,6 +165,13 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   helps hold a black solid. Waveshare's own
   `getbuffer_4Gray`/`display_4Gray` are unused: the first collapses two levels
   into one, and the second sends 163,200 single-byte SPI writes.
+- **The panel's inactive margin is driven separately from the image**, by the
+  Border Waveform Control register, and every one of the driver's inits leaves
+  it somewhere other than white: the bilevel init follows the black→white row
+  (so the margin flashes on each full frame), the 4-gray init follows
+  black→black (solid), and `init_Part` holds VCOM (drifts across a run of
+  partials). `_white_border` pins it to a fixed VSL — the pole the waveform's
+  white-holding row drives to — and follows every init.
 - **`state-machine.md` mirrors the detection code.** When changing transition
   rules in `state/machine.py`, resume/identify behavior in `orchestrator.py`
   or `state/tracker.py`, or their config keys, update the diagrams and tables

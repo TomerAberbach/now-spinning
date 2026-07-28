@@ -17,6 +17,7 @@ from record_keeper.notify.eink import (
     status,
 )
 from record_keeper.notify.eink.display import (
+    _BORDER_WHITE,
     _CLEAR_CYCLES,
     _LUT_HELD_ROWS,
     _LUT_ROW,
@@ -1053,12 +1054,17 @@ def panel_image(epd, *, gray=False):
     return image
 
 
+def driver_calls(epd):
+    """The driver's own calls, without the register writes made around them."""
+    return [name for name, _ in epd.calls if name not in ("send_command", "send_data")]
+
+
 def test_waveshare_full_refresh_sets_a_base_and_arms_partial():
     epd = FakeEpd()
     display = WaveshareDisplay(epd)
 
     display.render_full(panel_image(epd))
-    names = [c[0] for c in epd.calls]
+    names = driver_calls(epd)
 
     # A fresh panel is already clean (open() cleared it), so no extra Clear.
     assert names == ["init", "display_Base", "init_Part"]
@@ -1076,6 +1082,27 @@ def test_waveshare_full_refresh_takes_the_gray_waveform_only_for_a_midtone():
     assert "display_Base" not in names  # that is the bilevel waveform's entry
     assert "init_Part" in names  # partials are re-armed, not given up
     assert display._partial_armed
+
+
+def test_every_init_leaves_the_border_held_at_paper():
+    """Each init sets its own border behaviour, and none of them settle on
+    white: left alone the margin flashes on a bilevel frame, goes solid on a
+    gray one, and drifts across a run of partials."""
+    epd = FakeEpd()
+    display = WaveshareDisplay(epd)
+
+    for draw in (
+        lambda: display.render_full(panel_image(epd)),
+        lambda: display.render_full(panel_image(epd, gray=True)),
+        display.clear,
+    ):
+        epd.calls.clear()
+        draw()
+        inits = [i for i, (name, _) in enumerate(epd.calls) if name.startswith("init")]
+        assert inits
+        for i in inits:
+            assert epd.calls[i + 1] == ("send_command", (0x3C,))
+            assert epd.calls[i + 2] == ("send_data", (_BORDER_WHITE,))
 
 
 def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel():
@@ -1141,7 +1168,7 @@ def test_waveshare_full_refresh_clears_once_when_waking_from_sleep():
     display.sleep()
     epd.calls.clear()
     display.render_full(panel_image(epd))
-    names = [c[0] for c in epd.calls]
+    names = driver_calls(epd)
 
     assert names == ["init", "Clear", "display_Base", "init_Part"]
 

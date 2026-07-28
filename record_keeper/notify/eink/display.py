@@ -37,6 +37,14 @@ _PIN_TOOLS = ("pinctrl", "raspi-gpio")
 _GRAY_NEW = (1, 0, 1, 0)
 _GRAY_OLD = (1, 1, 0, 0)
 
+# Border Waveform Control (0x3C), which drives the inactive margin around the
+# image. A[7:6] chooses how: 00 follows one of the waveform's rows, 01 holds a
+# fixed level, 10 VCOM, 11 high-Z; A[5:4] picks that fixed level: 00 VSS,
+# 01 VSH1, 10 VSL, 11 VSH2. Paper is the pole VSL drives to — the waveform's
+# white-holding row is VSL where its black-holding row is VSH1 — so holding the
+# margin there sinks it into the page.
+_BORDER_WHITE = 0x60
+
 # The partial waveform is five ten-byte rows — one per transition between the
 # banks' old and new bit, then VCOM. These two are the rows for a pixel whose
 # bit did not change: black holding black, and white holding white.
@@ -88,6 +96,19 @@ def _pack_gray(levels) -> tuple[bytes, bytes]:
     new = np.array(_GRAY_NEW, dtype=np.uint8)[levels]
     old = np.array(_GRAY_OLD, dtype=np.uint8)[levels]
     return np.packbits(new, axis=1).tobytes(), np.packbits(old, axis=1).tobytes()
+
+
+def _white_border(epd) -> None:
+    """Hold the margin at paper.
+
+    Every init sets its own border behaviour and none of them settle on white:
+    the bilevel one follows the black-to-white row, which flashes the margin on
+    each full frame; the 4-gray one follows black-to-black, which drives it
+    solid; the partial one holds VCOM, which drifts. So this follows each of
+    them.
+    """
+    epd.send_command(0x3C)
+    epd.send_data(_BORDER_WHITE)
 
 
 def _holding_lut(epd):
@@ -148,6 +169,7 @@ class WaveshareDisplay:
             module = importlib.import_module(f"waveshare_epd.{driver}")
             epd = module.EPD()
             epd.init()
+            _white_border(epd)
             epd.Clear()
         except Exception:
             log.warning(
@@ -188,6 +210,7 @@ class WaveshareDisplay:
         gray = levels is not None and bool((levels % 3).any())
         self._wake_bus()
         self._epd.init()
+        _white_border(self._epd)
         if self._slept:
             # The manual notes the first refresh after deep sleep can be
             # unclean; clear once on wake.
@@ -203,6 +226,7 @@ class WaveshareDisplay:
             )
             self._epd.display_Base(buffer)
             self._epd.init_Part()
+            _white_border(self._epd)
         self._partial_armed = True
 
     def _render_gray(self, levels) -> None:
@@ -230,12 +254,14 @@ class WaveshareDisplay:
         """
         new, old = _pack_gray(levels)
         self._epd.init_4GRAY()
+        _white_border(self._epd)
         self._epd.send_command(0x24)
         self._epd.send_data2(new)
         self._epd.send_command(0x26)
         self._epd.send_data2(old)
         self._epd.TurnOnDisplay_4GRAY()
         self._epd.init_Part()
+        _white_border(self._epd)
         held = _holding_lut(self._epd)
         if held is not None:
             self._epd.Lut(held)  # after init_Part, which loads the stock one
@@ -292,6 +318,7 @@ class WaveshareDisplay:
     def clear(self) -> None:
         self._wake_bus()
         self._epd.init()
+        _white_border(self._epd)
         self._epd.Clear()
         self._partial_armed = False
 
@@ -316,6 +343,7 @@ class WaveshareDisplay:
         self._wake_bus()
         black = self._epd.getbuffer(Image.new("1", (self.width, self.height), 0))
         self._epd.init()
+        _white_border(self._epd)
         for _ in range(cycles):
             self._epd.display(black)
             self._epd.Clear()
