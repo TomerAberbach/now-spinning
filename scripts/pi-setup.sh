@@ -38,9 +38,10 @@ fi
 if [ ! -f config.toml ]; then
   cp config.example.toml config.toml
   if [ "$eink" -eq 0 ]; then
-    # The example enables the display; turn it off ([eink] owns the only
-    # enabled=) when the display is being skipped.
-    sed -i 's/^enabled = true/enabled = false/' config.toml
+    # The example enables the display; turn it off when it's being skipped.
+    # Scoped to the section: every optional feature has an enabled=, and an
+    # unscoped substitution would switch off the journal and webhook too.
+    sed -i '/^\[eink\]/,/^\[/ s/^enabled = true/enabled = false/' config.toml
   fi
   echo "==> Created config.toml from example — edit it (audio device, webhook URL)"
 fi

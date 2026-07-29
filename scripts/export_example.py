@@ -67,7 +67,7 @@ def rebase(entries: list[dict]) -> list[dict]:
     """Shift the time base so the level trace starts at zero.
 
     ``t`` counts from the moment the run started, and a run writes a
-    succession of journals (see journal.md), so a file opened hours in starts
+    succession of journals (see docs/journal.md), so a file opened hours in starts
     hours in. Everything below reads ``t`` as an offset into the trace, which
     needs the file's own origin.
     """

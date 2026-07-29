@@ -1,5 +1,13 @@
 # Record Keeper configuration. Copy to config.toml and edit.
 # Secrets do NOT go here; put them in .env (see .env.example).
+#
+# Every optional feature is switched by its section's `enabled`, and all of
+# them default off, so this file is the recommendation of what to turn on
+# rather than a copy of the defaults.
+#
+# Sections follow the signal's path: capture it, decide what the deck is
+# doing, name the music, resolve it against the collection, tell the world,
+# write it all down.
 
 [audio]
 # Substring matched against input device names; omit this line to use the
@@ -10,6 +18,26 @@ channels = 2
 block_ms = 100          # analysis frame length pulled from the ring buffer
 sample_s = 12.0   # length of the clip sent to ACRCloud (~fingerprint window)
 ring_s = 20.0     # ring buffer capacity; must be >= sample_s
+
+[state]
+# Level thresholds in dBFS (negative; closer to 0 is louder). Levels are
+# measured over the music band (300 Hz - 5 kHz), not broadband, so rumble and
+# warp can't hold the level up through a gap; these sit 20-30 dB below what a
+# broadband meter would show.
+silence_threshold_dbfs = -80.0   # below this is "quiet"
+music_threshold_dbfs = -44.0     # above this is "music"
+groove_noise_max_dbfs = -66.0    # deadband above this is quiet playing, not a gap
+noise_floor_margin_db = 6.0      # quiet but this far above the floor = surface noise
+
+# Timing windows, in seconds.
+needle_drop_debounce_s = 0.5
+music_debounce_s = 1.5             # sustained music before "playing" is declared
+music_gap_grace_s = 2.0            # music peaks this far apart are one piece of music
+gap_max_silence_s = 4.0            # quiet longer than this is no longer a gap between tracks
+run_out_min_silence_s = 6.0
+idle_confirm_silence_s = 8.0
+needle_down_timeout_s = 30.0       # signal that never becomes music: hum, not a needle
+playing_timeout_s = 2700.0         # music with no gap for longer than any side: a locked groove
 
 [acr]
 # ACR_HOST in .env usually sets host; this is the fallback.
@@ -36,17 +64,20 @@ durations_cache_path = "durations_cache.json"  # observed track durations
 match_threshold = 0.7   # difflib ratio floor for accepting a track match
 
 [webhook]
-# Where transitions are POSTed. Comment out to log payloads to the terminal
-# instead of POSTing; handy for testing before you have a receiver.
+# POST every transition to `url`. Off, no webhook runs at all and nothing is
+# journaled about one; the transitions themselves are journaled regardless, so
+# you can still watch the pipeline before you have a receiver. An enabled
+# webhook needs a url.
+enabled = true
 url = "https://example.com/now-playing"
 timeout_s = 5.0
 max_retries = 5
 backoff_base_s = 1.0
 
 [eink]
-# Now-playing display on a Waveshare e-ink panel. On by default; with no panel
-# wired up (or the driver missing) it disables itself and the rest of the app
-# runs unaffected. `pi-setup.sh` installs the render dep and driver — set
+# Now-playing display on a Waveshare e-ink panel. Once on, a panel that isn't
+# wired up (or a missing driver) disables it again and the rest of the app runs
+# unaffected. `pi-setup.sh` installs the render dep and driver — set
 # enabled = false here (or run it with --no-eink) to leave the display off.
 enabled = true
 driver = "epd13in3k"   # waveshare_epd module for the panel (13.3" mono HAT)
@@ -60,35 +91,18 @@ grayscale = true
 # Advance the bar at most this often (flash-free); 0 = off. A long track ticks
 # more slowly so its ticks fit between clean-up flashes. Every refresh counts
 # toward the panel's ~1M-refresh life, so 15-30s is the best balance; avoid very
-# low values (e.g. 3s) on an always-on build. See setup.md "Panel care".
+# low values (e.g. 3s) on an always-on build. See docs/hardware.md "Panel care".
 progress_refresh_s = 30.0
-
-[state]
-# Level thresholds in dBFS (negative; closer to 0 is louder). Levels are
-# measured over the music band (300 Hz - 5 kHz), not broadband, so rumble and
-# warp can't hold the level up through a gap; these sit 20-30 dB below what a
-# broadband meter would show.
-silence_threshold_dbfs = -80.0   # below this is "quiet"
-music_threshold_dbfs = -44.0     # above this is "music"
-groove_noise_max_dbfs = -66.0    # deadband above this is quiet playing, not a gap
-noise_floor_margin_db = 6.0      # quiet but this far above the floor = surface noise
-
-# Timing windows, in seconds.
-needle_drop_debounce_s = 0.5
-music_debounce_s = 1.5             # sustained music before "playing" is declared
-music_gap_grace_s = 2.0            # music peaks this far apart are one piece of music
-gap_max_silence_s = 4.0
-run_out_min_silence_s = 6.0
-idle_confirm_silence_s = 8.0
-needle_down_timeout_s = 30.0       # signal that never becomes music: hum, not a needle
-playing_timeout_s = 2700.0         # music with no gap for longer than any side: a locked groove
 
 [journal]
 # The session journal: one JSONL record per thing that happens, on the audio's
 # own time base, and the source of every line the terminal shows. One file per
-# record played, named for it. See journal.md. Always on — a record's journal
-# is ~500 KB against the ~400 MB of a recorded WAV, and its worth is being
-# there for the session nobody planned to debug.
+# record played, named for it. See docs/journal.md.
+#
+# `enabled` is about the files alone; the terminal shows the same records
+# either way, and `-v` decides which of them. Worth leaving on — a record's
+# journal is ~500 KB against the ~400 MB of a recorded WAV, and its worth is
+# being there for the session nobody planned to debug.
 enabled = true
 dir = "journals"
 keep_sessions = 50    # records kept; oldest are deleted at startup and at

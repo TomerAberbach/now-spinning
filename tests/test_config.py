@@ -3,13 +3,35 @@
 import pytest
 from pydantic import ValidationError
 
-from record_keeper.config import AcrConfig, AudioConfig, DiscogsConfig, StateConfig
+from record_keeper.config import (
+    AcrConfig,
+    AudioConfig,
+    DiscogsConfig,
+    EinkConfig,
+    JournalConfig,
+    StateConfig,
+    WebhookConfig,
+)
 
 
 def test_defaults_are_valid():
     StateConfig()
     AcrConfig()
     AudioConfig()
+    WebhookConfig()
+    EinkConfig()
+    JournalConfig()
+
+
+def test_optional_features_default_off():
+    assert not WebhookConfig().enabled
+    assert not EinkConfig().enabled
+    assert not JournalConfig().enabled
+
+
+def test_an_enabled_webhook_must_say_where_to_post():
+    with pytest.raises(ValidationError):
+        WebhookConfig(enabled=True)
 
 
 def test_legacy_username_key_folds_into_usernames():

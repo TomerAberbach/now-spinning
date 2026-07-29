@@ -7,6 +7,14 @@ environment or
 ``.env`` (``ACR_ACCESS_KEY``, ``ACR_ACCESS_SECRET``, ``ACR_HOST``,
 ``DISCOGS_TOKEN``). Everything is validated up front so a misconfigured Pi fails
 loudly at startup instead of silently mis-detecting playback.
+
+Every optional feature is switched by its section's ``enabled``, and nothing
+else turns a section off: a setting left unset is a default, never a disabled
+feature. All of them default off, so a section a config doesn't mention costs
+nothing and a feature can't run on settings nobody wrote down;
+``config.example.toml`` carries the recommended set to turn on. Options *within*
+a section keep their own idiom — a bool of their own (``grayscale``,
+``levels``) or a zero that means off (``progress_refresh_s``).
 """
 
 from __future__ import annotations
@@ -202,14 +210,21 @@ class DiscogsConfig(BaseModel):
 
 
 class WebhookConfig(BaseModel):
-    url: HttpUrl | None = None  # unset: log payloads instead of POSTing
+    enabled: bool = False  # off: journal the payload instead of POSTing it
+    url: HttpUrl | None = None  # where to POST; required once enabled
     timeout_s: float = Field(default=5.0, gt=0)
     max_retries: int = Field(default=5, ge=1)  # at least one POST attempt
     backoff_base_s: float = Field(default=1.0, gt=0)
 
+    @model_validator(mode="after")
+    def enabling_needs_a_url(self) -> WebhookConfig:
+        if self.enabled and self.url is None:
+            raise ValueError("url is required when the webhook is enabled")
+        return self
+
 
 class EinkConfig(BaseModel):
-    enabled: bool = True  # a missing/failed panel disables itself, harmlessly
+    enabled: bool = False  # once on, a missing/failed panel disables itself again
     # waveshare_epd driver module to import on the Pi, e.g. "epd13in3k" for the
     # 13.3" mono HAT. Imported lazily; a missing driver disables the display
     # rather than crashing.
@@ -238,14 +253,17 @@ class EinkConfig(BaseModel):
 
 
 class JournalConfig(BaseModel):
-    """The session journal (see journal.md).
+    """The session journal's files (see docs/journal.md).
 
-    On by default: a record's journal is ~350 KB against the ~400 MB of a
-    recorded WAV, and its value is being there for the session nobody planned
-    to debug.
+    Worth enabling on any session you might want to read back: a record's
+    journal is ~350 KB against the ~400 MB of a recorded WAV, and its value is
+    being there for the session nobody planned to debug.
     """
 
-    enabled: bool = True
+    # Whether records are written to JSONL files. The terminal is not on this
+    # switch: every record renders there either way, and `-v` is what decides
+    # which ones. Off leaves a run that says what it is doing and keeps nothing.
+    enabled: bool = False
     dir: Path = Path("journals")
     # One journal per record played. Oldest are deleted past this many, at
     # startup and at each new file.

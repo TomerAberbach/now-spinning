@@ -5,7 +5,7 @@ Every directory but `screens/` is one recorded listening session:
 - `data.jsonl` — the session's own journal, distilled: the release's tracklist
   (`collection.release`), the level trace (`levels`), and the ground truth the
   journal itself cannot hold (`truth.*`). Same format as a live journal, same
-  reader — see [journal.md](../journal.md). No audio, so it's safe to commit.
+  reader — see [journal.md](../docs/journal.md). No audio, so it's safe to commit.
 - `expected.json` — the webhook event sequence, ACR call count, and final
   state the pipeline must produce for that session.
 

@@ -12,6 +12,7 @@ Everything runs through `uv` (the project's env/dependency manager):
 uv sync                                # install runtime + dev deps (incl. dev group)
 uv run record-keeper -c config.toml    # live capture
 uv run record-keeper -c config.toml --file side-a.wav -v   # offline WAV replay
+uv run record-keeper -c config.toml --record side-a.wav    # live capture, also saved to WAV
 uv run record-keeper -c config.toml --durations-report     # observed vs Discogs durations
 uv run pytest tests/state/test_machine.py    # run a single test file (prefer this)
 UPDATE_SNAPSHOTS=1 uv run pytest tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py  # regenerate e-ink goldens
@@ -31,13 +32,15 @@ record_keeper/
   config.py          # pydantic-settings: config.toml + .env, validated at startup
   models.py          # State enum + Release/Track/Identification/NowPlaying/Transition
   service.py         # sd_notify readiness + watchdog pings (no-op outside systemd)
-  audio/             # capture (ring buffer), levels (in-band dBFS + noise floor), sampler, file replay
+  audio/             # capture (ring buffer), levels (in-band dBFS + noise floor), sampler,
+                     # source_file.py (WAV replay), recorder.py (--record: live capture to WAV)
   identify/          # acrcloud.py: HMAC-signed multipart identify request (no SDK)
   catalog/           # discogs.py (fetch/cache/fuzzy-match) + tracklist.py (parse positions/durations)
                      # + durations.py (observed-duration cache, overlay, mismatch report)
                      # + refresh.py (background re-fetch: full on the cache TTL,
                      #   targeted when an unknown record asks)
-  journal/           # the session journal (see journal.md): records.py (one
+                     # + cachefile.py (write_json: the caches' crash-safe write)
+  journal/           # the session journal (see docs/journal.md): records.py (one
                      # frozen dataclass per kind, each with its log level and
                      # its terminal rendering) + writer.py (JSONL + logger,
                      # hold/rotate/prune) + segments.py (one file per record
@@ -67,11 +70,24 @@ examples/            # real-session fixtures in journal format (see examples/rea
                      # created from session journals via scripts/export_example.py;
                      # <album>/eink/ holds golden e-ink renders (image snapshot tests),
                      # screens/ the edge-case screens no session produces
-scripts/             # setup helpers (sync-to-pi, pi-setup) + export_example.py
+scripts/             # setup helpers (sync-to-pi, pi-setup, pi-install-service)
+                     # + export_example.py
 systemd/             # record-keeper.service unit for the Pi (runs via `uv run`)
-state-machine.md     # Mermaid diagrams of states, transition rules, ACR flow
-journal.md           # the session journal: format, record kinds, message style
-config.example.toml  # copy to config.toml (gitignored); non-secret settings
+.github/workflows/   # ci.yml: format, lint, full pytest on 3.11-3.13 x ubuntu/macOS
+                     # (macOS installs fribidi and points DYLD at it, or the
+                     # e-ink goldens refuse to run)
+docs/                # everything readme.md's "Docs" section links out to:
+                     # hardware.md (the parts, the wiring, the panel and its
+                     # care — what a thing must be, not what to run),
+                     # setup.md (blank SD card to running service, debugging a
+                     # past session — the steps, in order), state-machine.md
+                     # (Mermaid diagrams of states, transition rules, ACR flow),
+                     # webhook.md (the payload, its fields, delivery),
+                     # journal.md (the session journal: format, record kinds,
+                     # message style)
+config.example.toml  # copy to config.toml (gitignored); non-secret settings.
+                     # Every setting is documented here, in place; the readme
+                     # doesn't repeat them
 .env.example         # copy to .env (gitignored); secrets only
 ```
 
@@ -79,22 +95,43 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
 
 - **Secrets live in `.env` only** (`ACR_*`, `DISCOGS_TOKEN`); `config.toml` holds
   non-secret settings. Both are gitignored; copy from the `*.example` files.
-- **Nothing is logged that isn't journaled** (`journal/`, and journal.md).
+- **Nothing is logged that isn't journaled** (`journal/`, and docs/journal.md).
   Every run appends JSONL records on the audio's own time base, and each
-  terminal line is one record's `message()`. So there are no `logging` calls
-  outside `journal/writer.py`: add a record type in `journal/records.py` and
-  `journal.write(...)` it. Two rules follow. The journal is **never filtered
+  terminal line is one record's `message()`. So nothing emits a log line
+  outside `journal/writer.py` (`__main__` configures the root logger and
+  `records.py` names each record's level; neither logs): to say something, add
+  a record type in `journal/records.py` and
+  `journal.write(...)` it. Three rules follow. The journal is **never filtered
   by log level** — `-v` decides only what reaches the terminal, while a
   production session still journals every debug-level decision, which is the
-  entire point. And messages follow one shape,
+  entire point. **`[journal] enabled` is about the files alone**: a record
+  renders to the terminal whether or not one is open (`Journal.write` logs
+  first and appends only `if self._file is not None`), so a feature must never
+  journal a record *because* it wants a log line, nor stay quiet on the
+  grounds that files are off. And messages follow one shape,
   `Statement[; consequence] [(key=value, ...)]`: sentence case, no trailing
   period, numbers and flags only in the trailing group, `Artist — "Title"` for
   a release and `A1 "Title"` for a track. `tests/journal/test_journal.py` holds the
   style to it.
-- **A journal is always written; a WAV only on `--record`.** A record's
-  journal is ~500 KB against the ~400 MB of its audio, so the journal is on by
-  default (`[journal] keep_sessions` bounds the directory) while recording
-  stays opt-in. Audio is needed only to change the layer *below* the journal —
+- **Every optional feature is switched by its section's `enabled`, and all of
+  them default off.** Nothing else turns a section off: a setting left unset
+  is a default, never a disabled feature, which is why an enabled `[webhook]`
+  is required to carry a `url` rather than treating a missing one as off. A
+  disabled feature is **absent, not present and silent**: `__main__` builds
+  neither `WebhookSink` nor `EinkSink` unless its section is on, so nothing
+  downstream carries an `if disabled` branch and a session says nothing at all
+  about a feature nobody asked for.
+  Defaulting off keeps a feature from running on settings nobody wrote down,
+  and makes `config.example.toml` the recommendation of what to turn on rather
+  than a copy of the defaults — `pi-setup.sh` copies it, so a fresh Pi still
+  comes up with the journal, webhook, and display on. Options *within* a
+  section keep their own idiom: a bool of their own (`grayscale`, `levels`) or
+  a zero that means off (`progress_refresh_s`).
+- **A journal is cheap next to a WAV; recording is the opt-in one.** A record's
+  journal is ~500 KB against the ~400 MB of its audio, so `[journal] enabled`
+  is worth leaving on for any session (`keep_sessions` bounds the directory)
+  while `--record` stays per-run. Audio is needed only to change the layer
+  *below* the journal —
   how levels are measured, or what clip goes to ACR; everything downstream of
   levels and ACR responses the journal covers alone.
 - **One journal per record played, not per run** (`journal/segments.py`): the
@@ -232,6 +269,13 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   fades). Cached medians fill duration-less tracklists on the next play as
   *trusted* durations; where Discogs lists a duration it stays authoritative,
   and `--durations-report` prints what to fix on Discogs.
+- **A JSON cache is written through `catalog/cachefile.write_json`**, never
+  `Path.write_text`: the Pi loses power by having its plug pulled, and a
+  truncate-then-write leaves half a file behind — which both caches recover
+  from only by discarding it, at the cost of a whole collection fetch or every
+  duration ever observed. `write_json` writes beside the target, fsyncs, and
+  renames over it, so the file is only ever the old contents or the new. Any
+  new state a session keeps across restarts goes out the same way.
 - **An unrecognized record refreshes the collection** (`catalog/refresh.py`):
   a full fetch costs one request per release, so the TTL pass answers "did
   anything change" but is too slow to answer "is this a record I bought this
@@ -321,7 +365,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings
   replay ignores the config on an example's `session.started` and uses current
   `Config()` defaults, or a threshold change would stop showing up as an
   `expected.json` diff.
-- **`state-machine.md` mirrors the detection code.** When changing transition
+- **`docs/state-machine.md` mirrors the detection code.** When changing transition
   rules in `state/machine.py`, resume/identify behavior in `orchestrator.py`
   or `state/tracker.py`, or their config keys, update the diagrams and tables
   there in the same change.

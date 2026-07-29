@@ -9,7 +9,7 @@ and isolates one sink's failure from the rest.
 and stopped with the sink.
 
 The dispatcher journals every event itself, so nothing needs a sink to see
-what went out (see journal.md).
+what went out (see docs/journal.md).
 """
 
 from __future__ import annotations

@@ -86,7 +86,7 @@ def _configure_logging(verbose: bool) -> None:
 
 
 def _open_journal(config: Config, args, started_at: datetime) -> Segmenter | None:
-    """Start this run's journal (see journal.md).
+    """Start this run's journal (see docs/journal.md).
 
     Returns the segmenter that will go on splitting it, one file per record
     played, or None when nothing is being written to.
@@ -166,7 +166,9 @@ async def _main(argv: list[str] | None = None) -> int:
     # Event sinks are the plugin point: anything reacting to playback
     # events (a now-playing display, a scrobbler) implements EventSink
     # and joins this list.
-    sinks: list[EventSink] = [WebhookSink(config.webhook)]
+    sinks: list[EventSink] = []
+    if config.webhook.enabled:
+        sinks.append(WebhookSink(config.webhook))
     if config.eink.enabled:
         from .notify.eink import EinkSink
 

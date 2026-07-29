@@ -8,6 +8,8 @@ from record_keeper.notify.events import Event
 from record_keeper.notify.webhook import WebhookSink, build_payload
 
 TRACK_CONTEXT = {"artist": "Chet Baker", "track_title": "Let's Get Lost"}
+# A sink is only ever built for an enabled webhook, which always has a url.
+ENABLED = WebhookConfig(enabled=True, url="https://example.com/now-playing")
 
 
 def playing_event():
@@ -44,7 +46,7 @@ def test_non_playing_payload_has_bare_event_and_chained_previous():
 
 
 async def test_sink_queues_payloads_in_order():
-    sink = WebhookSink(WebhookConfig())  # url unset: no delivery needed
+    sink = WebhookSink(ENABLED)
     playing = playing_event()
 
     await sink.handle(playing, None)
@@ -65,7 +67,7 @@ async def test_stop_leaves_a_borrowed_client_open():
             self.closed = True
 
     client = FakeClient()
-    sink = WebhookSink(WebhookConfig(), session=client)
+    sink = WebhookSink(ENABLED, session=client)
 
     await sink.stop()
 

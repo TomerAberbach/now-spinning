@@ -37,7 +37,12 @@ def build_payload(event: Event, previous: Event | None) -> dict:
 
 
 class WebhookSink:
-    """Background, retrying webhook poster."""
+    """Background, retrying webhook poster.
+
+    Built only for an enabled config, which is the one guaranteed to carry a
+    ``url``; a disabled webhook is absent from the dispatcher rather than
+    present and silent.
+    """
 
     def __init__(
         self, config: WebhookConfig, *, session: httpx2.AsyncClient | None = None
@@ -92,16 +97,7 @@ class WebhookSink:
                 self._queue.task_done()
 
     async def _deliver(self, payload: dict) -> bool:
-        """POST with exponential backoff; give up after ``max_retries``.
-
-        With no URL configured, journal the payload instead, letting a session
-        run end-to-end before a webhook receiver exists.
-        """
-        if self._config.url is None:
-            journal.write(
-                records.WebhookUnconfigured(event=_event_type(payload), payload=payload)
-            )
-            return True
+        """POST with exponential backoff; give up after ``max_retries``."""
         url = str(self._config.url)
         delay = self._config.backoff_base_s
         for attempt in range(1, self._config.max_retries + 1):

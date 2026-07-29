@@ -8,13 +8,13 @@ journal from drifting apart.
 Messages follow one shape: ``Statement[; consequence] [(key=value, ...)]``,
 sentence case, no trailing period. Numbers, scores and flags belong in the
 trailing group, never in the prose. A release renders as ``Artist — "Title"``
-and a track as ``A1 "Title"``. See journal.md.
+and a track as ``A1 "Title"``. See docs/journal.md.
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 # Journal schema version, carried on session.started. Bumped only when an
@@ -956,18 +956,6 @@ class WebhookDropped(Record):
     def message(self) -> str:
         return "Dropping the webhook after failed attempts" + _detail(
             event=self.event, attempts=self.attempts
-        )
-
-
-@dataclass(frozen=True)
-class WebhookUnconfigured(Record):
-    kind = "webhook.unconfigured"
-    event: str
-    payload: dict = field(default_factory=dict)
-
-    def message(self) -> str:
-        return "Webhook has no url configured; the payload is journaled" + _detail(
-            event=self.event
         )
 
 

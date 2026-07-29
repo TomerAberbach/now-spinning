@@ -2,7 +2,7 @@
 
 An example (``examples/<album>/data.jsonl``) is a journal: the release's
 tracklist, the level trace, and the ground-truth track starts the journal
-itself cannot hold (see journal.md). Rather than reimplement the analysis
+itself cannot hold (see docs/journal.md). Rather than reimplement the analysis
 loop, this drives the production :meth:`Orchestrator.run` and stubs only what
 can't run in a test: a virtual clock (``time`` in the orchestrator), the
 audio→level seam (``rms_dbfs`` returns the recorded level for the current

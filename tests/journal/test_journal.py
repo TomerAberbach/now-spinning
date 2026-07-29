@@ -67,7 +67,7 @@ def test_every_record_renders():
 
 
 def test_messages_follow_the_house_style():
-    """Sentence case, no trailing period: see journal.md."""
+    """Sentence case, no trailing period: see docs/journal.md."""
     for record_type in all_record_types():
         message = build(record_type).message()
         assert not message.endswith("."), record_type.__name__
