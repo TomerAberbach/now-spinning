@@ -17,8 +17,6 @@
 
 ## Features
 
-Record Keeper:
-
 1. Captures audio from a turntable via a line-level USB audio interface
 2. Tracks the turntable's playback state (idle, needle-down, playing,
    temporary silence, run-out groove, stopped)
