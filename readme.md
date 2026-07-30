@@ -23,19 +23,18 @@
 3. Identifies the music with the
    [ACRCloud Identification API](https://docs.acrcloud.com/reference/identification-api/identification-api),
    once per track rather than continuously. Between calls a local playhead
-   advances side and track through the tracklist, and ACR is asked again only
-   when the audio stops agreeing with it
+   advances side and track through the tracklist, and ACR is called again only
+   when the audio no longer matches it
 4. Cross-references your [Discogs](https://www.discogs.com/) collection to
    resolve the exact record, side, and track, and re-fetches the collection
-   when a record it doesn't recognize turns up
-5. Measures how long each track actually plays, fills in tracklists that list
-   no durations, and reports back what to fix on Discogs
-   (`--durations-report`)
+   when a record that matches nothing in it turns up
+5. Measures how long each track plays, fills in tracklists that list no
+   durations, and reports what to fix on Discogs (`--durations-report`)
 6. POSTs a JSON payload to a webhook on every state transition (optional)
 7. Shows now-playing (track, album, artist, side/track, next track, progress)
    on a Waveshare e-ink panel (optional)
 8. Journals every run, one file per record played, on the audio's own time
-   base, so you can read a session back later and replay it offline from a
+   base, so a session can be read back later and replayed offline from a
    recorded WAV (optional)
 9. Runs unattended on a Raspberry Pi as a systemd service, reporting readiness
    and liveness so a hung run gets restarted (optional)
@@ -49,9 +48,9 @@ optionally a Waveshare e-ink panel:
 turntable RCA → (phono preamp, if needed) → interface line in → USB → Pi
 ```
 
-The preamp is the part people miss. Most interfaces have no phono preamp / RIAA
-EQ, so the turntable must output line level through a built-in or inline one. A
-bare phono signal is too quiet and bass-light, and it breaks the level
+The preamp is the part that's easy to miss. Most interfaces have no phono preamp
+/ RIAA EQ, so the turntable must output line level through a built-in or inline
+one. A bare phono signal is too quiet and bass-light, so it breaks the level
 thresholds. [docs/hardware.md](docs/hardware.md) covers the rest: picking a
 panel, and how Record Keeper refreshes and sleeps it to avoid burn-in.
 
@@ -62,7 +61,7 @@ Pi, e-ink panel included.
 
 You can also run it on your own machine, to replay a recorded side through the
 full pipeline. That needs [`uv`](https://docs.astral.sh/uv/), the PortAudio
-runtime `sounddevice` binds to, and the two config files:
+runtime `sounddevice` binds to, and the config files:
 
 ```bash
 uv sync

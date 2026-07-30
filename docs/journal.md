@@ -3,17 +3,16 @@
 Every run writes JSONL journals: one line per thing that happened, on the
 same time base as the audio, split into one file per record played (see
 [Files](#files)). A journal is the primary record of a session, and the
-terminal log is a rendering of it: every log line you see is one journal
-record formatted for a human, and nothing is logged that isn't journaled.
+terminal log is a rendering of it: every log line is one journal record
+formatted for a human, and nothing is logged that isn't journaled.
 
 Two problems motivated it. The first is field debugging: a session that
 misbehaved on the Pi left only unstructured log text, on a clock unrelated to
 the recording, so "why was B2 missed" could be answered only by re-running and
-hoping. The second is fixture-making: `examples/` track starts were *inferred*
+hoping. The second is fixture-making: `examples/` track starts were inferred
 offline by aligning detected gaps against Discogs durations, then
 hand-corrected, and ACR's behavior had to be re-scripted by hand. The journal
-records what actually happened instead, and the examples are journals
-themselves now.
+records what happened instead, and the examples are journals themselves now.
 
 ## Format
 
@@ -23,9 +22,10 @@ JSONL, append-only, one record per line, flat:
 {"seq":412,"t":37.4,"kind":"identify.accepted","release_id":1234567,"position":"A1","title":"Mama Bling","artist":"Sault","score":95,"play_offset_ms":11380}
 ```
 
-Three reserved keys on every record; everything else is that kind's payload.
+Every record has the same reserved keys, and everything else is that kind's
+payload.
 
-- **`t`** — seconds since the *run's* epoch, from the monotonic clock. This is
+- **`t`** — seconds since the run's epoch, from the monotonic clock. This is
   the audio's time base: `t` is directly a position in the recorded WAV. One
   epoch spans every file a run writes, so the second file's records start
   wherever the first left off rather than back at zero. That is what keeps
@@ -36,20 +36,20 @@ Three reserved keys on every record; everything else is that kind's payload.
   `seq` is the total order.
 - **`kind`** — dotted namespace (`identify.*`, `gap.*`, `tracker.*`).
 
-`t` is deliberately not wall clock. A Pi has no battery-backed clock: it boots
-with whatever fake-hwclock restored, which is why `_warn_if_clock_is_unset`
-exists. A journal keyed on wall time would be unreadable from exactly the
-sessions most worth debugging. Wall clock appears in two places only:
-`started_at` on `session.started`, and `at` on transition and event records.
-That is the timestamp the webhook sends, and a different clock from the timing
-math (see CLAUDE.md).
+`t` is not wall clock. A Pi has no battery-backed clock: it boots with
+whatever fake-hwclock restored, which is why `_warn_if_clock_is_unset` exists.
+A journal keyed on wall time would be unreadable from a session that ran
+before the clock was set. Wall clock appears only in `started_at` on
+`session.started` and `at` on transition and event records. That is the
+timestamp the webhook sends, and a different clock from the timing math (see
+CLAUDE.md).
 
 ### Reading one
 
-Records sort by `seq`. Unknown kinds must be skipped, not treated as an
+Records sort by `seq`. Skip unknown kinds rather than treating them as an
 error: the schema grows, and an old reader should still get what it
-understands out of a new journal. `session.started` carries `schema`, an
-integer bumped only on a breaking change to an existing kind; adding a kind
+understands out of a new journal. `session.started` contains `schema`, an
+integer bumped only on a breaking change to an existing kind. Adding a kind
 or an optional field is not breaking.
 
 ## Message style
@@ -80,42 +80,42 @@ So `Identified Sault — A1 "Mama Bling" (score=95, offset_ms=11380)`, not
 The service runs for months, so a journal per process is a file that only
 grows: at a second of level trace apiece it passes a gigabyte inside a year,
 and `keep_sessions` never gets to bound a directory holding one file. A
-journal per *record* is the useful unit anyway: what anyone goes looking for
-is the session where a particular side misbehaved.
+journal per record is the useful unit anyway, because debugging starts from
+the side that misbehaved.
 
 Files are named `<timestamp>-<artist>-<title>.jsonl`. The timestamp leads so
 that lexical order stays chronological, and a file whose record is not yet
-known carries the timestamp alone until the first identification renames it.
+known is named by the timestamp alone until the first identification renames
+it.
 
-The boundary is idle, but it cannot be *drawn* there. Playing side B after
-side A crosses idle exactly like putting a different record on, and the two
-are told apart only by what plays next, which takes an identification to
-learn. So a needle drop **holds** the journal, and the identification settles
-where the held records land:
+The boundary is idle, but it cannot be drawn there. Playing side B after side
+A crosses idle exactly like putting a different record on, and telling the two
+apart takes an identification of what plays next. So a needle drop
+holds the journal, and the identification settles where the held records land:
 
 | what plays next | where its records go |
 | --- | --- |
 | the next side of the same record | the open file (`next_side`) |
-| the same side again — a needle lifted long enough to settle to idle | the open file (`same_side`) |
+| the same side again, after a needle lifted long enough to settle to idle | the open file (`same_side`) |
 | the first record identified into the file | the open file (`first_record`) |
 | an onset that never became music | the open file (`false_start`) |
 | a different record | a new file (`different_record`) |
-| a side out of order — side A after side B | a new file (`different_record`) |
+| a side out of order, side A after side B | a new file (`different_record`) |
 | a side nothing could identify | a new file (`unidentified`) |
 
 The reason appears on `journal.continued` or `journal.split`. A hold that
-lasts past the whole identify budget (four minutes) settles as
-`unidentified`, so a crash can never lose more than that.
+lasts past the identify budget (four minutes) settles as `unidentified`, so a
+crash can never lose more than that.
 
-Each file is self-describing: it opens with its own `session.started`,
-carrying the config snapshot and, on every file but the first, `previous`,
-naming the one before it. The file being left ends with `journal.split`
+Each file is self-describing: it opens with its own `session.started`, holding
+the config snapshot and, on every file but the first, `previous`, naming the
+one before it. The file being left ends with `journal.split`
 naming the one taking over, so the chain reads in either direction.
 
 `keep_sessions` bounds the directory, pruned at startup and at each new file.
 Unnamed journals go first: a boot that fails before the needle goes down
 leaves one, and a restart loop producing dozens of them would otherwise push
-every named journal out in the minutes before anyone noticed.
+every named journal out within minutes.
 
 ## Levels
 
@@ -125,41 +125,41 @@ Level records are batched one per second, ten 100 ms blocks per record:
 {"seq":88,"t":8.0,"kind":"levels","block_ms":100,"dbfs":[-52.3,...],"floor":-83.1,"state":"playing"}
 ```
 
-The dBFS array is per block, so the trace is complete; the noise floor and
-state are sampled once per record, at its last block, because both move far
-slower than a block. One second is also the cadence at which the level line
-was already logged, so the terminal output is unchanged.
+The dBFS array is per block, so the trace is complete. The noise floor and
+state are sampled once per record, at its last block, because both move slower
+than a block. Because one second is also the cadence at which the level line
+was already logged, the terminal output is unchanged.
 
 Idle is the exception. It is the state a turntable spends its months in, and
 tracing it per block costs ~12 MB a day to say the room was quiet. So while
 idle each journaled level is the loudest block of a `[journal] idle_level_s`
 window: the loudest, not the mean, because the trace exists to show what
-crossed a threshold, and averaging a needle drop into the silence around it
-hides the one thing worth seeing. `block_ms` carries the resolution the
-record was written at (1000 rather than 100 at the default), so a reader
-needs nothing else to lay its levels back on the run's time base.
+crossed a threshold, and averaging buries the needle drop that failed to
+register. `block_ms` records the resolution the record was written at (1000
+rather than 100 at the default), so a reader needs nothing else to lay its
+levels back on the run's time base.
 
 Levels recorded this way are also what lets a journal-only session become a
-test example; see below.
+test example. See below.
 
 ## What to leave on, and what not to
 
 **The files are worth leaving on**, which is why `config.example.toml` ships
 `[journal] enabled = true`. They cost roughly 350 KB for a record played
-against the ~400 MB of a WAV, and they are there for the session you did not
-plan to debug. The switch is about the files alone: records render to the
+against the ~400 MB of a WAV, and they are there for the session nobody
+planned to debug. The switch is about the files alone: records render to the
 terminal either way, and `-v` decides which of them.
 
 **The WAV stays opt-in**, on `--record`. Audio is only needed to
 work on the layer below the journal: changing how levels are measured (band
 edges, block size, a new feature to separate groove noise from quiet music),
 or changing what gets sent to ACR (`sample_s`, `ring_s`, the retry clip).
-Everything downstream of levels and ACR responses — machine, tracker,
-orchestrator, sinks — the journal covers on its own.
+Everything downstream of levels and ACR responses (machine, tracker,
+orchestrator, sinks) the journal covers on its own.
 
-When both exist, `recording.first_block` carries the `t` of the recorder's
+When both exist, `recording.first_block` contains the `t` of the recorder's
 first captured block. The recorder starts before the analysis loop, so the
-WAV's sample 0 is not `t=0`; align with that record rather than assuming a
+WAV's sample 0 is not `t=0`. Align with that record rather than assuming a
 zero offset.
 
 ## Record kinds
@@ -187,12 +187,12 @@ zero offset.
 ### Offloaded work
 
 Nothing that takes seconds runs in the analysis loop's own step, so these
-records say what happened to work that ran beside it. `loop.behind` is the one
-to grep for on a live Pi: the loop falling a block behind is the symptom that
-stopped the pipeline seeing inter-track gaps, and a session with none of these
-records is the evidence that it stayed gone. It is rationed to one a minute:
-a loaded Pi is behind on every block, and a record per block would be the loop
-reporting itself into being later still.
+records show what happened to work that ran beside it. Grep for `loop.behind`
+on a live Pi: the loop falling a block behind is the symptom that stopped the
+pipeline detecting inter-track gaps, and a session with none of these records
+is the evidence that it stayed gone. It is rationed to one a minute, because a
+loaded Pi is behind on every block and a record per block would make the loop
+later still.
 
 | kind | level | payload |
 | --- | --- | --- |
@@ -234,7 +234,7 @@ reporting itself into being later still.
 
 `identify.request` records the clip's start and end as `t`, so the exact
 audio ACR was given can be cut out of the WAV. `identify.response` keeps the
-raw body: it is small, and it carries fields the parser ignores today.
+raw body: it is small, and it contains fields the parser ignores today.
 
 ### Tracker and durations
 
@@ -249,10 +249,9 @@ raw body: it is small, and it carries fields the parser ignores today.
 
 `duration_source` is `tracklist`, `acr` (seeded from the identification) or
 `none`. Which one was in force decides whether the verify bands, near-end gap
-rule and overrun check were armed at all, and whether the playhead may advance
-locally on them. Cached observed
-durations reach the tracklist before the tracker sees it and are trusted the
-same way, so they read as `tracklist`.
+rule and overrun check were armed, and whether the playhead may advance
+locally on them. Cached observed durations reach the tracklist before the
+tracker reads it and are trusted the same way, so they read as `tracklist`.
 
 ### Collection
 
@@ -269,7 +268,7 @@ same way, so they read as `tracklist`.
 | `collection.cache_stale` | warning | `releases`, `error` |
 
 `collection.release` is written once per release per session, the first time
-one is matched. Which tracklist was in force decides the whole timing model,
+one is matched. Which tracklist was in force decides the timing model,
 and a Discogs edit or an observed-duration overlay changes it under sessions
 that otherwise look alike. It is also everything a replay needs to run the
 session again without reaching Discogs.
@@ -289,42 +288,41 @@ session again without reaching Discogs.
 | `service.notify_failed` | debug | `error` |
 
 `event.dispatched` is what the sinks received; `state.transition` is what the
-machine produced. They differ whenever a gap or run-out is held, which is
-most of the interesting cases, so both are recorded.
+machine produced. They differ whenever a gap or run-out is held, so both are
+recorded.
 
 ## Secrets
 
-The `config` snapshot on `session.started` omits the `secrets` section
-entirely. `identify.request` records the clip's size and window but never the
+The `config` snapshot on `session.started` omits the `secrets` section.
+`identify.request` records the clip's size and window but never the
 access key, the timestamp or the HMAC signature. `tests/journal/test_journal.py`
-asserts a journal written from a config carrying credentials contains none of
-them.
+asserts a journal written from a config that includes credentials contains
+none of them.
 
 ## Test fixtures are journals
 
-`examples/<name>/data.jsonl` is a journal — same reserved keys, same record
+`examples/<name>/data.jsonl` is a journal: same reserved keys, same record
 classes, same reader, written through the same `entry()`. Most of its records
 come straight out of a session's own journal: `session.started`,
 `collection.release`, `levels`. `scripts/export_example.py` reads a journal
-and writes one; since a journal already holds one record played, the file to
-export is usually the one named for it. The export shifts `t` so the level
-trace starts at zero (a file opened hours into a run does not) and lays coarse
-idle levels back out at the trace's own resolution, which `fixture.load` does
-too.
+and writes one. Since a journal already holds one record played, the file to
+export is the one named for that record. The export shifts `t` so the level
+trace starts at zero, because a file opened hours into a run does not start
+there, and lays coarse idle levels back out at the trace's own resolution.
+`fixture.load` does the same.
 
-The one thing a journal cannot supply is ground truth. It records what the
-pipeline *believed*, and a fixture has to say what was actually playing — a
-track the pipeline missed entirely leaves nothing to recover it from. That is
-the `truth.*` namespace in `journal/fixture.py`, whose records subclass
-`Record` like any other, so the *format* never diverges even though the
-meaning does:
+A journal cannot supply ground truth: it records what the pipeline believed,
+and a fixture records what was playing. A track the pipeline missed leaves
+nothing in the journal to recover it from. That is the `truth.*` namespace in
+`journal/fixture.py`, whose records subclass `Record` like any other, so the
+format never diverges even though the meaning does:
 
 | kind | payload |
 | --- | --- |
 | `truth.track_start` | `position`, `anchor` (`fingerprint` \| `mismatch` \| `boundary` \| `extrapolated` \| `manual` \| `legacy`) |
 | `truth.acr` | `position`, `title`, `album`, `duration_ms`, `score`, `matched` |
 
-Track starts are *measured*, and the anchor says by what. A fingerprint's
+Track starts are measured, and the anchor records how. A fingerprint's
 `play_offset_ms` is where the needle had got to in the recording by
 `sample_end_time_offset_ms` into the clip, so the track began that far before
 `clip_start_t`. Retries of the same track then agree to a tenth of a second.
@@ -340,10 +338,10 @@ workflow.
 
 ## Errors
 
-Records for a failure carry `error` (the exception's `repr`, which is what the
-message shows) and `traceback` (the formatted stack, journal-only). The
-terminal stays one line per record; the stack is kept where it survives the
-session rather than scrolling past.
+Records for a failure contain `error` (the exception's `repr`, which is what
+the message shows) and `traceback` (the formatted stack, journal-only). The
+terminal stays one line per record, and the stack is kept in the journal
+rather than scrolling past.
 
 ## Implementation
 
@@ -351,7 +349,7 @@ session rather than scrolling past.
 each declaring its `kind`, its log `level`, and a `message()`.
 `record_keeper/journal/writer.py` holds the `Journal`, which serializes the
 record to the file and hands `message()` to the logger, so the two can never
-drift apart.
+disagree.
 
 Writes go under a lock rather than through a queue: they are small and
 buffered, several threads produce them (sink workers, the collection
@@ -359,8 +357,8 @@ refresher), and a lock keeps `seq` in emission order where a queue would not.
 
 `record_keeper/journal/segments.py` decides which file each record belongs
 in, and drives the `Journal`'s `hold`/`commit`/`rotate`/`rename` to put it
-there. Only the orchestrator talks to it, at three moments: a needle leaving
-idle, an identification landing, and playback settling back to idle. Holding
+there. Only the orchestrator calls it: at a needle leaving idle, at an
+identification landing, and at playback settling back to idle. Holding
 is what the split rule costs. The alternative is journaling to a file a later
 record may prove to be the wrong one, and that cannot be taken back.
 
@@ -370,6 +368,6 @@ degrades to logging only, which is what tests and `--durations-report` get.
 The clock is injected at configure time so a replay driving a virtual clock
 produces coherent `t` values.
 
-**The journal is never filtered by log level.** `-v` controls the terminal
-only; a production session still journals every debug-level decision. That is
-the point: those decisions are the ones you need and never had.
+**The journal is never filtered by log level**, which is what it exists for.
+`-v` controls the terminal only, while a production session still journals
+every debug-level decision.

@@ -1,9 +1,8 @@
 # Webhook: the now-playing payload
 
 Every accepted transition POSTs JSON to `[webhook] url`. With
-`[webhook] enabled = false` nothing is posted at all, though the transitions
-are still journaled, which is how you watch the pipeline before you have a
-receiver.
+`[webhook] enabled = false` nothing is posted, though the transitions are still
+journaled, so the journal shows the pipeline before a receiver exists.
 
 ```json
 {
@@ -29,20 +28,20 @@ receiver.
 
 ## Fields
 
-Only `playing` events carry track context. In every other state (`idle`,
+Only `playing` events contain track context. In every other state (`idle`,
 `needle_down`, `silence`, `run_out_groove`, `stopped`) nothing is playing, so
 the `event` is its `type` alone.
 
 `previous_event` is the whole event emitted before this one, so a `stopped`
-payload still says what had been playing. It is `null` on the first event of a
-run.
+payload still contains what had been playing. It is `null` on the first event of
+a run.
 
 `occurred_at` is wall-clock UTC, taken when the transition fired rather than
 when the POST went out.
 
-The payload carries ACR and Discogs metadata only. Streaming platform links and
-better artwork are the receiver's job, which keeps the extra network calls off
-the Pi's loop.
+The payload contains ACR and Discogs metadata only. Streaming platform links and
+better artwork are the receiver's job, so the extra network calls stay off the
+Pi's loop.
 
 ## Delivery
 
@@ -50,15 +49,16 @@ A background task drains the queue and retries with exponential backoff
 (`[webhook] max_retries`, `backoff_base_s`), so a slow or failing receiver
 never stalls the analysis loop.
 
-`silence` events are held until the gap proves real. If the same track resumes,
-the quiet passage was never a gap, and neither it nor the resume is sent. If
-the gap is genuine, the held event goes out a few seconds late carrying its
-original `occurred_at`.
+`silence` events are held until the gap is confirmed. If the same track resumes,
+the quiet passage was never a gap, and neither it nor the resume is sent. If the
+gap is confirmed, the held event goes out a few seconds late with its original
+`occurred_at`.
 
 Identification runs a few seconds into playback, so the sampled clip is music
 rather than the needle drop. A `playing` event may therefore arrive with no
-track context. Once identification succeeds, a fresh `playing` event carries
-the context filled in, and its `previous_event` is the bare one.
+track context. Once identification succeeds, a fresh `playing` event contains
+the context filled in, and its `previous_event` is the one with no track
+context.
 
 [state-machine.md](state-machine.md) has the transition rules behind each of
 these events.

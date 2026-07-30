@@ -72,7 +72,7 @@ cd ~/record-keeper
 
 Run every later `uv` command from `~/record-keeper`. `uv run` finds the
 project's virtualenv through the `pyproject.toml` in the current directory, and
-anywhere else falls back to the system Python and fails with
+from anywhere else it falls back to the system Python and fails with
 `No module named ...`.
 
 ## 5. Configure
@@ -84,10 +84,10 @@ At [console.acrcloud.com](https://console.acrcloud.com), create an
 
 | Setting                  | Value                                                                                          |
 |--------------------------|------------------------------------------------------------------------------------------------|
-| Audio Source             | **Recorded Audio**, since vinyl carries surface noise; "Line-in" means clean digital streams and files |
+| Audio Source             | **Recorded Audio**, since vinyl has surface noise; "Line-in" means clean digital streams and files |
 | Audio Engine             | **Audio Fingerprinting**                                                                        |
 | Buckets                  | **ACRCloud Music**                                                                              |
-| 3rd Party ID Integration | none: leave every box unchecked, since the payload carries ACR and Discogs metadata only        |
+| 3rd Party ID Integration | none: leave every box unchecked, since the payload contains ACR and Discogs metadata only       |
 | Include Works            | unchecked                                                                                       |
 
 The new project's page lists the **Host**, **Access Key**, and **Secret Key**
@@ -95,15 +95,15 @@ that go into `.env` below.
 
 ### On the Pi
 
-Edit the two files the setup script created:
+Edit the files the setup script created:
 
 - **`.env`** (secrets): `ACR_ACCESS_KEY`, `ACR_ACCESS_SECRET`, `ACR_HOST`
   (from the ACRCloud project above, e.g. `identify-eu-west-1.acrcloud.com`)
   and `DISCOGS_TOKEN` (from `discogs.com/settings/developers`).
 - **`config.toml`** (non-secrets): at minimum `[audio] device`, and
   `[webhook] url` once you have a receiver. Until then set
-  `[webhook] enabled = false`, which is what you want while testing: the
-  transitions are journaled either way. Find your interface's device name with:
+  `[webhook] enabled = false`, because the transitions are journaled either
+  way. Find your interface's device name with:
 
   ```bash
   uv run python -m sounddevice
@@ -120,7 +120,7 @@ uv run record-keeper --config config.toml -v
 Watch for state transitions and a successful identification. With `-v`, a
 `level=… floor=…` line prints every second. When transitions fire at the wrong
 time, compare those numbers against the `[state]` thresholds in `config.toml`.
-The interface must receive **line-level** audio: a bare phono signal is too
+The interface must receive line-level audio: a bare phono signal is too
 quiet and breaks the level thresholds (see [hardware.md](hardware.md)).
 
 ### Debugging misbehaving state detection
@@ -132,7 +132,7 @@ uv run record-keeper --config config.toml -v --record session.wav
 ```
 
 Then copy it to your computer (`scp pi@record-keeper.local:record-keeper/session.wav .`)
-and replay the exact session through the full pipeline off-hardware:
+and replay the same session through the full pipeline without the hardware:
 
 ```bash
 uv run record-keeper --config config.toml -v --file session.wav
@@ -163,7 +163,7 @@ it copies has the display on. Run `scripts/pi-setup.sh --no-eink` to skip all of
 that and leave the display off.
 
 These driver/GPIO packages aren't in `pyproject.toml`, so a later `uv sync`
-prunes them; re-running `pi-setup.sh` reinstalls them.
+prunes them. Re-running `pi-setup.sh` reinstalls them.
 
 All that's left is matching the panel in `config.toml`:
 
@@ -175,9 +175,9 @@ rotate = 0             # 0/90/180/270 to match how the panel is mounted
 ```
 
 See [hardware.md](hardware.md#e-ink-panel) for picking `driver` and `rotate`,
-and for how the panel is protected while it runs. Reboot to apply SPI, then
-restart the service and watch `journalctl -u record-keeper -f` for the panel to
-come up, or for the warning saying why it didn't.
+and for how Record Keeper protects the panel while it runs. Reboot to apply
+SPI, then restart the service and watch `journalctl -u record-keeper -f` for
+the panel to come up, or for the warning that explains why it didn't.
 
 To check the panel directly, draw a test frame:
 
@@ -186,37 +186,37 @@ uv run python -m record_keeper.notify.eink            # uses config.toml's drive
 uv run python -m record_keeper.notify.eink --driver epd13in3k   # try another
 ```
 
-It prints the panel size and paints the frame, or explains why the panel
-wouldn't open.
+It prints the panel size and paints the frame, or explains why the panel failed
+to open.
 
 ## Debugging a past session
 
 Every run writes a session journal: one JSONL record per thing that happened,
 on the audio's own time base, including every ACR request and response and
-every decision the tracker made. The journal ignores the log level, so you can
-diagnose a session that misbehaved without having anticipated it. Pull the
-newest one off the Pi:
+every decision the tracker made. The journal ignores the log level, so a
+session that misbehaved can be diagnosed after the fact. Pull the newest one
+off the Pi:
 
 ```bash
 scp "pi@record-keeper.local:record-keeper/journals/$(
   ssh pi@record-keeper.local ls -t record-keeper/journals | head -1)" .
 ```
 
-See [journal.md](journal.md) for the record kinds; `jq -r 'select(.kind != "levels")'` gives
+See [journal.md](journal.md) for the record kinds. `jq -r 'select(.kind != "levels")'` gives
 a readable session summary.
 
-`pi-setup.sh` enables persistent journald storage, so the terminal logs survive
-a reboot as well; if you set your Pi up before that existed, re-run it once.
-Those logs render the same records:
+`pi-setup.sh` enables persistent journald storage, so the terminal logs remain
+after a reboot as well. If you set your Pi up before that existed, re-run it
+once. Those logs render the same records:
 
 ```bash
 ssh pi@record-keeper.local journalctl -u record-keeper --since "-2h" > session.log
 ```
 
 `--since`/`--until` take `"-2h"`-style offsets or `"2026-07-10 13:00"`
-timestamps; `-b` limits to the current boot.
+timestamps, and `-b` limits to the current boot.
 
-Audio is the one thing the journal can't reconstruct. To answer a question
+The journal reconstructs everything but the audio. To answer a question
 about the level measurement itself, or about what ACR was given, record the
 next session with `--record` as in step 6. That WAV replays offline through
 `--file`, and can become a regression fixture (see `examples/readme.md`).

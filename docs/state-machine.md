@@ -2,7 +2,7 @@
 
 Two layers cooperate: the **state machine** (`record_keeper/state/machine.py`)
 turns audio levels into playback states; the **orchestrator + tracker**
-(`orchestrator.py`, `state/tracker.py`) decide what each transition *means*:
+(`orchestrator.py`, `state/tracker.py`) decide what each transition means:
 which events to send, when to call ACRCloud, and where the playhead is.
 
 > Maintenance: this document mirrors the code. When changing transition rules
@@ -12,11 +12,11 @@ which events to send, when to call ACRCloud, and where the playhead is.
 
 ## Frame classification
 
-Every 100 ms block becomes one frame. Its level is the RMS **over the music
-band only** (300 Hz – 5 kHz, `audio/levels.py`), not broadband: turntable
-rumble and record warp sit below that band and are often the loudest thing on
-the platter, so a broadband meter barely moves between a pianissimo passage
-and a silent groove. In-band, every measured record's gaps and run-out settle
+Every 100 ms block becomes one frame. Its level is the RMS over the music band
+only (300 Hz – 5 kHz, `audio/levels.py`), not broadband: turntable rumble and
+record warp sit below that band and are often the loudest thing on the
+platter, so a broadband meter barely moves between a pianissimo passage and a
+silent groove. In-band, every measured record's gaps and run-out settle
 onto a groove floor near −83 dBFS while even the quietest playing stays above
 −60. So every threshold below sits 20–30 dB lower than its broadband
 equivalent would be.
@@ -27,11 +27,11 @@ Frames are classified against those thresholds and the adaptive noise floor
 | Class | Meaning |
 |---|---|
 | music | level ≥ `music_threshold_dbfs` (−44) |
-| musicish | level ≥ `groove_noise_max_dbfs` (−66) — music, or deadband too loud to be groove noise (quiet playing) |
+| musicish | level ≥ `groove_noise_max_dbfs` (−66): music, or deadband too loud to be groove noise (quiet playing) |
 | quiet | level ≤ `silence_threshold_dbfs` (−80) |
-| deadband | between quiet and music — lead-in groove, loud crackle, quiet passages, gap groove noise |
-| surface noise | quiet but > noise floor + `noise_floor_margin_db` — stylus in a groove |
-| true silence | quiet at the floor — needle lifted / turntable off |
+| deadband | between quiet and music: lead-in groove, loud crackle, quiet passages, gap groove noise |
+| surface noise | quiet but > noise floor + `noise_floor_margin_db`: stylus in a groove |
+| true silence | quiet at the floor: needle lifted / turntable off |
 
 Until a floor has been learned (a session that goes straight to playing, or an
 input that starts digitally dead), no quiet frame reads as surface noise, so
@@ -42,13 +42,13 @@ learning ends a run-out nobody lifts the needle from: the floor slowly inflates
 toward the groove noise until the run-out reads as silence and settles to
 `idle` on its own.
 
-*Density*, not any single frame, tells quiet playing from gap/run-out groove
+Density, not any single frame, tells quiet playing from gap/run-out groove
 noise: quiet passages keep ≥ ~25% of frames above the groove bound, while real
 gaps and run-out grooves (clicks and swish included) stay ≤ ~15%. The rolling
 musicish fraction over the trailing `gap_max_silence_s` gates the deadband-gap
 rule and the run-out rule below. The near-end rule is gated the same way over
-its own 2.5 s window: the wider window still holds the music that preceded the
-collapse, and would veto every gap the rule exists to catch.
+its own 2.5 s window: the wider window still contains the music that preceded
+the collapse, and would veto every gap the rule exists to catch.
 
 ## Playback states
 
@@ -82,59 +82,57 @@ thump or a lone crackle never reads as playback.
 | Rule | Condition | Catches |
 |---|---|---|
 | strict quiet | quiet frames sustained `silence_debounce_s` | clean gaps on quiet pressings |
-| deadband gap | no music frame for `gap_max_silence_s` **and** trailing musicish fraction ≤ 20% | gaps whose groove noise never reaches true quiet — without misreading quiet passages |
+| deadband gap | no music frame for `gap_max_silence_s` **and** trailing musicish fraction ≤ 20% | gaps whose groove noise never reaches true quiet, without misreading quiet passages |
 | near-end density | armed at ≥ 80% of the track's expected duration (not on the side's last track): trailing 2.5 s window with ≤ 8% music frames **and** ≤ 20% musicish frames | short/noisy gaps between tight tracks, including ones too loud for the deadband rule |
 
-The end-of-side run-out rule carries the same musicish-fraction gate, so a
-last track's quiet ending doesn't read as the run-out groove.
+The end-of-side run-out rule uses the same musicish-fraction gate, so a last
+track's quiet ending doesn't read as the run-out groove.
 
-**(3) Giving up on an input that never ends**: two states are entered on a
-level and left only when that level changes, so an unchanging input holds them
-for as long as it lasts. Each has a timeout back to `idle`, and `idle`
-remembers what it gave up on until the input finally goes quiet, so the same
-noise raises one transition rather than one every timeout.
+**(3) Giving up on an input that never ends**: the states below are entered on
+a level and left only when that level changes, so an unchanging input holds
+them for as long as it lasts. Each has a timeout back to `idle`. Because
+`idle` records what it gave up on until the input goes quiet, the same noise
+raises one transition rather than one every timeout.
 
 | State | Timeout | What it catches | What gets out of `idle` afterwards |
 |---|---|---|---|
-| `needle_down` | `needle_down_timeout_s` (30 s) | signal that never becomes music: hum, a ground loop, a turntable left running | sustained music — a record put on over the hum still plays, one music debounce later than usual |
-| `playing` | `playing_timeout_s` (45 min) | music with no gap at all: a locked groove, or a line input left connected to something that isn't the turntable | nothing; more music says the same thing, so only quiet clears it |
+| `needle_down` | `needle_down_timeout_s` (30 s) | signal that never becomes music: hum, a ground loop, a turntable left running | sustained music: a record put on over the hum still plays, one music debounce later than usual |
+| `playing` | `playing_timeout_s` (45 min) | music with no gap at all: a locked groove, or a line input left connected to something that isn't the turntable | nothing. More music is the same input, so only quiet clears it |
 
 `needle_down`'s timeout is generous next to any lead-in groove. `playing`'s
 clears the longest LP side by a wide margin, since giving up early means
-dropping a record that really is playing. Nothing else produces
-`playing → idle`, so the `state.transition` record identifies it without a
-reason field.
+dropping a record that is playing. Nothing else produces `playing → idle`, so
+the `state.transition` record identifies it without a reason field.
 
 "End of side" and "near track end" come from the tracker. **End of side**
 means the playhead is in the tail (≥ 80%) of the side's last track, or
 anywhere in that track when its duration is unknown; **near track end** is the
-same 80% signal for any track. The character of the quiet decides between
-run-out and stopped: a stylus looping the run-out groove keeps surface noise
-above the floor, while a lifted needle reads as true silence.
+same 80% signal for any track. Which of run-out and stopped applies depends on
+the quiet: a stylus looping the run-out groove keeps surface noise above the
+floor, while a lifted needle reads as true silence.
 
 ## What transitions mean (orchestrator + tracker)
 
-A `playing → silence` is **held, not sent**: quiet passages inside a track
-look identical to gaps. The resume decides what it was.
+A `playing → silence` is held, not sent: quiet passages inside a track look
+identical to gaps. The resume decides what it was.
 
-Two kinds of resume resist local judgment. Both hold the resume too and let an
-identification arbitrate. Before the first identification, no context exists,
-and an ACR play offset reaching back past the gap's onset proves the track was
-already playing. Past the expected end of an **ACR-seeded** duration the number
-itself is suspect, since ACR may have matched a different edit of the
-recording. There the fingerprint decides: the collection match prefers the
-*next* track, and a confirmed track change also counts as that track's one
-verify.
+Two kinds of resume can't be judged locally, so they hold the resume too and
+let an identification arbitrate. Before the first identification, no context
+exists, and an ACR play offset reaching back past the gap's onset proves the
+track was already playing. Past the expected end of an ACR-seeded duration the
+number itself is suspect, since ACR may have matched a different edit of the
+recording. There the fingerprint decides: the collection match prefers the next
+track, and a confirmed track change also counts as that track's one verify.
 
-Arbitrated-real events go out back-dated to when they happened, and when
-identification gives up they are sent rather than swallowed. A fresh quiet
+Events the arbitration confirms go out back-dated to when they happened, and
+when identification gives up they are sent rather than dropped. A fresh quiet
 spell while holding folds into the original held gap, but the arbitrating
-identification keeps its schedule (bar the bounded resume deferral), so a
-very quiet next track can't starve the arbitration. An identification a held
-gap interrupted resumes with its attempt budget intact once the gap proves
-spurious. Held events don't wait out the whole identify budget: after three
-failed attempts they go out anyway, and a later match corrects the track with
-a playing update.
+identification keeps its schedule (except for the bounded resume deferral), so
+a very quiet next track can't delay the arbitration indefinitely. An
+identification a held gap interrupted resumes with its attempt budget intact
+once the gap proves spurious. Held events don't wait out the whole identify
+budget: after three failed attempts they go out anyway, and a later match
+corrects the track with a playing update.
 
 A `→ run_out_groove` is likewise held ~12 s before announcing: a last track's
 quiet fade can blip into run-out and right back (real blips revert within
@@ -166,10 +164,10 @@ Identification itself ("identify once per track, then track locally"):
   journals `identify.request` and starts a task. The loop carries on measuring
   audio while the task is out, and a later step weighs whatever came back. It
   used to be a blocking POST, and a stall as long as an inter-track gap made
-  that gap vanish outright: the machine never saw the quiet, so there was no
-  silence, no resume, no boundary and no webhook. Everything downstream of the
-  answer still happens on the loop: the score gates, the seed, the events, and
-  the journal-file placement.
+  that gap vanish outright: the quiet never reached the machine, so there was
+  no silence, no resume, no boundary and no webhook. Everything downstream of
+  the answer still happens on the loop: the score gates, the seed, the events,
+  and the journal-file placement.
 
   ```mermaid
   flowchart TD
@@ -183,12 +181,12 @@ Identification itself ("identify once per track, then track locally"):
       LOOP -->|"a gap is held"| CANCEL["cancel it; journal work.stale<br/>charge the attempt; the resume re-schedules"]
   ```
 
-- The seed subtracts ACR's play offset from **when the clip was captured**,
-  never from when the answer arrived. The offset is measured against the clip,
-  so anchoring to the reply would push every track start later by the round
-  trip, and the playhead, `at_end_of_side`, the overrun check and every
-  observed duration with it.
-- A gap held while an identification is out **cancels** it: the clip is from
+- The seed subtracts ACR's play offset from when the clip was captured, never
+  from when the answer arrived. The offset is measured against the clip, so
+  anchoring to the reply would push every track start later by the round trip,
+  and the playhead, `at_end_of_side`, the overrun check and every observed
+  duration with it.
+- A gap held while an identification is out cancels it: the clip is from
   before the gap, and an answer about the previous track cannot be seeded into
   a side that has moved on. The resume path re-schedules against post-gap
   audio, on what is left of the budget: the cancelled call is charged to it,
@@ -198,17 +196,17 @@ Identification itself ("identify once per track, then track locally"):
   not the needle drop. It gets up to `identify_max_attempts` tries, spaced by
   growing, capped intervals (~12 s, 30 s, 54 s, 84 s, 120 s, 162 s), with
   full-ring clips on retries. The budget spans a whole track rather than its
-  first minute: a fingerprint-hostile intro must not cost the track, and later
-  attempts sample past it.
+  first minute: an intro that fails to fingerprint must not cost the track,
+  and later attempts sample past it.
 - Audio bound for ACR is filtered before it is downsampled to 8 kHz.
   Interpolation alone barely attenuates anything above the new Nyquist, so
-  vinyl's broadband high end would fold back onto the music as a
-  full-strength ghost, enough to lose a quiet intro or to fingerprint as some
-  other record entirely.
+  vinyl's broadband high end would alias back onto the music at full strength,
+  enough to lose a quiet intro or to fingerprint as some other record
+  entirely.
 - A resume pushes a due identification back a full `sample_s` (at most three
-  times) so the clip holds music rather than the quiet stretch that
-  interrupted it. Firing at the resume samples mostly gap and the audio
-  before it, which reads as the *previous* track and arbitrates a real
+  times) so the clip contains music rather than the quiet stretch that
+  interrupted it. Sampling at the resume captures mostly gap and the audio
+  before it, so the clip reads as the previous track and arbitrates a real
   boundary away.
 - A match must score ≥ `min_score`, or ≥ `min_score_in_collection` when it
   fuzzy-matches a release in the Discogs collection (owning the record is a
@@ -216,11 +214,11 @@ Identification itself ("identify once per track, then track locally"):
   trailing title qualifier ("Song (Intro)") ties its base title, resolved by
   ACR-vs-Discogs duration closeness, then agreement with the current tracking
   context, then the earliest tracklist position.
-- A match riding on that lower in-collection bar must also land where the
+- A match accepted on that lower in-collection bar must also land where the
   needle could have reached: the tracked track or the one after it. The lower
-  bar confirms the *release*, and a weak fingerprint still picks the wrong
-  *track* of the right release easily, worst of all on a record whose tracks
-  share material. So a weak match that jumps backwards or skips ahead is
+  bar confirms the release, and a weak fingerprint still picks the wrong track
+  of the right release easily, worst of all on a record whose tracks share
+  material. So a weak match that jumps backwards or skips ahead is
   dropped and the local playhead stands. A match clearing the full `min_score`
   may land anywhere (a lift and re-drop mid-side), as may any match once
   nothing is tracked, since the tracker resets at `idle`.
@@ -228,7 +226,7 @@ Identification itself ("identify once per track, then track locally"):
   duration the verify bands, near-end rule, and overrun check are disarmed.
   A seeded duration arms the timing model but is never trusted to advance
   tracks locally: ACR may have matched a different edit of the recording.
-- Confirmed boundaries also *measure* durations: fingerprint-anchored track
+- Confirmed boundaries also measure durations: fingerprint-anchored track
   start to the next track's anchored start, cached per release/position
   (`durations_cache.json`). Cached medians fill duration-less tracklists on
   the next play as trusted durations (sides' last tracks are never measured:
@@ -240,14 +238,14 @@ Identification itself ("identify once per track, then track locally"):
 - A confident match that no collection release fuzzy-matches is what a record
   bought since startup looks like. So the orchestrator asks the refresher for
   the collection's newest additions (at most once per
-  `additions_min_interval_s`) and holds on to the identification. If the record
+  `additions_min_interval_s`) and holds the identification. If the record
   turns up, the seed comes from that held identification rather than from
   another ACR call, while the side is still playing. The identification is
   dropped once anything else matches or playback leaves `playing`.
-- "Nothing matched" and "the service is refusing us" both arrive as a status
-  code in a 200 response, and only the first is a normal part of playing
-  records. An exhausted quota, a rate limit, or a rotated key is logged as
-  what it is and puts the client on a 10-minute cool-off, rather than
-  spending every track's whole identify budget on calls that cannot succeed.
-  Codes about the *audio* (no result, no fingerprint) are answers, not
-  refusals, and keep their retries.
+- "Nothing matched" and "the service is refusing the client" both arrive as a
+  status code in a 200 response, and only the first is a normal part of playing
+  records. An exhausted quota, a rate limit, or a rotated key is logged as a
+  refusal and puts the client on a 10-minute cool-off, rather than spending
+  every track's whole identify budget on calls that cannot succeed. Codes about
+  the audio (no result, no fingerprint) are answers, not refusals, and keep
+  their retries.
