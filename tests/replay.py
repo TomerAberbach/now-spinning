@@ -32,14 +32,6 @@ from record_keeper.notify.events import EventDispatcher
 from record_keeper.orchestrator import Orchestrator
 
 
-def _truth_at(track_starts: list, t: float):
-    current = None
-    for start, position in track_starts:
-        if t >= start:
-            current = (start, position)
-    return current
-
-
 class _TruthAcr:
     """Answers as ACR answered, about whatever is playing at the virtual time.
 
@@ -96,7 +88,7 @@ class _TruthAcr:
         fixture = self._fixture
         if self.calls in fixture.acr_no_match:
             return None
-        truth = _truth_at(fixture.track_starts, captured_at)
+        truth = fixture.playing_at(captured_at)
         if truth is None:
             return None
         start, position = truth

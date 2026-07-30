@@ -17,6 +17,8 @@ import logging
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
+from ..models import Release, Track
+
 # Journal schema version, carried on session.started. Bumped only when an
 # existing kind changes incompatibly; new kinds and new optional fields are
 # additive and readers skip what they don't know.
@@ -757,7 +759,7 @@ class CollectionRelease(Record):
     cover_image: str | None = None
 
     @classmethod
-    def of(cls, release) -> CollectionRelease:
+    def of(cls, release: Release) -> CollectionRelease:
         return cls(
             discogs_id=release.discogs_id,
             artist=release.artist,
@@ -773,6 +775,21 @@ class CollectionRelease(Record):
                 for track in release.tracks
             ),
             cover_image=release.cover_image,
+        )
+
+    @staticmethod
+    def release(entry: dict) -> Release:
+        """The release a journaled ``collection.release`` line describes.
+
+        The inverse of :meth:`of`, kept beside it so a field added to one
+        cannot be forgotten in the other.
+        """
+        return Release(
+            discogs_id=entry["discogs_id"],
+            title=entry["title"],
+            artist=entry["artist"],
+            tracks=tuple(Track(**track) for track in entry["tracklist"]),
+            cover_image=entry.get("cover_image"),
         )
 
     def message(self) -> str:

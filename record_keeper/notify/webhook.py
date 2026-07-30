@@ -14,7 +14,7 @@ import asyncio
 import httpx2
 
 from .. import journal
-from ..config import WebhookConfig, http_timeout
+from ..config import OwnedClient, WebhookConfig, http_timeout
 from ..journal import records
 from .events import Event
 
@@ -48,10 +48,7 @@ class WebhookSink:
         self, config: WebhookConfig, *, session: httpx2.AsyncClient | None = None
     ):
         self._config = config
-        self._session = session or httpx2.AsyncClient()
-        # Only a client of our own making is ours to close: a caller sharing
-        # one across sinks gets it back open.
-        self._owns_session = session is None
+        self._http = OwnedClient(session)
         self._queue: asyncio.Queue[dict] = asyncio.Queue()
         self._worker: asyncio.Task | None = None
 
@@ -73,8 +70,7 @@ class WebhookSink:
             self._worker.cancel()
             await asyncio.gather(self._worker, return_exceptions=True)
             self._worker = None
-        if self._owns_session:
-            await self._session.aclose()
+        await self._http.aclose()
 
     async def handle(self, event: Event, previous: Event | None) -> None:
         """Queue an event for delivery, without waiting for it to go out."""
@@ -102,7 +98,7 @@ class WebhookSink:
         delay = self._config.backoff_base_s
         for attempt in range(1, self._config.max_retries + 1):
             try:
-                response = await self._session.post(
+                response = await self._http.session.post(
                     url, json=payload, timeout=http_timeout(self._config.timeout_s)
                 )
                 response.raise_for_status()

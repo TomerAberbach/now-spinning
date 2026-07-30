@@ -40,6 +40,24 @@ def http_timeout(seconds: float) -> httpx2.Timeout:
     return httpx2.Timeout(seconds)
 
 
+class OwnedClient:
+    """An HTTP client, and whether closing it is ours to do.
+
+    Everything here that talks HTTP keeps one client for the process rather
+    than a connection per call, since a fresh one pays for DNS and a TLS
+    handshake on a Pi every time. A caller may pass its own in instead, and
+    that one is not ours to close: it gets handed back open.
+    """
+
+    def __init__(self, session: httpx2.AsyncClient | None):
+        self.session = session or httpx2.AsyncClient()
+        self._ours = session is None
+
+    async def aclose(self) -> None:
+        if self._ours:
+            await self.session.aclose()
+
+
 class AudioConfig(BaseModel):
     device: str | None = Field(
         default=None,

@@ -38,7 +38,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from record_keeper.journal import fixture  # noqa: E402
 from record_keeper.journal.reader import read  # noqa: E402
-from record_keeper.models import Release, Track  # noqa: E402
+from record_keeper.journal.records import CollectionRelease  # noqa: E402
+from record_keeper.models import Release  # noqa: E402
 from tests.replay import simulate  # noqa: E402
 
 # Two identifications of the same track this far apart are the record being
@@ -126,16 +127,6 @@ def level_trace(entries: list[dict]) -> tuple[int, list[float]]:
         held = level if level is not None else held
         trace.append(held)
     return block_ms, trace
-
-
-def release_from(entry: dict) -> Release:
-    return Release(
-        discogs_id=entry["discogs_id"],
-        title=entry["title"],
-        artist=entry["artist"],
-        tracks=tuple(Track(**t) for t in entry["tracklist"]),
-        cover_image=entry.get("cover_image"),
-    )
 
 
 def answers(entries: list[dict]) -> list[dict]:
@@ -344,14 +335,6 @@ def keep_reviewed_starts(
     )
 
 
-def _truth_at(starts: list[tuple[float, str]], t: float) -> str | None:
-    playing = None
-    for start, position in starts:
-        if t >= start:
-            playing = position
-    return playing
-
-
 def acr_reports(
     answers: list[dict], release: Release, starts: list[tuple[float, str]]
 ) -> list[tuple[float, fixture.TruthAcr]]:
@@ -365,9 +348,10 @@ def acr_reports(
     by_position = {t.position: t for t in release.tracks}
     reports = []
     for answer in answers:
-        position = _truth_at(starts, answer["clip_end_t"])
-        if position is None:
+        playing = fixture.playing_at(starts, answer["clip_end_t"])
+        if playing is None:
             continue
+        _, position = playing
         track = by_position[position]
         music = answer["music"]
         if music is None:
@@ -427,7 +411,7 @@ def main() -> int:
             f"{journal_path}: {len(releases)} releases played; an example is "
             "one record, so split the journal first"
         )
-    release = release_from(releases[0])
+    release = CollectionRelease.release(releases[0])
     name = sys.argv[2] if len(sys.argv) > 2 else slugify(release.title)
     out_dir = Path("examples") / name
     out_dir.mkdir(parents=True, exist_ok=True)

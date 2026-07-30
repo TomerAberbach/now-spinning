@@ -21,7 +21,7 @@ import time
 import httpx2
 
 from .. import journal
-from ..config import AcrConfig, http_timeout
+from ..config import AcrConfig, OwnedClient, http_timeout
 from ..journal import records
 from ..models import Identification
 
@@ -122,19 +122,12 @@ class AcrClient:
         self._access_key = access_key
         self._access_secret = access_secret
         self._url = f"https://{config.host}{_ENDPOINT}"
-        # One client for the process: identifies come minutes apart but a
-        # session lasts hours, and a fresh connection per call pays for DNS and
-        # a TLS handshake on a Pi every time.
-        self._session = session or httpx2.AsyncClient()
-        # Only a client of our own making is ours to close: a caller passing
-        # one in gets it back open.
-        self._owns_session = session is None
+        self._http = OwnedClient(session)
         self._cool_off_until = 0.0
 
     async def aclose(self) -> None:
         """Release the connection pool, leaving nothing open at exit."""
-        if self._owns_session:
-            await self._session.aclose()
+        await self._http.aclose()
 
     @property
     def cool_off_remaining_s(self) -> float:
@@ -169,7 +162,7 @@ class AcrClient:
         files = {"sample": ("sample.wav", wav_bytes, "audio/wav")}
         started = time.monotonic()
         try:
-            response = await self._session.post(
+            response = await self._http.session.post(
                 self._url,
                 data=data,
                 files=files,

@@ -19,7 +19,7 @@ import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..models import Release, Track
+from ..models import Release
 from .reader import read
 from .records import CollectionRelease, Levels, Record, _detail, _track
 from .writer import dumps, entry
@@ -104,6 +104,22 @@ class TruthAcr(Record):
         )
 
 
+def playing_at(
+    track_starts: list[tuple[float, str]], t: float
+) -> tuple[float, str] | None:
+    """The track playing at ``t`` and when it started, or None before the first
+    one.
+
+    Takes the starts rather than a whole :class:`Fixture`, so the export that
+    is still assembling them can file ACR's answers against what was playing.
+    """
+    playing = None
+    for start, position in track_starts:
+        if t >= start:
+            playing = (start, position)
+    return playing
+
+
 @dataclass
 class Fixture:
     """One example, ready to replay."""
@@ -125,6 +141,11 @@ class Fixture:
     @property
     def duration_s(self) -> float:
         return len(self.levels) * self.block_ms / 1000.0
+
+    def playing_at(self, t: float) -> tuple[float, str] | None:
+        """The track playing at ``t`` and when it started, or None before the
+        first one."""
+        return playing_at(self.track_starts, t)
 
     def reports_for(self, position: str) -> list[TruthAcr]:
         """What ACR said while ``position`` played, in the order it said it."""
@@ -212,13 +233,7 @@ def load(path) -> Fixture:
     for line in read(path):
         kind = line["kind"]
         if kind == "collection.release":
-            release = Release(
-                discogs_id=line["discogs_id"],
-                title=line["title"],
-                artist=line["artist"],
-                tracks=tuple(Track(**t) for t in line["tracklist"]),
-                cover_image=line.get("cover_image"),
-            )
+            release = CollectionRelease.release(line)
         elif kind == "levels":
             traced.append((line["block_ms"], line["dbfs"]))
         elif kind == "truth.track_start":
