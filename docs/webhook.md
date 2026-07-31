@@ -1,13 +1,13 @@
 # Webhook: the now-playing payload
 
-Every accepted transition POSTs JSON to `[webhook] url`. With
-`[webhook] enabled = false` nothing is posted, though the transitions are still
+Every playback event POSTs JSON to `[webhook] url`. With
+`[webhook] enabled = false` nothing is posted, though the events are still
 journaled, so the journal shows the pipeline before a receiver exists.
 
 ```json
 {
   "event": {
-    "type": "playing",
+    "type": "track_identified",
     "artist": "…",
     "release_title": "…",
     "discogs_release_id": 123456,
@@ -21,27 +21,51 @@ journaled, so the journal shows the pipeline before a receiver exists.
     "match_score": 0.93,
     "cover_image": "https://…"
   },
-  "previous_event": { "type": "needle_down" },
+  "previous_event": { "type": "track_started" },
   "occurred_at": "2026-06-29T21:30:00Z"
 }
 ```
 
+## The events
+
+These describe what happened to the record, not what the level detector saw
+on the way to noticing it. In an ordinary side each follows the one before it:
+
+| `type` | What it means |
+| --- | --- |
+| `playback_started` | A needle went down. Nothing is known about the record yet. |
+| `track_started` | A track began. Never carries context: at this point there is none. |
+| `track_identified` | What the track is. Carries the context above. |
+| `track_ended` | A confirmed gap, or the run-out — `"side_ended": true` when the side is over. |
+| `playback_ended` | The needle lifted, or the side ran out and nothing followed. |
+
+`track_identified` means *we know what this is*, not *ACR answered*. A playhead
+advancing onto the next track of a tracklist it already has knows exactly as
+much, and is the common path at a boundary. `acrid` is what tells them apart:
+null when the tracklist named the track and no fingerprint confirmed it.
+
+Its one break from the sequence carries `"corrects": true`. A
+re-identification can name a *different* track than the `track_started` before
+it, with a start time in the past — a gapless segue the level signal never
+saw, an arbitration that landed late, or a record the collection only just
+grew to contain. A receiver keeping a play history has to treat it as
+replacing what it believed, not as a new track.
+
 ## Fields
 
-Only `playing` events contain track context. In every other state (`idle`,
-`needle_down`, `silence`, `run_out_groove`, `stopped`) nothing is playing, so
-the `event` is its `type` alone.
+Only `track_identified` contains track context; every other event is its
+`type` alone, plus `side_ended` or `corrects` where they apply.
 
-`previous_event` is the whole event emitted before this one, so a `stopped`
-payload still contains what had been playing. It is `null` on the first event of
-a run.
+`previous_event` is the whole event emitted before this one, so a
+`playback_ended` payload still contains what had been playing. It is `null` on
+the first event of a run.
 
-`occurred_at` is wall-clock UTC, taken when the transition fired rather than
-when the POST went out.
+`occurred_at` is wall-clock UTC, taken when the event fired rather than when
+the POST went out.
 
-The payload contains ACR and Discogs metadata only. Streaming platform links and
-better artwork are the receiver's job, so the extra network calls stay off the
-Pi's loop.
+The payload contains ACR and Discogs metadata only. Streaming platform links
+and better artwork are the receiver's job, so the extra network calls stay off
+the Pi's loop.
 
 ## Delivery
 
@@ -49,16 +73,17 @@ A background task drains the queue and retries with exponential backoff
 (`[webhook] max_retries`, `backoff_base_s`), so a slow or failing receiver
 never stalls the analysis loop.
 
-`silence` events are held until the gap is confirmed. If the same track resumes,
-the quiet passage was never a gap, and neither it nor the resume is sent. If the
-gap is confirmed, the held event goes out a few seconds late with its original
-`occurred_at`.
+`track_ended` is held until the gap that suggested it is confirmed. If the
+same track resumes, the quiet passage was never a gap, and neither the ending
+nor the start after it is sent. If the gap is confirmed, the held events go
+out a few seconds late with their original `occurred_at`. A `side_ended`
+ending is held longer still — a last track's quiet fade can blip into the
+run-out groove and straight back out.
 
 Identification runs a few seconds into playback, so the sampled clip is music
-rather than the needle drop. A `playing` event may therefore arrive with no
-track context. Once identification succeeds, a fresh `playing` event contains
-the context filled in, and its `previous_event` is the one with no track
-context.
+rather than the needle drop. A `track_started` therefore arrives before
+anything can name the track, and `track_identified` follows once something
+can. On a track nothing ever identifies, it never follows at all.
 
-[state-machine.md](state-machine.md) has the transition rules behind each of
-these events.
+[state-machine.md](state-machine.md) has the detection rules these events are
+drawn from.

@@ -1,14 +1,21 @@
 # How playback detection works
 
-Two layers cooperate: the **state machine** (`record_keeper/state/machine.py`)
-turns audio levels into playback states; the **orchestrator + tracker**
-(`orchestrator.py`, `state/tracker.py`) decide what each transition means:
-which events to send, when to call ACRCloud, and where the playhead is.
+Three layers cooperate, each composed over the one below. **`events/audio.py`**
+measures the signal and classifies each frame against the thresholds and the
+noise floor. **`events/turntable.py`** reads those frames as the playback
+states below. **`events/album.py`** decides what each transition means: which
+events to send, when to call ACRCloud (through `identify/scheduler.py`), and
+where the playhead is (`events/tracker.py`).
 
-> Maintenance: this document mirrors the code. When changing transition rules
-> in `machine.py`, resume/identify behavior in `orchestrator.py`/`tracker.py`,
-> or the related config keys, update the diagrams and tables here in the same
-> change.
+A layer reads only its neighbour's public API. The one thing that travels
+downward is a `SideExpectation` — whether the needle is near a track's end or
+a side's — because telling a run-out groove from an inter-track gap takes the
+tracklist, which only the top layer has.
+
+> Maintenance: this document mirrors the code. When changing frame
+> classification in `audio.py`, transition rules in `turntable.py`,
+> resume/identify behavior in `album.py`/`tracker.py`/`scheduler.py`, or the
+> related config keys, update the diagrams and tables here in the same change.
 
 ## Frame classification
 

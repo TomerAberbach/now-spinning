@@ -122,22 +122,29 @@ every named journal out within minutes.
 Level records are batched one per second, ten 100 ms blocks per record:
 
 ```json
-{"seq":88,"t":8.0,"kind":"levels","block_ms":100,"dbfs":[-52.3,...],"floor":-83.1,"state":"playing"}
+{"seq":88,"t":8.0,"kind":"levels","block_ms":100,"dbfs":[-52.3,...],"floor":-83.1}
 ```
 
-The dBFS array is per block, so the trace is complete. The noise floor and
-state are sampled once per record, at its last block, because both move slower
-than a block. Because one second is also the cadence at which the level line
-was already logged, the terminal output is unchanged.
+The dBFS array is per block, so the trace is complete. The noise floor is
+sampled once per record, at its last block, because it moves slower than a
+block. What the pipeline made of these levels is not here: the state in force
+is a conclusion drawn a layer above the measurement, and a reader wanting it
+joins against the `state.transition` records on `t`.
 
-Idle is the exception. It is the state a turntable spends its months in, and
-tracing it per block costs ~12 MB a day to say the room was quiet. So while
-idle each journaled level is the loudest block of a `[journal] idle_level_s`
-window: the loudest, not the mean, because the trace exists to show what
-crossed a threshold, and averaging buries the needle drop that failed to
-register. `block_ms` records the resolution the record was written at (1000
-rather than 100 at the default), so a reader needs nothing else to lay its
-levels back on the run's time base.
+Settled quiet is the exception. A turntable spends its months quiet, and
+tracing that per block costs ~12 MB a day to say the room was silent. So once
+the input has been continuously quiet for longer than any detection rule
+judges quiet over, each journaled level becomes the loudest block of a
+`[journal] idle_level_s` window: the loudest, not the mean, because the trace
+exists to show what crossed a threshold, and averaging buries the needle drop
+that failed to register. `block_ms` records the resolution the record was
+written at (1000 rather than 100 at the default), so a reader needs nothing
+else to lay its levels back on the run's time base.
+
+The rule is the *duration* of quiet, never the current level. Inter-track gaps
+and run-out grooves are quiet too, and they are the stretches a journal is
+read for — coarsening on the level alone would throw away exactly the evidence
+gap detection is replayed against.
 
 Levels recorded this way are also what lets a journal-only session become a
 test example. See below.
@@ -205,7 +212,7 @@ later still.
 
 | kind | level | payload |
 | --- | --- | --- |
-| `levels` | debug | `block_ms`, `dbfs[]`, `floor`, `state` |
+| `levels` | debug | `block_ms`, `dbfs[]`, `floor` |
 | `state.transition` | debug | `prev`, `next`, `at`, `level`, `floor` |
 | `gap.held` | debug | — |
 | `gap.continued` | debug | — |
@@ -277,7 +284,7 @@ session again without reaching Discogs.
 
 | kind | level | payload |
 | --- | --- | --- |
-| `event.dispatched` | info | `state`, `previous_state`, `at`, `now_playing` |
+| `event.dispatched` | info | `event`, `at`, `now_playing` |
 | `sink.failed` | error | `sink`, `phase`, `error` |
 | `webhook.posted` | debug | `event`, `attempt` |
 | `webhook.dropped` | warning | `event`, `attempts` |
