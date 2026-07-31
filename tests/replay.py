@@ -24,8 +24,9 @@ from unittest import mock
 
 import numpy as np
 
+import record_keeper.events.album as _album
 import record_keeper.events.audio as _audio
-import record_keeper.orchestrator as _orchestrator
+import record_keeper.identify.scheduler as _scheduler
 from record_keeper.catalog.discogs import Collection
 from record_keeper.config import Config
 from record_keeper.journal.fixture import Fixture, TruthAcr
@@ -256,7 +257,8 @@ async def drive(
         mock.patch.object(
             _audio, "band_rms_dbfs", lambda frame, rate: levels[_index()]
         ),
-        mock.patch.object(_orchestrator, "to_thread", _inline),
+        mock.patch.object(_album, "to_thread", _inline),
+        mock.patch.object(_scheduler, "to_thread", _inline),
     ):
         await orchestrator.begin()
         try:
@@ -269,7 +271,7 @@ async def drive(
         finally:
             await orchestrator.end()
 
-    return sink, acr, orchestrator._machine
+    return sink, acr, orchestrator._album._machine
 
 
 async def simulate(fixture: Fixture, *, durations=None, acr_latency_s=0.0) -> dict:

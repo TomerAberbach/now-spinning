@@ -1,8 +1,8 @@
 """The local playhead's side/track-position signals for the state machine."""
 
 from record_keeper.catalog.discogs import Match
+from record_keeper.events.tracker import Tracker
 from record_keeper.models import Identification, Release, Track
-from record_keeper.state.tracker import Tracker
 
 RELEASE = Release(
     discogs_id=1,
@@ -105,7 +105,7 @@ def test_seed_keeps_discogs_duration_over_acr():
 def test_local_advance_clears_stale_identification_fields():
     tracker = seeded_tracker(track_index=1)
 
-    from record_keeper.state.tracker import Resume
+    from record_keeper.events.tracker import Resume
 
     assert tracker.advance_on_resume(now=199.0) is Resume.ADVANCED
     assert tracker.now_playing.track.position == "A2"
@@ -114,7 +114,7 @@ def test_local_advance_clears_stale_identification_fields():
 
 
 def test_resume_past_a_seeded_duration_verifies_instead_of_advancing():
-    from record_keeper.state.tracker import Resume
+    from record_keeper.events.tracker import Resume
 
     # Discogs has no duration; the seed adopts ACR's 180s. ACR may have
     # matched a different edit, so a boundary-looking resume must not
