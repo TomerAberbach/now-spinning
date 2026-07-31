@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from . import journal
 from .audio.capture import AudioSource, AudioStalled
-from .catalog.discogs import load_or_fetch_collection
+from .catalog.discogs import Collection, load_or_fetch_collection
 from .catalog.durations import DurationCache, build_report, format_report
 from .catalog.refresh import CollectionRefresher
 from .config import Config, load_config
@@ -30,24 +30,51 @@ if TYPE_CHECKING:
     from .audio.recorder import WavRecorder
 
 
-def _build_audio_source(
-    args: argparse.Namespace, config: Config
-) -> tuple[AudioSource, WavRecorder | None]:
-    """Return (source, recorder); recorder is None unless --record is set."""
-    if args.file:
-        from .audio.source_file import FileSource
+def main(argv: list[str] | None = None) -> int:
+    return asyncio.run(_main(argv))
 
-        return FileSource(args.file, loop=args.loop), None
-    from .audio.capture import DeviceCapture
 
-    if args.record:
-        from .audio.recorder import WavRecorder
+async def _main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    _configure_logging(args.verbose)
+    started_at = datetime.now(UTC)
+    config = load_config(args.config)
+    segments = _open_journal(config, args, started_at)
+    _warn_if_clock_is_unset(args.config)
 
-        recorder = WavRecorder(
-            args.record, config.audio.sample_rate, config.audio.channels
-        )
-        return DeviceCapture(config.audio, on_block=recorder.on_block), recorder
-    return DeviceCapture(config.audio), None
+    collection = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
+    journal.write(records.CollectionLoaded(releases=len(collection.releases)))
+
+    durations = DurationCache(config.discogs.durations_cache_path)
+    if args.durations_report:
+        # Compare against the raw Discogs view; overlay would fill the
+        # blanks the report exists to surface.
+        print(format_report(build_report(collection.releases, durations)))
+        return 0
+    collection.releases = durations.overlay(collection.releases)
+
+    acr = AcrClient(
+        config.acr,
+        config.secrets.acr_access_key,
+        config.secrets.acr_access_secret,
+    )
+    event_dispatcher = EventDispatcher(_build_sinks(config))
+    source, recorder = _build_audio_source(args, config)
+    refresher = _build_refresher(args, config, collection, durations)
+    orchestrator = Orchestrator(
+        config,
+        source,
+        collection,
+        acr,
+        event_dispatcher,
+        durations=durations,
+        refresher=refresher,
+        segments=segments,
+    )
+
+    notifier = ServiceNotifier()
+    _install_signal_handlers(orchestrator, notifier, refresher)
+    return await _run_session(orchestrator, notifier, acr, recorder, refresher)
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -147,33 +174,12 @@ def _warn_if_clock_is_unset(config_path: str) -> None:
         )
 
 
-async def _main(argv: list[str] | None = None) -> int:
-    args = _parse_args(argv)
-    _configure_logging(args.verbose)
-    started_at = datetime.now(UTC)
-    config = load_config(args.config)
-    segments = _open_journal(config, args, started_at)
-    _warn_if_clock_is_unset(args.config)
+def _build_sinks(config: Config) -> list[EventSink]:
+    """Return the sinks the enabled features ask for.
 
-    collection = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
-    journal.write(records.CollectionLoaded(releases=len(collection.releases)))
-
-    durations = DurationCache(config.discogs.durations_cache_path)
-    if args.durations_report:
-        # Compare against the raw Discogs view; overlay would fill the
-        # blanks the report exists to surface.
-        print(format_report(build_report(collection.releases, durations)))
-        return 0
-    collection.releases = durations.overlay(collection.releases)
-
-    acr = AcrClient(
-        config.acr,
-        config.secrets.acr_access_key,
-        config.secrets.acr_access_secret,
-    )
-    # Event sinks are the plugin point: anything reacting to playback
-    # events (a now-playing display, a scrobbler) implements EventSink
-    # and joins this list.
+    Event sinks are the plugin point: anything reacting to playback events (a
+    now-playing display, a scrobbler) implements EventSink and joins this list.
+    """
     sinks: list[EventSink] = []
     if config.webhook.enabled:
         sinks.append(WebhookSink(config.webhook))
@@ -181,30 +187,57 @@ async def _main(argv: list[str] | None = None) -> int:
         from .notify.eink import EinkSink
 
         sinks.append(EinkSink(config.eink))
-    events = EventDispatcher(sinks)
-    source, recorder = _build_audio_source(args, config)
+    return sinks
 
-    # A replay is offline by definition, and its collection is whatever the
-    # example fixed; only a live session outlives its collection.
-    refresher = (
-        None
-        if args.file
-        else CollectionRefresher(
-            collection, config.discogs, config.secrets.discogs_token, durations
+
+def _build_audio_source(
+    args: argparse.Namespace, config: Config
+) -> tuple[AudioSource, WavRecorder | None]:
+    """Return (source, recorder); recorder is None unless --record is set."""
+    if args.file:
+        from .audio.source_file import FileSource
+
+        return FileSource(args.file, loop=args.loop), None
+    from .audio.capture import DeviceCapture
+
+    if args.record:
+        from .audio.recorder import WavRecorder
+
+        recorder = WavRecorder(
+            args.record, config.audio.sample_rate, config.audio.channels
         )
-    )
-    orchestrator = Orchestrator(
-        config,
-        source,
-        collection,
-        acr,
-        events,
-        durations=durations,
-        refresher=refresher,
-        segments=segments,
+        return DeviceCapture(config.audio, on_block=recorder.on_block), recorder
+    return DeviceCapture(config.audio), None
+
+
+def _build_refresher(
+    args: argparse.Namespace,
+    config: Config,
+    collection: Collection,
+    durations: DurationCache,
+) -> CollectionRefresher | None:
+    """Return the collection refresher, or None when nothing can go stale.
+
+    A replay is offline by definition, and its collection is whatever the
+    example fixed; only a live session outlives its collection.
+    """
+    if args.file:
+        return None
+    return CollectionRefresher(
+        collection, config.discogs, config.secrets.discogs_token, durations
     )
 
-    notifier = ServiceNotifier()
+
+def _install_signal_handlers(
+    orchestrator: Orchestrator,
+    notifier: ServiceNotifier,
+    refresher: CollectionRefresher | None,
+) -> None:
+    """Route the signals a service receives to the components that answer them.
+
+    Handled on the loop rather than between bytecodes, so a signal cannot land
+    in the middle of a step and leave half of one behind.
+    """
 
     def _handle_signal(signum: int) -> None:
         journal.write(records.SessionSignal(signum=signum))
@@ -219,8 +252,6 @@ async def _main(argv: list[str] | None = None) -> int:
         if refresher is not None:
             refresher.request_full_refresh()
 
-    # Handled on the loop rather than between bytecodes, so a signal cannot
-    # land in the middle of a step and leave half of one behind.
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, _handle_signal, signum)
@@ -228,6 +259,15 @@ async def _main(argv: list[str] | None = None) -> int:
     # without waiting out the TTL or restarting the service.
     loop.add_signal_handler(signal.SIGHUP, _handle_refresh_signal, signal.SIGHUP)
 
+
+async def _run_session(
+    orchestrator: Orchestrator,
+    notifier: ServiceNotifier,
+    acr: AcrClient,
+    recorder: WavRecorder | None,
+    refresher: CollectionRefresher | None,
+) -> int:
+    """Start the background pieces, run until stopped, then tear everything down."""
     if recorder is not None:
         await recorder.start()
     if refresher is not None:
@@ -252,10 +292,6 @@ async def _main(argv: list[str] | None = None) -> int:
         journal.write(records.SessionStopped(reason=reason))
         journal.close()
     return 0
-
-
-def main(argv: list[str] | None = None) -> int:
-    return asyncio.run(_main(argv))
 
 
 if __name__ == "__main__":
