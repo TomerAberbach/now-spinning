@@ -8,7 +8,14 @@ import numpy as np
 import pytest
 
 from record_keeper.config import EinkConfig
-from record_keeper.models import State
+from record_keeper.models import (
+    PlaybackEnded,
+    PlaybackStarted,
+    State,
+    TrackEnded,
+    TrackIdentified,
+    TrackStarted,
+)
 from record_keeper.notify.eink import (
     Card,
     EinkSink,
@@ -26,7 +33,6 @@ from record_keeper.notify.eink.display import (
     _pack_mono,
 )
 from record_keeper.notify.eink.screen import (
-    BLANK_STATES,
     Blank,
     LastPlayed,
     Status,
@@ -53,7 +59,6 @@ from record_keeper.notify.eink.typeset import (
     TITLE_SIZES,
     Typesetter,
 )
-from record_keeper.notify.events import Event
 
 pytest.importorskip("PIL")
 
@@ -78,9 +83,7 @@ PLAYING_CONTEXT = {
 
 
 def playing_event(**overrides):
-    return Event(
-        state=State.PLAYING,
-        previous_state=State.NEEDLE_DOWN,
+    return TrackIdentified(
         occurred_at=datetime.now(UTC),
         now_playing={**PLAYING_CONTEXT, **overrides},
     )
@@ -88,20 +91,19 @@ def playing_event(**overrides):
 
 def unidentified_event():
     """Playing has been entered but ACR hasn't named the track yet."""
-    return Event(
-        state=State.PLAYING,
-        previous_state=State.NEEDLE_DOWN,
-        occurred_at=datetime.now(UTC),
-        now_playing=None,
-    )
+    return TrackStarted(occurred_at=datetime.now(UTC))
 
 
 def status_event(state):
-    return Event(
-        state=state,
-        previous_state=State.PLAYING,
-        occurred_at=datetime.now(UTC),
-    )
+    """The event that puts each status screen up."""
+    at = datetime.now(UTC)
+    return {
+        State.NEEDLE_DOWN: PlaybackStarted(occurred_at=at),
+        State.RUN_OUT_GROOVE: TrackEnded(occurred_at=at, side_ended=True),
+        State.IDLE: PlaybackEnded(occurred_at=at),
+        State.STOPPED: PlaybackEnded(occurred_at=at),
+        State.SILENCE: TrackEnded(occurred_at=at),
+    }[state]
 
 
 def card(**overrides) -> Card:
@@ -526,9 +528,9 @@ def test_the_last_tag_sits_against_the_middle_of_the_wrapped_block(wanted):
     assert tag_mid - first == pytest.approx(last - tag_mid, abs=1)
 
 
-@pytest.mark.parametrize("state", sorted(BLANK_STATES))
-def test_resting_states_leave_the_panel_blank(state):
-    resting = screen(state, playing_event())
+def test_the_resting_state_leaves_the_panel_blank():
+    """Nothing is playing and nothing is held: a white panel retains nothing."""
+    resting = screen(State.IDLE, playing_event())
     frame = Renderer(480, 320, config=EinkConfig()).frame(resting)
 
     assert resting == Blank()  # not even the track that just played

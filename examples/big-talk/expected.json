@@ -2,133 +2,168 @@
   "events": [
     {
       "t": 19.6,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 21.7,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 33.8,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A1",
       "title": "On The Wire"
     },
     {
       "t": 216.4,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 216.4,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 216.4,
+      "event": "track_identified",
       "track": "A2",
       "title": "One Night"
     },
     {
       "t": 397.0,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 397.0,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 397.0,
+      "event": "track_identified",
       "track": "A3",
       "title": "Slow Burn"
     },
     {
       "t": 595.9,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 595.9,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 595.9,
+      "event": "track_identified",
       "track": "A4",
       "title": "What Were You Thinking"
     },
     {
       "t": 789.0,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 789.0,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 789.0,
+      "event": "track_identified",
       "track": "A5",
       "title": "Window"
     },
     {
       "t": 958.6,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A6",
-      "title": "Little Less Over You"
+      "title": "Little Less Over You",
+      "corrects": true
     },
     {
       "t": 1161.3,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 1161.3,
-      "event": "idle"
+      "event": "playback_ended"
     },
     {
       "t": 1202.6,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 1209.8,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 1221.9,
-      "event": "playing",
+      "event": "track_identified",
       "track": "B1",
       "title": "Middle Man"
     },
     {
       "t": 1424.1,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1424.1,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1424.1,
+      "event": "track_identified",
       "track": "B2",
       "title": "Transparent"
     },
     {
       "t": 1627.2,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1627.2,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1627.2,
+      "event": "track_identified",
       "track": "B3",
       "title": "Lucky To Be Stuck With You"
     },
     {
       "t": 1788.9,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1788.9,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1788.9,
+      "event": "track_identified",
       "track": "B4",
       "title": "Static & Noise"
     },
     {
       "t": 2015.9,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2015.9,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2015.9,
+      "event": "track_identified",
       "track": "B5",
       "title": "So Myself"
     },
     {
       "t": 2196.3,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 2200.3,
-      "event": "idle"
+      "event": "playback_ended"
     }
   ],
   "acr_calls": 3,

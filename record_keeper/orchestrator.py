@@ -22,7 +22,7 @@ from .events.album import Album
 from .identify.acrcloud import AcrClient
 from .journal import records
 from .journal.segments import Segmenter
-from .notify.events import EventDispatcher
+from .notify.sinks import EventDispatcher
 
 # How often a growing dropped-block count is worth another journal record.
 # PortAudio can only count over/underruns on its callback thread, and they are

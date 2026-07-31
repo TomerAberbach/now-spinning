@@ -20,7 +20,7 @@ from .config import Config, load_config
 from .identify.acrcloud import AcrClient
 from .journal import records
 from .journal.segments import Segmenter
-from .notify.events import EventDispatcher, EventSink
+from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
 from .orchestrator import Orchestrator
 from .service import ServiceNotifier

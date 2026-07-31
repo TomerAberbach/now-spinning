@@ -25,9 +25,16 @@ import pytest
 pytest.importorskip("PIL")
 
 from record_keeper.config import EinkConfig
-from record_keeper.models import State
+from record_keeper.models import (
+    PlaybackEnded,
+    PlaybackEvent,
+    PlaybackStarted,
+    State,
+    TrackEnded,
+    TrackIdentified,
+    TrackStarted,
+)
 from record_keeper.notify.eink import Held, Renderer, screen_for
-from record_keeper.notify.events import Event
 from tests import goldens
 from tests.paths import EXAMPLES
 
@@ -245,27 +252,27 @@ class _LongestVerb:
         return max(options, key=len)
 
 
-def _playing(track: dict, **overrides) -> Event:
-    return Event(
-        state=State.PLAYING,
-        previous_state=State.NEEDLE_DOWN,
-        occurred_at=datetime.now(UTC),
-        now_playing={**track, **overrides},
+def _playing(track: dict, **overrides) -> PlaybackEvent:
+    return TrackIdentified(
+        occurred_at=datetime.now(UTC), now_playing={**track, **overrides}
     )
 
 
-def _status(state: State, previous: Event | None = None) -> tuple[Event, Event | None]:
-    event = Event(
-        state=state,
-        previous_state=State.PLAYING,
-        occurred_at=datetime.now(UTC),
-    )
+def _status(state: State, previous=None):
+    at = datetime.now(UTC)
+    event = {
+        State.NEEDLE_DOWN: PlaybackStarted(occurred_at=at),
+        State.RUN_OUT_GROOVE: TrackEnded(occurred_at=at, side_ended=True),
+        State.IDLE: PlaybackEnded(occurred_at=at),
+        State.STOPPED: PlaybackEnded(occurred_at=at),
+        State.PLAYING: TrackStarted(occurred_at=at),
+    }[state]
     return event, previous
 
 
 # (label, event, previous event). The previous event only ever supplies the
 # "LAST <track>" line on a status screen.
-_SCREENS: list[tuple[str, Event, Event | None]] = [
+_SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     # -- status screens, with and without a track to look back on ------------
     ("00__needle_down", *_status(State.NEEDLE_DOWN)),
     ("01__idle__blank", *_status(State.IDLE, _playing(_GLORIA))),

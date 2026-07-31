@@ -2,133 +2,168 @@
   "events": [
     {
       "t": 18.9,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 34.1,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 46.2,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A1",
       "title": "(I Wanted) Summer With You"
     },
     {
       "t": 241.7,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 241.7,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 241.7,
+      "event": "track_identified",
       "track": "A2",
       "title": "L.A."
     },
     {
       "t": 429.4,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 429.4,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 429.4,
+      "event": "track_identified",
       "track": "A3",
       "title": "Let Me Hold You"
     },
     {
       "t": 659.9,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 659.9,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 659.9,
+      "event": "track_identified",
       "track": "A4",
       "title": "Let Me Hold You (Reprise)"
     },
     {
       "t": 757.6,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 757.6,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 757.6,
+      "event": "track_identified",
       "track": "A5",
       "title": "Jessie"
     },
     {
       "t": 996.3,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 996.3,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 996.3,
+      "event": "track_identified",
       "track": "A6",
       "title": "Alright"
     },
     {
       "t": 1237.1,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 1241.1,
-      "event": "idle"
+      "event": "playback_ended"
     },
     {
       "t": 1278.9,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 1288.6,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 1300.7,
-      "event": "playing",
+      "event": "track_identified",
       "track": "B1",
       "title": "(I Wanted) Summer With You (Live in L.A.)"
     },
     {
       "t": 1538.9,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1538.9,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1538.9,
+      "event": "track_identified",
       "track": "B2",
       "title": "L.A. (Live in L.A.)"
     },
     {
       "t": 1728.7,
-      "event": "playing",
+      "event": "track_identified",
       "track": "B3",
-      "title": "Let Me Hold You (Live in L.A.)"
+      "title": "Let Me Hold You (Live in L.A.)",
+      "corrects": true
     },
     {
       "t": 2091.9,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2091.9,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2091.9,
+      "event": "track_identified",
       "track": "B4",
       "title": "Jessie (Live in L.A.)"
     },
     {
       "t": 2335.2,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2335.2,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2335.2,
+      "event": "track_identified",
       "track": "B5",
       "title": "Alright (Live in L.A.)"
     },
     {
       "t": 2583.5,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 2587.5,
-      "event": "idle"
+      "event": "playback_ended"
     }
   ],
   "acr_calls": 11,

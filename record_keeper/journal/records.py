@@ -919,13 +919,12 @@ class EventDispatched(Record):
     """
 
     kind = "event.dispatched"
-    state: str
-    previous_state: str
+    event: str
     at: str
     now_playing: dict | None = None
 
     def message(self) -> str:
-        line = f"Event {self.previous_state} -> {self.state}"
+        line = f"Event {self.event}"
         if self.now_playing is None:
             return line
         return (

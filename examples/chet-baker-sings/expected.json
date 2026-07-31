@@ -2,159 +2,203 @@
   "events": [
     {
       "t": 14.3,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 21.0,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 33.1,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A1",
       "title": "That Old Feeling"
     },
     {
       "t": 202.8,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 202.8,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 202.8,
+      "event": "track_identified",
       "track": "A2",
       "title": "It's Always You"
     },
     {
       "t": 430.7,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A3",
-      "title": "Like Someone In Love"
+      "title": "Like Someone In Love",
+      "corrects": true
     },
     {
       "t": 575.6,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A4",
-      "title": "My Ideal"
+      "title": "My Ideal",
+      "corrects": true
     },
     {
       "t": 824.5,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 824.5,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 824.5,
+      "event": "track_identified",
       "track": "A5",
       "title": "I've Never Been In Love Before"
     },
     {
       "t": 1093.7,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1093.7,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1093.7,
+      "event": "track_identified",
       "track": "A6",
       "title": "My Buddy"
     },
     {
       "t": 1310.4,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 1314.4,
-      "event": "idle"
+      "event": "playback_ended"
     },
     {
       "t": 1336.9,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 1343.8,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 1355.9,
-      "event": "playing",
+      "event": "track_identified",
       "track": "B1",
       "title": "But Not For Me"
     },
     {
       "t": 1528.4,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1528.4,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1528.4,
+      "event": "track_identified",
       "track": "B2",
       "title": "Time After Time"
     },
     {
       "t": 1694.6,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1694.6,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1694.6,
+      "event": "track_identified",
       "track": "B3",
       "title": "I Get Along Without You Very Well"
     },
     {
       "t": 1874.9,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1874.9,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1874.9,
+      "event": "track_identified",
       "track": "B4",
       "title": "My Funny Valentine"
     },
     {
       "t": 2014.2,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2014.2,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2014.2,
+      "event": "track_identified",
       "track": "B5",
       "title": "There Will Never Be Another You"
     },
     {
       "t": 2194.3,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2194.3,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2194.3,
+      "event": "track_identified",
       "track": "B6",
       "title": "The Thrill Is Gone"
     },
     {
       "t": 2365.1,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2365.1,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2365.1,
+      "event": "track_identified",
       "track": "B7",
       "title": "I Fall In Love Too Easily"
     },
     {
       "t": 2566.5,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2566.5,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2566.5,
+      "event": "track_identified",
       "track": "B8",
       "title": "Look For The Silver Lining"
     },
     {
       "t": 2739.6,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 2743.6,
-      "event": "idle"
+      "event": "playback_ended"
     }
   ],
   "acr_calls": 4,

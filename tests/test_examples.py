@@ -125,7 +125,8 @@ def _boundary(result) -> list[tuple]:
     return [
         (event["event"], event.get("track"))
         for event in result["events"]
-        if event["event"] == "silence" or event.get("track") == "A2"
+        if (event["event"] == "track_ended" and not event.get("side_ended"))
+        or event.get("track") == "A2"
     ]
 
 
@@ -151,7 +152,7 @@ async def test_a_gap_under_an_identify_is_still_seen():
     prompt = await simulate(example_fixture)
     slow = await simulate(example_fixture, acr_latency_s=ACR_LATENCY_S)
 
-    assert _boundary(prompt) == [("silence", None), ("playing", "A2")]
+    assert _boundary(prompt) == [("track_ended", None), ("track_identified", "A2")]
     assert _boundary(slow) == _boundary(prompt)
 
 

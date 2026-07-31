@@ -2,151 +2,179 @@
   "events": [
     {
       "t": 23.4,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 34.4,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 46.5,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A1",
       "title": "Nausica\u00e4 Of The Valley Of The Wind"
     },
     {
       "t": 636.8,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 636.8,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 636.8,
+      "event": "track_identified",
       "track": "A2",
       "title": "Kiki\u2019s Delivery Service"
     },
     {
       "t": 1187.4,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 1191.4,
-      "event": "idle"
+      "event": "playback_ended"
     },
     {
       "t": 1254.7,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 1276.0,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 1288.1,
-      "event": "playing",
+      "event": "track_identified",
       "track": "B1",
       "title": "Princess Mononoke"
     },
     {
       "t": 1711.2,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1711.2,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1711.2,
+      "event": "track_identified",
       "track": "B2",
       "title": "The Wind Rises"
     },
     {
       "t": 2088.1,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2088.1,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2088.1,
+      "event": "track_identified",
       "track": "B3",
       "title": "Ponyo On The Cliff By The Sea"
     },
     {
       "t": 2661.5,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 2661.5,
-      "event": "idle"
+      "event": "playback_ended"
     },
     {
       "t": 2707.7,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 2709.4,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 2721.5,
-      "event": "playing",
+      "event": "track_identified",
       "track": "C1",
       "title": "Castle In The Sky"
     },
     {
       "t": 3041.6,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 3041.6,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 3041.6,
+      "event": "track_identified",
       "track": "C2",
       "title": "Porco Rosso"
     },
     {
       "t": 3310.2,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 3310.2,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 3310.2,
+      "event": "track_identified",
       "track": "C3",
       "title": "Howl\u2019s Moving Castle"
     },
     {
       "t": 4035.1,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 4035.1,
-      "event": "idle"
+      "event": "playback_ended"
     },
     {
       "t": 4061.7,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 4069.4,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 4081.5,
-      "event": "playing",
+      "event": "track_identified",
       "track": "D1",
       "title": "Spirited Away"
     },
     {
       "t": 4549.4,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 4549.4,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 4549.4,
+      "event": "track_identified",
       "track": "D2",
       "title": "My Neighbor Totoro"
     },
     {
       "t": 5026.0,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 5026.0,
-      "event": "idle"
+      "event": "playback_ended"
     }
   ],
   "acr_calls": 8,

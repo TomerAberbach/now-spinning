@@ -2,135 +2,168 @@
   "events": [
     {
       "t": 15.8,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 25.0,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 37.1,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A1",
       "title": "Mama Bling"
     },
     {
       "t": 259.0,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 259.0,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 259.0,
+      "event": "track_identified",
       "track": "A2",
       "title": "Dogs"
     },
     {
       "t": 484.7,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 484.7,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 484.7,
+      "event": "track_identified",
       "track": "A3",
       "title": "Marbled"
     },
     {
       "t": 748.7,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 748.7,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 748.7,
+      "event": "track_identified",
       "track": "A4",
       "title": "Sex N' Drugs"
     },
     {
       "t": 965.3,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A5",
-      "title": "Mindset"
+      "title": "Mindset",
+      "corrects": true
     },
     {
       "t": 1190.9,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1190.9,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1190.9,
+      "event": "track_identified",
       "track": "A6",
       "title": "Letter For God"
     },
     {
       "t": 1444.1,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 1448.1,
-      "event": "idle"
+      "event": "playback_ended"
     },
     {
       "t": 1506.1,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 1511.1,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 1523.2,
-      "event": "playing",
+      "event": "track_identified",
       "track": "B1",
       "title": "Spacecraft"
     },
     {
       "t": 1686.6,
-      "event": "playing",
+      "event": "track_identified",
       "track": "B2",
-      "title": "So Long"
+      "title": "So Long",
+      "corrects": true
     },
     {
       "t": 1903.6,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1903.6,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1903.6,
+      "event": "track_identified",
       "track": "B3",
       "title": "Somebody To Love"
     },
     {
       "t": 2158.7,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2158.7,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2158.7,
+      "event": "track_identified",
       "track": "B4",
       "title": "Headcase"
     },
     {
       "t": 2420.2,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2420.2,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2420.2,
+      "event": "track_identified",
       "track": "B5",
       "title": "Planes"
     },
     {
       "t": 2671.9,
-      "event": "playing",
+      "event": "track_identified",
       "track": "B6",
-      "title": "Pressure"
+      "title": "Pressure",
+      "corrects": true
     },
     {
       "t": 2905.1,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 2905.1,
-      "event": "idle"
+      "event": "playback_ended"
     }
   ],
   "acr_calls": 14,

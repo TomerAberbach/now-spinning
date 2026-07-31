@@ -7,7 +7,7 @@ import pytest
 from record_keeper import journal
 from record_keeper.audio.capture import AudioStalled
 from record_keeper.config import Config
-from record_keeper.notify.events import EventDispatcher
+from record_keeper.notify.sinks import EventDispatcher
 from record_keeper.orchestrator import Orchestrator
 from tests.events.test_album import SilentSource, dispatcher_with_sink
 

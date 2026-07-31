@@ -1,15 +1,18 @@
 """What the panel shows, parsed from an event once.
 
-An event's ``now_playing`` is the webhook payload's dict: present only while a
-track is identified, every key optional, and nothing in its type tying it to
-the state beside it. Parsing an event into one of the screens below — once, as
-it arrives — is what lets the rest of the module ask a screen what it draws
-instead of re-deriving that from a state and a dict of maybes.
+An event's ``now_playing`` is the webhook payload's dict: every key optional.
+Parsing an event into one of the screens below — once, as it arrives — is what
+lets the rest of the module ask a screen what it draws instead of re-deriving
+that from a dict of maybes.
 
-Every state maps to exactly one kind of screen: a :class:`Card` for a track the
+Every event maps to exactly one kind of screen: a :class:`Card` for a track the
 panel can name, a :class:`Status` for the screens with only an icon and a
 headline, a :class:`Blank` for the resting states, and :class:`Held` for the
 events that leave the panel as it is.
+
+A ``track_started`` holds rather than draws: nothing is known about the track
+yet, and an identification almost always lands a moment later. What the hold
+carries is the fallback for when one never does.
 """
 
 from __future__ import annotations
@@ -17,11 +20,14 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from ...models import State
-from ..events import Event
-
-# States drawn as a blank panel rather than a screen of their own.
-BLANK_STATES = frozenset({State.IDLE, State.STOPPED})
+from ...models import (
+    PlaybackEnded,
+    PlaybackEvent,
+    PlaybackStarted,
+    TrackEnded,
+    TrackIdentified,
+    TrackStarted,
+)
 
 
 def fmt_ms(ms: int) -> str:
@@ -143,26 +149,26 @@ Drawable = Card | Status | Blank
 Screen = Drawable | Held
 
 
-def screen_for(event: Event, context: Event | None) -> Screen:
+def screen_for(event: PlaybackEvent, context: PlaybackEvent | None) -> Screen:
     """The screen an event puts on the panel.
 
     ``context`` is the event whose track a status screen names as last played;
-    only a playing event carries one.
+    only an identified track carries one.
     """
-    match event.state:
-        case State.SILENCE:
-            return Held()
-        case State.IDLE | State.STOPPED:
-            return Blank()
-        case State.NEEDLE_DOWN:
-            return Status(StatusKind.NEEDLE_DOWN, _last_played(context))
-        case State.RUN_OUT_GROOVE:
-            return Status(StatusKind.END_OF_SIDE, _last_played(context))
-        case State.PLAYING:
-            if event.now_playing:
-                return _card(event.now_playing)
+    match event:
+        case TrackIdentified():
+            return _card(event.now_playing)
+        case TrackStarted():
             return Held(Status(StatusKind.UNIDENTIFIED, _last_played(context)))
-    raise ValueError(f"no screen for {event.state}")
+        case TrackEnded(side_ended=True):
+            return Status(StatusKind.END_OF_SIDE, _last_played(context))
+        case TrackEnded():
+            return Held()
+        case PlaybackStarted():
+            return Status(StatusKind.NEEDLE_DOWN, _last_played(context))
+        case PlaybackEnded():
+            return Blank()
+    raise ValueError(f"no screen for {event.type}")
 
 
 def bar(screen: Screen) -> Progress | None:
@@ -220,8 +226,8 @@ def _up_next(np: dict, side: str) -> str | None:
     return nxt.get("track_title") or ""
 
 
-def _last_played(context: Event | None) -> LastPlayed | None:
-    np = context.now_playing if context is not None else None
+def _last_played(context: PlaybackEvent | None) -> LastPlayed | None:
+    np = getattr(context, "now_playing", None) if context is not None else None
     if not np:
         return None
     return LastPlayed(

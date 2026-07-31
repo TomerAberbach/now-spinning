@@ -1,6 +1,6 @@
 """Now-playing display on a Waveshare e-ink panel.
 
-An :class:`~record_keeper.notify.events.EventSink` that draws every state
+An :class:`~record_keeper.notify.sinks.EventSink` that draws every state
 change to an e-paper HAT in a record-sleeve style: the track, album, artist,
 side/position, the next track, and a progress bar when the duration is known;
 a status screen with an icon for every other state.

@@ -31,7 +31,7 @@ from record_keeper.catalog.discogs import Collection
 from record_keeper.config import Config
 from record_keeper.journal.fixture import Fixture, TruthAcr
 from record_keeper.models import Identification
-from record_keeper.notify.events import EventDispatcher
+from record_keeper.notify.sinks import EventDispatcher
 from record_keeper.orchestrator import Orchestrator
 
 
@@ -184,10 +184,15 @@ class _CapturingSink:
         pass
 
     async def handle(self, event, previous) -> None:
-        entry = {"t": round(self._clock["now"], 1), "event": event.state.value}
-        if event.now_playing:
-            entry["track"] = event.now_playing["track_position"]
-            entry["title"] = event.now_playing["track_title"]
+        entry = {"t": round(self._clock["now"], 1), "event": event.type}
+        now_playing = getattr(event, "now_playing", None)
+        if now_playing:
+            entry["track"] = now_playing["track_position"]
+            entry["title"] = now_playing["track_title"]
+        if getattr(event, "corrects", False):
+            entry["corrects"] = True
+        if getattr(event, "side_ended", False):
+            entry["side_ended"] = True
         self.events.append(entry)
 
 

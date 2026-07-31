@@ -4,6 +4,9 @@ A sink reacts to playback events: the webhook POSTer, a now-playing display.
 Implement :class:`EventSink`; the dispatcher hands every event to every sink
 and isolates one sink's failure from the rest.
 
+The events themselves are :mod:`record_keeper.models`' playback vocabulary —
+what happened to the record, not what the level detector saw.
+
 ``handle`` is awaited on the analysis loop and must not block it: slow work
 (network, device I/O) belongs on a task or a thread the sink owns, started
 and stopped with the sink.
@@ -16,25 +19,11 @@ from __future__ import annotations
 
 import traceback
 from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import datetime
 from typing import Protocol
 
 from .. import journal
 from ..journal import records
-from ..models import State
-
-
-@dataclass(frozen=True)
-class Event:
-    """One playback state change, as sinks receive it."""
-
-    state: State  # the state entered
-    previous_state: State
-    occurred_at: datetime  # wall-clock (UTC)
-    # JSON-ready track context (artist, track_title, play_offset_ms, ...);
-    # only a playing event carries one.
-    now_playing: dict | None = None
+from ..models import PlaybackEvent
 
 
 class EventSink(Protocol):
@@ -44,7 +33,9 @@ class EventSink(Protocol):
 
     async def stop(self) -> None: ...
 
-    async def handle(self, event: Event, previous: Event | None) -> None:
+    async def handle(
+        self, event: PlaybackEvent, previous: PlaybackEvent | None
+    ) -> None:
         """React to one event; ``previous`` is the last event dispatched."""
         ...
 
@@ -54,7 +45,7 @@ class EventDispatcher:
 
     def __init__(self, sinks: Sequence[EventSink]):
         self._sinks = list(sinks)
-        self._previous: Event | None = None
+        self._previous: PlaybackEvent | None = None
 
     async def start(self) -> None:
         # Isolated like handle() and stop(): a sink that cannot open its device
@@ -75,13 +66,12 @@ class EventDispatcher:
             except Exception as error:
                 self._failed(sink, "stop", error)
 
-    async def dispatch(self, event: Event) -> None:
+    async def dispatch(self, event: PlaybackEvent) -> None:
         journal.write(
             records.EventDispatched(
-                state=event.state.value,
-                previous_state=event.previous_state.value,
+                event=event.type,
                 at=event.occurred_at.isoformat(),
-                now_playing=event.now_playing,
+                now_playing=getattr(event, "now_playing", None),
             )
         )
         for sink in self._sinks:

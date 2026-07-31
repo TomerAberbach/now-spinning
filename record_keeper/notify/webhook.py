@@ -1,10 +1,10 @@
 """Webhook delivery: build the payload and POST it away from the analysis loop.
 
-An :class:`~record_keeper.notify.events.EventSink` whose background task
+An :class:`~record_keeper.notify.sinks.EventSink` whose background task
 delivers events with exponential backoff, so a flaky network or slow
 webhook never stalls the audio/analysis loop. Payload shape: an ``event``
-object (``type`` plus, for ``playing``, the track context spread inline),
-the previously dispatched ``previous_event``, and ``occurred_at``.
+object (``type`` plus, for ``track_identified``, the track context spread
+inline), the previously dispatched ``previous_event``, and ``occurred_at``.
 """
 
 from __future__ import annotations
@@ -16,18 +16,27 @@ import httpx2
 from .. import journal
 from ..config import OwnedClient, WebhookConfig, http_timeout
 from ..journal import records
-from .events import Event
+from ..models import PlaybackEvent, TrackEnded
 
 
-def _event_object(event: Event) -> dict:
-    return {"type": event.state.value, **(event.now_playing or {})}
+def _event_object(event: PlaybackEvent) -> dict:
+    body = {"type": event.type}
+    if getattr(event, "now_playing", None):
+        body |= event.now_playing
+    if getattr(event, "corrects", False):
+        # This names a different track than the track_started before it, at a
+        # start time in the past: a segue or an arbitration seen late.
+        body["corrects"] = True
+    if isinstance(event, TrackEnded) and event.side_ended:
+        body["side_ended"] = True
+    return body
 
 
 def _event_type(payload: dict) -> str:
     return (payload.get("event") or {}).get("type", "unknown")
 
 
-def build_payload(event: Event, previous: Event | None) -> dict:
+def build_payload(event: PlaybackEvent, previous: PlaybackEvent | None) -> dict:
     """Assemble the JSON body for one event."""
     return {
         "event": _event_object(event),
@@ -72,7 +81,9 @@ class WebhookSink:
             self._worker = None
         await self._http.aclose()
 
-    async def handle(self, event: Event, previous: Event | None) -> None:
+    async def handle(
+        self, event: PlaybackEvent, previous: PlaybackEvent | None
+    ) -> None:
         """Queue an event for delivery, without waiting for it to go out."""
         self._queue.put_nowait(build_payload(event, previous))
 

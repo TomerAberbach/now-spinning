@@ -61,9 +61,9 @@ async def _capture(data) -> list[tuple]:
 
 
 def _desc(event, previous) -> str:
-    prev = previous.state.value if previous is not None else "start"
-    track = (event.now_playing or {}).get("track_position")
-    name = f"{prev}__{event.state.value}"
+    prev = previous.type if previous is not None else "start"
+    track = (getattr(event, "now_playing", None) or {}).get("track_position")
+    name = f"{prev}__{event.type}"
     return f"{name}_{track}" if track else name
 
 

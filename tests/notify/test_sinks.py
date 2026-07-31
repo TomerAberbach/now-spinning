@@ -2,14 +2,16 @@
 
 from datetime import UTC, datetime
 
-from record_keeper.models import State
-from record_keeper.notify.events import Event, EventDispatcher
+from record_keeper.models import PlaybackStarted, TrackStarted
+from record_keeper.notify.sinks import EventDispatcher
 
 
-def event(state, previous_state):
-    return Event(
-        state=state, previous_state=previous_state, occurred_at=datetime.now(UTC)
-    )
+def needle_down():
+    return PlaybackStarted(occurred_at=datetime.now(UTC))
+
+
+def track_started():
+    return TrackStarted(occurred_at=datetime.now(UTC))
 
 
 class CapturingSink:
@@ -23,7 +25,7 @@ class CapturingSink:
         pass
 
     async def handle(self, event, previous):
-        self.seen.append((event.state, previous.state if previous else None))
+        self.seen.append((event.type, previous.type if previous else None))
 
 
 class BrokenSink(CapturingSink):
@@ -35,12 +37,12 @@ async def test_dispatcher_chains_each_event_to_its_predecessor():
     sink = CapturingSink()
     dispatcher = EventDispatcher([sink])
 
-    await dispatcher.dispatch(event(State.NEEDLE_DOWN, State.IDLE))
-    await dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
+    await dispatcher.dispatch(needle_down())
+    await dispatcher.dispatch(track_started())
 
     assert sink.seen == [
-        (State.NEEDLE_DOWN, None),
-        (State.PLAYING, State.NEEDLE_DOWN),
+        ("playback_started", None),
+        ("track_started", "playback_started"),
     ]
 
 
@@ -48,9 +50,9 @@ async def test_failing_sink_does_not_reach_the_others():
     healthy = CapturingSink()
     dispatcher = EventDispatcher([BrokenSink(), healthy])
 
-    await dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
+    await dispatcher.dispatch(track_started())
 
-    assert healthy.seen == [(State.PLAYING, None)]
+    assert healthy.seen == [("track_started", None)]
 
 
 class UnstartableSink(CapturingSink):
@@ -63,10 +65,10 @@ async def test_sink_that_cannot_start_does_not_take_the_session_with_it():
     dispatcher = EventDispatcher([UnstartableSink(), healthy])
 
     await dispatcher.start()
-    await dispatcher.dispatch(event(State.PLAYING, State.NEEDLE_DOWN))
+    await dispatcher.dispatch(track_started())
 
     # A panel that fails to initialize is one output missing. Left to
     # propagate it kills the process before the loop starts, and the service
     # manager restarts into the same failure for as long as the hardware is
     # broken.
-    assert healthy.seen == [(State.PLAYING, None)]
+    assert healthy.seen == [("track_started", None)]

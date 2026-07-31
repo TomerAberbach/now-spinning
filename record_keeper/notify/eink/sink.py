@@ -28,12 +28,11 @@ from dataclasses import dataclass, replace
 from ... import journal
 from ...config import EinkConfig
 from ...journal import records
+from ...models import PlaybackEnded, PlaybackEvent
 from ...offload import to_thread
-from ..events import Event
 from .display import Display, WaveshareDisplay
 from .render import Frame, Renderer
 from .screen import (
-    BLANK_STATES,
     Blank,
     Card,
     Drawable,
@@ -109,7 +108,7 @@ class EinkSink:
         self._painted: _Timed | None = None
         # The last event carrying track context, so a screen that follows a
         # contextless one (run-out after a gap) can still name what just played.
-        self._last_identified: Event | None = None
+        self._last_identified: PlaybackEvent | None = None
         self._partials = 0
         self._asleep = False  # panel put to sleep after a static screen idled
         # A just-entered, not-yet-identified playing screen, held back in case
@@ -159,25 +158,29 @@ class EinkSink:
             # seconds of SPI and belongs nowhere near the loop.
             await to_thread(self._display.close)
 
-    async def handle(self, event: Event, previous: Event | None) -> None:
+    async def handle(
+        self, event: PlaybackEvent, previous: PlaybackEvent | None
+    ) -> None:
         """Queue the latest screen; older unrendered ones drop."""
         self._pending = screen_for(event, self._context_for(event, previous))
         self._wake.set()
 
-    def _context_for(self, event: Event, previous: Event | None) -> Event | None:
+    def _context_for(
+        self, event: PlaybackEvent, previous: PlaybackEvent | None
+    ) -> PlaybackEvent | None:
         """The event a status screen should name as last played.
 
-        Only a playing event carries track context, so the immediate
-        predecessor often has none — a run-out reached through a gap sees the
+        Only an identified track carries context, so the immediate
+        predecessor often has none — a side end reached through a gap sees the
         gap, not the track before it. Falling back to the last event that did
         keeps the "last played" line through those. A blank screen ends the
         run: once the panel clears, nothing carries over to the next record.
         """
-        if event.now_playing:
+        if getattr(event, "now_playing", None):
             self._last_identified = event
-        elif event.state in BLANK_STATES:
+        elif isinstance(event, PlaybackEnded):
             self._last_identified = None
-        elif previous is None or not previous.now_playing:
+        elif previous is None or not getattr(previous, "now_playing", None):
             return self._last_identified
         return previous
 

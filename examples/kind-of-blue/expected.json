@@ -2,77 +2,91 @@
   "events": [
     {
       "t": 22.2,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 42.1,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 54.2,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A1",
       "title": "So What"
     },
     {
       "t": 602.8,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 602.8,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 602.8,
+      "event": "track_identified",
       "track": "A2",
       "title": "Freddie Freeloader"
     },
     {
       "t": 1195.8,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1195.8,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1195.8,
+      "event": "track_identified",
       "track": "A3",
       "title": "Blue In Green"
     },
     {
       "t": 1518.3,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 1522.3,
-      "event": "idle"
+      "event": "playback_ended"
     },
     {
       "t": 1576.9,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 1594.4,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 1606.5,
-      "event": "playing",
+      "event": "track_identified",
       "track": "B1",
       "title": "Flamenco Sketches"
     },
     {
       "t": 2158.0,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 2158.0,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 2158.0,
+      "event": "track_identified",
       "track": "B2",
       "title": "All Blues"
     },
     {
       "t": 2850.3,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 2854.3,
-      "event": "idle"
+      "event": "playback_ended"
     }
   ],
   "acr_calls": 6,

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from .. import journal
 from ..audio.capture import AudioSource
@@ -29,8 +30,17 @@ from ..identify.acrcloud import AcrClient
 from ..identify.scheduler import Answer, IdentifyScheduler, Pending
 from ..journal import records
 from ..journal.segments import Segmenter
-from ..models import Identification, State, Transition
-from ..notify.events import Event, EventDispatcher
+from ..models import (
+    Identification,
+    PlaybackEnded,
+    PlaybackStarted,
+    State,
+    TrackEnded,
+    TrackIdentified,
+    TrackStarted,
+    Transition,
+)
+from ..notify.sinks import EventDispatcher
 from ..offload import to_thread
 from .audio import Signal
 from .tracker import Resume, Tracker
@@ -124,6 +134,11 @@ class Album:
         self._span: _PlaySpan | None = None
         self._machine = StateMachine(config.state, Signal(config, source))
         self._tracker = Tracker()
+        # Whether a track and a side are currently open, so an ending is
+        # announced once however many states the machine passes through to
+        # get there.
+        self._track_open = False
+        self._playing = False
         self._pending_gap: _HeldGap | None = None
         self._pending_run_out: _HeldRunOut | None = None
         # Context already overrun-checked, so one overrun triggers one
@@ -274,7 +289,11 @@ class Album:
         # A verify that confirms the current track needs no update; further
         # ambiguity on that track won't re-ask ACR.
         if self._context_key() != context_before:
-            await self._emit(Transition.now(State.PLAYING, State.PLAYING), now)
+            # A later answer replacing an earlier belief is a correction, not
+            # the fulfilment of the TrackStarted that opened this track.
+            await self._announce_track(
+                datetime.now(UTC), now, corrects=context_before is not None
+            )
         elif context_before is not None:
             self._verified_same = context_before
 
@@ -733,19 +752,52 @@ class Album:
         return True
 
     async def _emit(self, transition: Transition, now: float) -> None:
-        # Only a playing event carries track context; every other state means
-        # nothing is playing, and the last context lives in previous_event.
-        if transition.next is State.PLAYING:
-            event_data = self._tracker.current_snapshot(now=now)
-        else:
-            event_data = None
+        """Say what a transition means, in the vocabulary sinks are owed.
+
+        A state is how the pipeline reasons; what a sink is told is what
+        happened to the record. The two part company at the boundaries: the
+        run-out and a stop both end a track, a stop and the idle that follows
+        it are one ending rather than two, and a resume onto a track the
+        playhead already knows is a start *and* an identification, because a
+        tracklist names it as surely as a fingerprint would.
+        """
+        target, at = transition.next, transition.at
+        if target is State.NEEDLE_DOWN:
+            self._playing = True
+            await self._events.dispatch(PlaybackStarted(occurred_at=at))
+        elif target is State.PLAYING:
+            self._track_open = True
+            await self._events.dispatch(TrackStarted(occurred_at=at))
+            await self._announce_track(at, now)
+        elif target is State.SILENCE:
+            await self._end_track(at, side_ended=False)
+        elif target is State.RUN_OUT_GROOVE:
+            await self._end_track(at, side_ended=True)
+        else:  # stopped, idle: the needle is off the record either way
+            await self._end_track(at, side_ended=True)
+            if self._playing:
+                self._playing = False
+                await self._events.dispatch(PlaybackEnded(occurred_at=at))
+
+    async def _end_track(self, at: datetime, *, side_ended: bool) -> None:
+        if not self._track_open:
+            return
+        self._track_open = False
+        await self._events.dispatch(TrackEnded(occurred_at=at, side_ended=side_ended))
+
+    async def _announce_track(
+        self, at: datetime, now: float, *, corrects: bool = False
+    ) -> None:
+        """Say what is playing, if anything yet knows.
+
+        Sourced from the playhead, which a local advance seeds as completely
+        as an identification does — ``acrid`` is what tells them apart.
+        """
+        snapshot = self._tracker.current_snapshot(now=now)
+        if snapshot is None:
+            return
         await self._events.dispatch(
-            Event(
-                state=transition.next,
-                previous_state=transition.prev,
-                occurred_at=transition.at,
-                now_playing=event_data,
-            )
+            TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
         )
 
     # -- driving ---------------------------------------------------------------

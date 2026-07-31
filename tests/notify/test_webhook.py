@@ -3,8 +3,7 @@
 from datetime import UTC, datetime
 
 from record_keeper.config import WebhookConfig
-from record_keeper.models import State
-from record_keeper.notify.events import Event
+from record_keeper.models import PlaybackEnded, TrackIdentified
 from record_keeper.notify.webhook import WebhookSink, build_payload
 
 TRACK_CONTEXT = {"artist": "Chet Baker", "track_title": "Let's Get Lost"}
@@ -13,26 +12,17 @@ ENABLED = WebhookConfig(enabled=True, url="https://example.com/now-playing")
 
 
 def playing_event():
-    return Event(
-        state=State.PLAYING,
-        previous_state=State.NEEDLE_DOWN,
-        occurred_at=datetime.now(UTC),
-        now_playing=TRACK_CONTEXT,
-    )
+    return TrackIdentified(occurred_at=datetime.now(UTC), now_playing=TRACK_CONTEXT)
 
 
 def stopped_event():
-    return Event(
-        state=State.STOPPED,
-        previous_state=State.PLAYING,
-        occurred_at=datetime.now(UTC),
-    )
+    return PlaybackEnded(occurred_at=datetime.now(UTC))
 
 
 def test_playing_payload_spreads_context_into_event():
     payload = build_payload(playing_event(), None)
 
-    assert payload["event"]["type"] == "playing"
+    assert payload["event"]["type"] == "track_identified"
     assert payload["event"]["artist"] == "Chet Baker"
     assert payload["previous_event"] is None
     assert payload["occurred_at"].endswith("Z")
@@ -41,8 +31,8 @@ def test_playing_payload_spreads_context_into_event():
 def test_non_playing_payload_has_bare_event_and_chained_previous():
     payload = build_payload(stopped_event(), playing_event())
 
-    assert payload["event"] == {"type": "stopped"}
-    assert payload["previous_event"] == {"type": "playing", **TRACK_CONTEXT}
+    assert payload["event"] == {"type": "playback_ended"}
+    assert payload["previous_event"] == {"type": "track_identified", **TRACK_CONTEXT}
 
 
 async def test_sink_queues_payloads_in_order():
@@ -55,8 +45,8 @@ async def test_sink_queues_payloads_in_order():
     first = sink._queue.get_nowait()
     second = sink._queue.get_nowait()
     assert first["previous_event"] is None
-    assert second["previous_event"] == {"type": "playing", **TRACK_CONTEXT}
-    assert second["event"] == {"type": "stopped"}
+    assert second["previous_event"] == {"type": "track_identified", **TRACK_CONTEXT}
+    assert second["event"] == {"type": "playback_ended"}
 
 
 async def test_stop_leaves_a_borrowed_client_open():

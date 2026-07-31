@@ -9,7 +9,7 @@ from record_keeper.catalog.discogs import Match
 from record_keeper.config import Config
 from record_keeper.events.album import Album
 from record_keeper.models import Identification, Release, State, Track, Transition
-from record_keeper.notify.events import EventDispatcher
+from record_keeper.notify.sinks import EventDispatcher
 
 RELEASE = Release(
     discogs_id=1,
@@ -32,7 +32,7 @@ IDENT = Identification(
 
 
 class FakeSink:
-    """Captures dispatched events as (state, now_playing) pairs."""
+    """Captures dispatched events as (type, now_playing) pairs."""
 
     def __init__(self):
         self.sent = []
@@ -44,7 +44,7 @@ class FakeSink:
         pass
 
     async def handle(self, event, previous):
-        self.sent.append((event.state, event.now_playing))
+        self.sent.append((event.type, getattr(event, "now_playing", None)))
 
 
 def dispatcher_with_sink():
@@ -58,7 +58,19 @@ def seeded_album():
     album._tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
     )
+    _already_playing(album)
     return album, notifier
+
+
+def _already_playing(album):
+    """Put the album where a seeded tracker implies it is: mid-track.
+
+    A live session reaches here through the transitions that open a side and
+    a track, which is what tells an ending it has something to end. These
+    tests start from the middle, so they have to say so.
+    """
+    album._playing = True
+    album._track_open = True
 
 
 async def gap_at(album, now):
@@ -100,9 +112,9 @@ async def test_real_gap_advancing_track_emits_gap_then_playing():
     await gap_at(album, now=201.0)
     await resume_at(album, now=205.0)
 
-    states = [state for state, _ in notifier.sent]
-    assert states == [State.SILENCE, State.PLAYING]
-    playing_data = notifier.sent[1][1]
+    states = [kind for kind, _ in notifier.sent]
+    assert states == ["track_ended", "track_started", "track_identified"]
+    playing_data = notifier.sent[2][1]
     assert playing_data["track_title"] == "Two"
 
 
@@ -137,8 +149,8 @@ async def test_gap_escalating_to_stopped_emits_gap_first():
     await gap_at(album, now=10.0)
     await album._handle(Transition.now(State.SILENCE, State.STOPPED), 18.0)
 
-    states = [state for state, _ in notifier.sent]
-    assert states == [State.SILENCE, State.STOPPED]
+    states = [kind for kind, _ in notifier.sent]
+    assert states == ["track_ended", "playback_ended"]
 
 
 # -- score gating with the collection as a prior -------------------------------
@@ -390,8 +402,8 @@ async def test_advance_into_durationless_track_spends_its_identify():
 
     assert album._tracker.now_playing.track.position == "A2"
     assert album._identify.pending is not None
-    states = [state for state, _ in notifier.sent]
-    assert states == [State.SILENCE, State.PLAYING]
+    states = [kind for kind, _ in notifier.sent]
+    assert states == ["track_ended", "track_started", "track_identified"]
 
 
 class _RecordingSource(_FakeSource):
@@ -542,6 +554,7 @@ def unseeded_album(ident, match_track=RELEASE.tracks[0], durations=None):
         durations=durations,
     )
     album._machine.state = State.PLAYING
+    _already_playing(album)
     return album, notifier
 
 
@@ -579,8 +592,8 @@ async def test_contextless_gap_dropped_when_identified_track_predates_it():
     await resume_at(album, now=37.0)
     await poll_identify(album, 50.0)  # seeds started_at = 50 - 27 = 23
 
-    states = [state for state, _ in notifier.sent]
-    assert states == [State.PLAYING]
+    states = [kind for kind, _ in notifier.sent]
+    assert states == ["track_identified"]
     assert notifier.sent[0][1]["track_title"] == "One"
 
 
@@ -595,9 +608,9 @@ async def test_contextless_gap_emitted_when_identified_track_starts_after_it():
     await resume_at(album, now=37.0)
     await poll_identify(album, 50.0)  # seeds started_at = 50 - 12 = 38
 
-    states = [state for state, _ in notifier.sent]
-    assert states == [State.SILENCE, State.PLAYING]
-    assert notifier.sent[1][1]["track_title"] == "One"
+    states = [kind for kind, _ in notifier.sent]
+    assert states == ["track_ended", "track_started", "track_identified"]
+    assert notifier.sent[2][1]["track_title"] == "One"
 
 
 async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience():
@@ -609,8 +622,10 @@ async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience():
     await poll_identify(album, 67.0)
     await poll_identify(album, 91.0)  # third attempt: stop withholding
 
-    states = [state for state, _ in notifier.sent]
-    assert states == [State.SILENCE, State.PLAYING]
+    states = [kind for kind, _ in notifier.sent]
+    # Nothing ever named the track, so the start goes out unaccompanied;
+    # the panel waits out its grace and says so.
+    assert states == ["track_ended", "track_started"]
     # Identification carries on with the rest of its budget.
     assert album._identify.pending is not None
 
@@ -646,9 +661,9 @@ async def test_seeded_boundary_gap_emitted_when_acr_finds_the_next_track():
     await resume_at(album, now=205.0)
     await poll_identify(album, 217.0)
 
-    states = [state for state, _ in notifier.sent]
-    assert states == [State.SILENCE, State.PLAYING]
-    assert notifier.sent[1][1]["track_title"] == "Two"
+    states = [kind for kind, _ in notifier.sent]
+    assert states == ["track_ended", "track_started", "track_identified"]
+    assert notifier.sent[2][1]["track_title"] == "Two"
 
 
 async def test_spurious_gap_resumes_the_paused_identify_with_its_budget():
@@ -730,8 +745,8 @@ async def test_run_out_surviving_its_window_is_announced():
     await album._poll_run_out(111.0)  # within the window: still held
     await album._poll_run_out(112.5)
 
-    states = [state for state, _ in notifier.sent]
-    assert states == [State.RUN_OUT_GROOVE]
+    states = [kind for kind, _ in notifier.sent]
+    assert states == ["track_ended"]
 
 
 async def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap():
@@ -742,8 +757,8 @@ async def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap():
     await gap_at(album, now=40.0)  # quiet again: one continuous gap
     await album._handle(Transition.now(State.SILENCE, State.STOPPED), 50.0)
 
-    states = [state for state, _ in notifier.sent]
-    assert states == [State.SILENCE, State.STOPPED]
+    states = [kind for kind, _ in notifier.sent]
+    assert states == ["track_ended", "playback_ended"]
 
 
 class SilentSource:
@@ -852,7 +867,7 @@ async def test_a_record_the_refresh_turns_up_is_matched_without_asking_acr_again
     await album._poll_new_releases(now=5.0)
 
     assert album._tracker.now_playing.track.title == "One"
-    assert [state for state, _ in notifier.sent] == [State.PLAYING]
+    assert [kind for kind, _ in notifier.sent] == ["track_identified"]
     assert acr.calls == 1
 
 

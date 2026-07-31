@@ -2,87 +2,105 @@
   "events": [
     {
       "t": 9.4,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 16.3,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 28.4,
-      "event": "playing",
+      "event": "track_identified",
       "track": "A1",
       "title": "Stuck On The Puzzle (Intro)"
     },
     {
       "t": 79.2,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 79.2,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 79.2,
+      "event": "track_identified",
       "track": "A2",
       "title": "Hiding Tonight"
     },
     {
       "t": 266.4,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 266.4,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 266.4,
+      "event": "track_identified",
       "track": "A3",
       "title": "Glass In The Park"
     },
     {
       "t": 498.7,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 502.7,
-      "event": "idle"
+      "event": "playback_ended"
     },
     {
       "t": 521.5,
-      "event": "needle_down"
+      "event": "playback_started"
     },
     {
       "t": 529.6,
-      "event": "playing"
+      "event": "track_started"
     },
     {
       "t": 541.7,
-      "event": "playing",
+      "event": "track_identified",
       "track": "B4",
       "title": "It\u2019s Hard To Get Around The Wind"
     },
     {
       "t": 786.6,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 786.6,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 786.6,
+      "event": "track_identified",
       "track": "B5",
       "title": "Stuck On The Puzzle"
     },
     {
       "t": 1001.3,
-      "event": "silence"
+      "event": "track_ended"
     },
     {
       "t": 1001.3,
-      "event": "playing",
+      "event": "track_started"
+    },
+    {
+      "t": 1001.3,
+      "event": "track_identified",
       "track": "B6",
       "title": "Piledriver Waltz"
     },
     {
       "t": 1198.2,
-      "event": "run_out_groove"
+      "event": "track_ended",
+      "side_ended": true
     },
     {
       "t": 1202.2,
-      "event": "idle"
+      "event": "playback_ended"
     }
   ],
   "acr_calls": 6,
