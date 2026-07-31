@@ -18,8 +18,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 # Full-scale reference for 16-bit signed PCM.
 _FULL_SCALE = 32768.0
@@ -33,7 +35,7 @@ SILENCE_FLOOR_DBFS = -120.0
 MUSIC_BAND_HZ = (300.0, 5000.0)
 
 
-def rms_dbfs(frame: np.ndarray) -> float:
+def rms_dbfs(frame: NDArray[Any]) -> float:
     """Return the RMS level of a PCM frame in dBFS.
 
     Accepts mono or multi-channel int16/float arrays. Multi-channel input is
@@ -56,7 +58,7 @@ def rms_dbfs(frame: np.ndarray) -> float:
 @lru_cache(maxsize=8)
 def _spectrum_constants(
     size: int, sample_rate: int, band: tuple[float, float]
-) -> tuple[np.ndarray, np.ndarray, float]:
+) -> tuple[NDArray[np.float64], NDArray[np.bool_], float]:
     """The window, band mask, and window power for a given frame length.
 
     None of the three depends on the audio, and the analysis loop measures the
@@ -71,7 +73,7 @@ def _spectrum_constants(
 
 
 def band_rms_dbfs(
-    frame: np.ndarray,
+    frame: NDArray[Any],
     sample_rate: int,
     band: tuple[float, float] = MUSIC_BAND_HZ,
 ) -> float:

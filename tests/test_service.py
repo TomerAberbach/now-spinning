@@ -2,6 +2,7 @@
 
 import socket
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -10,14 +11,14 @@ from record_keeper.service import ServiceNotifier
 
 
 @pytest.fixture
-def short_tmp_path():
+def short_tmp_path() -> Iterator[Path]:
     """A temp dir short enough for a unix socket path (~100 char limit)."""
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
         yield Path(directory)
 
 
 @pytest.fixture
-def manager(short_tmp_path):
+def manager(short_tmp_path: Path) -> Iterator[socket.socket]:
     """A socket standing in for the service manager's notify socket."""
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     sock.bind(str(short_tmp_path / "notify"))
@@ -26,8 +27,8 @@ def manager(short_tmp_path):
     sock.close()
 
 
-def messages(sock) -> list[str]:
-    received = []
+def messages(sock: socket.socket) -> list[str]:
+    received: list[str] = []
     while True:
         try:
             received.append(sock.recv(64).decode("utf-8"))
@@ -35,14 +36,16 @@ def messages(sock) -> list[str]:
             return received
 
 
-def notifier_for(sock, *, watchdog_us: str | None = None) -> ServiceNotifier:
-    env = {"NOTIFY_SOCKET": sock.getsockname()}
+def notifier_for(
+    sock: socket.socket, *, watchdog_us: str | None = None
+) -> ServiceNotifier:
+    env = {"NOTIFY_SOCKET": str(sock.getsockname())}
     if watchdog_us is not None:
         env["WATCHDOG_USEC"] = watchdog_us
     return ServiceNotifier(env)
 
 
-def test_readiness_reaches_the_manager(manager):
+def test_readiness_reaches_the_manager(manager: socket.socket) -> None:
     notifier = notifier_for(manager)
 
     notifier.ready()
@@ -50,7 +53,9 @@ def test_readiness_reaches_the_manager(manager):
     assert messages(manager) == ["READY=1"]
 
 
-def test_pings_are_rationed_to_a_quarter_of_the_watchdog_deadline(manager):
+def test_pings_are_rationed_to_a_quarter_of_the_watchdog_deadline(
+    manager: socket.socket,
+) -> None:
     notifier = notifier_for(manager, watchdog_us="60000000")  # 60 s deadline
 
     notifier.ping(now=1000.0)
@@ -62,7 +67,7 @@ def test_pings_are_rationed_to_a_quarter_of_the_watchdog_deadline(manager):
     assert messages(manager) == ["WATCHDOG=1", "WATCHDOG=1"]
 
 
-def test_no_watchdog_configured_sends_no_pings(manager):
+def test_no_watchdog_configured_sends_no_pings(manager: socket.socket) -> None:
     notifier = notifier_for(manager)
 
     notifier.ping(now=1000.0)
@@ -71,7 +76,7 @@ def test_no_watchdog_configured_sends_no_pings(manager):
     assert messages(manager) == []
 
 
-def test_running_outside_a_service_manager_is_a_no_op():
+def test_running_outside_a_service_manager_is_a_no_op() -> None:
     notifier = ServiceNotifier({})
 
     notifier.ready()
@@ -82,8 +87,8 @@ def test_running_outside_a_service_manager_is_a_no_op():
 
 
 def test_a_manager_that_stopped_listening_does_not_take_the_process_down(
-    short_tmp_path,
-):
+    short_tmp_path: Path,
+) -> None:
     notifier = ServiceNotifier(
         {"NOTIFY_SOCKET": str(short_tmp_path / "nobody-is-here")}
     )
@@ -93,7 +98,9 @@ def test_a_manager_that_stopped_listening_does_not_take_the_process_down(
     assert notifier.enabled
 
 
-def test_pings_are_left_to_the_process_the_deadline_names(manager):
+def test_pings_are_left_to_the_process_the_deadline_names(
+    manager: socket.socket,
+) -> None:
     notifier = ServiceNotifier(
         {
             "NOTIFY_SOCKET": manager.getsockname(),
@@ -107,7 +114,9 @@ def test_pings_are_left_to_the_process_the_deadline_names(manager):
     assert messages(manager) == []
 
 
-def test_shutdown_is_announced_once_however_often_it_is_reported(manager):
+def test_shutdown_is_announced_once_however_often_it_is_reported(
+    manager: socket.socket,
+) -> None:
     notifier = notifier_for(manager)
 
     notifier.stopping()  # from the signal handler, before teardown

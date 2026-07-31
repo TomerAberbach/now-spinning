@@ -27,6 +27,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from ..models import Release, Track
 from . import records
@@ -72,7 +73,7 @@ class Segmenter:
         *,
         keep: int,
         version: str,
-        config: dict,
+        config: dict[str, Any],
         wav: str | None = None,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),

@@ -20,6 +20,8 @@ example's ``session.started``: a threshold change has to show up as an
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
+from typing import Any, ParamSpec, TypeAlias, TypeVar
 from unittest import mock
 
 import numpy as np
@@ -27,12 +29,23 @@ import numpy as np
 import record_keeper.events.album as _album
 import record_keeper.events.audio as _audio
 import record_keeper.identify.scheduler as _scheduler
+from record_keeper.audio import Pcm
 from record_keeper.catalog.discogs import Collection
+from record_keeper.catalog.durations import DurationCache
 from record_keeper.config import Config
+from record_keeper.events.turntable import StateMachine
 from record_keeper.journal.fixture import Fixture, TruthAcr
-from record_keeper.models import Identification
-from record_keeper.notify.sinks import EventDispatcher
+from record_keeper.journal.segments import Segmenter
+from record_keeper.models import Identification, PlaybackEvent
+from record_keeper.notify.sinks import EventDispatcher, EventSink
 from record_keeper.orchestrator import Orchestrator
+
+# The replay clock: one mutable cell the driver advances and the stubs read.
+Clock: TypeAlias = "dict[str, float]"
+
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
+_SinkT = TypeVar("_SinkT", bound=EventSink)
 
 
 class _TruthAcr:
@@ -62,7 +75,7 @@ class _TruthAcr:
 
     _UNRECORDED_SCORE = 95
 
-    def __init__(self, clock: dict, fixture: Fixture):
+    def __init__(self, clock: Clock, fixture: Fixture):
         self._clock = clock
         self._fixture = fixture
         self._asked: dict[str, int] = {}
@@ -134,7 +147,7 @@ class _LatentAcr(_TruthAcr):
     was captured, so the answer is about the audio actually sent.
     """
 
-    def __init__(self, clock: dict, fixture: Fixture, latency_s: float):
+    def __init__(self, clock: Clock, fixture: Fixture, latency_s: float):
         super().__init__(clock, fixture)
         self._latency_s = latency_s
 
@@ -146,7 +159,7 @@ class _LatentAcr(_TruthAcr):
         return self._answer_about(captured_at)
 
 
-async def _inline(fn, *args, **kwargs):
+async def _inline(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
     """Stand in for :func:`~record_keeper.offload.to_thread`, without a thread.
 
     What the orchestrator offloads here is pure and fast — building a clip
@@ -173,9 +186,9 @@ async def _settle() -> None:
 
 
 class _CapturingSink:
-    def __init__(self, clock: dict):
+    def __init__(self, clock: Clock):
         self._clock = clock
-        self.events: list[dict] = []
+        self.events: list[dict[str, Any]] = []
 
     async def start(self) -> None:
         pass
@@ -183,7 +196,9 @@ class _CapturingSink:
     async def stop(self) -> None:
         pass
 
-    async def handle(self, event, previous) -> None:
+    async def handle(
+        self, event: PlaybackEvent, previous: PlaybackEvent | None
+    ) -> None:
         entry = {"t": round(self._clock["now"], 1), "event": event.type}
         now_playing = getattr(event, "now_playing", None)
         if now_playing:
@@ -197,8 +212,13 @@ class _CapturingSink:
 
 
 async def drive(
-    fixture: Fixture, make_sink, *, durations=None, segments=None, acr_latency_s=0.0
-):
+    fixture: Fixture,
+    make_sink: Callable[[Clock], _SinkT],
+    *,
+    durations: DurationCache | None = None,
+    segments: Segmenter | None = None,
+    acr_latency_s: float = 0.0,
+) -> tuple[_SinkT, _TruthAcr, StateMachine]:
     """Replay an example a block at a time, into ``make_sink``.
 
     Returns ``(sink, acr, machine)`` once the level trace is exhausted.
@@ -207,7 +227,7 @@ async def drive(
     so an identification is outstanding across several blocks rather than
     answering in the instant it was asked.
     """
-    clock = {"now": 0.0}
+    clock: Clock = {"now": 0.0}
     levels = fixture.levels
     block_s = fixture.block_ms / 1000.0
     acr = (
@@ -226,23 +246,23 @@ async def drive(
         stalled = False
         overruns = 0
 
-        def __init__(self):
+        def __init__(self) -> None:
             self.finished = False
 
-        def start(self):
+        def start(self) -> None:
             pass
 
-        def stop(self):
+        def stop(self) -> None:
             pass
 
-        def read_latest(self, frames):
+        def read_latest(self, frames: int) -> Pcm:
             # The recorded levels drive band_rms_dbfs (stubbed); the frame only has
             # to exist. Exhaust the source once the last level is reached.
             if _index() >= len(levels) - 1:
                 self.finished = True
             return np.zeros((max(1, frames), self.channels), dtype=np.int16)
 
-        def read_seconds(self, seconds):
+        def read_seconds(self, seconds: float) -> Pcm:
             return np.zeros((10, self.channels), dtype=np.int16)  # ACR stub ignores it
 
     source = _LevelSource()
@@ -258,10 +278,11 @@ async def drive(
 
     # The clock is set to an exact multiple of the block rather than
     # accumulated — accumulating 0.1s drifts and shifts rounded event times.
+    def traced_level(frame: Pcm, rate: int) -> float:
+        return levels[_index()]
+
     with (
-        mock.patch.object(
-            _audio, "band_rms_dbfs", lambda frame, rate: levels[_index()]
-        ),
+        mock.patch.object(_audio, "band_rms_dbfs", traced_level),
         mock.patch.object(_album, "to_thread", _inline),
         mock.patch.object(_scheduler, "to_thread", _inline),
     ):
@@ -279,7 +300,12 @@ async def drive(
     return sink, acr, orchestrator._album._machine
 
 
-async def simulate(fixture: Fixture, *, durations=None, acr_latency_s=0.0) -> dict:
+async def simulate(
+    fixture: Fixture,
+    *,
+    durations: DurationCache | None = None,
+    acr_latency_s: float = 0.0,
+) -> dict[str, Any]:
     """Run one example through the pipeline; return its observable output."""
     sink, acr, machine = await drive(
         fixture, _CapturingSink, durations=durations, acr_latency_s=acr_latency_s

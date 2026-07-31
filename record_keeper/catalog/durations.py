@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import median
+from typing import Any, cast
 
 from .. import journal
 from ..journal import records
@@ -42,22 +43,35 @@ class _Observation:
     at: str  # ISO timestamp of the session that measured it
 
 
+def _mapping(value: object) -> dict[str, Any] | None:
+    """A JSON object as a string-keyed mapping; None for anything else."""
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else None
+
+
 def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
     """Parse the cache file, dropping malformed entries."""
-    if not isinstance(raw, dict):
+    cached = _mapping(raw)
+    if cached is None:
         return {}
     data: dict[str, dict[str, list[_Observation]]] = {}
-    for release_id, positions in raw.items():
-        if not isinstance(positions, dict):
+    for release_id, positions in cached.items():
+        tracks = _mapping(positions)
+        if tracks is None:
             continue
-        for position, observations in positions.items():
+        for position, observations in tracks.items():
             if not isinstance(observations, list):
                 continue
-            parsed = [
-                _Observation(observed_ms=o["observed_ms"], at=str(o.get("at", "")))
-                for o in observations
-                if isinstance(o, dict) and isinstance(o.get("observed_ms"), int)
-            ]
+            parsed: list[_Observation] = []
+            for entry in cast("list[Any]", observations):
+                fields = _mapping(entry)
+                if fields is None or not isinstance(fields.get("observed_ms"), int):
+                    continue
+                parsed.append(
+                    _Observation(
+                        observed_ms=fields["observed_ms"],
+                        at=str(fields.get("at", "")),
+                    )
+                )
             if parsed:
                 data.setdefault(release_id, {})[position] = parsed[-_MAX_OBSERVATIONS:]
     return data
@@ -128,7 +142,7 @@ class DurationCache:
         authoritative, so a bad observation can't silently degrade tracking.
         The report is where disagreements surface.
         """
-        result = []
+        result: list[Release] = []
         for release in releases:
             tracks = tuple(
                 replace(t, duration_ms=observed)
@@ -163,9 +177,9 @@ def build_report(
     ``releases`` must be the raw Discogs view (pre-overlay), or filled-in
     blanks would read as agreement.
     """
-    report = []
+    report: list[tuple[Release, list[ReportRow]]] = []
     for release in releases:
-        rows = []
+        rows: list[ReportRow] = []
         for track in release.tracks:
             observed = cache.observed_ms(release.discogs_id, track.position)
             if observed is None:
@@ -197,7 +211,7 @@ def _mmss(ms: int | None) -> str:
 def format_report(report: list[tuple[Release, list[ReportRow]]]) -> str:
     if not report:
         return "All observed durations agree with Discogs."
-    lines = []
+    lines: list[str] = []
     for release, rows in report:
         lines.append(f"{release.artist} — {release.title} ({release.discogs_id})")
         for row in rows:

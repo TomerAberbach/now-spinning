@@ -19,19 +19,25 @@ catching layout regressions.
 from __future__ import annotations
 
 import random
+from collections.abc import Iterator
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PIL")
 
+from PIL.Image import Image
+
 from record_keeper.config import EinkConfig
 from record_keeper.journal import fixture
-from record_keeper.notify.eink import Held, Renderer, screen_for
+from record_keeper.journal.fixture import Fixture
+from record_keeper.models import PlaybackEvent, TrackIdentified
+from record_keeper.notify.eink import Card, Held, Renderer, screen_for
 from record_keeper.notify.eink.screen import bar
 from tests import goldens
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
-from tests.replay import drive
+from tests.replay import Clock, drive
 
 _W, _H = 960, 680
 _BAR_TICK_S = 120  # sample a playing track's bar this often, to show it advance
@@ -39,30 +45,39 @@ _BAR_TICK_S = 120  # sample a playing track's bar this often, to show it advance
 EXAMPLES = sorted(p.parent for p in _EXAMPLES_DIR.glob("*/data.jsonl"))
 
 
-async def _capture(data) -> list[tuple]:
+Captured = list[tuple[PlaybackEvent, PlaybackEvent | None, float]]
+
+
+async def _capture(data: Fixture) -> Captured:
     """Every (event, previous, wall-clock t) the pipeline dispatches."""
-    captured: list[tuple] = []
+    captured: Captured = []
 
     class _Sink:
-        def __init__(self, clock):
+        def __init__(self, clock: Clock):
             self._clock = clock
 
-        async def start(self):
+        async def start(self) -> None:
             pass
 
-        async def stop(self):
+        async def stop(self) -> None:
             pass
 
-        async def handle(self, event, previous):
+        async def handle(
+            self, event: PlaybackEvent, previous: PlaybackEvent | None
+        ) -> None:
             captured.append((event, previous, self._clock["now"]))
 
     await drive(data, _Sink)
     return captured
 
 
-def _desc(event, previous) -> str:
+def _desc(event: PlaybackEvent, previous: PlaybackEvent | None) -> str:
     prev = previous.type if previous is not None else "start"
-    track = (getattr(event, "now_playing", None) or {}).get("track_position")
+    track = (
+        event.now_playing.get("track_position")
+        if isinstance(event, TrackIdentified)
+        else None
+    )
     name = f"{prev}__{event.type}"
     return f"{name}_{track}" if track else name
 
@@ -72,7 +87,7 @@ def _at(offset_ms: int) -> str:
     return f"__at{total // 60:02d}m{total % 60:02d}s"
 
 
-def _screens(captured):
+def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
     """Yield (label, PIL image) for every screen the panel would show.
 
     Labels carry a running index, so lexicographic order is chronological.
@@ -98,9 +113,11 @@ def _screens(captured):
         shown = progress.elapsed_ms
         k = 1
         while t + k * _BAR_TICK_S < end:
+            assert isinstance(screen, Card)
             ticked = replace(
                 screen, progress=progress.advanced_by(k * _BAR_TICK_S * 1000)
             )
+            assert ticked.progress is not None
             if ticked.progress.elapsed_ms <= shown:
                 break  # bar is full; no more movement to show
             yield (
@@ -115,7 +132,7 @@ def _screens(captured):
 @pytest.mark.parametrize(
     "example", EXAMPLES or [None], ids=[e.name for e in EXAMPLES] or ["no-examples"]
 )
-async def test_transition_snapshots(example):
+async def test_transition_snapshots(example: Path | None) -> None:
     if example is None:
         pytest.skip("no examples recorded yet")
     captured = await _capture(fixture.load(example / "data.jsonl"))

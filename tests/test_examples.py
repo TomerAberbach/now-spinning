@@ -5,6 +5,8 @@ see examples/readme.md.
 """
 
 import json
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -19,7 +21,7 @@ EXAMPLES = sorted(path.parent for path in _EXAMPLES_DIR.glob("*/data.jsonl"))
 @pytest.mark.parametrize(
     "example", EXAMPLES or [None], ids=[e.name for e in EXAMPLES] or ["no-examples"]
 )
-async def test_example_reproduces_expected_output(example):
+async def test_example_reproduces_expected_output(example: Path | None) -> None:
     if example is None:
         pytest.skip("no examples recorded yet")
     expected = json.loads((example / "expected.json").read_text())
@@ -29,7 +31,7 @@ async def test_example_reproduces_expected_output(example):
     assert result == expected
 
 
-async def test_recorded_acr_answers_are_replayed_in_the_order_they_were_given():
+async def test_recorded_acr_answers_are_replayed_in_the_order_they_were_given() -> None:
     example_fixture = fixture.Fixture(
         release=Release(
             discogs_id=1,
@@ -51,13 +53,16 @@ async def test_recorded_acr_answers_are_replayed_in_the_order_they_were_given():
     answers = [await acr.identify(b"") for _ in range(3)]
 
     assert answers[0] is None  # ACR matched nothing that time
-    assert [a.score for a in answers[1:]] == [31, 88]
-    assert answers[2].album == "Marbled Remixes"
+    named = [a for a in answers[1:] if a is not None]
+    assert [a.score for a in named] == [31, 88]
+    assert named[1].album == "Marbled Remixes"
     # Asked once more than the session was, the last answer stands.
-    assert (await acr.identify(b"")).score == 88
+    again = await acr.identify(b"")
+    assert again is not None
+    assert again.score == 88
 
 
-async def test_a_track_the_session_never_asked_about_answers_confidently():
+async def test_a_track_the_session_never_asked_about_answers_confidently() -> None:
     example_fixture = fixture.Fixture(
         release=Release(
             discogs_id=1,
@@ -72,6 +77,7 @@ async def test_a_track_the_session_never_asked_about_answers_confidently():
 
     answer = await _TruthAcr({"now": 12.0}, example_fixture).identify(b"")
 
+    assert answer is not None
     assert (answer.title, answer.album) == ("Mama Bling", "Marbled")
     assert answer.score == 95
     assert answer.play_offset_ms == 12_000
@@ -85,7 +91,7 @@ MUSIC_DBFS = -30.0
 ACR_LATENCY_S = 4.0
 
 
-def _side_with_its_gap_under_the_identify():
+def _side_with_its_gap_under_the_identify() -> fixture.Fixture:
     """A side whose first inter-track gap opens as the identify goes out.
 
     Identification is scheduled a sample after playback is confirmed, so a
@@ -120,7 +126,7 @@ def _side_with_its_gap_under_the_identify():
     )
 
 
-def _boundary(result) -> list[tuple]:
+def _boundary(result: dict[str, Any]) -> list[tuple[str, str | None]]:
     """The gap and the track it led into, as the sinks were told about them."""
     return [
         (event["event"], event.get("track"))
@@ -130,7 +136,7 @@ def _boundary(result) -> list[tuple]:
     ]
 
 
-async def test_a_gap_under_an_identify_is_still_seen():
+async def test_a_gap_under_an_identify_is_still_seen() -> None:
     """A round trip must not cost the gap it happens to span.
 
     While an identification blocked the loop no audio was measured at all,
@@ -156,7 +162,7 @@ async def test_a_gap_under_an_identify_is_still_seen():
     assert _boundary(slow) == _boundary(prompt)
 
 
-async def test_scripted_acr_failures_are_survived_by_retries():
+async def test_scripted_acr_failures_are_survived_by_retries() -> None:
     # Same session, but ACR misses the first two calls and scores the third
     # low-but-in-collection (the real Marbled session): the retry budget
     # and the collection-score rescue must still identify track one.

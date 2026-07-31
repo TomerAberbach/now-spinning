@@ -1,12 +1,15 @@
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from record_keeper.catalog.discogs import Collection, _primary_artist
+from record_keeper.config import DiscogsConfig
 from record_keeper.models import Identification, Release, Track
 
 
-def _release():
+def _release() -> Release:
     tracks = (
         Track("A1", "A", 1, "Speak to Me", 67000),
         Track("A2", "A", 2, "Breathe (In the Air)", 163000),
@@ -21,7 +24,7 @@ def _release():
     )
 
 
-def _collection():
+def _collection() -> Collection:
     other = Release(
         discogs_id=999,
         title="Abbey Road",
@@ -31,7 +34,7 @@ def _collection():
     return Collection([_release(), other])
 
 
-def _ident(artist, title):
+def _ident(artist: str, title: str) -> Identification:
     return Identification(
         title=title,
         artist=artist,
@@ -43,46 +46,48 @@ def _ident(artist, title):
     )
 
 
-def test_primary_artist_strips_discogs_disambiguation_suffix():
+def test_primary_artist_strips_discogs_disambiguation_suffix() -> None:
     release = SimpleNamespace(artists=[SimpleNamespace(name="Couch (15)")])
 
     assert _primary_artist(release) == "Couch"
 
 
-def test_primary_artist_keeps_non_numeric_parentheticals():
+def test_primary_artist_keeps_non_numeric_parentheticals() -> None:
     release = SimpleNamespace(artists=[SimpleNamespace(name="Sunny Day (Real Estate)")])
 
     assert _primary_artist(release) == "Sunny Day (Real Estate)"
 
 
-def test_exact_match_resolves_track():
+def test_exact_match_resolves_track() -> None:
     match = _collection().match(_ident("Pink Floyd", "Money"), threshold=0.7)
     assert match is not None
     assert match.release.discogs_id == 123456
+    assert match is not None
     assert match.track.position == "B1"
+    assert match is not None
     assert match.score >= 0.7
 
 
-def test_fuzzy_match_tolerates_minor_differences():
+def test_fuzzy_match_tolerates_minor_differences() -> None:
     match = _collection().match(_ident("Pink Floyd", "Breathe"), threshold=0.6)
     assert match is not None
     assert match.track.position == "A2"
 
 
-def test_no_match_below_threshold_returns_none():
+def test_no_match_below_threshold_returns_none() -> None:
     match = _collection().match(
         _ident("Completely Different", "Unrelated Song"), threshold=0.7
     )
     assert match is None
 
 
-def test_match_picks_correct_release_among_many():
+def test_match_picks_correct_release_among_many() -> None:
     match = _collection().match(_ident("The Beatles", "Come Together"), threshold=0.7)
     assert match is not None
     assert match.release.discogs_id == 999
 
 
-def test_featured_artist_list_still_matches_the_primary_credit():
+def test_featured_artist_list_still_matches_the_primary_credit() -> None:
     # ACR credits every featured artist; the Discogs release credits only
     # the primary. A real miss scored 0.67 against a 0.7 bar.
     match = _collection().match(
@@ -93,7 +98,7 @@ def test_featured_artist_list_still_matches_the_primary_credit():
     assert match.track.position == "B1"
 
 
-def test_containment_requires_whole_words():
+def test_containment_requires_whole_words() -> None:
     # "Pink" inside another credit must not read as a full artist match
     # ("Pink Floydian Slip" is not Pink Floyd).
     match = _collection().match(
@@ -102,7 +107,7 @@ def test_containment_requires_whole_words():
     assert match is None
 
 
-def test_is_vinyl_accepts_lp_and_rejects_cd():
+def test_is_vinyl_accepts_lp_and_rejects_cd() -> None:
     from record_keeper.catalog.discogs import _is_vinyl
 
     lp = SimpleNamespace(formats=[{"name": "Vinyl", "descriptions": ["LP", "Album"]}])
@@ -113,7 +118,7 @@ def test_is_vinyl_accepts_lp_and_rejects_cd():
     assert not _is_vinyl(unknown)
 
 
-def _submarine(durations=False):
+def _submarine(durations: bool = False) -> Collection:
     tracks = (
         Track(
             "A1", "A", 1, "Stuck On The Puzzle (Intro)", 55000 if durations else None
@@ -134,7 +139,7 @@ def _submarine(durations=False):
     )
 
 
-def _ident_with_duration(title, duration_ms):
+def _ident_with_duration(title: str, duration_ms: int | None) -> Identification:
     return Identification(
         title=title,
         artist="Alex Turner",
@@ -146,56 +151,63 @@ def _ident_with_duration(title, duration_ms):
     )
 
 
-def test_title_variant_resolved_by_acr_duration():
+def test_title_variant_resolved_by_acr_duration() -> None:
     # ACR matched the 53s intro recording but titles it without "(Intro)".
     match = _submarine(durations=True).match(
         _ident_with_duration("Stuck on the puzzle", 53000), threshold=0.7
     )
+    assert match is not None
     assert match.track.position == "A1"
     # The full-length recording still resolves to the full track.
     match = _submarine(durations=True).match(
         _ident_with_duration("Stuck on the puzzle", 201000), threshold=0.7
     )
+    assert match is not None
     assert match.track.position == "B5"
 
 
-def test_title_variant_tie_without_durations_prefers_earliest():
+def test_title_variant_tie_without_durations_prefers_earliest() -> None:
     # The real Submarine EP has no Discogs durations: the tie falls back to
     # tracklist order (intros precede their full siblings).
     match = _submarine().match(
         _ident_with_duration("Stuck on the puzzle", 53000), threshold=0.7
     )
+    assert match is not None
     assert match.track.position == "A1"
 
 
-def test_explicit_variant_title_beats_the_base_track():
+def test_explicit_variant_title_beats_the_base_track() -> None:
     match = _submarine().match(
         _ident_with_duration("Stuck on the Puzzle (Intro)", 53000), threshold=0.7
     )
+    assert match is not None
     assert match.track.position == "A1"
     match = _submarine().match(
         _ident_with_duration("Piledriver Waltz", None), threshold=0.7
     )
+    assert match is not None
     assert match.track.position == "B6"
 
 
-def test_tie_defers_to_the_current_tracking_context():
+def test_tie_defers_to_the_current_tracking_context() -> None:
     # Confirming B5 mid-side: the title tie must not flip context to A1.
     match = _submarine().match(
         _ident_with_duration("Stuck On The Puzzle", 210000),
         threshold=0.7,
         prefer=(8750122, 5),
     )
+    assert match is not None
     assert match.track.position == "B5"
 
 
-def test_duration_evidence_beats_the_context_hint():
+def test_duration_evidence_beats_the_context_hint() -> None:
     # A 53s recording is the intro no matter where the playhead thinks it is.
     match = _submarine(durations=True).match(
         _ident_with_duration("Stuck on the puzzle", 53000),
         threshold=0.7,
         prefer=(8750122, 5),
     )
+    assert match is not None
     assert match.track.position == "A1"
 
 
@@ -217,7 +229,7 @@ def _ghibli():
     )
 
 
-def test_a_credited_source_work_matches_the_compilation_track():
+def test_a_credited_source_work_matches_the_compilation_track() -> None:
     # ACR names the cue; the compilation lists the film it comes from.
     match = _ghibli().match(
         _ident(
@@ -228,10 +240,11 @@ def test_a_credited_source_work_matches_the_compilation_track():
         threshold=0.7,
     )
 
+    assert match is not None
     assert match.track.position == "D1"
 
 
-def test_a_venue_qualifier_is_not_a_source_work():
+def test_a_venue_qualifier_is_not_a_source_work() -> None:
     # "(Live from Wembley)" credits where the recording was made; only a
     # qualifier that is itself the credit names a work.
     collection = Collection(
@@ -252,7 +265,7 @@ def test_a_venue_qualifier_is_not_a_source_work():
     assert match is None
 
 
-def _fake_discogs_release(release_id, title):
+def _fake_discogs_release(release_id: int, title: str) -> SimpleNamespace:
     return SimpleNamespace(
         id=release_id,
         title=title,
@@ -263,14 +276,14 @@ def _fake_discogs_release(release_id, title):
     )
 
 
-def _fake_discogs_user(releases):
+def _fake_discogs_user(releases: list[Any]) -> SimpleNamespace:
     items = [SimpleNamespace(release=r) for r in releases]
     return SimpleNamespace(collection_folders=[SimpleNamespace(releases=items)])
 
 
 def test_fetch_merges_multiple_collections_and_keeps_shared_releases_once(
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import sys
 
     from record_keeper.catalog.discogs import fetch_collection
@@ -284,7 +297,11 @@ def test_fetch_merges_multiple_collections_and_keeps_shared_releases_once(
         ),
     }
     fake_client = SimpleNamespace(user=users.__getitem__)
-    fake_module = SimpleNamespace(Client=lambda user_agent, user_token: fake_client)
+
+    def _client(user_agent: str, user_token: str) -> SimpleNamespace:
+        return fake_client
+
+    fake_module = SimpleNamespace(Client=_client)
     monkeypatch.setitem(sys.modules, "discogs_client", fake_module)
 
     releases = fetch_collection(DiscogsConfig(usernames=["tomer", "partner"]), "token")
@@ -292,36 +309,45 @@ def test_fetch_merges_multiple_collections_and_keeps_shared_releases_once(
     assert [r.discogs_id for r in releases] == [1, 2, 3]
 
 
-def _fake_additions_client(monkeypatch, listing, releases):
+def _fake_additions_client(
+    monkeypatch: pytest.MonkeyPatch,
+    listing: list[dict[str, Any]],
+    releases: dict[int, Any],
+) -> list[int]:
     """A client whose newest-additions page returns ``listing`` and whose
     release lookups resolve from ``releases``, counting the lookups."""
     import sys
 
-    fetched = []
+    fetched: list[int] = []
 
-    def _release(release_id):
+    def _release(release_id: int) -> Any:
         fetched.append(release_id)
         return releases[release_id]
+
+    def _get(url: str) -> dict[str, Any]:
+        return {"releases": listing}
 
     fake_client = SimpleNamespace(
         _base_url="https://api.discogs.com",
         identity=lambda: SimpleNamespace(username="tomer"),
-        _get=lambda url: {"releases": listing},
+        _get=_get,
         release=_release,
     )
-    monkeypatch.setitem(
-        sys.modules,
-        "discogs_client",
-        SimpleNamespace(Client=lambda user_agent, user_token: fake_client),
-    )
+
+    def _client(user_agent: str, user_token: str) -> SimpleNamespace:
+        return fake_client
+
+    monkeypatch.setitem(sys.modules, "discogs_client", SimpleNamespace(Client=_client))
     return fetched
 
 
-def _listed(release_id, *, format_name="Vinyl"):
+def _listed(release_id: int, *, format_name: str = "Vinyl") -> dict[str, Any]:
     return {"basic_information": {"id": release_id, "formats": [{"name": format_name}]}}
 
 
-def test_additions_fetch_returns_only_releases_not_already_known(monkeypatch):
+def test_additions_fetch_returns_only_releases_not_already_known(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from record_keeper.catalog.discogs import fetch_new_releases
     from record_keeper.config import DiscogsConfig
 
@@ -338,7 +364,9 @@ def test_additions_fetch_returns_only_releases_not_already_known(monkeypatch):
     assert fetched == [bought_today]
 
 
-def test_additions_fetch_skips_a_newly_added_cd_without_fetching_it(monkeypatch):
+def test_additions_fetch_skips_a_newly_added_cd_without_fetching_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from record_keeper.catalog.discogs import fetch_new_releases
     from record_keeper.config import DiscogsConfig
 
@@ -352,7 +380,9 @@ def test_additions_fetch_skips_a_newly_added_cd_without_fetching_it(monkeypatch)
     assert fetched == []
 
 
-def test_cache_is_ignored_when_the_configured_collections_change(tmp_path):
+def test_cache_is_ignored_when_the_configured_collections_change(
+    tmp_path: Path,
+) -> None:
     from record_keeper.catalog.discogs import load_cache, save_cache
 
     path = tmp_path / "cache.json"
@@ -362,13 +392,13 @@ def test_cache_is_ignored_when_the_configured_collections_change(tmp_path):
     assert load_cache(path, ttl_hours=24.0, usernames=["tomer", "partner"]) is None
 
 
-def _unreachable_discogs(monkeypatch):
+def _unreachable_discogs(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Stub the live fetch as unreachable; returns the list of attempts made."""
     import record_keeper.catalog.discogs as discogs
 
-    attempts = []
+    attempts: list[str] = []
 
-    def _fail(config, token):
+    def _fail(config: DiscogsConfig, token: str) -> list[Release]:
         attempts.append(token)
         raise ConnectionError("discogs is down")
 
@@ -376,7 +406,9 @@ def _unreachable_discogs(monkeypatch):
     return attempts
 
 
-def test_expired_cache_is_used_when_discogs_cannot_be_reached(monkeypatch, tmp_path):
+def test_expired_cache_is_used_when_discogs_cannot_be_reached(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from record_keeper.catalog.discogs import load_or_fetch_collection, save_cache
     from record_keeper.config import DiscogsConfig
 
@@ -392,7 +424,9 @@ def test_expired_cache_is_used_when_discogs_cannot_be_reached(monkeypatch, tmp_p
     assert [r.discogs_id for r in collection.releases] == [_release().discogs_id]
 
 
-def test_unreachable_discogs_with_no_cache_at_all_still_raises(monkeypatch, tmp_path):
+def test_unreachable_discogs_with_no_cache_at_all_still_raises(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from record_keeper.catalog.discogs import load_or_fetch_collection
     from record_keeper.config import DiscogsConfig
 
@@ -404,14 +438,19 @@ def test_unreachable_discogs_with_no_cache_at_all_still_raises(monkeypatch, tmp_
         )
 
 
-def test_an_unwritable_cache_does_not_stop_a_fetched_collection(monkeypatch, tmp_path):
+def test_an_unwritable_cache_does_not_stop_a_fetched_collection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     import record_keeper.catalog.discogs as discogs
     from record_keeper.catalog.discogs import load_or_fetch_collection
     from record_keeper.config import DiscogsConfig
 
-    monkeypatch.setattr(discogs, "fetch_collection", lambda config, token: [_release()])
+    def _fetch(config: DiscogsConfig, token: str) -> list[Release]:
+        return [_release()]
 
-    def _die(path, payload, **kwargs):
+    monkeypatch.setattr(discogs, "fetch_collection", _fetch)
+
+    def _die(path: Path, payload: Any, **kwargs: Any) -> None:
         raise OSError("read-only file system")
 
     monkeypatch.setattr(discogs, "write_json", _die)

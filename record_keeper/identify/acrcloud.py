@@ -17,6 +17,7 @@ import base64
 import hashlib
 import hmac
 import time
+from typing import Any, cast
 
 import httpx2
 
@@ -36,6 +37,8 @@ _NO_RESULT = 1001
 # Codes for audio ACR couldn't work with (unusable recording, no fingerprint).
 # Ours to fix by sampling again, so they don't trigger a cool-off.
 _AUDIO_REJECTED = frozenset({2004, 2005, 3014})
+# Stands in for the status code of a response too malformed to carry one.
+_NO_CODE = -1
 
 # How long to stop calling after ACR refuses us: a quota or rate limit that
 # needs time to reset, credentials that need a human. Long enough not to hammer
@@ -61,7 +64,12 @@ def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
     return base64.b64encode(digest).decode("ascii")
 
 
-def refused(payload: dict) -> tuple[int, str] | None:
+def _fields(value: Any) -> dict[str, Any]:
+    """A JSON object as one; anything else as empty."""
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
+
+
+def refused(payload: dict[str, Any]) -> tuple[int, str] | None:
     """The (code, message) of a response ACR refused to serve, else ``None``.
 
     A no-match and a rejected clip are answers about the audio. Anything else
@@ -69,35 +77,38 @@ def refused(payload: dict) -> tuple[int, str] | None:
     a server error — means the request never got as far as the fingerprint,
     and calling again with different audio won't help.
     """
-    status = payload.get("status") or {}
+    status: dict[str, Any] = payload.get("status") or {}
     code = status.get("code")
     if code in (_SUCCESS, _NO_RESULT) or code in _AUDIO_REJECTED:
         return None
-    return (code, str(status.get("msg", "")))
+    # A body malformed enough to carry no code is still not an answer.
+    reported = code if isinstance(code, int) else _NO_CODE
+    return (reported, str(status.get("msg", "")))
 
 
-def parse_response(payload: dict) -> Identification | None:
+def parse_response(payload: dict[str, Any]) -> Identification | None:
     """Parse an ACR identify JSON response into an :class:`Identification`.
 
     Return ``None`` for "no result" (status code 1001) or any non-success
     status.
     """
-    status = payload.get("status", {})
+    status: dict[str, Any] = payload.get("status") or {}
     if status.get("code") != _SUCCESS:
         return None
 
-    music_list = (payload.get("metadata") or {}).get("music") or []
+    metadata: dict[str, Any] = payload.get("metadata") or {}
+    music_list: list[dict[str, Any]] = metadata.get("music") or []
     if not music_list:
         return None
 
     music = music_list[0]
-    artists = music.get("artists") or []
+    artists: list[dict[str, Any]] = music.get("artists") or []
     artist = ", ".join(a.get("name", "") for a in artists if a.get("name")).strip()
 
     return Identification(
         title=(music.get("title") or "").strip(),
         artist=artist,
-        album=(music.get("album") or {}).get("name"),
+        album=_fields(music.get("album")).get("name"),
         acrid=music.get("acrid"),
         duration_ms=music.get("duration_ms"),
         play_offset_ms=music.get("play_offset_ms"),
@@ -186,7 +197,9 @@ class AcrClient:
         return ident
 
     @staticmethod
-    def _journal_response(started: float, *, matched: bool, raw: dict) -> None:
+    def _journal_response(
+        started: float, *, matched: bool, raw: dict[str, Any]
+    ) -> None:
         journal.write(
             records.IdentifyResponse(
                 matched=matched,

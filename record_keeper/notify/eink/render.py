@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import random
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from ...config import EinkConfig
 from .playing import draw_card
 from .screen import Blank, Card, Drawable, Status
 from .status import draw_status
 from .typeset import Typesetter
+
+if TYPE_CHECKING:
+    from PIL.Image import Image
 
 # The four gray levels a frame is quantized to, evenly spaced so a level's byte
 # value is its index times 85 and ``value >> 6`` recovers the index.
@@ -20,7 +23,7 @@ _BAND_THRESHOLD = 128
 
 
 class Frame(NamedTuple):
-    image: object  # PIL.Image
+    image: Image
     # Full-width band of the progress bar + times, partial-refreshable on its
     # own, or None when the frame has no advancing region.
     progress: tuple[int, int, int, int] | None
@@ -63,13 +66,13 @@ class Renderer:
         return Frame(image, band)
 
 
-def _quantize(image) -> None:
+def _quantize(image: Image) -> None:
     """Snap antialiased coverage to the panel's four levels, in place."""
     step = 256 // len(GRAY_LEVELS)
     image.paste(image.point([GRAY_LEVELS[value // step] for value in range(256)]))
 
 
-def _flatten(image, band: tuple[int, int, int, int]) -> None:
+def _flatten(image: Image, band: tuple[int, int, int, int]) -> None:
     """Reduce the progress band to pure black and white, in place.
 
     The band is the one region a partial refresh writes, and a partial write

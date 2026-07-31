@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import numpy as np
 
 import record_keeper.events.audio as _audio
 from record_keeper import journal
+from record_keeper.audio import Pcm
 from record_keeper.config import Config, StateConfig
 from record_keeper.events.audio import Signal, classify
 
@@ -32,21 +36,23 @@ class _Blocks:
 
     def stop(self) -> None: ...
 
-    def read_latest(self, frames):
+    def read_latest(self, frames: int) -> Pcm:
         return np.zeros((max(1, frames), self.channels), dtype=np.int16)
 
-    def read_seconds(self, seconds):
+    def read_seconds(self, seconds: float) -> Pcm:
         return np.zeros((10, self.channels), dtype=np.int16)
 
 
-def trace(tmp_path, levels) -> list[dict]:
+def trace(tmp_path: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
     """Observe a run of levels and return the ``levels`` records journaled."""
     journal.configure(tmp_path / "session.jsonl")
     current = {"level": 0.0}
     signal = Signal(Config(), _Blocks())
-    with mock.patch.object(
-        _audio, "band_rms_dbfs", lambda frame, rate: current["level"]
-    ):
+
+    def traced_level(frame: Pcm, rate: int) -> float:
+        return current["level"]
+
+    with mock.patch.object(_audio, "band_rms_dbfs", traced_level):
         for tick, level in enumerate(levels):
             current["level"] = level
             signal.observe(tick * DT, learning=False)
@@ -59,25 +65,25 @@ def trace(tmp_path, levels) -> list[dict]:
     ]
 
 
-def shapes(records) -> list[tuple[int, int]]:
+def shapes(records: list[dict[str, Any]]) -> list[tuple[int, int]]:
     return [(r["block_ms"], len(r["dbfs"])) for r in records]
 
 
 # -- classification -------------------------------------------------------------
 
 
-def test_no_learned_floor_leaves_nothing_above_it():
+def test_no_learned_floor_leaves_nothing_above_it() -> None:
     """Without a floor, surface noise and true silence can't be told apart."""
     frame = classify(-90.0, None, StateConfig())
     assert frame.quiet and not frame.above_floor
 
 
-def test_surface_noise_reads_above_a_learned_floor():
+def test_surface_noise_reads_above_a_learned_floor() -> None:
     frame = classify(-80.0, -95.0, StateConfig())
     assert frame.quiet and frame.above_floor
 
 
-def test_a_frame_carries_what_it_was_classified_from():
+def test_a_frame_carries_what_it_was_classified_from() -> None:
     frame = classify(-30.0, -95.0, StateConfig())
     assert (frame.level_dbfs, frame.floor_dbfs) == (-30.0, -95.0)
 
@@ -85,7 +91,7 @@ def test_a_frame_carries_what_it_was_classified_from():
 # -- the level trace ------------------------------------------------------------
 
 
-def test_playback_is_traced_a_block_at_a_time(tmp_path):
+def test_playback_is_traced_a_block_at_a_time(tmp_path: Path) -> None:
     records = trace(tmp_path, [float(level) for level in range(-60, -50)])
 
     (record,) = records
@@ -93,7 +99,7 @@ def test_playback_is_traced_a_block_at_a_time(tmp_path):
     assert record["dbfs"] == [float(level) for level in range(-60, -50)]
 
 
-def test_settled_quiet_is_traced_a_second_at_a_time(tmp_path):
+def test_settled_quiet_is_traced_a_second_at_a_time(tmp_path: Path) -> None:
     """The state a turntable spends its months in costs a tenth as much."""
     coarsen_after = int(_coarsen_blocks())
     records = trace(tmp_path, [QUIET] * (coarsen_after + 600))
@@ -103,7 +109,7 @@ def test_settled_quiet_is_traced_a_second_at_a_time(tmp_path):
     assert records[-1]["dbfs"] == [QUIET] * 60
 
 
-def test_returning_signal_closes_the_coarse_batch_off(tmp_path):
+def test_returning_signal_closes_the_coarse_batch_off(tmp_path: Path) -> None:
     """A record's block_ms has to fit every level in it."""
     records = trace(tmp_path, [QUIET] * (int(_coarsen_blocks()) + 20) + [MUSIC] * 10)
 
@@ -112,7 +118,7 @@ def test_returning_signal_closes_the_coarse_batch_off(tmp_path):
     assert (fine["block_ms"], fine["dbfs"]) == (100, [MUSIC] * 10)
 
 
-def test_an_inter_track_gap_keeps_full_resolution(tmp_path):
+def test_an_inter_track_gap_keeps_full_resolution(tmp_path: Path) -> None:
     """The trace coarsens on how long quiet has held, never on the level.
 
     Gaps and run-out grooves are quiet too, and they are the stretches a
@@ -125,14 +131,14 @@ def test_an_inter_track_gap_keeps_full_resolution(tmp_path):
     assert {record["block_ms"] for record in records} == {100}
 
 
-def test_signal_that_never_goes_quiet_keeps_full_resolution(tmp_path):
+def test_signal_that_never_goes_quiet_keeps_full_resolution(tmp_path: Path) -> None:
     """A locked groove is what someone reads that journal to find."""
     records = trace(tmp_path, [SURFACE] * (int(_coarsen_blocks()) + 100))
 
     assert {record["block_ms"] for record in records} == {100}
 
 
-def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over():
+def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over() -> None:
     """No stretch still under deliberation may be sampled coarsely."""
     cfg = StateConfig()
     signal = Signal(Config(), _Blocks())

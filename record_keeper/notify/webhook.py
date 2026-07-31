@@ -10,34 +10,38 @@ inline), the previously dispatched ``previous_event``, and ``occurred_at``.
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import httpx2
 
 from .. import journal
 from ..config import OwnedClient, WebhookConfig, http_timeout
 from ..journal import records
-from ..models import PlaybackEvent, TrackEnded
+from ..models import PlaybackEvent, TrackEnded, TrackIdentified
 
 
-def _event_object(event: PlaybackEvent) -> dict:
-    body = {"type": event.type}
-    if getattr(event, "now_playing", None):
+def _event_object(event: PlaybackEvent) -> dict[str, Any]:
+    body: dict[str, Any] = {"type": event.type}
+    if isinstance(event, TrackIdentified):
         body |= event.now_playing
-    if getattr(event, "corrects", False):
-        # This is a different track than the track_started before it, at a
-        # start time in the past: a segue, or an arbitration that came back
-        # late.
-        body["corrects"] = True
+        if event.corrects:
+            # This is a different track than the track_started before it, at a
+            # start time in the past: a segue, or an arbitration that came back
+            # late.
+            body["corrects"] = True
     if isinstance(event, TrackEnded) and event.side_ended:
         body["side_ended"] = True
     return body
 
 
-def _event_type(payload: dict) -> str:
-    return (payload.get("event") or {}).get("type", "unknown")
+def _event_type(payload: dict[str, Any]) -> str:
+    event: dict[str, Any] = payload.get("event") or {}
+    return event.get("type", "unknown")
 
 
-def build_payload(event: PlaybackEvent, previous: PlaybackEvent | None) -> dict:
+def build_payload(
+    event: PlaybackEvent, previous: PlaybackEvent | None
+) -> dict[str, Any]:
     """Assemble the JSON body for one event."""
     return {
         "event": _event_object(event),
@@ -59,8 +63,8 @@ class WebhookSink:
     ):
         self._config = config
         self._http = OwnedClient(session)
-        self._queue: asyncio.Queue[dict] = asyncio.Queue()
-        self._worker: asyncio.Task | None = None
+        self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._worker: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         if self._worker is not None:
@@ -104,7 +108,7 @@ class WebhookSink:
             finally:
                 self._queue.task_done()
 
-    async def _deliver(self, payload: dict) -> bool:
+    async def _deliver(self, payload: dict[str, Any]) -> bool:
         """POST with exponential backoff; give up after ``max_retries``."""
         url = str(self._config.url)
         delay = self._config.backoff_base_s

@@ -13,10 +13,18 @@ from __future__ import annotations
 import importlib
 import subprocess
 import traceback
-from typing import Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ... import journal
 from ...journal import records
+
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+    from PIL.Image import Image
+
+    # The image as one level index per pixel, row-major.
+    Levels = NDArray[np.integer[Any]]
 
 # Black/white flushes done on shutdown. One pass leaves a ghost that deepens as
 # the unpowered panel's particles keep settling; several fully reset them.
@@ -75,7 +83,7 @@ def _set_pin(pin: int, *options: str) -> bool:
     return False
 
 
-def _levels(image, width: int, height: int):
+def _levels(image: Image, width: int, height: int) -> Levels | None:
     """The image as a row-major array of level indices, or None if it isn't in
     the panel's own orientation.
 
@@ -89,14 +97,14 @@ def _levels(image, width: int, height: int):
     return np.asarray(image.convert("L"), dtype=np.uint8) >> 6
 
 
-def _pack_mono(levels) -> bytes:
+def _pack_mono(levels: Levels) -> bytes:
     """Pack level indices into the bilevel waveform's bank: a set bit is paper."""
     import numpy as np
 
     return np.packbits(levels >= 2, axis=1).tobytes()
 
 
-def _pack_gray(levels) -> tuple[bytes, bytes]:
+def _pack_gray(levels: Levels) -> tuple[bytes, bytes]:
     """Pack level indices into the 4-gray waveform's pair of banks."""
     import numpy as np
 
@@ -105,7 +113,7 @@ def _pack_gray(levels) -> tuple[bytes, bytes]:
     return np.packbits(new, axis=1).tobytes(), np.packbits(old, axis=1).tobytes()
 
 
-def _white_border(epd) -> None:
+def _white_border(epd: Any) -> None:
     """Hold the margin at paper.
 
     Every init sets its own border behaviour and none of them settle on white:
@@ -118,7 +126,7 @@ def _white_border(epd) -> None:
     epd.send_data(_BORDER_WHITE)
 
 
-def _holding_lut(epd):
+def _holding_lut(epd: Any) -> list[int] | None:
     """The partial waveform with its two no-change transitions zeroed.
 
     Stock, "black holds black" carries a real drive (0x15) and "white holds
@@ -145,9 +153,9 @@ class Display(Protocol):
     width: int
     height: int
 
-    def render_full(self, image) -> None: ...
+    def render_full(self, image: Image) -> None: ...
 
-    def render_partial(self, image, box: tuple[int, int, int, int]) -> None: ...
+    def render_partial(self, image: Image, box: tuple[int, int, int, int]) -> None: ...
 
     def clear(self) -> None: ...
 
@@ -159,7 +167,7 @@ class Display(Protocol):
 class WaveshareDisplay:
     """A Waveshare e-paper panel driven through its ``waveshare_epd`` module."""
 
-    def __init__(self, epd, epdconfig):
+    def __init__(self, epd: Any, epdconfig: Any):
         self._epd = epd
         self._epdconfig = epdconfig
         self.width: int = epd.width
@@ -216,15 +224,12 @@ class WaveshareDisplay:
         if not self._bus_open:
             self._epdconfig.module_init()
             self._bus_open = True
-        if self._cs_parked:
+        if self._cs_parked and self._cs_pin is not None:
             _set_pin(self._cs_pin, _CS_ALT)
             self._cs_parked = False
 
-    def render_full(self, image) -> None:
+    def render_full(self, image: Image) -> None:
         levels = _levels(image, self.width, self.height)
-        # Only a frame that actually carries a midtone is worth the 4-gray
-        # waveform; a blank or bilevel one keeps the faster, calmer bilevel path.
-        gray = levels is not None and bool((levels % 3).any())
         self._wake_bus()
         self._epd.init()
         _white_border(self._epd)
@@ -233,7 +238,9 @@ class WaveshareDisplay:
             # unclean; clear once on wake.
             self._epd.Clear()
             self._slept = False
-        if gray:
+        # Only a frame that actually carries a midtone is worth the 4-gray
+        # waveform; a blank or bilevel one keeps the faster, calmer bilevel path.
+        if levels is not None and bool((levels % 3).any()):
             self._render_gray(levels)
         else:
             # display_Base flashes once and registers this frame as the base for
@@ -246,7 +253,7 @@ class WaveshareDisplay:
             _white_border(self._epd)
         self._partial_armed = True
 
-    def _render_gray(self, levels) -> None:
+    def _render_gray(self, levels: Levels) -> None:
         """Draw a frame through the 4-gray waveform, then re-arm partials.
 
         A partial update refreshes the whole panel, not the addressed rows: the
@@ -288,7 +295,7 @@ class WaveshareDisplay:
             self._epd.send_command(command)
             self._epd.send_data2(flattened)
 
-    def render_partial(self, image, box: tuple[int, int, int, int]) -> None:
+    def render_partial(self, image: Image, box: tuple[int, int, int, int]) -> None:
         if not self._partial_armed:
             self.render_full(image)
             return

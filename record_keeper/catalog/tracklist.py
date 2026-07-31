@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from ..models import Track
 
@@ -40,7 +41,7 @@ def parse_duration_ms(duration: str | None) -> int | None:
     return ((hours * 60 + minutes) * 60 + seconds) * 1000
 
 
-def build_tracks(raw_tracklist: list[dict]) -> tuple[Track, ...]:
+def build_tracks(raw_tracklist: list[dict[str, Any]]) -> tuple[Track, ...]:
     """Convert raw Discogs tracklist entries into :class:`Track` objects.
 
     Each ``entry`` exposes ``position``, ``title``, and an optional ``duration``

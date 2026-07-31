@@ -33,6 +33,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -56,7 +57,9 @@ _ONSET_TOLERANCE_S = 30.0
 _GROOVE_NOISE_MAX_DBFS = -66.0
 
 
-def _level_records(entries: list[dict]) -> list[tuple[float, int, list[float]]]:
+def _level_records(
+    entries: list[dict[str, Any]],
+) -> list[tuple[float, int, list[float]]]:
     return [
         (entry["t"], entry["block_ms"], entry["dbfs"])
         for entry in entries
@@ -64,7 +67,7 @@ def _level_records(entries: list[dict]) -> list[tuple[float, int, list[float]]]:
     ]
 
 
-def rebase(entries: list[dict]) -> list[dict]:
+def rebase(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Shift the time base so the level trace starts at zero.
 
     ``t`` counts from the moment the run started, and a run writes a
@@ -90,7 +93,7 @@ def rebase(entries: list[dict]) -> list[dict]:
 _TIME_KEYS = frozenset({"t", "clip_start_t", "clip_end_t"})
 
 
-def level_trace(entries: list[dict]) -> tuple[int, list[float]]:
+def level_trace(entries: list[dict[str, Any]]) -> tuple[int, list[float]]:
     """Lay the level records back onto the journal's own time base.
 
     A record is written after its last block, so its blocks fill the span
@@ -121,7 +124,7 @@ def level_trace(entries: list[dict]) -> tuple[int, list[float]]:
                 if 0 <= offset < len(placed):
                     placed[offset] = level
 
-    trace = []
+    trace: list[float] = []
     held = next(level for level in placed if level is not None)
     for level in placed:
         held = level if level is not None else held
@@ -129,20 +132,22 @@ def level_trace(entries: list[dict]) -> tuple[int, list[float]]:
     return block_ms, trace
 
 
-def answers(entries: list[dict]) -> list[dict]:
+def answers(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every ACR answer, paired with the request that drew it.
 
     A response is written straight after its own request, and an acceptance
     straight after the response it acted on, so the three read off in order.
     """
-    paired = []
-    request = None
+    paired: list[dict[str, Any]] = []
+    request: dict[str, Any] | None = None
     for entry in entries:
         kind = entry["kind"]
         if kind == "identify.request":
             request = entry
         elif kind == "identify.response" and request is not None:
-            music = ((entry.get("raw") or {}).get("metadata") or {}).get("music") or []
+            raw: dict[str, Any] = entry.get("raw") or {}
+            metadata: dict[str, Any] = raw.get("metadata") or {}
+            music: list[dict[str, Any]] = metadata.get("music") or []
             paired.append(
                 {
                     "clip_start_t": request["clip_start_t"],
@@ -158,7 +163,7 @@ def answers(entries: list[dict]) -> list[dict]:
     return paired
 
 
-def fingerprinted_start(answer: dict) -> float | None:
+def fingerprinted_start(answer: dict[str, Any]) -> float | None:
     """When the recording ACR matched began, in journal time.
 
     ACR reports ``play_offset_ms`` as the position it had reached in that
@@ -168,7 +173,7 @@ def fingerprinted_start(answer: dict) -> float | None:
     disagrees with itself across a track's own retries; read this way the
     retries agree to a tenth of a second.
     """
-    music = answer["music"]
+    music: dict[str, Any] | None = answer["music"]
     if music is None or music.get("play_offset_ms") is None:
         return None
     sampled = answer["clip_start_t"] + music.get("sample_end_time_offset_ms", 0) / 1000
@@ -180,7 +185,7 @@ def _normalize(title: str) -> str:
 
 
 def measured_starts(
-    answers: list[dict], release: Release
+    answers: list[dict[str, Any]], release: Release
 ) -> tuple[dict[str, float], list[tuple[float, str]]]:
     """Group the fingerprints into one measurement per recording.
 
@@ -196,7 +201,8 @@ def measured_starts(
         start = fingerprinted_start(answer)
         if start is None:
             continue
-        title = answer["music"].get("title") or ""
+        music: dict[str, Any] = answer["music"]
+        title = music.get("title") or ""
         position = answer["position"] or by_position.get(_normalize(title))
         clusters.setdefault((position or "", title), []).append(start)
 
@@ -216,7 +222,7 @@ def measured_starts(
 
 
 def music_onsets(
-    entries: list[dict], block_ms: int, levels: list[float]
+    entries: list[dict[str, Any]], block_ms: int, levels: list[float]
 ) -> list[float]:
     """When music rose out of each gap, from the level trace itself.
 
@@ -227,7 +233,7 @@ def music_onsets(
     track independently.
     """
     block_s = block_ms / 1000.0
-    onsets = []
+    onsets: list[float] = []
     for entry in entries:
         if entry["kind"] != "state.transition" or entry["next"] != "playing":
             continue
@@ -267,9 +273,10 @@ def place_tracks(
         start = named.get(track.position)
         anchor = "fingerprint"
         if start is None and expected is not None:
+            target = expected
             reachable = [t for t in spare_onsets if previous is None or t > previous]
-            nearest = min(reachable, key=lambda t: abs(t - expected), default=None)
-            if nearest is not None and abs(nearest - expected) <= _ONSET_TOLERANCE_S:
+            nearest = min(reachable, key=lambda t: abs(t - target), default=None)
+            if nearest is not None and abs(nearest - target) <= _ONSET_TOLERANCE_S:
                 start, anchor = nearest, "boundary"
                 spare_onsets.remove(nearest)
         if start is None and previous is not None:
@@ -336,7 +343,7 @@ def keep_reviewed_starts(
 
 
 def acr_reports(
-    answers: list[dict], release: Release, starts: list[tuple[float, str]]
+    answers: list[dict[str, Any]], release: Release, starts: list[tuple[float, str]]
 ) -> list[tuple[float, fixture.TruthAcr]]:
     """What ACR said, in the order it said it, against what was playing.
 
@@ -346,21 +353,22 @@ def acr_reports(
     is left out: a report that differs in nothing but score says only that.
     """
     by_position = {t.position: t for t in release.tracks}
-    reports = []
+    reports: list[tuple[float, fixture.TruthAcr]] = []
     for answer in answers:
         playing = fixture.playing_at(starts, answer["clip_end_t"])
         if playing is None:
             continue
         _, position = playing
         track = by_position[position]
-        music = answer["music"]
+        music: dict[str, Any] | None = answer["music"]
         if music is None:
             reports.append(
                 (answer["clip_end_t"], fixture.TruthAcr(position, matched=False))
             )
             continue
         title = (music.get("title") or "").strip()
-        album = (music.get("album") or {}).get("name")
+        album_fields: dict[str, Any] = music.get("album") or {}
+        album = album_fields.get("name")
         duration_ms = music.get("duration_ms")
         reports.append(
             (

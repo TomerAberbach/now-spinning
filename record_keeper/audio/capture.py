@@ -11,12 +11,12 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
 from ..config import AudioConfig
-from . import frames_for
+from . import Pcm, frames_for
 
 # How long the device may go without delivering a block before the capture is
 # declared dead. Blocks arrive every ``block_ms`` (100 ms by default), so this
@@ -33,19 +33,31 @@ class AudioSource(Protocol):
 
     sample_rate: int
     channels: int
-    finished: bool  # True once a finite source is exhausted (always False live)
-    stalled: bool  # True once the source has stopped delivering audio
-    overruns: int  # blocks the source has reported dropping (always 0 offline)
+
+    @property
+    def finished(self) -> bool:
+        """True once a finite source is exhausted (always False live)."""
+        ...
+
+    @property
+    def stalled(self) -> bool:
+        """True once the source has stopped delivering audio."""
+        ...
+
+    @property
+    def overruns(self) -> int:
+        """Blocks the source has reported dropping (always 0 offline)."""
+        ...
 
     def start(self) -> None: ...
 
     def stop(self) -> None: ...
 
-    def read_latest(self, frames: int) -> np.ndarray:
+    def read_latest(self, frames: int) -> Pcm:
         """Return the most recent ``frames`` samples (channels last)."""
         ...
 
-    def read_seconds(self, seconds: float) -> np.ndarray:
+    def read_seconds(self, seconds: float) -> Pcm:
         """Return the most recent ``seconds`` of audio (channels last)."""
         ...
 
@@ -61,7 +73,7 @@ class RingBuffer:
         self._filled = 0  # how many valid frames have been written
         self._lock = threading.Lock()
 
-    def write(self, block: np.ndarray) -> None:
+    def write(self, block: Pcm) -> None:
         block = np.asarray(block, dtype=np.int16)
         if block.ndim == 1:
             block = block.reshape(-1, 1)
@@ -83,7 +95,7 @@ class RingBuffer:
             self._write = end % self._capacity
             self._filled = min(self._capacity, self._filled + n)
 
-    def read_latest(self, frames: int) -> np.ndarray:
+    def read_latest(self, frames: int) -> Pcm:
         """Return up to ``frames`` of the most recent audio in arrival order."""
         with self._lock:
             n = min(frames, self._filled)
@@ -112,13 +124,18 @@ class DeviceCapture:
 
     finished = False  # a live device is never exhausted
 
-    def __init__(self, config: AudioConfig, *, on_block: Callable | None = None):
+    def __init__(
+        self,
+        config: AudioConfig,
+        *,
+        on_block: Callable[[Pcm], None] | None = None,
+    ):
         self._config = config
         self.sample_rate = config.sample_rate
         self.channels = config.channels
         capacity = frames_for(config.ring_s, config.sample_rate)
         self._ring = RingBuffer(capacity, config.channels)
-        self._stream = None
+        self._stream: Any = None
         # Optional callback receiving every captured block. Runs on the
         # PortAudio callback thread, so it must be quick and non-blocking.
         self._on_block = on_block
@@ -129,7 +146,7 @@ class DeviceCapture:
         self.overruns = 0
 
     @staticmethod
-    def resolve_device(name: str | None):
+    def resolve_device(name: str | None) -> int | None:
         """Resolve a device-name substring to a PortAudio device index.
 
         Returns ``None`` (PortAudio default) when ``name`` is falsy. Raises
@@ -139,20 +156,22 @@ class DeviceCapture:
             return None
         import sounddevice as sd
 
-        matches = []
-        for index, info in enumerate(sd.query_devices()):
-            if info["max_input_channels"] > 0 and name.lower() in info["name"].lower():
-                matches.append((index, info["name"]))
+        devices: list[Any] = list(sd.query_devices())
+        matches = [
+            index
+            for index, info in enumerate(devices)
+            if info["max_input_channels"] > 0 and name.lower() in info["name"].lower()
+        ]
         if not matches:
             available = ", ".join(
-                d["name"] for d in sd.query_devices() if d["max_input_channels"] > 0
+                d["name"] for d in devices if d["max_input_channels"] > 0
             )
             raise ValueError(
                 f"No input device matching {name!r}. Available inputs: {available}"
             )
-        return matches[0][0]
+        return matches[0]
 
-    def _callback(self, indata, frames, time_info, status):  # noqa: ARG002
+    def _callback(self, indata: Pcm, frames: int, time_info: Any, status: Any) -> None:  # noqa: ARG002
         if status:
             # Overflows/underruns are non-fatal; the ring drops history. Only
             # counted here — the callback thread must not touch the log.
@@ -192,8 +211,8 @@ class DeviceCapture:
             self._stream.close()
             self._stream = None
 
-    def read_latest(self, frames: int) -> np.ndarray:
+    def read_latest(self, frames: int) -> Pcm:
         return self._ring.read_latest(frames)
 
-    def read_seconds(self, seconds: float) -> np.ndarray:
+    def read_seconds(self, seconds: float) -> Pcm:
         return self._ring.read_latest(frames_for(seconds, self.sample_rate))

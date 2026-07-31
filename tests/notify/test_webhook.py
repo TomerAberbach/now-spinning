@@ -1,6 +1,10 @@
 """Webhook payload contract: event objects with previous-event chaining."""
 
 from datetime import UTC, datetime
+from typing import cast
+
+import httpx2
+from pydantic import HttpUrl
 
 from record_keeper.config import WebhookConfig
 from record_keeper.models import PlaybackEnded, TrackIdentified
@@ -8,18 +12,18 @@ from record_keeper.notify.webhook import WebhookSink, build_payload
 
 TRACK_CONTEXT = {"artist": "Chet Baker", "track_title": "Let's Get Lost"}
 # A sink is only ever built for an enabled webhook, which always has a url.
-ENABLED = WebhookConfig(enabled=True, url="https://example.com/now-playing")
+ENABLED = WebhookConfig(enabled=True, url=HttpUrl("https://example.com/now-playing"))
 
 
-def playing_event():
+def playing_event() -> TrackIdentified:
     return TrackIdentified(occurred_at=datetime.now(UTC), now_playing=TRACK_CONTEXT)
 
 
-def stopped_event():
+def stopped_event() -> PlaybackEnded:
     return PlaybackEnded(occurred_at=datetime.now(UTC))
 
 
-def test_playing_payload_spreads_context_into_event():
+def test_playing_payload_spreads_context_into_event() -> None:
     payload = build_payload(playing_event(), None)
 
     assert payload["event"]["type"] == "track_identified"
@@ -28,14 +32,14 @@ def test_playing_payload_spreads_context_into_event():
     assert payload["occurred_at"].endswith("Z")
 
 
-def test_non_playing_payload_has_bare_event_and_chained_previous():
+def test_non_playing_payload_has_bare_event_and_chained_previous() -> None:
     payload = build_payload(stopped_event(), playing_event())
 
     assert payload["event"] == {"type": "playback_ended"}
     assert payload["previous_event"] == {"type": "track_identified", **TRACK_CONTEXT}
 
 
-async def test_sink_queues_payloads_in_order():
+async def test_sink_queues_payloads_in_order() -> None:
     sink = WebhookSink(ENABLED)
     playing = playing_event()
 
@@ -49,15 +53,15 @@ async def test_sink_queues_payloads_in_order():
     assert second["event"] == {"type": "playback_ended"}
 
 
-async def test_stop_leaves_a_borrowed_client_open():
+async def test_stop_leaves_a_borrowed_client_open() -> None:
     class FakeClient:
         closed = False
 
-        async def aclose(self):
+        async def aclose(self) -> None:
             self.closed = True
 
     client = FakeClient()
-    sink = WebhookSink(ENABLED, session=client)
+    sink = WebhookSink(ENABLED, session=cast("httpx2.AsyncClient", client))
 
     await sink.stop()
 

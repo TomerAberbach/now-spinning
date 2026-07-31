@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 from ..models import Release, Track
 
@@ -25,7 +25,7 @@ from ..models import Release, Track
 SCHEMA = 1
 
 
-def _detail(**items: Any) -> str:
+def detail(**items: Any) -> str:
     """Render the trailing ``(key=value, ...)`` group, dropping empty values."""
     parts = [f"{key}={value}" for key, value in items.items() if value is not None]
     return f" ({', '.join(parts)})" if parts else ""
@@ -39,7 +39,7 @@ def _release(artist: str, title: str) -> str:
     return f'{artist} — "{title}"'
 
 
-def _track(position: str, title: str) -> str:
+def track_label(position: str, title: str) -> str:
     return f'{position} "{title}"'
 
 
@@ -73,17 +73,17 @@ class SessionStarted(Record):
     kind = "session.started"
     version: str
     started_at: str
-    config: dict
+    config: dict[str, Any]
     wav: str | None = None
     previous: str | None = None
     schema: int = SCHEMA
 
     def message(self) -> str:
         if self.previous is not None:
-            return "Journal continuing in a new file" + _detail(
+            return "Journal continuing in a new file" + detail(
                 version=self.version, previous=self.previous
             )
-        return "Record Keeper starting" + _detail(version=self.version, wav=self.wav)
+        return "Record Keeper starting" + detail(version=self.version, wav=self.wav)
 
 
 @dataclass(frozen=True)
@@ -92,7 +92,7 @@ class SessionRunning(Record):
     state: str
 
     def message(self) -> str:
-        return "Record Keeper running" + _detail(state=self.state)
+        return "Record Keeper running" + detail(state=self.state)
 
 
 @dataclass(frozen=True)
@@ -101,7 +101,7 @@ class SessionStopped(Record):
     reason: str
 
     def message(self) -> str:
-        return "Record Keeper stopped" + _detail(reason=self.reason)
+        return "Record Keeper stopped" + detail(reason=self.reason)
 
 
 @dataclass(frozen=True)
@@ -110,7 +110,7 @@ class SessionSignal(Record):
     signum: int
 
     def message(self) -> str:
-        return "Received a signal; shutting down" + _detail(signum=self.signum)
+        return "Received a signal; shutting down" + detail(signum=self.signum)
 
 
 # -- journal files ------------------------------------------------------------
@@ -133,7 +133,7 @@ class JournalContinued(Record):
     side: str | None = None
 
     def message(self) -> str:
-        return "Journal continuing in the same file" + _detail(
+        return "Journal continuing in the same file" + detail(
             reason=self.reason, side=self.side
         )
 
@@ -147,7 +147,7 @@ class JournalSplit(Record):
     reason: str
 
     def message(self) -> str:
-        return "Journal continuing in a new file" + _detail(
+        return "Journal continuing in a new file" + detail(
             path=self.path, reason=self.reason
         )
 
@@ -159,7 +159,7 @@ class JournalNamed(Record):
     path: str
 
     def message(self) -> str:
-        return "Named the journal for the record playing" + _detail(path=self.path)
+        return "Named the journal for the record playing" + detail(path=self.path)
 
 
 @dataclass(frozen=True)
@@ -173,7 +173,7 @@ class ClockUnset(Record):
         return (
             "System clock predates this config; event timestamps will be wrong "
             "until it syncs"
-            + _detail(now=self.now, config_written_at=self.config_written_at)
+            + detail(now=self.now, config_written_at=self.config_written_at)
         )
 
 
@@ -183,7 +183,7 @@ class RecordingStarted(Record):
     path: str
 
     def message(self) -> str:
-        return "Recording audio" + _detail(path=self.path)
+        return "Recording audio" + detail(path=self.path)
 
 
 @dataclass(frozen=True)
@@ -199,7 +199,7 @@ class RecordingFirstBlock(Record):
     path: str
 
     def message(self) -> str:
-        return "Recording captured its first block" + _detail(path=self.path)
+        return "Recording captured its first block" + detail(path=self.path)
 
 
 @dataclass(frozen=True)
@@ -208,7 +208,7 @@ class RecordingStopped(Record):
     path: str
 
     def message(self) -> str:
-        return "Recording saved" + _detail(path=self.path)
+        return "Recording saved" + detail(path=self.path)
 
 
 @dataclass(frozen=True)
@@ -217,7 +217,7 @@ class CollectionLoaded(Record):
     releases: int
 
     def message(self) -> str:
-        return "Loaded the Discogs collection" + _detail(releases=self.releases)
+        return "Loaded the Discogs collection" + detail(releases=self.releases)
 
 
 @dataclass(frozen=True)
@@ -235,7 +235,7 @@ class AudioStalled(Record):
     detail: str
 
     def message(self) -> str:
-        return "Capture stalled; the device must be reopened" + _detail(
+        return "Capture stalled; the device must be reopened" + detail(
             detail=self.detail
         )
 
@@ -248,7 +248,7 @@ class AudioOverruns(Record):
     since_last: int
 
     def message(self) -> str:
-        return "Capture dropped blocks; the interface may be failing" + _detail(
+        return "Capture dropped blocks; the interface may be failing" + detail(
             total=self.total, since_last=self.since_last
         )
 
@@ -264,7 +264,7 @@ class WorkTimedOut(Record):
     waited_s: float
 
     def message(self) -> str:
-        return "Gave up waiting on offloaded work" + _detail(
+        return "Gave up waiting on offloaded work" + detail(
             work=self.work, waited_s=f"{self.waited_s:.1f}"
         )
 
@@ -278,7 +278,7 @@ class WorkFailed(Record):
     traceback: str | None = None
 
     def message(self) -> str:
-        return "Offloaded work failed" + _detail(work=self.work, error=self.error)
+        return "Offloaded work failed" + detail(work=self.work, error=self.error)
 
 
 @dataclass(frozen=True)
@@ -289,7 +289,7 @@ class WorkStale(Record):
     reason: str
 
     def message(self) -> str:
-        return "Dropped a result the session had moved past" + _detail(
+        return "Dropped a result the session had moved past" + detail(
             work=self.work, reason=self.reason
         )
 
@@ -302,7 +302,7 @@ class LoopBehind(Record):
 
     def message(self) -> str:
         return "The analysis loop fell a block behind; picking the cadence up here" + (
-            _detail(behind_s=f"{self.behind_s:.2f}")
+            detail(behind_s=f"{self.behind_s:.2f}")
         )
 
 
@@ -329,7 +329,7 @@ class Levels(Record):
     floor: float | None = None
 
     def message(self) -> str:
-        return f"Level {self.dbfs[-1]:.1f} dBFS" + _detail(
+        return f"Level {self.dbfs[-1]:.1f} dBFS" + detail(
             floor=_dbfs(self.floor) if self.floor is not None else None,
         )
 
@@ -345,7 +345,7 @@ class StateTransition(Record):
     floor: float | None
 
     def message(self) -> str:
-        return f"State {self.prev} -> {self.next}" + _detail(
+        return f"State {self.prev} -> {self.next}" + detail(
             level=_dbfs(self.level_dbfs), floor=_dbfs(self.floor)
         )
 
@@ -376,7 +376,7 @@ class GapArbitrating(Record):
 
     def message(self) -> str:
         return "Holding the gap and its resume until identification arbitrates" + (
-            _detail(resume=self.resume)
+            detail(resume=self.resume)
         )
 
 
@@ -389,7 +389,7 @@ class GapSuppressed(Record):
 
     def message(self) -> str:
         which = "held gap" if self.held else "gap"
-        return f"Suppressed the {which}; the same track is still playing" + _detail(
+        return f"Suppressed the {which}; the same track is still playing" + detail(
             resume=self.resume
         )
 
@@ -401,7 +401,7 @@ class GapFlushed(Record):
     with_resume: bool
 
     def message(self) -> str:
-        return "Emitted the held gap" + _detail(with_resume=_flag(self.with_resume))
+        return "Emitted the held gap" + detail(with_resume=_flag(self.with_resume))
 
 
 @dataclass(frozen=True)
@@ -442,7 +442,7 @@ class IdentifyScheduled(Record):
     delay_s: float
 
     def message(self) -> str:
-        return "Scheduled an identification" + _detail(
+        return "Scheduled an identification" + detail(
             reason=self.reason, delay_s=f"{self.delay_s:.1f}"
         )
 
@@ -455,7 +455,7 @@ class IdentifyDeferred(Record):
     delay_s: float
 
     def message(self) -> str:
-        return "Deferred the identification until the ring refills" + _detail(
+        return "Deferred the identification until the ring refills" + detail(
             deferrals=self.deferrals, delay_s=f"{self.delay_s:.1f}"
         )
 
@@ -467,7 +467,7 @@ class IdentifyCoolingOff(Record):
     remaining_s: float
 
     def message(self) -> str:
-        return "Waiting out the ACRCloud cool-off; the attempt is not spent" + _detail(
+        return "Waiting out the ACRCloud cool-off; the attempt is not spent" + detail(
             remaining_s=f"{self.remaining_s:.1f}"
         )
 
@@ -489,7 +489,7 @@ class IdentifyRequest(Record):
     bytes: int
 
     def message(self) -> str:
-        return "Sending a clip to ACR" + _detail(
+        return "Sending a clip to ACR" + detail(
             attempt=self.attempt, seconds=f"{self.seconds:.1f}", bytes=self.bytes
         )
 
@@ -500,10 +500,10 @@ class IdentifyResponse(Record):
     level = logging.DEBUG
     matched: bool
     latency_ms: int
-    raw: dict | None = None
+    raw: dict[str, Any] | None = None
 
     def message(self) -> str:
-        return "ACR responded" + _detail(
+        return "ACR responded" + detail(
             matched=_flag(self.matched), latency_ms=self.latency_ms
         )
 
@@ -514,7 +514,7 @@ class IdentifyNoMatch(Record):
     attempt: int
 
     def message(self) -> str:
-        return "No ACR match" + _detail(attempt=self.attempt)
+        return "No ACR match" + detail(attempt=self.attempt)
 
 
 @dataclass(frozen=True)
@@ -536,7 +536,7 @@ class IdentifyBelowMinScore(Record):
         return (
             "ACR match below the score bar: "
             + _release(self.artist, self.title)
-            + _detail(
+            + detail(
                 score=self.score,
                 min_score=self.min_score,
                 in_collection=_flag(self.in_collection),
@@ -555,7 +555,7 @@ class IdentifyNoCollectionMatch(Record):
         return (
             "No collection match: "
             + _release(self.artist, self.title)
-            + _detail(score=self.score)
+            + detail(score=self.score)
         )
 
 
@@ -567,7 +567,7 @@ class IdentifyRejectedUnreachable(Record):
     playhead: str
 
     def message(self) -> str:
-        return "Weak match is not reachable from the playhead; rejected" + _detail(
+        return "Weak match is not reachable from the playhead; rejected" + detail(
             score=self.score, matched=self.matched, playhead=self.playhead
         )
 
@@ -579,7 +579,7 @@ class IdentifyAcceptedLowScore(Record):
     position: str
 
     def message(self) -> str:
-        return "Weak match accepted; the release is in the collection" + _detail(
+        return "Weak match accepted; the release is in the collection" + detail(
             score=self.score, position=self.position
         )
 
@@ -596,8 +596,8 @@ class IdentifyAccepted(Record):
 
     def message(self) -> str:
         return (
-            f"Identified {self.artist} — {_track(self.position, self.title)}"
-            + _detail(score=self.score, play_offset_ms=self.play_offset_ms)
+            f"Identified {self.artist} — {track_label(self.position, self.title)}"
+            + detail(score=self.score, play_offset_ms=self.play_offset_ms)
         )
 
 
@@ -608,7 +608,7 @@ class IdentifyGaveUp(Record):
     attempts: int
 
     def message(self) -> str:
-        return "Giving up on identification" + _detail(attempts=self.attempts)
+        return "Giving up on identification" + detail(attempts=self.attempts)
 
 
 @dataclass(frozen=True)
@@ -620,7 +620,7 @@ class IdentifyRefused(Record):
     cool_off_s: float
 
     def message(self) -> str:
-        return "ACRCloud refused the request; pausing identification" + _detail(
+        return "ACRCloud refused the request; pausing identification" + detail(
             code=self.code, detail=self.detail, cool_off_s=f"{self.cool_off_s:.0f}"
         )
 
@@ -647,7 +647,8 @@ class TrackerSeeded(Record):
     duration_source: str  # discogs | acr | observed | none
 
     def message(self) -> str:
-        return f"Seeded the playhead at {_track(self.position, self.title)}" + _detail(
+        seeded = track_label(self.position, self.title)
+        return f"Seeded the playhead at {seeded}" + detail(
             duration_ms=self.duration_ms, duration_source=self.duration_source
         )
 
@@ -661,7 +662,7 @@ class TrackerResume(Record):
     duration_ms: int | None
 
     def message(self) -> str:
-        return "Judged the resume" + _detail(
+        return "Judged the resume" + detail(
             result=self.result,
             playhead_ms=self.playhead_ms,
             duration_ms=self.duration_ms,
@@ -679,9 +680,9 @@ class TrackerOverrun(Record):
 
     def message(self) -> str:
         return (
-            f"{_track(self.position, self.title)} overran its expected duration "
+            f"{track_label(self.position, self.title)} overran its expected duration "
             "with no gap; re-identifying"
-            + _detail(
+            + detail(
                 playhead_ms=self.playhead_ms,
                 duration_ms=self.duration_ms,
                 grace_s=f"{self.grace_s:.1f}",
@@ -707,7 +708,7 @@ class DurationObserved(Record):
     observed_ms: int
 
     def message(self) -> str:
-        return "Observed a track duration" + _detail(
+        return "Observed a track duration" + detail(
             position=self.position, observed_ms=self.observed_ms
         )
 
@@ -721,7 +722,7 @@ class DurationCacheUnwritable(Record):
     traceback: str | None = None
 
     def message(self) -> str:
-        return "Cannot write the durations cache; durations are session-only" + _detail(
+        return "Cannot write the durations cache; durations are session-only" + detail(
             path=self.path, error=self.error
         )
 
@@ -732,7 +733,7 @@ class DurationCacheWritable(Record):
     path: str
 
     def message(self) -> str:
-        return "Writing the durations cache again" + _detail(path=self.path)
+        return "Writing the durations cache again" + detail(path=self.path)
 
 
 # -- collection ---------------------------------------------------------------
@@ -755,7 +756,7 @@ class CollectionRelease(Record):
     title: str
     # Parsed tracks, not raw Discogs entries: position, side, index, title,
     # duration_ms.
-    tracklist: tuple[dict, ...]
+    tracklist: tuple[dict[str, Any], ...]
     cover_image: str | None = None
 
     @classmethod
@@ -778,7 +779,7 @@ class CollectionRelease(Record):
         )
 
     @staticmethod
-    def release(entry: dict) -> Release:
+    def release(entry: dict[str, Any]) -> Release:
         """The release a journaled ``collection.release`` line describes.
 
         The inverse of :meth:`of`, kept beside it so a field added to one
@@ -788,7 +789,9 @@ class CollectionRelease(Record):
             discogs_id=entry["discogs_id"],
             title=entry["title"],
             artist=entry["artist"],
-            tracks=tuple(Track(**track) for track in entry["tracklist"]),
+            tracks=tuple(
+                Track(**track) for track in cast("list[Any]", entry["tracklist"])
+            ),
             cover_image=entry.get("cover_image"),
         )
 
@@ -796,7 +799,7 @@ class CollectionRelease(Record):
         return (
             "Release in play: "
             + _release(self.artist, self.title)
-            + _detail(discogs_id=self.discogs_id, tracks=len(self.tracklist))
+            + detail(discogs_id=self.discogs_id, tracks=len(self.tracklist))
         )
 
 
@@ -806,7 +809,7 @@ class CollectionRefreshRequested(Record):
     signum: int
 
     def message(self) -> str:
-        return "Received a signal; refreshing the collection" + _detail(
+        return "Received a signal; refreshing the collection" + detail(
             signum=self.signum
         )
 
@@ -817,7 +820,7 @@ class CollectionRefreshed(Record):
     releases: int
 
     def message(self) -> str:
-        return "Refreshed the Discogs collection" + _detail(releases=self.releases)
+        return "Refreshed the Discogs collection" + detail(releases=self.releases)
 
 
 @dataclass(frozen=True)
@@ -828,7 +831,7 @@ class CollectionRefreshFailed(Record):
     traceback: str | None = None
 
     def message(self) -> str:
-        return "Collection refresh failed; keeping the current one" + _detail(
+        return "Collection refresh failed; keeping the current one" + detail(
             error=self.error
         )
 
@@ -843,7 +846,7 @@ class CollectionAdditions(Record):
         return (
             "Added to the collection: "
             + ", ".join(self.releases)
-            + _detail(added=self.added)
+            + detail(added=self.added)
         )
 
 
@@ -863,7 +866,7 @@ class CollectionAdditionsFailed(Record):
     traceback: str | None = None
 
     def message(self) -> str:
-        return "Collection additions fetch failed" + _detail(error=self.error)
+        return "Collection additions fetch failed" + detail(error=self.error)
 
 
 @dataclass(frozen=True)
@@ -888,7 +891,7 @@ class CollectionCacheUnwritable(Record):
     traceback: str | None = None
 
     def message(self) -> str:
-        return "Cannot write the collection cache; it will be re-fetched" + _detail(
+        return "Cannot write the collection cache; it will be re-fetched" + detail(
             path=self.path, error=self.error
         )
 
@@ -902,7 +905,7 @@ class CollectionCacheStale(Record):
     traceback: str | None = None
 
     def message(self) -> str:
-        return "Discogs fetch failed; falling back to the expired cache" + _detail(
+        return "Discogs fetch failed; falling back to the expired cache" + detail(
             releases=self.releases, error=self.error
         )
 
@@ -921,7 +924,7 @@ class EventDispatched(Record):
     kind = "event.dispatched"
     event: str
     at: str
-    now_playing: dict | None = None
+    now_playing: dict[str, Any] | None = None
 
     def message(self) -> str:
         line = f"Event {self.event}"
@@ -930,7 +933,7 @@ class EventDispatched(Record):
         return (
             line
             + ": "
-            + _track(
+            + track_label(
                 self.now_playing["track_position"], self.now_playing["track_title"]
             )
         )
@@ -946,7 +949,7 @@ class SinkFailed(Record):
     traceback: str | None = None
 
     def message(self) -> str:
-        return "Event sink failed" + _detail(
+        return "Event sink failed" + detail(
             sink=self.sink, phase=self.phase, error=self.error
         )
 
@@ -959,7 +962,7 @@ class WebhookPosted(Record):
     attempt: int
 
     def message(self) -> str:
-        return "Delivered the webhook" + _detail(event=self.event, attempt=self.attempt)
+        return "Delivered the webhook" + detail(event=self.event, attempt=self.attempt)
 
 
 @dataclass(frozen=True)
@@ -970,7 +973,7 @@ class WebhookDropped(Record):
     attempts: int
 
     def message(self) -> str:
-        return "Dropping the webhook after failed attempts" + _detail(
+        return "Dropping the webhook after failed attempts" + detail(
             event=self.event, attempts=self.attempts
         )
 
@@ -982,9 +985,7 @@ class EinkUnavailable(Record):
     driver: str
 
     def message(self) -> str:
-        return "e-ink driver unavailable; display disabled" + _detail(
-            driver=self.driver
-        )
+        return "e-ink driver unavailable; display disabled" + detail(driver=self.driver)
 
 
 @dataclass(frozen=True)
@@ -993,7 +994,7 @@ class EinkUnshapedText(Record):
     level = logging.WARNING
 
     def message(self) -> str:
-        return "Text shaping unavailable; the panel sets type unkerned" + _detail(
+        return "Text shaping unavailable; the panel sets type unkerned" + detail(
             library="fribidi"
         )
 
@@ -1006,7 +1007,7 @@ class EinkRenderFailed(Record):
     traceback: str | None = None
 
     def message(self) -> str:
-        return "e-ink render failed" + _detail(error=self.error)
+        return "e-ink render failed" + detail(error=self.error)
 
 
 @dataclass(frozen=True)
@@ -1018,7 +1019,7 @@ class EinkPanelFailed(Record):
     traceback: str | None = None
 
     def message(self) -> str:
-        return "e-ink panel command failed" + _detail(
+        return "e-ink panel command failed" + detail(
             action=self.action, error=self.error
         )
 
@@ -1033,7 +1034,7 @@ class EinkCloseSkipped(Record):
         return (
             "A refresh outlasted the shutdown grace; left the panel unclosed "
             "rather than driving it from two threads"
-            + _detail(waited_s=f"{self.waited_s:.1f}")
+            + detail(waited_s=f"{self.waited_s:.1f}")
         )
 
 
@@ -1053,4 +1054,4 @@ class ServiceNotifyFailed(Record):
     error: str
 
     def message(self) -> str:
-        return "Could not notify the service manager" + _detail(error=self.error)
+        return "Could not notify the service manager" + detail(error=self.error)

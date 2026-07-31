@@ -18,9 +18,12 @@ uv run pytest tests/events/test_turntable.py    # run a single test file (prefer
 UPDATE_SNAPSHOTS=1 uv run pytest tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py  # regenerate e-ink goldens
 uv run ruff format --check .           # formatting check (CI gate)
 uv run ruff check .                    # lint (CI gate)
+uv run basedpyright                    # type check (CI gate)
 ```
 
-`ruff` does formatting and linting. No black/flake8/isort.
+`ruff` does formatting and linting. No black/flake8/isort. `basedpyright` type
+checks `record_keeper`, `tests` and `scripts` in strict mode; `typings/` holds
+the stubs for the one dependency worth typing by hand (`sounddevice`).
 
 ## Layout
 
@@ -84,7 +87,7 @@ examples/            # real-session fixtures in journal format (see examples/rea
 scripts/             # setup helpers (sync-to-pi, pi-setup, pi-install-service)
                      # + export_example.py
 systemd/             # record-keeper.service unit for the Pi (runs via `uv run`)
-.github/workflows/   # ci.yml: format, lint, full pytest on 3.11-3.13 x ubuntu/macOS
+.github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
                      # (macOS installs fribidi and points DYLD at it, or the
                      # e-ink goldens don't run)
 docs/                # everything readme.md's "Docs" section links out to:

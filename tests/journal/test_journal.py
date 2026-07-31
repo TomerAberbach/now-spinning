@@ -8,15 +8,19 @@ import json
 import logging
 import types
 import typing
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 
 import pytest
 
 from record_keeper import journal
 from record_keeper.config import Config, Secrets
 from record_keeper.journal import records
+from record_keeper.journal.fixture import Fixture
 
 
-def read(path) -> list[dict]:
+def read(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
@@ -28,13 +32,14 @@ def all_record_types() -> list[type[records.Record]]:
     ]
 
 
-def _sample(annotation):
+def _sample(annotation: Any) -> Any:
     """A plausible value for one field, from its type annotation."""
     if isinstance(annotation, types.UnionType):
         annotation = next(
             arg for arg in typing.get_args(annotation) if arg is not type(None)
         )
-    if typing.get_origin(annotation) is tuple:
+    origin = typing.get_origin(annotation)
+    if origin is tuple:
         return (_sample(typing.get_args(annotation)[0]),)
     return {
         str: "x",
@@ -43,7 +48,7 @@ def _sample(annotation):
         bool: True,
         # Shaped like a now_playing snapshot, the one dict a message reads into.
         dict: {"track_position": "A1", "track_title": "Mama Bling"},
-    }[annotation]
+    }[origin or annotation]
 
 
 def build(record_type: type[records.Record]) -> records.Record:
@@ -56,17 +61,17 @@ def build(record_type: type[records.Record]) -> records.Record:
 # -- the schema ---------------------------------------------------------------
 
 
-def test_every_kind_is_unique():
+def test_every_kind_is_unique() -> None:
     kinds = [t.kind for t in all_record_types()]
     assert len(kinds) == len(set(kinds))
 
 
-def test_every_record_renders():
+def test_every_record_renders() -> None:
     for record_type in all_record_types():
         assert build(record_type).message()
 
 
-def test_messages_follow_the_house_style():
+def test_messages_follow_the_house_style() -> None:
     """Sentence case, no trailing period: see docs/journal.md."""
     for record_type in all_record_types():
         message = build(record_type).message()
@@ -75,7 +80,7 @@ def test_messages_follow_the_house_style():
         assert "()" not in message, record_type.__name__
 
 
-def test_numbers_are_rendered_in_the_trailing_group():
+def test_numbers_are_rendered_in_the_trailing_group() -> None:
     message = records.IdentifyAccepted(
         release_id=1,
         artist="Sault",
@@ -89,7 +94,7 @@ def test_numbers_are_rendered_in_the_trailing_group():
     )
 
 
-def test_empty_detail_leaves_no_dangling_parentheses():
+def test_empty_detail_leaves_no_dangling_parentheses() -> None:
     assert records.IdentifyNoCollectionMatch(
         artist="Sault", title="Wildfires"
     ).message() == ('No collection match: Sault — "Wildfires"')
@@ -98,7 +103,7 @@ def test_empty_detail_leaves_no_dangling_parentheses():
 # -- writing ------------------------------------------------------------------
 
 
-def test_writes_one_line_per_record_with_seq_and_t(tmp_path):
+def test_writes_one_line_per_record_with_seq_and_t(tmp_path: Path) -> None:
     clock = iter([0.0, 1.5, 4.25])
     written = journal.configure(tmp_path / "s.jsonl", clock=lambda: next(clock, 9.0))
     written.write(records.SessionRunning(state="idle"))
@@ -113,7 +118,9 @@ def test_writes_one_line_per_record_with_seq_and_t(tmp_path):
     assert lines[0]["state"] == "idle"
 
 
-def test_the_log_line_is_the_records_own_message(tmp_path, caplog):
+def test_the_log_line_is_the_records_own_message(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     written = journal.configure(tmp_path / "s.jsonl")
     with caplog.at_level(logging.INFO, logger="record_keeper"):
         record = records.CollectionLoaded(releases=61)
@@ -122,7 +129,9 @@ def test_the_log_line_is_the_records_own_message(tmp_path, caplog):
     written.close()
 
 
-def test_the_journal_is_not_filtered_by_log_level(tmp_path, caplog):
+def test_the_journal_is_not_filtered_by_log_level(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """``-v`` decides what the terminal shows, never what is journaled."""
     written = journal.configure(tmp_path / "s.jsonl")
     with caplog.at_level(logging.INFO, logger="record_keeper"):
@@ -133,7 +142,9 @@ def test_the_journal_is_not_filtered_by_log_level(tmp_path, caplog):
     assert [entry["kind"] for entry in read(tmp_path / "s.jsonl")] == ["gap.held"]
 
 
-def test_an_unconfigured_journal_logs_without_a_file(caplog):
+def test_an_unconfigured_journal_logs_without_a_file(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     journal.configure(None)
     with caplog.at_level(logging.INFO, logger="record_keeper"):
         journal.write(records.SourceExhausted())
@@ -141,14 +152,14 @@ def test_an_unconfigured_journal_logs_without_a_file(caplog):
     assert journal.current().path is None
 
 
-def test_elapsed_converts_a_monotonic_reading(tmp_path):
+def test_elapsed_converts_a_monotonic_reading(tmp_path: Path) -> None:
     clock = iter([100.0])
     written = journal.configure(tmp_path / "s.jsonl", clock=lambda: next(clock, 0.0))
     assert written.elapsed(112.5) == 12.5
     written.close()
 
 
-def test_non_json_values_are_encoded(tmp_path):
+def test_non_json_values_are_encoded(tmp_path: Path) -> None:
     from pathlib import Path
 
     written = journal.configure(tmp_path / "s.jsonl")
@@ -168,7 +179,7 @@ def test_non_json_values_are_encoded(tmp_path):
 # -- holding and rotating -----------------------------------------------------
 
 
-def test_held_records_reach_the_file_only_on_commit(tmp_path):
+def test_held_records_reach_the_file_only_on_commit(tmp_path: Path) -> None:
     written = journal.configure(tmp_path / "s.jsonl")
     written.hold()
     written.write(records.GapHeld())
@@ -183,7 +194,7 @@ def test_held_records_reach_the_file_only_on_commit(tmp_path):
     ]
 
 
-def test_rotating_brackets_the_held_records(tmp_path):
+def test_rotating_brackets_the_held_records(tmp_path: Path) -> None:
     written = journal.configure(tmp_path / "one.jsonl")
     written.write(records.SessionRunning(state="idle"))
     written.hold()
@@ -207,7 +218,7 @@ def test_rotating_brackets_the_held_records(tmp_path):
     assert two[0]["t"] >= read(tmp_path / "one.jsonl")[-1]["t"]
 
 
-def test_closing_writes_out_what_is_still_held(tmp_path):
+def test_closing_writes_out_what_is_still_held(tmp_path: Path) -> None:
     """A shutdown mid-hold is not a reason to drop the records."""
     written = journal.configure(tmp_path / "s.jsonl")
     written.hold()
@@ -216,7 +227,7 @@ def test_closing_writes_out_what_is_still_held(tmp_path):
     assert [entry["kind"] for entry in read(tmp_path / "s.jsonl")] == ["gap.held"]
 
 
-def test_renaming_carries_the_open_file(tmp_path):
+def test_renaming_carries_the_open_file(tmp_path: Path) -> None:
     written = journal.configure(tmp_path / "s.jsonl")
     written.write(records.SessionRunning(state="idle"))
     written.rename(tmp_path / "s-marbled.jsonl")
@@ -228,7 +239,9 @@ def test_renaming_carries_the_open_file(tmp_path):
     assert len(read(tmp_path / "s-marbled.jsonl")) == 2
 
 
-def test_an_unconfigured_journal_holds_nothing(caplog):
+def test_an_unconfigured_journal_holds_nothing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """With no file there is nothing to decide, so a hold must not swallow."""
     journal.configure(None)
     journal.hold()
@@ -240,7 +253,7 @@ def test_an_unconfigured_journal_holds_nothing(caplog):
 # -- secrets ------------------------------------------------------------------
 
 
-def test_secrets_never_reach_the_journal(tmp_path):
+def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
     config = Config(
         secrets=Secrets(
             acr_access_key="ACRKEY-shouldnotappear",
@@ -268,7 +281,7 @@ def test_secrets_never_reach_the_journal(tmp_path):
 # -- retention ----------------------------------------------------------------
 
 
-def test_prune_keeps_the_newest_journals(tmp_path):
+def test_prune_keeps_the_newest_journals(tmp_path: Path) -> None:
     for name in ("20260101-000000", "20260102-000000", "20260103-000000"):
         (tmp_path / f"{name}.jsonl").write_text("{}\n")
     journal.prune(tmp_path, keep=2)
@@ -278,7 +291,7 @@ def test_prune_keeps_the_newest_journals(tmp_path):
     ]
 
 
-def test_prune_deletes_unnamed_journals_first(tmp_path):
+def test_prune_deletes_unnamed_journals_first(tmp_path: Path) -> None:
     """A restart loop leaves boot journals that named no record; those go
     before a journal anyone would go looking for."""
     for name in (
@@ -294,12 +307,12 @@ def test_prune_deletes_unnamed_journals_first(tmp_path):
     ]
 
 
-def test_prune_ignores_a_missing_directory(tmp_path):
+def test_prune_ignores_a_missing_directory(tmp_path: Path) -> None:
     journal.prune(tmp_path / "absent", keep=2)
 
 
 @pytest.fixture(autouse=True)
-def _restore_default_journal():
+def _restore_default_journal() -> Iterator[None]:
     yield
     journal.configure(None)
 
@@ -307,8 +320,8 @@ def _restore_default_journal():
 # -- fixtures -----------------------------------------------------------------
 
 
-def a_fixture(**overrides):
-    from record_keeper.journal.fixture import Fixture, TruthAcr
+def a_fixture(**overrides: Any) -> Fixture:
+    from record_keeper.journal.fixture import TruthAcr
     from record_keeper.models import Release, Track
 
     return Fixture(
@@ -330,7 +343,7 @@ def a_fixture(**overrides):
     )
 
 
-def test_a_fixture_round_trips(tmp_path):
+def test_a_fixture_round_trips(tmp_path: Path) -> None:
     from record_keeper.journal import fixture
 
     original = a_fixture()
@@ -344,7 +357,7 @@ def test_a_fixture_round_trips(tmp_path):
     assert back.acr_reports == original.acr_reports
 
 
-def test_a_fixture_is_a_journal(tmp_path):
+def test_a_fixture_is_a_journal(tmp_path: Path) -> None:
     """Same reserved keys and record kinds as a session's own journal."""
     from record_keeper.journal import fixture
 
@@ -362,7 +375,7 @@ def test_a_fixture_is_a_journal(tmp_path):
     }
 
 
-def test_a_header_is_carried_through_verbatim(tmp_path):
+def test_a_header_is_carried_through_verbatim(tmp_path: Path) -> None:
     from record_keeper.journal import fixture
 
     header = [{"seq": 99, "t": 0.0, "kind": "session.started", "version": "0.1.0"}]
@@ -374,7 +387,7 @@ def test_a_header_is_carried_through_verbatim(tmp_path):
     assert first["seq"] == 1  # renumbered into the file's own sequence
 
 
-def test_loading_a_fixture_without_a_release_is_an_error(tmp_path):
+def test_loading_a_fixture_without_a_release_is_an_error(tmp_path: Path) -> None:
     from record_keeper.journal import fixture
 
     (tmp_path / "data.jsonl").write_text(
@@ -384,7 +397,9 @@ def test_loading_a_fixture_without_a_release_is_an_error(tmp_path):
         fixture.load(tmp_path / "data.jsonl")
 
 
-def test_a_coarse_level_record_expands_to_the_traces_own_resolution(tmp_path):
+def test_a_coarse_level_record_expands_to_the_traces_own_resolution(
+    tmp_path: Path,
+) -> None:
     """Idle is traced at one level a second, playing at one a block."""
     from record_keeper.journal import fixture
 
@@ -438,7 +453,7 @@ def test_a_coarse_level_record_expands_to_the_traces_own_resolution(tmp_path):
     assert loaded.levels == [-83.0] * 10 + [-52.0, -51.0]
 
 
-def test_a_truncated_final_line_is_skipped(tmp_path):
+def test_a_truncated_final_line_is_skipped(tmp_path: Path) -> None:
     """A session killed mid-write still has a journal worth reading."""
     from record_keeper.journal import fixture
 

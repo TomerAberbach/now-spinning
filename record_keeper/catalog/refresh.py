@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import time
 import traceback
+from typing import Protocol
 
 from .. import journal
 from ..config import DiscogsConfig
@@ -37,6 +38,19 @@ from .durations import DurationCache
 # so treating it as "nothing changed today" costs a day of a stale collection
 # for no reason. Capped by the TTL, so a short one is never made less frequent.
 _RETRY_AFTER_FAILURE_S = 900.0
+
+
+class Refresher(Protocol):
+    """The collection refresh a caller can ask for, as it uses it."""
+
+    @property
+    def generation(self) -> int:
+        """Bumped on every swap of the collection beneath a caller."""
+        ...
+
+    def request_additions(self) -> bool:
+        """Ask for a targeted pass; False if one was too recent."""
+        ...
 
 
 class CollectionRefresher:
@@ -54,7 +68,7 @@ class CollectionRefresher:
         self._token = token
         self._durations = durations
         self._wake = asyncio.Event()
-        self._worker: asyncio.Task | None = None
+        self._worker: asyncio.Task[None] | None = None
         #: Bumped on every successful swap; a caller that remembers the value
         #: it matched against can tell when the collection beneath it changed.
         self.generation = 0

@@ -19,7 +19,7 @@ from .catalog.durations import DurationCache
 from .catalog.refresh import CollectionRefresher
 from .config import Config
 from .events.album import Album
-from .identify.acrcloud import AcrClient
+from .identify.scheduler import Identifier
 from .journal import records
 from .journal.segments import Segmenter
 from .notify.sinks import EventDispatcher
@@ -42,7 +42,7 @@ class Orchestrator:
         config: Config,
         source: AudioSource,
         collection: Collection,
-        acr: AcrClient,
+        acr: Identifier,
         events: EventDispatcher,
         durations: DurationCache | None = None,
         refresher: CollectionRefresher | None = None,

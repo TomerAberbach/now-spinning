@@ -10,9 +10,10 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 
-def read(path: str | Path) -> Iterator[dict]:
+def read(path: str | Path) -> Iterator[dict[str, Any]]:
     """Yield every record in a journal, in file order.
 
     A truncated final line is skipped rather than raised on: a session killed
@@ -29,7 +30,7 @@ def read(path: str | Path) -> Iterator[dict]:
                 continue
 
 
-def of_kind(path: str | Path, *kinds: str) -> list[dict]:
+def of_kind(path: str | Path, *kinds: str) -> list[dict[str, Any]]:
     """Every record of the given kinds, in file order."""
     wanted = set(kinds)
     return [entry for entry in read(path) if entry.get("kind") in wanted]

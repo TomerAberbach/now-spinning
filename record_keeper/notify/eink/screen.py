@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import Any
 
 from ...models import (
     PlaybackEnded,
@@ -168,7 +169,8 @@ def screen_for(event: PlaybackEvent, context: PlaybackEvent | None) -> Screen:
             return Status(StatusKind.NEEDLE_DOWN, _last_played(context))
         case PlaybackEnded():
             return Blank()
-    raise ValueError(f"no screen for {event.type}")
+        case _:
+            raise ValueError(f"no screen for {event.type}")
 
 
 def bar(screen: Screen) -> Progress | None:
@@ -186,14 +188,14 @@ def content_key(screen: Screen) -> Screen:
     return replace(screen, progress=replace(progress, elapsed_ms=0))
 
 
-def signature(screen: Screen) -> tuple:
+def signature(screen: Screen) -> tuple[Screen, str | None]:
     """Everything a repaint would visibly change: the content, plus the elapsed
     time to the second the panel prints it to."""
     progress = bar(screen)
     return (content_key(screen), progress.shown_elapsed if progress else None)
 
 
-def _card(np: dict) -> Card:
+def _card(np: dict[str, Any]) -> Card:
     side = np.get("side") or ""
     position = np.get("track_position") or ""
     index = np.get("track_index")
@@ -214,7 +216,7 @@ def _card(np: dict) -> Card:
     )
 
 
-def _up_next(np: dict, side: str) -> str | None:
+def _up_next(np: dict[str, Any], side: str) -> str | None:
     """The title of the track that follows this one on this side, if any.
 
     A next track on another side isn't what comes next: the side runs out

@@ -12,6 +12,7 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 from enum import Enum, auto
+from typing import Any
 
 from .. import journal
 from ..catalog.discogs import Match
@@ -170,7 +171,7 @@ class Tracker:
     def reset(self) -> None:
         self.now_playing = None
 
-    def current_snapshot(self, *, now: float | None = None) -> dict | None:
+    def current_snapshot(self, *, now: float | None = None) -> dict[str, Any] | None:
         """A JSON-ready snapshot with the playhead refreshed to ``now``."""
         if self.now_playing is None:
             return None

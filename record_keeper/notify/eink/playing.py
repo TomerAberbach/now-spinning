@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from .icons import ICON_RECORD, paste_icon
 from .screen import Card, Progress
@@ -18,12 +18,17 @@ from .typeset import (
     Typesetter,
 )
 
+if TYPE_CHECKING:
+    from PIL.Image import Image
+    from PIL.ImageDraw import ImageDraw
+    from PIL.ImageFont import FreeTypeFont
+
 _MARK_R = 0.045  # radius of the record mark in the header
 _BAR_HALF = 0.011  # half-height of the progress bar
 
 
 def draw_card(
-    t: Typesetter, image, draw, card: Card
+    t: Typesetter, image: Image, draw: ImageDraw, card: Card
 ) -> tuple[int, int, int, int] | None:
     W, H = t.width, t.height
     m = t.sp(8)
@@ -50,7 +55,9 @@ def draw_card(
     return band
 
 
-def _draw_header(t: Typesetter, image, draw, card: Card, m: int) -> int:
+def _draw_header(
+    t: Typesetter, image: Image, draw: ImageDraw, card: Card, m: int
+) -> int:
     """Draw "SIDE A · TRACK 2", a small record mark, and the rule under both;
     return the rule's y."""
     W, H = t.width, t.height
@@ -77,7 +84,13 @@ def header_text(card: Card) -> str:
 
 
 def _draw_info_block(
-    t: Typesetter, draw, card: Card, left: int, right: int, top: int, bottom: int
+    t: Typesetter,
+    draw: ImageDraw,
+    card: Card,
+    left: int,
+    right: int,
+    top: int,
+    bottom: int,
 ) -> None:
     """Title + artist + album, kept within ``[top, bottom]``.
 
@@ -121,12 +134,12 @@ class _Block(NamedTuple):
     """Text fitted to a width: its lines, their font, and their letter-spacing."""
 
     lines: list[str]
-    font: object
+    font: FreeTypeFont
     spacing: float
 
 
 def _fit_pair(
-    t: Typesetter, draw, card: Card, max_w: float
+    t: Typesetter, draw: ImageDraw, card: Card, max_w: float
 ) -> tuple[_Block | None, _Block | None]:
     """Fit the artist and album to ``max_w``, each down its own size scale."""
     artist = album = None
@@ -156,7 +169,9 @@ def _fit_pair(
     return artist, album
 
 
-def _draw_block(t: Typesetter, draw, block: _Block, left: int, y: int) -> None:
+def _draw_block(
+    t: Typesetter, draw: ImageDraw, block: _Block, left: int, y: int
+) -> None:
     """Draw a fitted block's lines from ``y`` down, letter-spaced if it was
     fitted that way."""
     line_h = t.line_height(block.font)
@@ -177,7 +192,7 @@ class _ProgressBox(NamedTuple):
 
 def _draw_progress(
     t: Typesetter,
-    draw,
+    draw: ImageDraw,
     progress: Progress,
     left: int,
     right: int,
@@ -218,7 +233,12 @@ def _draw_progress(
 
 
 def _draw_up_next(
-    t: Typesetter, draw, up_next: str | None, left: int, right: int, bottom: int
+    t: Typesetter,
+    draw: ImageDraw,
+    up_next: str | None,
+    left: int,
+    right: int,
+    bottom: int,
 ) -> int:
     """Draw what follows this track, anchored at ``bottom``; return its top y.
 

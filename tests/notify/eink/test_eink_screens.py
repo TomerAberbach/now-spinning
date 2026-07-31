@@ -18,11 +18,16 @@ one would only prove the layout survives text nobody will ever play.
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
+from random import Random
+from typing import Any, cast
 
 import pytest
 
 pytest.importorskip("PIL")
+
+from PIL.Image import Image
 
 from record_keeper.config import EinkConfig
 from record_keeper.models import (
@@ -50,9 +55,9 @@ def _track(
     title: str,
     duration_ms: int | None,
     *,
-    next_track: dict | None = None,
+    next_track: dict[str, Any] | None = None,
     play_offset_ms: int = 0,
-) -> dict:
+) -> dict[str, Any]:
     return {
         "artist": artist,
         "release_title": album,
@@ -67,7 +72,7 @@ def _track(
     }
 
 
-def _up_next(position: str, index: int, title: str, duration_ms: int) -> dict:
+def _up_next(position: str, index: int, title: str, duration_ms: int) -> dict[str, Any]:
     return {
         "side": position[:1] if position[:1].isalpha() else "",
         "track_position": position,
@@ -248,17 +253,19 @@ class _LongestVerb:
     """Stands in for the renderer's RNG so the needle-down golden is stable —
     and shows the widest label the screen has to hold."""
 
-    def choice(self, options):
+    def choice(self, options: Sequence[str]) -> str:
         return max(options, key=len)
 
 
-def _playing(track: dict, **overrides) -> PlaybackEvent:
+def _playing(track: dict[str, Any], **overrides: Any) -> PlaybackEvent:
     return TrackIdentified(
         occurred_at=datetime.now(UTC), now_playing={**track, **overrides}
     )
 
 
-def _status(state: State, previous=None):
+def _status(
+    state: State, previous: PlaybackEvent | None = None
+) -> tuple[PlaybackEvent, PlaybackEvent | None]:
     at = datetime.now(UTC)
     event = {
         State.NEEDLE_DOWN: PlaybackStarted(occurred_at=at),
@@ -350,19 +357,21 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
 ]
 
 
-def _rendered():
-    renderer = Renderer(_W, _H, config=EinkConfig(), rng=_LongestVerb())
+def _rendered() -> Iterator[tuple[str, Image]]:
+    renderer = Renderer(_W, _H, config=EinkConfig(), rng=cast("Random", _LongestVerb()))
     for label, event, previous in _SCREENS:
         screen = screen_for(event, previous)
         # A playing event with nothing identified holds the panel, carrying the
         # screen the sink falls back on once it gives up waiting. That fallback
         # is what the two "unidentified" entries below catalog.
         if isinstance(screen, Held):
-            screen = screen.fallback
+            assert screen.fallback is not None
+            yield label, renderer.frame(screen.fallback).image
+            continue
         yield label, renderer.frame(screen).image
 
 
-def test_screen_catalog_snapshots():
+def test_screen_catalog_snapshots() -> None:
     stale = goldens.compare(_OUT_DIR, _rendered())
 
     assert not stale, (
@@ -371,13 +380,13 @@ def test_screen_catalog_snapshots():
     )
 
 
-def test_labels_are_unique():
+def test_labels_are_unique() -> None:
     labels = [label for label, _, _ in _SCREENS]
 
     assert len(set(labels)) == len(labels)  # else one golden overwrites another
 
 
-def test_the_straining_releases_are_still_the_long_ones():
+def test_the_straining_releases_are_still_the_long_ones() -> None:
     # Each case is named for the strain it puts on the layout; a release swapped
     # for a shorter one would leave the name describing a screen it no longer is.
     assert len(_KARN_EVIL["release_title"]) > len(_COURT_LP) > len(_VANGUARD)

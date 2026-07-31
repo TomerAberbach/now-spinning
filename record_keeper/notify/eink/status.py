@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from .icons import ICON_RECORD, ICON_SLEEVE, paste_icon
 from .screen import LastPlayed, Status, StatusKind
@@ -14,6 +14,11 @@ from .typeset import (
     SERIF_TEXT,
     Typesetter,
 )
+
+if TYPE_CHECKING:
+    from PIL.Image import Image
+    from PIL.ImageDraw import ImageDraw
+    from PIL.ImageFont import FreeTypeFont
 
 # Human labels for the screens that carry no track context. Needle-down has no
 # fixed one (see NEEDLE_DOWN_VERBS).
@@ -53,8 +58,8 @@ def headline(kind: StatusKind, rng: random.Random) -> str:
 
 def draw_status(
     t: Typesetter,
-    image,
-    draw,
+    image: Image,
+    draw: ImageDraw,
     status: Status,
     rng: random.Random,
 ) -> None:
@@ -100,18 +105,24 @@ class _Tag(NamedTuple):
     """The "LAST" label beside the block it marks: its font, width, and the gap
     to the text it labels."""
 
-    font: object
+    font: FreeTypeFont
     width: float
     gap: int
 
 
-def _tag(t: Typesetter, draw) -> _Tag:
+def _tag(t: Typesetter, draw: ImageDraw) -> _Tag:
     font = t.font(MONO, 0.03)
     return _Tag(font, t.tracked_w(draw, _TAG_TEXT, font, _TAG_TRACKING), t.sp(3))
 
 
 def _draw_last_played(
-    t: Typesetter, draw, lines: list[str], font, tag: _Tag, cx: int, y: int
+    t: Typesetter,
+    draw: ImageDraw,
+    lines: list[str],
+    font: FreeTypeFont,
+    tag: _Tag,
+    cx: int,
+    y: int,
 ) -> None:
     """Draw the tagged "last played" block, centered on ``cx`` and hung from ``y``."""
     line_h = t.line_height(font)
@@ -131,7 +142,9 @@ def _draw_last_played(
         draw.text((x + tag.width + tag.gap, y + i * line_h), line, font=font, fill=0)
 
 
-def last_played(t: Typesetter, draw, last: LastPlayed, font, max_w: float) -> list[str]:
+def last_played(
+    t: Typesetter, draw: ImageDraw, last: LastPlayed, font: FreeTypeFont, max_w: float
+) -> list[str]:
     """The track a status screen looks back on, wrapped to ``max_w``."""
     lines = t.wrap(draw, last.text, font, max_w)
     if len(lines) > LAST_PLAYED_MAX_LINES:
@@ -140,7 +153,7 @@ def last_played(t: Typesetter, draw, last: LastPlayed, font, max_w: float) -> li
     return lines
 
 
-def _draw_glyph(image, kind: StatusKind, cx: int, cy: int, r: int) -> None:
+def _draw_glyph(image: Image, kind: StatusKind, cx: int, cy: int, r: int) -> None:
     # Needle down is the record coming out of its sleeve; else, the bare disc.
     icon = ICON_SLEEVE if kind is StatusKind.NEEDLE_DOWN else ICON_RECORD
     paste_icon(image, icon, cx, cy, r * 2)

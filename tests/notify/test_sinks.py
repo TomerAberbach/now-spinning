@@ -2,38 +2,42 @@
 
 from datetime import UTC, datetime
 
-from record_keeper.models import PlaybackStarted, TrackStarted
+from record_keeper.models import PlaybackEvent, PlaybackStarted, TrackStarted
 from record_keeper.notify.sinks import EventDispatcher
 
 
-def needle_down():
+def needle_down() -> PlaybackStarted:
     return PlaybackStarted(occurred_at=datetime.now(UTC))
 
 
-def track_started():
+def track_started() -> TrackStarted:
     return TrackStarted(occurred_at=datetime.now(UTC))
 
 
 class CapturingSink:
-    def __init__(self):
-        self.seen = []
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, str | None]] = []
 
-    async def start(self):
+    async def start(self) -> None:
         pass
 
-    async def stop(self):
+    async def stop(self) -> None:
         pass
 
-    async def handle(self, event, previous):
+    async def handle(
+        self, event: PlaybackEvent, previous: PlaybackEvent | None
+    ) -> None:
         self.seen.append((event.type, previous.type if previous else None))
 
 
 class BrokenSink(CapturingSink):
-    async def handle(self, event, previous):
+    async def handle(
+        self, event: PlaybackEvent, previous: PlaybackEvent | None
+    ) -> None:
         raise RuntimeError("display fell off the shelf")
 
 
-async def test_dispatcher_chains_each_event_to_its_predecessor():
+async def test_dispatcher_chains_each_event_to_its_predecessor() -> None:
     sink = CapturingSink()
     dispatcher = EventDispatcher([sink])
 
@@ -46,7 +50,7 @@ async def test_dispatcher_chains_each_event_to_its_predecessor():
     ]
 
 
-async def test_failing_sink_does_not_reach_the_others():
+async def test_failing_sink_does_not_reach_the_others() -> None:
     healthy = CapturingSink()
     dispatcher = EventDispatcher([BrokenSink(), healthy])
 
@@ -60,7 +64,7 @@ class UnstartableSink(CapturingSink):
         raise RuntimeError("no panel on the bus")
 
 
-async def test_sink_that_cannot_start_does_not_take_the_session_with_it():
+async def test_sink_that_cannot_start_does_not_take_the_session_with_it() -> None:
     healthy = CapturingSink()
     dispatcher = EventDispatcher([UnstartableSink(), healthy])
 

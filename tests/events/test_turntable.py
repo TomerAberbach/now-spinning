@@ -1,7 +1,10 @@
+from collections.abc import Sequence
+from typing import cast
+
 from record_keeper.config import StateConfig
-from record_keeper.events.audio import classify
+from record_keeper.events.audio import Frame, Signal, classify
 from record_keeper.events.turntable import SideExpectation, StateMachine
-from record_keeper.models import State
+from record_keeper.models import State, Transition
 
 # Fixed floor for deterministic classification. Levels are in-band (see
 # audio/levels.py), so these sit well below broadband readings. With the
@@ -26,15 +29,15 @@ class _ScriptedSignal:
     fixed value (or at ``None``, for a floor never learned).
     """
 
-    def __init__(self, config):
+    def __init__(self, config: StateConfig):
         self._config = config
         self.level = SILENCE
-        self.floor = FLOOR
+        self.floor: float | None = FLOOR
         # Frames the machine allowed the floor to learn from, which is a rule
         # of its own (see ``_FLOOR_LEARN_STATES``).
         self.learned = 0
 
-    def observe(self, now, *, learning):
+    def observe(self, now: float, *, learning: bool) -> Frame:
         if learning:
             self.learned += 1
         return classify(self.level, self.floor, self._config)
@@ -43,16 +46,28 @@ class _ScriptedSignal:
 class Turntable:
     """A real state machine over a scripted layer 1."""
 
-    def __init__(self, config=None, *, initial=State.IDLE):
+    def __init__(
+        self, config: StateConfig | None = None, *, initial: State = State.IDLE
+    ):
         config = config or StateConfig()
         self.signal = _ScriptedSignal(config)
-        self.machine = StateMachine(config, self.signal, initial=initial)
+        self.machine = StateMachine(
+            config, cast("Signal", self.signal), initial=initial
+        )
 
     @property
-    def state(self):
+    def state(self) -> State:
         return self.machine.state
 
-    def step(self, level, floor, now, *, at_end_of_side=False, near_track_end=False):
+    def step(
+        self,
+        level: float,
+        floor: float | None,
+        now: float,
+        *,
+        at_end_of_side: bool = False,
+        near_track_end: bool = False,
+    ) -> Transition | None:
         self.signal.level = level
         self.signal.floor = floor
         return self.machine.step(
@@ -63,12 +78,16 @@ class Turntable:
         )
 
 
-def drive(machine, segments, floor=FLOOR):
+def drive(
+    machine: Turntable,
+    segments: Sequence[tuple[float, float, bool]],
+    floor: float | None = FLOOR,
+) -> list[State]:
     """Feed (level, seconds, at_end_of_side) segments; collect transitions.
 
     Returns the target states the machine entered, in order.
     """
-    transitions = []
+    transitions: list[State] = []
     t = 0.0
     for level, seconds, at_end in segments:
         steps = max(1, round(seconds / DT))
@@ -80,7 +99,7 @@ def drive(machine, segments, floor=FLOOR):
     return transitions
 
 
-def test_full_session_transition_order():
+def test_full_session_transition_order() -> None:
     machine = Turntable(StateConfig())
     order = drive(
         machine,
@@ -104,7 +123,7 @@ def test_full_session_transition_order():
     ]
 
 
-def test_expected_silences_do_not_transition():
+def test_expected_silences_do_not_transition() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # A 3-second inter-track gap (< gap_max_silence_s=4) then resume must
     # produce exactly one gap and one resume, no spurious run-out/stopped.
@@ -119,7 +138,7 @@ def test_expected_silences_do_not_transition():
     assert order == [State.SILENCE, State.PLAYING]
 
 
-def test_needle_drop_debounce_rejects_brief_blip():
+def test_needle_drop_debounce_rejects_brief_blip() -> None:
     machine = Turntable(StateConfig())
     # A blip shorter than needle_drop_debounce_s (0.5s) must not leave idle.
     order = drive(
@@ -134,7 +153,7 @@ def test_needle_drop_debounce_rejects_brief_blip():
     assert machine.state is State.IDLE
 
 
-def test_needle_thump_does_not_start_playing():
+def test_needle_thump_does_not_start_playing() -> None:
     machine = Turntable(StateConfig(), initial=State.NEEDLE_DOWN)
     # A needle-drop thump (one music-level frame) amid lead-in groove noise
     # must not read as playback; sustained music must.
@@ -150,7 +169,7 @@ def test_needle_thump_does_not_start_playing():
     assert machine.state is State.PLAYING
 
 
-def test_music_dip_within_grace_keeps_accumulating():
+def test_music_dip_within_grace_keeps_accumulating() -> None:
     machine = Turntable(StateConfig(), initial=State.NEEDLE_DOWN)
     # A short dip into the deadband (a fade, a quiet passage) must not restart
     # the music debounce clock.
@@ -165,7 +184,7 @@ def test_music_dip_within_grace_keeps_accumulating():
     assert order == [State.PLAYING]
 
 
-def test_noisy_gap_that_never_reaches_silence_is_still_a_gap():
+def test_noisy_gap_that_never_reaches_silence_is_still_a_gap() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # Some records' inter-track groove noise stays in the deadband (never
     # "quiet"). A sustained music-free stretch must still register as a gap,
@@ -181,7 +200,7 @@ def test_noisy_gap_that_never_reaches_silence_is_still_a_gap():
     assert order == [State.SILENCE, State.PLAYING]
 
 
-def test_brief_deadband_dip_is_not_a_gap():
+def test_brief_deadband_dip_is_not_a_gap() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # A quiet passage shorter than gap_max_silence_s stays "playing".
     order = drive(
@@ -195,7 +214,7 @@ def test_brief_deadband_dip_is_not_a_gap():
     assert order == []
 
 
-def test_quiet_passage_above_groove_bound_is_not_a_gap():
+def test_quiet_passage_above_groove_bound_is_not_a_gap() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # A long quiet passage (sparse bass, a fading tail) sits in the deadband
     # but keeps the level above plausible groove noise: still playing.
@@ -210,7 +229,7 @@ def test_quiet_passage_above_groove_bound_is_not_a_gap():
     assert order == []
 
 
-def test_quiet_tail_at_end_of_side_is_not_run_out():
+def test_quiet_tail_at_end_of_side_is_not_run_out() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # The last track's quiet ending must not read as the run-out groove; the
     # actual run-out (groove noise well below the bound) still must.
@@ -225,7 +244,7 @@ def test_quiet_tail_at_end_of_side_is_not_run_out():
     assert order == [State.RUN_OUT_GROOVE]
 
 
-def test_stopped_when_true_silence_mid_side():
+def test_stopped_when_true_silence_mid_side() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # Abrupt true silence while NOT at end of side → silence, then (since it
     # outlasts idle_confirm and has no surface noise) stopped, then idle.
@@ -241,9 +260,11 @@ def test_stopped_when_true_silence_mid_side():
     assert order[0] is State.SILENCE
 
 
-def drive_near_end(machine, segments):
+def drive_near_end(
+    machine: Turntable, segments: Sequence[tuple[float, float]]
+) -> list[State]:
     """Like drive(), but with near-track-end gap detection armed."""
-    transitions = []
+    transitions: list[State] = []
     t = 0.0
     for level, seconds in segments:
         for _ in range(max(1, round(seconds / DT))):
@@ -254,7 +275,7 @@ def drive_near_end(machine, segments):
     return transitions
 
 
-def test_near_track_end_short_noisy_gap_detected():
+def test_near_track_end_short_noisy_gap_detected() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # A ~3s gap whose groove noise never reads quiet and even pops above the
     # music threshold: invisible to the strict rules, but near the track's
@@ -272,7 +293,7 @@ def test_near_track_end_short_noisy_gap_detected():
     assert order == [State.SILENCE, State.PLAYING]
 
 
-def test_not_near_end_same_noisy_gap_stays_playing():
+def test_not_near_end_same_noisy_gap_stays_playing() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # The same short noisy dip mid-track must not read as a gap.
     order = drive(
@@ -288,7 +309,7 @@ def test_not_near_end_same_noisy_gap_stays_playing():
     assert order == []
 
 
-def test_noisy_gap_mid_side_never_becomes_run_out():
+def test_noisy_gap_mid_side_never_becomes_run_out() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # A long noisy gap mid-side (quiet track tail) must stay a gap until
     # music resumes; run-out is plausible only at the end of the side.
@@ -303,7 +324,7 @@ def test_noisy_gap_mid_side_never_becomes_run_out():
     assert order == [State.SILENCE, State.PLAYING]
 
 
-def test_needle_lift_after_noisy_gap_still_reaches_stopped():
+def test_needle_lift_after_noisy_gap_still_reaches_stopped() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # Noisy gap first, then true silence: the rolling window must notice the
     # change of character and confirm a stop without waiting out the noise.
@@ -318,7 +339,7 @@ def test_needle_lift_after_noisy_gap_still_reaches_stopped():
     assert order == [State.SILENCE, State.STOPPED, State.IDLE]
 
 
-def test_run_out_requires_surface_noise_else_stopped():
+def test_run_out_requires_surface_noise_else_stopped() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # At end of side but true silence (no surface noise) → stopped, not run-out.
     order = drive(machine, [(MUSIC, 0.5, True), (SILENCE, 9.0, True)])
@@ -326,7 +347,7 @@ def test_run_out_requires_surface_noise_else_stopped():
     assert State.STOPPED in order
 
 
-def test_unlearned_floor_surface_noise_at_end_of_side_reads_stopped():
+def test_unlearned_floor_surface_noise_at_end_of_side_reads_stopped() -> None:
     machine = Turntable(StateConfig(), initial=State.PLAYING)
     # No learned floor (None): surface noise can't be told from true silence,
     # so the quiet stretch resolves to stopped instead of run-out.
@@ -334,13 +355,13 @@ def test_unlearned_floor_surface_noise_at_end_of_side_reads_stopped():
     assert order == [State.STOPPED]
 
 
-def test_run_out_groove_settles_to_idle_without_learned_floor():
+def test_run_out_groove_settles_to_idle_without_learned_floor() -> None:
     machine = Turntable(StateConfig(), initial=State.RUN_OUT_GROOVE)
     order = drive(machine, [(SURFACE, 9.0, True)], floor=None)
     assert order == [State.IDLE]
 
 
-def test_signal_that_never_becomes_music_gives_up_on_needle_down():
+def test_signal_that_never_becomes_music_gives_up_on_needle_down() -> None:
     machine = Turntable(StateConfig())
 
     order = drive(machine, [(LEAD_IN, 40.0, False)])
@@ -348,7 +369,7 @@ def test_signal_that_never_becomes_music_gives_up_on_needle_down():
     assert order == [State.NEEDLE_DOWN, State.IDLE]
 
 
-def test_unbroken_hum_raises_one_needle_down_and_no_more():
+def test_unbroken_hum_raises_one_needle_down_and_no_more() -> None:
     machine = Turntable(StateConfig())
 
     order = drive(machine, [(LEAD_IN, 600.0, False)])
@@ -356,7 +377,7 @@ def test_unbroken_hum_raises_one_needle_down_and_no_more():
     assert order == [State.NEEDLE_DOWN, State.IDLE]
 
 
-def test_music_still_starts_playing_over_a_signal_already_given_up_on():
+def test_music_still_starts_playing_over_a_signal_already_given_up_on() -> None:
     machine = Turntable(StateConfig())
 
     order = drive(machine, [(LEAD_IN, 40.0, False), (MUSIC, 5.0, False)])
@@ -364,7 +385,7 @@ def test_music_still_starts_playing_over_a_signal_already_given_up_on():
     assert order == [State.NEEDLE_DOWN, State.IDLE, State.NEEDLE_DOWN, State.PLAYING]
 
 
-def test_quiet_restores_belief_in_a_bare_signal():
+def test_quiet_restores_belief_in_a_bare_signal() -> None:
     machine = Turntable(StateConfig())
 
     order = drive(
@@ -384,7 +405,7 @@ def test_quiet_restores_belief_in_a_bare_signal():
 BRIEF_SIDE = StateConfig(playing_timeout_s=60.0)
 
 
-def test_music_that_never_gaps_gives_up_on_playing():
+def test_music_that_never_gaps_gives_up_on_playing() -> None:
     machine = Turntable(BRIEF_SIDE)
 
     order = drive(machine, [(MUSIC, 70.0, False)])
@@ -394,7 +415,7 @@ def test_music_that_never_gaps_gives_up_on_playing():
     assert order == [State.NEEDLE_DOWN, State.PLAYING, State.IDLE]
 
 
-def test_music_given_up_on_does_not_start_playing_again():
+def test_music_given_up_on_does_not_start_playing_again() -> None:
     machine = Turntable(BRIEF_SIDE)
 
     order = drive(machine, [(MUSIC, 600.0, False)])
@@ -404,7 +425,7 @@ def test_music_given_up_on_does_not_start_playing_again():
     assert order == [State.NEEDLE_DOWN, State.PLAYING, State.IDLE]
 
 
-def test_quiet_restores_belief_in_music():
+def test_quiet_restores_belief_in_music() -> None:
     machine = Turntable(BRIEF_SIDE)
 
     order = drive(
@@ -425,7 +446,7 @@ def test_quiet_restores_belief_in_music():
     ]
 
 
-def test_an_ordinary_gap_restarts_the_patience_for_a_side():
+def test_an_ordinary_gap_restarts_the_patience_for_a_side() -> None:
     machine = Turntable(BRIEF_SIDE)
 
     order = drive(

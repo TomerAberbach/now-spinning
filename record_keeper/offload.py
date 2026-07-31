@@ -20,8 +20,12 @@ from __future__ import annotations
 import asyncio
 import functools
 import threading
+from collections.abc import Callable
 from concurrent.futures import Executor, Future
-from typing import Any
+from typing import ParamSpec, TypeVar
+
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
 
 
 class DaemonExecutor(Executor):
@@ -33,8 +37,10 @@ class DaemonExecutor(Executor):
     property, and a daemon thread cannot.
     """
 
-    def submit(self, fn, /, *args, **kwargs) -> Future:
-        future: Future = Future()
+    def submit(
+        self, fn: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs
+    ) -> Future[_T]:
+        future: Future[_T] = Future()
 
         def run() -> None:
             if not future.set_running_or_notify_cancel():
@@ -54,7 +60,7 @@ class DaemonExecutor(Executor):
 _EXECUTOR = DaemonExecutor()
 
 
-async def to_thread(fn, *args, **kwargs) -> Any:
+async def to_thread(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
     """Await ``fn(*args, **kwargs)`` on a daemon thread.
 
     Cancelling the await abandons the thread rather than stopping it — there

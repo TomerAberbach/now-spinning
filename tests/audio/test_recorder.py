@@ -1,13 +1,14 @@
 """WavRecorder: blocks in on one thread, a valid gapless WAV out."""
 
 import wave
+from pathlib import Path
 
 import numpy as np
 
 from record_keeper.audio.recorder import WavRecorder
 
 
-async def test_records_blocks_to_wav(tmp_path):
+async def test_records_blocks_to_wav(tmp_path: Path) -> None:
     path = tmp_path / "session.wav"
     recorder = WavRecorder(path, sample_rate=44100, channels=2)
     await recorder.start()
@@ -28,7 +29,7 @@ async def test_records_blocks_to_wav(tmp_path):
     np.testing.assert_array_equal(frames, np.concatenate(blocks))
 
 
-async def test_mono_blocks_reshaped(tmp_path):
+async def test_mono_blocks_reshaped(tmp_path: Path) -> None:
     path = tmp_path / "mono.wav"
     recorder = WavRecorder(path, sample_rate=8000, channels=1)
     await recorder.start()
@@ -40,7 +41,7 @@ async def test_mono_blocks_reshaped(tmp_path):
         assert wav.getnframes() == 50
 
 
-async def test_stop_drains_queued_blocks(tmp_path):
+async def test_stop_drains_queued_blocks(tmp_path: Path) -> None:
     path = tmp_path / "drain.wav"
     recorder = WavRecorder(path, sample_rate=8000, channels=1)
     # Enqueue before the writer task starts, then stop immediately:

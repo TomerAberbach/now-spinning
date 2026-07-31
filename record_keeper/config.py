@@ -21,10 +21,18 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import httpx2
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    HttpUrl,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -71,7 +79,7 @@ class AudioConfig(BaseModel):
 
     @field_validator("ring_s")
     @classmethod
-    def ring_must_hold_a_sample(cls, value: float, info) -> float:
+    def ring_must_hold_a_sample(cls, value: float, info: ValidationInfo) -> float:
         sample = info.data.get("sample_s", 0.0)
         if value < sample:
             raise ValueError("ring_s must be >= sample_s")
@@ -119,7 +127,7 @@ class StateConfig(BaseModel):
 
     @field_validator("music_threshold_dbfs")
     @classmethod
-    def music_above_silence(cls, value: float, info) -> float:
+    def music_above_silence(cls, value: float, info: ValidationInfo) -> float:
         silence = info.data.get("silence_threshold_dbfs")
         if silence is not None and value <= silence:
             raise ValueError(
@@ -196,7 +204,7 @@ class AcrConfig(BaseModel):
 
     @field_validator("min_score_in_collection")
     @classmethod
-    def collection_bar_not_stricter(cls, value: float, info) -> float:
+    def collection_bar_not_stricter(cls, value: float, info: ValidationInfo) -> float:
         min_score = info.data.get("min_score")
         if min_score is not None and value > min_score:
             raise ValueError("min_score_in_collection must be <= min_score")
@@ -318,7 +326,7 @@ class Config(BaseModel):
     journal: JournalConfig = JournalConfig()
     secrets: Secrets = Field(default_factory=Secrets)
 
-    def snapshot(self) -> dict:
+    def snapshot(self) -> dict[str, Any]:
         """The settings in force, for the journal; secrets are left out.
 
         A recording outlives the thresholds it was made under, so a journal

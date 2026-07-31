@@ -24,10 +24,9 @@ from .. import journal
 from ..audio.capture import AudioSource
 from ..catalog.discogs import Collection, Match
 from ..catalog.durations import DurationCache
-from ..catalog.refresh import CollectionRefresher
+from ..catalog.refresh import Refresher
 from ..config import Config
-from ..identify.acrcloud import AcrClient
-from ..identify.scheduler import Answer, IdentifyScheduler, Pending
+from ..identify.scheduler import Answer, Identifier, IdentifyScheduler, Pending
 from ..journal import records
 from ..journal.segments import Segmenter
 from ..models import (
@@ -114,11 +113,11 @@ class Album:
         config: Config,
         source: AudioSource,
         collection: Collection,
-        acr: AcrClient,
+        acr: Identifier,
         events: EventDispatcher,
         *,
         durations: DurationCache | None = None,
-        refresher: CollectionRefresher | None = None,
+        refresher: Refresher | None = None,
         segments: Segmenter | None = None,
     ):
         self._config = config
@@ -164,7 +163,7 @@ class Album:
         # The last observed duration being written to disk. Held so the task
         # isn't collected mid-write, and so each write waits for the one
         # before it rather than racing it through the same file.
-        self._duration_write: asyncio.Task | None = None
+        self._duration_write: asyncio.Task[None] | None = None
 
     # -- identification -------------------------------------------------------
 
@@ -228,11 +227,12 @@ class Album:
             return False
         if ident.score is not None and ident.score < self._config.acr.min_score:
             if not self._reachable_from_playhead(match):
+                playhead = self._tracker.now_playing
                 journal.write(
                     records.IdentifyRejectedUnreachable(
                         score=ident.score,
                         matched=match.track.position,
-                        playhead=self._tracker.now_playing.track.position,
+                        playhead=playhead.track.position if playhead else "",
                     )
                 )
                 return False
@@ -408,12 +408,13 @@ class Album:
         if self._context_key() == context_before:
             self._refresh_span()
             return
-        if context_before is not None:
+        now_playing = self._tracker.now_playing
+        if context_before is not None and now_playing is not None:
             # The previous track ended where ACR put the new track's start.
             # Boundary-to-boundary matches how published durations are cut,
             # and unlike the held gap's onset it can't be dragged early by
             # a quiet tail's false gaps folding into the real one.
-            self._finish_span(self._tracker.now_playing.started_at)
+            self._finish_span(now_playing.started_at)
         self._begin_span()
 
     async def _poll_identify(self, now: float) -> None:
@@ -740,7 +741,8 @@ class Album:
         if context_before is not None:
             spurious = self._context_key() == context_before
         else:
-            spurious = self._tracker.now_playing.started_at <= gap.since
+            now_playing = self._tracker.now_playing
+            spurious = now_playing is not None and now_playing.started_at <= gap.since
         if spurious:
             self._pending_gap = None
             journal.write(records.GapSuppressed(resume=None, held=True))

@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import io
 import wave
+from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
+
+from . import Pcm
+from .capture import AudioSource
 
 # ACRCloud's default fingerprint window is ~10-12s; keep clips small.
 _ACR_SAMPLERATE = 8_000  # ACR fingerprints low-rate audio; downsample to save bytes
@@ -19,14 +24,16 @@ _ANTIALIAS_CUTOFF_FRACTION = 0.42
 _ANTIALIAS_TAPS = 301
 
 
-def downmix_mono(frame: np.ndarray) -> np.ndarray:
+def downmix_mono(frame: NDArray[Any]) -> Pcm:
     """Average channels into a single int16 mono column."""
     if frame.ndim == 1:
         return frame.astype(np.int16)
     return np.round(frame.astype(np.float64).mean(axis=1)).astype(np.int16)
 
 
-def lowpass(mono: np.ndarray, sample_rate: int, cutoff_hz: float) -> np.ndarray:
+def lowpass(
+    mono: NDArray[Any], sample_rate: int, cutoff_hz: float
+) -> NDArray[np.float64]:
     """Filter a mono signal through a windowed-sinc FIR lowpass.
 
     Returns float; the kernel is symmetric and centred, so the output stays
@@ -43,7 +50,7 @@ def lowpass(mono: np.ndarray, sample_rate: int, cutoff_hz: float) -> np.ndarray:
     return filtered[lead : lead + mono.shape[0]]
 
 
-def resample_int16(frame: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
+def resample_int16(frame: NDArray[Any], src_rate: int, dst_rate: int) -> Pcm:
     """Resample a mono int16 signal. Adequate for fingerprinting.
 
     Downsampling filters first: linear interpolation alone barely attenuates
@@ -52,19 +59,19 @@ def resample_int16(frame: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarra
     """
     if src_rate == dst_rate or frame.size == 0:
         return frame.astype(np.int16)
-    duration = frame.shape[0] / src_rate
-    dst_len = int(duration * dst_rate)
+    src_len: int = frame.shape[0]
+    dst_len = int(src_len / src_rate * dst_rate)
     if dst_len <= 0:
         return np.zeros(0, dtype=np.int16)
     signal = frame.astype(np.float64)
     if dst_rate < src_rate:
         signal = lowpass(signal, src_rate, _ANTIALIAS_CUTOFF_FRACTION * dst_rate)
-    src_idx = np.linspace(0, frame.shape[0] - 1, dst_len)
-    resampled = np.interp(src_idx, np.arange(frame.shape[0]), signal)
+    src_idx = np.linspace(0, src_len - 1, dst_len)
+    resampled = np.interp(src_idx, np.arange(src_len), signal)
     return np.round(resampled).astype(np.int16)
 
 
-def pcm_to_wav_bytes(mono: np.ndarray, sample_rate: int) -> bytes:
+def pcm_to_wav_bytes(mono: Pcm, sample_rate: int) -> bytes:
     """Encode a mono int16 array as a WAV container."""
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as wav:
@@ -76,7 +83,7 @@ def pcm_to_wav_bytes(mono: np.ndarray, sample_rate: int) -> bytes:
 
 
 def build_sample(
-    source,
+    source: AudioSource,
     *,
     seconds: float,
     target_rate: int = _ACR_SAMPLERATE,

@@ -15,6 +15,7 @@ import traceback
 from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
+from typing import Any, cast
 
 from .. import journal
 from ..config import DiscogsConfig
@@ -114,7 +115,7 @@ class Match:
     score: float
 
 
-def _release_from_dict(data: dict) -> Release:
+def _release_from_dict(data: dict[str, Any]) -> Release:
     tracks = tuple(
         Track(
             position=t["position"],
@@ -190,13 +191,15 @@ def _break_tie(
 ) -> Match:
     """Pick among equal-scored matches: duration proximity, then the caller's
     tracking context, then the earliest tracklist position."""
-    if ident.duration_ms:
-        with_durations = [m for m in contenders if m.track.duration_ms is not None]
-        if with_durations:
-            return min(
-                with_durations,
-                key=lambda m: abs(m.track.duration_ms - ident.duration_ms),
-            )
+    duration_ms = ident.duration_ms
+    if duration_ms:
+        timed = [
+            (m, m.track.duration_ms)
+            for m in contenders
+            if m.track.duration_ms is not None
+        ]
+        if timed:
+            return min(timed, key=lambda pair: abs(pair[1] - duration_ms))[0]
     if prefer is not None:
         for m in contenders:
             if (m.release.discogs_id, m.track.index) == prefer:
@@ -262,39 +265,45 @@ def _normalize_artist(name: str) -> str:
     return ", ".join(part for part in parts if part)
 
 
-def _primary_artist(discogs_release) -> str:
-    artists = getattr(discogs_release, "artists", None) or []
+def _fields(value: Any) -> dict[str, Any]:
+    """A JSON object as one; anything else as empty."""
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
+
+
+def _primary_artist(discogs_release: Any) -> str:
+    artists: list[Any] = getattr(discogs_release, "artists", None) or []
     names = (getattr(a, "name", "") for a in artists)
     return _normalize_artist(", ".join(n for n in names if n))
 
 
-def _cover_image(discogs_release) -> str | None:
-    images = getattr(discogs_release, "images", None) or []
+def _cover_image(discogs_release: Any) -> str | None:
+    images: list[Any] = getattr(discogs_release, "images", None) or []
     for image in images:
-        uri = image.get("uri") if isinstance(image, dict) else None
+        uri = _fields(image).get("uri")
         if uri:
             return uri
     return None
 
 
-def _raw_tracklist(discogs_release) -> list[dict]:
+def _raw_tracklist(discogs_release: Any) -> list[dict[str, Any]]:
     """Pull the position/title/duration fields ``build_tracks`` consumes."""
+    tracklist: list[Any] = getattr(discogs_release, "tracklist", None) or []
     return [
         {
             "position": getattr(t, "position", ""),
             "title": getattr(t, "title", ""),
             "duration": getattr(t, "duration", ""),
         }
-        for t in (getattr(discogs_release, "tracklist", None) or [])
+        for t in tracklist
     ]
 
 
-def _formats_are_vinyl(formats) -> bool:
-    names = (f.get("name", "") if isinstance(f, dict) else "" for f in formats or [])
-    return any(name == "Vinyl" for name in names)
+def _formats_are_vinyl(formats: Any) -> bool:
+    listed: list[Any] = formats or []
+    return any(_fields(f).get("name") == "Vinyl" for f in listed)
 
 
-def _is_vinyl(discogs_release) -> bool:
+def _is_vinyl(discogs_release: Any) -> bool:
     """True when any of the release's formats is Vinyl.
 
     Collections mix formats (CD + LP of the same album); only vinyl can be
@@ -304,7 +313,7 @@ def _is_vinyl(discogs_release) -> bool:
     return _formats_are_vinyl(getattr(discogs_release, "formats", None))
 
 
-def _normalize_release(discogs_release) -> Release:
+def _normalize_release(discogs_release: Any) -> Release:
     """Convert one ``discogs_client`` release to our :class:`Release`."""
     return Release(
         discogs_id=discogs_release.id,
@@ -324,7 +333,7 @@ def fetch_collection(config: DiscogsConfig, token: str) -> list[Release]:
     built-in throttling respects the 60 req/min cap. Imported lazily so tests
     and the cache path don't need the dependency installed.
     """
-    client, users = _client_and_users(config, token)
+    _, users = _client_and_users(config, token)
 
     releases: list[Release] = []
     seen: set[int] = set()
@@ -338,11 +347,11 @@ def fetch_collection(config: DiscogsConfig, token: str) -> list[Release]:
     return releases
 
 
-def _client_and_users(config: DiscogsConfig, token: str):
+def _client_and_users(config: DiscogsConfig, token: str) -> tuple[Any, list[Any]]:
     import discogs_client
 
-    client = discogs_client.Client(config.user_agent, user_token=token)
-    users = (
+    client: Any = discogs_client.Client(config.user_agent, user_token=token)
+    users: list[Any] = (
         [client.user(name) for name in config.usernames]
         if config.usernames
         else [client.identity()]
@@ -380,10 +389,13 @@ def fetch_new_releases(
         # parameters, and its pagination would fetch every page; this needs
         # one specific page.
         page = client._get(f"{client._base_url}/users/{user.username}{_ADDITIONS_PAGE}")
-        for item in page.get("releases", []):
-            info = item.get("basic_information") or {}
+        listed: list[dict[str, Any]] = page.get("releases", [])
+        for item in listed:
+            info: dict[str, Any] = item.get("basic_information") or {}
             release_id = info.get("id")
-            if release_id in seen or not _formats_are_vinyl(info.get("formats")):
+            if release_id is None or release_id in seen:
+                continue
+            if not _formats_are_vinyl(info.get("formats")):
                 continue
             seen.add(release_id)
             releases.append(_normalize_release(client.release(release_id)))

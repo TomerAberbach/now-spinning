@@ -20,11 +20,12 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict
 from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
+from typing import Any, cast
 
 from .records import Record
 
@@ -39,11 +40,11 @@ def _encode(value: object) -> object:
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, set | frozenset | tuple):
-        return list(value)
+        return list(cast("Iterable[Any]", value))
     return str(value)
 
 
-def entry(record: Record, *, seq: int, t: float) -> dict:
+def entry(record: Record, *, seq: int, t: float) -> dict[str, Any]:
     """One record as it appears on a journal line, reserved keys first.
 
     Fields that are ``None`` are left out rather than written as nulls: they
@@ -55,7 +56,7 @@ def entry(record: Record, *, seq: int, t: float) -> dict:
     return {"seq": seq, "t": round(t, 3), "kind": record.kind, **fields}
 
 
-def dumps(line: dict) -> str:
+def dumps(line: dict[str, Any]) -> str:
     return json.dumps(line, default=_encode)
 
 

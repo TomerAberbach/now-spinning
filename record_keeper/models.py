@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
 
 class State(StrEnum):
@@ -83,7 +84,7 @@ class NowPlaying:
     # tracks locally.
     duration_seeded: bool = False
 
-    def snapshot(self, *, play_offset_ms: int) -> dict:
+    def snapshot(self, *, play_offset_ms: int) -> dict[str, Any]:
         """A JSON-ready view for webhook payloads."""
         nxt = self.release.track_after(self.track)
         return {
@@ -184,7 +185,7 @@ class TrackIdentified(PlaybackEvent):
     the one ``TrackStarted`` announced, with a start time in the past.
     """
 
-    now_playing: dict
+    now_playing: dict[str, Any]
     corrects: bool = False
 
 

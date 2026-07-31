@@ -1,14 +1,28 @@
 """Gap webhook suppression: spurious gaps are silent, real gaps are emitted."""
 
 import json
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from record_keeper import journal
-from record_keeper.catalog.discogs import Match
+from record_keeper.audio import Pcm
+from record_keeper.catalog.discogs import Collection, Match
+from record_keeper.catalog.durations import DurationCache
 from record_keeper.config import Config
 from record_keeper.events.album import Album
-from record_keeper.models import Identification, Release, State, Track, Transition
+from record_keeper.identify.scheduler import Pending
+from record_keeper.models import (
+    Identification,
+    NowPlaying,
+    PlaybackEvent,
+    Release,
+    State,
+    Track,
+    TrackIdentified,
+    Transition,
+)
 from record_keeper.notify.sinks import EventDispatcher
 
 RELEASE = Release(
@@ -34,27 +48,70 @@ IDENT = Identification(
 class FakeSink:
     """Captures dispatched events as (type, now_playing) pairs."""
 
-    def __init__(self):
-        self.sent = []
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict[str, Any] | None]] = []
 
-    async def start(self):
+    async def start(self) -> None:
         pass
 
-    async def stop(self):
+    async def stop(self) -> None:
         pass
 
-    async def handle(self, event, previous):
-        self.sent.append((event.type, getattr(event, "now_playing", None)))
+    async def handle(
+        self, event: PlaybackEvent, previous: PlaybackEvent | None
+    ) -> None:
+        now_playing = event.now_playing if isinstance(event, TrackIdentified) else None
+        self.sent.append((event.type, now_playing))
 
 
-def dispatcher_with_sink():
+def dispatcher_with_sink() -> tuple[EventDispatcher, FakeSink]:
     sink = FakeSink()
     return EventDispatcher([sink]), sink
 
 
-def seeded_album():
+def payload(sink: FakeSink, index: int) -> dict[str, Any]:
+    """The now_playing of the event the sink captured at ``index``."""
+    now_playing = sink.sent[index][1]
+    assert now_playing is not None
+    return now_playing
+
+
+def fake_acr(album: Album) -> "_FakeAcr":
+    """The stub ACR the album was built with."""
+    acr = album._identify._acr
+    assert isinstance(acr, _FakeAcr)
+    return acr
+
+
+def fake_collection(album: Album) -> "_FakeCollection":
+    """The stub collection the album was built with."""
+    collection = album._collection
+    assert isinstance(collection, _FakeCollection)
+    return collection
+
+
+def tracked(album: Album) -> NowPlaying:
+    """Where the album's playhead is."""
+    now_playing = album._tracker.now_playing
+    assert now_playing is not None
+    return now_playing
+
+
+def pending(album: Album) -> Pending:
+    """The identification the album has scheduled."""
+    assert album._identify.pending is not None
+    return album._identify.pending
+
+
+def seeded_album() -> tuple[Album, FakeSink]:
     events, notifier = dispatcher_with_sink()
-    album = Album(Config(), source=None, collection=None, acr=None, events=events)
+    album = Album(
+        Config(),
+        source=_FakeSource(),
+        collection=_FakeCollection(None),
+        acr=_FakeAcr(None),
+        events=events,
+    )
     album._tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
     )
@@ -62,7 +119,7 @@ def seeded_album():
     return album, notifier
 
 
-def _already_playing(album):
+def _already_playing(album: Album) -> None:
     """Put the album where a seeded tracker implies it is: mid-track.
 
     A live session reaches here through the transitions that open a side and
@@ -73,15 +130,15 @@ def _already_playing(album):
     album._track_open = True
 
 
-async def gap_at(album, now):
+async def gap_at(album: Album, now: float) -> None:
     await album._handle(Transition.now(State.PLAYING, State.SILENCE), now)
 
 
-async def resume_at(album, now):
+async def resume_at(album: Album, now: float) -> None:
     await album._handle(Transition.now(State.SILENCE, State.PLAYING), now)
 
 
-async def test_spurious_gap_within_track_emits_nothing():
+async def test_spurious_gap_within_track_emits_nothing() -> None:
     album, notifier = seeded_album()
 
     # Quiet passage early in the track: gap + resume well before 50% played.
@@ -89,10 +146,10 @@ async def test_spurious_gap_within_track_emits_nothing():
     await resume_at(album, now=15.0)
 
     assert notifier.sent == []
-    assert album._tracker.now_playing.track.index == 1
+    assert tracked(album).track.index == 1
 
 
-async def test_ambiguous_resume_is_suppressed_and_verified_via_acr():
+async def test_ambiguous_resume_is_suppressed_and_verified_via_acr() -> None:
     album, notifier = seeded_album()
 
     # Resume in the ambiguous band (50-95% of expected duration): could be a
@@ -101,11 +158,11 @@ async def test_ambiguous_resume_is_suppressed_and_verified_via_acr():
     await resume_at(album, now=150.0)
 
     assert notifier.sent == []
-    assert album._tracker.now_playing.track.index == 1  # not advanced
+    assert tracked(album).track.index == 1  # not advanced
     assert album._identify.pending is not None  # verification scheduled
 
 
-async def test_real_gap_advancing_track_emits_gap_then_playing():
+async def test_real_gap_advancing_track_emits_gap_then_playing() -> None:
     album, notifier = seeded_album()
 
     # Resume past the track's expected end: a genuine track boundary.
@@ -114,18 +171,17 @@ async def test_real_gap_advancing_track_emits_gap_then_playing():
 
     states = [kind for kind, _ in notifier.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    playing_data = notifier.sent[2][1]
-    assert playing_data["track_title"] == "Two"
+    assert payload(notifier, 2)["track_title"] == "Two"
 
 
-def test_overrun_with_no_gap_triggers_one_reidentify():
+def test_overrun_with_no_gap_triggers_one_reidentify() -> None:
     album, _ = seeded_album()
     album._machine.state = State.PLAYING
 
     # Track 1 is 200s; playhead far past it with no gap seen.
     album._check_overrun(now=215.0)
 
-    assert album._identify.pending.due == 215.0
+    assert pending(album).due == 215.0
 
     # A long outro must not retrigger for the same track.
     album._identify.forget()  # as if the attempt gave up
@@ -134,7 +190,7 @@ def test_overrun_with_no_gap_triggers_one_reidentify():
     assert album._identify.pending is None
 
 
-def test_no_overrun_before_expected_end_plus_grace():
+def test_no_overrun_before_expected_end_plus_grace() -> None:
     album, _ = seeded_album()
     album._machine.state = State.PLAYING
 
@@ -143,7 +199,7 @@ def test_no_overrun_before_expected_end_plus_grace():
     assert album._identify.pending is None
 
 
-async def test_gap_escalating_to_stopped_emits_gap_first():
+async def test_gap_escalating_to_stopped_emits_gap_first() -> None:
     album, notifier = seeded_album()
 
     await gap_at(album, now=10.0)
@@ -157,26 +213,38 @@ async def test_gap_escalating_to_stopped_emits_gap_first():
 
 
 class _FakeSource:
+    """An AudioSource whose frames only have to exist."""
+
     sample_rate = 8_000
+    channels = 1
     overruns = 0
+    finished = False
+    stalled = False
 
-    def read_seconds(self, seconds):
-        import numpy as np
+    def start(self) -> None:
+        pass
 
+    def stop(self) -> None:
+        pass
+
+    def read_latest(self, frames: int) -> Pcm:
+        return np.zeros((max(1, frames), self.channels), dtype=np.int16)
+
+    def read_seconds(self, seconds: float) -> Pcm:
         return np.zeros((int(self.sample_rate * seconds), 1), dtype=np.int16)
 
 
 class _FakeAcr:
     cool_off_remaining_s = 0
 
-    def __init__(self, ident):
+    def __init__(self, ident: Identification | None):
         self._ident = ident
 
-    async def identify(self, wav):
+    async def identify(self, wav: bytes, /) -> Identification | None:
         return self._ident
 
 
-async def identify_once(album, now=0.0, *, attempt=0):
+async def identify_once(album: Album, now: float = 0.0, *, attempt: int = 0) -> bool:
     """Run one identification end to end; returns whether it was accepted.
 
     Production splits this across two steps — the clip goes out in one and
@@ -196,7 +264,7 @@ async def identify_once(album, now=0.0, *, attempt=0):
     return album._epoch != epoch
 
 
-async def settle(album):
+async def settle(album: Album) -> None:
     """Wait for an identification already on its way, if there is one."""
     import asyncio
 
@@ -205,7 +273,7 @@ async def settle(album):
         await asyncio.gather(flight.task, return_exceptions=True)
 
 
-async def flush_durations(album):
+async def flush_durations(album: Album) -> None:
     """Wait for an observed duration still being written out.
 
     The write is fire-and-forget in production — a track boundary does not
@@ -217,7 +285,7 @@ async def flush_durations(album):
         await asyncio.gather(album._duration_write, return_exceptions=True)
 
 
-async def poll_identify(album, now):
+async def poll_identify(album: Album, now: float) -> None:
     """Poll for a due identification and let its answer land."""
     await album._apply_identify(now)
     await album._poll_identify(now)
@@ -226,15 +294,24 @@ async def poll_identify(album, now):
     await flush_durations(album)
 
 
-class _FakeCollection:
-    def __init__(self, match):
+class _FakeCollection(Collection):
+    """A collection that answers every query with the one match it was given."""
+
+    def __init__(self, match: Match | None):
+        super().__init__([])
         self._match = match
 
-    def match(self, ident, threshold, *, prefer=None):
+    def match(
+        self,
+        ident: Identification,
+        threshold: float,
+        *,
+        prefer: tuple[int, int] | None = None,
+    ) -> Match | None:
         return self._match
 
 
-async def _identify_with(score, in_collection):
+async def _identify_with(score: float, in_collection: bool) -> bool:
     from dataclasses import replace
 
     match = (
@@ -252,20 +329,20 @@ async def _identify_with(score, in_collection):
     return await identify_once(album, 0.0)
 
 
-async def test_low_score_accepted_when_release_is_in_the_collection():
+async def test_low_score_accepted_when_release_is_in_the_collection() -> None:
     # Real sessions: correct collection-confirmed guesses at 31 and 40.
     assert await _identify_with(score=31, in_collection=True)
 
 
-async def test_low_score_rejected_without_a_collection_match():
+async def test_low_score_rejected_without_a_collection_match() -> None:
     assert not await _identify_with(score=42, in_collection=False)
 
 
-async def test_score_below_collection_bar_rejected_even_with_a_match():
+async def test_score_below_collection_bar_rejected_even_with_a_match() -> None:
     assert not await _identify_with(score=20, in_collection=True)
 
 
-async def test_confident_score_still_accepted():
+async def test_confident_score_still_accepted() -> None:
     assert await _identify_with(score=90, in_collection=True)
 
 
@@ -286,11 +363,13 @@ _SUITE = Release(
 _WEAK = 31
 
 
-async def _identify_landing_on(index, *, score, playhead=None):
+async def _identify_landing_on(
+    index: int, *, score: float, playhead: int | None = None
+) -> bool:
     """Identify onto track ``index`` with the playhead sitting on ``playhead``."""
     from dataclasses import replace
 
-    def _match(i):
+    def _match(i: int) -> Match:
         return Match(release=_SUITE, track=_SUITE.tracks[i - 1], score=0.9)
 
     album = Album(
@@ -305,37 +384,37 @@ async def _identify_landing_on(index, *, score, playhead=None):
     return await identify_once(album, 0.0)
 
 
-async def test_weak_match_on_the_tracked_track_is_accepted():
+async def test_weak_match_on_the_tracked_track_is_accepted() -> None:
     assert await _identify_landing_on(2, score=_WEAK, playhead=2)
 
 
-async def test_weak_match_on_the_next_track_is_accepted():
+async def test_weak_match_on_the_next_track_is_accepted() -> None:
     assert await _identify_landing_on(3, score=_WEAK, playhead=2)
 
 
-async def test_weak_match_jumping_backwards_loses_to_the_playhead():
+async def test_weak_match_jumping_backwards_loses_to_the_playhead() -> None:
     # The needle cannot have gone from track 4 back to track 2 unaided; on a
     # record of variations a weak fingerprint matches the wrong track easily.
     assert not await _identify_landing_on(2, score=_WEAK, playhead=4)
 
 
-async def test_weak_match_skipping_a_track_loses_to_the_playhead():
+async def test_weak_match_skipping_a_track_loses_to_the_playhead() -> None:
     assert not await _identify_landing_on(4, score=_WEAK, playhead=2)
 
 
-async def test_confident_match_may_land_anywhere():
+async def test_confident_match_may_land_anywhere() -> None:
     # A lift and re-drop mid-side; only weak matches defer to the playhead.
     assert await _identify_landing_on(2, score=90, playhead=4)
 
 
-async def test_weak_match_is_unconstrained_before_anything_is_tracked():
+async def test_weak_match_is_unconstrained_before_anything_is_tracked() -> None:
     assert await _identify_landing_on(4, score=_WEAK, playhead=None)
 
 
-async def test_rejected_weak_match_leaves_the_playhead_alone():
+async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:
     from dataclasses import replace
 
-    def _match(i):
+    def _match(i: int) -> Match:
         return Match(release=_SUITE, track=_SUITE.tracks[i - 1], score=0.9)
 
     album = Album(
@@ -348,10 +427,10 @@ async def test_rejected_weak_match_leaves_the_playhead_alone():
     album._tracker.seed(_match(4), IDENT, now=0.0)
 
     assert not await identify_once(album, 0.0)
-    assert album._tracker.now_playing.track.position == "A4"
+    assert tracked(album).track.position == "A4"
 
 
-def _strip_durations(album):
+def _strip_durations(album: Album) -> None:
     from dataclasses import replace as dc_replace
 
     release = dc_replace(
@@ -369,7 +448,7 @@ def replace_ident_duration_none():
     return dc_replace(IDENT, duration_ms=None)
 
 
-async def test_verified_same_guard_skipped_without_a_timing_model():
+async def test_verified_same_guard_skipped_without_a_timing_model() -> None:
     # With no durations every resume is VERIFY; a stale verified-same must
     # not suppress ACR forever (it swallowed half a side on Marbled).
     album, _ = seeded_album()
@@ -382,7 +461,7 @@ async def test_verified_same_guard_skipped_without_a_timing_model():
     assert album._identify.pending is not None
 
 
-async def test_advance_into_durationless_track_spends_its_identify():
+async def test_advance_into_durationless_track_spends_its_identify() -> None:
     from dataclasses import replace as dc_replace
 
     # Track One has a duration (so the resume advances confidently) but
@@ -400,22 +479,22 @@ async def test_advance_into_durationless_track_spends_its_identify():
     await gap_at(album, now=199.0)
     await resume_at(album, now=203.0)
 
-    assert album._tracker.now_playing.track.position == "A2"
+    assert tracked(album).track.position == "A2"
     assert album._identify.pending is not None
     states = [kind for kind, _ in notifier.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
 
 
 class _RecordingSource(_FakeSource):
-    def __init__(self):
-        self.requested = []
+    def __init__(self) -> None:
+        self.requested: list[float] = []
 
-    def read_seconds(self, seconds):
+    def read_seconds(self, seconds: float) -> Pcm:
         self.requested.append(seconds)
         return super().read_seconds(seconds)
 
 
-def failing_album(source=None):
+def failing_album(source: _FakeSource | None = None) -> Album:
     return Album(
         Config(),
         source=source or _RecordingSource(),
@@ -425,15 +504,15 @@ def failing_album(source=None):
     )
 
 
-async def test_identify_retries_back_off_and_send_longer_samples():
+async def test_identify_retries_back_off_and_send_longer_samples() -> None:
     source = _RecordingSource()
     album = failing_album(source)
     album._machine.state = State.PLAYING
     album._identify.schedule(0.0, "needle_down")  # due at sample_s = 12
 
-    attempted = []
-    while album._identify.pending is not None:
-        attempted.append(album._identify.pending.due)
+    attempted: list[float] = []
+    while (scheduled := album._identify.pending) is not None:
+        attempted.append(scheduled.due)
         await poll_identify(album, attempted[-1])
 
     # Spacing grows off sample_s, capped, spanning a whole track rather than
@@ -443,24 +522,25 @@ async def test_identify_retries_back_off_and_send_longer_samples():
     assert source.requested == [12.0] + [20.0] * 5
 
 
-async def test_retry_spacing_stops_growing_at_the_cap():
+async def test_retry_spacing_stops_growing_at_the_cap() -> None:
     album = failing_album()
     album._config.acr.identify_max_attempts = 12
     album._machine.state = State.PLAYING
     album._identify.schedule(0.0, "needle_down")
 
-    gaps = []
-    while album._identify.pending is not None:
-        due = album._identify.pending.due
+    gaps: list[float] = []
+    while (scheduled := album._identify.pending) is not None:
+        due = scheduled.due
         await poll_identify(album, due)
-        if album._identify.pending is not None:
-            gaps.append(album._identify.pending.due - due)
+        following = album._identify.pending
+        if following is not None:
+            gaps.append(following.due - due)
 
     assert max(gaps) == 45.0  # _IDENTIFY_RETRY_MAX_S
     assert gaps[-1] == 45.0
 
 
-async def test_resume_defers_an_identification_that_came_due_during_the_gap():
+async def test_resume_defers_an_identification_that_came_due_during_the_gap() -> None:
     album = failing_album()
     album._tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
@@ -471,10 +551,10 @@ async def test_resume_defers_an_identification_that_came_due_during_the_gap():
     await resume_at(album, now=40.0)
 
     # Firing at the resume would clip the 35 s of silence the ring now holds.
-    assert album._identify.pending.due == 40.0 + 12.0
+    assert pending(album).due == 40.0 + 12.0
 
 
-async def test_flapping_quiet_cannot_keep_re_spending_the_identify_budget():
+async def test_flapping_quiet_cannot_keep_re_spending_the_identify_budget() -> None:
     album = failing_album()
     album._tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
@@ -486,7 +566,7 @@ async def test_flapping_quiet_cannot_keep_re_spending_the_identify_budget():
     # post-gap audio. The call was still made, so the budget has to shrink.
     calls = 0
     while album._identify.pending is not None and calls < 20:
-        now = album._identify.pending.due
+        now = pending(album).due
         await album._poll_identify(now)
         calls += 1
         await gap_at(album, now=now + 1.0)
@@ -496,12 +576,12 @@ async def test_flapping_quiet_cannot_keep_re_spending_the_identify_budget():
 
 
 async def test_an_identification_that_errored_before_being_dropped_is_journaled(
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     class _BrokenAcr:
         cool_off_remaining_s = 0
 
-        async def identify(self, wav):
+        async def identify(self, wav: bytes, /) -> Identification | None:
             raise RuntimeError("boom")
 
     journal.configure(tmp_path / "session.jsonl")
@@ -523,7 +603,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     assert [f["work"] for f in failures] == ["identify"]
 
 
-async def test_repeated_flapping_stops_deferring_the_identification():
+async def test_repeated_flapping_stops_deferring_the_identification() -> None:
     album = failing_album()
     album._machine.state = State.PLAYING
     album._identify.schedule(0.0, "needle_down")
@@ -534,14 +614,18 @@ async def test_repeated_flapping_stops_deferring_the_identification():
 
     # Deferred three times, then left alone: a quiet track must not postpone
     # its identification for the whole side.
-    assert album._identify.pending.deferrals == 3
-    assert album._identify.pending.due == 75.0 + 12.0  # the third resume
+    assert pending(album).deferrals == 3
+    assert pending(album).due == 75.0 + 12.0  # the third resume
 
 
 # -- gaps held before any identification ---------------------------------------
 
 
-def unseeded_album(ident, match_track=RELEASE.tracks[0], durations=None):
+def unseeded_album(
+    ident: Identification | None,
+    match_track: Track = RELEASE.tracks[0],
+    durations: DurationCache | None = None,
+) -> tuple[Album, FakeSink]:
     events, notifier = dispatcher_with_sink()
     album = Album(
         Config(),
@@ -558,7 +642,7 @@ def unseeded_album(ident, match_track=RELEASE.tracks[0], durations=None):
     return album, notifier
 
 
-async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken():
+async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken() -> None:
     """The round trip must not push the track's start later by its own length.
 
     ACR measures its play offset against the clip it was sent, so the only
@@ -577,10 +661,10 @@ async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken():
     # The answer lands nine seconds of loop later, as a real one would.
     await album._apply_identify(captured_at + round_trip_s)
 
-    assert album._tracker.now_playing.started_at == captured_at - 30.0
+    assert tracked(album).started_at == captured_at - 30.0
 
 
-async def test_contextless_gap_dropped_when_identified_track_predates_it():
+async def test_contextless_gap_dropped_when_identified_track_predates_it() -> None:
     from dataclasses import replace
 
     # ACR's play offset puts the track's start before the gap began: the gap
@@ -594,10 +678,10 @@ async def test_contextless_gap_dropped_when_identified_track_predates_it():
 
     states = [kind for kind, _ in notifier.sent]
     assert states == ["track_identified"]
-    assert notifier.sent[0][1]["track_title"] == "One"
+    assert payload(notifier, 0)["track_title"] == "One"
 
 
-async def test_contextless_gap_emitted_when_identified_track_starts_after_it():
+async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -> None:
     from dataclasses import replace
 
     # The identified track started around the resume: the gap was real.
@@ -610,10 +694,10 @@ async def test_contextless_gap_emitted_when_identified_track_starts_after_it():
 
     states = [kind for kind, _ in notifier.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert notifier.sent[2][1]["track_title"] == "One"
+    assert payload(notifier, 2)["track_title"] == "One"
 
 
-async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience():
+async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience() -> None:
     album, notifier = unseeded_album(None)  # every attempt fails
 
     await gap_at(album, now=27.0)
@@ -630,7 +714,7 @@ async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience():
     assert album._identify.pending is not None
 
 
-async def test_seeded_boundary_gap_dropped_when_acr_confirms_the_same_track():
+async def test_seeded_boundary_gap_dropped_when_acr_confirms_the_same_track() -> None:
     # ACR seeded the duration, so a resume past its expected end can't be
     # trusted to advance locally, even after a prior same-track verify.
     # The fingerprint confirms the same track: a wrong-edit duration, not
@@ -639,7 +723,7 @@ async def test_seeded_boundary_gap_dropped_when_acr_confirms_the_same_track():
     album._tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
     )
-    album._tracker.now_playing.duration_seeded = True
+    tracked(album).duration_seeded = True
     album._verified_same = album._context_key()
 
     await gap_at(album, now=201.0)
@@ -647,15 +731,15 @@ async def test_seeded_boundary_gap_dropped_when_acr_confirms_the_same_track():
     await poll_identify(album, 217.0)
 
     assert notifier.sent == []
-    assert album._tracker.now_playing.track.index == 1
+    assert tracked(album).track.index == 1
 
 
-async def test_seeded_boundary_gap_emitted_when_acr_finds_the_next_track():
+async def test_seeded_boundary_gap_emitted_when_acr_finds_the_next_track() -> None:
     album, notifier = unseeded_album(IDENT, match_track=RELEASE.tracks[1])
     album._tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
     )
-    album._tracker.now_playing.duration_seeded = True
+    tracked(album).duration_seeded = True
 
     await gap_at(album, now=201.0)
     await resume_at(album, now=205.0)
@@ -663,24 +747,26 @@ async def test_seeded_boundary_gap_emitted_when_acr_finds_the_next_track():
 
     states = [kind for kind, _ in notifier.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert notifier.sent[2][1]["track_title"] == "Two"
+    assert payload(notifier, 2)["track_title"] == "Two"
 
 
-async def test_spurious_gap_resumes_the_paused_identify_with_its_budget():
+async def test_spurious_gap_resumes_the_paused_identify_with_its_budget() -> None:
     album, _ = seeded_album()
     album._identify.schedule(0.0, "needle_down")
-    album._identify.pending.attempts = 1
+    pending(album).attempts = 1
 
     # A quiet passage misread as a gap pauses the identification; the
     # same-track resume restarts it against post-gap audio.
     await gap_at(album, now=10.0)
     await resume_at(album, now=15.0)
 
-    assert album._identify.pending.due == 15.0 + 12.0
-    assert album._identify.pending.attempts == 1
+    assert pending(album).due == 15.0 + 12.0
+    assert pending(album).attempts == 1
 
 
-async def test_boundary_identification_records_observed_duration(tmp_path):
+async def test_boundary_identification_records_observed_duration(
+    tmp_path: Path,
+) -> None:
     from dataclasses import replace
 
     from record_keeper.catalog.durations import DurationCache
@@ -692,8 +778,8 @@ async def test_boundary_identification_records_observed_duration(tmp_path):
 
     # The next identification lands on track Two: One's span closes at the
     # boundary ACR anchors for Two.
-    album._identify._acr._ident = replace(IDENT, title="Two", play_offset_ms=0)
-    album._collection._match = Match(
+    fake_acr(album)._ident = replace(IDENT, title="Two", play_offset_ms=0)
+    fake_collection(album)._match = Match(
         release=RELEASE, track=RELEASE.tracks[1], score=0.9
     )
     album._identify.schedule(205.0, "overrun", delay=0.0)
@@ -702,7 +788,7 @@ async def test_boundary_identification_records_observed_duration(tmp_path):
     assert cache.observed_ms(1, "A1") == 205_000
 
 
-async def test_drifted_reseed_disqualifies_the_observation(tmp_path):
+async def test_drifted_reseed_disqualifies_the_observation(tmp_path: Path) -> None:
     from dataclasses import replace
 
     from record_keeper.catalog.durations import DurationCache
@@ -714,12 +800,12 @@ async def test_drifted_reseed_disqualifies_the_observation(tmp_path):
 
     # A same-track re-seed whose offset moves the start anchor far (a capped
     # or wrong-edit offset): nothing this span measures can be believed.
-    album._identify._acr._ident = replace(IDENT, play_offset_ms=10_000)
+    fake_acr(album)._ident = replace(IDENT, play_offset_ms=10_000)
     album._identify.schedule(100.0, "overrun", delay=0.0)
     await poll_identify(album, 100.0)  # anchor would move to 90
 
-    album._identify._acr._ident = replace(IDENT, title="Two", play_offset_ms=0)
-    album._collection._match = Match(
+    fake_acr(album)._ident = replace(IDENT, title="Two", play_offset_ms=0)
+    fake_collection(album)._match = Match(
         release=RELEASE, track=RELEASE.tracks[1], score=0.9
     )
     album._identify.schedule(205.0, "overrun", delay=0.0)
@@ -728,7 +814,7 @@ async def test_drifted_reseed_disqualifies_the_observation(tmp_path):
     assert cache.observed_ms(1, "A1") is None
 
 
-async def test_run_out_blip_reverting_to_playing_emits_nothing():
+async def test_run_out_blip_reverting_to_playing_emits_nothing() -> None:
     album, notifier = seeded_album()
 
     # A quiet fade can blip into run-out and right back: suppress both.
@@ -738,7 +824,7 @@ async def test_run_out_blip_reverting_to_playing_emits_nothing():
     assert notifier.sent == []
 
 
-async def test_run_out_surviving_its_window_is_announced():
+async def test_run_out_surviving_its_window_is_announced() -> None:
     album, notifier = seeded_album()
 
     await album._handle(Transition.now(State.PLAYING, State.RUN_OUT_GROOVE), 100.0)
@@ -749,7 +835,7 @@ async def test_run_out_surviving_its_window_is_announced():
     assert states == ["track_ended"]
 
 
-async def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap():
+async def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap() -> None:
     album, notifier = unseeded_album(None)
 
     await gap_at(album, now=27.0)
@@ -779,50 +865,57 @@ class SilentSource:
     def stop(self):
         self.stopped = True
 
-    def read_latest(self, frames):
+    def read_latest(self, frames: int) -> Pcm:
         return np.zeros((frames, self.channels), dtype=np.int16)
 
-    def read_seconds(self, seconds):
+    def read_seconds(self, seconds: float) -> Pcm:
         return np.zeros((10, self.channels), dtype=np.int16)
 
 
 # -- a record bought since startup ---------------------------------------------
 
 
-class _GrowingCollection:
+class _GrowingCollection(Collection):
     """A collection with nothing in it until the record is added."""
 
-    def __init__(self):
-        self._match = None
+    def __init__(self) -> None:
+        super().__init__([])
+        self._match: Match | None = None
 
-    def add(self, match):
+    def add(self, match: Match) -> None:
         self._match = match
 
-    def match(self, ident, threshold, *, prefer=None):
+    def match(
+        self,
+        ident: Identification,
+        threshold: float,
+        *,
+        prefer: tuple[int, int] | None = None,
+    ) -> Match | None:
         return self._match
 
 
 class _FakeRefresher:
-    def __init__(self, *, accepts_requests=True):
+    def __init__(self, *, accepts_requests: bool = True):
         self.generation = 0
         self.requests = 0
         self._accepts_requests = accepts_requests
 
-    def request_additions(self):
+    def request_additions(self) -> bool:
         self.requests += 1
         return self._accepts_requests
 
-    def finds_the_record(self, collection, match):
+    def finds_the_record(self, collection: _GrowingCollection, match: Match) -> None:
         collection.add(match)
         self.generation += 1
 
 
 class _CountingAcr(_FakeAcr):
-    def __init__(self, ident):
+    def __init__(self, ident: Identification | None):
         super().__init__(ident)
         self.calls = 0
 
-    async def identify(self, wav):
+    async def identify(self, wav: bytes, /) -> Identification | None:
         self.calls += 1
         return await super().identify(wav)
 
@@ -830,7 +923,9 @@ class _CountingAcr(_FakeAcr):
 BOUGHT_TODAY = Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9)
 
 
-def album_over(collection, refresher, acr):
+def album_over(
+    collection: Collection, refresher: _FakeRefresher, acr: _FakeAcr
+) -> tuple[Album, FakeSink]:
     events, notifier = dispatcher_with_sink()
     album = Album(
         Config(),
@@ -844,7 +939,7 @@ def album_over(collection, refresher, acr):
     return album, notifier
 
 
-async def test_unrecognized_record_asks_for_the_collections_new_additions():
+async def test_unrecognized_record_asks_for_the_collections_new_additions() -> None:
     refresher = _FakeRefresher()
     album, _ = album_over(_GrowingCollection(), refresher, _CountingAcr(IDENT))
 
@@ -854,7 +949,9 @@ async def test_unrecognized_record_asks_for_the_collections_new_additions():
     assert refresher.requests == 1
 
 
-async def test_a_record_the_refresh_turns_up_is_matched_without_asking_acr_again():
+async def test_a_record_the_refresh_turns_up_is_matched_without_asking_acr_again() -> (
+    None
+):
     collection, refresher, acr = (
         _GrowingCollection(),
         _FakeRefresher(),
@@ -866,12 +963,12 @@ async def test_a_record_the_refresh_turns_up_is_matched_without_asking_acr_again
     refresher.finds_the_record(collection, BOUGHT_TODAY)
     await album._poll_new_releases(now=5.0)
 
-    assert album._tracker.now_playing.track.title == "One"
+    assert tracked(album).track.title == "One"
     assert [kind for kind, _ in notifier.sent] == ["track_identified"]
     assert acr.calls == 1
 
 
-async def test_nothing_is_rematched_while_the_collection_is_unchanged():
+async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
     collection, refresher = _GrowingCollection(), _FakeRefresher()
     album, notifier = album_over(collection, refresher, _CountingAcr(IDENT))
     await identify_once(album, 0.0)
@@ -883,7 +980,7 @@ async def test_nothing_is_rematched_while_the_collection_is_unchanged():
     assert notifier.sent == []
 
 
-async def test_a_held_identification_is_dropped_once_playback_ends():
+async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
     collection, refresher = _GrowingCollection(), _FakeRefresher()
     album, notifier = album_over(collection, refresher, _CountingAcr(IDENT))
     await identify_once(album, 0.0)
@@ -896,7 +993,7 @@ async def test_a_held_identification_is_dropped_once_playback_ends():
     assert notifier.sent == []
 
 
-async def test_a_refused_request_holds_no_identification_to_rematch():
+async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
     collection = _GrowingCollection()
     refresher = _FakeRefresher(accepts_requests=False)
     album, notifier = album_over(collection, refresher, _CountingAcr(IDENT))
@@ -915,17 +1012,17 @@ async def test_a_refused_request_holds_no_identification_to_rematch():
 class _CoolingOffAcr(_FakeAcr):
     """A client sitting out a refusal: it makes no call and returns nothing."""
 
-    def __init__(self, remaining_s):
+    def __init__(self, remaining_s: float):
         super().__init__(None)
         self.cool_off_remaining_s = remaining_s
         self.calls = 0
 
-    async def identify(self, wav):
+    async def identify(self, wav: bytes, /) -> Identification | None:
         self.calls += 1
         return None
 
 
-def cooling_off_album(remaining_s):
+def cooling_off_album(remaining_s: float) -> tuple[Album, _CoolingOffAcr]:
     acr = _CoolingOffAcr(remaining_s)
     album = Album(
         Config(),
@@ -938,7 +1035,7 @@ def cooling_off_album(remaining_s):
     return album, acr
 
 
-async def test_a_cool_off_spends_no_identify_attempts():
+async def test_a_cool_off_spends_no_identify_attempts() -> None:
     album, acr = cooling_off_album(600.0)
     album._identify.schedule(0.0, "needle_down")
 
@@ -948,18 +1045,18 @@ async def test_a_cool_off_spends_no_identify_attempts():
     # The call was never made, so an attempt spent here would reach nothing
     # and leave the track unidentified once the cool-off lifts.
     assert acr.calls == 0
-    assert album._identify.pending.attempts == 0
+    assert pending(album).attempts == 0
 
 
-async def test_identification_resumes_when_the_cool_off_runs_out():
+async def test_identification_resumes_when_the_cool_off_runs_out() -> None:
     album, acr = cooling_off_album(60.0)
     album._identify.schedule(0.0, "needle_down")
 
     await poll_identify(album, 12.0)
-    assert album._identify.pending.due == 72.0  # the far side of it
+    assert pending(album).due == 72.0  # the far side of it
 
     acr.cool_off_remaining_s = 0
     await poll_identify(album, 72.0)
 
     assert acr.calls == 1
-    assert album._identify.pending.attempts == 1
+    assert pending(album).attempts == 1

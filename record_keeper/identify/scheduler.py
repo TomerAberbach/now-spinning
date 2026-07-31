@@ -25,7 +25,7 @@ import asyncio
 import traceback
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TypeAlias
+from typing import Protocol, TypeAlias
 
 from .. import journal
 from ..catalog.discogs import Match
@@ -71,6 +71,15 @@ Context: TypeAlias = "tuple[int, int] | None"
 Resolve: TypeAlias = "Callable[[Identification, Context], Awaitable[Match | None]]"
 
 
+class Identifier(Protocol):
+    """The fingerprint service, as the scheduler uses it."""
+
+    @property
+    def cool_off_remaining_s(self) -> float: ...
+
+    async def identify(self, wav_bytes: bytes, /) -> Identification | None: ...
+
+
 @dataclass
 class Pending:
     """An identification waiting to run: when it's due and attempts so far."""
@@ -84,7 +93,7 @@ class Pending:
 class _InFlight:
     """An identification out on the network, and what it was asked about."""
 
-    task: asyncio.Task
+    task: asyncio.Task[tuple[Identification | None, Match | None]]
     attempt: int
     captured_at: float
     epoch: int
@@ -110,7 +119,7 @@ class IdentifyScheduler:
     def __init__(
         self,
         config: Config,
-        acr,
+        acr: Identifier,
         *,
         clip: Callable[[float], bytes],
         resolve: Resolve,

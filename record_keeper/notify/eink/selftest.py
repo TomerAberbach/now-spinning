@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ...config import EinkConfig
 from .display import WaveshareDisplay
 from .render import Renderer
 from .screen import Card, Progress
+
+if TYPE_CHECKING:
+    import argparse
+
+    from PIL.Image import Image
 
 _SELFTEST_CARD = Card(
     title="If you can read this, the panel works",
@@ -55,7 +62,7 @@ def selftest(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _ramp(width: int, height: int):
+def _ramp(width: int, height: int) -> Image:
     """A labelled step wedge through the four gray levels, darkest last.
 
     The two middle levels are the pair whose order the driver never states: it
@@ -81,7 +88,7 @@ def _ramp(width: int, height: int):
     return image
 
 
-def _parse_args(argv: list[str] | None):
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     import argparse
 
     parser = argparse.ArgumentParser(
@@ -119,7 +126,7 @@ def _eink_config(path: str, driver: str | None) -> EinkConfig:
     return config
 
 
-def _test_frame(config: EinkConfig, width: int, height: int):
+def _test_frame(config: EinkConfig, width: int, height: int) -> Image:
     """A now-playing card for the self-test track, in the panel's orientation."""
     if config.rotate in (90, 270):
         width, height = height, width

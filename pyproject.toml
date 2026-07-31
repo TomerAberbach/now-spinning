@@ -30,6 +30,7 @@ dev = [
     "ruff>=0.6",
     "Pillow>=10",
     "pytest-asyncio>=1.4.0",
+    "basedpyright>=1.39.9",
 ]
 
 [project.scripts]
@@ -50,6 +51,29 @@ testpaths = ["tests"]
 # The program is one asyncio loop, so most of what a test drives is a
 # coroutine; auto mode saves marking every one of them.
 asyncio_mode = "auto"
+
+[tool.basedpyright]
+# Ahead of requires-python: numpy's own stubs import collections.abc.Buffer,
+# which typeshed only exposes from 3.12, and every array call reached through
+# one comes back Unknown when checked against 3.11. Ruff's target-version and
+# the 3.11 leg of CI are what hold the runtime floor.
+pythonVersion = "3.12"
+include = ["record_keeper", "tests", "scripts"]
+typeCheckingMode = "strict"
+# sounddevice and discogs_client ship neither inline types nor stubs, and the
+# code that reaches them is deliberately thin; the calls themselves are typed
+# where they cross back into ours.
+reportMissingTypeStubs = "none"
+
+# Tests reach into the internals of what they test — a private attribute is
+# often the state a behaviour is asserted through — so the rule that keeps
+# that out of the package doesn't apply to them.
+[[tool.basedpyright.executionEnvironments]]
+root = "tests"
+extraPaths = ["."]
+reportPrivateUsage = "none"
+# pytest collects fixtures by name, so a fixture nothing calls is still used.
+reportUnusedFunction = "none"
 
 [tool.ruff]
 target-version = "py311"

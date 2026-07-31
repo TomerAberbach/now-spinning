@@ -9,9 +9,15 @@ only how big it comes out.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from ...config import EinkConfig
+
+if TYPE_CHECKING:
+    from PIL.ImageDraw import ImageDraw
+    from PIL.ImageFont import FreeTypeFont
 
 _FONT_DIR = Path(__file__).parent / "fonts"
 SERIF_DISPLAY = "DMSerifDisplay-Regular.ttf"  # big title
@@ -84,11 +90,11 @@ class Typesetter:
         self.width = width
         self.height = height
         self._config = config
-        self._fonts: dict[tuple[str, int], object] = {}
+        self._fonts: dict[tuple[str, int], FreeTypeFont] = {}
 
     # -- fonts ----------------------------------------------------------------
 
-    def font(self, name: str, fraction: float):
+    def font(self, name: str, fraction: float) -> FreeTypeFont:
         px = max(10, round(self.height * fraction))
         source = name
         if name == SERIF_DISPLAY and self._config.font_path is not None:
@@ -106,17 +112,19 @@ class Typesetter:
                 # an absolute override path
                 font = ImageFont.truetype(source, px, layout_engine=layout)
             except OSError:
-                font = ImageFont.load_default()
+                # Bitmap only where FreeType is missing, which the shaped
+                # layout this sets type through already rules out.
+                font = cast("FreeTypeFont", ImageFont.load_default(px))
         self._fonts[(source, px)] = font
         return font
 
     # -- metrics --------------------------------------------------------------
 
-    def text_h(self, font) -> int:
+    def text_h(self, font: FreeTypeFont) -> int:
         bbox = font.getbbox("AgÉ")
-        return bbox[3] - bbox[1]
+        return round(bbox[3] - bbox[1])
 
-    def line_height(self, font) -> int:
+    def line_height(self, font: FreeTypeFont) -> int:
         """Leading for wrapped display-serif text.
 
         Under 1, because ``text_h`` measures a descender and an accent that a
@@ -130,12 +138,14 @@ class Typesetter:
         """A step on the spacing scale, in pixels."""
         return round(self.height * _SPACE[step])
 
-    def band_center(self, font, sample: str) -> float:
+    def band_center(self, font: FreeTypeFont, sample: str) -> float:
         """Vertical center of a sample glyph's band, relative to the draw origin."""
         _, top, _, bottom = font.getbbox(sample)
         return (top + bottom) / 2
 
-    def caps_beside(self, y: float, font, ref_font) -> float:
+    def caps_beside(
+        self, y: float, font: FreeTypeFont, ref_font: FreeTypeFont
+    ) -> float:
         """Top-y placing an all-caps label beside mixed-case text drawn at ``y``.
 
         Matches the label's capital band to the text's x-height band, because
@@ -146,7 +156,7 @@ class Typesetter:
         """
         return y + self.band_center(ref_font, "x") - self.band_center(font, "H")
 
-    def title_h(self, lines: list[str], font) -> int:
+    def title_h(self, lines: list[str], font: FreeTypeFont) -> int:
         """Height of a wrapped title, down to a full descender on its last line.
 
         A fixed sample, not the last line's own ink: the space below a title is
@@ -158,15 +168,23 @@ class Typesetter:
         """
         if not lines:
             return 0
-        return self.line_height(font) * (len(lines) - 1) + font.getbbox("Hg")[3]
+        return round(self.line_height(font) * (len(lines) - 1) + font.getbbox("Hg")[3])
 
-    def block_h(self, lines: list[str], font) -> int:
+    def block_h(self, lines: list[str], font: FreeTypeFont) -> int:
         """Height of wrapped body text, from its cap line to its last descender."""
         return self.line_height(font) * (len(lines) - 1) + self.text_h(font)
 
     # -- drawing and measuring text -------------------------------------------
 
-    def tracked(self, draw, xy, text: str, font, spacing: float, fill=0) -> float:
+    def tracked(
+        self,
+        draw: ImageDraw,
+        xy: tuple[float, float],
+        text: str,
+        font: FreeTypeFont,
+        spacing: float,
+        fill: int = 0,
+    ) -> float:
         """Draw letter-spaced text; return the x past the last glyph."""
         x, y = xy
         for ch in text:
@@ -174,10 +192,14 @@ class Typesetter:
             x += draw.textlength(ch, font=font) + spacing
         return x - spacing
 
-    def tracked_w(self, draw, text: str, font, spacing: float) -> float:
+    def tracked_w(
+        self, draw: ImageDraw, text: str, font: FreeTypeFont, spacing: float
+    ) -> float:
         return sum(draw.textlength(ch, font=font) + spacing for ch in text) - spacing
 
-    def measure(self, draw, text: str, font, spacing: float) -> float:
+    def measure(
+        self, draw: ImageDraw, text: str, font: FreeTypeFont, spacing: float
+    ) -> float:
         """Rendered width, letter-spacing included. Untracked text is measured
         as a whole string so its kerning counts; tracked text glyph by glyph,
         as :meth:`tracked` draws it."""
@@ -188,7 +210,12 @@ class Typesetter:
     # -- wrapping and fitting -------------------------------------------------
 
     def wrap(
-        self, draw, text: str, font, max_w: float, spacing: float = 0
+        self,
+        draw: ImageDraw,
+        text: str,
+        font: FreeTypeFont,
+        max_w: float,
+        spacing: float = 0,
     ) -> list[str]:
         """Wrap to ``max_w``, with the lines evened out.
 
@@ -204,7 +231,12 @@ class Typesetter:
         return self._wrap_balanced(draw, text, font, max_w, spacing)[0]
 
     def _wrap_balanced(
-        self, draw, text: str, font, max_w: float, spacing: float = 0
+        self,
+        draw: ImageDraw,
+        text: str,
+        font: FreeTypeFont,
+        max_w: float,
+        spacing: float = 0,
     ) -> tuple[list[str], bool]:
         """Wrap as :meth:`wrap` does, and say whether the balance was kept."""
         greedy = self._wrap_greedy(draw, text, font, max_w, spacing)
@@ -225,7 +257,12 @@ class Typesetter:
         return balanced, True
 
     def _wrap_greedy(
-        self, draw, text: str, font, max_w: float, spacing: float = 0
+        self,
+        draw: ImageDraw,
+        text: str,
+        font: FreeTypeFont,
+        max_w: float,
+        spacing: float = 0,
     ) -> list[str]:
         """Break into lines, each taking as many words as it can hold.
 
@@ -247,13 +284,22 @@ class Typesetter:
             lines.append(current)
         return lines
 
-    def truncate(self, draw, text: str, font, max_w: float, spacing: float = 0) -> str:
+    def truncate(
+        self,
+        draw: ImageDraw,
+        text: str,
+        font: FreeTypeFont,
+        max_w: float,
+        spacing: float = 0,
+    ) -> str:
         """Always end with an ellipsis (for a line whose continuation is cut)."""
         while text and self.measure(draw, text + "…", font, spacing) > max_w:
             text = text[:-1]
         return text.rstrip() + "…"
 
-    def fit_title(self, draw, text: str, max_w: float, max_h: float):
+    def fit_title(
+        self, draw: ImageDraw, text: str, max_w: float, max_h: float
+    ) -> tuple[list[str], FreeTypeFont]:
         """Wrap the title, shrinking the font until it fits ``(max_w, max_h)``.
 
         A title one step down the scale that comes out whole on a single line
@@ -264,7 +310,8 @@ class Typesetter:
         was refused has no good break to weigh against the size, so it may go
         as far down the scale as it takes to come out on one line.
         """
-        lines, font = [], None
+        lines: list[str] = []
+        font = self.font(SERIF_DISPLAY, TITLE_SIZES[0])
         for i, fraction in enumerate(TITLE_SIZES):
             font = self.font(SERIF_DISPLAY, fraction)
             lines, balanced = self._wrap_balanced(draw, text, font, max_w)
@@ -284,8 +331,8 @@ class Typesetter:
         return lines, font
 
     def _single_line_below(
-        self, draw, text: str, max_w: float, start: int, steps: int
-    ) -> tuple[list[str], object] | None:
+        self, draw: ImageDraw, text: str, max_w: float, start: int, steps: int
+    ) -> tuple[list[str], FreeTypeFont] | None:
         """The largest size within ``steps`` under ``start`` setting ``text``
         whole on one line, if any size does."""
         for fraction in TITLE_SIZES[start + 1 : start + 1 + steps]:
@@ -296,8 +343,15 @@ class Typesetter:
         return None
 
     def fit_line(
-        self, draw, text: str, name: str, sizes, max_w: float, tracking=0.0, max_lines=1
-    ):
+        self,
+        draw: ImageDraw,
+        text: str,
+        name: str,
+        sizes: Sequence[float],
+        max_w: float,
+        tracking: float = 0.0,
+        max_lines: int = 1,
+    ) -> tuple[list[str], FreeTypeFont, int]:
         """Fit ``text`` to ``max_w``, stepping down ``sizes`` until it holds.
 
         Returns the lines, their font, and their letter-spacing, which scales
@@ -327,5 +381,5 @@ class Typesetter:
         kept.append(self.truncate(draw, rest, font, max_w, spacing))
         return kept, font, spacing
 
-    def _spacing(self, font, tracking: float) -> int:
+    def _spacing(self, font: FreeTypeFont, tracking: float) -> int:
         return max(1, round(font.size * tracking)) if tracking else 0

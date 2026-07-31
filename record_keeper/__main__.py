@@ -10,9 +10,10 @@ import sys
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import journal
-from .audio.capture import AudioStalled
+from .audio.capture import AudioSource, AudioStalled
 from .catalog.discogs import load_or_fetch_collection
 from .catalog.durations import DurationCache, build_report, format_report
 from .catalog.refresh import CollectionRefresher
@@ -25,8 +26,13 @@ from .notify.webhook import WebhookSink
 from .orchestrator import Orchestrator
 from .service import ServiceNotifier
 
+if TYPE_CHECKING:
+    from .audio.recorder import WavRecorder
 
-def _build_source(args, config):
+
+def _build_audio_source(
+    args: argparse.Namespace, config: Config
+) -> tuple[AudioSource, WavRecorder | None]:
     """Return (source, recorder); recorder is None unless --record is set."""
     if args.file:
         from .audio.source_file import FileSource
@@ -85,7 +91,9 @@ def _configure_logging(verbose: bool) -> None:
     logging.getLogger("urllib3").setLevel(logging.INFO)
 
 
-def _open_journal(config: Config, args, started_at: datetime) -> Segmenter | None:
+def _open_journal(
+    config: Config, args: argparse.Namespace, started_at: datetime
+) -> Segmenter | None:
     """Start this run's journal (see docs/journal.md).
 
     Returns the segmenter that will go on splitting it, one file per record
@@ -174,7 +182,7 @@ async def _main(argv: list[str] | None = None) -> int:
 
         sinks.append(EinkSink(config.eink))
     events = EventDispatcher(sinks)
-    source, recorder = _build_source(args, config)
+    source, recorder = _build_audio_source(args, config)
 
     # A replay is offline by definition, and its collection is whatever the
     # example fixed; only a live session outlives its collection.
@@ -198,7 +206,7 @@ async def _main(argv: list[str] | None = None) -> int:
 
     notifier = ServiceNotifier()
 
-    def _handle_signal(signum):
+    def _handle_signal(signum: int) -> None:
         journal.write(records.SessionSignal(signum=signum))
         # Before the teardown rather than after it: stopping the sinks can take
         # longer than the watchdog deadline, and until the manager is told this
@@ -206,7 +214,7 @@ async def _main(argv: list[str] | None = None) -> int:
         notifier.stopping()
         orchestrator.stop()
 
-    def _handle_refresh_signal(signum):
+    def _handle_refresh_signal(signum: int) -> None:
         journal.write(records.CollectionRefreshRequested(signum=signum))
         if refresher is not None:
             refresher.request_full_refresh()

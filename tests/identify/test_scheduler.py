@@ -11,8 +11,14 @@ from __future__ import annotations
 
 import asyncio
 
+from record_keeper.catalog.discogs import Match
 from record_keeper.config import Config
-from record_keeper.identify.scheduler import IdentifyScheduler
+from record_keeper.identify.scheduler import (
+    Answer,
+    Context,
+    IdentifyScheduler,
+    Pending,
+)
 from record_keeper.models import Identification
 
 IDENT = Identification(
@@ -29,43 +35,59 @@ IDENT = Identification(
 class _Acr:
     cool_off_remaining_s = 0
 
-    def __init__(self, ident=IDENT):
+    def __init__(self, ident: Identification | None = IDENT):
         self._ident = ident
         self.calls = 0
 
-    async def identify(self, wav):
+    async def identify(self, wav: bytes, /) -> Identification | None:
         self.calls += 1
         return self._ident
 
 
-def scheduler(acr=None, *, match=None):
-    async def resolve(ident, prefer):
+def scheduler(
+    acr: _Acr | None = None, *, match: Match | None = None
+) -> IdentifyScheduler:
+    async def resolve(ident: Identification, prefer: Context) -> Match | None:
         return match
 
-    return IdentifyScheduler(
-        Config(), acr or _Acr(), clip=lambda seconds: b"wav", resolve=resolve
-    )
+    def clip(seconds: float) -> bytes:
+        return b"wav"
+
+    return IdentifyScheduler(Config(), acr or _Acr(), clip=clip, resolve=resolve)
 
 
-async def settle(sched):
+def answered(sched: IdentifyScheduler, *, epoch: int) -> Answer:
+    """The answer waiting on the scheduler."""
+    answer = sched.take(epoch=epoch)
+    assert answer is not None
+    return answer
+
+
+def scheduled(sched: IdentifyScheduler) -> Pending:
+    """The identification the scheduler is holding."""
+    assert sched.pending is not None
+    return sched.pending
+
+
+async def settle(sched: IdentifyScheduler) -> None:
     flight = sched._in_flight
     if flight is not None:
         await asyncio.gather(flight.task, return_exceptions=True)
 
 
-async def test_an_answer_carries_the_moment_its_clip_was_taken():
+async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
     """Never the moment it came back: ACR measures against the clip it was
     sent, so the reply's own time would slide every track start later."""
     sched = scheduler()
     await sched.submit(100.0, prefer=None, epoch=1)
     await settle(sched)
 
-    answer = sched.take(epoch=1)
+    answer = answered(sched, epoch=1)
     assert answer.captured_at == 100.0
     assert answer.ident is IDENT
 
 
-async def test_an_answer_from_a_replaced_belief_is_dropped():
+async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:
     sched = scheduler()
     await sched.submit(100.0, prefer=None, epoch=1)
     await settle(sched)
@@ -73,7 +95,7 @@ async def test_an_answer_from_a_replaced_belief_is_dropped():
     assert sched.take(epoch=2) is None
 
 
-async def test_nothing_comes_back_before_the_call_does():
+async def test_nothing_comes_back_before_the_call_does() -> None:
     sched = scheduler()
     await sched.submit(0.0, prefer=None, epoch=0)
 
@@ -82,16 +104,16 @@ async def test_nothing_comes_back_before_the_call_does():
     assert sched.take(epoch=0) is not None
 
 
-async def test_a_rejected_answer_keeps_the_budget_moving():
+async def test_a_rejected_answer_keeps_the_budget_moving() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
 
     assert sched.rejected(now=20.0) is False  # retrying, hold the events
-    assert sched.pending.attempts == 1
-    assert sched.pending.due > 20.0
+    assert scheduled(sched).attempts == 1
+    assert scheduled(sched).due > 20.0
 
 
-async def test_a_spent_budget_gives_up_and_releases_held_events():
+async def test_a_spent_budget_gives_up_and_releases_held_events() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
     for _ in range(Config().acr.identify_max_attempts - 1):
@@ -101,7 +123,7 @@ async def test_a_spent_budget_gives_up_and_releases_held_events():
     assert sched.pending is None
 
 
-async def test_a_suspended_identification_resumes_on_what_is_left():
+async def test_a_suspended_identification_resumes_on_what_is_left() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
     sched.rejected(now=10.0)  # one attempt spent
@@ -109,6 +131,7 @@ async def test_a_suspended_identification_resumes_on_what_is_left():
     suspended = sched.suspend()
     assert sched.pending is None
 
+    assert suspended is not None
     sched.resume(50.0, suspended)
-    assert sched.pending.attempts == 1
-    assert sched.pending.due == 50.0 + Config().audio.sample_s
+    assert scheduled(sched).attempts == 1
+    assert scheduled(sched).due == 50.0 + Config().audio.sample_s

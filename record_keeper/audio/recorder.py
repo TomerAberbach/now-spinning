@@ -26,6 +26,7 @@ import numpy as np
 from .. import journal
 from ..journal import records
 from ..offload import to_thread
+from . import Pcm
 
 
 class WavRecorder:
@@ -35,12 +36,12 @@ class WavRecorder:
         self._path = Path(path)
         self._sample_rate = sample_rate
         self._channels = channels
-        self._queue: queue.Queue[np.ndarray] = queue.Queue()
-        self._worker: asyncio.Task | None = None
+        self._queue: queue.Queue[Pcm] = queue.Queue()
+        self._worker: asyncio.Task[None] | None = None
         self._stop = threading.Event()
         self._anchored = False
 
-    def on_block(self, block: np.ndarray) -> None:
+    def on_block(self, block: Pcm) -> None:
         """Enqueue a copy of a captured block. Safe on the callback thread."""
         if not self._anchored:
             # The recorder starts before the analysis loop, so the file's

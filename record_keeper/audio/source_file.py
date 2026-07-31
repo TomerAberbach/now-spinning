@@ -13,7 +13,7 @@ import wave
 
 import numpy as np
 
-from . import frames_for
+from . import Pcm, frames_for
 
 
 class FileSource:
@@ -63,7 +63,7 @@ class FileSource:
         elapsed = time.monotonic() - self._start_time
         return int(elapsed * self.sample_rate)
 
-    def read_latest(self, frames: int) -> np.ndarray:
+    def read_latest(self, frames: int) -> Pcm:
         with self._lock:
             head = self._playhead()
         if self._loop and self._total > 0:
@@ -85,5 +85,5 @@ class FileSource:
             return np.vstack([pad, window]) if window.size else pad
         return window.copy()
 
-    def read_seconds(self, seconds: float) -> np.ndarray:
+    def read_seconds(self, seconds: float) -> Pcm:
         return self.read_latest(frames_for(seconds, self.sample_rate))

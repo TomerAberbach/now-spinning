@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -42,15 +43,15 @@ def track(release: Release, position: str) -> Track:
     return next(t for t in release.tracks if t.position == position)
 
 
-def journals(directory) -> list[str]:
+def journals(directory: Path) -> list[str]:
     return sorted(path.name for path in directory.glob("*.jsonl"))
 
 
-def kinds(path) -> list[str]:
+def kinds(path: Path) -> list[str]:
     return [json.loads(line)["kind"] for line in path.read_text().splitlines()]
 
 
-def a_segmenter(directory, *, keep: int = 50) -> Segmenter:
+def a_segmenter(directory: Path, *, keep: int = 50) -> Segmenter:
     """A segmenter whose clocks are ours: one wall-clock minute per file."""
     minute = iter(range(1, 60))
     return Segmenter(
@@ -78,7 +79,7 @@ def _restore_default_journal():
 # -- one file per record ------------------------------------------------------
 
 
-def test_a_run_opens_one_journal_named_for_the_record(tmp_path):
+def test_a_run_opens_one_journal_named_for_the_record(tmp_path: Path) -> None:
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
 
@@ -88,7 +89,7 @@ def test_a_run_opens_one_journal_named_for_the_record(tmp_path):
     assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
 
-def test_the_next_side_continues_the_same_file(tmp_path):
+def test_the_next_side_continues_the_same_file(tmp_path: Path) -> None:
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
     plays(segments, MARBLED, "A1")
@@ -103,7 +104,7 @@ def test_the_next_side_continues_the_same_file(tmp_path):
     assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
 
-def test_the_same_side_again_continues_the_same_file(tmp_path):
+def test_the_same_side_again_continues_the_same_file(tmp_path: Path) -> None:
     """A needle lifted long enough to settle to idle, then dropped back."""
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
@@ -114,7 +115,7 @@ def test_the_same_side_again_continues_the_same_file(tmp_path):
     assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
 
-def test_a_different_record_starts_a_new_file(tmp_path):
+def test_a_different_record_starts_a_new_file(tmp_path: Path) -> None:
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
     plays(segments, MARBLED, "A1")
@@ -127,7 +128,7 @@ def test_a_different_record_starts_a_new_file(tmp_path):
     ]
 
 
-def test_a_side_out_of_order_starts_a_new_file(tmp_path):
+def test_a_side_out_of_order_starts_a_new_file(tmp_path: Path) -> None:
     """Side A after side B is a record going back on, not a side flip."""
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
@@ -138,7 +139,7 @@ def test_a_side_out_of_order_starts_a_new_file(tmp_path):
     assert len(journals(tmp_path)) == 2
 
 
-def test_a_sideless_tracklist_never_flips(tmp_path):
+def test_a_sideless_tracklist_never_flips(tmp_path: Path) -> None:
     """No side letters to compare, so only the same record continues."""
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
@@ -152,7 +153,7 @@ def test_a_sideless_tracklist_never_flips(tmp_path):
 # -- what never got identified ------------------------------------------------
 
 
-def test_a_false_start_stays_in_the_file(tmp_path):
+def test_a_false_start_stays_in_the_file(tmp_path: Path) -> None:
     """An onset that never became music took nothing off the shelf."""
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
@@ -168,7 +169,7 @@ def test_a_false_start_stays_in_the_file(tmp_path):
     assert len(journals(tmp_path)) == 1
 
 
-def test_a_side_nobody_identified_gets_its_own_file(tmp_path):
+def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
     plays(segments, MARBLED, "A1")
@@ -187,7 +188,7 @@ def test_a_side_nobody_identified_gets_its_own_file(tmp_path):
     assert len(journals(tmp_path)) == 3
 
 
-def test_a_hold_settles_once_it_outlasts_the_identify_budget(tmp_path):
+def test_a_hold_settles_once_it_outlasts_the_identify_budget(tmp_path: Path) -> None:
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
     plays(segments, MARBLED, "A1")
@@ -203,7 +204,7 @@ def test_a_hold_settles_once_it_outlasts_the_identify_budget(tmp_path):
 # -- the held records ---------------------------------------------------------
 
 
-def test_records_written_while_held_land_in_the_file_that_wins(tmp_path):
+def test_records_written_while_held_land_in_the_file_that_wins(tmp_path: Path) -> None:
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
     plays(segments, MARBLED, "A1")
@@ -222,7 +223,7 @@ def test_records_written_while_held_land_in_the_file_that_wins(tmp_path):
     assert kinds(second)[:3] == ["session.started", "journal.held", "source.exhausted"]
 
 
-def test_a_new_file_says_which_one_it_continues(tmp_path):
+def test_a_new_file_says_which_one_it_continues(tmp_path: Path) -> None:
     segments = a_segmenter(tmp_path)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
     plays(segments, MARBLED, "A1")
@@ -242,7 +243,7 @@ def test_a_new_file_says_which_one_it_continues(tmp_path):
 # -- retention ----------------------------------------------------------------
 
 
-def test_each_new_file_prunes_the_directory(tmp_path):
+def test_each_new_file_prunes_the_directory(tmp_path: Path) -> None:
     segments = a_segmenter(tmp_path, keep=2)
     segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
     for release in (MARBLED, UNTOLD, MARBLED):
@@ -255,12 +256,12 @@ def test_each_new_file_prunes_the_directory(tmp_path):
 # -- names --------------------------------------------------------------------
 
 
-def test_a_slug_is_the_artist_and_title(tmp_path):
+def test_a_slug_is_the_artist_and_title(tmp_path: Path) -> None:
     assert slug(MARBLED) == "abhi-the-nomad-marbled"
     assert slug(UNTOLD) == "sault-untold"
 
 
-def test_a_slug_survives_punctuation_and_length():
+def test_a_slug_survives_punctuation_and_length() -> None:
     release = Release(
         discogs_id=4,
         title="…Ho! (Deluxe Edition, Remastered 2019)",
@@ -276,7 +277,7 @@ def test_a_slug_survives_punctuation_and_length():
 # -- against a real session ---------------------------------------------------
 
 
-async def test_a_whole_record_replays_into_one_journal(tmp_path):
+async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     """Side A, idle, side B: one record, so one file — driven by the real
     orchestrator over a real session, not by calling the hooks by hand."""
     from record_keeper.journal import fixture

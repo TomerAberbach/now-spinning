@@ -18,10 +18,11 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from ..models import Release
 from .reader import read
-from .records import CollectionRelease, Levels, Record, _detail, _track
+from .records import CollectionRelease, Levels, Record, detail, track_label
 from .writer import dumps, entry
 
 # How a track's start time was established. Everything but ``extrapolated``
@@ -66,7 +67,7 @@ class TruthTrackStart(Record):
     anchor: str = "manual"
 
     def message(self) -> str:
-        return f"Truth: {self.position} starts here" + _detail(anchor=self.anchor)
+        return f"Truth: {self.position} starts here" + detail(anchor=self.anchor)
 
 
 @dataclass(frozen=True)
@@ -98,8 +99,8 @@ class TruthAcr(Record):
     def message(self) -> str:
         if not self.matched:
             return f"Truth: ACR matches nothing during {self.position}"
-        reported = _track(self.position, self.title or "")
-        return f"Truth: ACR reports {reported}" + _detail(
+        reported = track_label(self.position, self.title or "")
+        return f"Truth: ACR reports {reported}" + detail(
             album=self.album, duration_ms=self.duration_ms, score=self.score
         )
 
@@ -152,7 +153,9 @@ class Fixture:
         return [report for _, report in self.acr_reports if report.position == position]
 
 
-def write(path, fixture: Fixture, *, header: list[dict] | None = None) -> None:
+def write(
+    path: str | Path, fixture: Fixture, *, header: list[dict[str, Any]] | None = None
+) -> None:
     """Write an example, in journal order.
 
     Records are emitted in ``t`` order so the file reads like the session it
@@ -161,7 +164,7 @@ def write(path, fixture: Fixture, *, header: list[dict] | None = None) -> None:
     source journal (``session.started``), which converted examples lack
     because nothing recorded them.
     """
-    lines: list[dict] = []
+    lines: list[dict[str, Any]] = []
     seq = 0
 
     def add(record: Record, t: float) -> None:
@@ -222,7 +225,7 @@ def _flatten(traced: list[tuple[int, list[float]]]) -> tuple[int, list[float]]:
     return block_ms, levels
 
 
-def load(path) -> Fixture:
+def load(path: str | Path) -> Fixture:
     """Read an ``examples/<name>/data.jsonl``."""
     release = None
     traced: list[tuple[int, list[float]]] = []
