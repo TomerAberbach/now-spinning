@@ -126,12 +126,12 @@ class Transition:
         return Transition(prev=prev, next=next, at=datetime.now(UTC))
 
 
-# -- what sinks are told -------------------------------------------------------
+# -- what sinks receive --------------------------------------------------------
 #
-# The states above are how the pipeline reasons; these are what it has to say.
-# A sink asked to read `silence` followed by `playing` at the same instant is
-# being handed a track boundary in the vocabulary of the level detector that
-# found it, and left to work out that a track changed by diffing a dict.
+# The states above are how the pipeline models playback. These are what a
+# sink receives. A sink handed `silence` followed by `playing` at the same instant
+# gets a track boundary in the vocabulary of the level detector that found it,
+# and has to derive the track change by diffing a dict.
 #
 # In an ordinary side each of these follows the one before it:
 #
@@ -145,13 +145,13 @@ class Transition:
 
 @dataclass(frozen=True)
 class PlaybackEvent:
-    """Something worth telling a sink about, at a wall-clock moment."""
+    """Something worth reporting to a sink, at a wall-clock moment."""
 
     occurred_at: datetime
 
     @property
     def type(self) -> str:
-        """The name a payload carries, e.g. ``track_started``."""
+        """The name a payload contains, e.g. ``track_started``."""
         name = type(self).__name__
         return "".join(
             f"_{c.lower()}" if c.isupper() and i else c.lower()
@@ -161,12 +161,12 @@ class PlaybackEvent:
 
 @dataclass(frozen=True)
 class PlaybackStarted(PlaybackEvent):
-    """A needle went down; nothing is known about what is on the platter."""
+    """A needle went down. Nothing is known about what is on the platter."""
 
 
 @dataclass(frozen=True)
 class TrackStarted(PlaybackEvent):
-    """A track began. Never carries context: at this point there is none."""
+    """A track began. Contains no context: at this point there is none."""
 
 
 @dataclass(frozen=True)
@@ -174,14 +174,14 @@ class TrackIdentified(PlaybackEvent):
     """What the track is.
 
     Not "ACR answered": a playhead advancing locally onto the next track of a
-    known tracklist knows exactly as much, and is the *common* path at a
-    boundary. ``now_playing["acrid"]`` is what tells the two apart — null
-    when the tracklist named the track and no fingerprint confirmed it.
+    known tracklist determines it just as well, and is the common path at a
+    boundary. ``now_playing["acrid"]`` tells the two apart: null when the
+    tracklist supplied the track and no fingerprint confirmed it.
 
-    ``corrects`` marks the one place the ordinary sequence does not hold: a
+    ``corrects`` marks the only break in the ordinary sequence: a
     re-identification (a gapless segue caught by the overrun check, an
-    arbitration, a collection that grew) can name a *different* track than
-    the one ``TrackStarted`` announced, carrying a start time in the past.
+    arbitration, a collection that grew) can land on a different track than
+    the one ``TrackStarted`` announced, with a start time in the past.
     """
 
     now_playing: dict

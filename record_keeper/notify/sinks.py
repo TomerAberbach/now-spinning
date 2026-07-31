@@ -1,18 +1,18 @@
 """Event fan-out: one dispatcher, any number of sinks.
 
 A sink reacts to playback events: the webhook POSTer, a now-playing display.
-Implement :class:`EventSink`; the dispatcher hands every event to every sink
+Implement :class:`EventSink`. The dispatcher hands every event to every sink
 and isolates one sink's failure from the rest.
 
-The events themselves are :mod:`record_keeper.models`' playback vocabulary —
-what happened to the record, not what the level detector saw.
+The events themselves are :mod:`record_keeper.models`' playback vocabulary:
+what happened to the record, not what the level detector measured.
 
 ``handle`` is awaited on the analysis loop and must not block it: slow work
 (network, device I/O) belongs on a task or a thread the sink owns, started
 and stopped with the sink.
 
-The dispatcher journals every event itself, so nothing needs a sink to see
-what went out (see docs/journal.md).
+The dispatcher journals every event itself, so the journal contains what went
+out even with no sink attached (see docs/journal.md).
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ class EventSink(Protocol):
     async def handle(
         self, event: PlaybackEvent, previous: PlaybackEvent | None
     ) -> None:
-        """React to one event; ``previous`` is the last event dispatched."""
+        """React to one event. ``previous`` is the last event dispatched."""
         ...
 
 

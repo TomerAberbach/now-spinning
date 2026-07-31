@@ -1,16 +1,16 @@
-"""Layer 1: what the signal sounds like.
+"""Layer 1: the signal, measured and classified.
 
 Owns the audio source, the level measurement, the adaptive noise floor, the
 per-frame classification every transition rule is written against, and the
-level trace the journal carries. Nothing here knows what a turntable is: it
-reports whether a frame is loud enough to be music, quiet enough to be
-silence, and whether the quiet carries surface noise above the floor.
+level trace the journal contains. Nothing here is about turntables: it reports
+whether a frame is loud enough to be music, quiet enough to be silence, and
+whether the quiet contains surface noise above the floor.
 
 The layer above drives this one a frame at a time through :meth:`Signal.observe`,
 which is deliberately a single call. Measuring, learning the floor and
-classifying against it happen in one fixed order — the floor folds in the
-current level *before* that level is compared against it — and an ordering
-that lived across two calls would be a convention rather than a guarantee.
+classifying against it happen in one fixed order, where the floor folds in the
+current level before that level is compared against it, and an ordering that
+lived across two calls would be a convention rather than a guarantee.
 """
 
 from __future__ import annotations
@@ -31,9 +31,9 @@ from ..journal import records
 _COARSE_LEVELS_PER_RECORD = 60
 
 # How much longer than the longest window any playback rule judges quiet over
-# the trace waits before coarsening. Quiet that has held this long cannot
-# still be under deliberation, so no region a rule is reasoning about is ever
-# sampled coarsely. See :meth:`Signal._trace_shape`.
+# the trace waits before coarsening. Quiet that has held this long is past
+# every rule's window, so no region a rule is still evaluating is sampled
+# coarsely. See :meth:`Signal._trace_shape`.
 _COARSEN_QUIET_MULTIPLE = 2.0
 
 
@@ -45,9 +45,9 @@ class Frame:
     quiet: bool  # quiet enough to call silence
     above_floor: bool  # quiet but carrying surface noise above the floor
     musicish: bool  # louder than plausible groove noise: music or quiet playing
-    # What the classification was made from, carried along so that whatever
-    # acts on a frame can say what it acted on. ``floor_dbfs`` is None until a
-    # floor has been learned.
+    # What the classification was made from, kept on the frame so that
+    # whatever acts on it can record what it acted on. ``floor_dbfs`` is None
+    # until a floor has been learned.
     level_dbfs: float = SILENCE_FLOOR_DBFS
     floor_dbfs: float | None = None
 
@@ -61,9 +61,9 @@ def classify(level_dbfs: float, floor_dbfs: float | None, config: StateConfig) -
     """Judge one measured level against the thresholds and the noise floor.
 
     A ``floor_dbfs`` of ``None`` means none has been learned yet, and surface
-    noise cannot be told from true silence: no quiet frame reads as
-    above-floor, so quiet stretches resolve toward stopped and idle, which is
-    where the floor gets learned.
+    noise cannot be distinguished from true silence: no quiet frame reads as
+    above-floor, so quiet stretches resolve toward stopped and idle, where the
+    floor is learned.
     """
     return Frame(
         music=level_dbfs >= config.music_threshold_dbfs,
@@ -140,8 +140,9 @@ class Signal:
         self._floor = NoiseFloorTracker(
             quiet_threshold_dbfs=config.state.silence_threshold_dbfs
         )
-        # Levels accumulate into one journal record per second; per-block
-        # records would be most of the file's size for no added fidelity.
+        # Levels accumulate into one journal record per second, because
+        # per-block records would be most of the file's size for no added
+        # fidelity.
         self._batch: list[float] = []
         # Blocks awaiting aggregation into one journaled level, and how many
         # of them go into each (one, except while the trace is coarse).
@@ -157,10 +158,10 @@ class Signal:
     def observe(self, now: float, *, learning: bool) -> Frame:
         """Measure one block and classify it.
 
-        ``learning`` says whether the noise floor should adopt this block:
-        the floor is what the system sounds like with nothing playing, so it
-        must not learn from music or from the gaps between tracks. The caller
-        decides that, since only it knows what is playing.
+        ``learning`` is whether the noise floor should adopt this block: the
+        floor is what the system sounds like with nothing playing, so it must
+        not learn from music or from the gaps between tracks. The caller
+        determines that, since only it has the playback state.
         """
         block = self._source.read_latest(
             frames_for(self._config.audio.block_ms / 1000, self._source.sample_rate)
@@ -225,9 +226,8 @@ class Signal:
         if len(self._group) < stride:
             return
         # The loudest block of the group, not the mean: the trace exists to
-        # show what crossed a threshold, and averaging a needle drop into the
-        # silence around it hides the one thing worth seeing at this
-        # resolution.
+        # show what crossed a threshold, and averaging buries a needle drop in
+        # the silence around it.
         self._batch.append(round(max(self._group), 1))
         self._group.clear()
         if len(self._batch) >= per_record:
@@ -245,18 +245,17 @@ class Signal:
 
         Playback is traced at full resolution, one record per second. A
         turntable spends its months quiet, and tracing that per block costs
-        ~12 MB a day to say the room was silent, so quiet that has held long
-        enough collapses to one level per ``idle_level_s``.
+        ~12 MB a day to record that the room was silent, so quiet that has
+        held long enough collapses to one level per ``idle_level_s``.
 
-        The rule is the *duration* of quiet, never the instantaneous level:
+        The rule is the duration of quiet, never the instantaneous level:
         inter-track gaps and run-out grooves are quiet too, and they are the
-        most analytically valuable stretches a journal holds. Waiting out
+        stretches a journal is read for. Waiting out
         :data:`_COARSEN_QUIET_MULTIPLE` times the longest window any rule
-        judges quiet over means a stretch still under deliberation can never
-        be sampled coarsely. Signal that never goes quiet (a locked groove, a
-        line input left connected to something else) keeps full resolution
-        for as long as it lasts, which is what someone reading that journal
-        needs to see.
+        judges quiet over means a stretch a rule is still evaluating is never
+        sampled coarsely. Signal that never goes quiet (a locked groove, a
+        line input left connected to something else) keeps full resolution for
+        as long as it lasts.
         """
         if self._quiet_since is None or now - self._quiet_since < self._coarsen_after():
             return 1, self._blocks_per_record

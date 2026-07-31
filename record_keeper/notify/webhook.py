@@ -24,8 +24,9 @@ def _event_object(event: PlaybackEvent) -> dict:
     if getattr(event, "now_playing", None):
         body |= event.now_playing
     if getattr(event, "corrects", False):
-        # This names a different track than the track_started before it, at a
-        # start time in the past: a segue or an arbitration seen late.
+        # This is a different track than the track_started before it, at a
+        # start time in the past: a segue, or an arbitration that came back
+        # late.
         body["corrects"] = True
     if isinstance(event, TrackEnded) and event.side_ended:
         body["side_ended"] = True

@@ -2,8 +2,8 @@
 
 The analysis itself belongs to the three layers under ``events``; what is
 here is the loop that steps them on the audio's own cadence, the composition
-root that builds them, and the two things only a loop can see: a source that
-has stopped delivering, and a loop that has fallen behind the audio.
+root that builds them, and the conditions only the loop can detect: a source
+that has stopped delivering, and a loop that has fallen behind the audio.
 """
 
 from __future__ import annotations
@@ -26,13 +26,13 @@ from .notify.sinks import EventDispatcher
 
 # How often a growing dropped-block count is worth another journal record.
 # PortAudio can only count over/underruns on its callback thread, and they are
-# the signal a USB interface, cable or power supply is on its way out — but a
-# failing one drops blocks continuously, so the count is reported at a cadence
-# rather than per block.
+# the signal a USB interface, cable or power supply is on its way out. A
+# failing one drops blocks continuously, though, so the count is reported at a
+# cadence rather than per block.
 _OVERRUN_REPORT_INTERVAL_S = 60.0
 
-# How often a loop that stays behind says so. The first one goes out at once;
-# after that the record is a symptom report, not a per-block counter.
+# How often a loop that stays behind is journaled. The first record goes out
+# at once. After that it is a symptom report, not a per-block counter.
 _LOOP_BEHIND_REPORT_S = 60.0
 
 
@@ -101,7 +101,7 @@ class Orchestrator:
         await self._album.step(now)
         if heartbeat is not None:
             # Reached only by a step that measured a frame and acted on it,
-            # which is what the service manager is watching for.
+            # which is what the service manager's watchdog requires.
             heartbeat()
         self._report_overruns(now)
 
@@ -124,13 +124,13 @@ class Orchestrator:
                     journal.write(records.SourceExhausted())
                     break
                 # Sleep to the next frame's deadline rather than for a whole
-                # period: sleeping a full period *after* the work means every
+                # period: sleeping a full period after the work means every
                 # frame costs a period plus however long the frame took, so
                 # the loop always runs slower than the audio it is measuring.
                 deadline += period
                 behind = time.monotonic() - deadline
                 if behind > period:
-                    # A busy Pi put us well behind. Catching up would only
+                    # A busy Pi put the loop well behind. Catching up would only
                     # re-read audio already analyzed, so pick the cadence up
                     # again from here. Journaled because a loop that skips
                     # blocks is a loop that can miss an inter-track gap, and
@@ -144,7 +144,7 @@ class Orchestrator:
                     deadline = time.monotonic()
                 # Always yield, even with nothing left to wait for: a loop
                 # that only ever runs its own step never lets the tasks it
-                # started — the identify, the sinks — run at all.
+                # started (the identify, the sinks) run at all.
                 await asyncio.sleep(max(0.0, -behind))
         finally:
             await self.end()

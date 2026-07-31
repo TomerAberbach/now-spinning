@@ -7,10 +7,10 @@ silences (lead-in grooves, inter-track gaps, run-out) from firing spurious
 transitions.
 
 The machine drives its layer 1 rather than being handed frames, because the
-noise floor must learn only while nothing is playing and this is the only
-place that knows when that is (:data:`_FLOOR_LEARN_STATES`). It takes what it
-cannot know itself — how far into a track and a side the needle has got — as
-a :class:`SideExpectation` from the layer above.
+noise floor must learn only while nothing is playing and only this layer holds
+the state that determines when that is (:data:`_FLOOR_LEARN_STATES`). How far
+into a track and a side the needle has got cannot be determined here, so it
+arrives as a :class:`SideExpectation` from the layer above.
 """
 
 from __future__ import annotations
@@ -26,11 +26,11 @@ from ..models import State, Transition
 from .audio import DensityMeter, Frame, RollingDensity
 
 # The noise floor is what the system sounds like when nothing is playing, so it
-# learns only in these states; otherwise inter-track gaps would inflate it
+# learns only in these states. Otherwise inter-track gaps would inflate it
 # until they no longer read as above-floor. run_out_groove learns too: a lifted
 # needle's residual noise must become the floor or run-out never settles to
 # idle, and a stylus left looping merely inflates the floor toward the groove
-# noise until the run-out reads as silence and settles — which is what an
+# noise until the run-out reads as silence and settles, which is what an
 # unattended side end should do.
 _FLOOR_LEARN_STATES = {State.IDLE, State.STOPPED, State.RUN_OUT_GROOVE}
 
@@ -106,9 +106,10 @@ class Signal(Protocol):
 class SideExpectation:
     """Where the layer above expects the needle to be.
 
-    Neither can be derived from the signal: telling a run-out groove from an
-    inter-track gap takes the tracklist, and so does knowing a track is due to
-    end. The machine takes them as input rather than reaching for them.
+    Neither can be derived from the signal: distinguishing a run-out groove
+    from an inter-track gap takes the tracklist, and so does determining that
+    a track is due to end. The machine takes them as input rather than
+    reaching for them.
     """
 
     at_end_of_side: bool = False
@@ -212,7 +213,7 @@ class StateMachine:
         """Advance the machine by one frame. Returns a transition or ``None``.
 
         The frame is measured here rather than passed in, so that the floor
-        learns against the state in force while the block was captured — the
+        learns against the state in force while the block was captured, the
         state this step may be about to leave.
         """
         if self._state_since is None:
@@ -439,7 +440,7 @@ class StateMachine:
     # The layer above needs audio to identify what is playing, and the source's
     # health to run its loop. Both are layer 1's, and passing them through
     # keeps the layering adjacent rather than handing out the signal itself.
-    # Only ``clip`` carries data; adding a second of those is a design
+    # Only ``clip`` passes data, and adding a second of those is a design
     # decision, not a patch.
 
     def clip(self, seconds: float) -> bytes:

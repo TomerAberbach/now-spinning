@@ -1,22 +1,22 @@
 """When to ask ACRCloud, and whether the answer still applies.
 
-:mod:`.acrcloud` is *how* to ask. This is when: a due time, a retry budget
-that grows its spacing, a deferral when playback resumes into a clip that
-would be mostly the quiet stretch before it, and a cancellation when the
-session moves past what a clip was taken from.
+:mod:`.acrcloud` is how to ask. This is when: a due time, a retry budget that
+grows its spacing, a deferral when playback resumes into a clip that would be
+mostly the quiet stretch before it, and a cancellation when the session moves
+past what a clip was taken from.
 
 The call is submit/apply, never inline. A synchronous POST stopped the loop
 measuring audio, and a stall as long as an inter-track gap made that gap
-vanish outright — no silence, no resume, no boundary, no webhook. So the clip
-goes out in one step and the answer is weighed in a later one, on the loop.
+vanish: no silence, no resume, no boundary, no webhook. So the clip goes out
+in one step and the answer is weighed in a later one, on the loop.
 
-What crosses into the task is a copy — the clip, the attempt, the moment it
-was captured — and never anything the loop can change while it runs. Two
-things guard the answer on the way back: ``captured_at``, which is what the
-caller must anchor the result in time by (ACR measures its play offset
-against the clip it was sent, so anchoring to the reply slides every track
-start later by the whole round trip), and the epoch, which says whether the
-session still believes in the record the clip was taken from.
+What crosses into the task is a copy (the clip, the attempt, the moment it was
+captured), never anything the loop can change while it runs. Two things guard
+the answer on the way back. ``captured_at`` is what the caller must anchor the
+result in time by, because ACR measures its play offset against the clip it
+was sent, so anchoring to the reply slides every track start later by the
+whole round trip. The epoch records whether the record the clip was taken from
+is still the one the session is playing.
 """
 
 from __future__ import annotations
@@ -66,8 +66,8 @@ _DEADLINE_PHASES = 4
 # fingerprint defers to it rather than to the playhead's later position.
 Context: TypeAlias = "tuple[int, int] | None"
 # Matching a fingerprint against the collection. Supplied by the caller, so
-# the schedule stays ignorant of what a collection is while the match still
-# happens inside the task, off the loop.
+# the schedule contains nothing about what a collection is while the match
+# still happens inside the task, off the loop.
 Resolve: TypeAlias = "Callable[[Identification, Context], Awaitable[Match | None]]"
 
 
@@ -94,8 +94,8 @@ class _InFlight:
 class Answer:
     """What came back, and what it was asked about.
 
-    ``captured_at`` is the only honest anchor for anything the answer places
-    in time; the moment it arrived is a round trip too late.
+    ``captured_at`` is the only correct anchor for anything the answer places
+    in time. The moment it arrived is a round trip too late.
     """
 
     ident: Identification | None
@@ -146,7 +146,7 @@ class IdentifyScheduler:
         A pending identification keeps its due time across the quiet stretch
         that interrupted it, so by the time playback resumes the clip it would
         send is mostly that silence and the audio before it. Wait a full
-        sample instead — but only so many times, or a flapping track could
+        sample instead, but only so many times, or a flapping track could
         defer its identification for the whole side.
         """
         pending = self._pending
@@ -187,8 +187,8 @@ class IdentifyScheduler:
 
         A clip already sent cannot be recalled or paused, and what comes back
         describes audio from before whatever just happened. Cancelling costs
-        the one ACR call; keeping it risks seeding from the wrong side of a
-        track boundary.
+        the one ACR call, and keeping it risks seeding from the wrong side of
+        a track boundary.
         """
         flight = self._in_flight
         if flight is None:
@@ -196,7 +196,7 @@ class IdentifyScheduler:
         self._in_flight = None
         if flight.task.done():
             # Cancelling a task that already came back does nothing, so an
-            # error it carries would go unretrieved and surface only as a
+            # error it holds would go unretrieved and surface only as a
             # stray warning at collection, with no record behind it.
             self._journal_error(flight)
         else:
@@ -205,7 +205,7 @@ class IdentifyScheduler:
         # The call was spent whether or not its answer was any use. Leaving
         # the budget untouched would let a side that keeps flapping quiet
         # cancel and re-schedule forever, one ACR call a flap, never reaching
-        # the cap that exists to stop exactly that.
+        # the cap that exists to stop that.
         if self._pending is not None:
             self._pending.attempts = flight.attempt + 1
 
@@ -231,10 +231,10 @@ class IdentifyScheduler:
             return
         cool_off_s = self._acr.cool_off_remaining_s
         if cool_off_s > 0:
-            # ACR is refusing us and no call will be made, so this must not
-            # spend an attempt: a budget burned on calls that never happened
-            # leaves the track unidentified even once the cool-off lifts.
-            # Wait it out with the budget intact instead.
+            # ACR is refusing the client and no call will be made, so this
+            # must not spend an attempt: a budget burned on calls that never
+            # happened leaves the track unidentified even once the cool-off
+            # lifts. Wait it out with the budget intact instead.
             pending.due = now + cool_off_s
             journal.write(records.IdentifyCoolingOff(remaining_s=round(cool_off_s, 1)))
             return
@@ -251,8 +251,8 @@ class IdentifyScheduler:
         """Take a clip and send it, leaving the answer to :meth:`take`."""
         # Retries send the whole ring: a longer clip gives ACR more melodic
         # structure to discriminate with, and by retry time the ring holds
-        # only music. The first attempt stays at sample_s; a longer clip that
-        # early would reach back into the needle drop.
+        # only music. The first attempt stays at sample_s, because a longer
+        # clip that early would reach back into the needle drop.
         seconds = (
             self._config.audio.sample_s if attempt == 0 else self._config.audio.ring_s
         )
@@ -279,8 +279,8 @@ class IdentifyScheduler:
     ) -> tuple[Identification | None, Match | None]:
         """The whole round trip: fingerprint the clip, then resolve it.
 
-        Both halves are slow — one on the network, one a fuzzy match over the
-        collection — and neither touches anything the loop owns.
+        Both halves are slow, one on the network and one a fuzzy match over
+        the collection, and neither touches anything the loop owns.
         """
         deadline = self._config.acr.timeout_s * _DEADLINE_PHASES
         ident = await asyncio.wait_for(self._acr.identify(wav), deadline)
@@ -298,7 +298,7 @@ class IdentifyScheduler:
         self._in_flight = None
         if flight.epoch != epoch:
             # The needle moved while this was out: the answer is about a
-            # record the session has already stopped believing in.
+            # record the session has already moved past.
             journal.write(records.WorkStale(work="identify", reason="epoch"))
             return None
         try:
@@ -317,7 +317,7 @@ class IdentifyScheduler:
         )
 
     def accepted(self) -> None:
-        """The caller took the answer; nothing is waiting on ACR any more."""
+        """The caller took the answer, so nothing is waiting on ACR."""
         self._pending = None
 
     def rejected(self, now: float) -> bool:
@@ -336,7 +336,7 @@ class IdentifyScheduler:
             self._pending = None
             return True
         # Growing spacing drifts later attempts past a fingerprint-hostile
-        # intro and into the track proper; the cap keeps the tail of a long
+        # intro and into the track proper. The cap keeps the tail of a long
         # budget sampling regularly rather than trailing off.
         pending.due = now + min(
             self._config.audio.sample_s * (1 + _RETRY_GROWTH * pending.attempts),

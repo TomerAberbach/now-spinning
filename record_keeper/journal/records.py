@@ -313,11 +313,11 @@ class LoopBehind(Record):
 class Levels(Record):
     """One second of the level trace: ten 100 ms blocks.
 
-    The floor is sampled once, at the last block — it moves far slower than a
-    block, and per-block copies would double the journal for nothing. What
-    the pipeline made of these levels is not here: the state in force is a
-    conclusion drawn a layer above the measurement, and a reader wanting it
-    joins against the ``state.transition`` records on ``t``.
+    The floor is sampled once, at the last block, because it moves far slower
+    than a block and per-block copies would double the journal for nothing.
+    The state is not here: it is a conclusion drawn a layer above the
+    measurement, and joining the ``state.transition`` records on ``t``
+    recovers it.
     """
 
     kind = "levels"

@@ -3,14 +3,14 @@
 Three layers cooperate, each composed over the one below. **`events/audio.py`**
 measures the signal and classifies each frame against the thresholds and the
 noise floor. **`events/turntable.py`** reads those frames as the playback
-states below. **`events/album.py`** decides what each transition means: which
-events to send, when to call ACRCloud (through `identify/scheduler.py`), and
-where the playhead is (`events/tracker.py`).
+states below. **`events/album.py`** determines what each transition means:
+which events to send, when to call ACRCloud (through `identify/scheduler.py`),
+and where the playhead is (`events/tracker.py`).
 
-A layer reads only its neighbour's public API. The one thing that travels
-downward is a `SideExpectation` — whether the needle is near a track's end or
-a side's — because telling a run-out groove from an inter-track gap takes the
-tracklist, which only the top layer has.
+A layer reads only its neighbour's public API. Only a `SideExpectation`
+travels downward, whether the needle is near a track's end or a side's,
+because telling a run-out groove from an inter-track gap takes the tracklist,
+which only the top layer has.
 
 > Maintenance: this document mirrors the code. When changing frame
 > classification in `audio.py`, transition rules in `turntable.py`,

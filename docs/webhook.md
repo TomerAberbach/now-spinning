@@ -28,32 +28,33 @@ journaled, so the journal shows the pipeline before a receiver exists.
 
 ## The events
 
-These describe what happened to the record, not what the level detector saw
-on the way to noticing it. In an ordinary side each follows the one before it:
+These describe what happened to the record, not what the level detector
+measured on the way there. In an ordinary side each follows the one before it:
 
 | `type` | What it means |
 | --- | --- |
 | `playback_started` | A needle went down. Nothing is known about the record yet. |
-| `track_started` | A track began. Never carries context: at this point there is none. |
-| `track_identified` | What the track is. Carries the context above. |
-| `track_ended` | A confirmed gap, or the run-out — `"side_ended": true` when the side is over. |
+| `track_started` | A track began. Contains no context: at this point there is none. |
+| `track_identified` | What the track is. Contains the context above. |
+| `track_ended` | A confirmed gap, or the run-out, with `"side_ended": true` when the side is over. |
 | `playback_ended` | The needle lifted, or the side ran out and nothing followed. |
 
-`track_identified` means *we know what this is*, not *ACR answered*. A playhead
-advancing onto the next track of a tracklist it already has knows exactly as
-much, and is the common path at a boundary. `acrid` is what tells them apart:
-null when the tracklist named the track and no fingerprint confirmed it.
+`track_identified` means the track is determined, not that ACR answered. A
+playhead advancing onto the next track of a tracklist it already has
+determines it just as well, and is the common path at a boundary. `acrid`
+tells them apart: null when the tracklist supplied the track and no
+fingerprint confirmed it.
 
-Its one break from the sequence carries `"corrects": true`. A
-re-identification can name a *different* track than the `track_started` before
-it, with a start time in the past — a gapless segue the level signal never
-saw, an arbitration that landed late, or a record the collection only just
-grew to contain. A receiver keeping a play history has to treat it as
-replacing what it believed, not as a new track.
+One event breaks the sequence, and it contains `"corrects": true`. A
+re-identification can land on a different track than the `track_started`
+before it, with a start time in the past: a gapless segue that never appeared
+in the levels, an arbitration that came back late, or a record the collection
+only just grew to contain. A receiver keeping a play history must replace the
+track it recorded rather than append a new one.
 
 ## Fields
 
-Only `track_identified` contains track context; every other event is its
+Only `track_identified` contains track context. Every other event is its
 `type` alone, plus `side_ended` or `corrects` where they apply.
 
 `previous_event` is the whole event emitted before this one, so a
@@ -77,13 +78,13 @@ never stalls the analysis loop.
 same track resumes, the quiet passage was never a gap, and neither the ending
 nor the start after it is sent. If the gap is confirmed, the held events go
 out a few seconds late with their original `occurred_at`. A `side_ended`
-ending is held longer still — a last track's quiet fade can blip into the
-run-out groove and straight back out.
+ending is held longer still, because a last track's quiet fade can blip into
+the run-out groove and straight back out.
 
 Identification runs a few seconds into playback, so the sampled clip is music
-rather than the needle drop. A `track_started` therefore arrives before
-anything can name the track, and `track_identified` follows once something
-can. On a track nothing ever identifies, it never follows at all.
+rather than the needle drop. A `track_started` therefore arrives before the
+track can be identified, and `track_identified` follows once it is. On a track
+nothing ever identifies, it never follows at all.
 
 [state-machine.md](state-machine.md) has the detection rules these events are
 drawn from.
