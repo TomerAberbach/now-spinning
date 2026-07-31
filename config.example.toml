@@ -77,7 +77,7 @@ backoff_base_s = 1.0
 [eink]
 # Now-playing display on a Waveshare e-ink panel. Once on, a panel that isn't
 # wired up (or a missing driver) disables it again and the rest of the app runs
-# unaffected. `pi-setup.sh` installs the render dep and driver — set
+# unaffected. `pi-setup` installs the render dep and driver — set
 # enabled = false here (or run it with --no-eink) to leave the display off.
 enabled = true
 driver = "epd13in3k"   # waveshare_epd module for the panel (13.3" mono HAT)

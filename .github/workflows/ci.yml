@@ -45,13 +45,13 @@ jobs:
         run: uv sync
 
       - name: Format
-        run: uv run ruff format --check .
+        run: scripts/format --check
 
       - name: Lint
-        run: uv run ruff check .
+        run: scripts/lint
 
       - name: Typecheck
-        run: uv run basedpyright
+        run: scripts/typecheck
 
       - name: Test
-        run: uv run pytest
+        run: scripts/test

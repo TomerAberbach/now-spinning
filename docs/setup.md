@@ -33,8 +33,8 @@ ssh pi@record-keeper.local
 From your computer, in the repo root:
 
 ```bash
-scripts/sync-to-pi.sh                 # defaults to pi@record-keeper.local
-scripts/sync-to-pi.sh pi@other-host   # or specify the target
+scripts/sync-to-pi                 # defaults to pi@record-keeper.local
+scripts/sync-to-pi pi@other-host   # or specify the target
 ```
 
 This rsyncs the repo to `~/record-keeper` on the Pi, applying `.gitignore` as
@@ -48,7 +48,7 @@ On the Pi:
 
 ```bash
 cd ~/record-keeper
-scripts/pi-setup.sh
+scripts/pi-setup
 ```
 
 This installs `libportaudio2` and `uv`, runs `uv sync`, creates `config.toml`
@@ -57,7 +57,7 @@ group, and sets up the e-ink display (see below). Pass `--no-eink` to skip the
 display:
 
 ```bash
-scripts/pi-setup.sh --no-eink
+scripts/pi-setup --no-eink
 ```
 
 **Then exit and re-enter SSH.** The `uv` installer puts `uv` on your `PATH` via
@@ -143,7 +143,7 @@ uv run record-keeper --config config.toml -v --file session.wav
 On the Pi:
 
 ```bash
-scripts/pi-install-service.sh
+scripts/pi-install-service
 ```
 
 This installs `systemd/record-keeper.service` (with your user and repo path
@@ -155,15 +155,15 @@ journalctl -u record-keeper -f
 
 ## e-ink now-playing display
 
-`pi-setup.sh` sets up a Waveshare e-ink panel by default: it enables SPI and
+`pi-setup` sets up a Waveshare e-ink panel by default: it enables SPI and
 installs Pillow (the `eink` extra), the GPIO/SPI packages, and Waveshare's
 `waveshare_epd` driver library, which comes from their e-Paper repo rather than
 PyPI. `config.example.toml` ships `[eink] enabled = true`, so the `config.toml`
-it copies has the display on. Run `scripts/pi-setup.sh --no-eink` to skip all of
+it copies has the display on. Run `scripts/pi-setup --no-eink` to skip all of
 that and leave the display off.
 
 These driver/GPIO packages aren't in `pyproject.toml`, so a later `uv sync`
-prunes them. Re-running `pi-setup.sh` reinstalls them.
+prunes them. Re-running `pi-setup` reinstalls them.
 
 All that's left is matching the panel in `config.toml`:
 
@@ -205,7 +205,7 @@ scp "pi@record-keeper.local:record-keeper/journals/$(
 See [journal.md](journal.md) for the record kinds. `jq -r 'select(.kind != "levels")'` gives
 a readable session summary.
 
-`pi-setup.sh` enables persistent journald storage, so the terminal logs remain
+`pi-setup` enables persistent journald storage, so the terminal logs remain
 after a reboot as well. If you set your Pi up before that existed, re-run it
 once. Those logs render the same records:
 
@@ -226,6 +226,6 @@ next session with `--record` as in step 6. That WAV replays offline through
 From your computer:
 
 ```bash
-scripts/sync-to-pi.sh
+scripts/sync-to-pi
 ssh pi@record-keeper.local sudo systemctl restart record-keeper
 ```

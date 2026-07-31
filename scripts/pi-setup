@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time Pi setup: system deps, uv, project env, config stubs.
-# Run on the Pi from the repo root: scripts/pi-setup.sh [--no-eink]
+# Run on the Pi from the repo root: scripts/pi-setup [--no-eink]
 #
 #   --no-eink   Skip the e-ink display: no Pillow, SPI, or Waveshare driver,
 #               and the display stays off in a freshly created config.toml.
@@ -91,4 +91,4 @@ if [ "$eink" -eq 1 ]; then
 fi
 echo "  2. Find your audio device name: uv run python -m sounddevice"
 echo "  3. Test in the foreground:      uv run record-keeper --config config.toml -v"
-echo "  4. Install the service:         scripts/pi-install-service.sh"
+echo "  4. Install the service:         scripts/pi-install-service"

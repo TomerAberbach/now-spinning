@@ -14,16 +14,19 @@ uv run record-keeper -c config.toml    # live capture
 uv run record-keeper -c config.toml --file side-a.wav -v   # offline WAV replay
 uv run record-keeper -c config.toml --record side-a.wav    # live capture, also saved to WAV
 uv run record-keeper -c config.toml --durations-report     # observed vs Discogs durations
-uv run pytest tests/events/test_turntable.py    # run a single test file (prefer this)
-UPDATE_SNAPSHOTS=1 uv run pytest tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py  # regenerate e-ink goldens
-uv run ruff format --check .           # formatting check (CI gate)
-uv run ruff check .                    # lint (CI gate)
-uv run basedpyright                    # type check (CI gate)
+scripts/test tests/events/test_turntable.py  # run a single test file (prefer this)
+UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py  # regenerate e-ink goldens
+scripts/format                         # format (CI runs it with --check)
+scripts/lint                           # lint (CI gate; --fix applies what ruff can)
+scripts/typecheck                      # type check (CI gate)
 ```
 
-`ruff` does formatting and linting. No black/flake8/isort. `basedpyright` type
-checks `record_keeper`, `tests` and `scripts` in strict mode; `typings/` holds
-the stubs for the one dependency worth typing by hand (`sounddevice`).
+The four checks CI gates on are `scripts/format`, `lint`, `typecheck` and
+`test`, each taking the underlying tool's arguments; CI runs those same scripts,
+so a local pass is the CI pass. `ruff` does formatting and linting. No
+black/flake8/isort. `basedpyright` type checks `record_keeper`, `tests` and
+`scripts` in strict mode; `typings/` holds the stubs for the one dependency
+worth typing by hand (`sounddevice`).
 
 ## Layout
 
@@ -84,7 +87,8 @@ examples/            # real-session fixtures in journal format (see examples/rea
                      # created from session journals via scripts/export_example.py;
                      # <album>/eink/ holds golden e-ink renders (image snapshot tests),
                      # screens/ the edge-case screens no session produces
-scripts/             # setup helpers (sync-to-pi, pi-setup, pi-install-service)
+scripts/             # the CI gates, runnable locally (format, lint, typecheck, test)
+                     # + setup helpers (sync-to-pi, pi-setup, pi-install-service)
                      # + export_example.py
 systemd/             # record-keeper.service unit for the Pi (runs via `uv run`)
 .github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
@@ -134,7 +138,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   `if disabled` branch, and a session records nothing about a feature nobody
   asked for. Defaulting off keeps a feature from running on settings nobody wrote
   down, and makes `config.example.toml` the recommendation of what to turn on
-  rather than a copy of the defaults. `pi-setup.sh` copies it, so a fresh Pi
+  rather than a copy of the defaults. `pi-setup` copies it, so a fresh Pi
   still comes up with the journal, webhook, and display on. Options within a
   section use a different idiom: a bool (`grayscale`, `levels`) or a zero that
   means off (`progress_refresh_s`).

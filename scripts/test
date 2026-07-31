@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Run the tests. Pass a path to run one file rather than the suite.
+# Usage: scripts/test [pytest args...]
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+exec uv run pytest "$@"
