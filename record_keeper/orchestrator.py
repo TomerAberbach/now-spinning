@@ -9,31 +9,20 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import journal
-from .audio import frames_for
 from .audio.capture import AudioSource, AudioStalled
-from .audio.levels import NoiseFloorTracker, band_rms_dbfs
-from .audio.sampler import build_sample
 from .catalog.discogs import Collection, Match
 from .catalog.durations import DurationCache
 from .catalog.refresh import CollectionRefresher
 from .config import Config
+from .events.audio import Signal
+from .events.turntable import SideExpectation, StateMachine
 from .identify.acrcloud import AcrClient
 from .journal import records
 from .journal.segments import Segmenter
 from .models import Identification, State, Transition
 from .notify.events import Event, EventDispatcher
 from .offload import to_thread
-from .state.machine import StateMachine
 from .state.tracker import Resume, Tracker
-
-# The noise floor is what the system sounds like when nothing is playing, so it
-# learns only in these states; otherwise inter-track gaps would inflate it
-# until they no longer read as above-floor. run_out_groove learns too: a lifted
-# needle's residual noise must become the floor or run-out never settles to
-# idle, and a stylus left looping merely inflates the floor toward the groove
-# noise until the run-out reads as silence and settles — which is what an
-# unattended side end should do.
-_FLOOR_LEARN_STATES = {State.IDLE, State.STOPPED, State.RUN_OUT_GROOVE}
 
 # Each identify retry waits this much longer than the last (fractions of
 # sample_s): back-to-back retries would all sample the same generic intro that
@@ -61,10 +50,6 @@ _ARBITRATION_MAX_ATTEMPTS = 3
 # within ~6 s), while a genuine run-out persists until the needle lifts
 # (16 s+ across recorded sessions).
 _RUN_OUT_CONFIRM_S = 12.0
-
-# Levels per record while idle: one line a minute at the default stride,
-# against one a second while a record plays.
-_IDLE_LEVELS_PER_RECORD = 60
 
 # How often a growing dropped-block count is worth another journal record.
 # PortAudio can only count over/underruns on its callback thread, and they are
@@ -177,7 +162,6 @@ class Orchestrator:
         segments: Segmenter | None = None,
     ):
         self._config = config
-        self._source = source
         self._collection = collection
         self._acr = acr
         self._events = events
@@ -189,20 +173,9 @@ class Orchestrator:
         self._unmatched: _Unmatched | None = None
         # The current track's measurement toward an observed duration.
         self._span: _PlaySpan | None = None
-        self._machine = StateMachine(config.state)
+        self._machine = StateMachine(config.state, Signal(config, source))
         self._tracker = Tracker()
-        self._floor = NoiseFloorTracker(
-            quiet_threshold_dbfs=config.state.silence_threshold_dbfs
-        )
         self._running = False
-        # Level blocks accumulate into one journal record per second; per-block
-        # records would be most of the file's size for no added fidelity.
-        self._level_batch: list[float] = []
-        # Blocks awaiting aggregation into one journaled level, and how many
-        # of them go into each (one, except while idle).
-        self._level_group: list[float] = []
-        self._level_stride = 1
-        self._blocks_per_level_record = max(1, round(1000 / config.audio.block_ms))
         # The dropped-block count last journaled, and when.
         self._overruns_reported = 0
         self._overruns_reported_at = 0.0
@@ -250,7 +223,7 @@ class Orchestrator:
         )
         # A 301-tap convolution and a resample: tens of milliseconds, which is
         # most of a block on a Pi.
-        wav = await to_thread(build_sample, self._source, seconds=seconds)
+        wav = await to_thread(self._machine.clip, seconds)
         clip_end = journal.elapsed(now)
         journal.write(
             records.IdentifyRequest(
@@ -1014,58 +987,9 @@ class Orchestrator:
 
     # -- run loop -------------------------------------------------------------
 
-    def _record_level(self, level: float, floor: float | None) -> None:
-        """Accumulate the level trace, journaling one record per second.
-
-        The floor and state are sampled at the batch's last block: both move
-        far slower than a block, and per-block copies would double the file.
-
-        Idle is traced coarsely (see :meth:`_level_shape`), so the record on
-        the turntable is what a journal's size is spent on rather than the
-        days of quiet either side of it.
-        """
-        if not self._config.journal.levels:
-            return
-        stride, per_record = self._level_shape()
-        if stride != self._level_stride:
-            # The resolution changed: close the batch off at the old one
-            # rather than write a record whose block_ms fits half of it.
-            self._flush_levels(floor)
-            self._level_stride = stride
-        self._level_group.append(level)
-        if len(self._level_group) < stride:
-            return
-        # The loudest block of the group, not the mean: the trace exists to
-        # show what crossed a threshold, and averaging a needle drop into the
-        # silence around it hides the one thing worth seeing at this
-        # resolution.
-        self._level_batch.append(round(max(self._level_group), 1))
-        self._level_group.clear()
-        if len(self._level_batch) >= per_record:
-            self._flush_levels(floor)
-
-    def _level_shape(self) -> tuple[int, int]:
-        """Blocks per journaled level, and levels per record.
-
-        Playing is traced at full resolution, one record per second. Idle is
-        the state a turntable spends its months in, and tracing it per block
-        costs ~12 MB a day to say the room was quiet; one level per
-        ``idle_level_s`` is enough to show a needle drop that never became
-        music, which is the only thing anyone reads an idle trace for.
-        """
-        if self._machine.state is not State.IDLE:
-            return 1, self._blocks_per_level_record
-        stride = max(
-            1,
-            round(
-                self._config.journal.idle_level_s * 1000 / self._config.audio.block_ms
-            ),
-        )
-        return stride, _IDLE_LEVELS_PER_RECORD
-
     def _report_overruns(self, now: float) -> None:
         """Journal the source's dropped-block count while it keeps growing."""
-        total = self._source.overruns
+        total = self._machine.overruns
         if total == self._overruns_reported:
             return
         if now - self._overruns_reported_at < _OVERRUN_REPORT_INTERVAL_S:
@@ -1078,30 +1002,12 @@ class Orchestrator:
         self._overruns_reported = total
         self._overruns_reported_at = now
 
-    def _flush_levels(self, floor: float | None) -> None:
-        if self._level_group:
-            self._level_batch.append(round(max(self._level_group), 1))
-            self._level_group.clear()
-        if not self._level_batch:
-            return
-        journal.write(
-            records.Levels(
-                # The record's own resolution, so a reader needs nothing else
-                # to lay its levels back on the run's time base.
-                block_ms=self._config.audio.block_ms * self._level_stride,
-                dbfs=tuple(self._level_batch),
-                floor=None if floor is None else round(floor, 1),
-                state=self._machine.state.value,
-            )
-        )
-        self._level_batch.clear()
-
     def stop(self) -> None:
         self._running = False
 
     async def begin(self) -> None:
         """Open the source and the sinks, ready for the first :meth:`step`."""
-        self._source.start()
+        self._machine.start()
         await self._events.start()
         self._running = True
         journal.write(records.SessionRunning(state=self._machine.state.value))
@@ -1115,39 +1021,22 @@ class Orchestrator:
             # keeping, and the write is one small file.
             await asyncio.gather(self._duration_write, return_exceptions=True)
             self._duration_write = None
-        self._flush_levels(self._floor.floor_dbfs if self._floor.learned else None)
-        self._source.stop()
+        self._machine.flush()
+        self._machine.stop()
         await self._events.stop()
 
     async def step(
         self, now: float, *, heartbeat: Callable[[], None] | None = None
     ) -> None:
         """Measure one block, act on it, and poll everything time-driven."""
-        cfg = self._config
-        block_frames = frames_for(cfg.audio.block_ms / 1000, self._source.sample_rate)
-        frame = self._source.read_latest(block_frames)
-        level = band_rms_dbfs(frame, cfg.audio.sample_rate)
-        if self._machine.state in _FLOOR_LEARN_STATES:
-            self._floor.update(level)
-        floor = self._floor.floor_dbfs if self._floor.learned else None
-        self._record_level(level, floor)
         transition = self._machine.step(
-            level,
-            floor,
             now,
-            at_end_of_side=self._tracker.at_end_of_side(now=now),
-            near_track_end=self._tracker.near_track_end(now=now),
+            expect=SideExpectation(
+                at_end_of_side=self._tracker.at_end_of_side(now=now),
+                near_track_end=self._tracker.near_track_end(now=now),
+            ),
         )
         if transition is not None:
-            journal.write(
-                records.StateTransition(
-                    prev=transition.prev.value,
-                    next=transition.next.value,
-                    at=transition.at.isoformat(),
-                    level_dbfs=level,
-                    floor=floor,
-                )
-            )
             await self._handle(transition, now)
         if heartbeat is not None:
             # Reached only by a step that measured a frame and acted on it,
@@ -1174,10 +1063,10 @@ class Orchestrator:
                 # last audio forever, which reads as a record frozen mid-state.
                 # Nothing in-process can revive it, so fail loudly and let the
                 # service manager restart with a fresh stream.
-                if self._source.stalled:
+                if self._machine.stalled:
                     raise AudioStalled("no audio from the capture device")
                 # Stop cleanly when a finite file source is exhausted.
-                if self._source.finished:
+                if self._machine.finished:
                     journal.write(records.SourceExhausted())
                     break
                 # Sleep to the next frame's deadline rather than for a whole

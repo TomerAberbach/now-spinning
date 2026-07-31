@@ -5,11 +5,12 @@ tracklist, the level trace, and the ground-truth track starts the journal
 itself cannot hold (see docs/journal.md). Rather than reimplement the analysis
 loop, this drives the production :meth:`Orchestrator.run` and stubs only what
 can't run in a test: a virtual clock (``time`` in the orchestrator), the
-audio→level seam (``rms_dbfs`` returns the recorded level for the current
-virtual moment), the audio source (a dummy — its frames only feed the stubbed
-``rms_dbfs`` and the ACR stub), ACR itself (returns the ground truth), and the
-Discogs fetch (the release comes from the example). So the loop, state
-machine, tracker, and identify logic under test are exactly production's.
+audio→level seam (``band_rms_dbfs`` in ``events.audio`` returns the recorded
+level for the current virtual moment), the audio source (a dummy — its frames
+only feed the stubbed measurement and the ACR stub), ACR itself (returns the
+ground truth), and the Discogs fetch (the release comes from the example). So
+the loop, the three analysis layers, and the identify logic under test are
+exactly production's.
 
 The replay uses current ``Config()`` defaults, never the config recorded on an
 example's ``session.started``: a threshold change has to show up as an
@@ -23,6 +24,7 @@ from unittest import mock
 
 import numpy as np
 
+import record_keeper.events.audio as _audio
 import record_keeper.orchestrator as _orchestrator
 from record_keeper.catalog.discogs import Collection
 from record_keeper.config import Config
@@ -252,7 +254,7 @@ async def drive(
     # accumulated — accumulating 0.1s drifts and shifts rounded event times.
     with (
         mock.patch.object(
-            _orchestrator, "band_rms_dbfs", lambda frame, rate: levels[_index()]
+            _audio, "band_rms_dbfs", lambda frame, rate: levels[_index()]
         ),
         mock.patch.object(_orchestrator, "to_thread", _inline),
     ):

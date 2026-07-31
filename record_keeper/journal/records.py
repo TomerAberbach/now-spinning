@@ -313,24 +313,24 @@ class LoopBehind(Record):
 class Levels(Record):
     """One second of the level trace: ten 100 ms blocks.
 
-    The floor and state are sampled once, at the last block — both move far
-    slower than a block, and per-block copies would double the journal for
-    nothing.
+    The floor is sampled once, at the last block — it moves far slower than a
+    block, and per-block copies would double the journal for nothing. What
+    the pipeline made of these levels is not here: the state in force is a
+    conclusion drawn a layer above the measurement, and a reader wanting it
+    joins against the ``state.transition`` records on ``t``.
     """
 
     kind = "levels"
     level = logging.DEBUG
     block_ms: int
     dbfs: tuple[float, ...]
-    # Both are telemetry, and both are absent from a trace recovered from
-    # audio rather than observed live.
+    # Telemetry, and absent from a trace recovered from audio rather than
+    # observed live.
     floor: float | None = None
-    state: str | None = None
 
     def message(self) -> str:
         return f"Level {self.dbfs[-1]:.1f} dBFS" + _detail(
             floor=_dbfs(self.floor) if self.floor is not None else None,
-            state=self.state,
         )
 
 

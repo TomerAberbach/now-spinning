@@ -1,20 +1,38 @@
-"""The playback state machine: granular transitions from level and timing.
+"""Layer 2: the playback state machine.
 
-Each accepted transition returns as a :class:`Transition`. The machine stays
-pure: given a measured level, the noise floor, and a monotonic timestamp, it
-returns at most one transition per step. Hysteresis (separate silence and music
-thresholds) and per-condition debounce timers keep expected silences (lead-in
-grooves, inter-track gaps, run-out) from firing spurious transitions.
+Reads the classified frames layer 1 produces as states a turntable can be in,
+returning at most one :class:`Transition` per step. Hysteresis (separate
+silence and music thresholds) and per-condition debounce timers keep expected
+silences (lead-in grooves, inter-track gaps, run-out) from firing spurious
+transitions.
+
+The machine drives its layer 1 rather than being handed frames, because the
+noise floor must learn only while nothing is playing and this is the only
+place that knows when that is (:data:`_FLOOR_LEARN_STATES`). It takes what it
+cannot know itself — how far into a track and a side the needle has got — as
+a :class:`SideExpectation` from the layer above.
 """
 
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import dataclass
 from enum import Enum, auto
+from typing import Protocol
 
+from .. import journal
 from ..config import StateConfig
+from ..journal import records
 from ..models import State, Transition
+from .audio import DensityMeter, Frame, RollingDensity
+
+# The noise floor is what the system sounds like when nothing is playing, so it
+# learns only in these states; otherwise inter-track gaps would inflate it
+# until they no longer read as above-floor. run_out_groove learns too: a lifted
+# needle's residual noise must become the floor or run-out never settles to
+# idle, and a stylus left looping merely inflates the floor toward the groove
+# noise until the run-out reads as silence and settles — which is what an
+# unattended side end should do.
+_FLOOR_LEARN_STATES = {State.IDLE, State.STOPPED, State.RUN_OUT_GROOVE}
 
 # Classify a gap by the density of noisy frames over the whole quiet stretch,
 # never by the lone frame at a timeout: one click must not turn a stop into a
@@ -56,19 +74,45 @@ class _Rejected(Enum):
     MUSIC = auto()
 
 
-@dataclass(frozen=True)
-class _Frame:
-    """One analyzed frame, classified against the thresholds and noise floor."""
+class Signal(Protocol):
+    """The layer-1 surface this machine drives.
 
-    music: bool  # loud enough to call music
-    quiet: bool  # quiet enough to call silence
-    above_floor: bool  # quiet but carrying surface noise above the floor
-    musicish: bool  # louder than plausible groove noise: music or quiet playing
+    ``observe`` is what the machine itself reads. The rest is forwarded
+    through :class:`StateMachine` unchanged, so the layer above can identify
+    what is playing and run its loop without reaching past its neighbour.
+    """
+
+    def observe(self, now: float, *, learning: bool) -> Frame: ...
+
+    def clip(self, seconds: float) -> bytes: ...
+
+    def flush(self) -> None: ...
+
+    def start(self) -> None: ...
+
+    def stop(self) -> None: ...
 
     @property
-    def noisy(self) -> bool:
-        """Anything but true silence at the floor: music, deadband, crackle."""
-        return self.music or self.above_floor or not self.quiet
+    def stalled(self) -> bool: ...
+
+    @property
+    def finished(self) -> bool: ...
+
+    @property
+    def overruns(self) -> int: ...
+
+
+@dataclass(frozen=True)
+class SideExpectation:
+    """Where the layer above expects the needle to be.
+
+    Neither can be derived from the signal: telling a run-out groove from an
+    inter-track gap takes the tracklist, and so does knowing a track is due to
+    end. The machine takes them as input rather than reaching for them.
+    """
+
+    at_end_of_side: bool = False
+    near_track_end: bool = False
 
 
 class _Timer:
@@ -103,7 +147,7 @@ class _MusicClock:
         # None).
         self._last_at: float | None = None
 
-    def update(self, frame: _Frame, now: float) -> bool:
+    def update(self, frame: Frame, now: float) -> bool:
         """Feed one frame; True once music has persisted for the debounce."""
         if frame.quiet:
             self.reset()
@@ -137,105 +181,72 @@ class _MusicClock:
         self._last_at = None
 
 
-class _DensityMeter:
-    """Fraction of frames matching a condition over the current window."""
-
-    def __init__(self):
-        self.restart(None)
-
-    def restart(self, now: float | None) -> None:
-        self._frames = 0
-        self._hits = 0
-        self._window_start = now
-
-    def count(self, hit: bool, now: float) -> None:
-        if self._window_start is None:
-            self._window_start = now
-        self._frames += 1
-        if hit:
-            self._hits += 1
-
-    def window_elapsed(self, now: float) -> float:
-        return 0.0 if self._window_start is None else now - self._window_start
-
-    def fraction(self) -> float:
-        return self._hits / self._frames if self._frames else 0.0
-
-
-class _RollingDensity:
-    """Hit fraction over the trailing window of time, judged every frame.
-
-    Unlike :class:`_DensityMeter`'s consecutive windows, this can't miss a
-    short dip that straddles a window boundary.
-    """
-
-    def __init__(self, window_s: float):
-        self._window_s = window_s
-        self._entries: deque[tuple[float, bool]] = deque()
-
-    def count(self, hit: bool, now: float) -> None:
-        self._entries.append((now, hit))
-        cutoff = now - self._window_s
-        while self._entries and self._entries[0][0] < cutoff:
-            self._entries.popleft()
-
-    def full(self, now: float) -> bool:
-        """True once the trailing window is fully populated."""
-        return bool(self._entries) and self._entries[0][0] <= now - self._window_s * 0.9
-
-    def fraction(self) -> float:
-        if not self._entries:
-            return 0.0
-        return sum(hit for _, hit in self._entries) / len(self._entries)
-
-    def reset(self) -> None:
-        self._entries.clear()
-
-
 class StateMachine:
-    def __init__(self, config: StateConfig, *, initial: State = State.IDLE):
+    def __init__(
+        self, config: StateConfig, signal: Signal, *, initial: State = State.IDLE
+    ):
         self._config = config
+        self._signal = signal
         self.state = initial
         self._state_since: float | None = None  # when the current state began
-        self._signal = _Timer()  # sustained non-silence (needle-drop debounce)
+        self._onset = _Timer()  # sustained non-silence (needle-drop debounce)
         self._quiet = _Timer()  # sustained quiet (gap/stop/idle debounces)
         self._music = _MusicClock(config)
-        self._gap = _DensityMeter()  # noisy-frame density of a quiet stretch
+        self._gap = DensityMeter()  # noisy-frame density of a quiet stretch
         # Music-frame density near a track's end; rolling, so a short gap
         # can't hide across a window boundary.
-        self._end_gap = _RollingDensity(_TRACK_END_GAP_WINDOW)
+        self._end_gap = RollingDensity(_TRACK_END_GAP_WINDOW)
         # Musicish density over the same window as ``_end_gap``: the wider
         # ``_quiet_music`` window still holds the music before the collapse.
-        self._end_quiet_music = _RollingDensity(_TRACK_END_GAP_WINDOW)
+        self._end_quiet_music = RollingDensity(_TRACK_END_GAP_WINDOW)
         # Musicish-frame density while playing: tells quiet passages (which
         # keep poking above the groove-noise bound) from real gaps/run-out.
-        self._quiet_music = _RollingDensity(config.gap_max_silence_s)
+        self._quiet_music = RollingDensity(config.gap_max_silence_s)
         # Set when a state times out on an input that never ends; cleared when
         # the input finally goes quiet.
         self._rejected: _Rejected | None = None
 
     def step(
-        self,
-        level_dbfs: float,
-        floor_dbfs: float | None,
-        now: float,
-        *,
-        at_end_of_side: bool = False,
-        near_track_end: bool = False,
+        self, now: float, *, expect: SideExpectation | None = None
     ) -> Transition | None:
-        """Advance the machine by one frame. Returns a transition or ``None``."""
+        """Advance the machine by one frame. Returns a transition or ``None``.
+
+        The frame is measured here rather than passed in, so that the floor
+        learns against the state in force while the block was captured — the
+        state this step may be about to leave.
+        """
         if self._state_since is None:
             self._state_since = now
+        if expect is None:
+            expect = SideExpectation()
 
-        frame = self._classify(level_dbfs, floor_dbfs)
+        frame = self._signal.observe(now, learning=self.state in _FLOOR_LEARN_STATES)
+        transition = self._advance(frame, now, expect)
+        if transition is not None:
+            journal.write(
+                records.StateTransition(
+                    prev=transition.prev.value,
+                    next=transition.next.value,
+                    at=transition.at.isoformat(),
+                    level_dbfs=frame.level_dbfs,
+                    floor=frame.floor_dbfs,
+                )
+            )
+        return transition
+
+    def _advance(
+        self, frame: Frame, now: float, expect: SideExpectation
+    ) -> Transition | None:
         if self.state is State.IDLE:
             return self._step_idle(frame, now)
         if self.state is State.NEEDLE_DOWN:
             return self._step_needle_down(frame, now)
         if self.state is State.PLAYING:
-            return self._step_playing(frame, now, at_end_of_side, near_track_end)
+            return self._step_playing(
+                frame, now, expect.at_end_of_side, expect.near_track_end
+            )
         if self.state is State.SILENCE:
-            return self._step_silence(frame, now, at_end_of_side)
+            return self._step_silence(frame, now, expect.at_end_of_side)
         if self.state is State.RUN_OUT_GROOVE:
             return self._step_run_out_groove(frame, now)
         if self.state is State.STOPPED:
@@ -244,11 +255,11 @@ class StateMachine:
 
     # -- per-state handling ---------------------------------------------------
 
-    def _step_idle(self, frame: _Frame, now: float) -> Transition | None:
+    def _step_idle(self, frame: Frame, now: float) -> Transition | None:
         if frame.quiet:
             # The input fell quiet, so whatever the machine gave up on is gone
             # and the next onset is worth believing again.
-            self._signal.reset()
+            self._onset.reset()
             self._rejected = None
             return None
         if self._rejected is _Rejected.MUSIC:
@@ -264,11 +275,11 @@ class StateMachine:
                 return self._to(State.NEEDLE_DOWN, now)
             return None
         # Signal onset after idle, debounced, is a needle drop.
-        if self._signal.elapsed(now) >= self._config.needle_drop_debounce_s:
+        if self._onset.elapsed(now) >= self._config.needle_drop_debounce_s:
             return self._to(State.NEEDLE_DOWN, now)
         return None
 
-    def _step_needle_down(self, frame: _Frame, now: float) -> Transition | None:
+    def _step_needle_down(self, frame: Frame, now: float) -> Transition | None:
         cfg = self._config
         if self._music.update(frame, now):
             return self._to(State.PLAYING, now)
@@ -287,7 +298,7 @@ class StateMachine:
         return None
 
     def _step_playing(
-        self, frame: _Frame, now: float, at_end_of_side: bool, near_track_end: bool
+        self, frame: Frame, now: float, at_end_of_side: bool, near_track_end: bool
     ) -> Transition | None:
         cfg = self._config
         if self._state_elapsed(now) >= cfg.playing_timeout_s:
@@ -355,7 +366,7 @@ class StateMachine:
         return None
 
     def _step_silence(
-        self, frame: _Frame, now: float, at_end_of_side: bool
+        self, frame: Frame, now: float, at_end_of_side: bool
     ) -> Transition | None:
         cfg = self._config
         if self._music.update(frame, now):
@@ -389,7 +400,7 @@ class StateMachine:
                 self._gap.restart(now)
         return None
 
-    def _step_run_out_groove(self, frame: _Frame, now: float) -> Transition | None:
+    def _step_run_out_groove(self, frame: Frame, now: float) -> Transition | None:
         if self._music.update(frame, now):
             # Unexpected music (e.g. a flipped side): re-evaluate.
             return self._to(State.PLAYING, now)
@@ -404,15 +415,15 @@ class StateMachine:
         self._gap.restart(now)
         return None
 
-    def _step_stopped(self, frame: _Frame, now: float) -> Transition | None:
+    def _step_stopped(self, frame: Frame, now: float) -> Transition | None:
         cfg = self._config
         if not frame.quiet:
             # Renewed signal (music included): treat as a fresh needle drop;
             # needle_down then confirms sustained music before playing.
-            if self._signal.elapsed(now) >= cfg.needle_drop_debounce_s:
+            if self._onset.elapsed(now) >= cfg.needle_drop_debounce_s:
                 return self._to(State.NEEDLE_DOWN, now)
             return None
-        self._signal.reset()
+        self._onset.reset()
         if self._state_elapsed(now) >= cfg.idle_confirm_silence_s:
             return self._to(State.IDLE, now)
         return None
@@ -423,6 +434,38 @@ class StateMachine:
             return 0.0
         return now - self._state_since
 
+    # -- forwarded to the signal ----------------------------------------------
+    #
+    # The layer above needs audio to identify what is playing, and the source's
+    # health to run its loop. Both are layer 1's, and passing them through
+    # keeps the layering adjacent rather than handing out the signal itself.
+    # Only ``clip`` carries data; adding a second of those is a design
+    # decision, not a patch.
+
+    def clip(self, seconds: float) -> bytes:
+        return self._signal.clip(seconds)
+
+    def flush(self) -> None:
+        self._signal.flush()
+
+    def start(self) -> None:
+        self._signal.start()
+
+    def stop(self) -> None:
+        self._signal.stop()
+
+    @property
+    def stalled(self) -> bool:
+        return self._signal.stalled
+
+    @property
+    def finished(self) -> bool:
+        return self._signal.finished
+
+    @property
+    def overruns(self) -> int:
+        return self._signal.overruns
+
     # -- driving --------------------------------------------------------------
 
     def _to(self, target: State, now: float) -> Transition:
@@ -431,7 +474,7 @@ class StateMachine:
         transition = Transition.now(self.state, target)
         self.state = target
         self._state_since = now
-        self._signal.reset()
+        self._onset.reset()
         self._quiet.reset()
         self._music.reset()
         self._gap.restart(now)
@@ -439,17 +482,3 @@ class StateMachine:
         self._end_quiet_music.reset()
         self._quiet_music.reset()
         return transition
-
-    # -- frame classification -------------------------------------------------
-
-    def _classify(self, level_dbfs: float, floor_dbfs: float | None) -> _Frame:
-        # No learned floor (``None``): surface noise and true silence can't be
-        # told apart, so no quiet frame reads as above-floor. Quiet stretches
-        # then resolve toward stopped/idle, where the floor gets learned.
-        return _Frame(
-            music=level_dbfs >= self._config.music_threshold_dbfs,
-            quiet=level_dbfs <= self._config.silence_threshold_dbfs,
-            above_floor=floor_dbfs is not None
-            and level_dbfs > floor_dbfs + self._config.noise_floor_margin_db,
-            musicish=level_dbfs >= self._config.groove_noise_max_dbfs,
-        )

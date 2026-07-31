@@ -153,9 +153,7 @@ def test_non_json_values_are_encoded(tmp_path):
 
     written = journal.configure(tmp_path / "s.jsonl")
     written.write(records.RecordingStarted(path=str(Path("a/b.wav"))))
-    written.write(
-        records.Levels(block_ms=100, dbfs=(-52.3, -51.0), floor=None, state="playing")
-    )
+    written.write(records.Levels(block_ms=100, dbfs=(-52.3, -51.0), floor=None))
     written.close()
 
     lines = read(tmp_path / "s.jsonl")
