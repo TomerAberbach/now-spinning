@@ -94,7 +94,7 @@ async def test_ambiguous_resume_is_suppressed_and_verified_via_acr():
 
     assert notifier.sent == []
     assert orchestrator._tracker.now_playing.track.index == 1  # not advanced
-    assert orchestrator._pending_identify is not None  # verification scheduled
+    assert orchestrator._identify.pending is not None  # verification scheduled
 
 
 async def test_real_gap_advancing_track_emits_gap_then_playing():
@@ -117,13 +117,13 @@ def test_overrun_with_no_gap_triggers_one_reidentify():
     # Track 1 is 200s; playhead far past it with no gap seen.
     orchestrator._check_overrun(now=215.0)
 
-    assert orchestrator._pending_identify.due == 215.0
+    assert orchestrator._identify.pending.due == 215.0
 
     # A long outro must not retrigger for the same track.
-    orchestrator._pending_identify = None  # as if the attempt gave up
+    orchestrator._identify.forget()  # as if the attempt gave up
     orchestrator._check_overrun(now=230.0)
 
-    assert orchestrator._pending_identify is None
+    assert orchestrator._identify.pending is None
 
 
 def test_no_overrun_before_expected_end_plus_grace():
@@ -132,7 +132,7 @@ def test_no_overrun_before_expected_end_plus_grace():
 
     orchestrator._check_overrun(now=205.0)  # within the 10s grace
 
-    assert orchestrator._pending_identify is None
+    assert orchestrator._identify.pending is None
 
 
 async def test_gap_escalating_to_stopped_emits_gap_first():
@@ -176,7 +176,12 @@ async def identify_once(orchestrator, now=0.0, *, attempt=0):
     identification has to drive both halves.
     """
     epoch = orchestrator._epoch
-    await orchestrator._submit_identify(now, attempt=attempt)
+    await orchestrator._identify.submit(
+        now,
+        prefer=orchestrator._preferred_context(),
+        attempt=attempt,
+        epoch=orchestrator._epoch,
+    )
     await settle(orchestrator)
     await orchestrator._apply_identify(now)
     await flush_durations(orchestrator)
@@ -187,7 +192,7 @@ async def settle(orchestrator):
     """Wait for an identification already on its way, if there is one."""
     import asyncio
 
-    flight = orchestrator._in_flight
+    flight = orchestrator._identify._in_flight
     if flight is not None:
         await asyncio.gather(flight.task, return_exceptions=True)
 
@@ -366,7 +371,7 @@ async def test_verified_same_guard_skipped_without_a_timing_model():
     await gap_at(orchestrator, now=100.0)
     await resume_at(orchestrator, now=104.0)
 
-    assert orchestrator._pending_identify is not None
+    assert orchestrator._identify.pending is not None
 
 
 async def test_advance_into_durationless_track_spends_its_identify():
@@ -388,7 +393,7 @@ async def test_advance_into_durationless_track_spends_its_identify():
     await resume_at(orchestrator, now=203.0)
 
     assert orchestrator._tracker.now_playing.track.position == "A2"
-    assert orchestrator._pending_identify is not None
+    assert orchestrator._identify.pending is not None
     states = [state for state, _ in notifier.sent]
     assert states == [State.SILENCE, State.PLAYING]
 
@@ -416,11 +421,11 @@ async def test_identify_retries_back_off_and_send_longer_samples():
     source = _RecordingSource()
     orchestrator = failing_orchestrator(source)
     orchestrator._machine.state = State.PLAYING
-    orchestrator._schedule_identify(0.0, "needle_down")  # due at sample_s = 12
+    orchestrator._identify.schedule(0.0, "needle_down")  # due at sample_s = 12
 
     attempted = []
-    while orchestrator._pending_identify is not None:
-        attempted.append(orchestrator._pending_identify.due)
+    while orchestrator._identify.pending is not None:
+        attempted.append(orchestrator._identify.pending.due)
         await poll_identify(orchestrator, attempted[-1])
 
     # Spacing grows off sample_s, capped, spanning a whole track rather than
@@ -434,14 +439,14 @@ async def test_retry_spacing_stops_growing_at_the_cap():
     orchestrator = failing_orchestrator()
     orchestrator._config.acr.identify_max_attempts = 12
     orchestrator._machine.state = State.PLAYING
-    orchestrator._schedule_identify(0.0, "needle_down")
+    orchestrator._identify.schedule(0.0, "needle_down")
 
     gaps = []
-    while orchestrator._pending_identify is not None:
-        due = orchestrator._pending_identify.due
+    while orchestrator._identify.pending is not None:
+        due = orchestrator._identify.pending.due
         await poll_identify(orchestrator, due)
-        if orchestrator._pending_identify is not None:
-            gaps.append(orchestrator._pending_identify.due - due)
+        if orchestrator._identify.pending is not None:
+            gaps.append(orchestrator._identify.pending.due - due)
 
     assert max(gaps) == 45.0  # _IDENTIFY_RETRY_MAX_S
     assert gaps[-1] == 45.0
@@ -452,13 +457,13 @@ async def test_resume_defers_an_identification_that_came_due_during_the_gap():
     orchestrator._tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
     )
-    orchestrator._schedule_identify(0.0, "needle_down")  # due at 12
+    orchestrator._identify.schedule(0.0, "needle_down")  # due at 12
 
     await gap_at(orchestrator, now=5.0)
     await resume_at(orchestrator, now=40.0)
 
     # Firing at the resume would clip the 35 s of silence the ring now holds.
-    assert orchestrator._pending_identify.due == 40.0 + 12.0
+    assert orchestrator._identify.pending.due == 40.0 + 12.0
 
 
 async def test_flapping_quiet_cannot_keep_re_spending_the_identify_budget():
@@ -467,13 +472,13 @@ async def test_flapping_quiet_cannot_keep_re_spending_the_identify_budget():
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
     )
     orchestrator._machine.state = State.PLAYING
-    orchestrator._schedule_identify(0.0, "needle_down")
+    orchestrator._identify.schedule(0.0, "needle_down")
 
     # Each flap drops a clip already on the network and re-schedules against
     # post-gap audio. The call was still made, so the budget has to shrink.
     calls = 0
-    while orchestrator._pending_identify is not None and calls < 20:
-        now = orchestrator._pending_identify.due
+    while orchestrator._identify.pending is not None and calls < 20:
+        now = orchestrator._identify.pending.due
         await orchestrator._poll_identify(now)
         calls += 1
         await gap_at(orchestrator, now=now + 1.0)
@@ -493,11 +498,11 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
 
     journal.configure(tmp_path / "session.jsonl")
     orchestrator = failing_orchestrator()
-    orchestrator._acr = _BrokenAcr()
-    await orchestrator._submit_identify(0.0)
+    orchestrator._identify._acr = _BrokenAcr()
+    await orchestrator._identify.submit(0.0, prefer=None, epoch=orchestrator._epoch)
     await settle(orchestrator)
 
-    orchestrator._cancel_identify("gap")
+    orchestrator._identify.cancel("gap")
 
     journal.close()
     failures = [
@@ -513,7 +518,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
 async def test_repeated_flapping_stops_deferring_the_identification():
     orchestrator = failing_orchestrator()
     orchestrator._machine.state = State.PLAYING
-    orchestrator._schedule_identify(0.0, "needle_down")
+    orchestrator._identify.schedule(0.0, "needle_down")
 
     for start in (5.0, 25.0, 45.0, 65.0, 85.0):
         await gap_at(orchestrator, now=start)
@@ -521,8 +526,8 @@ async def test_repeated_flapping_stops_deferring_the_identification():
 
     # Deferred three times, then left alone: a quiet track must not postpone
     # its identification for the whole side.
-    assert orchestrator._pending_identify.deferrals == 3
-    assert orchestrator._pending_identify.due == 75.0 + 12.0  # the third resume
+    assert orchestrator._identify.pending.deferrals == 3
+    assert orchestrator._identify.pending.due == 75.0 + 12.0  # the third resume
 
 
 # -- gaps held before any identification ---------------------------------------
@@ -558,7 +563,9 @@ async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken():
     captured_at, round_trip_s = 40.0, 9.0
     orchestrator, _ = unseeded_orchestrator(replace(IDENT, play_offset_ms=30_000))
 
-    await orchestrator._submit_identify(captured_at)
+    await orchestrator._identify.submit(
+        captured_at, prefer=None, epoch=orchestrator._epoch
+    )
     await settle(orchestrator)
     # The answer lands nine seconds of loop later, as a real one would.
     await orchestrator._apply_identify(captured_at + round_trip_s)
@@ -611,7 +618,7 @@ async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience():
     states = [state for state, _ in notifier.sent]
     assert states == [State.SILENCE, State.PLAYING]
     # Identification carries on with the rest of its budget.
-    assert orchestrator._pending_identify is not None
+    assert orchestrator._identify.pending is not None
 
 
 async def test_seeded_boundary_gap_dropped_when_acr_confirms_the_same_track():
@@ -652,16 +659,16 @@ async def test_seeded_boundary_gap_emitted_when_acr_finds_the_next_track():
 
 async def test_spurious_gap_resumes_the_paused_identify_with_its_budget():
     orchestrator, _ = seeded_orchestrator()
-    orchestrator._schedule_identify(0.0, "needle_down")
-    orchestrator._pending_identify.attempts = 1
+    orchestrator._identify.schedule(0.0, "needle_down")
+    orchestrator._identify.pending.attempts = 1
 
     # A quiet passage misread as a gap pauses the identification; the
     # same-track resume restarts it against post-gap audio.
     await gap_at(orchestrator, now=10.0)
     await resume_at(orchestrator, now=15.0)
 
-    assert orchestrator._pending_identify.due == 15.0 + 12.0
-    assert orchestrator._pending_identify.attempts == 1
+    assert orchestrator._identify.pending.due == 15.0 + 12.0
+    assert orchestrator._identify.pending.attempts == 1
 
 
 async def test_boundary_identification_records_observed_duration(tmp_path):
@@ -673,16 +680,16 @@ async def test_boundary_identification_records_observed_duration(tmp_path):
     orchestrator, _ = unseeded_orchestrator(
         replace(IDENT, play_offset_ms=12_000), durations=cache
     )
-    orchestrator._schedule_identify(0.0, "needle_down")
+    orchestrator._identify.schedule(0.0, "needle_down")
     await poll_identify(orchestrator, 12.0)  # seeds track One, started at 0
 
     # The next identification lands on track Two: One's span closes at the
     # boundary ACR anchors for Two.
-    orchestrator._acr._ident = replace(IDENT, title="Two", play_offset_ms=0)
+    orchestrator._identify._acr._ident = replace(IDENT, title="Two", play_offset_ms=0)
     orchestrator._collection._match = Match(
         release=RELEASE, track=RELEASE.tracks[1], score=0.9
     )
-    orchestrator._schedule_identify(205.0, "overrun", delay=0.0)
+    orchestrator._identify.schedule(205.0, "overrun", delay=0.0)
     await poll_identify(orchestrator, 205.0)
 
     assert cache.observed_ms(1, "A1") == 205_000
@@ -697,20 +704,20 @@ async def test_drifted_reseed_disqualifies_the_observation(tmp_path):
     orchestrator, _ = unseeded_orchestrator(
         replace(IDENT, play_offset_ms=12_000), durations=cache
     )
-    orchestrator._schedule_identify(0.0, "needle_down")
+    orchestrator._identify.schedule(0.0, "needle_down")
     await poll_identify(orchestrator, 12.0)  # seeds track One, started at 0
 
     # A same-track re-seed whose offset moves the start anchor far (a capped
     # or wrong-edit offset): nothing this span measures can be believed.
-    orchestrator._acr._ident = replace(IDENT, play_offset_ms=10_000)
-    orchestrator._schedule_identify(100.0, "overrun", delay=0.0)
+    orchestrator._identify._acr._ident = replace(IDENT, play_offset_ms=10_000)
+    orchestrator._identify.schedule(100.0, "overrun", delay=0.0)
     await poll_identify(orchestrator, 100.0)  # anchor would move to 90
 
-    orchestrator._acr._ident = replace(IDENT, title="Two", play_offset_ms=0)
+    orchestrator._identify._acr._ident = replace(IDENT, title="Two", play_offset_ms=0)
     orchestrator._collection._match = Match(
         release=RELEASE, track=RELEASE.tracks[1], score=0.9
     )
-    orchestrator._schedule_identify(205.0, "overrun", delay=0.0)
+    orchestrator._identify.schedule(205.0, "overrun", delay=0.0)
     await poll_identify(orchestrator, 205.0)
 
     assert cache.observed_ms(1, "A1") is None
@@ -955,7 +962,7 @@ def cooling_off_orchestrator(remaining_s):
 
 async def test_a_cool_off_spends_no_identify_attempts():
     orchestrator, acr = cooling_off_orchestrator(600.0)
-    orchestrator._schedule_identify(0.0, "needle_down")
+    orchestrator._identify.schedule(0.0, "needle_down")
 
     for now in (12.0, 100.0, 400.0):
         await poll_identify(orchestrator, now)
@@ -963,21 +970,21 @@ async def test_a_cool_off_spends_no_identify_attempts():
     # The call was never made, so an attempt spent here would reach nothing
     # and leave the track unidentified once the cool-off lifts.
     assert acr.calls == 0
-    assert orchestrator._pending_identify.attempts == 0
+    assert orchestrator._identify.pending.attempts == 0
 
 
 async def test_identification_resumes_when_the_cool_off_runs_out():
     orchestrator, acr = cooling_off_orchestrator(60.0)
-    orchestrator._schedule_identify(0.0, "needle_down")
+    orchestrator._identify.schedule(0.0, "needle_down")
 
     await poll_identify(orchestrator, 12.0)
-    assert orchestrator._pending_identify.due == 72.0  # the far side of it
+    assert orchestrator._identify.pending.due == 72.0  # the far side of it
 
     acr.cool_off_remaining_s = 0
     await poll_identify(orchestrator, 72.0)
 
     assert acr.calls == 1
-    assert orchestrator._pending_identify.attempts == 1
+    assert orchestrator._identify.pending.attempts == 1
 
 
 # -- a capture interface dropping blocks ----------------------------------------

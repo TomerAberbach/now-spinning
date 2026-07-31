@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -17,33 +16,13 @@ from .config import Config
 from .events.audio import Signal
 from .events.turntable import SideExpectation, StateMachine
 from .identify.acrcloud import AcrClient
+from .identify.scheduler import Answer, IdentifyScheduler, Pending
 from .journal import records
 from .journal.segments import Segmenter
 from .models import Identification, State, Transition
 from .notify.events import Event, EventDispatcher
 from .offload import to_thread
 from .state.tracker import Resume, Tracker
-
-# Each identify retry waits this much longer than the last (fractions of
-# sample_s): back-to-back retries would all sample the same generic intro that
-# just failed to fingerprint, but drifting too deep costs context latency.
-_IDENTIFY_RETRY_GROWTH = 0.5
-# Ceiling on that growth, so a budget large enough to span a whole track still
-# samples it regularly rather than leaving minutes unexamined at the end.
-_IDENTIFY_RETRY_MAX_S = 45.0
-
-# How many times a resumed playback may push a due identification back before
-# it fires anyway. Sampling the moment music returns would clip the quiet
-# stretch that just interrupted it, but a track flapping in and out of quiet
-# must not defer its identification forever: a contaminated clip that probably
-# fails still beats never asking.
-_MAX_IDENTIFY_DEFERRALS = 3
-
-# Attempts a held gap waits for its arbitration before going out anyway.
-# Identification keeps trying past this, but the events can't be withheld for
-# the whole budget: a webhook minutes late is worse than one a later match
-# corrects.
-_ARBITRATION_MAX_ATTEMPTS = 3
 
 # A run_out_groove must survive this long before we announce it: a last
 # track's quiet fade can blip into run-out and right back (real blips revert
@@ -66,40 +45,9 @@ _SPAN_ANCHOR_DRIFT_S = 10.0
 _SPAN_MIN_S = 30.0
 _SPAN_MAX_S = 40.0 * 60.0
 
-# Backstop on a whole identify: the POST plus the collection match behind it.
-# httpx2 bounds connecting, writing, reading and pooling separately, so a
-# request that keeps just barely making progress can outlive `timeout_s`
-# several times over without any one phase ever expiring. Four of them is
-# what all four phases together are allowed to come to.
-_IDENTIFY_DEADLINE_PHASES = 4
-
 # How often a loop that stays behind says so. The first one goes out at once;
 # after that the record is a symptom report, not a per-block counter.
 _LOOP_BEHIND_REPORT_S = 60.0
-
-
-@dataclass
-class _PendingIdentify:
-    """An identification waiting to run: when it's due and attempts so far."""
-
-    due: float
-    attempts: int = 0
-    deferrals: int = 0  # times a resume pushed `due` back off a quiet stretch
-
-
-@dataclass
-class _InFlightIdentify:
-    """An identification out on the network, and what it was asked about.
-
-    ``captured_at`` fixes the clip in time, and ``epoch`` fixes the session
-    it belongs to: an answer that comes back into a different one is about
-    a record no longer on the turntable.
-    """
-
-    task: asyncio.Task
-    attempt: int
-    captured_at: float
-    epoch: int
 
 
 @dataclass
@@ -127,7 +75,7 @@ class _HeldGap:
     resume: Transition | None = None
     # An identification the hold paused, waiting to learn whether the gap
     # was real (drop it) or spurious (resume it).
-    interrupted: _PendingIdentify | None = None
+    interrupted: Pending | None = None
 
 
 @dataclass
@@ -163,7 +111,6 @@ class Orchestrator:
     ):
         self._config = config
         self._collection = collection
-        self._acr = acr
         self._events = events
         self._durations = durations
         self._refresher = refresher
@@ -179,10 +126,6 @@ class Orchestrator:
         # The dropped-block count last journaled, and when.
         self._overruns_reported = 0
         self._overruns_reported_at = 0.0
-        # Identification waits until the ring buffer holds a full sample of
-        # actual music; identifying at the playing transition would send ACR
-        # mostly pre-music audio (lead-in groove, needle drop).
-        self._pending_identify: _PendingIdentify | None = None
         self._pending_gap: _HeldGap | None = None
         self._pending_run_out: _HeldRunOut | None = None
         # Context already overrun-checked, so one overrun triggers one
@@ -194,8 +137,12 @@ class Orchestrator:
         self._verified_same: tuple[int, int] | None = None
         # Releases whose tracklist has been journaled this session.
         self._journaled_releases: set[int] = set()
-        # An identification out on the network, if any.
-        self._in_flight: _InFlightIdentify | None = None
+        # Identification waits until the ring buffer holds a full sample of
+        # actual music; identifying at the playing transition would send ACR
+        # mostly pre-music audio (lead-in groove, needle drop).
+        self._identify = IdentifyScheduler(
+            config, acr, clip=self._machine.clip, resolve=self._resolve
+        )
         # What the session believes it is playing, as a number that changes
         # whenever that belief is replaced. An answer stamped with an older
         # one arrived too late to be about anything still on the turntable.
@@ -207,80 +154,32 @@ class Orchestrator:
 
     # -- identification -------------------------------------------------------
 
-    async def _submit_identify(self, now: float, *, attempt: int = 0) -> None:
-        """Send a clip to ACR, and leave the answer to :meth:`_apply_identify`.
+    async def _resolve(
+        self, ident: Identification, prefer: tuple[int, int] | None
+    ) -> Match | None:
+        """Match a fingerprint against the collection, off the loop.
 
-        Only the clip and the moment it was taken cross into the task: it
-        must not read anything the loop can change while it runs, since by
-        the time it returns the needle may be somewhere else entirely.
+        Runs inside the identify task, so an ambiguous fingerprint (a
+        title-variant tie) defers to where local tracking said we were when
+        the clip was taken, not to where the playhead has since got to.
         """
-        # Retries send the whole ring: a longer clip gives ACR more melodic
-        # structure to discriminate with, and by retry time the ring holds
-        # only music. The first attempt stays at sample_s; a longer clip that
-        # early would reach back into the needle drop.
-        seconds = (
-            self._config.audio.sample_s if attempt == 0 else self._config.audio.ring_s
-        )
-        # A 301-tap convolution and a resample: tens of milliseconds, which is
-        # most of a block on a Pi.
-        wav = await to_thread(self._machine.clip, seconds)
-        clip_end = journal.elapsed(now)
-        journal.write(
-            records.IdentifyRequest(
-                attempt=attempt + 1,
-                seconds=seconds,
-                clip_start_t=round(clip_end - seconds, 3),
-                clip_end_t=clip_end,
-                bytes=len(wav),
-            )
-        )
-        self._in_flight = _InFlightIdentify(
-            task=asyncio.create_task(
-                self._ask_acr(wav, self._preferred_context()), name="identify"
-            ),
-            attempt=attempt,
-            captured_at=now,
-            epoch=self._epoch,
-        )
-
-    async def _ask_acr(
-        self, wav: bytes, prefer: tuple[int, int] | None
-    ) -> tuple[Identification | None, Match | None]:
-        """The whole round trip: fingerprint the clip, then match it.
-
-        Both halves are slow — one on the network, one a fuzzy match over
-        the collection — and neither touches anything the loop owns.
-        """
-        deadline = self._config.acr.timeout_s * _IDENTIFY_DEADLINE_PHASES
-        ident = await asyncio.wait_for(self._acr.identify(wav), deadline)
-        if ident is None:
-            return None, None
-        match = await to_thread(
+        return await to_thread(
             self._collection.match,
             ident,
             self._config.discogs.match_threshold,
-            # An ambiguous fingerprint (title-variant tie) defers to where
-            # local tracking said we were when the clip was taken.
             prefer=prefer,
         )
-        return ident, match
 
-    async def _accept_identification(
-        self,
-        ident: Identification | None,
-        match: Match | None,
-        *,
-        attempt: int,
-        captured_at: float,
-    ) -> bool:
+    async def _accept_identification(self, answer: Answer) -> bool:
         """Weigh what ACR said and seed the tracker. Returns success.
 
         Runs on the loop, so everything it consults — the playhead, the held
         gap, the journal's own file — is what the session believes *now*,
         not what it believed when the clip went out.
         """
+        ident, match = answer.ident, answer.match
         if ident is None:
-            journal.write(records.IdentifyNoMatch(attempt=attempt + 1))
+            journal.write(records.IdentifyNoMatch(attempt=answer.attempt + 1))
             return False
         # Owning the record is a strong prior: a weak fingerprint that also
         # matches the collection clears a lower score bar.
@@ -333,7 +232,7 @@ class Orchestrator:
         # from the return would push the track's start later by the whole
         # round trip and drag the playhead, the end-of-side signal and every
         # observed duration along with it.
-        self._accept(match, ident, captured_at)
+        self._accept(match, ident, answer.captured_at)
         return True
 
     def _accept(self, match: Match, ident: Identification, now: float) -> None:
@@ -412,7 +311,7 @@ class Orchestrator:
             return
         context_before = self._context_key()
         self._accept(match, unmatched.ident, now)
-        self._pending_identify = None
+        self._identify.accepted()
         await self._announce_seed(now, context_before)
 
     # -- observed durations ---------------------------------------------------
@@ -499,152 +398,32 @@ class Orchestrator:
             self._finish_span(self._tracker.now_playing.started_at)
         self._begin_span()
 
-    def _schedule_identify(
-        self, now: float, reason: str, *, delay: float | None = None
-    ) -> None:
-        if delay is None:
-            delay = self._config.audio.sample_s
-        journal.write(records.IdentifyScheduled(reason=reason, delay_s=delay))
-        self._pending_identify = _PendingIdentify(due=now + delay)
-
-    def _defer_identify(self, now: float) -> None:
-        """Hold a due identification back until the ring refills with music.
-
-        A pending identification keeps its due time across the quiet stretch
-        that interrupted it, so by the time playback resumes the clip it would
-        send is mostly that silence and the audio before it. Wait a full
-        sample instead — but only so many times, or a flapping track could
-        defer its identification for the whole side.
-        """
-        pending = self._pending_identify
-        if pending is None or pending.deferrals >= _MAX_IDENTIFY_DEFERRALS:
-            return
-        deferred = now + self._config.audio.sample_s
-        if deferred <= pending.due:
-            return
-        pending.due = deferred
-        pending.deferrals += 1
-        journal.write(
-            records.IdentifyDeferred(
-                deferrals=pending.deferrals, delay_s=self._config.audio.sample_s
-            )
-        )
-
-    def _cancel_identify(self, reason: str) -> None:
-        """Drop an identification the session has moved past.
-
-        A clip already sent cannot be recalled or paused, and what comes
-        back describes audio from before whatever just happened. Cancelling
-        costs the one ACR call; keeping it risks seeding the tracker from
-        the wrong side of a track boundary.
-        """
-        flight = self._in_flight
-        if flight is None:
-            return
-        self._in_flight = None
-        if flight.task.done():
-            # Cancelling a task that already came back does nothing, so an
-            # error it carries would go unretrieved and surface only as a
-            # stray warning at collection, with no record behind it.
-            self._journal_flight_error(flight)
-        else:
-            flight.task.cancel()
-        journal.write(records.WorkStale(work="identify", reason=reason))
-        # The call was spent whether or not its answer was any use. Leaving
-        # the budget untouched would let a side that keeps flapping quiet
-        # cancel and re-schedule forever, one ACR call a flap, never reaching
-        # the cap that exists to stop exactly that.
-        if self._pending_identify is not None:
-            self._pending_identify.attempts = flight.attempt + 1
-
-    def _journal_flight_error(self, flight: _InFlightIdentify) -> None:
-        if flight.task.cancelled():
-            return
-        error = flight.task.exception()
-        if error is None:
-            return
-        journal.write(
-            records.WorkFailed(
-                work="identify",
-                error=repr(error),
-                traceback="".join(traceback.format_exception(error)),
-            )
-        )
-
     async def _poll_identify(self, now: float) -> None:
-        """Send a due identification, if one isn't already out."""
-        pending = self._pending_identify
-        if (
-            pending is None
-            or self._in_flight is not None
-            or self._machine.state is not State.PLAYING
-            or now < pending.due
-        ):
-            return
-        cool_off_s = self._acr.cool_off_remaining_s
-        if cool_off_s > 0:
-            # ACR is refusing us and no call will be made, so this must not
-            # spend an attempt: a budget burned on calls that never happened
-            # leaves the track unidentified even once the cool-off lifts.
-            # Wait it out with the budget intact instead.
-            pending.due = now + cool_off_s
-            journal.write(records.IdentifyCoolingOff(remaining_s=round(cool_off_s, 1)))
-            return
-        await self._submit_identify(now, attempt=pending.attempts)
+        await self._identify.poll(
+            now,
+            playing=self._machine.state is State.PLAYING,
+            prefer=self._preferred_context(),
+            epoch=self._epoch,
+        )
 
     async def _apply_identify(self, now: float) -> None:
         """Act on an identification that has come back."""
-        flight = self._in_flight
-        if flight is None or not flight.task.done():
-            return
-        self._in_flight = None
-        if flight.epoch != self._epoch:
-            # The needle moved while this was out: the answer is about a
-            # record the session has already stopped believing in.
-            journal.write(records.WorkStale(work="identify", reason="epoch"))
-            return
-        try:
-            ident, match = flight.task.result()
-        except TimeoutError:
-            deadline = self._config.acr.timeout_s * _IDENTIFY_DEADLINE_PHASES
-            journal.write(records.WorkTimedOut(work="identify", waited_s=deadline))
-            ident, match = None, None
-        except asyncio.CancelledError:
+        answer = self._identify.take(self._epoch)
+        if answer is None:
             return
         # Read here rather than at submit: this is what the session believed
         # in the instant before the seed lands, which is the only reading
         # that makes "the identification changed our mind" mean anything.
         context_before = self._context_key()
-        accepted = await self._accept_identification(
-            ident, match, attempt=flight.attempt, captured_at=flight.captured_at
-        )
-        pending = self._pending_identify
-        if accepted:
-            self._pending_identify = None
+        if await self._accept_identification(answer):
+            self._identify.accepted()
             await self._announce_seed(now, context_before)
             return
-        if pending is None:
-            return  # nothing is waiting on this any more
-        pending.attempts += 1
-        if pending.attempts >= self._config.acr.identify_max_attempts:
-            journal.write(records.IdentifyGaveUp(attempts=pending.attempts))
-            self._pending_identify = None
-            # With no verdict coming, a held gap can't be proven spurious;
-            # emitting beats swallowing a real one.
+        # Either the budget is spent and no verdict is coming, or arbitration
+        # has run past what events can be withheld for. A held gap can't be
+        # proven spurious now, and emitting beats swallowing a real one.
+        if self._identify.rejected(now):
             await self._flush_pending_gap(now)
-        else:
-            if pending.attempts >= _ARBITRATION_MAX_ATTEMPTS:
-                # Out of patience: send the held events and let a later match
-                # correct the track with a playing update.
-                await self._flush_pending_gap(now)
-            # Growing spacing drifts later attempts past a fingerprint-hostile
-            # intro and into the track proper; the cap keeps the tail of a long
-            # budget sampling regularly rather than trailing off.
-            pending.due = now + min(
-                self._config.audio.sample_s
-                * (1 + _IDENTIFY_RETRY_GROWTH * pending.attempts),
-                _IDENTIFY_RETRY_MAX_S,
-            )
 
     def _check_overrun(self, now: float) -> None:
         """Catch gapless track transitions the level signal can't see.
@@ -655,7 +434,7 @@ class Orchestrator:
         """
         if (
             self._machine.state is not State.PLAYING
-            or self._pending_identify is not None
+            or self._identify.pending is not None
         ):
             return
         now_playing = self._tracker.now_playing
@@ -680,7 +459,7 @@ class Orchestrator:
             )
             self._overrun_checked = key
             # The ring already holds current music; identify immediately.
-            self._schedule_identify(now, "overrun", delay=0)
+            self._identify.schedule(now, "overrun", delay=0)
 
     # -- per-transition handling ----------------------------------------------
 
@@ -696,7 +475,7 @@ class Orchestrator:
         if target is State.PLAYING:
             # Music is back. Any identification still carrying a due time from
             # before the quiet stretch would sample straight through it.
-            self._defer_identify(now)
+            self._identify.defer(now)
 
         if target is State.SILENCE and transition.prev is State.PLAYING:
             if self._pending_gap is not None:
@@ -715,11 +494,10 @@ class Orchestrator:
             # cannot be paused with the rest. Drop it; a spurious gap resumes
             # the schedule below against fresh audio, on what is left of the
             # budget the dropped call has already been charged to.
-            self._cancel_identify("gap")
+            self._identify.cancel("gap")
             self._pending_gap = _HeldGap(
-                transition=transition, since=now, interrupted=self._pending_identify
+                transition=transition, since=now, interrupted=self._identify.suspend()
             )
-            self._pending_identify = None
             journal.write(records.GapHeld())
             return
 
@@ -749,8 +527,8 @@ class Orchestrator:
                 # scheduled before a quiet flap keeps its due time.
                 gap.resume = transition
                 journal.write(records.GapArbitrating(resume=result.name))
-                if self._pending_identify is None:
-                    self._schedule_identify(now, "arbitrate")
+                if self._identify.pending is None:
+                    self._identify.schedule(now, "arbitrate")
                 return
             if result in (Resume.SAME_TRACK, Resume.VERIFY) and gap is not None:
                 # The same track (probably) resumed: externally nothing
@@ -768,24 +546,11 @@ class Orchestrator:
                 if result is Resume.VERIFY and (
                     not duration_known or self._verified_same != self._context_key()
                 ):
-                    self._schedule_identify(now, "verify")
+                    self._identify.schedule(now, "verify")
                 elif interrupted is not None:
                     # The spurious gap paused an identification: resume it
                     # against post-gap audio, on what is left of its budget.
-                    if interrupted.attempts >= self._config.acr.identify_max_attempts:
-                        journal.write(
-                            records.IdentifyGaveUp(attempts=interrupted.attempts)
-                        )
-                    else:
-                        journal.write(
-                            records.IdentifyScheduled(
-                                reason="resumed", delay_s=self._config.audio.sample_s
-                            )
-                        )
-                        self._pending_identify = _PendingIdentify(
-                            due=now + self._config.audio.sample_s,
-                            attempts=interrupted.attempts,
-                        )
+                    self._identify.resume(now, interrupted)
                 journal.write(records.GapSuppressed(resume=result.name))
                 return
             if result is Resume.ADVANCED:
@@ -796,7 +561,7 @@ class Orchestrator:
             await self._flush_pending_gap(now)
             if result is Resume.REIDENTIFY:
                 # Divergence or unseeded tracker: re-identify.
-                self._schedule_identify(now, "reidentify")
+                self._identify.schedule(now, "reidentify")
             elif (
                 result is Resume.ADVANCED
                 and self._tracker.now_playing is not None
@@ -805,7 +570,7 @@ class Orchestrator:
                 # Advanced into a track with no duration: nothing to track
                 # locally with, so spend its one identify now; the seed adopts
                 # ACR's duration and re-arms the timing model.
-                self._schedule_identify(now, "advanced_without_duration")
+                self._identify.schedule(now, "advanced_without_duration")
             await self._emit(transition, now)
             return
 
@@ -834,13 +599,13 @@ class Orchestrator:
         await self._flush_pending_gap(now)
         if target is State.PLAYING:
             # Fresh needle drop / side flip: identify once music is captured.
-            self._schedule_identify(now, "needle_down")
+            self._identify.schedule(now, "needle_down")
         else:
             # Playback context is gone; abandon any pending identification.
             # The current span too: run-out and stop anchors under-measure
             # deep fades, and a wrong trusted duration is worse than none.
-            self._cancel_identify("playback_ended")
-            self._pending_identify = None
+            self._identify.cancel("playback_ended")
+            self._identify.forget()
             self._span = None
 
         if target is State.IDLE:
@@ -911,8 +676,8 @@ class Orchestrator:
             return
         await self._flush_pending_run_out(now)
         # Playback context is over; abandon any pending identification.
-        self._cancel_identify("run_out")
-        self._pending_identify = None
+        self._identify.cancel("run_out")
+        self._identify.forget()
 
     async def _flush_pending_run_out(self, now: float) -> None:
         run_out = self._pending_run_out
@@ -1015,7 +780,7 @@ class Orchestrator:
     async def end(self) -> None:
         """Close what :meth:`begin` opened, flushing the level trace."""
         self._running = False
-        self._cancel_identify("shutdown")
+        self._identify.cancel("shutdown")
         if self._duration_write is not None:
             # A duration measured seconds before a shutdown is still worth
             # keeping, and the write is one small file.
