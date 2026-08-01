@@ -1,9 +1,17 @@
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
+import httpx2
 import pytest
 
 import record_keeper.identify.acrcloud as acrcloud
-from record_keeper.identify.acrcloud import build_signature, parse_response, refused
+from record_keeper.config import IdentifyConfig
+from record_keeper.identify.acrcloud import (
+    AcrClient,
+    build_signature,
+    parse_response,
+    refused,
+)
 from record_keeper.identify.identification import (
     ClipUnusable,
     NoMatch,
@@ -115,6 +123,59 @@ async def test_a_clip_the_service_cannot_use_is_not_a_no_match() -> None:
 
     assert all(isinstance(outcome, ClipUnusable) for outcome in outcomes)
     assert endpoint.requests == 2
+
+
+class _FailingAcrEndpoint:
+    """An endpoint answering at the protocol level rather than in a body."""
+
+    def __init__(self, status: int):
+        self._status = status
+        self.requests = 0
+
+    async def post(
+        self, url: str, data: dict[str, str], files: dict[str, Any]
+    ) -> SimpleNamespace:
+        self.requests += 1
+        response = SimpleNamespace(status_code=self._status)
+
+        def raise_for_status() -> None:
+            raise httpx2.HTTPStatusError(
+                f"HTTP {self._status}",
+                request=cast("httpx2.Request", None),
+                response=cast("httpx2.Response", response),
+            )
+
+        response.raise_for_status = raise_for_status
+        return response
+
+
+def _client_over(status: int) -> tuple[AcrClient, _FailingAcrEndpoint]:
+    endpoint = _FailingAcrEndpoint(status)
+    return AcrClient(
+        IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
+    ), endpoint
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+async def test_a_status_that_turns_us_away_stops_the_calls(status: int) -> None:
+    # A rotated key or a spent quota answered at the protocol level is the
+    # same refusal as one in the body, and used to cost a request per attempt.
+    client, endpoint = _client_over(status)
+
+    outcomes = [await client.identify(b"wav") for _ in range(4)]
+
+    assert all(isinstance(outcome, Refused) for outcome in outcomes)
+    assert endpoint.requests == 1
+
+
+@pytest.mark.parametrize("status", [500, 503])
+async def test_a_server_error_is_worth_trying_again_sooner(status: int) -> None:
+    client, endpoint = _client_over(status)
+
+    outcomes = [await client.identify(b"wav") for _ in range(4)]
+
+    assert all(isinstance(outcome, Unreachable) for outcome in outcomes)
+    assert endpoint.requests == 4
 
 
 async def test_a_response_with_no_status_code_is_not_a_refusal() -> None:

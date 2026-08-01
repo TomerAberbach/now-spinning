@@ -53,6 +53,11 @@ _NO_RESULT = 1001
 _AUDIO_REJECTED = frozenset({2004, 2005, 3014})
 # Stands in for the status code of a response too malformed to carry one.
 _NO_CODE = -1
+# HTTP statuses that mean the same as an in-body refusal: the request was
+# turned away rather than served. A key that needs rotating and an exhausted
+# quota arrive this way when ACR answers at the protocol level instead of in
+# the body. Everything else — 5xx above all — is worth retrying sooner.
+_REFUSING_STATUSES = frozenset({401, 403, 429})
 
 # How long to stop calling after ACR refuses us: a quota or rate limit that
 # needs time to reset, credentials that need a human. Long enough not to keep
@@ -228,9 +233,17 @@ class AcrClient:
                 )
                 response.raise_for_status()
                 payload = response.json()
+        except httpx2.HTTPStatusError as error:
+            self._journal_response(started, matched=False, raw={"error": repr(error)})
+            status = error.response.status_code
+            if status in _REFUSING_STATUSES:
+                # Turned away, just at the protocol level rather than in the
+                # body. Calling again with a different clip changes nothing.
+                return self._begin_cool_off(status, f"HTTP {status}")
+            return Unreachable(error=repr(error))
         except (httpx2.HTTPError, ValueError, TimeoutError) as error:
-            # The call never got as far as an answer: the network, a status
-            # the endpoint raised on, a body that isn't JSON, or too long.
+            # The call never got as far as an answer: the network, a body that
+            # isn't JSON, or too long.
             self._journal_response(started, matched=False, raw={"error": repr(error)})
             return Unreachable(error=repr(error))
         if status_code(payload) is None:
