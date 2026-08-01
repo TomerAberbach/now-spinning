@@ -288,9 +288,26 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   shifting every threshold decision by a block.
 - **Identification is a peer, not a layer** (`identify/scheduler.py`). It
   requires PCM rather than states, so it is beside the stack, holding the clip
-  it was forwarded. It contains nothing about what a collection is, because
-  the caller supplies `resolve`. The fuzzy match still happens inside the
-  identify task, off the loop, without Discogs entering the layering.
+  it was forwarded. It contains nothing about what a collection is: the caller
+  supplies `resolve` and the schedule is generic over whatever that produces,
+  so `identify/` names `catalog/` nowhere. The fuzzy match still happens
+  inside the identify task, off the loop, without Discogs entering the
+  layering.
+  **The identifier says how a call ended, and the schedule decides what that
+  costs** (`identify/identification.py`): `Matched`, `NoMatch`, `ClipUnusable`,
+  `Refused` or `Unreachable`. One `None` for all five is what let a budget
+  leak — an attempt spent on a call that reached no fingerprint leaves the
+  track unidentified once the refusal lifts — and what forced the rule to be
+  enforced half in the client and half in a pre-check that could not see it.
+  A refusal costs no attempt and releases whatever the album was withholding,
+  because nothing is arbitrating for as long as it lasts. The client keeps its
+  own cool-off deadline even so: a refusal reaches the schedule as an answer,
+  and an answer can be dropped by a gap or a needle drop, but the client has
+  still been told no.
+  **What the album does to the schedule is one call per intent**: `interrupt`
+  keeps the budget, `abandon` drops it, `aclose` waits for the call to stop.
+  Each replaced a pair whose order was load-bearing and unstated — dropping
+  the call is what charges the budget, so suspending first refunded it.
 - **No layer reads the clock. `now` is always a parameter.** The fixtures
   replay on a virtual clock injected at `Session.step`, so a layer object
   calling `time.monotonic()` itself silently produces plausible, wrong fixture
@@ -335,12 +352,13 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   once `playing` is confirmed, deferred `sample_s` so the ring buffer holds
   music rather than the needle drop, retried up to `identify_max_attempts`,
   then re-emits the `playing` webhook with the track context. The call is
-  **submit/apply, never inline** (`_submit_identify` and `_apply_identify`). A
+  **submit/apply, never inline** (`identify/scheduler.py`'s `poll` and the
+  album's `_apply_identify`). A
   synchronous POST stopped the loop measuring audio, and a stall as long as an
   inter-track gap made that gap vanish: no silence, no resume, no boundary, no
   webhook. The clip goes out in one step and the answer is evaluated in a
-  later one, on the loop, where `_accept`, `_announce_seed` and
-  `_segments.identified` belong. **The seed is anchored to `captured_at`,
+  later one, on the loop, where `_accept`, `_settle_seed` and
+  `journal.identified` belong. **The seed is anchored to `captured_at`,
   never to the moment the answer arrived**: ACR measures its play offset
   against the clip it was sent. Anchoring to the reply slides every track
   start later by the whole round trip, and drags the playhead,
@@ -362,7 +380,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   track (`overrun_grace_s`). Don't add per-frame or periodic
   re-identification.
 - **A weak match must be reachable from the playhead**
-  (`events.album._reachable_from_playhead`): `min_score_in_collection` lets a
+  (`analysis/acceptance.py`): `min_score_in_collection` lets a
   weak fingerprint through on the strength of owning the record, but that only
   confirms the release. Picking the wrong track of the right release is the
   common failure on albums whose tracks share material. So a match below

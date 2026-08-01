@@ -461,19 +461,6 @@ class IdentifyDeferred(Record):
 
 
 @dataclass(frozen=True)
-class IdentifyCoolingOff(Record):
-    kind = "identify.cooling_off"
-    level = logging.DEBUG
-    remaining_s: float
-
-    def message(self) -> str:
-        return (
-            "Waiting out the identifier's cool-off; the attempt is not spent"
-            + detail(remaining_s=f"{self.remaining_s:.1f}")
-        )
-
-
-@dataclass(frozen=True)
 class IdentifyRequest(Record):
     """The clip handed to the identifier, located in the recorded audio.
 
