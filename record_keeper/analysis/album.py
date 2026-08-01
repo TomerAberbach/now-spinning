@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 
 from .. import journal
 from ..catalog.collection import Collection, Match
+from ..catalog.release import TrackRef
 from ..config import Config
 from ..epoch import Epoch
 from ..identify.identification import Identification
@@ -37,7 +38,6 @@ from ..identify.scheduler import (
     Waiting,
 )
 from ..journal import records
-from ..notify.sinks import EventDispatcher
 from ..thread import to_thread
 from .acceptance import Accepted, NotInCollection, Rejected, verdict_for
 from .rematch import HeldIdentification
@@ -59,7 +59,9 @@ _RUN_OUT_CONFIRM_S = 12.0
 _ARBITRATION_MAX_ATTEMPTS = 3
 
 
-def collection_resolver(collection: Collection, config: Config) -> Resolve[Match]:
+def collection_resolver(
+    collection: Collection, config: Config
+) -> Resolve[TrackRef, Match]:
     """How the identify task turns a fingerprint into a release and a track.
 
     Runs inside that task rather than on the loop, because the fuzzy match is
@@ -74,9 +76,7 @@ def collection_resolver(collection: Collection, config: Config) -> Resolve[Match
     the collection knows nothing about being asked from a thread.
     """
 
-    async def resolve(
-        ident: Identification, prefer: tuple[int, int] | None
-    ) -> Match | None:
+    async def resolve(ident: Identification, prefer: TrackRef | None) -> Match | None:
         return await to_thread(
             collection.match,
             ident,
@@ -120,28 +120,28 @@ class Album:
         config: Config,
         machine: StateMachine,
         tracker: Tracker,
-        identify: IdentifyScheduler[Match],
-        collection: Collection,
-        events: EventDispatcher,
+        identify: IdentifyScheduler[TrackRef, Match],
+        held_identification: HeldIdentification,
+        durations: DurationObserver,
+        reporter: PlaybackReporter,
         epoch: Epoch,
     ):
         self._config = config
-        self._collection = collection
         self._machine = machine
         self._tracker = tracker
         self._identify = identify
-        self._held_identification = HeldIdentification(collection)
-        self._durations = DurationObserver(collection)
-        self._reporter = PlaybackReporter(events, tracker)
+        self._held_identification = held_identification
+        self._durations = durations
+        self._reporter = reporter
         self._pending_gap: _HeldGap | None = None
         self._pending_run_out: _HeldRunOut | None = None
         # Context already overrun-checked, so one overrun triggers one
         # re-identify per track (a long outro must not retrigger forever).
-        self._overrun_checked: tuple[int, int] | None = None
+        self._overrun_checked: TrackRef | None = None
         # Context a verify already confirmed: further ambiguous resumes for
         # the same track are same-track without identifying again (a long
         # quiet tail must not spend a verify call per false gap).
-        self._verified_same: tuple[int, int] | None = None
+        self._verified_same: TrackRef | None = None
         # Bumped whenever the session's conclusion about what is playing is
         # replaced, so anything offloaded under the old one can tell.
         self._epoch = epoch
@@ -209,9 +209,7 @@ class Album:
             )
         )
 
-    async def _settle_seed(
-        self, now: float, context_before: tuple[int, int] | None
-    ) -> None:
+    async def _settle_seed(self, now: float, context_before: TrackRef | None) -> None:
         """Settle spans and events for a seed that just landed."""
         self._note_seed(context_before)
         if await self._resolve_held_resume(now, context_before):
@@ -220,7 +218,7 @@ class Album:
         # first context after a bare playing event, or a corrected track.
         # A verify that confirms the current track needs no update, and
         # further ambiguity on that track won't ask again.
-        if self._context_key() != context_before:
+        if self._tracker.context() != context_before:
             # A later answer replacing an earlier conclusion is a correction, not
             # the fulfilment of the TrackStarted that opened this track.
             await self._reporter.report_now_playing(
@@ -231,31 +229,33 @@ class Album:
 
     # -- unrecognized records -------------------------------------------------
 
-    async def _poll_new_releases(self, now: float) -> None:
-        """Re-match an unrecognized identification against a grown collection."""
-        ident = self._held_identification.take_if_ready(
-            playing=self._machine.state is State.PLAYING
-        )
-        if ident is None:
-            return
-        match = self._collection.match(
-            ident,
-            self._config.discogs.match_threshold,
+    async def _poll_new_releases(self) -> None:
+        """Ask a grown collection about an identification it didn't recognize."""
+        await self._held_identification.poll(
+            playing=self._machine.state is State.PLAYING,
             prefer=self._preferred_context(),
         )
-        if match is None:
+
+    async def _apply_new_releases(self, now: float) -> None:
+        """Seed from an identification the grown collection did recognize."""
+        found = self._held_identification.take()
+        if found is None:
             return
-        context_before = self._context_key()
+        ident, match = found
+        # Read here rather than when the second look went out: the state in
+        # the instant before the seed lands is the only one it can be said to
+        # have changed.
+        context_before = self._tracker.context()
         self._accept(match, ident, now)
         self._identify.stop_asking()
         await self._settle_seed(now, context_before)
 
     # -- observed durations ---------------------------------------------------
 
-    def _note_seed(self, context_before: tuple[int, int] | None) -> None:
+    def _note_seed(self, context_before: TrackRef | None) -> None:
         """Update duration spans for what an identification just seeded."""
         now_playing = self._tracker.now_playing
-        if self._context_key() == context_before:
+        if self._tracker.context() == context_before:
             self._durations.reanchor(now_playing)
             return
         if context_before is not None and now_playing is not None:
@@ -282,7 +282,7 @@ class Album:
         # Read here rather than at submit: this is the session's state in the
         # instant before the seed lands, the only reading against which the
         # identification can be said to have changed anything.
-        context_before = self._context_key()
+        context_before = self._tracker.context()
         if await self._accept_identification(answer):
             self._identify.stop_asking()
             await self._settle_seed(now, context_before)
@@ -315,7 +315,7 @@ class Album:
         now_playing = self._tracker.now_playing
         if now_playing is None or now_playing.track.duration_ms is None:
             return
-        key = self._context_key()
+        key = self._tracker.context()
         if self._overrun_checked == key:
             return
         overrun_ms = self._config.identify.overrun_grace_s * 1000
@@ -510,12 +510,9 @@ class Album:
         # The verified-same guard assumes durations settle later resumes.
         # With no timing model every resume is VERIFY, so honouring it would
         # silence the rest of the side.
-        duration_known = (
-            self._tracker.now_playing is not None
-            and self._tracker.now_playing.track.duration_ms is not None
-        )
         if result is Resume.VERIFY and (
-            not duration_known or self._verified_same != self._context_key()
+            not self._tracker.duration_known()
+            or self._verified_same != self._tracker.context()
         ):
             self._identify.schedule(now, "verify")
         elif interrupted is not None:
@@ -530,11 +527,7 @@ class Album:
         if result is Resume.REIDENTIFY:
             # Divergence or unseeded tracker: re-identify.
             self._identify.schedule(now, "reidentify")
-        elif (
-            result is Resume.ADVANCED
-            and self._tracker.now_playing is not None
-            and self._tracker.now_playing.track.duration_ms is None
-        ):
+        elif result is Resume.ADVANCED and not self._tracker.duration_known():
             # Advanced into a track with no duration: nothing to track
             # locally with, so spend its one identify now. The seed adopts
             # the identified duration and re-arms the timing model.
@@ -551,7 +544,7 @@ class Album:
             await self._reporter.report(gap.resume, now)
 
     async def _resolve_held_resume(
-        self, now: float, context_before: tuple[int, int] | None
+        self, now: float, context_before: TrackRef | None
     ) -> bool:
         """Arbitrate a held gap+resume once an identification has seeded.
 
@@ -568,7 +561,7 @@ class Album:
         if gap is None or gap.resume is None:
             return False
         if context_before is not None:
-            spurious = self._context_key() == context_before
+            spurious = self._tracker.context() == context_before
         else:
             now_playing = self._tracker.now_playing
             spurious = now_playing is not None and now_playing.started_at <= gap.since
@@ -579,7 +572,7 @@ class Album:
         if context_before is not None:
             # The fingerprint just confirmed the new track: further
             # ambiguous resumes on it are same-track without asking again.
-            self._verified_same = self._context_key()
+            self._verified_same = self._tracker.context()
         await self._flush_pending_gap(now)
         return True
 
@@ -609,25 +602,17 @@ class Album:
 
     # -- tracked context -------------------------------------------------------
 
-    def _context_key(self) -> tuple[int, int] | None:
-        """Identity of the currently-tracked track, or None when unseeded."""
-        now_playing = self._tracker.now_playing
-        if now_playing is None:
-            return None
-        return (now_playing.release.discogs_id, now_playing.track.index)
-
-    def _preferred_context(self) -> tuple[int, int] | None:
+    def _preferred_context(self) -> TrackRef | None:
         """Where local tracking expects the identification to land.
 
         While a boundary-looking resume is being arbitrated the likeliest
         answer is the next track, not the one whose expected end the
         playhead just crossed.
         """
-        key = self._context_key()
         gap = self._pending_gap
-        if key is not None and gap is not None and gap.resume is not None:
-            return (key[0], key[1] + 1)
-        return key
+        if gap is not None and gap.resume is not None:
+            return self._tracker.next_context()
+        return self._tracker.context()
 
     # -- driving ---------------------------------------------------------------
 
@@ -644,7 +629,8 @@ class Album:
             await self._handle(transition, now)
         await self._apply_identify(now)
         await self._poll_identify(now)
-        await self._poll_new_releases(now)
+        await self._apply_new_releases(now)
+        await self._poll_new_releases()
         self._check_overrun(now)
         await self._poll_run_out(now)
         journal.poll(now)
@@ -658,6 +644,7 @@ class Album:
     async def end(self) -> None:
         """Close what :meth:`begin` opened, flushing the level trace."""
         await self._identify.aclose()
+        await self._held_identification.aclose()
         self._machine.flush()
         self._machine.stop()
         await self._reporter.stop()

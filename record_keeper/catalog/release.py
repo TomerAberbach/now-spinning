@@ -6,6 +6,23 @@ from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
+class TrackRef:
+    """Which track of which release.
+
+    What "where the needle is" comes down to once the release and the track
+    themselves are beside the point: a tie-break preference, the track an
+    overrun was already checked for, the one a verify already confirmed.
+    """
+
+    release_id: int
+    track_index: int
+
+    def successor(self) -> TrackRef:
+        """The track after this one, on the same release."""
+        return TrackRef(self.release_id, self.track_index + 1)
+
+
+@dataclass(frozen=True)
 class Track:
     """A track on a release, normalized from a Discogs tracklist entry."""
 
@@ -32,3 +49,6 @@ class Release:
     def track_after(self, track: Track) -> Track | None:
         # ``index`` is 1-based and sequential across the tracklist.
         return next((t for t in self.tracks if t.index == track.index + 1), None)
+
+    def ref(self, track: Track) -> TrackRef:
+        return TrackRef(release_id=self.discogs_id, track_index=track.index)

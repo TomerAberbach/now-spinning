@@ -9,24 +9,28 @@ drop), it flags a re-identify for a fresh call.
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 
 from .. import journal
 from ..catalog.collection import Match
-from ..catalog.release import Release, Track
+from ..catalog.release import Release, Track, TrackRef
 from ..identify.identification import Identification
 from ..journal import records
 from ..playback import NowPlayingSnapshot, UpNext
 
 
-@dataclass
+@dataclass(frozen=True)
 class NowPlaying:
     """The currently-resolved music context, tracked locally between IDs.
 
     The playhead is the single ``started_at`` anchor; offsets derive from it
     at read time, never stored (two copies could drift).
+
+    Frozen, and replaced rather than edited, because a caller holding one
+    across an advance is holding what was playing before it — which is what
+    the advance is judged against. Edited in place, that reading turns into
+    the next track's the moment the playhead steps.
     """
 
     release: Release
@@ -114,11 +118,8 @@ class Tracker:
 
     # -- seeding from an identification ---------------------------------------
 
-    def seed(
-        self, match: Match, ident: Identification, *, now: float | None = None
-    ) -> NowPlaying:
+    def seed(self, match: Match, ident: Identification, *, now: float) -> NowPlaying:
         """Establish the current track from a match, seeding the playhead."""
-        now = time.monotonic() if now is None else now
         offset = ident.play_offset_ms or 0
         track = match.track
         duration_seeded = False
@@ -154,13 +155,12 @@ class Tracker:
 
     # -- queries --------------------------------------------------------------
 
-    def playhead_ms(self, *, now: float | None = None) -> int:
+    def playhead_ms(self, *, now: float) -> int:
         if self.now_playing is None:
             return 0
-        now = time.monotonic() if now is None else now
         return max(0, int((now - self.now_playing.started_at) * 1000))
 
-    def near_track_end(self, *, now: float | None = None) -> bool:
+    def near_track_end(self, *, now: float) -> bool:
         """True once the playhead is close to the track's expected end."""
         if self.now_playing is None:
             return False
@@ -169,7 +169,7 @@ class Tracker:
             return False
         return self.playhead_ms(now=now) >= duration * _NEAR_END_FRACTION
 
-    def at_end_of_side(self, *, now: float | None = None) -> bool:
+    def at_end_of_side(self, *, now: float) -> bool:
         """True in the tail of the side's last track, where run-out is plausible.
 
         The track scope alone is too coarse: the last track can have quiet
@@ -188,13 +188,35 @@ class Tracker:
             return True
         return self.near_track_end(now=now)
 
+    def context(self) -> TrackRef | None:
+        """Where the playhead has the needle, if anywhere."""
+        if self.now_playing is None:
+            return None
+        return self.now_playing.release.ref(self.now_playing.track)
+
+    def next_context(self) -> TrackRef | None:
+        """Where the needle would be one track on: what an ambiguous
+        fingerprint taken near a boundary is as likely to have caught."""
+        context = self.context()
+        return None if context is None else context.successor()
+
+    def duration_known(self) -> bool:
+        """Whether the current track has a duration to time anything against.
+
+        Without one the verify bands, the near-end gap rule and the overrun
+        check are all disarmed, which is a question about the playhead rather
+        than about a track someone went and fetched.
+        """
+        return self.now_playing is not None and (
+            self.now_playing.track.duration_ms is not None
+        )
+
     # -- advancing ------------------------------------------------------------
 
-    def advance_on_resume(self, *, now: float | None = None) -> Resume:
+    def advance_on_resume(self, *, now: float) -> Resume:
         """Judge a resume after a gap; advance when confident."""
         if self.now_playing is None:
             return Resume.REIDENTIFY
-        now = time.monotonic() if now is None else now
         track = self.now_playing.track
         if track.duration_ms is None:
             # No timing model to judge against: let an identification arbitrate.
@@ -211,22 +233,23 @@ class Tracker:
         if nxt is None:
             # Past the last track: the playhead has left the side; re-identify.
             return Resume.REIDENTIFY
-        self.now_playing.track = nxt
         # A local advance is not an identification: the previous track's
         # fingerprint_id/match_score would be stale in the payload. Null until
         # an identification confirms this track.
-        self.now_playing.fingerprint_id = None
-        self.now_playing.match_score = None
-        self.now_playing.started_at = now
-        self.now_playing.duration_seeded = False
+        self.now_playing = replace(
+            self.now_playing,
+            track=nxt,
+            started_at=now,
+            fingerprint_id=None,
+            match_score=None,
+            duration_seeded=False,
+        )
         return Resume.ADVANCED
 
     def reset(self) -> None:
         self.now_playing = None
 
-    def current_snapshot(
-        self, *, now: float | None = None
-    ) -> NowPlayingSnapshot | None:
+    def current_snapshot(self, *, now: float) -> NowPlayingSnapshot | None:
         """A snapshot with the playhead refreshed to ``now``."""
         if self.now_playing is None:
             return None

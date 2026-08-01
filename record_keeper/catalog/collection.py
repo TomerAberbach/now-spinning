@@ -14,7 +14,7 @@ from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Protocol, Self
 
 from ..identify.identification import Identification
-from .release import Release, Track
+from .release import Release, Track, TrackRef
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -62,13 +62,12 @@ class Collection(Protocol):
         ident: Identification,
         threshold: float,
         *,
-        prefer: tuple[int, int] | None = None,
+        prefer: TrackRef | None = None,
     ) -> Match | None:
         """The best release/track for an identification.
 
-        ``None`` when nothing clears ``threshold``. ``prefer`` is the current
-        tracking context as ``(discogs_id, track_index)``, which an ambiguous
-        fingerprint defers to.
+        ``None`` when nothing clears ``threshold``. ``prefer`` is where local
+        tracking has the needle, which an ambiguous fingerprint defers to.
         """
         ...
 
@@ -243,7 +242,7 @@ class InMemoryCollection:
         ident: Identification,
         threshold: float,
         *,
-        prefer: tuple[int, int] | None = None,
+        prefer: TrackRef | None = None,
     ) -> Match | None:
         """Find the best release/track for an identification.
 
@@ -256,10 +255,9 @@ class InMemoryCollection:
         (from 'Spirited Away')") scores as a title of its own, for the
         soundtrack compilation that lists the work as the track. Ties break
         by how close each track's Discogs duration is to the identified
-        recording's duration; then agreement with
-        ``prefer``, the current tracking context as ``(discogs_id,
-        track_index)`` (an ambiguous fingerprint defers to where the playhead
-        says we are); then the earliest tracklist position (short variants
+        recording's duration; then agreement with ``prefer``, where local
+        tracking has the needle (an ambiguous fingerprint defers to where the
+        playhead says we are); then the earliest tracklist position (short variants
         precede their full siblings, and sessions usually start at a side's
         top). The next identification self-corrects a wrong tie-break.
         """
@@ -284,7 +282,7 @@ class InMemoryCollection:
 def _break_tie(
     contenders: list[Match],
     ident: Identification,
-    prefer: tuple[int, int] | None,
+    prefer: TrackRef | None,
 ) -> Match:
     """Pick among equal-scored matches: duration proximity, then the caller's
     tracking context, then the earliest tracklist position."""
@@ -299,6 +297,6 @@ def _break_tie(
             return min(timed, key=lambda pair: abs(pair[1] - duration_ms))[0]
     if prefer is not None:
         for m in contenders:
-            if (m.release.discogs_id, m.track.index) == prefer:
+            if m.release.ref(m.track) == prefer:
                 return m
     return contenders[0]

@@ -63,15 +63,16 @@ _MAX_DEFERRALS = 3
 # identifier's own deadline is what normally fires.
 _TASK_BACKSTOP_S = 120.0
 
-# Where local tracking expects an identification to land: an ambiguous
-# fingerprint defers to it rather than to the playhead's later position.
-Context: TypeAlias = "tuple[int, int] | None"
-# What a fingerprint is worth looking up against, whatever that is. The
-# caller supplies both the lookup and the type it produces, so the schedule
-# can run it inside the task, off the loop, while containing nothing about
-# what it is running.
+# Where local tracking expects an identification to land, and what a
+# fingerprint is worth looking up against — whatever those turn out to be. The
+# caller supplies the lookup and both types it speaks in, so the schedule can
+# run it inside the task, off the loop, while containing nothing about what it
+# is running or where it thinks the needle is.
+_Context = TypeVar("_Context")
 _Resolved = TypeVar("_Resolved")
-Resolve: TypeAlias = "Callable[[Identification, Context], Awaitable[_Resolved | None]]"
+Resolve: TypeAlias = (
+    "Callable[[Identification, _Context | None], Awaitable[_Resolved | None]]"
+)
 
 
 @dataclass(frozen=True)
@@ -142,7 +143,7 @@ class Answer(Generic[_Resolved]):
     captured_at: float
 
 
-class IdentifyScheduler(Generic[_Resolved]):
+class IdentifyScheduler(Generic[_Context, _Resolved]):
     """An identify call's lifecycle: due, in flight, retried, given up on."""
 
     def __init__(
@@ -151,7 +152,7 @@ class IdentifyScheduler(Generic[_Resolved]):
         identifier: Identifier,
         *,
         clip: Callable[[float], bytes],
-        resolve: Resolve[_Resolved],
+        resolve: Resolve[_Context, _Resolved],
         epoch: Epoch,
     ):
         self._config = config
@@ -300,7 +301,7 @@ class IdentifyScheduler(Generic[_Resolved]):
         now: float,
         *,
         playing: bool,
-        prefer: tuple[int, int] | None,
+        prefer: _Context | None,
     ) -> None:
         """Send a due identification, if one isn't already out."""
         pending = self._pending
@@ -314,7 +315,7 @@ class IdentifyScheduler(Generic[_Resolved]):
         self,
         now: float,
         *,
-        prefer: tuple[int, int] | None,
+        prefer: _Context | None,
         attempt: int = 0,
     ) -> None:
         """Take a clip and send it, leaving the answer to :meth:`take`."""
@@ -346,7 +347,7 @@ class IdentifyScheduler(Generic[_Resolved]):
         )
 
     async def _ask(
-        self, wav: bytes, prefer: tuple[int, int] | None
+        self, wav: bytes, prefer: _Context | None
     ) -> tuple[IdentifyOutcome, _Resolved | None]:
         """The whole round trip: fingerprint the clip, then resolve it.
 

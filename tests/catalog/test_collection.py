@@ -1,5 +1,5 @@
 from record_keeper.catalog.collection import InMemoryCollection
-from record_keeper.catalog.release import Release, Track
+from record_keeper.catalog.release import Release, Track, TrackRef
 from record_keeper.identify.identification import Identification
 
 
@@ -165,7 +165,7 @@ def test_tie_defers_to_the_current_tracking_context() -> None:
     match = _submarine().match(
         _ident_with_duration("Stuck On The Puzzle", 210000),
         threshold=0.7,
-        prefer=(8750122, 5),
+        prefer=TrackRef(8750122, 5),
     )
     assert match is not None
     assert match.track.position == "B5"
@@ -176,7 +176,7 @@ def test_duration_evidence_beats_the_context_hint() -> None:
     match = _submarine(durations=True).match(
         _ident_with_duration("Stuck on the puzzle", 53000),
         threshold=0.7,
-        prefer=(8750122, 5),
+        prefer=TrackRef(8750122, 5),
     )
     assert match is not None
     assert match.track.position == "A1"

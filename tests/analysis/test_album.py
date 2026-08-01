@@ -85,6 +85,16 @@ async def resume_at(t: AlbumUnderTest, now: float) -> None:
     await t.album._handle(Transition.now(State.SILENCE, State.PLAYING), now)
 
 
+async def rematch_at(t: AlbumUnderTest, now: float) -> None:
+    """Offer a held identification to the collection, and take the answer.
+
+    The second look runs off the loop like the first, so a test driving the
+    album by hand has to let it land before asking what came of it."""
+    await t.album._poll_new_releases()
+    await t.album._held_identification.wait_for_answer()
+    await t.album._apply_new_releases(now)
+
+
 async def test_spurious_gap_within_track_emits_nothing() -> None:
     t = seeded_album()
 
@@ -229,7 +239,7 @@ async def test_verified_same_guard_skipped_without_a_timing_model() -> None:
     # not suppress identification forever (it swallowed half a side on Marbled).
     t = seeded_album()
     _strip_durations(t)
-    t.album._verified_same = t.album._context_key()
+    t.album._verified_same = t.tracker.context()
 
     await gap_at(t, now=100.0)
     await resume_at(t, now=104.0)
@@ -472,8 +482,8 @@ async def test_seeded_boundary_gap_dropped_when_the_same_track_is_confirmed() ->
     t.tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
     )
-    tracked(t).duration_seeded = True
-    t.album._verified_same = t.album._context_key()
+    t.tracker.now_playing = replace(tracked(t), duration_seeded=True)
+    t.album._verified_same = t.tracker.context()
 
     await gap_at(t, now=201.0)
     await resume_at(t, now=205.0)
@@ -488,7 +498,7 @@ async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found() -> Non
     t.tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
     )
-    tracked(t).duration_seeded = True
+    t.tracker.now_playing = replace(tracked(t), duration_seeded=True)
 
     await gap_at(t, now=201.0)
     await resume_at(t, now=205.0)
@@ -643,7 +653,7 @@ async def test_a_record_the_refresh_turns_up_is_matched_without_identifying_agai
     await identify_once(t, 0.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
-    await t.album._poll_new_releases(now=5.0)
+    await rematch_at(t, now=5.0)
 
     assert tracked(t).track.title == "One"
     assert [kind for kind, _ in t.sink.sent] == ["track_identified"]
@@ -656,7 +666,7 @@ async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
     await identify_once(t, 0.0)
 
     collection.add(BOUGHT_TODAY)  # arrived, but no refresh announced it
-    await t.album._poll_new_releases(now=5.0)
+    await rematch_at(t, now=5.0)
 
     assert t.tracker.now_playing is None
     assert t.sink.sent == []
@@ -669,7 +679,7 @@ async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
 
     t.machine.state = State.IDLE
     collection.finds_the_record(BOUGHT_TODAY)
-    await t.album._poll_new_releases(now=5.0)
+    await rematch_at(t, now=5.0)
 
     assert t.tracker.now_playing is None
     assert t.sink.sent == []
@@ -681,7 +691,7 @@ async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
     await identify_once(t, 0.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
-    await t.album._poll_new_releases(now=5.0)
+    await rematch_at(t, now=5.0)
 
     assert t.tracker.now_playing is None
     assert t.sink.sent == []

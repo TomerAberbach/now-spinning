@@ -15,10 +15,14 @@ from collections.abc import Callable
 from . import journal
 from .analysis.album import Album, collection_resolver
 from .analysis.audio import Signal
+from .analysis.rematch import HeldIdentification
+from .analysis.reporting import PlaybackReporter
+from .analysis.spans import DurationObserver
 from .analysis.tracker import Tracker
 from .analysis.turntable import StateMachine
 from .audio.capture import AudioSource, AudioStalled
 from .catalog.collection import Collection, Match
+from .catalog.release import TrackRef
 from .config import Config
 from .epoch import Epoch
 from .identify.identification import Identifier
@@ -43,22 +47,25 @@ def build_album(
     """
     machine = StateMachine(config.state, Signal(config, source))
     epoch = Epoch()
+    tracker = Tracker()
+    resolve = collection_resolver(collection, config)
     return Album(
         config,
         machine,
-        Tracker(),
+        tracker,
         # Identification waits until the ring buffer holds a full sample of
         # music. Identifying at the playing transition would send mostly
         # pre-music audio (lead-in groove, needle drop).
-        IdentifyScheduler[Match](
+        IdentifyScheduler[TrackRef, Match](
             config,
             identifier,
             clip=machine.clip,
-            resolve=collection_resolver(collection, config),
+            resolve=resolve,
             epoch=epoch,
         ),
-        collection,
-        events,
+        HeldIdentification(collection, resolve=resolve, epoch=epoch),
+        DurationObserver(collection),
+        PlaybackReporter(events, tracker),
         epoch,
     )
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import cast
 
 from record_keeper.catalog.collection import Match
+from record_keeper.catalog.release import TrackRef
 from record_keeper.config import Config
 from record_keeper.epoch import Epoch
 from record_keeper.identify.identification import (
@@ -22,7 +23,6 @@ from record_keeper.identify.identification import (
 )
 from record_keeper.identify.scheduler import (
     Answer,
-    Context,
     GaveUp,
     IdentifyScheduler,
     Pending,
@@ -55,14 +55,14 @@ def scheduler(
     *,
     match: Match | None = None,
     epoch: Epoch | None = None,
-) -> IdentifyScheduler[Match]:
-    async def resolve(ident: Identification, prefer: Context) -> Match | None:
+) -> IdentifyScheduler[TrackRef, Match]:
+    async def resolve(ident: Identification, prefer: TrackRef | None) -> Match | None:
         return match
 
     def clip(seconds: float) -> bytes:
         return b"wav"
 
-    return IdentifyScheduler[Match](
+    return IdentifyScheduler[TrackRef, Match](
         Config(),
         identifier or _Identifier(),
         clip=clip,
@@ -71,20 +71,20 @@ def scheduler(
     )
 
 
-def answered(sched: IdentifyScheduler[Match]) -> Answer[Match]:
+def answered(sched: IdentifyScheduler[TrackRef, Match]) -> Answer[Match]:
     """The answer waiting on the scheduler."""
     answer = sched.take()
     assert answer is not None
     return answer
 
 
-def scheduled(sched: IdentifyScheduler[Match]) -> Pending:
+def scheduled(sched: IdentifyScheduler[TrackRef, Match]) -> Pending:
     """The identification the scheduler is holding."""
     assert sched.pending is not None
     return sched.pending
 
 
-async def settle(sched: IdentifyScheduler[Match]) -> None:
+async def settle(sched: IdentifyScheduler[TrackRef, Match]) -> None:
     await sched.wait_for_answer()
 
 

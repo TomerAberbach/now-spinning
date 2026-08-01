@@ -36,7 +36,7 @@ from ..journal import records
 from ..thread import to_thread
 from .collection import Collection, InMemoryCollection, Match
 from .discogs import fetch_collection, fetch_new_releases, save_cache
-from .release import Release
+from .release import Release, TrackRef
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -88,7 +88,7 @@ class RefreshingCollection:
         ident: Identification,
         threshold: float,
         *,
-        prefer: tuple[int, int] | None = None,
+        prefer: TrackRef | None = None,
     ) -> Match | None:
         return self._current.match(ident, threshold, prefer=prefer)
 

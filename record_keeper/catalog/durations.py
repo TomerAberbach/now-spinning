@@ -27,7 +27,7 @@ from ..identify.identification import Identification
 from ..journal import records
 from ..thread import to_thread
 from .collection import Collection, InMemoryCollection, Match
-from .release import Release
+from .release import Release, TrackRef
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -216,7 +216,7 @@ class TimedCollection:
         ident: Identification,
         threshold: float,
         *,
-        prefer: tuple[int, int] | None = None,
+        prefer: TrackRef | None = None,
     ) -> Match | None:
         return self._current().match(ident, threshold, prefer=prefer)
 

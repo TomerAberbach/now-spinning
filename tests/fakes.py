@@ -17,12 +17,16 @@ import numpy as np
 
 from record_keeper.analysis.album import Album, collection_resolver
 from record_keeper.analysis.audio import Signal
+from record_keeper.analysis.rematch import HeldIdentification
+from record_keeper.analysis.reporting import PlaybackReporter
+from record_keeper.analysis.spans import DurationObserver
 from record_keeper.analysis.tracker import Tracker
 from record_keeper.analysis.turntable import StateMachine
 from record_keeper.audio import Pcm
 from record_keeper.audio.capture import AudioSource
 from record_keeper.catalog.collection import InMemoryCollection, Match
 from record_keeper.catalog.durations import DurationCache
+from record_keeper.catalog.release import TrackRef
 from record_keeper.config import Config, IdentifyConfig
 from record_keeper.epoch import Epoch
 from record_keeper.identify.acrcloud import AcrClient
@@ -198,7 +202,7 @@ class FakeCollection(InMemoryCollection):
         ident: Identification,
         threshold: float,
         *,
-        prefer: tuple[int, int] | None = None,
+        prefer: TrackRef | None = None,
     ) -> Match | None:
         return self._match
 
@@ -220,7 +224,7 @@ class AlbumUnderTest:
     album: Album
     machine: StateMachine
     tracker: Tracker
-    identify: IdentifyScheduler[Match]
+    identify: IdentifyScheduler[TrackRef, Match]
     epoch: Epoch
     collection: FakeCollection
     identifier: FakeIdentifier
@@ -256,14 +260,24 @@ def album(
     machine = StateMachine(config.state, Signal(config, source))
     tracker = Tracker()
     epoch = Epoch()
-    identify = IdentifyScheduler[Match](
+    resolve = collection_resolver(collection, config)
+    identify = IdentifyScheduler[TrackRef, Match](
         config,
         identifier,
         clip=machine.clip,
-        resolve=collection_resolver(collection, config),
+        resolve=resolve,
         epoch=epoch,
     )
-    album = Album(config, machine, tracker, identify, collection, events, epoch)
+    album = Album(
+        config,
+        machine,
+        tracker,
+        identify,
+        HeldIdentification(collection, resolve=resolve, epoch=epoch),
+        DurationObserver(collection),
+        PlaybackReporter(events, tracker),
+        epoch,
+    )
     return AlbumUnderTest(
         album=album,
         machine=machine,
