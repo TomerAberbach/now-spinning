@@ -37,6 +37,7 @@ from record_keeper.identify.identification import (
     NoMatch,
 )
 from record_keeper.identify.scheduler import IdentifyScheduler
+from record_keeper.notify.eink.screen import LastPlayed, last_played
 from record_keeper.notify.sinks import EventDispatcher
 from record_keeper.playback import (
     NowPlayingSnapshot,
@@ -57,11 +58,16 @@ class FakeSink:
     async def stop(self) -> None:
         pass
 
-    async def handle(
-        self, event: PlaybackEvent, previous: PlaybackEvent | None
-    ) -> None:
+    async def handle(self, event: PlaybackEvent) -> None:
         now_playing = event.now_playing if isinstance(event, TrackIdentified) else None
         self.sent.append((event.type, now_playing))
+
+
+def last_played_of(event: PlaybackEvent | None) -> LastPlayed | None:
+    """What a screen following ``event`` would name as last played."""
+    if not isinstance(event, TrackIdentified):
+        return None
+    return last_played(event.now_playing)
 
 
 def dispatcher_with_sink() -> tuple[EventDispatcher, FakeSink]:

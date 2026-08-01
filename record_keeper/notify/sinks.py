@@ -33,19 +33,21 @@ class EventSink(Protocol):
 
     async def stop(self) -> None: ...
 
-    async def handle(
-        self, event: PlaybackEvent, previous: PlaybackEvent | None
-    ) -> None:
-        """React to one event. ``previous`` is the last event dispatched."""
+    async def handle(self, event: PlaybackEvent) -> None:
+        """React to one event.
+
+        One event, and nothing about the ones before it: a sink that wants
+        its predecessor remembers it, which is what both of them ended up
+        doing anyway.
+        """
         ...
 
 
 class EventDispatcher:
-    """Fans events out to sinks, chaining each to its predecessor."""
+    """Fans events out to sinks, isolating each from the others' failures."""
 
     def __init__(self, sinks: Sequence[EventSink]):
         self._sinks = list(sinks)
-        self._previous: PlaybackEvent | None = None
 
     async def start(self) -> None:
         # Isolated like handle() and stop(): a sink that cannot open its device
@@ -78,10 +80,9 @@ class EventDispatcher:
         )
         for sink in self._sinks:
             try:
-                await sink.handle(event, self._previous)
+                await sink.handle(event)
             except Exception as error:
                 self._failed(sink, "handle", error)
-        self._previous = event
 
     @staticmethod
     def _failed(sink: EventSink, phase: str, error: Exception) -> None:

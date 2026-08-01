@@ -31,25 +31,27 @@ from ...config import EinkConfig
 from ...journal import records
 from ...playback import PlaybackEnded, PlaybackEvent, TrackIdentified
 from ...thread import to_thread
-from .display import Display, WaveshareDisplay
+from .display import Display, RotatedDisplay, WaveshareDisplay
 from .render import Frame, Renderer
 from .screen import (
     Blank,
     Card,
     Drawable,
     Held,
+    LastPlayed,
     Screen,
     Status,
     StatusKind,
     bar,
     content_key,
+    last_played,
     screen_for,
     signature,
 )
 from .typeset import shaping_available
 
 if TYPE_CHECKING:
-    from PIL.Image import Image
+    pass
 
 # The manual warns never to partial-refresh indefinitely, so force a full
 # refresh after this many. The bar only ever grows, which already avoids
@@ -110,9 +112,9 @@ class EinkSink:
         # end-of-side screen has stood — is read off it rather than tracked
         # alongside it.
         self._painted: _Timed | None = None
-        # The last event carrying track context, so a screen that follows a
-        # contextless one (run-out after a gap) can still name what just played.
-        self._last_identified: TrackIdentified | None = None
+        # The last track named, so a screen that follows a contextless event
+        # (run-out after a gap) can still say what just played.
+        self._last_played: LastPlayed | None = None
         self._partials = 0
         self._asleep = False  # panel put to sleep after a static screen idled
         # A just-entered, not-yet-identified playing screen, held back in case
@@ -142,12 +144,19 @@ class EinkSink:
         if self._worker is not None:
             return
         if self._display is None:
-            self._display = await to_thread(WaveshareDisplay.open, self._config.driver)
-        if self._display is None:
-            return  # no panel: the sink stays a no-op for the run
+            panel = await to_thread(WaveshareDisplay.open, self._config.driver)
+            if panel is None:
+                return  # no panel: the sink stays a no-op for the run
+            self._display = (
+                RotatedDisplay(panel, self._config.rotate)
+                if self._config.rotate
+                else panel
+            )
         if not shaping_available():
             journal.write(records.EinkUnshapedText())
-        self._renderer = Renderer(*self._logical_size(), config=self._config)
+        self._renderer = Renderer(
+            self._panel.width, self._panel.height, config=self._config
+        )
         self._stopping.clear()
         self._worker = asyncio.create_task(self._run(), name="eink-display")
 
@@ -176,31 +185,25 @@ class EinkSink:
             # seconds of SPI and belongs nowhere near the loop.
             await to_thread(self._display.close)
 
-    async def handle(
-        self, event: PlaybackEvent, previous: PlaybackEvent | None
-    ) -> None:
+    async def handle(self, event: PlaybackEvent) -> None:
         """Queue the latest screen; older unrendered ones drop."""
-        self._pending = screen_for(event, self._context_for(event, previous))
+        self._remember(event)
+        self._pending = screen_for(event, self._last_played)
         self._wake.set()
 
-    def _context_for(
-        self, event: PlaybackEvent, previous: PlaybackEvent | None
-    ) -> PlaybackEvent | None:
-        """The event a status screen should name as last played.
+    def _remember(self, event: PlaybackEvent) -> None:
+        """Keep what a status screen will name as last played.
 
-        Only an identified track carries context, so the immediate
-        predecessor often has none — a side end reached through a gap sees the
-        gap, not the track before it. Falling back to the last event that did
-        keeps the "last played" line through those. A blank screen ends the
-        run: once the panel clears, nothing carries over to the next record.
+        Only an identified track says what is playing, and most events are
+        not one — a side end reached through a gap is the gap's successor,
+        not the track's. So the last track named stands until another is, and
+        a blank screen ends the run: once the panel clears, nothing carries
+        over to the next record.
         """
         if isinstance(event, TrackIdentified):
-            self._last_identified = event
+            self._last_played = last_played(event.now_playing)
         elif isinstance(event, PlaybackEnded):
-            self._last_identified = None
-        elif not isinstance(previous, TrackIdentified):
-            return self._last_identified
-        return previous
+            self._last_played = None
 
     # -- worker ---------------------------------------------------------------
 
@@ -416,48 +419,21 @@ class EinkSink:
         full refresh.
         """
         image = frame.image
-        if self._config.rotate:
-            image = await to_thread(_rotated, image, self._config.rotate)
-        box = self._native_box(frame.progress)
+        band = frame.progress
         shown = self._painted.screen if self._painted is not None else None
         if (
             not force
-            and box is not None
+            and band is not None
             and shown is not None
             and content_key(screen) == content_key(shown)
             and _bar_grew(screen, shown)
             and self._partials < _MAX_PARTIALS
         ):
-            await to_thread(self._panel.render_partial, image, box)
+            await to_thread(self._panel.render_partial, image, band)
             self._partials += 1
         else:
             await to_thread(self._panel.render_full, image)
             self._partials = 0
-
-    def _native_box(
-        self, box: tuple[int, int, int, int] | None
-    ) -> tuple[int, int, int, int] | None:
-        """The band in the panel's own coordinates, or None if partial refresh
-        doesn't apply (no band, or a rotation that swaps axes so the band is no
-        longer full-width)."""
-        if box is None:
-            return None
-        rotate = self._config.rotate
-        if rotate == 0:
-            return box
-        if rotate == 180:
-            lw, lh = self._logical_size()
-            x0, y0, x1, y1 = box
-            return (lw - x1, lh - y1, lw - x0, lh - y0)
-        return None  # 90/270 swap axes; fall back to a full refresh
-
-    def _logical_size(self) -> tuple[int, int]:
-        w, h = self._panel.width, self._panel.height
-        return (h, w) if self._config.rotate in (90, 270) else (w, h)
-
-
-def _rotated(image: Image, degrees: int) -> Image:
-    return image.rotate(degrees, expand=True)
 
 
 def _elapsed_since(at: float, seconds: float) -> bool:

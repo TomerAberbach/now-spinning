@@ -13,6 +13,7 @@ from __future__ import annotations
 import importlib
 import subprocess
 import traceback
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from ... import journal
@@ -147,6 +148,30 @@ def _holding_lut(epd: Any) -> list[int] | None:
     return lut
 
 
+@dataclass(frozen=True)
+class Band:
+    """Rows a partial refresh may redraw, and the promises that come with them.
+
+    Not any rectangle. A band spans the full width, because the RAM window a
+    partial write addresses is written a row's stride at a time. It contains
+    nothing but black and white, because a partial write lands in one RAM bank
+    and the bilevel waveform reads a midtone there as a change to drive out.
+    And what it holds only ever grows darker, which is the one transition that
+    waveform resolves cleanly.
+
+    Those are panel physics, and the contract is stated here rather than
+    re-derived at the five places that draw, flatten, compare and address the
+    thing.
+    """
+
+    top: int
+    bottom: int
+
+    def crop(self, width: int) -> tuple[int, int, int, int]:
+        """The band as a box, for the imaging library's benefit."""
+        return (0, self.top, width, self.bottom)
+
+
 class Display(Protocol):
     """A rendered-frame destination sized in pixels."""
 
@@ -155,13 +180,59 @@ class Display(Protocol):
 
     def render_full(self, image: Image) -> None: ...
 
-    def render_partial(self, image: Image, box: tuple[int, int, int, int]) -> None: ...
+    def render_partial(self, image: Image, band: Band) -> None: ...
 
     def clear(self) -> None: ...
 
     def sleep(self) -> None: ...
 
     def close(self) -> None: ...
+
+
+class RotatedDisplay:
+    """A panel turned to face the room, presented in its logical orientation.
+
+    A panel is wired in whatever orientation the frame it lives in demands,
+    and everything above this — the renderer, the sink, the self-test — should
+    only ever have to think in the orientation someone reads it in. So the
+    turn happens once, here, rather than at each of them.
+
+    A quarter turn has no partial refresh: it puts the band down one side,
+    and a band is rows. Such a frame is drawn in full.
+    """
+
+    def __init__(self, panel: Display, degrees: int):
+        self._panel = panel
+        self._degrees = degrees
+        swapped = degrees in (90, 270)
+        self.width = panel.height if swapped else panel.width
+        self.height = panel.width if swapped else panel.height
+
+    def render_full(self, image: Image) -> None:
+        self._panel.render_full(self._turned(image))
+
+    def render_partial(self, image: Image, band: Band) -> None:
+        turned = self._turned(image)
+        if self._degrees == 0:
+            self._panel.render_partial(turned, band)
+        elif self._degrees == 180:
+            self._panel.render_partial(
+                turned, Band(self.height - band.bottom, self.height - band.top)
+            )
+        else:
+            self._panel.render_full(turned)
+
+    def clear(self) -> None:
+        self._panel.clear()
+
+    def sleep(self) -> None:
+        self._panel.sleep()
+
+    def close(self) -> None:
+        self._panel.close()
+
+    def _turned(self, image: Image) -> Image:
+        return image.rotate(self._degrees, expand=True) if self._degrees else image
 
 
 class WaveshareDisplay:
@@ -295,11 +366,11 @@ class WaveshareDisplay:
             self._epd.send_command(command)
             self._epd.send_data2(flattened)
 
-    def render_partial(self, image: Image, box: tuple[int, int, int, int]) -> None:
+    def render_partial(self, image: Image, band: Band) -> None:
         if not self._partial_armed:
             self.render_full(image)
             return
-        _, y0, _, y1 = box  # the band spans the full width; only rows vary
+        y0, y1 = band.top, band.bottom
         self._wake_bus()
         epd = self._epd
         levels = _levels(image, self.width, self.height)

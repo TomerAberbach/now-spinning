@@ -16,7 +16,7 @@ def track_started() -> TrackStarted:
 
 class CapturingSink:
     def __init__(self) -> None:
-        self.seen: list[tuple[str, str | None]] = []
+        self.seen: list[str] = []
 
     async def start(self) -> None:
         pass
@@ -24,30 +24,23 @@ class CapturingSink:
     async def stop(self) -> None:
         pass
 
-    async def handle(
-        self, event: PlaybackEvent, previous: PlaybackEvent | None
-    ) -> None:
-        self.seen.append((event.type, previous.type if previous else None))
+    async def handle(self, event: PlaybackEvent) -> None:
+        self.seen.append(event.type)
 
 
 class BrokenSink(CapturingSink):
-    async def handle(
-        self, event: PlaybackEvent, previous: PlaybackEvent | None
-    ) -> None:
+    async def handle(self, event: PlaybackEvent) -> None:
         raise RuntimeError("display fell off the shelf")
 
 
-async def test_dispatcher_chains_each_event_to_its_predecessor() -> None:
+async def test_dispatcher_fans_every_event_out_in_order() -> None:
     sink = CapturingSink()
     dispatcher = EventDispatcher([sink])
 
     await dispatcher.dispatch(needle_down())
     await dispatcher.dispatch(track_started())
 
-    assert sink.seen == [
-        ("playback_started", None),
-        ("track_started", "playback_started"),
-    ]
+    assert sink.seen == ["playback_started", "track_started"]
 
 
 async def test_failing_sink_does_not_reach_the_others() -> None:
@@ -56,7 +49,7 @@ async def test_failing_sink_does_not_reach_the_others() -> None:
 
     await dispatcher.dispatch(track_started())
 
-    assert healthy.seen == [("track_started", None)]
+    assert healthy.seen == ["track_started"]
 
 
 class UnstartableSink(CapturingSink):
@@ -75,4 +68,4 @@ async def test_sink_that_cannot_start_does_not_take_the_session_with_it() -> Non
     # propagate it kills the process before the loop starts, and the service
     # manager restarts into the same failure for as long as the hardware is
     # broken.
-    assert healthy.seen == [("track_started", None)]
+    assert healthy.seen == ["track_started"]

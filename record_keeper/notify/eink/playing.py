@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
+from .display import Band
 from .icons import ICON_RECORD, paste_icon
 from .screen import Card, Progress
 from .typeset import (
@@ -27,9 +28,7 @@ _MARK_R = 0.045  # radius of the record mark in the header
 _BAR_HALF = 0.011  # half-height of the progress bar
 
 
-def draw_card(
-    t: Typesetter, image: Image, draw: ImageDraw, card: Card
-) -> tuple[int, int, int, int] | None:
+def draw_card(t: Typesetter, image: Image, draw: ImageDraw, card: Card) -> Band | None:
     W, H = t.width, t.height
     m = t.sp(8)
 
@@ -186,7 +185,7 @@ def _draw_block(
 class _ProgressBox(NamedTuple):
     """Where the progress block ended up: its refresh band, and its top y."""
 
-    band: tuple[int, int, int, int]
+    band: Band
     top: int
 
 
@@ -229,7 +228,7 @@ def _draw_progress(
     # closes below the numeral however that numeral is measured. The bar just
     # grows, so refreshing this strip never fights a black->white transition.
     pad = t.sp(1)
-    return _ProgressBox((0, line_y - half - pad, t.width, line_y + half + pad), dur_y)
+    return _ProgressBox(Band(line_y - half - pad, line_y + half + pad), dur_y)
 
 
 def _draw_up_next(

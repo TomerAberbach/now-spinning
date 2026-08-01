@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ...config import EinkConfig
-from .display import WaveshareDisplay
+from .display import RotatedDisplay, WaveshareDisplay
 from .render import Renderer
 from .screen import Card, Progress
 
@@ -55,7 +55,8 @@ def selftest(argv: list[str] | None = None) -> int:
             "swapped, flip _GRAY_NEW/_GRAY_OLD in display.py."
         )
     else:
-        display.render_full(_test_frame(config, display.width, display.height))
+        panel = RotatedDisplay(display, config.rotate) if config.rotate else display
+        panel.render_full(_test_frame(config, panel.width, panel.height))
         display.sleep()
         print("Drew a test frame — check the panel.")
     print("It stays up until something else draws; --clear blanks it.")
@@ -127,8 +128,5 @@ def _eink_config(path: str, driver: str | None) -> EinkConfig:
 
 
 def _test_frame(config: EinkConfig, width: int, height: int) -> Image:
-    """A now-playing card for the self-test track, in the panel's orientation."""
-    if config.rotate in (90, 270):
-        width, height = height, width
-    image = Renderer(width, height, config=config).frame(_SELFTEST_CARD).image
-    return image.rotate(config.rotate, expand=True) if config.rotate else image
+    """A now-playing card for the self-test track, in reading orientation."""
+    return Renderer(width, height, config=config).frame(_SELFTEST_CARD).image

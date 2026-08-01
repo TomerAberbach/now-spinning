@@ -93,8 +93,8 @@ async def test_sink_queues_payloads_in_order() -> None:
     sink = WebhookSink(ENABLED)
     playing = playing_event()
 
-    await sink.handle(playing, None)
-    await sink.handle(stopped_event(), playing)
+    await sink.handle(playing)
+    await sink.handle(stopped_event())
 
     first = sink._queue.get_nowait()
     second = sink._queue.get_nowait()

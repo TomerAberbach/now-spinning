@@ -219,9 +219,7 @@ class _CapturingSink:
     async def stop(self) -> None:
         pass
 
-    async def handle(
-        self, event: PlaybackEvent, previous: PlaybackEvent | None
-    ) -> None:
+    async def handle(self, event: PlaybackEvent) -> None:
         entry = {"t": round(self._clock["now"], 1), "event": event.type}
         if isinstance(event, TrackIdentified):
             entry["track"] = event.now_playing.track_position

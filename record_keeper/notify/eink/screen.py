@@ -149,23 +149,24 @@ Drawable = Card | Status | Blank
 Screen = Drawable | Held
 
 
-def screen_for(event: PlaybackEvent, context: PlaybackEvent | None) -> Screen:
+def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
     """The screen an event puts on the panel.
 
-    ``context`` is the event whose track a status screen names as last played;
-    only an identified track carries one.
+    ``context`` is what a status screen names as last played. A total
+    function of the two: whoever calls it decides what "last played" means,
+    and nothing here probes an event for what it might be carrying.
     """
     match event:
         case TrackIdentified():
             return _card(event.now_playing)
         case TrackStarted():
-            return Held(Status(StatusKind.UNIDENTIFIED, _last_played(context)))
+            return Held(Status(StatusKind.UNIDENTIFIED, context))
         case TrackEnded(side_ended=True):
-            return Status(StatusKind.END_OF_SIDE, _last_played(context))
+            return Status(StatusKind.END_OF_SIDE, context)
         case TrackEnded():
             return Held()
         case PlaybackStarted():
-            return Status(StatusKind.NEEDLE_DOWN, _last_played(context))
+            return Status(StatusKind.NEEDLE_DOWN, context)
         case PlaybackEnded():
             return Blank()
         case _:
@@ -225,12 +226,10 @@ def _up_next(np: NowPlayingSnapshot, side: str) -> str | None:
     return nxt.track_title
 
 
-def _last_played(context: PlaybackEvent | None) -> LastPlayed | None:
-    if not isinstance(context, TrackIdentified):
-        return None
-    np = context.now_playing
+def last_played(now_playing: NowPlayingSnapshot) -> LastPlayed:
+    """What a status screen names as the track before it."""
     return LastPlayed(
-        position=np.track_position,
-        title=np.track_title,
-        artist=np.artist or None,
+        position=now_playing.track_position,
+        title=now_playing.track_title,
+        artist=now_playing.artist or None,
     )

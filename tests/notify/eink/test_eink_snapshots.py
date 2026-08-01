@@ -34,9 +34,10 @@ from record_keeper.journal import fixture
 from record_keeper.journal.fixture import Fixture
 from record_keeper.notify.eink import Card, Held, Renderer, screen_for
 from record_keeper.notify.eink.screen import bar
-from record_keeper.playback import PlaybackEvent, TrackIdentified
+from record_keeper.playback import PlaybackEnded, PlaybackEvent, TrackIdentified
 from record_keeper.replay import Clock, drive
 from tests import goldens
+from tests.fakes import last_played_of
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 
 _W, _H = 960, 680
@@ -62,10 +63,11 @@ async def _capture(data: Fixture) -> Captured:
         async def stop(self) -> None:
             pass
 
-        async def handle(
-            self, event: PlaybackEvent, previous: PlaybackEvent | None
-        ) -> None:
-            captured.append((event, previous, self._clock["now"]))
+        _previous: PlaybackEvent | None = None
+
+        async def handle(self, event: PlaybackEvent) -> None:
+            captured.append((event, self._previous, self._clock["now"]))
+            self._previous = event
 
     await drive(data, _Sink)
     return captured
@@ -94,8 +96,15 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
     # otherwise differ run to run.
     renderer = Renderer(_W, _H, config=EinkConfig(), rng=random.Random(0))
     n = 0
+    # What a status screen names as last played: the last track named stands
+    # until another is, exactly as the sink remembers it.
+    context = None
     for i, (event, previous, t) in enumerate(captured):
-        screen = screen_for(event, previous)
+        if isinstance(event, TrackIdentified):
+            context = last_played_of(event)
+        elif isinstance(event, PlaybackEnded):
+            context = None
+        screen = screen_for(event, context)
         if isinstance(screen, Held):
             continue  # the panel keeps what it has; nothing new is drawn
         desc = _desc(event, previous)

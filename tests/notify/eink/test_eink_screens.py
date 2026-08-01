@@ -44,6 +44,7 @@ from record_keeper.playback import (
     UpNext,
 )
 from tests import goldens
+from tests.fakes import last_played_of
 from tests.paths import EXAMPLES
 
 _W, _H = 960, 680
@@ -366,7 +367,7 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
 def _rendered() -> Iterator[tuple[str, Image]]:
     renderer = Renderer(_W, _H, config=EinkConfig(), rng=cast("Random", _LongestVerb()))
     for label, event, previous in _SCREENS:
-        screen = screen_for(event, previous)
+        screen = screen_for(event, last_played_of(previous))
         # A playing event with nothing identified holds the panel, carrying the
         # screen the sink falls back on once it gives up waiting. That fallback
         # is what the two "unidentified" entries below catalog.

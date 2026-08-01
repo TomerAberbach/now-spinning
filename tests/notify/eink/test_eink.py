@@ -9,6 +9,7 @@ from typing import Any, cast
 
 import numpy as np
 import pytest
+from PIL import Image as ImageModule
 from PIL.Image import Image
 from PIL.ImageDraw import ImageDraw
 
@@ -27,7 +28,9 @@ from record_keeper.notify.eink.display import (
     _CLEAR_CYCLES,
     _LUT_HELD_ROWS,
     _LUT_ROW,
+    Band,
     Display,
+    RotatedDisplay,
     _levels,
     _pack_mono,
 )
@@ -71,6 +74,7 @@ from record_keeper.playback import (
     TrackStarted,
     UpNext,
 )
+from tests.fakes import last_played_of
 
 pytest.importorskip("PIL")
 
@@ -129,7 +133,7 @@ def card(**overrides: Any) -> Card:
     return screen
 
 
-def progress_band(frame: Frame) -> tuple[int, int, int, int]:
+def progress_band(frame: Frame) -> Band:
     """The refresh band around a card's progress bar."""
     assert frame.progress is not None
     return frame.progress
@@ -137,7 +141,7 @@ def progress_band(frame: Frame) -> tuple[int, int, int, int]:
 
 def screen(state: State, previous: PlaybackEvent | None = None) -> Screen:
     """The screen a status event parses to, given what played before it."""
-    return screen_for(status_event(state), previous)
+    return screen_for(status_event(state), last_played_of(previous))
 
 
 def painted(sink: EinkSink) -> Screen:
@@ -176,15 +180,15 @@ class FakeDisplay:
         self.width = width
         self.height = height
         self.full: list[Image] = []
-        self.partial: list[tuple[Image, tuple[int, int, int, int]]] = []
+        self.partial: list[tuple[Image, Band]] = []
         self.slept = 0
         self.closed = False
 
     def render_full(self, image: Image) -> None:
         self.full.append(image)
 
-    def render_partial(self, image: Image, box: tuple[int, int, int, int]) -> None:
-        self.partial.append((image, box))
+    def render_partial(self, image: Image, band: Band) -> None:
+        self.partial.append((image, band))
 
     def clear(self) -> None:
         pass
@@ -197,8 +201,9 @@ class FakeDisplay:
 
 
 def sink_with(display: Display, config: EinkConfig | None = None) -> EinkSink:
+    """A sink over an already-open panel, in whatever orientation it is in."""
     sink = EinkSink(config or EinkConfig(), display=display)
-    sink._renderer = Renderer(*sink._logical_size(), config=sink._config)
+    sink._renderer = Renderer(display.width, display.height, config=sink._config)
     return sink
 
 
@@ -217,8 +222,13 @@ def test_playing_frame_is_panel_sized_with_a_full_width_band(
     assert frame.image.mode == mode
     assert frame.image.size == (480, 320)
     assert frame.image.getextrema() == ink  # ink was drawn
-    # The progress band spans the full width, so its rows are a contiguous slice.
-    assert progress_band(frame)[0] == 0 and progress_band(frame)[2] == 480
+    # A band is rows, and it addresses the panel across its whole width.
+    assert progress_band(frame).crop(480) == (
+        0,
+        progress_band(frame).top,
+        480,
+        progress_band(frame).bottom,
+    )
 
 
 def test_a_grayscale_frame_is_antialiased_everywhere_but_the_progress_band() -> None:
@@ -226,9 +236,9 @@ def test_a_grayscale_frame_is_antialiased_everywhere_but_the_progress_band() -> 
     waveform it writes under cannot carry a midtone."""
     frame = Renderer(960, 680, config=EinkConfig()).frame(card())
     levels = np.asarray(frame.image) >> 6
-    _, y0, _, y1 = progress_band(frame)
+    band = progress_band(frame)
 
-    assert set(np.unique(levels[y0:y1]).tolist()) <= {0, 3}
+    assert set(np.unique(levels[band.top : band.bottom]).tolist()) <= {0, 3}
     assert set(np.unique(levels).tolist()) == {0, 1, 2, 3}
 
 
@@ -242,7 +252,7 @@ def test_the_running_time_sits_clear_of_the_band_so_it_keeps_its_antialiasing() 
     a = render(card(play_offset_ms=91_000, duration_ms=182_000))
     b = render(card(play_offset_ms=301_000, duration_ms=602_000))
     changed = np.where((np.asarray(a.image) != np.asarray(b.image)).any(axis=1))[0]
-    y0 = progress_band(a)[1]
+    y0 = progress_band(a).top
 
     assert len(changed) > 0  # the numeral really did move/redraw
     assert changed.max() < y0, "the running time reaches into the refresh band"
@@ -255,8 +265,8 @@ def test_the_band_holds_the_bar_and_nothing_else() -> None:
     """The bar spans the column, so the band's ink starts at the left margin on
     every row it has any — no text sitting beside it."""
     frame = Renderer(960, 680, config=EinkConfig()).frame(card())
-    _, y0, _, y1 = progress_band(frame)
-    band = np.asarray(frame.image)[y0:y1]
+    rows = progress_band(frame)
+    band = np.asarray(frame.image)[rows.top : rows.bottom]
     margin = Typesetter(960, 680, config=EinkConfig()).sp(8)
 
     inked = np.where((band == 0).any(axis=1))[0]
@@ -767,9 +777,9 @@ async def test_a_gap_does_not_cost_the_run_out_screen_its_last_track() -> None:
 
     # playing → silence → run_out_groove: only playing events carry context, so
     # the run-out's immediate predecessor is the contextless gap.
-    await sink.handle(track, None)
-    await sink.handle(status_event(State.SILENCE), track)
-    await sink.handle(status_event(State.RUN_OUT_GROOVE), status_event(State.SILENCE))
+    await sink.handle(track)
+    await sink.handle(status_event(State.SILENCE))
+    await sink.handle(status_event(State.RUN_OUT_GROOVE))
 
     assert pending_status(sink).last == _LAST
 
@@ -778,9 +788,9 @@ async def test_a_blank_screen_ends_the_run_so_no_last_track_carries_over() -> No
     sink = sink_with(FakeDisplay())
     track = playing_event()
 
-    await sink.handle(track, None)
-    await sink.handle(status_event(State.IDLE), track)  # panel clears
-    await sink.handle(status_event(State.NEEDLE_DOWN), status_event(State.IDLE))
+    await sink.handle(track)
+    await sink.handle(status_event(State.IDLE))  # panel clears
+    await sink.handle(status_event(State.NEEDLE_DOWN))
 
     assert pending_status(sink).last is None
 
@@ -899,12 +909,32 @@ async def test_ghosting_is_cleared_with_a_full_refresh_after_the_partial_cap() -
 
 
 async def test_rotation_yields_the_panel_native_size() -> None:
-    display = FakeDisplay(width=480, height=320)
-    sink = sink_with(display, EinkConfig(rotate=90))
+    panel = FakeDisplay(width=480, height=320)
+    sink = sink_with(RotatedDisplay(panel, 90))
 
     await sink._paint(card())
 
-    assert display.full[-1].size == (480, 320)
+    assert panel.full[-1].size == (480, 320)
+
+
+async def test_a_quarter_turn_draws_in_full_rather_than_a_band_on_its_side() -> None:
+    panel = FakeDisplay(width=480, height=320)
+    sink = sink_with(RotatedDisplay(panel, 90))
+
+    await sink._paint(card(play_offset_ms=1000))
+    await sink._paint(card(play_offset_ms=90_000))
+
+    assert panel.partial == []
+    assert len(panel.full) == 2
+
+
+def test_a_half_turn_puts_the_band_where_the_panel_will_draw_it() -> None:
+    panel = FakeDisplay(width=480, height=320)
+    turned = RotatedDisplay(panel, 180)
+
+    turned.render_partial(ImageModule.new("1", (480, 320), 1), Band(100, 140))
+
+    assert panel.partial[0][1] == Band(180, 220)
 
 
 async def test_a_forced_repaint_redraws_even_when_nothing_changed() -> None:
@@ -1020,7 +1050,7 @@ async def test_a_static_screen_sleeps_after_the_grace_period(
 
     await sink.start()
     try:
-        await sink.handle(status_event(State.IDLE), None)
+        await sink.handle(status_event(State.IDLE))
         assert await _wait(lambda: display.slept >= 1)
     finally:
         await sink.stop()
@@ -1037,9 +1067,9 @@ async def test_a_held_blank_is_not_dropped_by_the_worker(
 
     await sink.start()
     try:
-        await sink.handle(status_event(State.RUN_OUT_GROOVE), playing_event())
+        await sink.handle(status_event(State.RUN_OUT_GROOVE))
         assert await _wait(lambda: len(display.full) == 1)
-        await sink.handle(status_event(State.IDLE), None)
+        await sink.handle(status_event(State.IDLE))
         # Nothing more arrives: the wake interval alone has to release the blank.
         assert await _wait(lambda: len(display.full) == 2)
     finally:
@@ -1072,7 +1102,7 @@ async def test_playing_with_a_bar_keeps_the_panel_awake() -> None:
 
     await sink.start()
     try:
-        await sink.handle(playing_event(), None)
+        await sink.handle(playing_event())
         assert await _wait(lambda: len(display.full) >= 1)
         await asyncio.sleep(0.15)  # let the worker settle past the paint
     finally:
@@ -1110,7 +1140,7 @@ async def test_missing_panel_disables_the_sink_without_crashing() -> None:
     sink = EinkSink(EinkConfig(driver="does-not-exist"))
 
     await sink.start()  # WaveshareDisplay.open returns None; no worker, no panel
-    await sink.handle(playing_event(), None)
+    await sink.handle(playing_event())
     await sink.stop()
 
     assert sink._worker is None
@@ -1319,7 +1349,7 @@ def test_waveshare_partial_refresh_addresses_rows_with_the_full_high_byte() -> N
     display = waveshare(epd)
     display._partial_armed = True
 
-    display.render_partial(panel_image(epd), (0, 530, epd.width, 564))
+    display.render_partial(panel_image(epd), Band(530, 564))
     calls = epd.calls
 
     # 0x45 (RAM Y start/end): start low=530&0xff=18, start high=530>>8=2.
@@ -1340,7 +1370,7 @@ def test_waveshare_partial_refresh_falls_back_to_full_when_unarmed() -> None:
     epd = FakeEpd()
     display = waveshare(epd)  # _partial_armed is False
 
-    display.render_partial(panel_image(epd), (0, 530, epd.width, 564))
+    display.render_partial(panel_image(epd), Band(530, 564))
     names = [c[0] for c in epd.calls]
 
     assert "display_Base" in names  # a full refresh, not a partial one

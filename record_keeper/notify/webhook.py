@@ -67,6 +67,9 @@ class WebhookSink:
         self._http = OwnedClient(client, timeout_s=config.timeout_s)
         self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
+        # The payload names the event before this one, so the sink that wants
+        # it is the one that keeps it.
+        self._previous: PlaybackEvent | None = None
 
     async def start(self) -> None:
         if self._worker is not None:
@@ -88,11 +91,10 @@ class WebhookSink:
             self._worker = None
         await self._http.aclose()
 
-    async def handle(
-        self, event: PlaybackEvent, previous: PlaybackEvent | None
-    ) -> None:
+    async def handle(self, event: PlaybackEvent) -> None:
         """Queue an event for delivery, without waiting for it to go out."""
-        self._queue.put_nowait(build_payload(event, previous))
+        self._queue.put_nowait(build_payload(event, self._previous))
+        self._previous = event
 
     # -- worker ---------------------------------------------------------------
 

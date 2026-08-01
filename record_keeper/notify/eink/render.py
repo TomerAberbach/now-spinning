@@ -6,6 +6,7 @@ import random
 from typing import TYPE_CHECKING, NamedTuple
 
 from ...config import EinkConfig
+from .display import Band
 from .playing import draw_card
 from .screen import Blank, Card, Drawable, Status
 from .status import draw_status
@@ -24,9 +25,9 @@ _BAND_THRESHOLD = 128
 
 class Frame(NamedTuple):
     image: Image
-    # Full-width band of the progress bar + times, partial-refreshable on its
-    # own, or None when the frame has no advancing region.
-    progress: tuple[int, int, int, int] | None
+    # The progress bar's rows, refreshable on their own, or None when the
+    # frame has no advancing region.
+    progress: Band | None
 
 
 class Renderer:
@@ -72,7 +73,7 @@ def _quantize(image: Image) -> None:
     image.paste(image.point([GRAY_LEVELS[value // step] for value in range(256)]))
 
 
-def _flatten(image: Image, band: tuple[int, int, int, int]) -> None:
+def _flatten(image: Image, band: Band) -> None:
     """Reduce the progress band to pure black and white, in place.
 
     The band is the one region a partial refresh writes, and a partial write
@@ -81,7 +82,7 @@ def _flatten(image: Image, band: tuple[int, int, int, int]) -> None:
     drive to black or white anyway — so the band is flattened while it is still
     being composed, and what the panel retains is what the next partial expects.
     """
-    strip = image.crop(band)
-    image.paste(
-        strip.point([0 if v < _BAND_THRESHOLD else 255 for v in range(256)]), band
-    )
+    box = band.crop(image.width)
+    strip = image.crop(box)
+    flat = strip.point([0 if v < _BAND_THRESHOLD else 255 for v in range(256)])
+    image.paste(flat, box)
