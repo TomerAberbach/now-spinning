@@ -203,7 +203,7 @@ def test_expired_cache_is_used_when_discogs_cannot_be_reached(
     )
 
     assert attempts == ["token"]  # the cache really had expired
-    assert [r.discogs_id for r in collection.releases] == [_release().discogs_id]
+    assert [r.discogs_id for r in collection] == [_release().discogs_id]
 
 
 def test_unreachable_discogs_with_no_cache_at_all_still_raises(
@@ -241,4 +241,4 @@ def test_an_unwritable_cache_does_not_stop_a_fetched_collection(
         DiscogsConfig(cache_path=tmp_path / "cache.json"), "token"
     )
 
-    assert [r.discogs_id for r in collection.releases] == [_release().discogs_id]
+    assert [r.discogs_id for r in collection] == [_release().discogs_id]

@@ -16,7 +16,7 @@ from . import journal
 from .args import Args, parse_args
 from .audio.capture import AudioSource, AudioStalled
 from .catalog.collection import Collection, InMemoryCollection
-from .catalog.discogs import load_or_fetch_collection
+from .catalog.discogs import AsPublished, DiscogsLibrary, load_or_fetch_collection
 from .catalog.durations import (
     DurationCache,
     TimedCollection,
@@ -138,7 +138,7 @@ def _durations_report(config: Config) -> str:
     it is.
     """
     durations = DurationCache(config.discogs.durations_cache_path)
-    return format_report(build_report(_fetch_collection(config).releases, durations))
+    return format_report(build_report(_fetch_collection(config), durations))
 
 
 def _build_collection(args: Args, config: Config) -> Collection:
@@ -149,19 +149,20 @@ def _build_collection(args: Args, config: Config) -> Collection:
     returns from it looking like one Discogs published.
     """
     durations = DurationCache(config.discogs.durations_cache_path)
-    return TimedCollection(
-        _kept_current(_fetch_collection(config), args, config), durations
-    )
+    published = InMemoryCollection(list(_fetch_collection(config)))
+    return TimedCollection(_kept_current(published, args, config), durations)
 
 
-def _fetch_collection(config: Config) -> InMemoryCollection:
+def _fetch_collection(config: Config) -> AsPublished:
     """Return the raw Discogs view, before anything overlays it."""
     fetched = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
-    journal.write(records.CollectionLoaded(releases=len(fetched.releases)))
+    journal.write(records.CollectionLoaded(releases=len(fetched)))
     return fetched
 
 
-def _kept_current(collection: Collection, args: Args, config: Config) -> Collection:
+def _kept_current(
+    collection: InMemoryCollection, args: Args, config: Config
+) -> Collection:
     """Wrap the collection in whatever keeps it current.
 
     A replay is offline and its collection is whatever the example fixed, so
@@ -172,7 +173,9 @@ def _kept_current(collection: Collection, args: Args, config: Config) -> Collect
     if args.file:
         return collection
     return RefreshingCollection(
-        collection, config.discogs, config.secrets.discogs_token
+        collection,
+        DiscogsLibrary(config.discogs, config.secrets.discogs_token),
+        config.discogs,
     )
 
 

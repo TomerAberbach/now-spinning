@@ -20,7 +20,6 @@ from .. import journal
 from ..config import DiscogsConfig
 from ..files import write_json
 from ..journal import records
-from .collection import InMemoryCollection
 from .release import Release, Track
 from .tracklist import build_tracks
 
@@ -241,8 +240,41 @@ def fetch_new_releases(
     return releases
 
 
-def load_or_fetch_collection(config: DiscogsConfig, token: str) -> InMemoryCollection:
-    """Return the collection, preferring a fresh cache over a live fetch.
+class AsPublished(tuple[Release, ...]):
+    """Releases exactly as Discogs published them, before anything overlays them.
+
+    A type of its own because a report on what the observed durations and the
+    published ones disagree about is worthless run against a tracklist the
+    observed ones have already filled in: it would find agreement everywhere
+    and say the collection needs no fixing. Only a fetch produces one, so the
+    overlaid view cannot be passed by mistake.
+    """
+
+
+class DiscogsLibrary:
+    """The Discogs collection as somewhere to fetch releases from and keep them.
+
+    One object rather than three functions each taking the same credentials,
+    so whatever keeps a collection current holds the library it is refreshing
+    from instead of the settings it would need to go and find one.
+    """
+
+    def __init__(self, config: DiscogsConfig, token: str):
+        self._config = config
+        self._token = token
+
+    def fetch_all(self) -> list[Release]:
+        return fetch_collection(self._config, self._token)
+
+    def fetch_added(self, known_ids: set[int]) -> list[Release]:
+        return fetch_new_releases(self._config, self._token, known_ids)
+
+    def save(self, releases: list[Release]) -> None:
+        save_cache(self._config.cache_path, releases, self._config.usernames)
+
+
+def load_or_fetch_collection(config: DiscogsConfig, token: str) -> AsPublished:
+    """Return the collection's releases, preferring a fresh cache over a fetch.
 
     A fetch that fails falls back to the expired cache. The alternative is an
     appliance that a Discogs outage, an expired token, or a boot that beat the
@@ -251,7 +283,7 @@ def load_or_fetch_collection(config: DiscogsConfig, token: str) -> InMemoryColle
     """
     cached = load_cache(config.cache_path, config.cache_ttl_hours, config.usernames)
     if cached is not None:
-        return InMemoryCollection(cached)
+        return AsPublished(cached)
 
     try:
         releases = fetch_collection(config, token)
@@ -266,6 +298,6 @@ def load_or_fetch_collection(config: DiscogsConfig, token: str) -> InMemoryColle
                 traceback=traceback.format_exc(),
             )
         )
-        return InMemoryCollection(stale)
+        return AsPublished(stale)
     save_cache(config.cache_path, releases, config.usernames)
-    return InMemoryCollection(releases)
+    return AsPublished(releases)

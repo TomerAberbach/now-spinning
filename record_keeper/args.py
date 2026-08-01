@@ -41,5 +41,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
     args = parser.parse_args(argv, namespace=Args())
     if args.record and args.file:
         parser.error("--record only applies to live capture, not --file replay")
+    if args.loop and not args.file:
+        parser.error("--loop only applies to --file replay, not live capture")
 
     return args

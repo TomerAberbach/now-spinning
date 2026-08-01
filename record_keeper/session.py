@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 from . import journal
 from .analysis.album import Album, collection_resolver
@@ -20,7 +21,9 @@ from .analysis.reporting import PlaybackReporter
 from .analysis.spans import DurationObserver
 from .analysis.tracker import Tracker
 from .analysis.turntable import StateMachine
+from .audio import Pcm
 from .audio.capture import AudioSource, AudioStalled
+from .audio.levels import band_rms_dbfs
 from .catalog.collection import Collection, Match
 from .catalog.release import TrackRef
 from .config import Config
@@ -37,6 +40,9 @@ def build_album(
     collection: Collection,
     identifier: Identifier,
     events: EventDispatcher,
+    *,
+    measure: Callable[[Pcm, int], float] = band_rms_dbfs,
+    wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Album:
     """Compose the analysis stack, bottom up.
 
@@ -44,8 +50,14 @@ def build_album(
     says what a session is made of and a caller can hand any of the pieces in
     already made. Each layer still *drives* the one below it: what changes is
     who does the constructing, not who does the reading.
+
+    ``measure`` is how a block of audio becomes a level, and ``wall_clock``
+    is what stamps an event for the sinks. A replay hands in the trace an
+    example recorded and a clock of its own, and both arrive here — where the
+    stack is composed — rather than as patches over the names a layer
+    imported.
     """
-    machine = StateMachine(config.state, Signal(config, source))
+    machine = StateMachine(config.state, Signal(config, source, measure=measure))
     epoch = Epoch()
     tracker = Tracker()
     resolve = collection_resolver(collection, config)
@@ -65,7 +77,7 @@ def build_album(
         ),
         HeldIdentification(collection, resolve=resolve, epoch=epoch),
         DurationObserver(collection),
-        PlaybackReporter(events, tracker),
+        PlaybackReporter(events, tracker, wall_clock=wall_clock),
         epoch,
     )
 

@@ -27,6 +27,7 @@ from ..identify.identification import Identification
 from ..journal import records
 from ..thread import to_thread
 from .collection import Collection, InMemoryCollection, Match
+from .discogs import AsPublished
 from .release import Release, TrackRef
 
 if TYPE_CHECKING:
@@ -275,15 +276,16 @@ class ReportRow:
 
 
 def build_report(
-    releases: Sequence[Release],
+    releases: AsPublished,
     cache: DurationCache,
     *,
     tolerance_ms: int = MISMATCH_TOLERANCE_MS,
 ) -> list[tuple[Release, list[ReportRow]]]:
     """Tracks whose observed duration is missing from or contradicts Discogs.
 
-    ``releases`` must be the raw Discogs view (pre-overlay), or filled-in
-    blanks would read as agreement.
+    Against the published tracklists rather than the overlaid ones: a blank
+    an observation already filled in would read as agreement, which is the
+    disagreement this exists to surface.
     """
     report: list[tuple[Release, list[ReportRow]]] = []
     for release in releases:

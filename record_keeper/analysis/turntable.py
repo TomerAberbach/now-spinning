@@ -16,7 +16,6 @@ arrives as a :class:`SideExpectation` from the layer above.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from enum import Enum, StrEnum, auto
 from typing import Protocol
 
@@ -44,15 +43,15 @@ class State(StrEnum):
 
 @dataclass(frozen=True)
 class Transition:
-    """An accepted move between two states at a moment in time."""
+    """An accepted move between two states.
+
+    It carries no moment of its own. Timing here is monotonic and arrives as
+    a parameter, and the wall-clock instant a sink reports is stamped where
+    sink vocabulary begins — so no layer reads a clock to make one of these.
+    """
 
     prev: State
     next: State
-    at: datetime
-
-    @staticmethod
-    def now(prev: State, next: State) -> Transition:
-        return Transition(prev=prev, next=next, at=datetime.now(UTC))
 
 
 # The noise floor is what the system sounds like when nothing is playing, so it
@@ -249,7 +248,6 @@ class StateMachine:
                 records.StateTransition(
                     prev=transition.prev.value,
                     next=transition.next.value,
-                    at=transition.at.isoformat(),
                     level_dbfs=frame.level_dbfs,
                     floor=frame.floor_dbfs,
                 )
@@ -479,9 +477,7 @@ class StateMachine:
     # -- driving --------------------------------------------------------------
 
     def _to(self, target: State, now: float) -> Transition:
-        # ``now`` is a monotonic clock for timing; the transition is
-        # stamped wall-clock for the webhook ``occurred_at``.
-        transition = Transition.now(self.state, target)
+        transition = Transition(prev=self.state, next=target)
         self.state = target
         self._state_since = now
         self._onset.reset()

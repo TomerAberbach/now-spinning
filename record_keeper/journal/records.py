@@ -340,7 +340,6 @@ class StateTransition(Record):
     level = logging.DEBUG
     prev: str
     next: str
-    at: str
     level_dbfs: float
     floor: float | None
 

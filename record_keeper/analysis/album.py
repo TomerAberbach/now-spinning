@@ -20,7 +20,6 @@ result is allowed to land.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from .. import journal
 from ..catalog.collection import Collection, Match
@@ -222,7 +221,7 @@ class Album:
             # A later answer replacing an earlier conclusion is a correction, not
             # the fulfilment of the TrackStarted that opened this track.
             await self._reporter.report_now_playing(
-                datetime.now(UTC), now, corrects=context_before is not None
+                now, corrects=context_before is not None
             )
         elif context_before is not None:
             self._verified_same = context_before

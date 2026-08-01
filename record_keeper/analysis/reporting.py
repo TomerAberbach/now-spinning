@@ -11,11 +11,17 @@ Translating between them takes memory of what the sinks have already been
 told — a track that was never reported cannot end — so that much state lives
 here. Nothing else does: whether a transition is worth reporting at all is
 decided before it arrives.
+
+The wall clock lives here too, and only here. Everything upstream times by a
+monotonic ``now`` handed in, so the one place a calendar instant is wanted is
+where an event is addressed to a sink — which keeps a replay's ``occurred_at``
+as reproducible as the rest of it.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from collections.abc import Callable
+from datetime import UTC, datetime
 
 from ..notify.sinks import EventDispatcher
 from ..playback import (
@@ -32,9 +38,16 @@ from .turntable import State, Transition
 class PlaybackReporter:
     """What the sinks have been told, and what a transition adds to it."""
 
-    def __init__(self, events: EventDispatcher, tracker: Tracker):
+    def __init__(
+        self,
+        events: EventDispatcher,
+        tracker: Tracker,
+        *,
+        wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ):
         self._events = events
         self._tracker = tracker
+        self._wall_clock = wall_clock
         # Whether a track and a side are currently open, so an ending is
         # announced once however many states the machine passes through to
         # get there.
@@ -51,14 +64,14 @@ class PlaybackReporter:
 
     async def report(self, transition: Transition, now: float) -> None:
         """Report what a transition means, in the vocabulary the sinks use."""
-        target, at = transition.next, transition.at
+        target, at = transition.next, self._wall_clock()
         if target is State.NEEDLE_DOWN:
             self._playing = True
             await self._events.dispatch(PlaybackStarted(occurred_at=at))
         elif target is State.PLAYING:
             self._track_open = True
             await self._events.dispatch(TrackStarted(occurred_at=at))
-            await self.report_now_playing(at, now)
+            await self._now_playing_at(at, now)
         elif target is State.SILENCE:
             await self._report_track_ended(at, side_ended=False)
         elif target is State.RUN_OUT_GROOVE:
@@ -69,14 +82,17 @@ class PlaybackReporter:
                 self._playing = False
                 await self._events.dispatch(PlaybackEnded(occurred_at=at))
 
-    async def report_now_playing(
-        self, at: datetime, now: float, *, corrects: bool = False
-    ) -> None:
+    async def report_now_playing(self, now: float, *, corrects: bool = False) -> None:
         """Report what is playing, if it has been determined yet.
 
         Sourced from the playhead, which a local advance seeds as completely
         as an identification does, and ``fingerprint_id`` tells them apart.
         """
+        await self._now_playing_at(self._wall_clock(), now, corrects=corrects)
+
+    async def _now_playing_at(
+        self, at: datetime, now: float, *, corrects: bool = False
+    ) -> None:
         snapshot = self._tracker.current_snapshot(now=now)
         if snapshot is None:
             return

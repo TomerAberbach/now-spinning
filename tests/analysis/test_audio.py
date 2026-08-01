@@ -6,11 +6,9 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 import numpy as np
 
-import record_keeper.analysis.audio as _audio
 from record_keeper import journal
 from record_keeper.analysis.audio import Signal, classify
 from record_keeper.audio import Pcm
@@ -47,15 +45,14 @@ def trace(tmp_path: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
     """Observe a run of levels and return the ``levels`` records journaled."""
     journal.configure().rotate(tmp_path / "session.jsonl")
     current = {"level": 0.0}
-    signal = Signal(Config(), _Blocks())
 
     def traced_level(frame: Pcm, rate: int) -> float:
         return current["level"]
 
-    with mock.patch.object(_audio, "band_rms_dbfs", traced_level):
-        for tick, level in enumerate(levels):
-            current["level"] = level
-            signal.observe(tick * DT, learning=False)
+    signal = Signal(Config(), _Blocks(), measure=traced_level)
+    for tick, level in enumerate(levels):
+        current["level"] = level
+        signal.observe(tick * DT, learning=False)
     signal.flush()
     journal.close()
     return [

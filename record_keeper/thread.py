@@ -1,12 +1,20 @@
-"""Running blocking work without stopping the loop."""
+"""Running blocking work without stopping the loop.
+
+Where the work actually runs is this module's decision, not its callers'.
+They import one name and offload through it; :func:`on_the_calling_thread`
+is the one place that answers differently, so a replay wanting every step
+reproducible to the block says so once here rather than reaching into every
+module that happens to have imported the name.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import functools
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from concurrent.futures import Executor, Future
+from contextlib import contextmanager
 from typing import ParamSpec, TypeVar
 
 _P = ParamSpec("_P")
@@ -20,8 +28,40 @@ async def to_thread(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -
     there is no way to interrupt arbitrary blocking code. So only offload work
     whose completion is harmless once its result is discarded.
     """
+    return await _run(fn, *args, **kwargs)
+
+
+@contextmanager
+def on_the_calling_thread() -> Generator[None]:
+    """Run offloaded work inline for as long as the block lasts.
+
+    For driving a session on a clock that only moves when it is told to. What
+    a replay offloads is pure and fast — building a clip from a dummy source,
+    matching one release, recording a duration — and a real thread makes the
+    result depend on how quickly one happened to get scheduled, so a fixture
+    stops reproducing to the block. Which is also why the work runs without
+    even yielding: the awaits a session gets are the ones it would get anyway.
+
+    Not for production. Everything offloaded is offloaded because it is slow
+    enough to cost the loop an inter-track gap.
+    """
+    global _run
+    previous, _run = _run, _immediately
+    try:
+        yield
+    finally:
+        _run = previous
+
+
+async def _on_a_daemon_thread(
+    fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs
+) -> _T:
     call = functools.partial(fn, *args, **kwargs)
     return await asyncio.get_running_loop().run_in_executor(_EXECUTOR, call)
+
+
+async def _immediately(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
+    return fn(*args, **kwargs)
 
 
 class _DaemonExecutor(Executor):
@@ -53,3 +93,4 @@ class _DaemonExecutor(Executor):
 
 
 _EXECUTOR = _DaemonExecutor()
+_run = _on_a_daemon_thread

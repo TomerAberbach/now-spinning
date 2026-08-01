@@ -27,7 +27,7 @@ import asyncio
 import time
 import traceback
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Protocol, Self
 
 from .. import journal
 from ..config import DiscogsConfig
@@ -35,7 +35,6 @@ from ..identify.identification import Identification
 from ..journal import records
 from ..thread import to_thread
 from .collection import Collection, InMemoryCollection, Match
-from .discogs import fetch_collection, fetch_new_releases, save_cache
 from .release import Release, TrackRef
 
 if TYPE_CHECKING:
@@ -49,6 +48,28 @@ if TYPE_CHECKING:
 _RETRY_AFTER_FAILURE_S = 900.0
 
 
+class ReleaseSource(Protocol):
+    """Where a collection's releases come from, and where they are kept.
+
+    Every call is synchronous and slow — a page of Discogs, an fsync of the
+    cache — so each one is handed to a thread. A source is what this is
+    refreshing *from*, rather than the credentials it would take to go and
+    find one, so nothing here names Discogs.
+    """
+
+    def fetch_all(self) -> list[Release]:
+        """Every release the collection currently holds."""
+        ...
+
+    def fetch_added(self, known_ids: set[int]) -> list[Release]:
+        """The collection's newest additions that aren't already known."""
+        ...
+
+    def save(self, releases: list[Release]) -> None:
+        """Keep these releases for the next process to start."""
+        ...
+
+
 class RefreshingCollection:
     """A collection that re-fetches itself while the program runs.
 
@@ -56,17 +77,23 @@ class RefreshingCollection:
     successful pass: full on the cache's TTL, on demand, and targeted when an
     unrecognized record asks. Inert until entered — with no worker running, a
     request for additions is a promise nothing can keep, so it is refused.
+
+    It takes the plain list-backed collection and nothing else, because
+    replacing wholesale is exactly what it does: handed a collection that
+    overlays another, the first pass would drop the overlay on the floor and
+    the session would silently lose every duration it had measured. So this
+    goes below the overlay, and the types say so.
     """
 
     def __init__(
         self,
-        collection: Collection,
+        collection: InMemoryCollection,
+        source: ReleaseSource,
         config: DiscogsConfig,
-        token: str,
     ):
-        self._current = collection
+        self._current: Collection = collection
+        self._source = source
         self._config = config
-        self._token = token
         self._wake = asyncio.Event()
         self._worker: asyncio.Task[None] | None = None
         self._generation = 0
@@ -173,7 +200,7 @@ class RefreshingCollection:
         everything owned when the process started.
         """
         try:
-            releases = await to_thread(fetch_collection, self._config, self._token)
+            releases = await to_thread(self._source.fetch_all)
         except Exception as error:
             journal.write(
                 records.CollectionRefreshFailed(
@@ -197,10 +224,7 @@ class RefreshingCollection:
         known = list(self._current.releases)
         try:
             added = await to_thread(
-                fetch_new_releases,
-                self._config,
-                self._token,
-                {r.discogs_id for r in known},
+                self._source.fetch_added, {r.discogs_id for r in known}
             )
         except Exception as error:
             journal.write(
@@ -229,9 +253,7 @@ class RefreshingCollection:
         Serializing the whole collection and fsyncing it is tens of
         milliseconds of SD card, which is an audio block or more.
         """
-        await to_thread(
-            save_cache, self._config.cache_path, releases, self._config.usernames
-        )
+        await to_thread(self._source.save, releases)
 
     def _swap(self, releases: list[Release]) -> None:
         # One assignment: a match already scanning the old collection finishes

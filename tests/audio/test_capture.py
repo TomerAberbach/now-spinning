@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from record_keeper.audio import Pcm, capture
+from record_keeper.audio import Pcm
 from record_keeper.audio.capture import DeviceCapture, RingBuffer
 from record_keeper.config import AudioConfig
 
@@ -19,10 +19,8 @@ class FakeClock:
 
 
 @pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
-    fake = FakeClock()
-    monkeypatch.setattr(capture.time, "monotonic", fake)
-    return fake
+def clock() -> FakeClock:
+    return FakeClock()
 
 
 def block(frames: int, channels: int = 2) -> Pcm:
@@ -31,7 +29,7 @@ def block(frames: int, channels: int = 2) -> Pcm:
 
 def started_capture(clock: FakeClock) -> DeviceCapture:
     """A capture whose PortAudio stream is up but has delivered nothing yet."""
-    device = DeviceCapture(AudioConfig())
+    device = DeviceCapture(AudioConfig(), clock=clock)
     device._last_block_at = clock.now
     return device
 

@@ -55,7 +55,8 @@ class FileSource:
     @property
     def finished(self) -> bool:
         """True once the virtual playhead has passed the end (no-loop only)."""
-        return self._playhead() >= self._total and not self._loop
+        with self._lock:
+            return self._playhead() >= self._total and not self._loop
 
     def _playhead(self) -> int:
         if self._start_time is None:

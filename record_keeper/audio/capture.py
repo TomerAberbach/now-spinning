@@ -129,8 +129,13 @@ class DeviceCapture:
         config: AudioConfig,
         *,
         on_block: Callable[[Pcm], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self._config = config
+        # How long since a block arrived is the one thing here that is timed,
+        # and there is no caller to take a ``now`` from: the reading is taken
+        # on PortAudio's own thread.
+        self._clock = clock
         self.sample_rate = config.sample_rate
         self.channels = config.channels
         capacity = frames_for(config.ring_s, config.sample_rate)
@@ -176,7 +181,7 @@ class DeviceCapture:
             # Overflows/underruns are non-fatal; the ring drops history. Only
             # counted here — the callback thread must not touch the log.
             self.overruns += 1
-        self._last_block_at = time.monotonic()
+        self._last_block_at = self._clock()
         self._ring.write(indata)
         if self._on_block is not None:
             self._on_block(indata)
@@ -185,7 +190,7 @@ class DeviceCapture:
     def stalled(self) -> bool:
         """Whether the device has gone quiet as a *device*, not as a record."""
         last = self._last_block_at
-        return last is not None and time.monotonic() - last > _STALL_AFTER_S
+        return last is not None and self._clock() - last > _STALL_AFTER_S
 
     def start(self) -> None:
         import sounddevice as sd
@@ -201,7 +206,7 @@ class DeviceCapture:
         )
         # Start the clock here, so a stream that never delivers its first block
         # stalls like one that stops delivering later.
-        self._last_block_at = time.monotonic()
+        self._last_block_at = self._clock()
         self._stream.start()
 
     def stop(self) -> None:

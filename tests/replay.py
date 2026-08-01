@@ -5,13 +5,14 @@ tracklist, the level trace, and the ground-truth track starts the journal
 itself cannot hold (see docs/journal.md). Rather than reimplement the analysis
 loop, this drives the production :meth:`Session.run` and stubs only what
 can't run in a test: a virtual clock (``time`` in the session), the
-audio→level boundary (``band_rms_dbfs`` in ``analysis.audio`` returns the recorded
-level for the current virtual moment), the audio source (a dummy — its frames
-only feed the stubbed measurement and the identifier stub), the identifier
-itself (returns the ground truth), and the Discogs fetch (the release comes
-from the example). So
-the loop, the three analysis layers, and the identify logic under test are
-exactly production's.
+audio→level boundary (the measurement handed to ``build_album`` returns the
+recorded level for the current virtual moment), the audio source (a dummy —
+its frames only feed the stubbed measurement and the identifier stub), the
+identifier itself (returns the ground truth), and the Discogs fetch (the
+release comes from the example). Offloaded work runs on the calling thread,
+so a step settles where the example says it did rather than wherever a real
+thread happened to get scheduled. So the loop, the three analysis layers,
+and the identify logic under test are exactly production's.
 
 The replay uses current ``Config()`` defaults, never the config recorded on an
 example's ``session.started``: a threshold change has to show up as an
@@ -23,14 +24,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from typing import Any, ParamSpec, TypeAlias, TypeVar
-from unittest import mock
 
 import numpy as np
 
-import record_keeper.analysis.album as _album
-import record_keeper.analysis.audio as _audio
-import record_keeper.catalog.durations as _durations
-import record_keeper.identify.scheduler as _scheduler
+from record_keeper import thread
 from record_keeper.analysis.turntable import State
 from record_keeper.audio import Pcm
 from record_keeper.catalog.collection import InMemoryCollection
@@ -171,17 +168,6 @@ def _outcome(ident: Identification | None) -> IdentifyOutcome:
     return NoMatch() if ident is None else Matched(ident)
 
 
-async def _inline(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
-    """Stand in for :func:`~record_keeper.thread.to_thread`, without a thread.
-
-    What the session offloads here is pure and fast — building a clip
-    from a dummy source, matching one release — and a real thread would make
-    the replay depend on how quickly one happened to get scheduled. Running
-    it inline keeps every example reproducible to the block.
-    """
-    return fn(*args, **kwargs)
-
-
 # How many turns of the loop each block is given before the next one starts.
 # The real loop sleeps out the rest of its block and the tasks it started run
 # in that time; here the clock does not move on its own, so the yields have to
@@ -281,24 +267,25 @@ async def drive(
     base = InMemoryCollection([fixture.release])
     collection = base if durations is None else TimedCollection(base, durations)
     config = Config()
+
     # Composed exactly as __main__ composes it, so what the examples pin is
     # the production wiring and not a second one that resembles it.
-    album = build_album(config, source, collection, identifier, EventDispatcher([sink]))
-    session = Session(config, source, album)
-
     # The clock is set to an exact multiple of the block rather than
     # accumulated — accumulating 0.1s drifts and shifts rounded event times.
     def traced_level(frame: Pcm, rate: int) -> float:
         return levels[_index()]
 
-    with (
-        mock.patch.object(_audio, "band_rms_dbfs", traced_level),
-        mock.patch.object(_album, "to_thread", _inline),
-        mock.patch.object(_scheduler, "to_thread", _inline),
-        # Without this the duration write lands on a real thread, and the
-        # replay stops being reproducible to the block.
-        mock.patch.object(_durations, "to_thread", _inline),
-    ):
+    album = build_album(
+        config,
+        source,
+        collection,
+        identifier,
+        EventDispatcher([sink]),
+        measure=traced_level,
+    )
+    session = Session(config, source, album)
+
+    with thread.on_the_calling_thread():
         async with collection:
             await session.begin()
             try:

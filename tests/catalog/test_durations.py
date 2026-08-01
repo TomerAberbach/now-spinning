@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from record_keeper.catalog.collection import InMemoryCollection
+from record_keeper.catalog.discogs import AsPublished
 from record_keeper.catalog.durations import (
     DurationCache,
     TimedCollection,
@@ -18,6 +19,7 @@ from record_keeper.catalog.release import Release, Track
 from record_keeper.config import DiscogsConfig
 from record_keeper.identify.identification import Identification
 from record_keeper.journal import fixture
+from tests.catalog.test_refresh import FakeLibrary
 from tests.paths import EXAMPLES
 from tests.replay import simulate
 
@@ -61,7 +63,7 @@ def test_report_lists_missing_and_mismatched_only(tmp_path: Path) -> None:
     cache.record(7, "A1", 202_000)  # within tolerance: agreement
     cache.record(7, "A2", 180_000)  # missing on Discogs
 
-    report = build_report([RELEASE], cache)
+    report = build_report(AsPublished([RELEASE]), cache)
 
     [(release, rows)] = report
     assert release.discogs_id == 7
@@ -69,16 +71,16 @@ def test_report_lists_missing_and_mismatched_only(tmp_path: Path) -> None:
 
     cache.record(7, "A1", 90_000)
     cache.record(7, "A1", 90_000)  # median now far off Discogs
-    [(release, rows)] = build_report([RELEASE], cache)
+    [(release, rows)] = build_report(AsPublished([RELEASE]), cache)
     assert [r.position for r in rows] == ["A1", "A2"]
 
 
 def test_format_report_smoke(tmp_path: Path) -> None:
     cache = DurationCache(tmp_path / "durations.json")
-    assert "agree" in format_report(build_report([RELEASE], cache))
+    assert "agree" in format_report(build_report(AsPublished([RELEASE]), cache))
 
     cache.record(7, "A2", 181_000)
-    text = format_report(build_report([RELEASE], cache))
+    text = format_report(build_report(AsPublished([RELEASE]), cache))
     assert "A2" in text and "3:01" in text and "missing" in text
 
 
@@ -272,22 +274,18 @@ async def test_an_observed_duration_is_written_off_the_loop(tmp_path: Path) -> N
 
 
 async def test_a_refresh_does_not_write_observed_durations_to_the_collection_cache(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     # The refresh sits beneath the overlay, so what it caches is the raw
     # Discogs view. A measured duration written there would come back on the
     # next startup looking like one Discogs published, and the report whose
     # job is spotting that disagreement would call it agreement.
-    import record_keeper.catalog.refresh as refresh
-
-    def _fetch_new(*_: object) -> list[Release]:
-        return [BLANK]
-
-    monkeypatch.setattr(refresh, "fetch_new_releases", _fetch_new)
     config = DiscogsConfig(cache_path=tmp_path / "cache.json")
     cache = DurationCache(tmp_path / "durations.json")
     cache.record(BLANK.discogs_id, "A1", 190_000)
-    refreshing = RefreshingCollection(InMemoryCollection([]), config, "token")
+    refreshing = RefreshingCollection(
+        InMemoryCollection([]), FakeLibrary(config, additions=[BLANK]), config
+    )
     collection = TimedCollection(refreshing, cache)
 
     await refreshing.refresh_additions()

@@ -78,11 +78,11 @@ def _already_playing(t: AlbumUnderTest) -> None:
 
 
 async def gap_at(t: AlbumUnderTest, now: float) -> None:
-    await t.album._handle(Transition.now(State.PLAYING, State.SILENCE), now)
+    await t.album._handle(Transition(State.PLAYING, State.SILENCE), now)
 
 
 async def resume_at(t: AlbumUnderTest, now: float) -> None:
-    await t.album._handle(Transition.now(State.SILENCE, State.PLAYING), now)
+    await t.album._handle(Transition(State.SILENCE, State.PLAYING), now)
 
 
 async def rematch_at(t: AlbumUnderTest, now: float) -> None:
@@ -160,7 +160,7 @@ async def test_gap_escalating_to_stopped_emits_gap_first() -> None:
     t = seeded_album()
 
     await gap_at(t, now=10.0)
-    await t.album._handle(Transition.now(State.SILENCE, State.STOPPED), 18.0)
+    await t.album._handle(Transition(State.SILENCE, State.STOPPED), 18.0)
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "playback_ended"]
@@ -565,8 +565,8 @@ async def test_run_out_blip_reverting_to_playing_emits_nothing() -> None:
     t = seeded_album()
 
     # A quiet fade can blip into run-out and right back: suppress both.
-    await t.album._handle(Transition.now(State.PLAYING, State.RUN_OUT_GROOVE), 100.0)
-    await t.album._handle(Transition.now(State.RUN_OUT_GROOVE, State.PLAYING), 105.0)
+    await t.album._handle(Transition(State.PLAYING, State.RUN_OUT_GROOVE), 100.0)
+    await t.album._handle(Transition(State.RUN_OUT_GROOVE, State.PLAYING), 105.0)
 
     assert t.sink.sent == []
 
@@ -574,7 +574,7 @@ async def test_run_out_blip_reverting_to_playing_emits_nothing() -> None:
 async def test_run_out_surviving_its_window_is_announced() -> None:
     t = seeded_album()
 
-    await t.album._handle(Transition.now(State.PLAYING, State.RUN_OUT_GROOVE), 100.0)
+    await t.album._handle(Transition(State.PLAYING, State.RUN_OUT_GROOVE), 100.0)
     await t.album._poll_run_out(111.0)  # within the window: still held
     await t.album._poll_run_out(112.5)
 
@@ -588,7 +588,7 @@ async def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap() -> 
     await gap_at(t, now=27.0)
     await resume_at(t, now=37.0)
     await gap_at(t, now=40.0)  # quiet again: one continuous gap
-    await t.album._handle(Transition.now(State.SILENCE, State.STOPPED), 50.0)
+    await t.album._handle(Transition(State.SILENCE, State.STOPPED), 50.0)
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "playback_ended"]

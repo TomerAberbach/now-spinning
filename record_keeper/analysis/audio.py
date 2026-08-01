@@ -16,10 +16,11 @@ lived across two calls would be a convention rather than a guarantee.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .. import journal
-from ..audio import frames_for
+from ..audio import Pcm, frames_for
 from ..audio.capture import AudioSource
 from ..audio.levels import SILENCE_FLOOR_DBFS, NoiseFloorTracker, band_rms_dbfs
 from ..audio.sampler import build_sample
@@ -141,9 +142,20 @@ class RollingDensity:
 class Signal:
     """The audio source, measured and classified frame by frame."""
 
-    def __init__(self, config: Config, source: AudioSource):
+    def __init__(
+        self,
+        config: Config,
+        source: AudioSource,
+        *,
+        measure: Callable[[Pcm, int], float] = band_rms_dbfs,
+    ):
         self._config = config
         self._source = source
+        # How a block becomes a level. A parameter because the whole
+        # fixture-replay mechanism is a recorded level trace standing in for
+        # this one call, and it should not rest on a module attribute
+        # staying patchable.
+        self._measure = measure
         # The source's dropped-block count last journaled, and when.
         self._overruns_reported = 0
         self._overruns_reported_at = 0.0
@@ -177,7 +189,7 @@ class Signal:
         block = self._source.read_latest(
             frames_for(self._config.audio.block_ms / 1000, self._source.sample_rate)
         )
-        level = band_rms_dbfs(block, self._config.audio.sample_rate)
+        level = self._measure(block, self._config.audio.sample_rate)
         if learning:
             self._floor.update(level)
         floor = self._floor.floor_dbfs if self._floor.learned else None
