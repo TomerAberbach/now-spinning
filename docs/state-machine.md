@@ -145,6 +145,14 @@ once the gap proves spurious. Held events don't wait out the whole identify
 budget: after three failed attempts they go out anyway, and a later match
 corrects the track with a playing update.
 
+Whether a track ending also ends the side is the same **end of side** signal,
+read as the track ends. So a gap that turns out to be the side's last says so
+where it happens, rather than waiting for the run-out behind it to correct it,
+and a needle lifted mid-side ends a track and nothing more. A `run_out_groove`
+is the exception that answers for itself: the needle reaches one only by
+playing off the last track. A record nothing identified has no playhead, so
+neither its run-out nor its side end is ever detected.
+
 A `→ run_out_groove` is likewise held ~12 s before announcing: a last track's
 quiet fade can blip into run-out and right back (real blips revert within
 ~6 s), while a genuine run-out persists until the needle lifts. Music

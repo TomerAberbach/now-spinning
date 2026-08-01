@@ -3,9 +3,10 @@
 A state is how the pipeline models playback. What a sink receives is what
 happened to the record, and the two do not line up at the boundaries: the
 run-out and a stop both end a track, a stop and the idle that follows it are
-one ending rather than two, and a resume onto a track the playhead already
-holds is a start and an identification, because a tracklist determines it as
-surely as a fingerprint would.
+one ending rather than two, a stop after the last track ends the side while
+the same stop mid-side ends only a track, and a resume onto a track the
+playhead already holds is a start and an identification, because a tracklist
+determines it as surely as a fingerprint would.
 
 Translating between them takes memory of what the sinks have already been
 told — a track that was never reported cannot end — so that much state lives
@@ -81,11 +82,13 @@ class PlaybackReporter:
             await self._events.dispatch(TrackStarted(occurred_at=at))
             await self._now_playing_at(at, now)
         elif target is State.SILENCE:
-            await self._report_track_ended(at, side_ended=False)
+            await self._report_track_ended(at, side_ended=self._side_ended(now))
         elif target is State.RUN_OUT_GROOVE:
+            # The run-out groove is the end of the side by definition: it is
+            # the one state the needle reaches by playing off the last track.
             await self._report_track_ended(at, side_ended=True)
-        else:  # stopped, idle: the needle is off the record either way
-            await self._report_track_ended(at, side_ended=True)
+        else:  # stopped, idle: the needle is off the record
+            await self._report_track_ended(at, side_ended=self._side_ended(now))
             if self._playing:
                 self._playing = False
                 await self._events.dispatch(PlaybackEnded(occurred_at=at))
@@ -107,6 +110,21 @@ class PlaybackReporter:
         await self._events.dispatch(
             TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
         )
+
+    def _side_ended(self, now: float) -> bool:
+        """Whether the track that just ended was the side's last, played out.
+
+        Lifting the needle ends a track wherever it sits, and only the
+        tracklist tells a lift mid-side from the same lift after the last
+        track. So the playhead answers this, and answers no for a record
+        nothing identified — which is also the record whose run-out goes
+        undetected, so the two stay consistent.
+
+        Taken as the track ends rather than when a run-out later confirms it,
+        because a gap that turns out to be the end of the side is still the
+        end of the side, and the events go out in that order.
+        """
+        return self._tracker.at_end_of_side(now=now)
 
     async def _report_track_ended(self, at: datetime, *, side_ended: bool) -> None:
         if not self._track_open:

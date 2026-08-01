@@ -43,7 +43,7 @@ measured on the way there. In an ordinary side each follows the one before it:
 | `playback_started` | A needle went down. Nothing is known about the record yet. |
 | `track_started` | A track began. Contains no context: at this point there is none. |
 | `track_identified` | What the track is. Contains the context above. |
-| `track_ended` | A confirmed gap, or the run-out, with `"side_ended": true` when the side is over. |
+| `track_ended` | A confirmed gap, or the run-out. `"side_ended": true` when the side is over. |
 | `playback_ended` | The needle lifted, or the side ran out and nothing followed. |
 
 `track_identified` means the track is determined, not that a fingerprint came
@@ -87,9 +87,14 @@ never stalls the analysis loop.
 `track_ended` is held until the gap that suggested it is confirmed. If the
 same track resumes, the quiet passage was never a gap, and neither the ending
 nor the start after it is sent. If the gap is confirmed, the held events go
-out a few seconds late with their original `occurred_at`. A `side_ended`
-ending is held longer still, because a last track's quiet fade can blip into
-the run-out groove and straight back out.
+out a few seconds late with their original `occurred_at`. An ending reached
+through the run-out groove is held longer still, because a last track's quiet
+fade can blip into the run-out and straight back out.
+
+`side_ended` says the side ran out, not that playback stopped: it follows the
+playhead, and is true only where the side's last track had reached its end. A
+needle lifted mid-side ends a track and nothing more. A record nothing
+identified has no tracklist to place the needle in, so its sides never end.
 
 Identification runs a few seconds into playback, so the sampled clip is music
 rather than the needle drop. A `track_started` therefore arrives before the

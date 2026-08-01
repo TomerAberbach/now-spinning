@@ -48,14 +48,16 @@ from record_keeper.playback import (
 
 
 class FakeSink(EventSink):
-    """Captures dispatched events as (type, now_playing) pairs."""
+    """Captures dispatched events, whole and as (type, now_playing) pairs."""
 
     def __init__(self) -> None:
         self.sent: list[tuple[str, NowPlayingSnapshot | None]] = []
+        self.received: list[PlaybackEvent] = []
 
     async def handle(self, event: PlaybackEvent) -> None:
         now_playing = event.now_playing if isinstance(event, TrackIdentified) else None
         self.sent.append((event.type, now_playing))
+        self.received.append(event)
 
 
 def last_played_of(event: PlaybackEvent | None) -> LastPlayed | None:
