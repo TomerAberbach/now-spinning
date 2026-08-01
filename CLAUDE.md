@@ -33,7 +33,7 @@ worth typing by hand (`sounddevice`).
 ```
 record_keeper/
   __main__.py        # CLI entry: parse args, load config, wire components, signals
-  orchestrator.py    # the run loop and composition root: steps the layers on the
+  session.py         # the run loop and composition root: steps the layers on the
                      # audio's cadence, and contains none of the analysis itself
   thread.py          # to_thread: blocking work, off the loop, on daemon threads
   config.py          # pydantic-settings: config.toml + .env, validated at startup
@@ -69,7 +69,8 @@ record_keeper/
   events/            # the three analysis layers, each composed over the one below
                      # and reading only its neighbour's public API:
                      # audio.py (layer 1: the source, level measurement, the
-                     #   noise floor, frame classification, the level trace),
+                     #   noise floor, frame classification, the level trace,
+                     #   the source's dropped-block report),
                      # turntable.py (layer 2: State/Transition and the
                      #   transition rules alone, and drives layer 1 so the
                      #   floor learns in the right states),
@@ -93,7 +94,7 @@ record_keeper/
 tests/               # a package mirroring record_keeper's layout, one test_*.py
                      # per module; no hardware or network needed. Shared helpers
                      # sit at the root and import as `tests.<name>`: replay.py
-                     # drives the real Orchestrator.step over an example, stubbing
+                     # drives the real Session.step over an example, stubbing
                      # only the boundaries (clock, rms_dbfs, source, ACR, fetch, to_thread);
                      # goldens.py compares rendered screens to committed PNGs;
                      # paths.py locates examples/
@@ -190,7 +191,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   by a file rather than by the caller: whoever writes a record once per journal
   (the tracklist in force) must not keep the set that decides it, because only
   the journal knows when a file rotated out from under it.
-- **Idle is traced coarsely** (`orchestrator._level_shape`): the level trace
+- **Idle is traced coarsely** (`events.audio._trace_shape`): the level trace
   is most of a journal's bulk, and a turntable is idle except while a record
   plays. Per-block idle costs ~12 MB a day to record that the room was
   quiet. Each journaled idle level is the loudest block of an `idle_level_s`
@@ -209,11 +210,11 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   last job comes back. `thread`'s private executor runs each job on its own daemon
   thread and leaves a hung job behind. An appliance the service manager is
   restarting must be able to exit with a job still running. The coroutine
-  interface is at the orchestration layer only. Underneath, blocking work is
+  interface is at the session layer only. Underneath, blocking work is
   still blocking, and asyncio stops the loop waiting on it.
 - **Offloaded work follows staleness rules**, because the session moves
   while it runs. (1) The coroutine closes over copies (the clip, the attempt,
-  the capture time) and never reads mutable orchestrator state. (2) Anything
+  the capture time) and never reads mutable analysis state. (2) Anything
   compared against the previous state is read fresh at apply, so
   `context_before` is read there and not at submit. (3) Anything the result
   anchors in time uses `captured_at`, never the moment it returned. Breaking
@@ -226,11 +227,16 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   turntable's state, `album` what is on the platter. Each drives the one below
   rather than being handed its output, and reads only its public API. A layer
   may forward a lower one's capability through its own API (`clip()` for
-  identification, the source's health for the loop), but never hand out the
-  lower object itself. **`clip()` is the only forward that passes data**, and
-  adding a second is a design decision rather than a patch: many reasonable
+  identification, `start`/`stop`/`flush` for the lifecycle), but never hand out
+  the lower object itself. **`clip()` is the only forward that passes data**,
+  and adding a second is a design decision rather than a patch: many reasonable
   calls erode the rule faster than one bad one, and a layer 2 whose API is
   layer 1's plus states adds nothing.
+  The source's health (`stalled`, `finished`) is not forwarded at all, though
+  it was: `__main__` builds the source and hands it to `Session`, so the loop
+  reads the flags off the object it already holds rather than through three
+  pass-through properties. Layer 1 still owns the source's lifecycle; the loop
+  only observes it, and never reads audio from it.
   What the layer below cannot determine is passed downward rather than
   returned upward: a `SideExpectation`, since only the tracklist
   distinguishes a run-out groove from an inter-track gap, and whether the noise
@@ -247,7 +253,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   the caller supplies `resolve`. The fuzzy match still happens inside the
   identify task, off the loop, without Discogs entering the layering.
 - **No layer reads the clock. `now` is always a parameter.** The fixtures
-  replay on a virtual clock injected at `Orchestrator.step`, so a layer object
+  replay on a virtual clock injected at `Session.step`, so a layer object
   calling `time.monotonic()` itself silently produces plausible, wrong fixture
   output rather than failing.
 - **Event sinks are the plugin point** (`notify/sinks.py`): anything reacting
@@ -283,7 +289,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   run-out on the last track, distinguished by the tracker's `at_end_of_side`
   signal plus residual surface noise above the adaptive noise floor. Quiet
   playing is distinguished from gap/run-out groove noise by the rolling
-  density of frames above `groove_noise_max_dbfs`. The orchestrator holds a
+  density of frames above `groove_noise_max_dbfs`. The album layer holds a
   run-out event until it persists ~12 s, because a quiet fade can blip into
   run-out and back.
 - **Identify once per track, then track locally:** Record Keeper calls ACRCloud
@@ -317,7 +323,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   track (`overrun_grace_s`). Don't add per-frame or periodic
   re-identification.
 - **A weak match must be reachable from the playhead**
-  (`orchestrator._reachable_from_playhead`): `min_score_in_collection` lets a
+  (`events.album._reachable_from_playhead`): `min_score_in_collection` lets a
   weak fingerprint through on the strength of owning the record, but that only
   confirms the release. Picking the wrong track of the right release is the
   common failure on albums whose tracks share material. So a match below
@@ -383,7 +389,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   anything change" but is too slow to answer "is this a record I bought this
   afternoon". A confident ACR match that no release fuzzy-matches triggers a
   targeted pass instead (the collection listing sorted newest-first, one
-  request plus one per new record). The orchestrator holds the
+  request plus one per new record). The album layer holds the
   identification, re-matching it when `Collection.generation` moves rather
   than spending another ACR call. The targeted pass is additive only.
   Removals wait for the TTL. Keep the full pass on the TTL, because only it

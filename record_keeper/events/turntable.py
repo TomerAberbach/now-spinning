@@ -73,7 +73,7 @@ _TRUE_SILENCE_MAX_FRACTION = 0.2  # ≤ this noisy → genuinely silent
 # Near the track's expected end, a collapse in music-frame density is a gap
 # even when groove noise stays loud and crackle pops above the music threshold;
 # the strict mid-side rules can't see short, noisy gaps. Armed only near the
-# expected end, and the orchestrator's gap holding catches a false fire, so
+# expected end, and layer 3's gap holding catches a false fire, so
 # this catches tight transitions at no cost to correctness.
 _TRACK_END_GAP_WINDOW = 2.5  # judge music density over windows this long
 # Real gaps measure ≤ ~0.04 music density; quiet endings still playing stay
@@ -108,8 +108,8 @@ class Signal(Protocol):
     """The layer-1 interface this machine drives.
 
     ``observe`` is what the machine itself reads. The rest is forwarded
-    through :class:`StateMachine` unchanged, so the layer above can identify
-    what is playing and run its loop without reaching past its neighbour.
+    through :class:`StateMachine` unchanged: the clip the layer above
+    identifies from, and the lifecycle it opens and closes the stack by.
     """
 
     def observe(self, now: float, *, learning: bool) -> Frame: ...
@@ -121,15 +121,6 @@ class Signal(Protocol):
     def start(self) -> None: ...
 
     def stop(self) -> None: ...
-
-    @property
-    def stalled(self) -> bool: ...
-
-    @property
-    def finished(self) -> bool: ...
-
-    @property
-    def overruns(self) -> int: ...
 
 
 @dataclass(frozen=True)
@@ -484,18 +475,6 @@ class StateMachine:
 
     def stop(self) -> None:
         self._signal.stop()
-
-    @property
-    def stalled(self) -> bool:
-        return self._signal.stalled
-
-    @property
-    def finished(self) -> bool:
-        return self._signal.finished
-
-    @property
-    def overruns(self) -> int:
-        return self._signal.overruns
 
     # -- driving --------------------------------------------------------------
 

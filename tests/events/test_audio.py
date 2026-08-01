@@ -152,3 +152,50 @@ def _coarsen_blocks() -> int:
     config = Config()
     after = Signal(config, _Blocks())._coarsen_after()
     return round(after * 1000 / config.audio.block_ms)
+
+
+# -- a capture interface dropping blocks ----------------------------------------
+
+
+class _Dropping(_Blocks):
+    """A source whose dropped-block count the test moves."""
+
+    def __init__(self) -> None:
+        self.overruns = 0
+
+
+def journaled_overruns(tmp_path: Path) -> list[dict[str, Any]]:
+    journal.close()
+    return [
+        json.loads(line)
+        for line in (tmp_path / "session.jsonl").read_text().splitlines()
+        if json.loads(line)["kind"] == "audio.overruns"
+    ]
+
+
+def observing_signal(tmp_path: Path, source: _Blocks) -> Signal:
+    journal.configure().rotate(tmp_path / "session.jsonl")
+    return Signal(Config(), source)
+
+
+def test_dropped_blocks_are_journaled_as_the_count_grows(tmp_path: Path) -> None:
+    source = _Dropping()
+    signal = observing_signal(tmp_path, source)
+
+    source.overruns = 3
+    signal.observe(100.0, learning=False)
+    source.overruns = 5
+    signal.observe(120.0, learning=False)  # inside the reporting interval
+    signal.observe(200.0, learning=False)
+
+    reported = journaled_overruns(tmp_path)
+    assert [(r["total"], r["since_last"]) for r in reported] == [(3, 3), (5, 2)]
+
+
+def test_a_healthy_interface_journals_nothing(tmp_path: Path) -> None:
+    signal = observing_signal(tmp_path, _Dropping())
+
+    signal.observe(100.0, learning=False)
+    signal.observe(500.0, learning=False)
+
+    assert journaled_overruns(tmp_path) == []

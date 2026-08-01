@@ -3,8 +3,8 @@
 An example (``examples/<album>/data.jsonl``) is a journal: the release's
 tracklist, the level trace, and the ground-truth track starts the journal
 itself cannot hold (see docs/journal.md). Rather than reimplement the analysis
-loop, this drives the production :meth:`Orchestrator.run` and stubs only what
-can't run in a test: a virtual clock (``time`` in the orchestrator), the
+loop, this drives the production :meth:`Session.run` and stubs only what
+can't run in a test: a virtual clock (``time`` in the session), the
 audio→level boundary (``band_rms_dbfs`` in ``events.audio`` returns the recorded
 level for the current virtual moment), the audio source (a dummy — its frames
 only feed the stubbed measurement and the ACR stub), ACR itself (returns the
@@ -39,7 +39,7 @@ from record_keeper.events.turntable import StateMachine
 from record_keeper.identify.acrcloud import Identification
 from record_keeper.journal.fixture import Fixture, TruthAcr
 from record_keeper.notify.sinks import EventDispatcher, EventSink
-from record_keeper.orchestrator import Orchestrator
+from record_keeper.session import Session
 
 # The replay clock: one mutable cell the driver advances and the stubs read.
 Clock: TypeAlias = "dict[str, float]"
@@ -163,7 +163,7 @@ class _SlowAcr(_TruthAcr):
 async def _inline(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
     """Stand in for :func:`~record_keeper.thread.to_thread`, without a thread.
 
-    What the orchestrator offloads here is pure and fast — building a clip
+    What the session offloads here is pure and fast — building a clip
     from a dummy source, matching one release — and a real thread would make
     the replay depend on how quickly one happened to get scheduled. Running
     it inline keeps every example reproducible to the block.
@@ -270,7 +270,7 @@ async def drive(
     # one — so the examples that pass none can't drift from their goldens.
     base = InMemoryCollection([fixture.release])
     collection = base if durations is None else TimedCollection(base, durations)
-    orchestrator = Orchestrator(
+    session = Session(
         Config(),
         source,
         collection,
@@ -292,18 +292,18 @@ async def drive(
         mock.patch.object(_durations, "to_thread", _inline),
     ):
         async with collection:
-            await orchestrator.begin()
+            await session.begin()
             try:
                 for tick in range(len(levels)):
                     clock["now"] = tick * block_s
-                    await orchestrator.step(clock["now"])
+                    await session.step(clock["now"])
                     await _settle()
                     if source.finished:
                         break
             finally:
-                await orchestrator.end()
+                await session.end()
 
-    return sink, acr, orchestrator._album._machine
+    return sink, acr, session._album._machine
 
 
 async def simulate(

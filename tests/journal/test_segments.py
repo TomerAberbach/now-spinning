@@ -297,7 +297,7 @@ def test_a_slug_survives_punctuation_and_length() -> None:
 
 async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     """Side A, idle, side B: one record, so one file — driven by the real
-    orchestrator over a real session, not by calling the hooks by hand."""
+    session over a real example, not by calling the hooks by hand."""
     from record_keeper.journal import fixture
     from tests.paths import EXAMPLES
     from tests.replay import _CapturingSink, drive

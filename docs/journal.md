@@ -161,7 +161,7 @@ work on the layer below the journal: changing how levels are measured (band
 edges, block size, a new feature to separate groove noise from quiet music),
 or changing what gets sent to ACR (`sample_s`, `ring_s`, the retry clip).
 Everything downstream of levels and ACR responses (machine, tracker,
-orchestrator, sinks) the journal covers on its own.
+album layer, sinks) the journal covers on its own.
 
 When both exist, `recording.first_block` contains the `t` of the recorder's
 first captured block. The recorder starts before the analysis loop, so the

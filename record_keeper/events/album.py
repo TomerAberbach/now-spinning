@@ -779,20 +779,3 @@ class Album:
         self._machine.flush()
         self._machine.stop()
         await self._events.stop()
-
-    # -- forwarded from the signal ---------------------------------------------
-    #
-    # The loop above uses the source's health to determine when to give up on
-    # it.
-
-    @property
-    def stalled(self) -> bool:
-        return self._machine.stalled
-
-    @property
-    def finished(self) -> bool:
-        return self._machine.finished
-
-    @property
-    def overruns(self) -> int:
-        return self._machine.overruns

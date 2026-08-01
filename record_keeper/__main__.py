@@ -29,8 +29,8 @@ from .identify.acrcloud import AcrClient
 from .journal import records
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
-from .orchestrator import Orchestrator
 from .service import ServiceNotifier
+from .session import Session
 
 if TYPE_CHECKING:
     from .audio.recorder import WavRecorder
@@ -56,7 +56,7 @@ async def _main(argv: list[str] | None = None) -> int:
     acr = _build_acr_client(config)
     event_dispatcher = EventDispatcher(_build_sinks(config))
     source, recorder = _build_audio_source(args, config)
-    orchestrator = Orchestrator(
+    session = Session(
         config,
         source,
         collection,
@@ -65,8 +65,8 @@ async def _main(argv: list[str] | None = None) -> int:
     )
 
     notifier = ServiceNotifier()
-    _install_signal_handlers(orchestrator, notifier, collection)
-    return await _run_session(orchestrator, notifier, acr, recorder, collection)
+    _install_signal_handlers(session, notifier, collection)
+    return await _run_session(session, notifier, acr, recorder, collection)
 
 
 def _configure_logging(verbose: bool) -> None:
@@ -223,7 +223,7 @@ def _build_audio_source(
 
 
 def _install_signal_handlers(
-    orchestrator: Orchestrator,
+    session: Session,
     notifier: ServiceNotifier,
     collection: Collection,
 ) -> None:
@@ -240,7 +240,7 @@ def _install_signal_handlers(
         # is a shutdown it reads the silence as a hung loop and kills the
         # process.
         notifier.stopping()
-        orchestrator.stop()
+        session.stop()
 
     def _handle_refresh_signal(signum: int) -> None:
         journal.write(records.CollectionRefreshRequested(signum=signum))
@@ -255,7 +255,7 @@ def _install_signal_handlers(
 
 
 async def _run_session(
-    orchestrator: Orchestrator,
+    session: Session,
     notifier: ServiceNotifier,
     acr: AcrClient,
     recorder: WavRecorder | None,
@@ -268,7 +268,7 @@ async def _run_session(
             await _start_background_pieces(stack, acr, recorder, collection)
             notifier.ready()
             try:
-                await orchestrator.run(heartbeat=notifier.ping)
+                await session.run(heartbeat=notifier.ping)
             except AudioStalled as stall:
                 # The device is gone, and a restart re-opens it. Report failure
                 # so the service manager restarts the service.

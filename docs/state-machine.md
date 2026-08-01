@@ -118,7 +118,7 @@ same 80% signal for any track. Which of run-out and stopped applies depends on
 the quiet: a stylus looping the run-out groove keeps surface noise above the
 floor, while a lifted needle reads as true silence.
 
-## What transitions mean (orchestrator + tracker)
+## What transitions mean (album layer + tracker)
 
 A `playing → silence` is held, not sent: quiet passages inside a track look
 identical to gaps. The resume decides what it was.
@@ -243,7 +243,7 @@ Identification itself ("identify once per track, then track locally"):
 - A playhead running `overrun_grace_s` past the track's expected end with no
   gap seen means a missed gapless segue: one re-identify per track.
 - A confident match that no collection release fuzzy-matches is what a record
-  bought since startup looks like. So the orchestrator asks the collection for
+  bought since startup looks like. So the album layer asks the collection for
   its newest additions (at most once per `additions_min_interval_s`) and holds
   the identification. If the record
   turns up, the seed comes from that held identification rather than from

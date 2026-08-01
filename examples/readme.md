@@ -9,8 +9,8 @@ Every directory but `screens/` is one recorded listening session:
 - `expected.json` — the webhook event sequence, ACR call count, and final
   state the pipeline must produce for that session.
 
-`tests/test_examples.py` replays every example through the real
-orchestrator/state machine/tracker (ACR stubbed with the ground truth,
+`tests/test_examples.py` replays every example through the real session
+loop/state machine/tracker (ACR stubbed with the ground truth,
 network lookups disabled) and asserts the output matches `expected.json`.
 
 The replay always uses current `Config()` defaults, never the config recorded
@@ -94,6 +94,6 @@ visible.
    matches what actually happened in the session.
 5. Run `uv run pytest tests/test_examples.py` and commit the directory.
 
-After changing state machine/tracker/orchestrator behavior on purpose, re-run
+After changing state machine/tracker/album behavior on purpose, re-run
 the export against the same journal and review the `expected.json` diff; it
 documents exactly how the behavior changed.

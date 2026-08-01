@@ -36,6 +36,13 @@ _COARSE_LEVELS_PER_RECORD = 60
 # coarsely. See :meth:`Signal._trace_shape`.
 _COARSEN_QUIET_MULTIPLE = 2.0
 
+# How often a growing dropped-block count is worth another journal record.
+# PortAudio can only count over/underruns on its callback thread, and they are
+# the signal a USB interface, cable or power supply is on its way out. A
+# failing one drops blocks continuously, though, so the count is reported at a
+# cadence rather than per block.
+_OVERRUN_REPORT_INTERVAL_S = 60.0
+
 
 @dataclass(frozen=True)
 class Frame:
@@ -137,6 +144,9 @@ class Signal:
     def __init__(self, config: Config, source: AudioSource):
         self._config = config
         self._source = source
+        # The source's dropped-block count last journaled, and when.
+        self._overruns_reported = 0
+        self._overruns_reported_at = 0.0
         self._floor = NoiseFloorTracker(
             quiet_threshold_dbfs=config.state.silence_threshold_dbfs
         )
@@ -163,6 +173,7 @@ class Signal:
         not learn from music or from the gaps between tracks. The caller
         determines that, since only it has the playback state.
         """
+        self._report_overruns(now)
         block = self._source.read_latest(
             frames_for(self._config.audio.block_ms / 1000, self._source.sample_rate)
         )
@@ -189,17 +200,20 @@ class Signal:
     def stop(self) -> None:
         self._source.stop()
 
-    @property
-    def stalled(self) -> bool:
-        return self._source.stalled
-
-    @property
-    def finished(self) -> bool:
-        return self._source.finished
-
-    @property
-    def overruns(self) -> int:
-        return self._source.overruns
+    def _report_overruns(self, now: float) -> None:
+        """Journal the source's dropped-block count while it keeps growing."""
+        total = self._source.overruns
+        if total == self._overruns_reported:
+            return
+        if now - self._overruns_reported_at < _OVERRUN_REPORT_INTERVAL_S:
+            return
+        journal.write(
+            records.AudioOverruns(
+                total=total, since_last=total - self._overruns_reported
+            )
+        )
+        self._overruns_reported = total
+        self._overruns_reported_at = now
 
     # -- the level trace ------------------------------------------------------
 
