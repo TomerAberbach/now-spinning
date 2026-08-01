@@ -9,8 +9,6 @@ the record it was asked about.
 
 from __future__ import annotations
 
-import asyncio
-
 from record_keeper.catalog.collection import Match
 from record_keeper.config import Config
 from record_keeper.epoch import Epoch
@@ -85,9 +83,7 @@ def scheduled(sched: IdentifyScheduler) -> Pending:
 
 
 async def settle(sched: IdentifyScheduler) -> None:
-    flight = sched._in_flight
-    if flight is not None:
-        await asyncio.gather(flight.task, return_exceptions=True)
+    await sched.wait_for_answer()
 
 
 async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:

@@ -131,7 +131,7 @@ def test_overrun_with_no_gap_triggers_one_reidentify() -> None:
     assert pending(t).due == 215.0
 
     # A long outro must not retrigger for the same track.
-    t.identify.forget()  # as if the attempt gave up
+    t.identify.stop_asking()  # as if the attempt gave up
     t.album._check_overrun(now=230.0)
 
     assert t.identify.pending is None
@@ -172,11 +172,7 @@ async def identify_once(t: AlbumUnderTest, now: float = 0.0, *, attempt: int = 0
 
 async def settle(t: AlbumUnderTest) -> None:
     """Wait for an identification already on its way, if there is one."""
-    import asyncio
-
-    flight = t.identify._in_flight
-    if flight is not None:
-        await asyncio.gather(flight.task, return_exceptions=True)
+    await t.identify.wait_for_answer()
 
 
 async def poll_identify(t: AlbumUnderTest, now: float) -> None:
@@ -506,7 +502,7 @@ async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found() -> Non
 async def test_spurious_gap_resumes_the_paused_identify_with_its_budget() -> None:
     t = seeded_album()
     t.identify.schedule(0.0, "needle_down")
-    pending(t).attempts = 1
+    t.identify.rejected(0.0)  # one attempt spent
 
     # A quiet passage misread as a gap pauses the identification; the
     # same-track resume restarts it against post-gap audio.

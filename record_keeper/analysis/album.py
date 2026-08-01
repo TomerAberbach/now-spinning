@@ -247,7 +247,7 @@ class Album:
             return
         context_before = self._context_key()
         self._accept(match, ident, now)
-        self._identify.accepted()
+        self._identify.stop_asking()
         await self._settle_seed(now, context_before)
 
     # -- observed durations ---------------------------------------------------
@@ -284,7 +284,7 @@ class Album:
         # identification can be said to have changed anything.
         context_before = self._context_key()
         if await self._accept_identification(answer):
-            self._identify.accepted()
+            self._identify.stop_asking()
             await self._settle_seed(now, context_before)
             return
         # A held gap cannot be proven spurious once nothing is coming to
@@ -391,7 +391,7 @@ class Album:
             # The current span too: run-out and stop anchors under-measure
             # deep fades, and a wrong trusted duration is worse than none.
             self._identify.cancel("playback_ended")
-            self._identify.forget()
+            self._identify.stop_asking()
             self._durations.discard()
 
         if target is State.IDLE:
@@ -593,7 +593,7 @@ class Album:
         await self._flush_pending_run_out(now)
         # Playback context is over, so abandon any pending identification.
         self._identify.cancel("run_out")
-        self._identify.forget()
+        self._identify.stop_asking()
 
     async def _flush_pending_run_out(self, now: float) -> None:
         run_out = self._pending_run_out

@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import traceback
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TypeAlias
 
 from .. import journal
@@ -73,9 +73,15 @@ Context: TypeAlias = "tuple[int, int] | None"
 Resolve: TypeAlias = "Callable[[Identification, Context], Awaitable[Match | None]]"
 
 
-@dataclass
+@dataclass(frozen=True)
 class Pending:
-    """An identification waiting to run: when it's due and attempts so far."""
+    """An identification waiting to run: when it's due and attempts so far.
+
+    Frozen, and replaced rather than edited, because the caller is handed one
+    whenever it asks what is scheduled and holds one across a suspension. A
+    field written from out there would move a due time or refund a spent
+    attempt with nothing to say it had happened.
+    """
 
     due: float
     attempts: int = 0
@@ -162,10 +168,6 @@ class IdentifyScheduler:
     def pending(self) -> Pending | None:
         return self._pending
 
-    @property
-    def in_flight(self) -> bool:
-        return self._in_flight is not None
-
     # -- scheduling ------------------------------------------------------------
 
     def schedule(self, now: float, reason: str, *, delay: float | None = None) -> None:
@@ -189,11 +191,11 @@ class IdentifyScheduler:
         deferred = now + self._config.audio.sample_s
         if deferred <= pending.due:
             return
-        pending.due = deferred
-        pending.deferrals += 1
+        self._pending = replace(pending, due=deferred, deferrals=pending.deferrals + 1)
         journal.write(
             records.IdentifyDeferred(
-                deferrals=pending.deferrals, delay_s=self._config.audio.sample_s
+                deferrals=self._pending.deferrals,
+                delay_s=self._config.audio.sample_s,
             )
         )
 
@@ -241,11 +243,7 @@ class IdentifyScheduler:
         # cancel and re-schedule forever, one call a flap, never reaching the
         # cap that exists to stop that.
         if self._pending is not None:
-            self._pending.attempts = flight.attempt + 1
-
-    def forget(self) -> None:
-        """Abandon any pending identification without touching one in flight."""
-        self._pending = None
+            self._pending = replace(self._pending, attempts=flight.attempt + 1)
 
     # -- going out -------------------------------------------------------------
 
@@ -317,6 +315,17 @@ class IdentifyScheduler:
 
     # -- coming back -----------------------------------------------------------
 
+    async def wait_for_answer(self) -> None:
+        """Wait for the call that is out, if there is one.
+
+        For a caller driving the schedule by hand rather than on the loop's
+        own cadence: ``take`` only ever reports an answer that has already
+        landed, so without this there is nothing to wait on.
+        """
+        flight = self._in_flight
+        if flight is not None:
+            await asyncio.gather(flight.task, return_exceptions=True)
+
     def take(self) -> Answer | None:
         """The answer to an identification that has come back, if any."""
         flight = self._in_flight
@@ -350,8 +359,13 @@ class IdentifyScheduler:
             captured_at=flight.captured_at,
         )
 
-    def accepted(self) -> None:
-        """The caller took the answer, so nothing is waiting on the identifier."""
+    def stop_asking(self) -> None:
+        """Nothing more is wanted from the identifier about this track.
+
+        The answer settled it, or something else did — a collection that grew
+        into the record, playback ending. Either way there is no longer
+        anything for the schedule to be counting down to.
+        """
         self._pending = None
         self._refusal = None
 
@@ -372,21 +386,22 @@ class IdentifyScheduler:
             # the budget is untouched: an attempt spent on a call that reached
             # no fingerprint leaves the track unidentified once the refusal
             # lifts.
-            pending.due = now + refusal.retry_after_s
-            return Waiting(until=pending.due)
-        pending.attempts += 1
-        if pending.attempts >= self._config.identify.identify_max_attempts:
-            journal.write(records.IdentifyGaveUp(attempts=pending.attempts))
+            self._pending = replace(pending, due=now + refusal.retry_after_s)
+            return Waiting(until=self._pending.due)
+        attempts = pending.attempts + 1
+        if attempts >= self._config.identify.identify_max_attempts:
+            journal.write(records.IdentifyGaveUp(attempts=attempts))
             self._pending = None
-            return GaveUp(attempts=pending.attempts)
+            return GaveUp(attempts=attempts)
         # Growing spacing drifts later attempts past an intro that won't
         # fingerprint and into the track proper. The cap keeps the tail of a
         # long budget sampling regularly rather than trailing off.
-        pending.due = now + min(
-            self._config.audio.sample_s * (1 + _RETRY_GROWTH * pending.attempts),
+        due = now + min(
+            self._config.audio.sample_s * (1 + _RETRY_GROWTH * attempts),
             _RETRY_MAX_S,
         )
-        return Retrying(attempts=pending.attempts, due=pending.due)
+        self._pending = replace(pending, attempts=attempts, due=due)
+        return Retrying(attempts=attempts, due=due)
 
     @staticmethod
     def _journal_error(flight: _InFlight) -> None:

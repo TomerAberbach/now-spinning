@@ -16,7 +16,7 @@ from record_keeper.config import Config
 from record_keeper.epoch import Epoch
 from record_keeper.identify.identification import Identification
 from record_keeper.identify.scheduler import Context, IdentifyScheduler
-from tests.fakes import FakeAcrEndpoint, acr_client_against, wait_for_identify
+from tests.fakes import FakeAcrEndpoint, acr_client_against
 
 _QUOTA_EXCEEDED = {"status": {"code": 3003, "msg": "limit exceeded"}}
 _NO_RESULT = {"status": {"code": 1001, "msg": "No result"}}
@@ -41,7 +41,7 @@ def _scheduler_over(client: object) -> IdentifyScheduler:
 async def _attempt(sched: IdentifyScheduler, now: float) -> None:
     """One whole attempt: the clip out, the answer back, the book-keeping."""
     await sched.poll(now, playing=True, prefer=None)
-    await wait_for_identify(sched)
+    await sched.wait_for_answer()
     if sched.take() is not None:
         sched.rejected(now)
 

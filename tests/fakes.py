@@ -8,7 +8,6 @@ than reaching into the album for what it just handed in.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, cast
@@ -171,19 +170,6 @@ def acr_client_against(payload: dict[str, Any]) -> tuple[AcrClient, FakeAcrEndpo
         IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
     )
     return client, endpoint
-
-
-async def wait_for_identify(scheduler: IdentifyScheduler) -> None:
-    """Wait for the call the scheduler has out, if it has one.
-
-    Reaches through to the task because the scheduler has no public way to say
-    "the answer has landed": ``take`` refuses to return anything until the task
-    is already done, so a test with no loop turning underneath it cannot get
-    there any other way.
-    """
-    flight = scheduler._in_flight  # noqa: SLF001
-    if flight is not None:
-        await asyncio.gather(flight.task, return_exceptions=True)
 
 
 class FakeCollection(InMemoryCollection):
