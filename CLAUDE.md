@@ -92,6 +92,9 @@ record_keeper/
                      # + spans.py (SpanRecorder: the track being timed toward
                      #   an observed duration, and which anchors are trusted.
                      #   Album says which moment is which; the span holds it)
+                     # + rematch.py (RematchHold: the one unrecognized
+                     #   identification kept back for a collection that might
+                     #   yet grow into it)
   notify/            # sinks.py (EventSink protocol + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles

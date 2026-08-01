@@ -37,6 +37,7 @@ from ..playback import (
 from ..thread import to_thread
 from .acceptance import Accepted, Rejected, Unrecognized, weigh
 from .audio import Signal
+from .rematch import RematchHold
 from .spans import SpanRecorder
 from .tracker import Resume, Tracker
 from .turntable import SideExpectation, State, StateMachine, Transition
@@ -67,16 +68,6 @@ class _HeldGap:
 
 
 @dataclass
-class _Unmatched:
-    """An identification awaiting a collection that might yet contain it."""
-
-    ident: Identification
-    # The collection generation it failed against. A later one is worth
-    # re-matching against.
-    generation: int
-
-
-@dataclass
 class _HeldRunOut:
     """A run-out held until it survives its confirmation window. A reversion
     to playing within it was a quiet fade, not the run-out."""
@@ -97,9 +88,7 @@ class Album:
         self._config = config
         self._collection = collection
         self._events = events
-        # An identification no collection release matched, held while the
-        # collection re-fetches in case the record is a new one.
-        self._unmatched: _Unmatched | None = None
+        self._rematch = RematchHold(collection)
         self._spans = SpanRecorder(collection)
         self._machine = StateMachine(config.state, Signal(config, source))
         self._tracker = Tracker()
@@ -173,7 +162,7 @@ class Album:
                 # collection's new additions and keep the identification: if
                 # the record turns up, it can be matched without spending
                 # another identify call, while this side is still playing.
-                self._await_new_releases(ident)
+                self._rematch.hold(ident)
                 return False
             case Rejected():
                 return False
@@ -184,7 +173,7 @@ class Album:
         self._epoch += 1
         # Something matched, so an earlier unmatched identification is stale.
         # Re-seeding from it once the collection grows would undo this.
-        self._unmatched = None
+        self._rematch.cancel()
         journal.identified(match.release, match.track)
         # Once per release per journal: the tracklist in force is what the
         # whole timing model rests on, and it is all a replay needs.
@@ -225,37 +214,20 @@ class Album:
 
     # -- unrecognized records -------------------------------------------------
 
-    def _await_new_releases(self, ident: Identification) -> None:
-        if not self._collection.request_additions():
-            return
-        journal.write(
-            records.CollectionAwaitingNew(artist=ident.artist, title=ident.title)
-        )
-        self._unmatched = _Unmatched(
-            ident=ident, generation=self._collection.generation
-        )
-
     async def _poll_new_releases(self, now: float) -> None:
         """Re-match an unrecognized identification against a grown collection."""
-        unmatched = self._unmatched
-        if unmatched is None:
+        ident = self._rematch.due(playing=self._machine.state is State.PLAYING)
+        if ident is None:
             return
-        if self._machine.state is not State.PLAYING:
-            # Whatever was playing is over, so the identification is stale.
-            self._unmatched = None
-            return
-        if self._collection.generation == unmatched.generation:
-            return
-        self._unmatched = None
         match = self._collection.match(
-            unmatched.ident,
+            ident,
             self._config.discogs.match_threshold,
             prefer=self._preferred_context(),
         )
         if match is None:
             return
         context_before = self._context_key()
-        self._accept(match, unmatched.ident, now)
+        self._accept(match, ident, now)
         self._identify.accepted()
         await self._announce_seed(now, context_before)
 
