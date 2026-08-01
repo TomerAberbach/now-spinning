@@ -45,7 +45,7 @@ from record_keeper.notify.eink.screen import (
     bar,
     screen_for,
 )
-from record_keeper.notify.eink.sink import _MAX_PARTIALS, _Timed
+from record_keeper.notify.eink.sink import RefreshPolicy, _Timed
 from record_keeper.notify.eink.status import (
     NEEDLE_DOWN_VERBS,
     STATUS_LABELS,
@@ -200,9 +200,13 @@ class FakeDisplay:
         self.closed = True
 
 
-def sink_with(display: Display, config: EinkConfig | None = None) -> EinkSink:
+def sink_with(
+    display: Display,
+    config: EinkConfig | None = None,
+    policy: RefreshPolicy | None = None,
+) -> EinkSink:
     """A sink over an already-open panel, in whatever orientation it is in."""
-    sink = EinkSink(config or EinkConfig(), display=display)
+    sink = EinkSink(config or EinkConfig(), display=display, policy=policy)
     sink._renderer = Renderer(display.width, display.height, config=sink._config)
     return sink
 
@@ -806,12 +810,9 @@ async def test_the_end_of_side_screen_stands_before_the_panel_blanks() -> None:
     assert sink._blanking is not None  # the blank is owed, not dropped
 
 
-async def test_the_panel_blanks_once_the_end_of_side_hold_elapses(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr("record_keeper.notify.eink.sink._END_OF_SIDE_HOLD_S", 0)
+async def test_the_panel_blanks_once_the_end_of_side_hold_elapses() -> None:
     display = FakeDisplay()
-    sink = sink_with(display)
+    sink = sink_with(display, policy=RefreshPolicy(end_of_side_hold_s=0))
 
     await sink._paint(screen(State.RUN_OUT_GROOVE, playing_event()))
     assert await sink._paint(screen(State.IDLE)) is True
@@ -898,13 +899,14 @@ async def test_ghosting_is_cleared_with_a_full_refresh_after_the_partial_cap() -
     display = FakeDisplay()
     sink = sink_with(display)
 
+    cap = RefreshPolicy().max_partials
     await sink._paint(card(play_offset_ms=0))  # full
-    for i in range(_MAX_PARTIALS):
+    for i in range(cap):
         await sink._paint(card(play_offset_ms=1000 * (i + 1)))
     # The cap is now reached; the next same-track tick flashes to clear ghosting.
     await sink._paint(card(play_offset_ms=999_000))
 
-    assert len(display.partial) == _MAX_PARTIALS
+    assert len(display.partial) == cap
     assert len(display.full) == 2
 
 
@@ -1004,7 +1006,7 @@ def test_a_long_track_stretches_its_ticks_to_fit_the_partial_budget() -> None:
 
     # The fixed cadence would spend the budget partway in and flash mid-track.
     assert interval > 30
-    assert twenty_minutes_s / interval <= _MAX_PARTIALS
+    assert twenty_minutes_s / interval <= RefreshPolicy().max_partials
 
 
 def test_ticks_re_pace_around_partials_already_spent() -> None:
@@ -1017,7 +1019,7 @@ def test_ticks_re_pace_around_partials_already_spent() -> None:
     )
     unspent = sink._progress_interval()
 
-    sink._partials = _MAX_PARTIALS - 5
+    sink._partials = RefreshPolicy().max_partials - 5
 
     assert sink._progress_interval() > unspent
 
@@ -1041,12 +1043,11 @@ async def _wait(pred: Callable[[], bool], timeout: float = 5.0) -> bool:
     return pred()
 
 
-async def test_a_static_screen_sleeps_after_the_grace_period(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr("record_keeper.notify.eink.sink._SLEEP_GRACE_S", 0.05)
+async def test_a_static_screen_sleeps_after_the_grace_period() -> None:
     display = FakeDisplay()
-    sink = EinkSink(EinkConfig(), display=display)
+    sink = EinkSink(
+        EinkConfig(), display=display, policy=RefreshPolicy(sleep_grace_s=0.05)
+    )
 
     await sink.start()
     try:
@@ -1058,12 +1059,11 @@ async def test_a_static_screen_sleeps_after_the_grace_period(
     assert len(display.full) == 1  # drawn once, then slept to spare the panel
 
 
-async def test_a_held_blank_is_not_dropped_by_the_worker(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr("record_keeper.notify.eink.sink._END_OF_SIDE_HOLD_S", 0.2)
+async def test_a_held_blank_is_not_dropped_by_the_worker() -> None:
     display = FakeDisplay()
-    sink = EinkSink(EinkConfig(), display=display)
+    sink = EinkSink(
+        EinkConfig(), display=display, policy=RefreshPolicy(end_of_side_hold_s=0.2)
+    )
 
     await sink.start()
     try:
@@ -1076,12 +1076,11 @@ async def test_a_held_blank_is_not_dropped_by_the_worker(
         await sink.stop()
 
 
-async def test_a_blank_panel_at_startup_sleeps_after_the_grace(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr("record_keeper.notify.eink.sink._SLEEP_GRACE_S", 0.05)
+async def test_a_blank_panel_at_startup_sleeps_after_the_grace() -> None:
     display = FakeDisplay()
-    sink = EinkSink(EinkConfig(), display=display)
+    sink = EinkSink(
+        EinkConfig(), display=display, policy=RefreshPolicy(sleep_grace_s=0.05)
+    )
 
     await sink.start()
     try:

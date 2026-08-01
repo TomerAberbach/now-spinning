@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import time
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -53,37 +54,48 @@ from .typeset import shaping_available
 if TYPE_CHECKING:
     pass
 
-# The manual warns never to partial-refresh indefinitely, so force a full
-# refresh after this many. The bar only ever grows, which already avoids
-# residual images, and a track change usually forces one sooner; this just
-# bounds it.
-_MAX_PARTIALS = 20
-
 # The manual asks for a refresh at least every 24h so a static image can't burn
 # in. Well under that, re-draw the current screen and sleep again.
 _ANTI_BURN_IN_S = 12 * 3600
-
-# How long a static screen stays awake before sleeping. Long enough to outlast
-# inter-track gaps and a side flip without a sleep/wake cycle, short enough that
-# a truly idle panel isn't held powered (the manual's damaging state) for long.
-_SLEEP_GRACE_S = 180
-
-# A just-started track is held on the needle-down screen until it's identified,
-# to avoid a flash to a contextless card. If identification never lands within
-# this, show the unknown-track screen so it isn't stuck there forever.
-_UNIDENTIFIED_GRACE_S = 60
-
-# How long the end-of-side screen stands before the panel is allowed to blank.
-# The run-out settles to idle within seconds, long enough to notice the screen
-# but not to read it, and it is the one screen asking someone to get up and
-# flip the record. Anything that isn't the panel blanking (a flip, a new
-# record) still replaces it at once.
-_END_OF_SIDE_HOLD_S = 120
 
 # How far the bar must already have run for the shown track to count as over
 # once music returns unidentified. Matches the playhead's own confidence
 # threshold: further back than this, the screen may still name what's playing.
 _BAR_DONE_FRACTION = 0.95
+
+
+@dataclass(frozen=True)
+class RefreshPolicy:
+    """How long the sink waits, and how often it may refresh in part.
+
+    Every one of these is a duration the worker sits out or a count it works
+    against, so a test driving the sink has to be able to say something
+    shorter — settings rather than module constants, and read from an object
+    the sink was handed rather than from wherever the name resolves at the
+    moment it is read.
+    """
+
+    # The manual warns never to partial-refresh indefinitely, so force a full
+    # refresh after this many. The bar only ever grows, which already avoids
+    # residual images, and a track change usually forces one sooner; this just
+    # bounds it.
+    max_partials: int = 20
+    # How long a static screen stays awake before sleeping. Long enough to
+    # outlast inter-track gaps and a side flip without a sleep/wake cycle,
+    # short enough that a truly idle panel isn't held powered (the manual's
+    # damaging state) for long.
+    sleep_grace_s: float = 180
+    # A just-started track is held on the needle-down screen until it's
+    # identified, to avoid a flash to a contextless card. If identification
+    # never lands within this, show the unknown-track screen so it isn't stuck
+    # there forever.
+    unidentified_grace_s: float = 60
+    # How long the end-of-side screen stands before the panel is allowed to
+    # blank. The run-out settles to idle within seconds, long enough to notice
+    # the screen but not to read it, and it is the one screen asking someone
+    # to get up and flip the record. Anything that isn't the panel blanking (a
+    # flip, a new record) still replaces it at once.
+    end_of_side_hold_s: float = 120
 
 
 @dataclass(frozen=True)
@@ -97,8 +109,20 @@ class _Timed:
 class EinkSink:
     """Renders playback events to an e-ink panel on a background worker."""
 
-    def __init__(self, config: EinkConfig, *, display: Display | None = None):
+    def __init__(
+        self,
+        config: EinkConfig,
+        *,
+        display: Display | None = None,
+        policy: RefreshPolicy | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self._config = config
+        self._policy = policy or RefreshPolicy()
+        # Everything here is timed against how long a screen has stood, and
+        # there is no caller to take a ``now`` from: the worker wakes on its
+        # own.
+        self._clock = clock
         self._display = display
         self._renderer: Renderer | None = None
         self._pending: Screen | None = None
@@ -223,10 +247,10 @@ class EinkSink:
         tick; with nothing to draw, sleep the panel."""
         job, self._pending = self._pending, None
         if job is not None:
-            self._current = _Timed(job, time.monotonic())
+            self._current = _Timed(job, self._clock())
             drew = await self._paint(job)
-        elif (deferred := self._deferred) is not None and _elapsed_since(
-            deferred.at, _UNIDENTIFIED_GRACE_S
+        elif (deferred := self._deferred) is not None and self._elapsed_since(
+            deferred.at, self._policy.unidentified_grace_s
         ):
             # Identification never landed: show the unknown-track screen.
             drew = await self._paint(deferred.screen, force=True)
@@ -258,12 +282,12 @@ class EinkSink:
     def _wake_interval(self) -> float | None:
         if self._deferred is not None:
             # Wake to show the unknown-track screen when the grace elapses.
-            elapsed = time.monotonic() - self._deferred.at
-            return max(0.0, _UNIDENTIFIED_GRACE_S - elapsed)
+            elapsed = self._clock() - self._deferred.at
+            return max(0.0, self._policy.unidentified_grace_s - elapsed)
         if self._blanking is not None:
             # Wake to blank the panel when the end-of-side hold runs out.
             until = self._end_of_side_hold_until() or 0.0
-            return max(0.0, until - time.monotonic())
+            return max(0.0, until - self._clock())
         if self._asleep:
             # Wake only to re-draw a held image so it can't burn in; a panel
             # that has drawn nothing yet just waits for the next event.
@@ -271,7 +295,7 @@ class EinkSink:
         if self._progressing():
             return self._progress_interval()
         # Awake and static, or blank at startup: sleep once the grace elapses.
-        return _SLEEP_GRACE_S
+        return self._policy.sleep_grace_s
 
     def _progress_interval(self) -> float:
         """How often to advance the bar: the configured cadence, stretched so
@@ -287,7 +311,7 @@ class EinkSink:
         if remaining_s is None:
             return configured
         # Hold one partial back for the bar's completion at the track's end.
-        budget = max(1, _MAX_PARTIALS - self._partials - 1)
+        budget = max(1, self._policy.max_partials - self._partials - 1)
         return max(configured, remaining_s / budget)
 
     def _progress_remaining_s(self) -> float | None:
@@ -297,7 +321,7 @@ class EinkSink:
         progress = bar(self._current.screen)
         if progress is None:
             return None
-        elapsed_ms = progress.elapsed_ms + (time.monotonic() - self._current.at) * 1000
+        elapsed_ms = progress.elapsed_ms + (self._clock() - self._current.at) * 1000
         return max(0.0, (progress.duration_ms - elapsed_ms) / 1000)
 
     def _progressing(self) -> bool:
@@ -323,7 +347,7 @@ class EinkSink:
         card = self._current.screen
         if not isinstance(card, Card) or card.progress is None:
             return None
-        elapsed_ms = int((time.monotonic() - self._current.at) * 1000)
+        elapsed_ms = int((self._clock() - self._current.at) * 1000)
         return replace(card, progress=card.progress.advanced_by(elapsed_ms))
 
     async def _complete_bar(self) -> bool:
@@ -354,12 +378,12 @@ class EinkSink:
         painted = self._painted
         if painted is None or not _is_end_of_side(painted.screen):
             return None
-        return painted.at + _END_OF_SIDE_HOLD_S
+        return painted.at + self._policy.end_of_side_hold_s
 
     def _within_end_of_side_hold(self) -> bool:
         """Whether blanking would cut the end-of-side screen short."""
         until = self._end_of_side_hold_until()
-        return until is not None and time.monotonic() < until
+        return until is not None and self._clock() < until
 
     async def _paint(self, screen: Screen, *, force: bool = False) -> bool:
         """Draw the screen; return whether the panel was actually refreshed.
@@ -386,7 +410,7 @@ class EinkSink:
                     return False  # nothing visible would change; leave the panel
             frame = await to_thread(self._frames.frame, screen)
             await self._refresh(frame, screen, force)
-            self._painted = _Timed(screen, time.monotonic())
+            self._painted = _Timed(screen, self._clock())
             return True
         except Exception as error:
             journal.write(
@@ -408,8 +432,11 @@ class EinkSink:
         if fallback is None:
             return False
         drawn = await self._complete_bar()
-        self._deferred = _Timed(fallback, time.monotonic())
+        self._deferred = _Timed(fallback, self._clock())
         return drawn
+
+    def _elapsed_since(self, at: float, seconds: float) -> bool:
+        return self._clock() - at >= seconds
 
     async def _refresh(self, frame: Frame, screen: Drawable, force: bool) -> None:
         """Draw the frame, partially where the bar's band is all that moved.
@@ -427,17 +454,13 @@ class EinkSink:
             and shown is not None
             and content_key(screen) == content_key(shown)
             and _bar_grew(screen, shown)
-            and self._partials < _MAX_PARTIALS
+            and self._partials < self._policy.max_partials
         ):
             await to_thread(self._panel.render_partial, image, band)
             self._partials += 1
         else:
             await to_thread(self._panel.render_full, image)
             self._partials = 0
-
-
-def _elapsed_since(at: float, seconds: float) -> bool:
-    return time.monotonic() - at >= seconds
 
 
 def _is_end_of_side(screen: Screen) -> bool:
