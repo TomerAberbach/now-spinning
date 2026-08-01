@@ -145,15 +145,28 @@ async def test_a_rejection_with_nothing_waiting_says_so() -> None:
     assert sched.rejected(now=20.0) is None
 
 
-async def test_a_suspended_identification_resumes_on_what_is_left() -> None:
+async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
     sched.rejected(now=10.0)  # one attempt spent
 
-    suspended = sched.suspend()
+    interrupted = sched.interrupt("gap")
     assert sched.pending is None
 
-    assert suspended is not None
-    sched.resume(50.0, suspended)
+    assert interrupted is not None
+    sched.resume(50.0, interrupted)
     assert scheduled(sched).attempts == 1
     assert scheduled(sched).due == 50.0 + Config().audio.sample_s
+
+
+async def test_an_interrupted_call_is_charged_to_the_budget() -> None:
+    # It went out and was paid for, so a side flapping in and out of quiet
+    # cannot interrupt and re-schedule forever without reaching the cap.
+    sched = scheduler()
+    sched.schedule(0.0, "needle_down")
+    await sched.submit(12.0, prefer=None)
+
+    interrupted = sched.interrupt("gap")
+
+    assert interrupted is not None
+    assert interrupted.attempts == 1

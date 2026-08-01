@@ -199,10 +199,45 @@ class IdentifyScheduler:
             )
         )
 
-    def suspend(self) -> Pending | None:
-        """Take the pending identification away, to be resumed or dropped."""
+    def interrupt(self, reason: str) -> Pending | None:
+        """Stop mid-identification, keeping what the budget has left.
+
+        The clip already sent cannot be recalled, so it is dropped and
+        charged; what comes back would describe audio from before whatever
+        interrupted it. What is handed back is the rest of the budget, to
+        resume against fresh audio or to drop — the caller does not learn
+        anything about it either way.
+
+        One call rather than the two it used to be, because the order was
+        load-bearing and invisible: the drop is what charges the budget, so
+        taking the schedule away first quietly refunded the call.
+        """
+        self._cancel(reason)
         pending, self._pending = self._pending, None
         return pending
+
+    def abandon(self, reason: str) -> None:
+        """Drop everything: the call that is out and the schedule behind it.
+
+        For when there is nothing left to identify — the needle lifted, the
+        side ran out — as opposed to :meth:`interrupt`, which expects to come
+        back to it.
+        """
+        self._cancel(reason)
+        self._pending = None
+
+    async def aclose(self) -> None:
+        """Drop what is outstanding and wait for it to actually stop.
+
+        Shutdown, and the one place that waits: :meth:`_cancel` asks the task
+        to stop and does not watch it go, which is right on a loop that keeps
+        running and wrong on one about to end.
+        """
+        flight = self._in_flight
+        self._cancel("shutdown")
+        self._pending = None
+        if flight is not None:
+            await asyncio.gather(flight.task, return_exceptions=True)
 
     def resume(self, now: float, pending: Pending) -> None:
         """Put a suspended identification back on what's left of its budget."""
@@ -218,7 +253,7 @@ class IdentifyScheduler:
             due=now + self._config.audio.sample_s, attempts=pending.attempts
         )
 
-    def cancel(self, reason: str) -> None:
+    def _cancel(self, reason: str) -> None:
         """Drop an identification the session has moved past.
 
         A clip already sent cannot be recalled or paused, and what comes back

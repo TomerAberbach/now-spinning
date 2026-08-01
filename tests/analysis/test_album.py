@@ -353,7 +353,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     await t.identify.submit(0.0, prefer=None)
     await settle(t)
 
-    t.identify.cancel("gap")
+    t.identify.interrupt("gap")
 
     journal.close()
     failures = [

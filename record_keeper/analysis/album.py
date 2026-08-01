@@ -390,8 +390,7 @@ class Album:
             # Playback context is gone, so abandon any pending identification.
             # The current span too: run-out and stop anchors under-measure
             # deep fades, and a wrong trusted duration is worse than none.
-            self._identify.cancel("playback_ended")
-            self._identify.stop_asking()
+            self._identify.abandon("playback_ended")
             self._durations.discard()
 
         if target is State.IDLE:
@@ -430,9 +429,10 @@ class Album:
         # audio and cannot be paused with the rest. Drop it. A spurious gap
         # resumes the schedule against fresh audio, on what is left of the
         # budget the dropped call has already been charged to.
-        self._identify.cancel("gap")
         self._pending_gap = _HeldGap(
-            transition=transition, since=now, interrupted=self._identify.suspend()
+            transition=transition,
+            since=now,
+            interrupted=self._identify.interrupt("gap"),
         )
         journal.write(records.GapHeld())
 
@@ -592,8 +592,7 @@ class Album:
             return
         await self._flush_pending_run_out(now)
         # Playback context is over, so abandon any pending identification.
-        self._identify.cancel("run_out")
-        self._identify.stop_asking()
+        self._identify.abandon("run_out")
 
     async def _flush_pending_run_out(self, now: float) -> None:
         run_out = self._pending_run_out
@@ -658,7 +657,7 @@ class Album:
 
     async def end(self) -> None:
         """Close what :meth:`begin` opened, flushing the level trace."""
-        self._identify.cancel("shutdown")
+        await self._identify.aclose()
         self._machine.flush()
         self._machine.stop()
         await self._reporter.stop()
