@@ -201,6 +201,10 @@ class RefreshingCollection:
     async def refresh_once(self) -> bool:
         """Re-fetch and swap the collection in; False if the fetch failed.
 
+        One of the worker's own passes. Nothing outside calls it while the
+        worker is running: two passes in flight would swap two collections
+        into place in whichever order they happened to finish.
+
         A failure leaves the current releases in place — the caller retries
         well before the TTL, and a stale collection still identifies
         everything owned when the process started.
@@ -221,6 +225,8 @@ class RefreshingCollection:
 
     async def refresh_additions(self) -> bool:
         """Append the collection's newest additions; False if the fetch failed.
+
+        The worker's, like :meth:`refresh_once`, and on the same terms.
 
         Only additive: a release removed from the collection since startup
         stays until the next full pass. Losing a record you no longer own a

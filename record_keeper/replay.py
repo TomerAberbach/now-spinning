@@ -202,6 +202,10 @@ def _outcome(ident: Identification | None) -> IdentifyOutcome:
 # be counted out. Comfortably more than an identification needs to get from
 # submitted to settled, which is what fixes the answer to the block after the
 # one that asked rather than some later one.
+#
+# A pipeline that gains an await needs more of them, and the failure is not
+# silent: an answer landing a block later moves the event times in every
+# example's expected.json, so the suite says so.
 _TURNS_PER_BLOCK = 8
 
 
