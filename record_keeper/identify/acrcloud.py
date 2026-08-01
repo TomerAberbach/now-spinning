@@ -17,14 +17,29 @@ import base64
 import hashlib
 import hmac
 import time
+from dataclasses import dataclass
 from typing import Any, cast
 
 import httpx2
 
 from .. import journal
-from ..config import AcrConfig, OwnedClient, http_timeout
+from ..config import AcrConfig
+from ..http import OwnedClient
 from ..journal import records
-from ..models import Identification
+
+
+@dataclass(frozen=True)
+class Identification:
+    """The parsed, relevant subset of an ACRCloud identify response."""
+
+    title: str
+    artist: str
+    album: str | None
+    acrid: str | None
+    duration_ms: int | None
+    play_offset_ms: int | None
+    score: float | None
+
 
 _ENDPOINT = "/v1/identify"
 _DATA_TYPE = "audio"
@@ -125,15 +140,14 @@ class AcrClient:
         access_key: str,
         access_secret: str,
         *,
-        session: httpx2.AsyncClient | None = None,
+        client: httpx2.AsyncClient | None = None,
     ):
         if not access_key or not access_secret:
             raise ValueError("ACR_ACCESS_KEY and ACR_ACCESS_SECRET are required")
-        self._config = config
         self._access_key = access_key
         self._access_secret = access_secret
         self._url = f"https://{config.host}{_ENDPOINT}"
-        self._http = OwnedClient(session)
+        self._http = OwnedClient(client, timeout_s=config.timeout_s)
         self._cool_off_until = 0.0
 
     async def aclose(self) -> None:
@@ -173,12 +187,7 @@ class AcrClient:
         files = {"sample": ("sample.wav", wav_bytes, "audio/wav")}
         started = time.monotonic()
         try:
-            response = await self._http.session.post(
-                self._url,
-                data=data,
-                files=files,
-                timeout=http_timeout(self._config.timeout_s),
-            )
+            response = await self._http.client.post(self._url, data=data, files=files)
             response.raise_for_status()
             payload = response.json()
         except (httpx2.HTTPError, ValueError) as error:

@@ -37,10 +37,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from record_keeper.catalog.release import Release  # noqa: E402
 from record_keeper.journal import fixture  # noqa: E402
 from record_keeper.journal.reader import read  # noqa: E402
 from record_keeper.journal.records import CollectionRelease  # noqa: E402
-from record_keeper.models import Release  # noqa: E402
 from tests.replay import simulate  # noqa: E402
 
 # Two identifications of the same track this far apart are the record being

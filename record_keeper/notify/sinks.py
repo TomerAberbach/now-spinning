@@ -4,7 +4,7 @@ A sink reacts to playback events: the webhook POSTer, a now-playing display.
 Implement :class:`EventSink`. The dispatcher hands every event to every sink
 and isolates one sink's failure from the rest.
 
-The events themselves are :mod:`record_keeper.models`' playback vocabulary:
+The events themselves are :mod:`record_keeper.events.playback`' vocabulary:
 what happened to the record, not what the level detector measured.
 
 ``handle`` is awaited on the analysis loop and must not block it: slow work
@@ -22,8 +22,8 @@ from collections.abc import Sequence
 from typing import Protocol
 
 from .. import journal
+from ..events.playback import PlaybackEvent
 from ..journal import records
-from ..models import PlaybackEvent
 
 
 class EventSink(Protocol):

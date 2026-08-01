@@ -23,10 +23,11 @@ from typing import TYPE_CHECKING, Any, Self, cast
 
 from .. import journal
 from ..files import write_json
+from ..identify.acrcloud import Identification
 from ..journal import records
-from ..models import Identification, Release
 from ..thread import to_thread
 from .collection import Collection, InMemoryCollection, Match
+from .release import Release
 
 if TYPE_CHECKING:
     from types import TracebackType

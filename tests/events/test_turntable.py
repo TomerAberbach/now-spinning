@@ -3,8 +3,12 @@ from typing import cast
 
 from record_keeper.config import StateConfig
 from record_keeper.events.audio import Frame, Signal, classify
-from record_keeper.events.turntable import SideExpectation, StateMachine
-from record_keeper.models import State, Transition
+from record_keeper.events.turntable import (
+    SideExpectation,
+    State,
+    StateMachine,
+    Transition,
+)
 
 # Fixed floor for deterministic classification. Levels are in-band (see
 # audio/levels.py), so these sit well below broadband readings. With the

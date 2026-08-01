@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from record_keeper.models import PlaybackEvent, PlaybackStarted, TrackStarted
+from record_keeper.events.playback import PlaybackEvent, PlaybackStarted, TrackStarted
 from record_keeper.notify.sinks import EventDispatcher
 
 

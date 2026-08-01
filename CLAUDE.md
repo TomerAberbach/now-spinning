@@ -37,12 +37,13 @@ record_keeper/
                      # audio's cadence, and contains none of the analysis itself
   thread.py          # to_thread: blocking work, off the loop, on daemon threads
   config.py          # pydantic-settings: config.toml + .env, validated at startup
-  models.py          # State enum + Release/Track/Identification/NowPlaying/Transition
   service.py         # sd_notify readiness + watchdog pings (no-op outside systemd)
   files.py           # write_json: the crash-safe write every on-disk cache uses
+  http.py            # the process's one HTTP client, and the per-phase deadlines
   audio/             # capture (ring buffer), levels (in-band dBFS + noise floor), sampler,
                      # source_file.py (WAV replay), recorder.py (--record: live capture to WAV)
   identify/          # acrcloud.py: HMAC-signed multipart identify request (no SDK)
+                     #   and Identification, the parsed subset of its response
                      # + scheduler.py (when to ask, retries/deferrals/cancellation,
                      #   and whether an answer still applies)
   catalog/           # collection.py (the Collection protocol every caller depends on,
@@ -54,6 +55,7 @@ record_keeper/
                      #   TimedCollection: the overlay and where a measurement is taken)
                      # discogs.py is the Discogs API alone (fetch/cache), and knows
                      #   nothing about matching + tracklist.py (parse positions/durations)
+                     # + release.py (Release/Track, what a collection holds)
   journal/           # the session journal (see docs/journal.md): records.py (one
                      # frozen dataclass per kind, each with its log level and
                      # its terminal rendering) + writer.py (JSONL + logger,
@@ -65,11 +67,15 @@ record_keeper/
                      # and reading only its neighbour's public API:
                      # audio.py (layer 1: the source, level measurement, the
                      #   noise floor, frame classification, the level trace),
-                     # turntable.py (layer 2: transition rules alone, and drives
-                     #   layer 1 so the floor learns in the right states),
+                     # turntable.py (layer 2: State/Transition and the
+                     #   transition rules alone, and drives layer 1 so the
+                     #   floor learns in the right states),
                      # album.py (layer 3: held gaps/run-outs, duration spans,
                      #   the unmatched-collection hold, and the playback events
-                     #   sinks receive) + tracker.py (local playhead)
+                     #   sinks receive) + tracker.py (local playhead, NowPlaying)
+                     # + playback.py (PlaybackEvent and its kinds: what sinks
+                     #   receive. Its own module because album.py produces them
+                     #   but reads notify.sinks, which consumes them)
   notify/            # sinks.py (EventSink protocol + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles

@@ -17,7 +17,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, ClassVar, cast
 
-from ..models import Release, Track
+from ..catalog.release import Release, Track
 
 # Journal schema version, carried on session.started. Bumped only when an
 # existing kind changes incompatibly; new kinds and new optional fields are

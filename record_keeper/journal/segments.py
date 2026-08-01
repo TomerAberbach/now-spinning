@@ -29,7 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..models import Release, Track
+from ..catalog.release import Release, Track
 from . import records
 from .writer import commit, configure, current, hold, prune, rename, rotate, write
 

@@ -14,9 +14,10 @@ from record_keeper.catalog.durations import (
     format_report,
 )
 from record_keeper.catalog.refresh import RefreshingCollection
+from record_keeper.catalog.release import Release, Track
 from record_keeper.config import DiscogsConfig
+from record_keeper.identify.acrcloud import Identification
 from record_keeper.journal import fixture
-from record_keeper.models import Identification, Release, Track
 from tests.paths import EXAMPLES
 from tests.replay import simulate
 

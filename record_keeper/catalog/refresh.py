@@ -31,11 +31,12 @@ from typing import TYPE_CHECKING, Self
 
 from .. import journal
 from ..config import DiscogsConfig
+from ..identify.acrcloud import Identification
 from ..journal import records
-from ..models import Identification, Release
 from ..thread import to_thread
 from .collection import Collection, InMemoryCollection, Match
 from .discogs import fetch_collection, fetch_new_releases, save_cache
+from .release import Release
 
 if TYPE_CHECKING:
     from types import TracebackType

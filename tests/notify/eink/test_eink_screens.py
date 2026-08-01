@@ -30,15 +30,15 @@ pytest.importorskip("PIL")
 from PIL.Image import Image
 
 from record_keeper.config import EinkConfig
-from record_keeper.models import (
+from record_keeper.events.playback import (
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
-    State,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
 )
+from record_keeper.events.turntable import State
 from record_keeper.notify.eink import Held, Renderer, screen_for
 from tests import goldens
 from tests.paths import EXAMPLES

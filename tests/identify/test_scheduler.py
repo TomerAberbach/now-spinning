@@ -13,13 +13,13 @@ import asyncio
 
 from record_keeper.catalog.collection import Match
 from record_keeper.config import Config
+from record_keeper.identify.acrcloud import Identification
 from record_keeper.identify.scheduler import (
     Answer,
     Context,
     IdentifyScheduler,
     Pending,
 )
-from record_keeper.models import Identification
 
 IDENT = Identification(
     title="One",

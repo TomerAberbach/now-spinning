@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..models import Release
+from ..catalog.release import Release
 from .reader import read
 from .records import CollectionRelease, Levels, Record, detail, track_label
 from .writer import dumps, entry

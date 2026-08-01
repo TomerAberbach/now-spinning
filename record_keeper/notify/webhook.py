@@ -15,9 +15,10 @@ from typing import Any
 import httpx2
 
 from .. import journal
-from ..config import OwnedClient, WebhookConfig, http_timeout
+from ..config import WebhookConfig
+from ..events.playback import PlaybackEvent, TrackEnded, TrackIdentified
+from ..http import OwnedClient
 from ..journal import records
-from ..models import PlaybackEvent, TrackEnded, TrackIdentified
 
 
 def _event_object(event: PlaybackEvent) -> dict[str, Any]:
@@ -59,10 +60,10 @@ class WebhookSink:
     """
 
     def __init__(
-        self, config: WebhookConfig, *, session: httpx2.AsyncClient | None = None
+        self, config: WebhookConfig, *, client: httpx2.AsyncClient | None = None
     ):
         self._config = config
-        self._http = OwnedClient(session)
+        self._http = OwnedClient(client, timeout_s=config.timeout_s)
         self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
 
@@ -114,9 +115,7 @@ class WebhookSink:
         delay = self._config.backoff_base_s
         for attempt in range(1, self._config.max_retries + 1):
             try:
-                response = await self._http.session.post(
-                    url, json=payload, timeout=http_timeout(self._config.timeout_s)
-                )
+                response = await self._http.client.post(url, json=payload)
                 response.raise_for_status()
                 journal.write(
                     records.WebhookPosted(event=_event_type(payload), attempt=attempt)

@@ -16,14 +16,44 @@ arrives as a :class:`SideExpectation` from the layer above.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum, auto
+from datetime import UTC, datetime
+from enum import Enum, StrEnum, auto
 from typing import Protocol
 
 from .. import journal
 from ..config import StateConfig
 from ..journal import records
-from ..models import State, Transition
 from .audio import DensityMeter, Frame, RollingDensity
+
+
+class State(StrEnum):
+    """Playback states the turntable can be in.
+
+    A ``StrEnum`` serializes to JSON and both compares against and emits the
+    plain lowercase name used in webhook payloads.
+    """
+
+    IDLE = "idle"
+    NEEDLE_DOWN = "needle_down"
+    PLAYING = "playing"
+    # Quiet during playback: between tracks, or after the side's last track.
+    SILENCE = "silence"
+    RUN_OUT_GROOVE = "run_out_groove"
+    STOPPED = "stopped"
+
+
+@dataclass(frozen=True)
+class Transition:
+    """An accepted move between two states at a moment in time."""
+
+    prev: State
+    next: State
+    at: datetime
+
+    @staticmethod
+    def now(prev: State, next: State) -> Transition:
+        return Transition(prev=prev, next=next, at=datetime.now(UTC))
+
 
 # The noise floor is what the system sounds like when nothing is playing, so it
 # learns only in these states. Otherwise inter-track gaps would inflate it

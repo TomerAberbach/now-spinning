@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Protocol, Self
 
-from ..models import Identification, Release, Track
+from ..identify.acrcloud import Identification
+from .release import Release, Track
 
 if TYPE_CHECKING:
     from types import TracebackType

@@ -23,7 +23,6 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-import httpx2
 from dotenv import load_dotenv
 from pydantic import (
     BaseModel,
@@ -34,36 +33,6 @@ from pydantic import (
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-
-def http_timeout(seconds: float) -> httpx2.Timeout:
-    """A ``timeout_s`` setting as the four deadlines HTTP actually has.
-
-    The number is a bound on each phase separately — connecting (name
-    resolution included), writing the request, reading the response, and
-    waiting for a free connection — rather than on the exchange as a whole.
-    A call can therefore run to just under four times it before every
-    deadline has been given its due.
-    """
-    return httpx2.Timeout(seconds)
-
-
-class OwnedClient:
-    """An HTTP client, and whether closing it is ours to do.
-
-    Everything here that talks HTTP keeps one client for the process rather
-    than a connection per call, since a fresh one pays for DNS and a TLS
-    handshake on a Pi every time. A caller may pass its own in instead, and
-    that one is not ours to close: it gets handed back open.
-    """
-
-    def __init__(self, session: httpx2.AsyncClient | None):
-        self.session = session or httpx2.AsyncClient()
-        self._ours = session is None
-
-    async def aclose(self) -> None:
-        if self._ours:
-            await self.session.aclose()
 
 
 class AudioConfig(BaseModel):

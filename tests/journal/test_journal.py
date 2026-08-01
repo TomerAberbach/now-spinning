@@ -321,8 +321,8 @@ def _restore_default_journal() -> Iterator[None]:
 
 
 def a_fixture(**overrides: Any) -> Fixture:
+    from record_keeper.catalog.release import Release, Track
     from record_keeper.journal.fixture import TruthAcr
-    from record_keeper.models import Release, Track
 
     return Fixture(
         release=Release(

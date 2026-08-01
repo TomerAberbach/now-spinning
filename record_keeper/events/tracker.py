@@ -10,14 +10,64 @@ drop), it flags a re-identify for a fresh ACR call.
 from __future__ import annotations
 
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 from typing import Any
 
 from .. import journal
 from ..catalog.collection import Match
+from ..catalog.release import Release, Track
+from ..identify.acrcloud import Identification
 from ..journal import records
-from ..models import Identification, NowPlaying
+
+
+@dataclass
+class NowPlaying:
+    """The currently-resolved music context, tracked locally between IDs.
+
+    The playhead is the single ``started_at`` anchor; offsets derive from it
+    at read time, never stored (two copies could drift).
+    """
+
+    release: Release
+    track: Track
+    started_at: float  # *monotonic* moment the track began, not wall-clock
+    match_score: float | None = None
+    acrid: str | None = None
+    # The track duration comes from ACR rather than Discogs. ACR may have
+    # matched a different edit, so it arms the timing model but never advances
+    # tracks locally.
+    duration_seeded: bool = False
+
+    def snapshot(self, *, play_offset_ms: int) -> dict[str, Any]:
+        """A JSON-ready view for webhook payloads."""
+        nxt = self.release.track_after(self.track)
+        return {
+            "artist": self.release.artist,
+            "release_title": self.release.title,
+            "discogs_release_id": self.release.discogs_id,
+            "side": self.track.side,
+            "track_position": self.track.position,
+            "track_index": self.track.index,
+            "track_title": self.track.title,
+            "play_offset_ms": play_offset_ms,
+            "duration_ms": self.track.duration_ms,
+            "acrid": self.acrid,
+            "match_score": self.match_score,
+            "cover_image": self.release.cover_image,
+            "next_track": (
+                {
+                    "side": nxt.side,
+                    "track_position": nxt.position,
+                    "track_index": nxt.index,
+                    "track_title": nxt.title,
+                    "duration_ms": nxt.duration_ms,
+                }
+                if nxt is not None
+                else None
+            ),
+        }
+
 
 # Treat a resume before this fraction of the current track's expected duration
 # has played as an intra-track quiet passage, not a track boundary.

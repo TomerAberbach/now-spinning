@@ -98,7 +98,6 @@ class FakeAcrEndpoint:
         url: str,
         data: dict[str, str],
         files: dict[str, Any],
-        timeout: Any,
     ) -> SimpleNamespace:
         self.requests += 1
         return SimpleNamespace(
@@ -109,7 +108,7 @@ class FakeAcrEndpoint:
 def client_against(payload: dict[str, Any]) -> tuple[AcrClient, FakeAcrEndpoint]:
     endpoint = FakeAcrEndpoint(payload)
     client = AcrClient(
-        AcrConfig(), "key", "secret", session=cast("httpx2.AsyncClient", endpoint)
+        AcrConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
     )
     return client, endpoint
 

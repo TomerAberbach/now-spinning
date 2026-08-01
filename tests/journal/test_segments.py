@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 
 from record_keeper import journal
+from record_keeper.catalog.release import Release, Track
 from record_keeper.config import Config
 from record_keeper.journal import records
 from record_keeper.journal.segments import JournalSegmenter, slug
-from record_keeper.models import Release, Track
 
 MARBLED = Release(
     discogs_id=1,

@@ -1,8 +1,9 @@
 """The local playhead's side/track-position signals for the state machine."""
 
 from record_keeper.catalog.collection import Match
-from record_keeper.events.tracker import Tracker
-from record_keeper.models import Identification, NowPlaying, Release, Track
+from record_keeper.catalog.release import Release, Track
+from record_keeper.events.tracker import NowPlaying, Tracker
+from record_keeper.identify.acrcloud import Identification
 
 RELEASE = Release(
     discogs_id=1,

@@ -12,15 +12,15 @@ from PIL.Image import Image
 from PIL.ImageDraw import ImageDraw
 
 from record_keeper.config import EinkConfig
-from record_keeper.models import (
+from record_keeper.events.playback import (
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
-    State,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
 )
+from record_keeper.events.turntable import State
 from record_keeper.notify.eink import (
     Card,
     EinkSink,

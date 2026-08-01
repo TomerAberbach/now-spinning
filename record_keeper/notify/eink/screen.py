@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
-from ...models import (
+from ...events.playback import (
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,

@@ -28,8 +28,8 @@ from typing import TYPE_CHECKING
 
 from ... import journal
 from ...config import EinkConfig
+from ...events.playback import PlaybackEnded, PlaybackEvent
 from ...journal import records
-from ...models import PlaybackEnded, PlaybackEvent
 from ...thread import to_thread
 from .display import Display, WaveshareDisplay
 from .render import Frame, Renderer

@@ -34,10 +34,11 @@ from record_keeper.audio import Pcm
 from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.catalog.durations import DurationCache, TimedCollection
 from record_keeper.config import Config
+from record_keeper.events.playback import PlaybackEvent
 from record_keeper.events.turntable import StateMachine
+from record_keeper.identify.acrcloud import Identification
 from record_keeper.journal.fixture import Fixture, TruthAcr
 from record_keeper.journal.segments import JournalSegmenter
-from record_keeper.models import Identification, PlaybackEvent
 from record_keeper.notify.sinks import EventDispatcher, EventSink
 from record_keeper.orchestrator import Orchestrator
 

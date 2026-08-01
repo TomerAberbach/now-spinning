@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
+from record_keeper.catalog.release import Release, Track
 from record_keeper.journal import fixture
-from record_keeper.models import Release, Track
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 from tests.replay import _TruthAcr, simulate
 

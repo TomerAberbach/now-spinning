@@ -7,7 +7,7 @@ import httpx2
 from pydantic import HttpUrl
 
 from record_keeper.config import WebhookConfig
-from record_keeper.models import PlaybackEnded, TrackIdentified
+from record_keeper.events.playback import PlaybackEnded, TrackIdentified
 from record_keeper.notify.webhook import WebhookSink, build_payload
 
 TRACK_CONTEXT = {"artist": "Chet Baker", "track_title": "Let's Get Lost"}
@@ -61,7 +61,7 @@ async def test_stop_leaves_a_borrowed_client_open() -> None:
             self.closed = True
 
     client = FakeClient()
-    sink = WebhookSink(ENABLED, session=cast("httpx2.AsyncClient", client))
+    sink = WebhookSink(ENABLED, client=cast("httpx2.AsyncClient", client))
 
     await sink.stop()
 

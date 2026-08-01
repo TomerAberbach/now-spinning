@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from ..models import Track
+from .release import Track
 
 # A Discogs position is typically a side letter followed by a number ("A1",
 # "B12"), but vinyl also uses bare numbers, dotted forms ("1-1"), and CD-style

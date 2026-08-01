@@ -7,8 +7,8 @@ import pytest
 import record_keeper.catalog.refresh as refresh
 from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.catalog.refresh import RefreshingCollection
+from record_keeper.catalog.release import Release, Track
 from record_keeper.config import DiscogsConfig
-from record_keeper.models import Release, Track
 
 OWNED = Release(
     discogs_id=1,

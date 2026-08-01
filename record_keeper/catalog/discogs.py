@@ -20,8 +20,8 @@ from .. import journal
 from ..config import DiscogsConfig
 from ..files import write_json
 from ..journal import records
-from ..models import Release, Track
 from .collection import InMemoryCollection
+from .release import Release, Track
 from .tracklist import build_tracks
 
 
