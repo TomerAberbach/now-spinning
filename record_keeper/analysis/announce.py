@@ -1,0 +1,91 @@
+"""State vocabulary in, sink vocabulary out.
+
+A state is how the pipeline models playback. What a sink receives is what
+happened to the record, and the two do not line up at the boundaries: the
+run-out and a stop both end a track, a stop and the idle that follows it are
+one ending rather than two, and a resume onto a track the playhead already
+holds is a start and an identification, because a tracklist determines it as
+surely as a fingerprint would.
+
+Translating between them takes memory of what the sinks have already been
+told — a track that was never announced cannot end — so that much state lives
+here. Nothing else does: whether a transition is worth reporting at all is
+decided before it arrives.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from ..notify.sinks import EventDispatcher
+from ..playback import (
+    PlaybackEnded,
+    PlaybackStarted,
+    TrackEnded,
+    TrackIdentified,
+    TrackStarted,
+)
+from .tracker import Tracker
+from .turntable import State, Transition
+
+
+class Announcer:
+    """What the sinks have been told, and what a transition adds to it."""
+
+    def __init__(self, events: EventDispatcher, tracker: Tracker):
+        self._events = events
+        self._tracker = tracker
+        # Whether a track and a side are currently open, so an ending is
+        # announced once however many states the machine passes through to
+        # get there.
+        self._track_open = False
+        self._playing = False
+
+    async def start(self) -> None:
+        """Open the sinks, ready to be told things."""
+        await self._events.start()
+
+    async def stop(self) -> None:
+        """Close what :meth:`start` opened."""
+        await self._events.stop()
+
+    async def emit(self, transition: Transition, now: float) -> None:
+        """Report what a transition means, in the vocabulary the sinks use."""
+        target, at = transition.next, transition.at
+        if target is State.NEEDLE_DOWN:
+            self._playing = True
+            await self._events.dispatch(PlaybackStarted(occurred_at=at))
+        elif target is State.PLAYING:
+            self._track_open = True
+            await self._events.dispatch(TrackStarted(occurred_at=at))
+            await self.announce_track(at, now)
+        elif target is State.SILENCE:
+            await self._end_track(at, side_ended=False)
+        elif target is State.RUN_OUT_GROOVE:
+            await self._end_track(at, side_ended=True)
+        else:  # stopped, idle: the needle is off the record either way
+            await self._end_track(at, side_ended=True)
+            if self._playing:
+                self._playing = False
+                await self._events.dispatch(PlaybackEnded(occurred_at=at))
+
+    async def announce_track(
+        self, at: datetime, now: float, *, corrects: bool = False
+    ) -> None:
+        """Report what is playing, if it has been determined yet.
+
+        Sourced from the playhead, which a local advance seeds as completely
+        as an identification does, and ``fingerprint_id`` tells them apart.
+        """
+        snapshot = self._tracker.current_snapshot(now=now)
+        if snapshot is None:
+            return
+        await self._events.dispatch(
+            TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
+        )
+
+    async def _end_track(self, at: datetime, *, side_ended: bool) -> None:
+        if not self._track_open:
+            return
+        self._track_open = False
+        await self._events.dispatch(TrackEnded(occurred_at=at, side_ended=side_ended))

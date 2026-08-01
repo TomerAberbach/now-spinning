@@ -124,8 +124,8 @@ def _already_playing(album: Album) -> None:
     a track, which is what tells an ending it has something to end. These
     tests start from the middle, so they have to say so.
     """
-    album._playing = True
-    album._track_open = True
+    album._announce._playing = True
+    album._announce._track_open = True
 
 
 async def gap_at(album: Album, now: float) -> None:

@@ -27,15 +27,9 @@ from ..identify.identification import Identification, Identifier
 from ..identify.scheduler import Answer, IdentifyScheduler, Pending
 from ..journal import records
 from ..notify.sinks import EventDispatcher
-from ..playback import (
-    PlaybackEnded,
-    PlaybackStarted,
-    TrackEnded,
-    TrackIdentified,
-    TrackStarted,
-)
 from ..thread import to_thread
 from .acceptance import Accepted, Rejected, Unrecognized, weigh
+from .announce import Announcer
 from .audio import Signal
 from .rematch import RematchHold
 from .spans import SpanRecorder
@@ -87,16 +81,11 @@ class Album:
     ):
         self._config = config
         self._collection = collection
-        self._events = events
         self._rematch = RematchHold(collection)
         self._spans = SpanRecorder(collection)
         self._machine = StateMachine(config.state, Signal(config, source))
         self._tracker = Tracker()
-        # Whether a track and a side are currently open, so an ending is
-        # announced once however many states the machine passes through to
-        # get there.
-        self._track_open = False
-        self._playing = False
+        self._announce = Announcer(events, self._tracker)
         self._pending_gap: _HeldGap | None = None
         self._pending_run_out: _HeldRunOut | None = None
         # Context already overrun-checked, so one overrun triggers one
@@ -206,7 +195,7 @@ class Album:
         if self._context_key() != context_before:
             # A later answer replacing an earlier conclusion is a correction, not
             # the fulfilment of the TrackStarted that opened this track.
-            await self._announce_track(
+            await self._announce.announce_track(
                 datetime.now(UTC), now, corrects=context_before is not None
             )
         elif context_before is not None:
@@ -375,7 +364,7 @@ class Album:
             # false alarm, and nothing came off the shelf.
             journal.playback_ended(played=transition.prev is not State.NEEDLE_DOWN)
 
-        await self._emit(transition, now)
+        await self._announce.emit(transition, now)
 
     def _reset_tracking(self) -> None:
         """Forget the record that was on. The same one played again gets fresh
@@ -431,7 +420,7 @@ class Album:
             self._spans.began(self._tracker.now_playing)
         await self._flush_pending_gap(now)
         self._schedule_after_resume(result, now)
-        await self._emit(transition, now)
+        await self._announce.emit(transition, now)
 
     def _advance_on_resume(self, now: float) -> Resume:
         """Move the playhead across the gap and report what the move was."""
@@ -521,9 +510,9 @@ class Album:
             return
         self._pending_gap = None
         journal.write(records.GapFlushed(with_resume=gap.resume is not None))
-        await self._emit(gap.transition, now)
+        await self._announce.emit(gap.transition, now)
         if gap.resume is not None:
-            await self._emit(gap.resume, now)
+            await self._announce.emit(gap.resume, now)
 
     async def _resolve_held_resume(
         self, now: float, context_before: tuple[int, int] | None
@@ -578,7 +567,7 @@ class Album:
         journal.write(records.RunOutConfirmed())
         # The gap that led into the run-out was real, so it goes first.
         await self._flush_pending_gap(now)
-        await self._emit(run_out.transition, now)
+        await self._announce.emit(run_out.transition, now)
         # The side is over, and its last track gets no observed duration:
         # run-out anchors under-measure deep fades.
         self._spans.dropped()
@@ -605,57 +594,6 @@ class Album:
             return (key[0], key[1] + 1)
         return key
 
-    # -- reporting -------------------------------------------------------------
-
-    async def _emit(self, transition: Transition, now: float) -> None:
-        """Report what a transition means, in the vocabulary the sinks use.
-
-        A state is how the pipeline models playback, while a sink receives what
-        happened to the record. The two differ at the boundaries: the
-        run-out and a stop both end a track, a stop and the idle that follows
-        it are one ending rather than two, and a resume onto a track the
-        playhead already holds is a start and an identification, because a
-        tracklist determines it as surely as a fingerprint would.
-        """
-        target, at = transition.next, transition.at
-        if target is State.NEEDLE_DOWN:
-            self._playing = True
-            await self._events.dispatch(PlaybackStarted(occurred_at=at))
-        elif target is State.PLAYING:
-            self._track_open = True
-            await self._events.dispatch(TrackStarted(occurred_at=at))
-            await self._announce_track(at, now)
-        elif target is State.SILENCE:
-            await self._end_track(at, side_ended=False)
-        elif target is State.RUN_OUT_GROOVE:
-            await self._end_track(at, side_ended=True)
-        else:  # stopped, idle: the needle is off the record either way
-            await self._end_track(at, side_ended=True)
-            if self._playing:
-                self._playing = False
-                await self._events.dispatch(PlaybackEnded(occurred_at=at))
-
-    async def _end_track(self, at: datetime, *, side_ended: bool) -> None:
-        if not self._track_open:
-            return
-        self._track_open = False
-        await self._events.dispatch(TrackEnded(occurred_at=at, side_ended=side_ended))
-
-    async def _announce_track(
-        self, at: datetime, now: float, *, corrects: bool = False
-    ) -> None:
-        """Report what is playing, if it has been determined yet.
-
-        Sourced from the playhead, which a local advance seeds as completely
-        as an identification does, and ``fingerprint_id`` tells them apart.
-        """
-        snapshot = self._tracker.current_snapshot(now=now)
-        if snapshot is None:
-            return
-        await self._events.dispatch(
-            TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
-        )
-
     # -- driving ---------------------------------------------------------------
 
     async def step(self, now: float) -> None:
@@ -679,7 +617,7 @@ class Album:
     async def begin(self) -> None:
         """Open the source and the sinks, ready for the first :meth:`step`."""
         self._machine.start()
-        await self._events.start()
+        await self._announce.start()
         journal.write(records.SessionRunning(state=self._machine.state.value))
 
     async def end(self) -> None:
@@ -687,4 +625,4 @@ class Album:
         self._identify.cancel("shutdown")
         self._machine.flush()
         self._machine.stop()
-        await self._events.stop()
+        await self._announce.stop()

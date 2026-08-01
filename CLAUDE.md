@@ -95,6 +95,9 @@ record_keeper/
                      # + rematch.py (RematchHold: the one unrecognized
                      #   identification kept back for a collection that might
                      #   yet grow into it)
+                     # + announce.py (Announcer: state vocabulary in, sink
+                     #   vocabulary out, and the memory of what the sinks have
+                     #   already been told that the translation needs)
   notify/            # sinks.py (EventSink protocol + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
