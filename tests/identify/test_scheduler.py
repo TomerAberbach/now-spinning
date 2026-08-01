@@ -13,6 +13,7 @@ import asyncio
 
 from record_keeper.catalog.collection import Match
 from record_keeper.config import Config
+from record_keeper.epoch import Epoch
 from record_keeper.identify.identification import (
     Identification,
     IdentifyOutcome,
@@ -48,7 +49,10 @@ class _Identifier:
 
 
 def scheduler(
-    identifier: _Identifier | None = None, *, match: Match | None = None
+    identifier: _Identifier | None = None,
+    *,
+    match: Match | None = None,
+    epoch: Epoch | None = None,
 ) -> IdentifyScheduler:
     async def resolve(ident: Identification, prefer: Context) -> Match | None:
         return match
@@ -57,13 +61,17 @@ def scheduler(
         return b"wav"
 
     return IdentifyScheduler(
-        Config(), identifier or _Identifier(), clip=clip, resolve=resolve
+        Config(),
+        identifier or _Identifier(),
+        clip=clip,
+        resolve=resolve,
+        epoch=epoch or Epoch(),
     )
 
 
-def answered(sched: IdentifyScheduler, *, epoch: int) -> Answer:
+def answered(sched: IdentifyScheduler) -> Answer:
     """The answer waiting on the scheduler."""
-    answer = sched.take(epoch=epoch)
+    answer = sched.take()
     assert answer is not None
     return answer
 
@@ -84,29 +92,32 @@ async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
     """Never the moment it came back: the offset is measured against the clip it was
     sent, so the reply's own time would slide every track start later."""
     sched = scheduler()
-    await sched.submit(100.0, prefer=None, epoch=1)
+    await sched.submit(100.0, prefer=None)
     await settle(sched)
 
-    answer = answered(sched, epoch=1)
+    answer = answered(sched)
     assert answer.captured_at == 100.0
     assert answer.ident is IDENT
 
 
 async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:
-    sched = scheduler()
-    await sched.submit(100.0, prefer=None, epoch=1)
+    epoch = Epoch()
+    sched = scheduler(epoch=epoch)
+    await sched.submit(100.0, prefer=None)
     await settle(sched)
 
-    assert sched.take(epoch=2) is None
+    epoch.bump()  # a needle drop, a seed: whatever was asked about is gone
+
+    assert sched.take() is None
 
 
 async def test_nothing_comes_back_before_the_call_does() -> None:
     sched = scheduler()
-    await sched.submit(0.0, prefer=None, epoch=0)
+    await sched.submit(0.0, prefer=None)
 
-    assert sched.take(epoch=0) is None  # still on the network
+    assert sched.take() is None  # still on the network
     await settle(sched)
-    assert sched.take(epoch=0) is not None
+    assert sched.take() is not None
 
 
 async def test_a_rejected_answer_keeps_the_budget_moving() -> None:

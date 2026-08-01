@@ -20,6 +20,7 @@ from .analysis.turntable import StateMachine
 from .audio.capture import AudioSource, AudioStalled
 from .catalog.collection import Collection
 from .config import Config
+from .epoch import Epoch
 from .identify.identification import Identifier
 from .identify.scheduler import IdentifyScheduler
 from .journal import records
@@ -41,6 +42,7 @@ def build_album(
     who does the constructing, not who does the reading.
     """
     machine = StateMachine(config.state, Signal(config, source))
+    epoch = Epoch()
     return Album(
         config,
         machine,
@@ -53,9 +55,11 @@ def build_album(
             identifier,
             clip=machine.clip,
             resolve=collection_resolver(collection, config),
+            epoch=epoch,
         ),
         collection,
         events,
+        epoch,
     )
 
 

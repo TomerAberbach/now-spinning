@@ -13,6 +13,7 @@ the next attempt waits out however long the service asked for.
 from __future__ import annotations
 
 from record_keeper.config import Config
+from record_keeper.epoch import Epoch
 from record_keeper.identify.identification import Identification
 from record_keeper.identify.scheduler import Context, IdentifyScheduler
 from tests.fakes import FakeAcrEndpoint, acr_client_against, wait_for_identify
@@ -33,14 +34,15 @@ def _scheduler_over(client: object) -> IdentifyScheduler:
         client,  # pyright: ignore[reportArgumentType]
         clip=clip,
         resolve=resolve,
+        epoch=Epoch(),
     )
 
 
 async def _attempt(sched: IdentifyScheduler, now: float) -> None:
     """One whole attempt: the clip out, the answer back, the book-keeping."""
-    await sched.poll(now, playing=True, prefer=None, epoch=0)
+    await sched.poll(now, playing=True, prefer=None)
     await wait_for_identify(sched)
-    if sched.take(0) is not None:
+    if sched.take() is not None:
         sched.rejected(now)
 
 

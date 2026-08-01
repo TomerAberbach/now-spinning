@@ -42,6 +42,8 @@ record_keeper/
   service.py         # sd_notify readiness + watchdog pings (no-op outside systemd)
   files.py           # write_json: the crash-safe write every on-disk cache uses
   http.py            # the process's one HTTP client, and the per-phase deadlines
+  epoch.py           # Epoch: what the session believes is playing, as a number
+                     # offloaded work stamps and checks before it lands
   playback.py        # PlaybackEvent and its kinds, and NowPlayingSnapshot: what
                      # sinks receive. Above both packages rather than inside
                      # either, because it is the vocabulary they agree on —
@@ -245,9 +247,13 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   `context_before` is read there and not at submit. (3) Anything the result
   anchors in time uses `captured_at`, never the moment it returned. Breaking
   this one corrupts data silently rather than failing (see the identify
-  bullet). (4) The loop-side guard is re-checked at apply: the `epoch`
-  counter, bumped on tracker reset, on the transition to `IDLE`, and on each
-  accepted seed. A mismatch drops the result and journals `work.stale`.
+  bullet). (4) The loop-side guard is re-checked at apply: the `Epoch`
+  (`epoch.py`), bumped on tracker reset, on the transition to `IDLE`, and on
+  each accepted seed. A mismatch drops the result and journals `work.stale`.
+  It is one object shared by whoever offloads and whoever concludes, rather
+  than a number threaded through each call: the analysis bumps it, the peers
+  stamp and compare, and a second offloaded thing joins the same counter
+  instead of growing one that can drift.
 - **The analysis is three layers, composed, and each may reach only its
   neighbour** (`analysis/`). `audio` classifies the signal, `turntable` the
   turntable's state, `album` what is on the platter. Each drives the one below

@@ -30,6 +30,7 @@ from typing import TypeAlias
 from .. import journal
 from ..catalog.collection import Match
 from ..config import Config
+from ..epoch import Epoch
 from ..journal import records
 from ..thread import to_thread
 from .identification import (
@@ -121,11 +122,13 @@ class IdentifyScheduler:
         *,
         clip: Callable[[float], bytes],
         resolve: Resolve,
+        epoch: Epoch,
     ):
         self._config = config
         self._identifier = identifier
         self._clip = clip
         self._resolve = resolve
+        self._epoch = epoch
         self._pending: Pending | None = None
         self._in_flight: _InFlight | None = None
         # A refusal taken but not yet book-kept. The service turning us away
@@ -231,7 +234,6 @@ class IdentifyScheduler:
         *,
         playing: bool,
         prefer: tuple[int, int] | None,
-        epoch: int,
     ) -> None:
         """Send a due identification, if one isn't already out."""
         pending = self._pending
@@ -239,7 +241,7 @@ class IdentifyScheduler:
             return
         if now < pending.due:
             return
-        await self.submit(now, prefer=prefer, attempt=pending.attempts, epoch=epoch)
+        await self.submit(now, prefer=prefer, attempt=pending.attempts)
 
     async def submit(
         self,
@@ -247,7 +249,6 @@ class IdentifyScheduler:
         *,
         prefer: tuple[int, int] | None,
         attempt: int = 0,
-        epoch: int = 0,
     ) -> None:
         """Take a clip and send it, leaving the answer to :meth:`take`."""
         # Retries send the whole ring: a longer clip gives the identifier more
@@ -272,7 +273,9 @@ class IdentifyScheduler:
             task=asyncio.create_task(self._ask(wav, prefer), name="identify"),
             attempt=attempt,
             captured_at=now,
-            epoch=epoch,
+            # The value, not the counter: what crosses into the task is a copy
+            # of what the session believed when the clip was taken.
+            epoch=self._epoch.value,
         )
 
     async def _ask(
@@ -293,13 +296,13 @@ class IdentifyScheduler:
 
     # -- coming back -----------------------------------------------------------
 
-    def take(self, epoch: int) -> Answer | None:
+    def take(self) -> Answer | None:
         """The answer to an identification that has come back, if any."""
         flight = self._in_flight
         if flight is None or not flight.task.done():
             return None
         self._in_flight = None
-        if flight.epoch != epoch:
+        if not self._epoch.still_current(flight.epoch):
             # The needle moved while this was out: the answer is about a
             # record the session has already moved past.
             journal.write(records.WorkStale(work="identify", reason="epoch"))

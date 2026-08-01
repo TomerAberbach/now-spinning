@@ -25,6 +25,7 @@ from record_keeper.audio.capture import AudioSource
 from record_keeper.catalog.collection import InMemoryCollection, Match
 from record_keeper.catalog.durations import DurationCache
 from record_keeper.config import Config, IdentifyConfig
+from record_keeper.epoch import Epoch
 from record_keeper.identify.acrcloud import AcrClient
 from record_keeper.identify.identification import (
     Identification,
@@ -234,6 +235,7 @@ class AlbumUnderTest:
     machine: StateMachine
     tracker: Tracker
     identify: IdentifyScheduler
+    epoch: Epoch
     collection: FakeCollection
     identifier: FakeIdentifier
     source: AudioSource
@@ -267,18 +269,21 @@ def album(
     source = source or FakeSource()
     machine = StateMachine(config.state, Signal(config, source))
     tracker = Tracker()
+    epoch = Epoch()
     identify = IdentifyScheduler(
         config,
         identifier,
         clip=machine.clip,
         resolve=collection_resolver(collection, config),
+        epoch=epoch,
     )
-    album = Album(config, machine, tracker, identify, collection, events)
+    album = Album(config, machine, tracker, identify, collection, events, epoch)
     return AlbumUnderTest(
         album=album,
         machine=machine,
         tracker=tracker,
         identify=identify,
+        epoch=epoch,
         collection=collection,
         identifier=identifier,
         source=source,

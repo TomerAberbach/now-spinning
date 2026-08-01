@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from .. import journal
 from ..catalog.collection import Collection, Match
 from ..config import Config
+from ..epoch import Epoch
 from ..identify.identification import Identification
 from ..identify.scheduler import Answer, IdentifyScheduler, Pending, Resolve
 from ..journal import records
@@ -108,6 +109,7 @@ class Album:
         identify: IdentifyScheduler,
         collection: Collection,
         events: EventDispatcher,
+        epoch: Epoch,
     ):
         self._config = config
         self._collection = collection
@@ -126,11 +128,9 @@ class Album:
         # the same track are same-track without identifying again (a long
         # quiet tail must not spend a verify call per false gap).
         self._verified_same: tuple[int, int] | None = None
-        # A counter for what the session has concluded is playing, bumped
-        # whenever that conclusion is replaced. An answer stamped with an
-        # older one arrived too late to be about anything still on the
-        # turntable.
-        self._epoch = 0
+        # Bumped whenever the session's conclusion about what is playing is
+        # replaced, so anything offloaded under the old one can tell.
+        self._epoch = epoch
 
     @property
     def turntable_state(self) -> State:
@@ -173,7 +173,7 @@ class Album:
     def _accept(self, match: Match, ident: Identification, now: float) -> None:
         # A new conclusion about what is playing. Anything still out on the
         # network was asked about the old one.
-        self._epoch += 1
+        self._epoch.bump()
         # Something matched, so an earlier unmatched identification is stale.
         # Re-seeding from it once the collection grows would undo this.
         self._held_identification.cancel()
@@ -258,12 +258,11 @@ class Album:
             now,
             playing=self._machine.state is State.PLAYING,
             prefer=self._preferred_context(),
-            epoch=self._epoch,
         )
 
     async def _apply_identify(self, now: float) -> None:
         """Act on an identification that has come back."""
-        answer = self._identify.take(self._epoch)
+        answer = self._identify.take()
         if answer is None:
             return
         # Read here rather than at submit: this is the session's state in the
@@ -387,7 +386,7 @@ class Album:
         overrun/verify checks along with a fresh tracker."""
         journal.write(records.TrackerReset())
         self._tracker.reset()
-        self._epoch += 1
+        self._epoch.bump()
         self._overrun_checked = None
         self._verified_same = None
 

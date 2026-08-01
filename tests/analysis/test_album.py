@@ -163,16 +163,11 @@ async def identify_once(t: AlbumUnderTest, now: float = 0.0, *, attempt: int = 0
     the answer lands in a later one — so a test that wants a whole
     identification has to drive both halves.
     """
-    epoch = t.album._epoch
-    await t.identify.submit(
-        now,
-        prefer=t.album._preferred_context(),
-        attempt=attempt,
-        epoch=t.album._epoch,
-    )
+    epoch = t.epoch.value
+    await t.identify.submit(now, prefer=t.album._preferred_context(), attempt=attempt)
     await settle(t)
     await t.album._apply_identify(now)
-    return t.album._epoch != epoch
+    return t.epoch.value != epoch
 
 
 async def settle(t: AlbumUnderTest) -> None:
@@ -359,7 +354,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
 ) -> None:
     journal.configure().rotate(tmp_path / "session.jsonl")
     t = fakes.album(identifier=_BrokenIdentifier())
-    await t.identify.submit(0.0, prefer=None, epoch=t.album._epoch)
+    await t.identify.submit(0.0, prefer=None)
     await settle(t)
 
     t.identify.cancel("gap")
@@ -420,7 +415,7 @@ async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken() -> Non
     captured_at, round_trip_s = 40.0, 9.0
     t = unseeded_album(replace(IDENT, play_offset_ms=30_000))
 
-    await t.identify.submit(captured_at, prefer=None, epoch=t.album._epoch)
+    await t.identify.submit(captured_at, prefer=None)
     await settle(t)
     # The answer lands nine seconds of loop later, as a real one would.
     await t.album._apply_identify(captured_at + round_trip_s)
