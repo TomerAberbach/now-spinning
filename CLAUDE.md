@@ -89,6 +89,9 @@ record_keeper/
                      #   score bars and the playhead's reach. Stateless and
                      #   clockless, so a verdict depends on nothing but the
                      #   answer, the config and the playhead handed in)
+                     # + spans.py (SpanRecorder: the track being timed toward
+                     #   an observed duration, and which anchors are trusted.
+                     #   Album says which moment is which; the span holds it)
   notify/            # sinks.py (EventSink protocol + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles

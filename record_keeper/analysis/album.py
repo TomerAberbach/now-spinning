@@ -37,6 +37,7 @@ from ..playback import (
 from ..thread import to_thread
 from .acceptance import Accepted, Rejected, Unrecognized, weigh
 from .audio import Signal
+from .spans import SpanRecorder
 from .tracker import Resume, Tracker
 from .turntable import SideExpectation, State, StateMachine, Transition
 
@@ -45,24 +46,6 @@ from .turntable import SideExpectation, State, StateMachine, Transition
 # within ~6 s), while a genuine run-out persists until the needle lifts
 # (16 s+ across recorded sessions).
 _RUN_OUT_CONFIRM_S = 12.0
-
-# Observed-duration capture. A same-track re-seed may sharpen the start
-# anchor a little (play offsets are noisy by seconds). Moving it further
-# means a capped or wrong-edit offset, and nothing the span measures can be
-# trusted. The length range filters out nonsense spans.
-_SPAN_ANCHOR_DRIFT_S = 10.0
-_SPAN_MIN_S = 30.0
-_SPAN_MAX_S = 40.0 * 60.0
-
-
-@dataclass
-class _PlaySpan:
-    """One track's playback being measured for an observed duration."""
-
-    release_id: int
-    position: str
-    started_at: float
-    fingerprinted: bool  # start anchor derives from an identification's play offset
 
 
 @dataclass
@@ -117,8 +100,7 @@ class Album:
         # An identification no collection release matched, held while the
         # collection re-fetches in case the record is a new one.
         self._unmatched: _Unmatched | None = None
-        # The current track's measurement toward an observed duration.
-        self._span: _PlaySpan | None = None
+        self._spans = SpanRecorder(collection)
         self._machine = StateMachine(config.state, Signal(config, source))
         self._tracker = Tracker()
         # Whether a track and a side are currently open, so an ending is
@@ -279,58 +261,20 @@ class Album:
 
     # -- observed durations ---------------------------------------------------
 
-    def _begin_span(self) -> None:
-        now_playing = self._tracker.now_playing
-        if now_playing is None:
-            self._span = None
-            return
-        self._span = _PlaySpan(
-            release_id=now_playing.release.discogs_id,
-            position=now_playing.track.position,
-            started_at=now_playing.started_at,
-            fingerprinted=now_playing.fingerprint_id is not None,
-        )
-
-    def _refresh_span(self) -> None:
-        """A same-track re-seed moved the start anchor: adopt or distrust it."""
-        span, now_playing = self._span, self._tracker.now_playing
-        if span is None or now_playing is None:
-            return
-        drift = abs(now_playing.started_at - span.started_at)
-        if drift > _SPAN_ANCHOR_DRIFT_S:
-            span.fingerprinted = False
-        elif not span.fingerprinted:
-            # A local advance's rough anchor, confirmed and sharpened by a
-            # fingerprint.
-            span.started_at = now_playing.started_at
-            span.fingerprinted = True
-
-    def _finish_span(self, end_anchor: float | None) -> None:
-        span = self._span
-        self._span = None
-        if span is None or end_anchor is None or not span.fingerprinted:
-            return
-        observed_s = end_anchor - span.started_at
-        if not (_SPAN_MIN_S <= observed_s <= _SPAN_MAX_S):
-            return
-        self._collection.observe_duration(
-            span.release_id, span.position, int(observed_s * 1000)
-        )
-
     def _note_seed(self, context_before: tuple[int, int] | None) -> None:
         """Update duration spans for what an identification just seeded."""
-        if self._context_key() == context_before:
-            self._refresh_span()
-            return
         now_playing = self._tracker.now_playing
+        if self._context_key() == context_before:
+            self._spans.refreshed(now_playing)
+            return
         if context_before is not None and now_playing is not None:
             # The previous track ended where the identification put the new
             # track's start.
             # Boundary-to-boundary matches how published durations are cut,
             # and unlike the held gap's onset it can't be dragged early by
             # a quiet tail's false gaps folding into the real one.
-            self._finish_span(now_playing.started_at)
-        self._begin_span()
+            self._spans.finished(now_playing.started_at)
+        self._spans.began(now_playing)
 
     async def _poll_identify(self, now: float) -> None:
         await self._identify.poll(
@@ -451,7 +395,7 @@ class Album:
             # deep fades, and a wrong trusted duration is worse than none.
             self._identify.cancel("playback_ended")
             self._identify.forget()
-            self._span = None
+            self._spans.dropped()
 
         if target is State.IDLE:
             self._reset_tracking()
@@ -511,8 +455,8 @@ class Album:
         if result is Resume.ADVANCED:
             # The advance anchors the next track at this resume, and the
             # previous track's span ends at the same boundary.
-            self._finish_span(now)
-            self._begin_span()
+            self._spans.finished(now)
+            self._spans.began(self._tracker.now_playing)
         await self._flush_pending_gap(now)
         self._schedule_after_resume(result, now)
         await self._emit(transition, now)
@@ -665,7 +609,7 @@ class Album:
         await self._emit(run_out.transition, now)
         # The side is over, and its last track gets no observed duration:
         # run-out anchors under-measure deep fades.
-        self._span = None
+        self._spans.dropped()
 
     # -- tracked context -------------------------------------------------------
 
