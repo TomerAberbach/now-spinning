@@ -173,7 +173,7 @@ class AcrClient:
         self._access_key = access_key
         self._access_secret = access_secret
         self._url = f"https://{host or DEFAULT_HOST}{_ENDPOINT}"
-        self._http = OwnedClient(client, timeout_s=config.timeout_s)
+        self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
         self._timeout_s = config.timeout_s
         # The refusal in force, and until when. Kept so a call made during a
         # cool-off can report the same refusal that started it.
@@ -190,9 +190,7 @@ class AcrClient:
         """Seconds until this client will call again; 0 when it is free to."""
         return max(0.0, self._cool_off_until - time.monotonic())
 
-    async def identify(
-        self, wav_bytes: bytes, *, timestamp: str | None = None
-    ) -> IdentifyOutcome:
+    async def identify(self, wav_bytes: bytes, /) -> IdentifyOutcome:
         """Identify a WAV clip, saying which of the five ways it ended.
 
         Awaited from the analysis loop, so the upload and the wait for a
@@ -208,7 +206,7 @@ class AcrClient:
                 detail=self._refused_detail,
                 retry_after_s=cooling_off,
             )
-        timestamp = timestamp or str(int(time.time()))
+        timestamp = str(int(time.time()))
         signature = build_signature(self._access_key, self._access_secret, timestamp)
         data = {
             "access_key": self._access_key,

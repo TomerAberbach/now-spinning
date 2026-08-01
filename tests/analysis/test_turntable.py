@@ -1,7 +1,6 @@
 from collections.abc import Sequence
-from typing import cast
 
-from record_keeper.analysis.audio import Frame, Signal, classify
+from record_keeper.analysis.audio import Frame, classify
 from record_keeper.analysis.turntable import (
     SideExpectation,
     State,
@@ -46,6 +45,19 @@ class _ScriptedSignal:
             self.learned += 1
         return classify(self.level, self.floor, self._config)
 
+    # The rest of layer 1's surface, which the machine only forwards.
+    def clip(self, seconds: float) -> bytes:
+        return b""
+
+    def flush(self) -> None:
+        pass
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
 
 class Turntable:
     """A real state machine over a scripted layer 1."""
@@ -55,9 +67,7 @@ class Turntable:
     ):
         config = config or StateConfig()
         self.signal = _ScriptedSignal(config)
-        self.machine = StateMachine(
-            config, cast("Signal", self.signal), initial=initial
-        )
+        self.machine = StateMachine(config, self.signal, initial=initial)
 
     @property
     def state(self) -> State:

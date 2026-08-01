@@ -32,8 +32,8 @@ from PIL.Image import Image
 from record_keeper.config import EinkConfig
 from record_keeper.journal import fixture
 from record_keeper.journal.fixture import Fixture
-from record_keeper.notify.eink import Card, Held, Renderer, screen_for
-from record_keeper.notify.eink.screen import bar
+from record_keeper.notify.eink.render import Renderer
+from record_keeper.notify.eink.screen import Card, Held, bar, screen_for
 from record_keeper.playback import PlaybackEnded, PlaybackEvent, TrackIdentified
 from record_keeper.replay import Clock, drive
 from tests import goldens

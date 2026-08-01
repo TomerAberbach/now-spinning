@@ -15,6 +15,7 @@ arrives as a :class:`SideExpectation` from the layer above.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
 from typing import Protocol
@@ -22,7 +23,7 @@ from typing import Protocol
 from .. import journal
 from ..config import StateConfig
 from ..journal import records
-from .audio import DensityMeter, Frame, RollingDensity
+from .audio import Frame
 
 
 class State(StrEnum):
@@ -120,6 +121,61 @@ class Signal(Protocol):
     def start(self) -> None: ...
 
     def stop(self) -> None: ...
+
+
+class DensityMeter:
+    """Fraction of frames matching a condition over the current window."""
+
+    def __init__(self):
+        self.restart(None)
+
+    def restart(self, now: float | None) -> None:
+        self._frames = 0
+        self._hits = 0
+        self._window_start = now
+
+    def count(self, hit: bool, now: float) -> None:
+        if self._window_start is None:
+            self._window_start = now
+        self._frames += 1
+        if hit:
+            self._hits += 1
+
+    def window_elapsed(self, now: float) -> float:
+        return 0.0 if self._window_start is None else now - self._window_start
+
+    def fraction(self) -> float:
+        return self._hits / self._frames if self._frames else 0.0
+
+
+class RollingDensity:
+    """Hit fraction over the trailing window of time, judged every frame.
+
+    Unlike :class:`DensityMeter`'s consecutive windows, this can't miss a
+    short dip that straddles a window boundary.
+    """
+
+    def __init__(self, window_s: float):
+        self._window_s = window_s
+        self._entries: deque[tuple[float, bool]] = deque()
+
+    def count(self, hit: bool, now: float) -> None:
+        self._entries.append((now, hit))
+        cutoff = now - self._window_s
+        while self._entries and self._entries[0][0] < cutoff:
+            self._entries.popleft()
+
+    def full(self, now: float) -> bool:
+        """True once the trailing window is fully populated."""
+        return bool(self._entries) and self._entries[0][0] <= now - self._window_s * 0.9
+
+    def fraction(self) -> float:
+        if not self._entries:
+            return 0.0
+        return sum(hit for _, hit in self._entries) / len(self._entries)
+
+    def reset(self) -> None:
+        self._entries.clear()
 
 
 @dataclass(frozen=True)

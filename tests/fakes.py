@@ -153,6 +153,9 @@ class FakeIdentifier:
     async def identify(self, wav: bytes, /) -> IdentifyOutcome:
         return NoMatch() if self._ident is None else Matched(self._ident)
 
+    async def aclose(self) -> None:
+        pass
+
 
 class FakeAcrEndpoint:
     """Stands in for the ACR HTTP endpoint; counts the requests it serves."""

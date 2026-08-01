@@ -15,14 +15,13 @@ lived across two calls would be a convention rather than a guarantee.
 
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from .. import journal
 from ..audio import Pcm, frames_for
 from ..audio.capture import AudioSource
-from ..audio.levels import SILENCE_FLOOR_DBFS, NoiseFloorTracker, band_rms_dbfs
+from ..audio.levels import NoiseFloorTracker, band_rms_dbfs
 from ..audio.sampler import build_sample
 from ..config import Config, StateConfig
 from ..journal import records
@@ -56,7 +55,7 @@ class Frame:
     # What the classification was made from, kept on the frame so that
     # whatever acts on it can record what it acted on. ``floor_dbfs`` is None
     # until a floor has been learned.
-    level_dbfs: float = SILENCE_FLOOR_DBFS
+    level_dbfs: float
     floor_dbfs: float | None = None
 
     @property
@@ -82,61 +81,6 @@ def classify(level_dbfs: float, floor_dbfs: float | None, config: StateConfig) -
         level_dbfs=level_dbfs,
         floor_dbfs=floor_dbfs,
     )
-
-
-class DensityMeter:
-    """Fraction of frames matching a condition over the current window."""
-
-    def __init__(self):
-        self.restart(None)
-
-    def restart(self, now: float | None) -> None:
-        self._frames = 0
-        self._hits = 0
-        self._window_start = now
-
-    def count(self, hit: bool, now: float) -> None:
-        if self._window_start is None:
-            self._window_start = now
-        self._frames += 1
-        if hit:
-            self._hits += 1
-
-    def window_elapsed(self, now: float) -> float:
-        return 0.0 if self._window_start is None else now - self._window_start
-
-    def fraction(self) -> float:
-        return self._hits / self._frames if self._frames else 0.0
-
-
-class RollingDensity:
-    """Hit fraction over the trailing window of time, judged every frame.
-
-    Unlike :class:`DensityMeter`'s consecutive windows, this can't miss a
-    short dip that straddles a window boundary.
-    """
-
-    def __init__(self, window_s: float):
-        self._window_s = window_s
-        self._entries: deque[tuple[float, bool]] = deque()
-
-    def count(self, hit: bool, now: float) -> None:
-        self._entries.append((now, hit))
-        cutoff = now - self._window_s
-        while self._entries and self._entries[0][0] < cutoff:
-            self._entries.popleft()
-
-    def full(self, now: float) -> bool:
-        """True once the trailing window is fully populated."""
-        return bool(self._entries) and self._entries[0][0] <= now - self._window_s * 0.9
-
-    def fraction(self) -> float:
-        if not self._entries:
-            return 0.0
-        return sum(hit for _, hit in self._entries) / len(self._entries)
-
-    def reset(self) -> None:
-        self._entries.clear()
 
 
 class Signal:
@@ -246,7 +190,7 @@ class Signal:
         if stride != self._stride:
             # The resolution changed: close the batch off at the old one
             # rather than write a record whose block_ms fits half of it.
-            self.flush(floor)
+            self._write_trace(floor)
             self._stride = stride
         self._group.append(level)
         if len(self._group) < stride:
@@ -257,7 +201,7 @@ class Signal:
         self._batch.append(round(max(self._group), 1))
         self._group.clear()
         if len(self._batch) >= per_record:
-            self.flush(floor)
+            self._write_trace(floor)
 
     def _note_quiet(self, level: float, now: float) -> None:
         if level <= self._config.state.silence_threshold_dbfs:
@@ -301,8 +245,18 @@ class Signal:
             cfg.run_out_min_silence_s,
         )
 
-    def flush(self, floor: float | None = None) -> None:
+    def flush(self) -> None:
         """Write out whatever the trace has accumulated."""
+        self._write_trace(None)
+
+    def _write_trace(self, floor: float | None) -> None:
+        """The same, with the floor the frame being traced was measured against.
+
+        Separate from :meth:`flush` because ``floor`` is a reading the tracing
+        already has in hand and a caller from outside has no business
+        supplying — one name with two faces, and the outward one is the
+        narrower.
+        """
         if self._group:
             self._batch.append(round(max(self._group), 1))
             self._group.clear()

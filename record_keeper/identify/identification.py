@@ -87,3 +87,12 @@ class Identifier(Protocol):
     """The fingerprint service, as a caller uses it."""
 
     async def identify(self, wav_bytes: bytes, /) -> IdentifyOutcome: ...
+
+    async def aclose(self) -> None:
+        """Release whatever asking costs — a connection pool, a session.
+
+        Part of the protocol because something has to close it, and a caller
+        that has to name the implementation to do so has learned which service
+        it is talking to at the one point it was not supposed to.
+        """
+        ...

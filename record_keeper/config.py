@@ -274,7 +274,12 @@ class JournalConfig(BaseModel):
 
 
 class Secrets(BaseSettings):
-    """Secret values loaded from the environment / ``.env``."""
+    """Secret values loaded from the environment / ``.env``.
+
+    Reading them is what constructing one does, so nothing constructs one by
+    default: :func:`from_environment` is where that happens, and it happens
+    once, in :func:`load_config`.
+    """
 
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
@@ -285,6 +290,11 @@ class Secrets(BaseSettings):
     acr_host: str | None = None  # optional override of the default region host
     discogs_token: str = ""
 
+    @staticmethod
+    def from_environment() -> Secrets:
+        """Whatever the environment and ``.env`` have to say."""
+        return Secrets()
+
 
 class Config(BaseModel):
     audio: AudioConfig = AudioConfig()
@@ -294,7 +304,11 @@ class Config(BaseModel):
     state: StateConfig = StateConfig()
     eink: EinkConfig = EinkConfig()
     journal: JournalConfig = JournalConfig()
-    secrets: Secrets = Field(default_factory=Secrets)
+    # Empty unless a caller says otherwise. A default that read the ambient
+    # ``.env`` would put whatever is on the developer's machine into every
+    # ``Config()`` — including a replay's, whose whole claim is that it runs
+    # on defaults.
+    secrets: Secrets = Field(default_factory=lambda: Secrets.model_construct())
 
     def snapshot(self) -> dict[str, Any]:
         """The settings in force, for the journal; secrets are left out.
@@ -305,18 +319,16 @@ class Config(BaseModel):
         return self.model_dump(mode="json", exclude={"secrets"})
 
 
-def load_config(
-    config_path: str | Path = "config.toml",
-    *,
-    load_env: bool = True,
-) -> Config:
+def load_config(config_path: str | Path = "config.toml") -> Config:
     """Load and validate configuration from ``config.toml`` + environment.
+
+    The one place the environment is read: everywhere else a ``Config`` is
+    exactly what it was constructed with.
 
     Raises ``FileNotFoundError`` if the TOML file is missing and
     ``pydantic.ValidationError`` on any invalid value.
     """
-    if load_env:
-        load_dotenv()
+    load_dotenv()
 
     path = Path(config_path)
     if not path.exists():
@@ -327,4 +339,4 @@ def load_config(
     with path.open("rb") as handle:
         raw = tomllib.load(handle)
 
-    return Config(**raw, secrets=Secrets())
+    return Config(**raw, secrets=Secrets.from_environment())

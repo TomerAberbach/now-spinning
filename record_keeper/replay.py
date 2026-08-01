@@ -110,6 +110,9 @@ class _TruthIdentifier:
             return None
         return recorded[min(asked, len(recorded) - 1)]
 
+    async def aclose(self) -> None:
+        """Nothing was opened: the answers were already in the example."""
+
     async def identify(self, wav: bytes) -> IdentifyOutcome:
         # Every way this stub declines — a scripted no-match, nothing playing
         # at that virtual moment, a recorded miss — is the same NoMatch, so a

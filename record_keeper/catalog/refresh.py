@@ -122,7 +122,12 @@ class RefreshingCollection:
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
     ) -> None:
-        self._current.observe_duration(release_id, position, observed_ms)
+        """Nothing here keeps durations, and nothing below here does either.
+
+        The overlay that does sits above this and takes the observation before
+        it can get here. Forwarding would look like the measurement being
+        passed along and end at the list-backed collection, which drops it.
+        """
 
     async def __aenter__(self) -> Self:
         await self._current.__aenter__()

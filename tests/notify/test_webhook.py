@@ -96,8 +96,8 @@ async def test_sink_queues_payloads_in_order() -> None:
     await sink.handle(playing)
     await sink.handle(stopped_event())
 
-    first = sink._queue.get_nowait()
-    second = sink._queue.get_nowait()
+    first = sink._queue.get_nowait().payload
+    second = sink._queue.get_nowait().payload
     assert first["previous_event"] is None
     assert second["previous_event"] == {
         "type": "track_identified",

@@ -7,6 +7,17 @@ duration-less tracks on the next play of the same release, and surface as
 a report so the Discogs entries can be corrected at the source. Where
 Discogs *does* list a duration it stays authoritative for the timing
 model; the report only makes the disagreement visible.
+
+Two threads reach this, and the argument that they may is worth stating
+because nothing enforces it. The analysis loop reads ``releases`` and
+``generation``; the identify task matches against the overlaid view on a
+thread of its own; and a duration observed at a track boundary is written on
+a worker. Every one of those crosses on a single attribute store — the
+``(generation, view)`` pair, the cache's ``_data`` mapping — so a reader sees
+either the old value whole or the new one, never half of each. Rebuilding
+the overlay produces a new ``InMemoryCollection`` and assigns it, rather than
+editing the one a match is scanning. Anything added here has to hold to that:
+compound updates need a lock, and there isn't one.
 """
 
 from __future__ import annotations

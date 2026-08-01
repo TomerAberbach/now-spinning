@@ -16,21 +16,9 @@ puts on the panel, :mod:`.typeset` measures and fits text to the panel,
 the panel is refreshed, and :mod:`.display` drives the hardware.
 """
 
-from .display import Display, WaveshareDisplay
-from .render import Frame, Renderer
-from .screen import Blank, Card, Held, Screen, Status, screen_for
 from .sink import EinkSink
 
-__all__ = [
-    "Blank",
-    "Card",
-    "Display",
-    "EinkSink",
-    "Frame",
-    "Held",
-    "Renderer",
-    "Screen",
-    "Status",
-    "WaveshareDisplay",
-    "screen_for",
-]
+# The sink, and nothing else. Everything a panel is made of is a module in
+# here, and re-exporting it invites a caller to reach past the one thing this
+# package is: an event sink someone put a display behind.
+__all__ = ["EinkSink"]

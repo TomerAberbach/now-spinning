@@ -10,7 +10,7 @@ inline), the previously dispatched ``previous_event``, and ``occurred_at``.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Any
 
 import httpx2
@@ -36,11 +36,6 @@ def _event_object(event: PlaybackEvent) -> dict[str, Any]:
     return body
 
 
-def _event_type(payload: dict[str, Any]) -> str:
-    event: dict[str, Any] = payload.get("event") or {}
-    return event.get("type", "unknown")
-
-
 def build_payload(
     event: PlaybackEvent, previous: PlaybackEvent | None
 ) -> dict[str, Any]:
@@ -50,6 +45,19 @@ def build_payload(
         "previous_event": _event_object(previous) if previous is not None else None,
         "occurred_at": event.occurred_at.isoformat().replace("+00:00", "Z"),
     }
+
+
+@dataclass(frozen=True)
+class _Delivery:
+    """A body waiting to go out, and what it is about.
+
+    The kind travels beside the payload rather than being read back out of
+    it: it is known when the body is built, and a journal record about a
+    delivery that failed should not depend on parsing the thing that failed.
+    """
+
+    event: str
+    payload: dict[str, Any]
 
 
 class WebhookSink:
@@ -64,8 +72,8 @@ class WebhookSink:
         self, config: WebhookConfig, *, client: httpx2.AsyncClient | None = None
     ):
         self._config = config
-        self._http = OwnedClient(client, timeout_s=config.timeout_s)
-        self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
+        self._queue: asyncio.Queue[_Delivery] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
         # The payload names the event before this one, so the sink that wants
         # it is the one that keeps it.
@@ -93,35 +101,37 @@ class WebhookSink:
 
     async def handle(self, event: PlaybackEvent) -> None:
         """Queue an event for delivery, without waiting for it to go out."""
-        self._queue.put_nowait(build_payload(event, self._previous))
+        self._queue.put_nowait(
+            _Delivery(event.type, build_payload(event, self._previous))
+        )
         self._previous = event
 
     # -- worker ---------------------------------------------------------------
 
     async def _run(self) -> None:
         while True:
-            payload = await self._queue.get()
+            delivery = await self._queue.get()
             try:
-                if not await self._deliver(payload):
+                if not await self._deliver(delivery):
                     journal.write(
                         records.WebhookDropped(
-                            event=_event_type(payload),
+                            event=delivery.event,
                             attempts=self._config.max_retries,
                         )
                     )
             finally:
                 self._queue.task_done()
 
-    async def _deliver(self, payload: dict[str, Any]) -> bool:
+    async def _deliver(self, delivery: _Delivery) -> bool:
         """POST with exponential backoff; give up after ``max_retries``."""
         url = str(self._config.url)
         delay = self._config.backoff_base_s
         for attempt in range(1, self._config.max_retries + 1):
             try:
-                response = await self._http.client.post(url, json=payload)
+                response = await self._http.client.post(url, json=delivery.payload)
                 response.raise_for_status()
                 journal.write(
-                    records.WebhookPosted(event=_event_type(payload), attempt=attempt)
+                    records.WebhookPosted(event=delivery.event, attempt=attempt)
                 )
                 return True
             except httpx2.HTTPError:

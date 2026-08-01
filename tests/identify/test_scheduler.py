@@ -49,6 +49,9 @@ class _Identifier:
         self.calls += 1
         return NoMatch() if self._ident is None else Matched(self._ident)
 
+    async def aclose(self) -> None:
+        pass
+
 
 def scheduler(
     identifier: _Identifier | None = None,

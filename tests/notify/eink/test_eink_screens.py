@@ -32,7 +32,8 @@ from PIL.Image import Image
 
 from record_keeper.analysis.turntable import State
 from record_keeper.config import EinkConfig
-from record_keeper.notify.eink import Held, Renderer, screen_for
+from record_keeper.notify.eink.render import Renderer
+from record_keeper.notify.eink.screen import Held, screen_for
 from record_keeper.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,

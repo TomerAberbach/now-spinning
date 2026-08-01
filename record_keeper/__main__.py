@@ -26,6 +26,7 @@ from .catalog.durations import (
 from .catalog.refresh import RefreshingCollection
 from .config import Config, load_config
 from .identify.acrcloud import AcrClient
+from .identify.identification import Identifier
 from .journal import records
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
@@ -179,7 +180,7 @@ def _kept_current(
     )
 
 
-def _build_identifier(config: Config) -> AcrClient:
+def _build_identifier(config: Config) -> Identifier:
     return AcrClient(
         config.identify,
         config.secrets.acr_access_key,
@@ -259,7 +260,7 @@ def _install_signal_handlers(
 async def _run_session(
     session: Session,
     notifier: ServiceNotifier,
-    identifier: AcrClient,
+    identifier: Identifier,
     recorder: WavRecorder | None,
     collection: Collection,
 ) -> int:
@@ -291,7 +292,7 @@ async def _run_session(
 
 async def _start_background_pieces(
     stack: AsyncExitStack,
-    identifier: AcrClient,
+    identifier: Identifier,
     recorder: WavRecorder | None,
     collection: Collection,
 ) -> None:

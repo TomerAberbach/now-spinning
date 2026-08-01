@@ -15,14 +15,7 @@ from PIL.ImageDraw import ImageDraw
 
 from record_keeper.analysis.turntable import State
 from record_keeper.config import EinkConfig
-from record_keeper.notify.eink import (
-    Card,
-    EinkSink,
-    Renderer,
-    WaveshareDisplay,
-    playing,
-    status,
-)
+from record_keeper.notify.eink import playing, status
 from record_keeper.notify.eink.display import (
     _BORDER_WHITE,
     _CLEAR_CYCLES,
@@ -31,12 +24,14 @@ from record_keeper.notify.eink.display import (
     Band,
     Display,
     RotatedDisplay,
+    WaveshareDisplay,
     _levels,
     _pack_mono,
 )
-from record_keeper.notify.eink.render import Frame
+from record_keeper.notify.eink.render import Frame, Renderer
 from record_keeper.notify.eink.screen import (
     Blank,
+    Card,
     Held,
     LastPlayed,
     Screen,
@@ -45,7 +40,7 @@ from record_keeper.notify.eink.screen import (
     bar,
     screen_for,
 )
-from record_keeper.notify.eink.sink import RefreshPolicy, _Timed
+from record_keeper.notify.eink.sink import EinkSink, RefreshPolicy, _Timed
 from record_keeper.notify.eink.status import (
     NEEDLE_DOWN_VERBS,
     STATUS_LABELS,
