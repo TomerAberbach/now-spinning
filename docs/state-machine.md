@@ -11,7 +11,9 @@ whether an answer stands (`analysis/acceptance.py`), and where the playhead is
 A layer reads only its neighbour's public API. Only a `SideExpectation`
 travels downward, whether the needle is near a track's end or a side's,
 because telling a run-out groove from an inter-track gap takes the tracklist,
-which only the top layer has.
+which only the top layer has. No layer reads a clock: timing arrives as a
+monotonic `now`, and the wall-clock instant a sink reports is stamped in
+`analysis/reporting.py`, where sink vocabulary begins.
 
 > Maintenance: this document mirrors the code. When changing frame
 > classification in `audio.py`, transition rules in `turntable.py`,
@@ -247,10 +249,13 @@ Identification itself ("identify once per track, then track locally"):
 - A confident match that no collection release fuzzy-matches is what a record
   bought since startup looks like. So the album layer asks the collection for
   its newest additions (at most once per `additions_min_interval_s`) and holds
-  the identification. If the record
-  turns up, the seed comes from that held identification rather than from
-  another ACR call, while the side is still playing. The identification is
-  dropped once anything else matches or playback leaves `playing`.
+  the identification, against the generation the collection promised to move
+  past. If the record turns up, the seed comes from that held identification
+  rather than from another ACR call, while the side is still playing. Looking
+  again is the same fuzzy match, so it goes out to a thread and lands in a
+  later step under the same staleness rules as an identify. The
+  identification is dropped once anything else matches or playback leaves
+  `playing`.
 - "Nothing matched" and "the service is refusing the client" both arrive as a
   status code in a 200 response, and only the first is a normal part of playing
   records. An exhausted quota, a rate limit, or a rotated key is logged as a

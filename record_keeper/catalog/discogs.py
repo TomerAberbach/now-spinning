@@ -222,11 +222,7 @@ def fetch_new_releases(
     releases: list[Release] = []
     seen: set[int] = set(known_ids)
     for user in users:
-        # The client models the collection listing without the sort
-        # parameters, and its pagination would fetch every page; this needs
-        # one specific page.
-        page = client._get(f"{client._base_url}/users/{user.username}{_ADDITIONS_PAGE}")
-        listed: list[dict[str, Any]] = page.get("releases", [])
+        listed = _newest_page(client, user.username)
         for item in listed:
             info: dict[str, Any] = item.get("basic_information") or {}
             release_id = info.get("id")
@@ -270,6 +266,21 @@ class DiscogsLibrary:
 
     def save(self, releases: list[Release]) -> None:
         save_cache(self._config.cache_path, releases, self._config.usernames)
+
+
+def _newest_page(client: Any, username: str) -> list[dict[str, Any]]:
+    """The newest page of a user's collection listing, sorted by date added.
+
+    Reaches past ``discogs_client``'s public surface, which models the listing
+    without the sort parameters and would page through the whole collection to
+    reach what this wants in one request. Confined to this one function so an
+    upgrade that moves those privates breaks in a single place, with the
+    request it was making written out beside it.
+    """
+    page: dict[str, Any] = client._get(
+        f"{client._base_url}/users/{username}{_ADDITIONS_PAGE}"
+    )
+    return page.get("releases", [])
 
 
 def load_or_fetch_collection(config: DiscogsConfig, token: str) -> AsPublished:

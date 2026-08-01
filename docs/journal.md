@@ -103,9 +103,10 @@ holds the journal, and the identification settles where the held records land:
 | a side out of order, side A after side B | a new file (`different_record`) |
 | a side nothing could identify | a new file (`unidentified`) |
 
-The reason appears on `journal.continued` or `journal.split`. A hold that
-lasts past the identify budget (four minutes) settles as `unidentified`, so a
-crash can never lose more than that.
+The reason appears on `journal.continued` or `journal.split`. Identification
+says when it has given up, and that is what settles a hold as `unidentified`.
+A backstop of four minutes catches a session that stops saying anything at
+all, so a crash can never lose more than that.
 
 Each file is self-describing: it opens with its own `session.started`, holding
 the config snapshot and, on every file but the first, `previous`, naming the
@@ -212,7 +213,7 @@ later still.
 | kind | level | payload |
 | --- | --- | --- |
 | `levels` | debug | `block_ms`, `dbfs[]`, `floor` |
-| `state.transition` | debug | `prev`, `next`, `at`, `level`, `floor` |
+| `state.transition` | debug | `prev`, `next`, `level`, `floor` |
 | `gap.held` | debug | — |
 | `gap.continued` | debug | — |
 | `gap.arbitrating` | debug | `resume` |
@@ -353,7 +354,13 @@ rather than scrolling past.
 ## Implementation
 
 `record_keeper/journal/records.py` defines one frozen dataclass per kind,
-each declaring its `kind`, its log `level`, and a `message()`.
+each declaring its `kind`, its log `level`, and a `message()`. All of them, in
+one file, on purpose: the whole schema is then surveyable at once, and the
+house-style tests can find every record by walking the module. The cost is
+that adding a feature usually edits this package too, which is accepted — what
+is not accepted is the package knowing anything about the features. It imports
+nothing of ours but itself, and a boundary that would need a `Release` takes
+scalars instead.
 `record_keeper/journal/writer.py` holds the `Journal`, which serializes the
 record to the file and hands `message()` to the logger, so the two can never
 disagree.
@@ -373,13 +380,20 @@ wrong one, and that cannot be taken back.
 `record_keeper/journal/__init__.py` composes the two and is the whole of what
 a caller sees. Records go through `journal.write`, and the three moments the
 boundaries are drawn from arrive the same way: `journal.playback_began` at a
-needle leaving idle, `journal.identified` at an identification landing,
-`journal.playback_ended` at playback settling back to idle, plus
-`journal.poll` for a hold that outlasts the identify budget. So the analysis
-layers announce what happened and carry no journal of their own, and how the
-files open, hold and rotate stays inside the two modules below.
+needle leaving idle, `journal.identified` at an identification landing (as a
+`NamedRecord` — the release id, artist, title and side a journal needs, not a
+`Release`, so the package everything imports depends on no feature package),
+`journal.unidentified` when identification gives up, `journal.playback_ended`
+at playback settling back to idle, plus `journal.poll` as the backstop. So the
+analysis layers announce what happened and carry no journal of their own, and
+how the files open, hold and rotate stays inside the two modules below —
+`configure` and `start` hand nothing back, so `hold`, `commit` and `rotate`
+are not one call away from a caller. What a caller may ask is
+`journal.path()`.
 `journal.write_once` is the same write bounded to one per file, for a record
-whose file is what makes it worth repeating (the tracklist in force).
+whose file is what makes it worth repeating (the tracklist in force). A
+record parked by a hold carries its key into whichever file it lands in, so
+that file never takes it twice.
 
 The journal is a module-level singleton, installed once in `__main__`,
 mirroring how `logging` is used everywhere in this codebase: `journal.start`

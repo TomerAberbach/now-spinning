@@ -84,11 +84,11 @@ class WebhookSink:
             return
         self._worker = asyncio.create_task(self._run(), name="webhook-notifier")
 
-    async def stop(self, *, drain: bool = True, timeout: float = 5.0) -> None:
+    async def stop(self, *, timeout: float = 5.0) -> None:
         # Give the worker a bounded grace period to flush queued payloads
         # before cancelling it. queue.join() cannot time out and would wait
         # out the full backoff, so wait on it with a deadline instead.
-        if drain and self._worker is not None:
+        if self._worker is not None:
             try:
                 await asyncio.wait_for(self._queue.join(), timeout)
             except TimeoutError:

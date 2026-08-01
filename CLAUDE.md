@@ -37,11 +37,18 @@ record_keeper/
                      # stack bottom up, Session steps it on the audio's cadence.
                      # Contains none of the analysis itself, and takes the album
                      # already built rather than the pieces it is made of
-  thread.py          # to_thread: blocking work, off the loop, on daemon threads
+  thread.py          # to_thread: blocking work, off the loop, on daemon threads.
+                     # Where it runs is this module's decision, not its
+                     # callers': on_the_calling_thread() is the one seam
+  replay.py          # drives the real Session.step over an example, stubbing
+                     # only the boundaries (clock, the level measurement, the
+                     # source, ACR, the Discogs fetch). In the package rather
+                     # than in tests/, because export_example.py runs it too
   config.py          # pydantic-settings: config.toml + .env, validated at startup
   service.py         # sd_notify readiness + watchdog pings (no-op outside systemd)
   files.py           # write_json: the crash-safe write every on-disk cache uses
-  http.py            # the process's one HTTP client, and the per-phase deadlines
+  http.py            # OwnedClient: a client opened here and closed here, or
+                     # one borrowed and left alone. Per-phase deadlines
   epoch.py           # Epoch: what the session believes is playing, as a number
                      # offloaded work stamps and checks before it lands
   playback.py        # PlaybackEvent and its kinds, and NowPlayingSnapshot: what
@@ -107,19 +114,19 @@ record_keeper/
   notify/            # sinks.py (EventSink protocol + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
-                     # fonts/ + images/. screen.py (event -> Card/Status/Blank/Held,
-                     # parsing an event's NowPlayingSnapshot once, on arrival),
-                     # sink.py (the EventSink: refresh policy,
+                     # fonts/ + images/. screen.py (event + what last played ->
+                     # Card/Status/Blank/Held, parsing a NowPlayingSnapshot
+                     # once, on arrival), sink.py (the EventSink: RefreshPolicy,
                      # worker task, partial vs full), render.py (screen -> frame,
-                     # quantized to 4 gray levels; progress band flattened to bilevel),
+                     # quantized to 4 gray levels; progress Band flattened to bilevel),
                      # playing.py + status.py (the two kinds of screen),
                      # typeset.py (type/spacing scale, measuring, wrapping, fitting),
                      # icons.py, display.py (the panel), selftest.py (python -m ...)
 tests/               # a package mirroring record_keeper's layout, one test_*.py
                      # per module; no hardware or network needed. Shared helpers
-                     # sit at the root and import as `tests.<name>`: replay.py
-                     # drives the real Session.step over an example, stubbing
-                     # only the boundaries (clock, rms_dbfs, source, ACR, fetch, to_thread);
+                     # sit at the root and import as `tests.<name>`:
+                     # conftest.py restores the process journal after every
+                     # test and opens one on request (`journal_file`);
                      # fakes.py holds the stubs a session is built from and a
                      # builder that keeps every collaborator, so a test drives
                      # the machine or the playhead it composed rather than
@@ -219,7 +226,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   by a file rather than by the caller: whoever writes a record once per journal
   (the tracklist in force) must not keep the set that decides it, because only
   the journal knows when a file rotated out from under it.
-- **Idle is traced coarsely** (`events.audio._trace_shape`): the level trace
+- **Idle is traced coarsely** (`analysis.audio._trace_shape`): the level trace
   is most of a journal's bulk, and a turntable is idle except while a record
   plays. Per-block idle costs ~12 MB a day to record that the room was
   quiet. Each journaled idle level is the loudest block of an `idle_level_s`
@@ -240,6 +247,12 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   restarting must be able to exit with a job still running. The coroutine
   interface is at the session layer only. Underneath, blocking work is
   still blocking, and asyncio stops the loop waiting on it.
+  **Where a job runs is `thread`'s decision, not its callers'.**
+  `thread.on_the_calling_thread()` is the one place that answers differently,
+  for a replay that wants every step reproducible to the block. It was three
+  `mock.patch.object(module, "to_thread", ...)` calls, one per module that
+  had imported the name — and the third was found only by debugging a replay
+  that had silently stopped reproducing. Never add a fourth.
 - **Offloaded work follows staleness rules**, because the session moves
   while it runs. (1) The coroutine closes over copies (the clip, the attempt,
   the capture time) and never reads mutable analysis state. (2) Anything
@@ -318,7 +331,9 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   `__main__.py`. `start`, `stop` and `handle` are coroutines awaited on the
   analysis loop, so `handle()` must not block it. Slow I/O must run on a task
   or thread the sink owns (see `WebhookSink`). The dispatcher isolates sink
-  failures and chains each event to its predecessor.
+  failures. It hands over one event and nothing about the ones before it: a
+  sink that wants its predecessor remembers it, which is what both of them
+  did anyway when the parameter existed.
 - **`sounddevice` and `discogs_client` are imported lazily** inside the functions
   that use them, not at module top, so the test suite and the file-replay path
   run without PortAudio/hardware or network. Keep new hardware/network imports
@@ -337,9 +352,18 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   playing stays above −60. Every `[state]` threshold is in this domain and is
   20–30 dB below its broadband equivalent. Don't mix the two.
   `examples/*/data.jsonl` level traces are in-band too.
-- **State machine timing vs. timestamps:** `StateMachine.step` takes a monotonic
-  `now` for all timing/debounce math. The emitted `Transition.at` is wall-clock
-  (UTC) for the webhook `occurred_at`. Don't conflate the two clocks.
+- **The wall clock lives in `analysis/reporting.py`, and nowhere else above
+  it.** `StateMachine.step` takes a monotonic `now` for all timing/debounce
+  math, and a `Transition` carries states alone — no moment of its own. The
+  calendar instant a sink reports (`occurred_at`) is stamped where sink
+  vocabulary begins, from a clock `build_album` was handed, so a replay's
+  timestamps are as reproducible as the rest of it. Don't conflate the two
+  clocks, and don't reach for a second wall clock in a layer.
+- **The level measurement is a parameter, not a module attribute**
+  (`Signal(config, source, measure=...)`, defaulted in `build_album`). The
+  whole fixture-replay mechanism is an example's recorded level trace
+  standing in for that one call, and it should not rest on a name staying
+  patchable.
 - **`run_out_groove` is reached directly from `playing`**, not via a second
   `silence`: a quiet stretch is an inter-track gap mid-side but the
   run-out on the last track, distinguished by the tracker's `at_end_of_side`
@@ -409,7 +433,8 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   is which. So `Album` takes one collection rather than a collection, a
   duration cache and a refresher, and nothing downstream carries an `is None`
   branch for the two that used to be optional. Four things fix the order and
-  must not be rearranged. **Nothing outside an implementation replaces
+  must not be rearranged; the first two are now structural, and the types
+  will stop you. **Nothing outside an implementation replaces
   `releases`**; a collection whose membership changed says so by moving
   `generation`, which is what an unmatched identification waits on. **The
   overlay is inside matching, not applied to the match**, because
@@ -423,7 +448,9 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   written to the collection cache and what `--durations-report` compares
   against; a measured duration cached there returns on the next startup
   looking like one Discogs published, and the report whose job is spotting
-  that disagreement calls it agreement.
+  that disagreement calls it agreement. `RefreshingCollection` takes an
+  `InMemoryCollection` and `build_report` takes an `AsPublished` — a type only
+  a Discogs fetch produces — so neither can be handed the overlaid view.
 - **A collection is entered, not started** (`__aenter__`/`__aexit__`, joined by
   `__main__`'s `AsyncExitStack`). `stop()` is a coroutine and Python has no
   async destructor, so a worker started in `__init__` would still need
@@ -431,9 +458,11 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   loop-free, which is what lets a test build one with no loop running. Two
   rules follow. A replay builds **no** refresh layer (`_kept_current`), because
   entering one reaches `fetch_new_releases` and a replay is offline. And
-  `request_additions()` is False whenever nothing is running, because True is a
-  promise that `generation` will move: a caller told yes holds an
-  identification, and journals that it is holding it, for a fetch nobody makes.
+  `request_additions()` answers with the generation to wait past, or `None`
+  when nothing will come of the request, because a bare yes is a promise an
+  implementation can make without being able to keep it: a caller told yes
+  holds an identification, and journals that it is holding it, for a fetch
+  nobody makes. Nothing is running, nothing is promised.
 - **A JSON cache is written through `files.write_json`**, never
   `Path.write_text`: the Pi loses power when its plug is pulled, and a
   truncate-then-write leaves half a file behind. Both caches recover from that
@@ -456,6 +485,14 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   same album ties the fuzzy match, and its tracklist is sideless and often
   duration-less, so the timing model lacks the sides and durations it depends
   on.
+- **What a partial refresh may be asked for is a `Band`** (`eink/display.py`):
+  full-width rows, containing black and white alone, whose ink only ever
+  grows. Those are the physics below, and stating them in the type is what
+  keeps the five places that draw, flatten, compare and address the thing
+  from each re-deriving them. Rotation is a `RotatedDisplay` around the
+  panel — including that a quarter turn puts the band on its side and so
+  draws in full — and everything above it works in the orientation someone
+  reads the panel in.
 - **The panel's two waveforms encode ink differently.** Under the bilevel
   waveform the "new" RAM bank alone is the image and a set bit is paper; under
   4-gray the `(0x24, 0x26)` pair is a two-bit level with the opposite polarity
