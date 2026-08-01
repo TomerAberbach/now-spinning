@@ -5,7 +5,7 @@ tracklist, the level trace, and the ground-truth track starts the journal
 itself cannot hold (see docs/journal.md). Rather than reimplement the analysis
 loop, this drives the production :meth:`Session.run` and stubs only what
 can't run in a test: a virtual clock (``time`` in the session), the
-audio→level boundary (``band_rms_dbfs`` in ``events.audio`` returns the recorded
+audio→level boundary (``band_rms_dbfs`` in ``analysis.audio`` returns the recorded
 level for the current virtual moment), the audio source (a dummy — its frames
 only feed the stubbed measurement and the identifier stub), the identifier
 itself (returns the ground truth), and the Discogs fetch (the release comes
@@ -27,19 +27,19 @@ from unittest import mock
 
 import numpy as np
 
+import record_keeper.analysis.album as _album
+import record_keeper.analysis.audio as _audio
 import record_keeper.catalog.durations as _durations
-import record_keeper.events.album as _album
-import record_keeper.events.audio as _audio
 import record_keeper.identify.scheduler as _scheduler
+from record_keeper.analysis.turntable import StateMachine
 from record_keeper.audio import Pcm
 from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.catalog.durations import DurationCache, TimedCollection
 from record_keeper.config import Config
-from record_keeper.events.playback import PlaybackEvent, TrackIdentified
-from record_keeper.events.turntable import StateMachine
 from record_keeper.identify.identification import Identification
 from record_keeper.journal.fixture import Fixture, TruthIdentification
 from record_keeper.notify.sinks import EventDispatcher, EventSink
+from record_keeper.playback import PlaybackEvent, TrackIdentified
 from record_keeper.session import Session
 
 # The replay clock: one mutable cell the driver advances and the stubs read.

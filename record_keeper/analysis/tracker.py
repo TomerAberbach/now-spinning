@@ -18,7 +18,7 @@ from ..catalog.collection import Match
 from ..catalog.release import Release, Track
 from ..identify.identification import Identification
 from ..journal import records
-from .playback import NowPlayingSnapshot, UpNext
+from ..playback import NowPlayingSnapshot, UpNext
 
 
 @dataclass

@@ -1,6 +1,6 @@
 """One listening session: the components it needs, and the loop that runs it.
 
-The analysis itself belongs to the three layers under ``events``; what is
+The analysis itself belongs to the three layers under ``analysis``; what is
 here is the loop that steps them on the audio's own cadence, the composition
 root that builds them, and the conditions only the loop can detect: a source
 that has stopped delivering, and a loop that has fallen behind the audio.
@@ -13,10 +13,10 @@ import time
 from collections.abc import Callable
 
 from . import journal
+from .analysis.album import Album
 from .audio.capture import AudioSource, AudioStalled
 from .catalog.collection import Collection
 from .config import Config
-from .events.album import Album
 from .identify.identification import Identifier
 from .journal import records
 from .notify.sinks import EventDispatcher

@@ -30,11 +30,11 @@ pytest.importorskip("PIL")
 from PIL.Image import Image
 
 from record_keeper.config import EinkConfig
-from record_keeper.events.playback import PlaybackEvent, TrackIdentified
 from record_keeper.journal import fixture
 from record_keeper.journal.fixture import Fixture
 from record_keeper.notify.eink import Card, Held, Renderer, screen_for
 from record_keeper.notify.eink.screen import bar
+from record_keeper.playback import PlaybackEvent, TrackIdentified
 from tests import goldens
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 from tests.replay import Clock, drive

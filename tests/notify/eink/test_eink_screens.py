@@ -30,8 +30,10 @@ pytest.importorskip("PIL")
 
 from PIL.Image import Image
 
+from record_keeper.analysis.turntable import State
 from record_keeper.config import EinkConfig
-from record_keeper.events.playback import (
+from record_keeper.notify.eink import Held, Renderer, screen_for
+from record_keeper.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
@@ -41,8 +43,6 @@ from record_keeper.events.playback import (
     TrackStarted,
     UpNext,
 )
-from record_keeper.events.turntable import State
-from record_keeper.notify.eink import Held, Renderer, screen_for
 from tests import goldens
 from tests.paths import EXAMPLES
 

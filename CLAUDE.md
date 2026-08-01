@@ -14,7 +14,7 @@ uv run record-keeper -c config.toml    # live capture
 uv run record-keeper -c config.toml --file side-a.wav -v   # offline WAV replay
 uv run record-keeper -c config.toml --record side-a.wav    # live capture, also saved to WAV
 uv run record-keeper -c config.toml --durations-report     # observed vs Discogs durations
-scripts/test tests/events/test_turntable.py  # run a single test file (prefer this)
+scripts/test tests/analysis/test_turntable.py  # run a single test file (prefer this)
 UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py  # regenerate e-ink goldens
 scripts/format                         # format (CI runs it with --check)
 scripts/lint                           # lint (CI gate; --fix applies what ruff can)
@@ -40,6 +40,11 @@ record_keeper/
   service.py         # sd_notify readiness + watchdog pings (no-op outside systemd)
   files.py           # write_json: the crash-safe write every on-disk cache uses
   http.py            # the process's one HTTP client, and the per-phase deadlines
+  playback.py        # PlaybackEvent and its kinds, and NowPlayingSnapshot: what
+                     # sinks receive. Above both packages rather than inside
+                     # either, because it is the vocabulary they agree on —
+                     # analysis/ produces these and notify/ consumes them, and
+                     # it imports nothing of ours so both can depend on it
   audio/             # capture (ring buffer), levels (in-band dBFS + noise floor), sampler,
                      # source_file.py (WAV replay), recorder.py (--record: live capture to WAV)
   identify/          # identification.py: Identification and the Identifier protocol,
@@ -69,7 +74,7 @@ record_keeper/
                      # and is the whole surface a caller sees)
                      # + reader.py + fixture.py (examples/, in the same format:
                      # journal records plus the truth.* a journal can't hold)
-  events/            # the three analysis layers, each composed over the one below
+  analysis/          # the three analysis layers, each composed over the one below
                      # and reading only its neighbour's public API:
                      # audio.py (layer 1: the source, level measurement, the
                      #   noise floor, frame classification, the level trace,
@@ -80,9 +85,6 @@ record_keeper/
                      # album.py (layer 3: held gaps/run-outs, duration spans,
                      #   the unmatched-collection hold, and the playback events
                      #   sinks receive) + tracker.py (local playhead, NowPlaying)
-                     # + playback.py (PlaybackEvent and its kinds: what sinks
-                     #   receive. Its own module because album.py produces them
-                     #   but reads notify.sinks, which consumes them)
   notify/            # sinks.py (EventSink protocol + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
@@ -226,7 +228,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   counter, bumped on tracker reset, on the transition to `IDLE`, and on each
   accepted seed. A mismatch drops the result and journals `work.stale`.
 - **The analysis is three layers, composed, and each may reach only its
-  neighbour** (`events/`). `audio` classifies the signal, `turntable` the
+  neighbour** (`analysis/`). `audio` classifies the signal, `turntable` the
   turntable's state, `album` what is on the platter. Each drives the one below
   rather than being handed its output, and reads only its public API. A layer
   may forward a lower one's capability through its own API (`clip()` for
@@ -315,7 +317,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   the cancelled call is charged to that budget: it went out and was paid for.
   Otherwise a quiet track flapping in and out of silence would cancel and
   re-schedule forever, spending an ACR call per flap without reaching the cap
-  that bounds those calls. The `events/tracker.py` playhead advances
+  that bounds those calls. The `analysis/tracker.py` playhead advances
   side/track from the Discogs tracklist between identifications to keep API
   usage low. A resume past 95% of the expected duration advances locally,
   before 50% is the same track, and the ambiguous band between asks ACR to
@@ -479,8 +481,8 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   `session.started` and uses current `Config()` defaults, or a threshold
   change would stop showing up as an `expected.json` diff.
 - **`docs/state-machine.md` mirrors the detection code.** When changing transition
-  rules in `events/turntable.py`, frame classification in `events/audio.py`,
-  resume/identify behavior in `events/album.py`, `events/tracker.py` or
+  rules in `analysis/turntable.py`, frame classification in `analysis/audio.py`,
+  resume/identify behavior in `analysis/album.py`, `analysis/tracker.py` or
   `identify/scheduler.py`, or their config keys, update the diagrams and tables
   there in the same change.
 - Targets Python ≥3.11 (uses `StrEnum`, `datetime.UTC`, stdlib `tomllib`).

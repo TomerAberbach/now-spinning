@@ -1,11 +1,11 @@
 # How playback detection works
 
-Three layers cooperate, each composed over the one below. **`events/audio.py`**
+Three layers cooperate, each composed over the one below. **`analysis/audio.py`**
 measures the signal and classifies each frame against the thresholds and the
-noise floor. **`events/turntable.py`** reads those frames as the playback
-states below. **`events/album.py`** determines what each transition means:
+noise floor. **`analysis/turntable.py`** reads those frames as the playback
+states below. **`analysis/album.py`** determines what each transition means:
 which events to send, when to call ACRCloud (through `identify/scheduler.py`),
-and where the playhead is (`events/tracker.py`).
+and where the playhead is (`analysis/tracker.py`).
 
 A layer reads only its neighbour's public API. Only a `SideExpectation`
 travels downward, whether the needle is near a track's end or a side's,

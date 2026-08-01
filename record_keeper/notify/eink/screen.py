@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from ...events.playback import (
+from ...playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,

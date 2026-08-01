@@ -10,11 +10,11 @@ from unittest import mock
 
 import numpy as np
 
-import record_keeper.events.audio as _audio
+import record_keeper.analysis.audio as _audio
 from record_keeper import journal
+from record_keeper.analysis.audio import Signal, classify
 from record_keeper.audio import Pcm
 from record_keeper.config import Config, StateConfig
-from record_keeper.events.audio import Signal, classify
 
 DT = 0.1  # 100 ms analysis frames
 

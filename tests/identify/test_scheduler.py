@@ -1,7 +1,7 @@
 """An identify call's lifecycle, driven without a session around it.
 
 The retry budget, deferrals, cool-off and cancellation are exercised through
-a whole session in ``tests/events/test_album.py``; what is here is the
+a whole session in ``tests/analysis/test_album.py``; what is here is the
 scheduler's own contract — that the schedule holds a clip's own moment and its
 own epoch, and hands back an answer only while the session still believes in
 the record it was asked about.

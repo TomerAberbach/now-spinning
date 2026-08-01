@@ -27,15 +27,15 @@ from ..identify.identification import Identification, Identifier
 from ..identify.scheduler import Answer, IdentifyScheduler, Pending
 from ..journal import records
 from ..notify.sinks import EventDispatcher
-from ..thread import to_thread
-from .audio import Signal
-from .playback import (
+from ..playback import (
     PlaybackEnded,
     PlaybackStarted,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
 )
+from ..thread import to_thread
+from .audio import Signal
 from .tracker import Resume, Tracker
 from .turntable import SideExpectation, State, StateMachine, Transition
 

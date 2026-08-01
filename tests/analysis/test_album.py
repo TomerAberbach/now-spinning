@@ -6,22 +6,22 @@ from pathlib import Path
 import numpy as np
 
 from record_keeper import journal
+from record_keeper.analysis.album import Album
+from record_keeper.analysis.tracker import NowPlaying
+from record_keeper.analysis.turntable import State, Transition
 from record_keeper.audio import Pcm
 from record_keeper.catalog.collection import InMemoryCollection, Match
 from record_keeper.catalog.durations import DurationCache
 from record_keeper.catalog.release import Release, Track
 from record_keeper.config import Config
-from record_keeper.events.album import Album
-from record_keeper.events.playback import (
+from record_keeper.identify.identification import Identification
+from record_keeper.identify.scheduler import Pending
+from record_keeper.notify.sinks import EventDispatcher
+from record_keeper.playback import (
     NowPlayingSnapshot,
     PlaybackEvent,
     TrackIdentified,
 )
-from record_keeper.events.tracker import NowPlaying
-from record_keeper.events.turntable import State, Transition
-from record_keeper.identify.identification import Identification
-from record_keeper.identify.scheduler import Pending
-from record_keeper.notify.sinks import EventDispatcher
 
 RELEASE = Release(
     discogs_id=1,

@@ -1,10 +1,15 @@
 """What a sink receives.
 
-The states in :mod:`record_keeper.events.turntable` are how the pipeline models
-playback. These are what a sink receives. A sink handed `silence` followed by
-`playing` at the same instant gets a track boundary in the vocabulary of the
-level detector that found it, and has to derive the track change by diffing a
-dict.
+The states in :mod:`record_keeper.analysis.turntable` are how the pipeline
+models playback. These are what a sink receives. A sink handed `silence`
+followed by `playing` at the same instant gets a track boundary in the
+vocabulary of the level detector that found it, and has to derive the track
+change by diffing a dict.
+
+This sits above both packages rather than inside either, because it is the
+vocabulary they agree on: ``analysis`` produces these and ``notify`` consumes
+them, and neither owns the contract. Nothing here imports anything of ours,
+which is what lets both sides depend on it.
 
 In an ordinary side each of these follows the one before it::
 

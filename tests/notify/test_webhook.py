@@ -7,13 +7,13 @@ import httpx2
 from pydantic import HttpUrl
 
 from record_keeper.config import WebhookConfig
-from record_keeper.events.playback import (
+from record_keeper.notify.webhook import WebhookSink, build_payload
+from record_keeper.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     TrackIdentified,
     UpNext,
 )
-from record_keeper.notify.webhook import WebhookSink, build_payload
 
 TRACK_CONTEXT = NowPlayingSnapshot(
     artist="Chet Baker",

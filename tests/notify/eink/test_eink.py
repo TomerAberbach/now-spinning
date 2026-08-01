@@ -12,18 +12,8 @@ import pytest
 from PIL.Image import Image
 from PIL.ImageDraw import ImageDraw
 
+from record_keeper.analysis.turntable import State
 from record_keeper.config import EinkConfig
-from record_keeper.events.playback import (
-    NowPlayingSnapshot,
-    PlaybackEnded,
-    PlaybackEvent,
-    PlaybackStarted,
-    TrackEnded,
-    TrackIdentified,
-    TrackStarted,
-    UpNext,
-)
-from record_keeper.events.turntable import State
 from record_keeper.notify.eink import (
     Card,
     EinkSink,
@@ -70,6 +60,16 @@ from record_keeper.notify.eink.typeset import (
     SERIF_TEXT,
     TITLE_SIZES,
     Typesetter,
+)
+from record_keeper.playback import (
+    NowPlayingSnapshot,
+    PlaybackEnded,
+    PlaybackEvent,
+    PlaybackStarted,
+    TrackEnded,
+    TrackIdentified,
+    TrackStarted,
+    UpNext,
 )
 
 pytest.importorskip("PIL")

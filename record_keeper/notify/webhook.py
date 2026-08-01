@@ -17,9 +17,9 @@ import httpx2
 
 from .. import journal
 from ..config import WebhookConfig
-from ..events.playback import PlaybackEvent, TrackEnded, TrackIdentified
 from ..http import OwnedClient
 from ..journal import records
+from ..playback import PlaybackEvent, TrackEnded, TrackIdentified
 
 
 def _event_object(event: PlaybackEvent) -> dict[str, Any]:
