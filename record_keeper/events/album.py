@@ -37,7 +37,7 @@ from ..models import (
     Transition,
 )
 from ..notify.sinks import EventDispatcher
-from ..offload import to_thread
+from ..thread import to_thread
 from .audio import Signal
 from .tracker import Resume, Tracker
 from .turntable import SideExpectation, StateMachine

@@ -25,7 +25,7 @@ import numpy as np
 
 from .. import journal
 from ..journal import records
-from ..offload import to_thread
+from ..thread import to_thread
 from . import Pcm
 
 

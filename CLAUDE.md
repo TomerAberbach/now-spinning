@@ -35,10 +35,11 @@ record_keeper/
   __main__.py        # CLI entry: parse args, load config, wire components, signals
   orchestrator.py    # the run loop and composition root: steps the layers on the
                      # audio's cadence, and contains none of the analysis itself
-  offload.py         # DaemonExecutor + to_thread: blocking work, off the loop
+  thread.py          # to_thread: blocking work, off the loop, on daemon threads
   config.py          # pydantic-settings: config.toml + .env, validated at startup
   models.py          # State enum + Release/Track/Identification/NowPlaying/Transition
   service.py         # sd_notify readiness + watchdog pings (no-op outside systemd)
+  files.py           # write_json: the crash-safe write every on-disk cache uses
   audio/             # capture (ring buffer), levels (in-band dBFS + noise floor), sampler,
                      # source_file.py (WAV replay), recorder.py (--record: live capture to WAV)
   identify/          # acrcloud.py: HMAC-signed multipart identify request (no SDK)
@@ -53,7 +54,6 @@ record_keeper/
                      #   TimedCollection: the overlay and where a measurement is taken)
                      # discogs.py is the Discogs API alone (fetch/cache), and knows
                      #   nothing about matching + tracklist.py (parse positions/durations)
-                     # + cachefile.py (write_json: the caches' crash-safe write)
   journal/           # the session journal (see docs/journal.md): records.py (one
                      # frozen dataclass per kind, each with its log level and
                      # its terminal rendering) + writer.py (JSONL + logger,
@@ -179,13 +179,13 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   records. Anything reading a trace (`fixture.load`,
   `export_example.level_trace`) must lay each record out at its own stride.
 - **The program is one asyncio loop, and blocking work goes to a thread**
-  (`offload.py`). The executor exists because some work cannot be a coroutine:
+  (`thread.py`). The executor exists because some work cannot be a coroutine:
   PortAudio's callback is a foreign C thread, the e-ink panel is seconds of
   blocking SPI, and `discogs_client` is synchronous. Reach them with
-  `offload.to_thread`, never `asyncio.to_thread`, because the two differ at
+  `thread.to_thread`, never `asyncio.to_thread`, because the two differ at
   interpreter exit. Both a `ThreadPoolExecutor` and asyncio's default one join
   their workers at interpreter exit, so the process cannot go down until the
-  last job comes back. `DaemonExecutor` runs each job on its own daemon
+  last job comes back. `thread`'s private executor runs each job on its own daemon
   thread and leaves a hung job behind. An appliance the service manager is
   restarting must be able to exit with a job still running. The coroutine
   interface is at the orchestration layer only. Underneath, blocking work is
@@ -350,7 +350,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   `request_additions()` is False whenever nothing is running, because True is a
   promise that `generation` will move: a caller told yes holds an
   identification, and journals that it is holding it, for a fetch nobody makes.
-- **A JSON cache is written through `catalog/cachefile.write_json`**, never
+- **A JSON cache is written through `files.write_json`**, never
   `Path.write_text`: the Pi loses power when its plug is pulled, and a
   truncate-then-write leaves half a file behind. Both caches recover from that
   only by discarding it, at the cost of a whole collection fetch or every

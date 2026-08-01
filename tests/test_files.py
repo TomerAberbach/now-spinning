@@ -1,4 +1,4 @@
-"""Cache writes that survive losing power partway through."""
+"""Writes that survive losing power partway through."""
 
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from record_keeper.catalog.cachefile import write_json
+from record_keeper.files import write_json
 
 
 def test_written_payload_reads_back(tmp_path: Path) -> None:
@@ -26,7 +26,7 @@ def test_a_write_that_dies_partway_leaves_the_previous_contents(
     def _die(*args: Any, **kwargs: Any) -> None:
         raise OSError("no space left on device")
 
-    monkeypatch.setattr("record_keeper.catalog.cachefile.os.replace", _die)
+    monkeypatch.setattr("record_keeper.files.os.replace", _die)
     with pytest.raises(OSError):
         write_json(path, {"releases": [4, 5, 6]})
 

@@ -22,10 +22,10 @@ from statistics import median
 from typing import TYPE_CHECKING, Any, Self, cast
 
 from .. import journal
+from ..files import write_json
 from ..journal import records
 from ..models import Identification, Release
-from ..offload import to_thread
-from .cachefile import write_json
+from ..thread import to_thread
 from .collection import Collection, InMemoryCollection, Match
 
 if TYPE_CHECKING:

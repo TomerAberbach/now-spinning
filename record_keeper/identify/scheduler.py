@@ -32,7 +32,7 @@ from ..catalog.collection import Match
 from ..config import Config
 from ..journal import records
 from ..models import Identification
-from ..offload import to_thread
+from ..thread import to_thread
 
 # Each retry waits this much longer than the last (fractions of sample_s):
 # back-to-back retries would all sample the same generic intro that just

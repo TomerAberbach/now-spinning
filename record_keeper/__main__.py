@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import logging
 import signal
@@ -14,8 +13,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import journal
+from .args import Args, parse_args
 from .audio.capture import AudioSource, AudioStalled
-from .catalog.collection import Collection
+from .catalog.collection import Collection, InMemoryCollection
 from .catalog.discogs import load_or_fetch_collection
 from .catalog.durations import (
     DurationCache,
@@ -42,29 +42,19 @@ def main(argv: list[str] | None = None) -> int:
 
 
 async def _main(argv: list[str] | None = None) -> int:
-    args = _parse_args(argv)
+    args = parse_args(argv)
     _configure_logging(args.verbose)
     started_at = datetime.now(UTC)
     config = load_config(args.config)
     journal_segmenter = _open_journal(config, args, started_at)
     _warn_if_clock_is_unset(args.config)
 
-    # The raw Discogs view, before anything overlays it. The report compares
-    # against this, and its type is what says so.
-    fetched = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
-    journal.write(records.CollectionLoaded(releases=len(fetched.releases)))
-
-    durations = DurationCache(config.discogs.durations_cache_path)
     if args.durations_report:
-        print(format_report(build_report(fetched.releases, durations)))
+        print(_durations_report(config))
         return 0
-    collection = TimedCollection(_kept_current(fetched, args, config), durations)
+    collection = _build_collection(args, config)
 
-    acr = AcrClient(
-        config.acr,
-        config.secrets.acr_access_key,
-        config.secrets.acr_access_secret,
-    )
+    acr = _build_acr_client(config)
     event_dispatcher = EventDispatcher(_build_sinks(config))
     source, recorder = _build_audio_source(args, config)
     orchestrator = Orchestrator(
@@ -81,37 +71,6 @@ async def _main(argv: list[str] | None = None) -> int:
     return await _run_session(orchestrator, notifier, acr, recorder, collection)
 
 
-def _parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="record_keeper")
-    parser.add_argument(
-        "-c", "--config", default="config.toml", help="Path to config.toml"
-    )
-    parser.add_argument(
-        "--file", help="Replay a recorded WAV instead of capturing from the device"
-    )
-    parser.add_argument(
-        "--loop", action="store_true", help="Loop the replay file (with --file)"
-    )
-    parser.add_argument(
-        "--record",
-        metavar="PATH",
-        help="Also save the live capture to a WAV file (for offline replay/debugging)",
-    )
-    parser.add_argument(
-        "--durations-report",
-        action="store_true",
-        help="Print observed track durations that are missing from or "
-        "contradict Discogs, then exit",
-    )
-    parser.add_argument(
-        "-v", "--verbose", action="store_true", help="Enable debug logging"
-    )
-    args = parser.parse_args(argv)
-    if args.record and args.file:
-        parser.error("--record only applies to live capture, not --file replay")
-    return args
-
-
 def _configure_logging(verbose: bool) -> None:
     logging.basicConfig(
         level=logging.DEBUG if verbose else logging.INFO,
@@ -123,7 +82,7 @@ def _configure_logging(verbose: bool) -> None:
 
 
 def _open_journal(
-    config: Config, args: argparse.Namespace, started_at: datetime
+    config: Config, args: Args, started_at: datetime
 ) -> JournalSegmenter | None:
     """Start this run's journal (see docs/journal.md).
 
@@ -178,6 +137,60 @@ def _warn_if_clock_is_unset(config_path: str) -> None:
         )
 
 
+def _durations_report(config: Config) -> str:
+    """Render what the observed durations say about the Discogs tracklists.
+
+    The comparison is against the raw Discogs view rather than the collection,
+    so an observation the overlay would have filled in still reads as the gap
+    it is.
+    """
+    durations = DurationCache(config.discogs.durations_cache_path)
+    return format_report(build_report(_fetch_collection(config).releases, durations))
+
+
+def _build_collection(args: Args, config: Config) -> Collection:
+    """Fetch the collection and stack the wrappers that make it one.
+
+    The order is fixed: the refresh sits below the overlay, so what it fetches
+    is what gets written to the collection cache, and a measured duration never
+    returns from it looking like one Discogs published.
+    """
+    durations = DurationCache(config.discogs.durations_cache_path)
+    return TimedCollection(
+        _kept_current(_fetch_collection(config), args, config), durations
+    )
+
+
+def _fetch_collection(config: Config) -> InMemoryCollection:
+    """Return the raw Discogs view, before anything overlays it."""
+    fetched = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
+    journal.write(records.CollectionLoaded(releases=len(fetched.releases)))
+    return fetched
+
+
+def _kept_current(collection: Collection, args: Args, config: Config) -> Collection:
+    """Wrap the collection in whatever keeps it current.
+
+    A replay is offline and its collection is whatever the example fixed, so
+    there is nothing to keep current: the collection is handed back as it is,
+    and refuses a request for additions rather than having a caller hold an
+    identification for a fetch nobody makes.
+    """
+    if args.file:
+        return collection
+    return RefreshingCollection(
+        collection, config.discogs, config.secrets.discogs_token
+    )
+
+
+def _build_acr_client(config: Config) -> AcrClient:
+    return AcrClient(
+        config.acr,
+        config.secrets.acr_access_key,
+        config.secrets.acr_access_secret,
+    )
+
+
 def _build_sinks(config: Config) -> list[EventSink]:
     """Return one sink per enabled feature.
 
@@ -195,7 +208,7 @@ def _build_sinks(config: Config) -> list[EventSink]:
 
 
 def _build_audio_source(
-    args: argparse.Namespace, config: Config
+    args: Args, config: Config
 ) -> tuple[AudioSource, WavRecorder | None]:
     """Return (source, recorder). The recorder is None unless --record is set."""
     if args.file:
@@ -212,23 +225,6 @@ def _build_audio_source(
         )
         return DeviceCapture(config.audio, on_block=recorder.on_block), recorder
     return DeviceCapture(config.audio), None
-
-
-def _kept_current(
-    collection: Collection, args: argparse.Namespace, config: Config
-) -> Collection:
-    """Wrap the collection in whatever keeps it current.
-
-    A replay is offline and its collection is whatever the example fixed, so
-    there is nothing to keep current: the collection is handed back as it is,
-    and refuses a request for additions rather than having a caller hold an
-    identification for a fetch nobody makes.
-    """
-    if args.file:
-        return collection
-    return RefreshingCollection(
-        collection, config.discogs, config.secrets.discogs_token
-    )
 
 
 def _install_signal_handlers(
@@ -274,11 +270,7 @@ async def _run_session(
     reason = "stopped"
     try:
         async with AsyncExitStack() as stack:
-            stack.push_async_callback(acr.aclose)
-            if recorder is not None:
-                await recorder.start()
-                stack.push_async_callback(recorder.stop)
-            await stack.enter_async_context(collection)
+            await _start_background_pieces(stack, acr, recorder, collection)
             notifier.ready()
             try:
                 await orchestrator.run(heartbeat=notifier.ping)
@@ -298,6 +290,20 @@ async def _run_session(
         journal.write(records.SessionStopped(reason=reason))
         journal.close()
     return 0
+
+
+async def _start_background_pieces(
+    stack: AsyncExitStack,
+    acr: AcrClient,
+    recorder: WavRecorder | None,
+    collection: Collection,
+) -> None:
+    """Start what outlives a single step, each released on the way back out."""
+    stack.push_async_callback(acr.aclose)
+    if recorder is not None:
+        await recorder.start()
+        stack.push_async_callback(recorder.stop)
+    await stack.enter_async_context(collection)
 
 
 if __name__ == "__main__":

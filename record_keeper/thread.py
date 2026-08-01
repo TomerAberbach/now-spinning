@@ -1,0 +1,55 @@
+"""Running blocking work without stopping the loop."""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import threading
+from collections.abc import Callable
+from concurrent.futures import Executor, Future
+from typing import ParamSpec, TypeVar
+
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
+
+
+async def to_thread(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
+    """Await ``fn(*args, **kwargs)`` on a daemon thread.
+
+    Cancelling the await abandons the thread rather than stopping it, because
+    there is no way to interrupt arbitrary blocking code. So only offload work
+    whose completion is harmless once its result is discarded.
+    """
+    call = functools.partial(fn, *args, **kwargs)
+    return await asyncio.get_running_loop().run_in_executor(_EXECUTOR, call)
+
+
+class _DaemonExecutor(Executor):
+    """Runs each job on its own daemon thread, and never waits for one.
+
+    A pool would bound the thread count, but nothing here submits enough work
+    for that to matter. What matters is that a job never delays shutdown, and a
+    daemon thread cannot.
+    """
+
+    def submit(
+        self, fn: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs
+    ) -> Future[_T]:
+        future: Future[_T] = Future()
+
+        def run() -> None:
+            if not future.set_running_or_notify_cancel():
+                return
+            try:
+                future.set_result(fn(*args, **kwargs))
+            except BaseException as error:  # noqa: BLE001 - relayed to the future
+                future.set_exception(error)
+
+        threading.Thread(target=run, daemon=True).start()
+        return future
+
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+        """Nothing to shut down, because no threads are pooled or joined."""
+
+
+_EXECUTOR = _DaemonExecutor()

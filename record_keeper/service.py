@@ -1,54 +1,23 @@
-"""Liveness reporting to the service manager (systemd's sd_notify protocol).
-
-An exit the manager can see is a failure it can restart. A process still
-running but no longer analyzing anything — a hung loop, a driver call that
-never returns — is invisible: `Restart=always` never fires, and the turntable
-quietly stops being watched. The analysis loop pings a deadline instead, and
-the manager restarts the service when a ping doesn't arrive.
-
-Everything here is a no-op unless the manager asked for it, so running by hand
-or under a test behaves exactly as before. The protocol is a line or two on a
-datagram socket, which is not worth a dependency to send.
-"""
+"""Liveness reporting to the service manager (systemd's sd_notify protocol)."""
 
 from __future__ import annotations
 
 import os
 import socket
 import time
+from collections.abc import Mapping
 
 from . import journal
 from .journal import records
 
-# Pings per watchdog deadline. The protocol asks for half the deadline, which
-# leaves no margin at all: the second ping falls due exactly when the manager
-# gives up, so a single long step kills the service. Nothing on the loop waits
-# on the network any more, but a step still writes the journal to disk and
-# waits on an offloaded sample build, either of which a loaded Pi can stretch.
-# A quarter buys back a whole missed step. Extra pings cost a datagram each.
-_PINGS_PER_DEADLINE = 4.0
-
 
 class ServiceNotifier:
-    """Sends readiness and watchdog pings, when running under a manager."""
+    """Sends readiness and watchdog pings when running under a manager."""
 
     def __init__(self, environ: dict[str, str] | None = None):
         env = os.environ if environ is None else environ
-        self._address = env.get("NOTIFY_SOCKET") or None
-        # systemd publishes the watchdog deadline it will enforce, and names
-        # the process it belongs to when it wants only that one answering; a
-        # child inheriting the environment must not ping on its parent's
-        # behalf.
-        watchdog_pid = env.get("WATCHDOG_PID")
-        timeout_us = env.get("WATCHDOG_USEC")
-        watching_us = (
-            watchdog_pid is None or watchdog_pid == str(os.getpid())
-        ) and self._address
-        self._interval_s = (
-            float(timeout_us) / _PINGS_PER_DEADLINE / 1_000_000.0
-            if watching_us and timeout_us and timeout_us.isdigit()
-            else None
-        )
+        self._address = _notify_address(env)
+        self._interval_s = _ping_interval_s(env, self._address)
         self._last_ping = 0.0
         self._stopping = False
 
@@ -57,7 +26,7 @@ class ServiceNotifier:
         return self._address is not None
 
     def ready(self) -> None:
-        """Report that startup finished and the loop is about to run."""
+        """Report that startup finished and the program is about to start."""
         self._send("READY=1")
 
     def stopping(self) -> None:
@@ -65,11 +34,7 @@ class ServiceNotifier:
         watchdog timeout.
 
         Announced as soon as the decision is made rather than once teardown is
-        done: closing the sinks can outlast the watchdog deadline (an e-ink
-        panel's shutdown flush runs for the better part of a minute), and until
-        this lands a shutdown is indistinguishable from a hung loop. Repeats
-        are dropped so the announcement can be made from wherever the decision
-        happens and again on the way out.
+        done, because teardown can outlast the watchdog deadline.
         """
         if self._stopping:
             return
@@ -77,7 +42,7 @@ class ServiceNotifier:
         self._send("STOPPING=1")
 
     def ping(self, now: float | None = None) -> None:
-        """Report the loop is still turning; sends at most once per interval."""
+        """Report the program is still running, at most once per interval."""
         if self._interval_s is None:
             return
         now = time.monotonic() if now is None else now
@@ -94,14 +59,41 @@ class ServiceNotifier:
         address = "\0" + self._address[1:] if self._address[0] == "@" else self._address
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
-                # Non-blocking: this is called from the analysis loop, and a
-                # manager that stopped draining its socket must cost a
-                # dropped ping rather than a stalled step. A datagram either
-                # fits in the buffer now or is not worth waiting for.
+                # Non-blocking, so that we drop a ping instead of stalling. A
+                # datagram either fits in the buffer now or is not worth waiting
+                # for.
                 sock.settimeout(0)
                 sock.connect(address)
                 sock.sendall(message.encode("utf-8"))
         except OSError as error:
-            # Reporting liveness must never be the thing that ends the
-            # process; a manager that stops listening just stops hearing.
+            # Reporting liveness must never end the process.
             journal.write(records.ServiceNotifyFailed(error=repr(error)))
+
+
+def _notify_address(env: Mapping[str, str]) -> str | None:
+    """The socket the manager is listening on, if it requested notification."""
+    return env.get("NOTIFY_SOCKET") or None
+
+
+def _ping_interval_s(env: Mapping[str, str], address: str | None) -> float | None:
+    """How long between pings, or ``None`` when this process has no watchdog
+    to answer.
+
+    systemd publishes the deadline it will enforce, and names the process it
+    belongs to when only that process may answer. A child inheriting the
+    environment must not ping on its parent's behalf.
+    """
+    watchdog_pid = env.get("WATCHDOG_PID")
+    if address is None or watchdog_pid not in (None, str(os.getpid())):
+        return None
+    timeout_us = env.get("WATCHDOG_USEC")
+    if not timeout_us or not timeout_us.isdigit():
+        return None
+    return float(timeout_us) / _PINGS_PER_DEADLINE / 1_000_000.0
+
+
+# Pings per watchdog deadline. The protocol calls for half the deadline, which
+# leaves no margin, because the second ping falls due exactly when the deadline
+# expires. The manager then restarts the service after one long step. A quarter
+# of the deadline leaves room for a whole missed step.
+_PINGS_PER_DEADLINE = 4.0

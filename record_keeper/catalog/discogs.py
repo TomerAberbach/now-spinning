@@ -18,9 +18,9 @@ from typing import Any, cast
 
 from .. import journal
 from ..config import DiscogsConfig
+from ..files import write_json
 from ..journal import records
 from ..models import Release, Track
-from .cachefile import write_json
 from .collection import InMemoryCollection
 from .tracklist import build_tracks
 

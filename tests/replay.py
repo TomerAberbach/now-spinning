@@ -161,7 +161,7 @@ class _SlowAcr(_TruthAcr):
 
 
 async def _inline(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
-    """Stand in for :func:`~record_keeper.offload.to_thread`, without a thread.
+    """Stand in for :func:`~record_keeper.thread.to_thread`, without a thread.
 
     What the orchestrator offloads here is pure and fast — building a clip
     from a dummy source, matching one release — and a real thread would make
