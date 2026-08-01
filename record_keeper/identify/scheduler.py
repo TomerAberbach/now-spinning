@@ -395,6 +395,19 @@ class IdentifyScheduler(Generic[_Resolved]):
             outcome, resolved = Unreachable(error="timed out"), None
         except asyncio.CancelledError:
             return None
+        except Exception as error:
+            # Anything the round trip raised that isn't a timeout. Left to
+            # propagate it would come out of `take` and into the analysis
+            # loop, taking the session down over one failed call; the loop has
+            # no more idea what to do with it here than it would there.
+            journal.write(
+                records.WorkFailed(
+                    work="identify",
+                    error=repr(error),
+                    traceback="".join(traceback.format_exception(error)),
+                )
+            )
+            outcome, resolved = Unreachable(error=repr(error)), None
         if isinstance(outcome, Refused):
             # Nothing is coming from this service for a while. Remembered
             # rather than acted on here, because what it costs the budget and

@@ -9,6 +9,8 @@ the record it was asked about.
 
 from __future__ import annotations
 
+from typing import cast
+
 from record_keeper.catalog.collection import Match
 from record_keeper.config import Config
 from record_keeper.epoch import Epoch
@@ -122,6 +124,24 @@ async def test_an_answer_about_a_replaced_belief_still_costs_its_call() -> None:
     assert sched.take() is None
 
     assert scheduled(sched).attempts == 1
+
+
+async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
+    # Left to propagate it comes out of take() and into the analysis loop,
+    # ending the session over one failed call.
+    class _Exploding:
+        async def identify(self, wav: bytes, /) -> IdentifyOutcome:
+            raise RuntimeError("boom")
+
+    sched = scheduler(cast("_Identifier", _Exploding()))
+    sched.schedule(0.0, "needle_down")
+    await sched.submit(12.0, prefer=None)
+    await settle(sched)
+
+    answer = sched.take()
+
+    assert answer is not None
+    assert answer.ident is None  # nothing was identified, and nothing crashed
 
 
 async def test_nothing_comes_back_before_the_call_does() -> None:
