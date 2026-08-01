@@ -13,7 +13,12 @@ import asyncio
 
 from record_keeper.catalog.collection import Match
 from record_keeper.config import Config
-from record_keeper.identify.identification import Identification
+from record_keeper.identify.identification import (
+    Identification,
+    IdentifyOutcome,
+    Matched,
+    NoMatch,
+)
 from record_keeper.identify.scheduler import (
     Answer,
     Context,
@@ -33,15 +38,13 @@ IDENT = Identification(
 
 
 class _Identifier:
-    cool_off_remaining_s = 0
-
     def __init__(self, ident: Identification | None = IDENT):
         self._ident = ident
         self.calls = 0
 
-    async def identify(self, wav: bytes, /) -> Identification | None:
+    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
         self.calls += 1
-        return self._ident
+        return NoMatch() if self._ident is None else Matched(self._ident)
 
 
 def scheduler(

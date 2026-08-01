@@ -1,16 +1,13 @@
 """What a refusal costs, with the client and the schedule driven together.
 
-The cool-off rule is enforced in two places — the client stops calling
-(``AcrClient.cool_off_remaining_s``) and the schedule stops spending attempts
-on calls that will not happen (``IdentifyScheduler.poll``) — and until now each
-half was tested against a stand-in for the other: ``test_acrcloud.py`` reads
-the client's property directly, and ``tests/analysis/test_album.py`` drives the
-schedule with a fake whose property is whatever the test set. Nothing covered
-the two of them meeting, which is where the rule actually lives.
+The client is what knows it has been told no, and the schedule is what decides
+what that costs, so the rule only exists where the two meet. Each half used to
+be tested against a stand-in for the other — ``test_acrcloud.py`` against the
+client alone, ``tests/analysis/test_album.py`` against a fake service — and
+nothing covered them together.
 
-These pin the behaviour as it is today, including the part that is wrong: the
-refusal that *starts* a cool-off is charged an attempt, because the schedule
-cannot tell the refusal from a no-match.
+A refusal is not an answer about the audio, so it costs the budget nothing and
+the next attempt waits out however long the service asked for.
 """
 
 from __future__ import annotations
@@ -57,11 +54,15 @@ def _attempts(sched: IdentifyScheduler) -> int:
     return sched.pending.attempts
 
 
+# When the one call that reaches the service is made: the first due time.
+_REFUSED_AT = Config().audio.sample_s
+
+
 async def _refused_once() -> tuple[IdentifyScheduler, FakeAcrEndpoint]:
     client, endpoint = acr_client_against(_QUOTA_EXCEEDED)
     sched = _scheduler_over(client)
     sched.schedule(0.0, "needle_down")
-    await _attempt(sched, _due(sched))
+    await _attempt(sched, _REFUSED_AT)
     return sched, endpoint
 
 
@@ -78,12 +79,10 @@ async def test_a_refusal_reaches_the_service_once() -> None:
 
 async def test_a_refusal_pushes_the_next_attempt_past_the_cool_off() -> None:
     sched, _ = await _refused_once()
-    refused_at = _due(sched)
 
-    await sched.poll(refused_at, playing=True, prefer=None, epoch=0)
-
-    # Far enough out that the cool-off has run its course by then.
-    assert _due(sched) > refused_at + 500.0
+    # The refusal itself sets the next due time, so nothing asks again in the
+    # meantime and no clip is taken for a call that would not be served.
+    assert _due(sched) > _REFUSED_AT + 500.0
 
 
 async def test_waiting_out_a_cool_off_spends_no_further_attempts() -> None:
@@ -96,13 +95,12 @@ async def test_waiting_out_a_cool_off_spends_no_further_attempts() -> None:
     assert _attempts(sched) == spent
 
 
-async def test_the_refusal_itself_is_charged_an_attempt() -> None:
-    # Today's behaviour, and the bug: the call that triggered the cool-off
-    # reached a service that answered "no", so the budget is spent on it. The
-    # schedule cannot tell it from a no-match, because both arrive as None.
+async def test_the_refusal_itself_costs_no_attempt() -> None:
+    # The call reached no fingerprint, so charging it would leave the track
+    # unidentified once the refusal lifts, with the budget spent on nothing.
     sched, _ = await _refused_once()
 
-    assert _attempts(sched) == 1
+    assert _attempts(sched) == 0
 
 
 async def test_a_no_match_keeps_the_service_being_asked() -> None:

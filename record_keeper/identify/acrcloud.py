@@ -25,7 +25,15 @@ from .. import journal
 from ..config import IdentifyConfig
 from ..http import OwnedClient
 from ..journal import records
-from .identification import Identification
+from .identification import (
+    ClipUnusable,
+    Identification,
+    IdentifyOutcome,
+    Matched,
+    NoMatch,
+    Refused,
+    Unreachable,
+)
 
 # The region host to sign against when ``ACR_HOST`` says nothing. A project
 # in another region answers only on its own.
@@ -91,6 +99,17 @@ def refused(payload: dict[str, Any]) -> tuple[int, str] | None:
     return (reported, str(status.get("msg", "")))
 
 
+def _audio_rejection(payload: dict[str, Any]) -> int | None:
+    """The code of a clip ACR could not fingerprint, else ``None``.
+
+    Distinct from a no-match: nothing was wrong with the request, and the
+    answer is about this clip rather than about the recording it holds.
+    """
+    status: dict[str, Any] = payload.get("status") or {}
+    code = status.get("code")
+    return code if code in _AUDIO_REJECTED else None
+
+
 def parse_response(payload: dict[str, Any]) -> Identification | None:
     """Parse an ACR identify JSON response into an :class:`Identification`.
 
@@ -139,32 +158,39 @@ class AcrClient:
         self._access_secret = access_secret
         self._url = f"https://{host or DEFAULT_HOST}{_ENDPOINT}"
         self._http = OwnedClient(client, timeout_s=config.timeout_s)
+        # The refusal in force, and until when. Kept so a call made during a
+        # cool-off can report the same refusal that started it.
         self._cool_off_until = 0.0
+        self._refused_code = _NO_CODE
+        self._refused_detail = ""
 
     async def aclose(self) -> None:
         """Release the connection pool, leaving nothing open at exit."""
         await self._http.aclose()
 
     @property
-    def cool_off_remaining_s(self) -> float:
-        """Seconds until identification resumes; 0 when it isn't cooling off.
-
-        ACR has refused us and no call will be made until this runs out, which
-        a caller rationing identify attempts needs to know: an attempt spent
-        here reaches nothing.
-        """
+    def _cool_off_remaining_s(self) -> float:
+        """Seconds until this client will call again; 0 when it is free to."""
         return max(0.0, self._cool_off_until - time.monotonic())
 
     async def identify(
         self, wav_bytes: bytes, *, timestamp: str | None = None
-    ) -> Identification | None:
-        """Identify a WAV clip. Returns ``None`` on no-match or soft errors.
+    ) -> IdentifyOutcome:
+        """Identify a WAV clip, saying which of the five ways it ended.
 
         Awaited from the analysis loop, so the upload and the wait for a
         fingerprint happen while the loop goes on measuring audio.
         """
-        if self.cool_off_remaining_s > 0:
-            return None
+        cooling_off = self._cool_off_remaining_s
+        if cooling_off > 0:
+            # Still refusing us from an earlier answer. Say so rather than
+            # returning quietly, so the caller can tell a call it never made
+            # from a clip that reached the service and matched nothing.
+            return Refused(
+                code=self._refused_code,
+                detail=self._refused_detail,
+                retry_after_s=cooling_off,
+            )
         timestamp = timestamp or str(int(time.time()))
         signature = build_signature(self._access_key, self._access_secret, timestamp)
         data = {
@@ -182,19 +208,22 @@ class AcrClient:
             response.raise_for_status()
             payload = response.json()
         except (httpx2.HTTPError, ValueError) as error:
-            # Network error or unparseable body: treat as no-result (soft).
+            # The call never got as far as an answer: the network, a status
+            # the endpoint raised on, or a body that isn't JSON.
             self._journal_response(started, matched=False, raw={"error": repr(error)})
-            return None
+            return Unreachable(error=repr(error))
         rejection = refused(payload)
         if rejection is not None:
             self._journal_response(started, matched=False, raw=payload)
-            self._begin_cool_off(*rejection)
-            return None
+            return self._begin_cool_off(*rejection)
         ident = parse_response(payload)
         # The whole body, not just the parsed subset: it is small, and it
         # carries the fields the parser ignores today.
         self._journal_response(started, matched=ident is not None, raw=payload)
-        return ident
+        if ident is not None:
+            return Matched(identification=ident)
+        unusable = _audio_rejection(payload)
+        return NoMatch() if unusable is None else ClipUnusable(code=unusable)
 
     @staticmethod
     def _journal_response(
@@ -208,8 +237,19 @@ class AcrClient:
             )
         )
 
-    def _begin_cool_off(self, code: int, message: str) -> None:
+    def _begin_cool_off(self, code: int, message: str) -> Refused:
+        """Stop calling for a while, and report the refusal that caused it.
+
+        The deadline is kept here rather than left to the caller because a
+        refusal reaches the caller as an answer, and an answer can be thrown
+        away — a gap cancels the call it belonged to, a needle drop makes it
+        stale. Whatever happens to it, this client has been told no and must
+        not ask again.
+        """
         journal.write(
             records.IdentifyRefused(code=code, detail=message, cool_off_s=_COOL_OFF_S)
         )
         self._cool_off_until = time.monotonic() + _COOL_OFF_S
+        self._refused_code = code
+        self._refused_detail = message
+        return Refused(code=code, detail=message, retry_after_s=_COOL_OFF_S)

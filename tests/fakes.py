@@ -26,7 +26,12 @@ from record_keeper.catalog.collection import InMemoryCollection, Match
 from record_keeper.catalog.durations import DurationCache
 from record_keeper.config import Config, IdentifyConfig
 from record_keeper.identify.acrcloud import AcrClient
-from record_keeper.identify.identification import Identification
+from record_keeper.identify.identification import (
+    Identification,
+    IdentifyOutcome,
+    Matched,
+    NoMatch,
+)
 from record_keeper.identify.scheduler import IdentifyScheduler
 from record_keeper.notify.sinks import EventDispatcher
 from record_keeper.playback import (
@@ -126,15 +131,17 @@ class SilentSource:
 
 
 class FakeIdentifier:
-    """An identifier that answers with the one identification it was given."""
+    """An identifier that answers with the one identification it was given.
 
-    cool_off_remaining_s = 0
+    ``None`` means the service answered and nothing matched, which is the
+    ordinary way a clip fails to be recognized.
+    """
 
     def __init__(self, ident: Identification | None):
         self._ident = ident
 
-    async def identify(self, wav: bytes, /) -> Identification | None:
-        return self._ident
+    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
+        return NoMatch() if self._ident is None else Matched(self._ident)
 
 
 class FakeAcrEndpoint:

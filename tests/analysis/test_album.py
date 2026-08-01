@@ -10,7 +10,11 @@ from record_keeper.analysis.turntable import State, Transition
 from record_keeper.catalog.collection import Match
 from record_keeper.catalog.durations import DurationCache
 from record_keeper.catalog.release import Release, Track
-from record_keeper.identify.identification import Identification
+from record_keeper.identify.identification import (
+    Identification,
+    IdentifyOutcome,
+    Refused,
+)
 from record_keeper.identify.scheduler import Pending
 from tests import fakes
 from tests.fakes import (
@@ -346,7 +350,7 @@ class _BrokenIdentifier(FakeIdentifier):
     def __init__(self) -> None:
         super().__init__(None)
 
-    async def identify(self, wav: bytes, /) -> Identification | None:
+    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
         raise RuntimeError("boom")
 
 
@@ -614,7 +618,7 @@ class _CountingIdentifier(FakeIdentifier):
         super().__init__(ident)
         self.calls = 0
 
-    async def identify(self, wav: bytes, /) -> Identification | None:
+    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
         self.calls += 1
         return await super().identify(wav)
 
@@ -692,53 +696,66 @@ async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
     assert t.sink.sent == []
 
 
-# -- an identifier cool-off -------------------------------------------------------
+# -- a service that turns the request away ----------------------------------------
 
 
-class _CoolingOffIdentifier(FakeIdentifier):
-    """A client sitting out a refusal: it makes no call and returns nothing."""
+class _RefusingIdentifier(FakeIdentifier):
+    """A service refusing to serve us, for as long as it says."""
 
-    def __init__(self, remaining_s: float):
+    def __init__(self, retry_after_s: float):
         super().__init__(None)
-        self.cool_off_remaining_s = remaining_s
+        self.retry_after_s = retry_after_s
         self.calls = 0
 
-    async def identify(self, wav: bytes, /) -> Identification | None:
+    def answers_again(self) -> None:
+        """The quota resets, the key is fixed: back to ordinary answers."""
+        self.retry_after_s = 0.0
+
+    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
         self.calls += 1
-        return None
+        if self.retry_after_s:
+            return Refused(
+                code=3003, detail="limit exceeded", retry_after_s=self.retry_after_s
+            )
+        return await super().identify(wav)
 
 
-def cooling_off_album(
-    remaining_s: float,
-) -> tuple[AlbumUnderTest, _CoolingOffIdentifier]:
-    identifier = _CoolingOffIdentifier(remaining_s)
+def refused_album(retry_after_s: float) -> tuple[AlbumUnderTest, _RefusingIdentifier]:
+    identifier = _RefusingIdentifier(retry_after_s)
     t = fakes.album(identifier=identifier)
     t.machine.state = State.PLAYING
     return t, identifier
 
 
-async def test_a_cool_off_spends_no_identify_attempts() -> None:
-    t, identifier = cooling_off_album(600.0)
+async def test_a_refusal_spends_no_identify_attempts() -> None:
+    t, _ = refused_album(600.0)
     t.identify.schedule(0.0, "needle_down")
 
-    for now in (12.0, 100.0, 400.0):
+    for now in (12.0, 700.0, 1400.0):
         await poll_identify(t, now)
 
-    # The call was never made, so an attempt spent here would reach nothing
-    # and leave the track unidentified once the cool-off lifts.
-    assert identifier.calls == 0
+    # The request reached no fingerprint, so an attempt spent on it would
+    # leave the track unidentified once the refusal lifts.
     assert pending(t).attempts == 0
 
 
-async def test_identification_resumes_when_the_cool_off_runs_out() -> None:
-    t, identifier = cooling_off_album(60.0)
+async def test_a_refusal_waits_out_what_the_service_asked_for() -> None:
+    t, _ = refused_album(60.0)
     t.identify.schedule(0.0, "needle_down")
 
     await poll_identify(t, 12.0)
+
     assert pending(t).due == 72.0  # the far side of it
 
-    identifier.cool_off_remaining_s = 0
+
+async def test_identification_resumes_once_the_service_answers_again() -> None:
+    t, identifier = refused_album(60.0)
+    t.identify.schedule(0.0, "needle_down")
+    await poll_identify(t, 12.0)
+
+    identifier.answers_again()
     await poll_identify(t, 72.0)
 
-    assert identifier.calls == 1
+    # Two calls made, but only the one that reached a fingerprint is charged.
+    assert identifier.calls == 2
     assert pending(t).attempts == 1

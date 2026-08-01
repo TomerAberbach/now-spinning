@@ -4,6 +4,11 @@ import pytest
 
 import record_keeper.identify.acrcloud as acrcloud
 from record_keeper.identify.acrcloud import build_signature, parse_response, refused
+from record_keeper.identify.identification import (
+    ClipUnusable,
+    NoMatch,
+    Refused,
+)
 from tests.fakes import acr_client_against
 
 
@@ -83,9 +88,11 @@ async def test_a_refused_request_stops_further_calls() -> None:
     quota_exceeded = {"status": {"code": 3003, "msg": "limit exceeded"}}
     client, endpoint = acr_client_against(quota_exceeded)
 
-    results = [await client.identify(b"wav") for _ in range(5)]
+    outcomes = [await client.identify(b"wav") for _ in range(5)]
 
-    assert results == [None] * 5
+    # Every one says it was refused, including the four that never left the
+    # process: a call not made is not a clip that matched nothing.
+    assert all(isinstance(outcome, Refused) for outcome in outcomes)
     assert endpoint.requests == 1
 
 
@@ -93,18 +100,29 @@ async def test_a_no_match_keeps_the_client_calling() -> None:
     no_result = {"status": {"code": 1001, "msg": "No result"}}
     client, endpoint = acr_client_against(no_result)
 
-    results = [await client.identify(b"wav") for _ in range(5)]
+    outcomes = [await client.identify(b"wav") for _ in range(5)]
 
-    assert results == [None] * 5
+    assert all(isinstance(outcome, NoMatch) for outcome in outcomes)
     assert endpoint.requests == 5
+
+
+async def test_a_clip_the_service_cannot_use_is_not_a_no_match() -> None:
+    # Ours to fix by sampling again, unlike a no-match and unlike a refusal.
+    client, endpoint = acr_client_against({"status": {"code": 2004, "msg": "bad"}})
+
+    outcomes = [await client.identify(b"wav") for _ in range(2)]
+
+    assert all(isinstance(outcome, ClipUnusable) for outcome in outcomes)
+    assert endpoint.requests == 2
 
 
 async def test_a_refusal_reports_how_long_identification_is_paused() -> None:
     client, _ = acr_client_against({"status": {"code": 3003, "msg": "limit exceeded"}})
-    assert client.cool_off_remaining_s == 0
 
-    await client.identify(b"wav")
+    outcome = await client.identify(b"wav")
 
-    # The caller rations identify attempts and needs to know an attempt spent
-    # here would reach nothing.
-    assert 0 < client.cool_off_remaining_s <= acrcloud._COOL_OFF_S
+    # The caller rations identify attempts and needs to know how long a call
+    # would reach nothing for.
+    assert isinstance(outcome, Refused)
+    assert 0 < outcome.retry_after_s <= acrcloud._COOL_OFF_S
+    assert (outcome.code, outcome.detail) == (3003, "limit exceeded")

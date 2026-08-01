@@ -36,7 +36,12 @@ from record_keeper.audio import Pcm
 from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.catalog.durations import DurationCache, TimedCollection
 from record_keeper.config import Config
-from record_keeper.identify.identification import Identification
+from record_keeper.identify.identification import (
+    Identification,
+    IdentifyOutcome,
+    Matched,
+    NoMatch,
+)
 from record_keeper.journal.fixture import Fixture, TruthIdentification
 from record_keeper.notify.sinks import EventDispatcher, EventSink
 from record_keeper.playback import PlaybackEvent, TrackIdentified
@@ -72,10 +77,6 @@ class _TruthIdentifier:
     test, to exercise recovery paths a session didn't happen to exercise.
     """
 
-    # A recorded session never replays a cool-off: the real client's refusals
-    # aren't part of what an example captures.
-    cool_off_remaining_s = 0
-
     _UNRECORDED_SCORE = 95
 
     def __init__(self, clock: Clock, fixture: Fixture):
@@ -93,8 +94,11 @@ class _TruthIdentifier:
             return None
         return recorded[min(asked, len(recorded) - 1)]
 
-    async def identify(self, wav: bytes) -> Identification | None:
-        return self._answer_about(self._clock["now"])
+    async def identify(self, wav: bytes) -> IdentifyOutcome:
+        # Every way this stub declines — a scripted no-match, nothing playing
+        # at that virtual moment, a recorded miss — is the same NoMatch, so a
+        # replay stays exactly as answered before outcomes were told apart.
+        return _outcome(self._answer_about(self._clock["now"]))
 
     def _answer_about(self, captured_at: float) -> Identification | None:
         """The answer about the audio playing at ``captured_at``.
@@ -154,12 +158,17 @@ class _SlowIdentifier(_TruthIdentifier):
         super().__init__(clock, fixture)
         self._latency_s = latency_s
 
-    async def identify(self, wav: bytes) -> Identification | None:
+    async def identify(self, wav: bytes) -> IdentifyOutcome:
         captured_at = self._clock["now"]
         answer_at = captured_at + self._latency_s
         while self._clock["now"] < answer_at:
             await asyncio.sleep(0)
-        return self._answer_about(captured_at)
+        return _outcome(self._answer_about(captured_at))
+
+
+def _outcome(ident: Identification | None) -> IdentifyOutcome:
+    """What the stub answered, in the vocabulary an identifier answers in."""
+    return NoMatch() if ident is None else Matched(ident)
 
 
 async def _inline(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:

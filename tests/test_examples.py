@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from record_keeper.catalog.release import Release, Track
+from record_keeper.identify.identification import Matched, NoMatch
 from record_keeper.journal import fixture
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 from tests.replay import _TruthIdentifier, simulate
@@ -55,16 +56,16 @@ async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> N
     )
     identifier = _TruthIdentifier({"now": 0.0}, example_fixture)
 
-    answers = [await identifier.identify(b"") for _ in range(3)]
+    outcomes = [await identifier.identify(b"") for _ in range(3)]
 
-    assert answers[0] is None  # nothing matched that time
-    named = [a for a in answers[1:] if a is not None]
+    assert isinstance(outcomes[0], NoMatch)  # nothing matched that time
+    named = [o.identification for o in outcomes[1:] if isinstance(o, Matched)]
     assert [a.score for a in named] == [31, 88]
     assert named[1].album == "Marbled Remixes"
     # Asked once more than the session was, the last answer stands.
     again = await identifier.identify(b"")
-    assert again is not None
-    assert again.score == 88
+    assert isinstance(again, Matched)
+    assert again.identification.score == 88
 
 
 async def test_a_track_the_session_never_asked_about_answers_confidently() -> None:
@@ -80,9 +81,10 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
         track_starts=[(0.0, "A1")],
     )
 
-    answer = await _TruthIdentifier({"now": 12.0}, example_fixture).identify(b"")
+    outcome = await _TruthIdentifier({"now": 12.0}, example_fixture).identify(b"")
 
-    assert answer is not None
+    assert isinstance(outcome, Matched)
+    answer = outcome.identification
     assert (answer.title, answer.album) == ("Mama Bling", "Marbled")
     assert answer.score == 95
     assert answer.play_offset_ms == 12_000

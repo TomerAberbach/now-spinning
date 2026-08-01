@@ -32,7 +32,14 @@ from ..catalog.collection import Match
 from ..config import Config
 from ..journal import records
 from ..thread import to_thread
-from .identification import Identification, Identifier
+from .identification import (
+    Identification,
+    Identifier,
+    IdentifyOutcome,
+    Matched,
+    Refused,
+    Unreachable,
+)
 
 # Each retry waits this much longer than the last (fractions of sample_s):
 # back-to-back retries would all sample the same generic intro that just
@@ -84,7 +91,7 @@ class Pending:
 class _InFlight:
     """An identification out on the network, and what it was asked about."""
 
-    task: asyncio.Task[tuple[Identification | None, Match | None]]
+    task: asyncio.Task[tuple[IdentifyOutcome, Match | None]]
     attempt: int
     captured_at: float
     epoch: int
@@ -121,6 +128,9 @@ class IdentifyScheduler:
         self._resolve = resolve
         self._pending: Pending | None = None
         self._in_flight: _InFlight | None = None
+        # A refusal taken but not yet book-kept. The service turning us away
+        # is not an answer about the audio, so it is charged differently.
+        self._refusal: Refused | None = None
 
     # -- what the caller can ask -----------------------------------------------
 
@@ -229,15 +239,6 @@ class IdentifyScheduler:
             return
         if now < pending.due:
             return
-        cool_off_s = self._identifier.cool_off_remaining_s
-        if cool_off_s > 0:
-            # The service is refusing the client and no call will be made, so this
-            # must not spend an attempt: a budget spent on calls that never
-            # happened leaves the track unidentified even once the cool-off
-            # lifts. Wait it out with the budget intact instead.
-            pending.due = now + cool_off_s
-            journal.write(records.IdentifyCoolingOff(remaining_s=round(cool_off_s, 1)))
-            return
         await self.submit(now, prefer=prefer, attempt=pending.attempts, epoch=epoch)
 
     async def submit(
@@ -276,17 +277,18 @@ class IdentifyScheduler:
 
     async def _ask(
         self, wav: bytes, prefer: tuple[int, int] | None
-    ) -> tuple[Identification | None, Match | None]:
+    ) -> tuple[IdentifyOutcome, Match | None]:
         """The whole round trip: fingerprint the clip, then resolve it.
 
         Both halves are slow, one on the network and one a fuzzy match over
-        the collection, and neither touches anything the loop owns.
+        the collection, and neither touches anything the loop owns. Only a
+        clip that was recognized is worth resolving.
         """
         deadline = self._config.identify.timeout_s * _DEADLINE_PHASES
-        ident = await asyncio.wait_for(self._identifier.identify(wav), deadline)
-        if ident is None:
-            return None, None
-        return ident, await self._resolve(ident, prefer)
+        outcome = await asyncio.wait_for(self._identifier.identify(wav), deadline)
+        if isinstance(outcome, Matched):
+            return outcome, await self._resolve(outcome.identification, prefer)
+        return outcome, None
 
     # -- coming back -----------------------------------------------------------
 
@@ -302,15 +304,21 @@ class IdentifyScheduler:
             journal.write(records.WorkStale(work="identify", reason="epoch"))
             return None
         try:
-            ident, match = flight.task.result()
+            outcome, match = flight.task.result()
         except TimeoutError:
             deadline = self._config.identify.timeout_s * _DEADLINE_PHASES
             journal.write(records.WorkTimedOut(work="identify", waited_s=deadline))
-            ident, match = None, None
+            outcome, match = Unreachable(error="timed out"), None
         except asyncio.CancelledError:
             return None
+        if isinstance(outcome, Refused):
+            # Nothing is coming from this service for a while. Remembered
+            # rather than acted on here, because what it costs the budget and
+            # what it means for the caller's held events are both settled when
+            # the answer is book-kept.
+            self._refusal = outcome
         return Answer(
-            ident=ident,
+            ident=outcome.identification if isinstance(outcome, Matched) else None,
             match=match,
             attempt=flight.attempt,
             captured_at=flight.captured_at,
@@ -319,6 +327,7 @@ class IdentifyScheduler:
     def accepted(self) -> None:
         """The caller took the answer, so nothing is waiting on the identifier."""
         self._pending = None
+        self._refusal = None
 
     def rejected(self, now: float) -> bool:
         """Book-keep a rejected answer.
@@ -329,7 +338,17 @@ class IdentifyScheduler:
         """
         pending = self._pending
         if pending is None:
+            self._refusal = None
             return False  # nothing is waiting on this any more
+        refusal, self._refusal = self._refusal, None
+        if refusal is not None:
+            # The service turned the request away rather than answering it, so
+            # the budget is untouched: an attempt spent on a call that reached
+            # no fingerprint leaves the track unidentified once the refusal
+            # lifts. Nothing is coming for as long as it lasts, though, so a
+            # caller withholding events on this arbitration must stop.
+            pending.due = now + refusal.retry_after_s
+            return True
         pending.attempts += 1
         if pending.attempts >= self._config.identify.identify_max_attempts:
             journal.write(records.IdentifyGaveUp(attempts=pending.attempts))
