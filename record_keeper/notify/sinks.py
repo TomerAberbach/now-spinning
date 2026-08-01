@@ -18,21 +18,29 @@ out even with no sink attached (see docs/journal.md).
 from __future__ import annotations
 
 import traceback
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import Protocol
 
 from .. import journal
 from ..journal import records
 from ..playback import PlaybackEvent, TrackIdentified
 
 
-class EventSink(Protocol):
-    """A destination for playback events."""
+class EventSink(ABC):
+    """A destination for playback events.
 
-    async def start(self) -> None: ...
+    ``start`` and ``stop`` default to doing nothing, because a sink that owns
+    nothing — no task, no device, no connection — has nothing to open or
+    close, and every one of those was writing the same empty pair.
+    """
 
-    async def stop(self) -> None: ...
+    async def start(self) -> None:  # noqa: B027
+        """Open whatever this sink delivers through."""
 
+    async def stop(self) -> None:  # noqa: B027
+        """Close it, and finish what it had in flight."""
+
+    @abstractmethod
     async def handle(self, event: PlaybackEvent) -> None:
         """React to one event.
 

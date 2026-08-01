@@ -15,6 +15,7 @@ lived across two calls would be a convention rather than a guarantee.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -33,7 +34,7 @@ _COARSE_LEVELS_PER_RECORD = 60
 # How much longer than the longest window any playback rule judges quiet over
 # the trace waits before coarsening. Quiet that has held this long is past
 # every rule's window, so no region a rule is still evaluating is sampled
-# coarsely. See :meth:`Signal._trace_shape`.
+# coarsely. See :meth:`AudioSourceSignal._trace_shape`.
 _COARSEN_QUIET_MULTIPLE = 2.0
 
 # How often a growing dropped-block count is worth another journal record.
@@ -83,7 +84,39 @@ def classify(level_dbfs: float, floor_dbfs: float | None, config: StateConfig) -
     )
 
 
-class Signal:
+class Signal(ABC):
+    """This layer, as the layer above drives it.
+
+    ``observe`` is what the machine above reads; the rest it only forwards —
+    the clip identification is made from, and the lifecycle the stack is
+    opened and closed by. Stated here rather than above, because an interface
+    a layer implements belongs with the layer, and the two spellings of it
+    were being kept in step by hand.
+    """
+
+    @abstractmethod
+    def observe(self, now: float, *, learning: bool) -> Frame:
+        """Measure one block and classify it."""
+        ...
+
+    @abstractmethod
+    def clip(self, seconds: float) -> bytes:
+        """The last ``seconds`` of audio as a WAV, for identification."""
+        ...
+
+    @abstractmethod
+    def flush(self) -> None:
+        """Write out whatever the trace has accumulated."""
+        ...
+
+    @abstractmethod
+    def start(self) -> None: ...
+
+    @abstractmethod
+    def stop(self) -> None: ...
+
+
+class AudioSourceSignal(Signal):
     """The audio source, measured and classified frame by frame."""
 
     def __init__(

@@ -9,14 +9,13 @@ the record it was asked about.
 
 from __future__ import annotations
 
-from typing import cast
-
 from record_keeper.catalog.collection import Match
 from record_keeper.catalog.release import TrackRef
 from record_keeper.config import Config
 from record_keeper.epoch import Epoch
 from record_keeper.identify.identification import (
     Identification,
+    Identifier,
     IdentifyOutcome,
     Matched,
     NoMatch,
@@ -40,7 +39,7 @@ IDENT = Identification(
 )
 
 
-class _Identifier:
+class _Identifier(Identifier):
     def __init__(self, ident: Identification | None = IDENT):
         self._ident = ident
         self.calls = 0
@@ -132,11 +131,11 @@ async def test_an_answer_about_a_replaced_belief_still_costs_its_call() -> None:
 async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
     # Left to propagate it comes out of take() and into the analysis loop,
     # ending the session over one failed call.
-    class _Exploding:
+    class _Exploding(_Identifier):
         async def identify(self, wav: bytes, /) -> IdentifyOutcome:
             raise RuntimeError("boom")
 
-    sched = scheduler(cast("_Identifier", _Exploding()))
+    sched = scheduler(_Exploding())
     sched.schedule(0.0, "needle_down")
     await sched.submit(12.0, prefer=None)
     await settle(sched)

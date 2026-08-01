@@ -10,8 +10,9 @@ from typing import Any
 import numpy as np
 
 from record_keeper import journal
-from record_keeper.analysis.audio import Signal, classify
+from record_keeper.analysis.audio import AudioSourceSignal, classify
 from record_keeper.audio import Pcm
+from record_keeper.audio.capture import AudioSource
 from record_keeper.config import Config, StateConfig
 
 DT = 0.1  # 100 ms analysis frames
@@ -21,14 +22,23 @@ QUIET = -90.0  # below the silence threshold (-80 by default)
 SURFACE = -78.0  # not quiet, but nothing like music
 
 
-class _Blocks:
+class _Blocks(AudioSource):
     """A source whose blocks are whatever the patched measurement says."""
 
     sample_rate = 44100
     channels = 1
-    finished = False
-    stalled = False
-    overruns = 0
+
+    @property
+    def finished(self) -> bool:
+        return False
+
+    @property
+    def stalled(self) -> bool:
+        return False
+
+    @property
+    def overruns(self) -> int:
+        return 0
 
     def start(self) -> None: ...
 
@@ -48,7 +58,7 @@ def trace(journal_file: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
     def traced_level(frame: Pcm, rate: int) -> float:
         return current["level"]
 
-    signal = Signal(Config(), _Blocks(), measure=traced_level)
+    signal = AudioSourceSignal(Config(), _Blocks(), measure=traced_level)
     for tick, level in enumerate(levels):
         current["level"] = level
         signal.observe(tick * DT, learning=False)
@@ -139,7 +149,7 @@ def test_signal_that_never_goes_quiet_keeps_full_resolution(journal_file: Path) 
 def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over() -> None:
     """No stretch still under deliberation may be sampled coarsely."""
     cfg = StateConfig()
-    signal = Signal(Config(), _Blocks())
+    signal = AudioSourceSignal(Config(), _Blocks())
     assert signal._coarsen_after() > max(
         cfg.idle_confirm_silence_s, cfg.gap_max_silence_s, cfg.run_out_min_silence_s
     )
@@ -148,7 +158,7 @@ def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over() -> None:
 def _coarsen_blocks() -> int:
     """Blocks of quiet before the trace coarsens, at the default block_ms."""
     config = Config()
-    after = Signal(config, _Blocks())._coarsen_after()
+    after = AudioSourceSignal(config, _Blocks())._coarsen_after()
     return round(after * 1000 / config.audio.block_ms)
 
 
@@ -159,7 +169,11 @@ class _Dropping(_Blocks):
     """A source whose dropped-block count the test moves."""
 
     def __init__(self) -> None:
-        self.overruns = 0
+        self.dropped = 0
+
+    @property
+    def overruns(self) -> int:
+        return self.dropped
 
 
 def journaled_overruns(journal_file: Path) -> list[dict[str, Any]]:
@@ -171,17 +185,17 @@ def journaled_overruns(journal_file: Path) -> list[dict[str, Any]]:
     ]
 
 
-def observing_signal(source: _Blocks) -> Signal:
-    return Signal(Config(), source)
+def observing_signal(source: _Blocks) -> AudioSourceSignal:
+    return AudioSourceSignal(Config(), source)
 
 
 def test_dropped_blocks_are_journaled_as_the_count_grows(journal_file: Path) -> None:
     source = _Dropping()
     signal = observing_signal(source)
 
-    source.overruns = 3
+    source.dropped = 3
     signal.observe(100.0, learning=False)
-    source.overruns = 5
+    source.dropped = 5
     signal.observe(120.0, learning=False)  # inside the reporting interval
     signal.observe(200.0, learning=False)
 

@@ -34,6 +34,7 @@ from record_keeper.journal import fixture
 from record_keeper.journal.fixture import Fixture
 from record_keeper.notify.eink.render import Renderer
 from record_keeper.notify.eink.screen import Card, Held, bar, screen_for
+from record_keeper.notify.sinks import EventSink
 from record_keeper.playback import PlaybackEnded, PlaybackEvent, TrackIdentified
 from record_keeper.replay import Clock, drive
 from tests import goldens
@@ -53,15 +54,9 @@ async def _capture(data: Fixture) -> Captured:
     """Every (event, previous, wall-clock t) the pipeline dispatches."""
     captured: Captured = []
 
-    class _Sink:
+    class _Sink(EventSink):
         def __init__(self, clock: Clock):
             self._clock = clock
-
-        async def start(self) -> None:
-            pass
-
-        async def stop(self) -> None:
-            pass
 
         _previous: PlaybackEvent | None = None
 

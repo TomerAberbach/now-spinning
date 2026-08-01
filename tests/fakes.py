@@ -16,7 +16,7 @@ import httpx2
 import numpy as np
 
 from record_keeper.analysis.album import Album, collection_resolver
-from record_keeper.analysis.audio import Signal
+from record_keeper.analysis.audio import AudioSourceSignal
 from record_keeper.analysis.rematch import HeldIdentification
 from record_keeper.analysis.reporting import PlaybackReporter
 from record_keeper.analysis.spans import DurationObserver
@@ -32,13 +32,14 @@ from record_keeper.epoch import Epoch
 from record_keeper.identify.acrcloud import AcrClient
 from record_keeper.identify.identification import (
     Identification,
+    Identifier,
     IdentifyOutcome,
     Matched,
     NoMatch,
 )
 from record_keeper.identify.scheduler import IdentifyScheduler
 from record_keeper.notify.eink.screen import LastPlayed, last_played
-from record_keeper.notify.sinks import EventDispatcher
+from record_keeper.notify.sinks import EventDispatcher, EventSink
 from record_keeper.playback import (
     NowPlayingSnapshot,
     PlaybackEvent,
@@ -46,17 +47,11 @@ from record_keeper.playback import (
 )
 
 
-class FakeSink:
+class FakeSink(EventSink):
     """Captures dispatched events as (type, now_playing) pairs."""
 
     def __init__(self) -> None:
         self.sent: list[tuple[str, NowPlayingSnapshot | None]] = []
-
-    async def start(self) -> None:
-        pass
-
-    async def stop(self) -> None:
-        pass
 
     async def handle(self, event: PlaybackEvent) -> None:
         now_playing = event.now_playing if isinstance(event, TrackIdentified) else None
@@ -82,14 +77,23 @@ def now_playing_of(sink: FakeSink, index: int) -> NowPlayingSnapshot:
     return now_playing
 
 
-class FakeSource:
+class FakeSource(AudioSource):
     """An AudioSource whose frames only have to exist."""
 
     sample_rate = 8_000
     channels = 1
-    overruns = 0
-    finished = False
-    stalled = False
+
+    @property
+    def finished(self) -> bool:
+        return False
+
+    @property
+    def stalled(self) -> bool:
+        return False
+
+    @property
+    def overruns(self) -> int:
+        return 0
 
     def start(self) -> None:
         pass
@@ -115,17 +119,27 @@ class ClipLoggingSource(FakeSource):
         return super().read_seconds(seconds)
 
 
-class SilentSource:
+class SilentSource(AudioSource):
     """A source whose audio is all silence; ``stalled`` is the test's lever."""
 
     sample_rate = 44100
     channels = 2
-    finished = False
-    overruns = 0
 
     def __init__(self, *, stalled: bool):
-        self.stalled = stalled
+        self._stalled = stalled
         self.stopped = False
+
+    @property
+    def finished(self) -> bool:
+        return False
+
+    @property
+    def stalled(self) -> bool:
+        return self._stalled
+
+    @property
+    def overruns(self) -> int:
+        return 0
 
     def start(self) -> None:
         pass
@@ -140,7 +154,7 @@ class SilentSource:
         return np.zeros((10, self.channels), dtype=np.int16)
 
 
-class FakeIdentifier:
+class FakeIdentifier(Identifier):
     """An identifier that answers with the one identification it was given.
 
     ``None`` means the service answered and nothing matched, which is the
@@ -266,7 +280,7 @@ def album(
     collection = collection or FakeCollection(match, durations)
     identifier = identifier or FakeIdentifier(ident)
     source = source or FakeSource()
-    machine = StateMachine(config.state, Signal(config, source))
+    machine = StateMachine(config.state, AudioSourceSignal(config, source))
     tracker = Tracker()
     epoch = Epoch()
     resolve = collection_resolver(collection, config)

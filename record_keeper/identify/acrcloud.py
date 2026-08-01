@@ -29,6 +29,7 @@ from ..journal import records
 from .identification import (
     ClipUnusable,
     Identification,
+    Identifier,
     IdentifyOutcome,
     Matched,
     NoMatch,
@@ -156,7 +157,7 @@ def parse_response(payload: dict[str, Any]) -> Identification | None:
     )
 
 
-class AcrClient:
+class AcrClient(Identifier):
     """Thin signed client over the ACRCloud identify endpoint."""
 
     def __init__(

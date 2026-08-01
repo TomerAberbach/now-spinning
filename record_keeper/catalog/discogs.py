@@ -21,6 +21,7 @@ from ..config import DiscogsConfig
 from ..files import write_json
 from ..journal import records
 from .release import Release, Track
+from .source import ReleaseSource
 from .tracklist import build_tracks
 
 
@@ -246,7 +247,7 @@ class AsPublished(tuple[Release, ...]):
     """
 
 
-class DiscogsLibrary:
+class DiscogsLibrary(ReleaseSource):
     """The Discogs collection as somewhere to fetch releases from and keep them.
 
     One object rather than three functions each taking the same credentials,

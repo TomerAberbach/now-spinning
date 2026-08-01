@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import threading
 import time
+from abc import ABC, abstractmethod
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Any
 
 import numpy as np
 
@@ -28,35 +29,47 @@ class AudioStalled(RuntimeError):
     """The capture device stopped delivering audio."""
 
 
-class AudioSource(Protocol):
-    """Common interface for the live device and the file replay source."""
+class AudioSource(ABC):
+    """Common interface for the live device and the file replay source.
+
+    The three health readings are properties throughout, including where an
+    implementation answers with a constant, because half of them are computed
+    live and a reader must not have to know which half it was handed.
+    """
 
     sample_rate: int
     channels: int
 
     @property
+    @abstractmethod
     def finished(self) -> bool:
         """True once a finite source is exhausted (always False live)."""
         ...
 
     @property
+    @abstractmethod
     def stalled(self) -> bool:
         """True once the source has stopped delivering audio."""
         ...
 
     @property
+    @abstractmethod
     def overruns(self) -> int:
         """Blocks the source has reported dropping (always 0 offline)."""
         ...
 
+    @abstractmethod
     def start(self) -> None: ...
 
+    @abstractmethod
     def stop(self) -> None: ...
 
+    @abstractmethod
     def read_latest(self, frames: int) -> Pcm:
         """Return the most recent ``frames`` samples (channels last)."""
         ...
 
+    @abstractmethod
     def read_seconds(self, seconds: float) -> Pcm:
         """Return the most recent ``seconds`` of audio (channels last)."""
         ...
@@ -112,7 +125,7 @@ class RingBuffer:
             return out
 
 
-class DeviceCapture:
+class DeviceCapture(AudioSource):
     """Live capture from a ``sounddevice`` input stream into a ring buffer.
 
     A USB interface that re-enumerates, browns out, or has its stream aborted
@@ -121,8 +134,6 @@ class DeviceCapture:
     and playback looks like whatever the record was doing at the moment the
     device died. ``stalled`` is how a reader tells the difference.
     """
-
-    finished = False  # a live device is never exhausted
 
     def __init__(
         self,
@@ -148,7 +159,7 @@ class DeviceCapture:
         # reported. Both are written on the callback thread and read on the
         # analysis loop; single stores of an int/float need no lock.
         self._last_block_at: float | None = None
-        self.overruns = 0
+        self._overruns = 0
 
     @staticmethod
     def resolve_device(name: str | None) -> int | None:
@@ -180,11 +191,20 @@ class DeviceCapture:
         if status:
             # Overflows/underruns are non-fatal; the ring drops history. Only
             # counted here — the callback thread must not touch the log.
-            self.overruns += 1
+            self._overruns += 1
         self._last_block_at = self._clock()
         self._ring.write(indata)
         if self._on_block is not None:
             self._on_block(indata)
+
+    @property
+    def finished(self) -> bool:
+        """A live device is never exhausted."""
+        return False
+
+    @property
+    def overruns(self) -> int:
+        return self._overruns
 
     @property
     def stalled(self) -> bool:

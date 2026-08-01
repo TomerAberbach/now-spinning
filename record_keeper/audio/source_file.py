@@ -14,18 +14,16 @@ import wave
 import numpy as np
 
 from . import Pcm, frames_for
+from .capture import AudioSource
 
 
-class FileSource:
+class FileSource(AudioSource):
     """An :class:`AudioSource` backed by a WAV file, advanced by wall-clock time.
 
     ``read_latest`` / ``read_seconds`` return the audio window that *would* have
     arrived by now, per a virtual playhead started by ``start``. Reading past
     the end yields silence.
     """
-
-    stalled = False  # a file always delivers; it runs out instead
-    overruns = 0  # nothing to drop: the audio is already in memory
 
     def __init__(self, path: str, *, loop: bool = False):
         with wave.open(path, "rb") as wav:
@@ -51,6 +49,16 @@ class FileSource:
     def stop(self) -> None:
         with self._lock:
             self._start_time = None
+
+    @property
+    def stalled(self) -> bool:
+        """A file always delivers; it runs out instead."""
+        return False
+
+    @property
+    def overruns(self) -> int:
+        """Nothing to drop: the audio is already in memory."""
+        return 0
 
     @property
     def finished(self) -> bool:

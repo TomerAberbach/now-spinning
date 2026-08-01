@@ -18,12 +18,11 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
-from typing import Protocol
 
 from .. import journal
 from ..config import StateConfig
 from ..journal import records
-from .audio import Frame
+from .audio import Frame, Signal
 
 
 class State(StrEnum):
@@ -102,25 +101,6 @@ class _Rejected(Enum):
     # left connected to something else, and more of it is not evidence: only
     # quiet clears this.
     MUSIC = auto()
-
-
-class Signal(Protocol):
-    """The layer-1 interface this machine drives.
-
-    ``observe`` is what the machine itself reads. The rest is forwarded
-    through :class:`StateMachine` unchanged: the clip the layer above
-    identifies from, and the lifecycle it opens and closes the stack by.
-    """
-
-    def observe(self, now: float, *, learning: bool) -> Frame: ...
-
-    def clip(self, seconds: float) -> bytes: ...
-
-    def flush(self) -> None: ...
-
-    def start(self) -> None: ...
-
-    def stop(self) -> None: ...
 
 
 class DensityMeter:

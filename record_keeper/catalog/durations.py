@@ -178,7 +178,7 @@ class DurationCache:
         return result
 
 
-class TimedCollection:
+class TimedCollection(Collection):
     """A collection read through the durations sessions have measured.
 
     Discogs leaves durations blank often enough that the timing model would be

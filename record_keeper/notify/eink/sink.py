@@ -32,6 +32,7 @@ from ...config import EinkConfig
 from ...journal import records
 from ...playback import PlaybackEnded, PlaybackEvent, TrackIdentified
 from ...thread import to_thread
+from ..sinks import EventSink
 from .display import Display, RotatedDisplay, WaveshareDisplay
 from .render import Frame, Renderer
 from .screen import (
@@ -106,7 +107,7 @@ class _Timed:
     at: float
 
 
-class EinkSink:
+class EinkSink(EventSink):
     """Renders playback events to an e-ink panel on a background worker."""
 
     def __init__(

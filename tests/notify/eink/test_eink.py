@@ -168,7 +168,7 @@ def elapsed_ms(screen: Screen) -> int:
     return progress.elapsed_ms
 
 
-class FakeDisplay:
+class FakeDisplay(Display):
     """A Display that records full/partial refreshes and teardown."""
 
     def __init__(self, width: int = 480, height: int = 320):

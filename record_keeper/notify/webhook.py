@@ -20,6 +20,7 @@ from ..config import WebhookConfig
 from ..http import OwnedClient
 from ..journal import records
 from ..playback import PlaybackEvent, TrackEnded, TrackIdentified
+from .sinks import EventSink
 
 
 def _event_object(event: PlaybackEvent) -> dict[str, Any]:
@@ -60,7 +61,7 @@ class _Delivery:
     payload: dict[str, Any]
 
 
-class WebhookSink:
+class WebhookSink(EventSink):
     """Background, retrying webhook poster.
 
     Built only for an enabled config, which is the one guaranteed to carry a

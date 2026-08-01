@@ -9,6 +9,7 @@ from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.catalog.discogs import save_cache
 from record_keeper.catalog.refresh import RefreshingCollection
 from record_keeper.catalog.release import Release, Track
+from record_keeper.catalog.source import ReleaseSource
 from record_keeper.config import DiscogsConfig
 
 OWNED = Release(
@@ -30,7 +31,7 @@ def config(tmp_path: Path) -> DiscogsConfig:
     return DiscogsConfig(cache_path=tmp_path / "cache.json")
 
 
-class FakeLibrary:
+class FakeLibrary(ReleaseSource):
     """A release source answering with what a test set, and a real cache write."""
 
     def __init__(

@@ -16,8 +16,8 @@ Flattening these into one "no answer" is what makes a budget leak.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Protocol
 
 
 @dataclass(frozen=True)
@@ -83,15 +83,17 @@ class Unreachable:
 IdentifyOutcome = Matched | NoMatch | ClipUnusable | Refused | Unreachable
 
 
-class Identifier(Protocol):
+class Identifier(ABC):
     """The fingerprint service, as a caller uses it."""
 
+    @abstractmethod
     async def identify(self, wav_bytes: bytes, /) -> IdentifyOutcome: ...
 
+    @abstractmethod
     async def aclose(self) -> None:
         """Release whatever asking costs — a connection pool, a session.
 
-        Part of the protocol because something has to close it, and a caller
+        Part of the interface because something has to close it, and a caller
         that has to name the implementation to do so has learned which service
         it is talking to at the one point it was not supposed to.
         """

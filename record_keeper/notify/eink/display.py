@@ -13,8 +13,9 @@ from __future__ import annotations
 import importlib
 import subprocess
 import traceback
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from ... import journal
 from ...journal import records
@@ -172,24 +173,29 @@ class Band:
         return (0, self.top, width, self.bottom)
 
 
-class Display(Protocol):
+class Display(ABC):
     """A rendered-frame destination sized in pixels."""
 
     width: int
     height: int
 
+    @abstractmethod
     def render_full(self, image: Image) -> None: ...
 
+    @abstractmethod
     def render_partial(self, image: Image, band: Band) -> None: ...
 
+    @abstractmethod
     def clear(self) -> None: ...
 
+    @abstractmethod
     def sleep(self) -> None: ...
 
+    @abstractmethod
     def close(self) -> None: ...
 
 
-class RotatedDisplay:
+class RotatedDisplay(Display):
     """A panel turned to face the room, presented in its logical orientation.
 
     A panel is wired in whatever orientation the frame it lives in demands,
@@ -235,7 +241,7 @@ class RotatedDisplay:
         return image.rotate(self._degrees, expand=True) if self._degrees else image
 
 
-class WaveshareDisplay:
+class WaveshareDisplay(Display):
     """A Waveshare e-paper panel driven through its ``waveshare_epd`` module."""
 
     def __init__(self, epd: Any, epdconfig: Any):

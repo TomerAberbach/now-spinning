@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from record_keeper.analysis.audio import Frame, classify
+from record_keeper.analysis.audio import Frame, Signal, classify
 from record_keeper.analysis.turntable import (
     SideExpectation,
     State,
@@ -24,7 +24,7 @@ SURFACE = -80.0  # quiet, but above the floor → surface noise / run-out
 SILENCE = -110.0  # true silence, at/below the floor
 
 
-class _ScriptedSignal:
+class _ScriptedSignal(Signal):
     """Layer 1, scripted: classifies whatever level the driver last set.
 
     Standing in for the real one keeps these tests about transition rules

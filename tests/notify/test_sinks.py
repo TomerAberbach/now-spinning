@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from record_keeper.notify.sinks import EventDispatcher
+from record_keeper.notify.sinks import EventDispatcher, EventSink
 from record_keeper.playback import PlaybackEvent, PlaybackStarted, TrackStarted
 
 
@@ -14,15 +14,9 @@ def track_started() -> TrackStarted:
     return TrackStarted(occurred_at=datetime.now(UTC))
 
 
-class CapturingSink:
+class CapturingSink(EventSink):
     def __init__(self) -> None:
         self.seen: list[str] = []
-
-    async def start(self) -> None:
-        pass
-
-    async def stop(self) -> None:
-        pass
 
     async def handle(self, event: PlaybackEvent) -> None:
         self.seen.append(event.type)

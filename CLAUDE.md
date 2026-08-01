@@ -58,18 +58,20 @@ record_keeper/
                      # it imports nothing of ours so both can depend on it
   audio/             # capture (ring buffer), levels (in-band dBFS + noise floor), sampler,
                      # source_file.py (WAV replay), recorder.py (--record: live capture to WAV)
-  identify/          # identification.py: Identification and the Identifier protocol,
+  identify/          # identification.py: Identification and the Identifier ABC,
                      #   all any layer above knows about identifying a clip. ACRCloud
                      #   is named nowhere else
                      # + acrcloud.py: HMAC-signed multipart identify request (no SDK),
                      #   the one Identifier, built in __main__
                      # + scheduler.py (when to ask, retries/deferrals/cancellation,
                      #   and whether an answer still applies)
-  catalog/           # collection.py (the Collection protocol every caller depends on,
+  catalog/           # collection.py (the Collection ABC every caller depends on,
                      #   Match, the fuzzy match, and InMemoryCollection: the
                      #   list-backed base the other two wrap) + the wrappers:
                      # refresh.py (RefreshingCollection: background re-fetch, full on
                      #   the cache TTL, targeted when a record goes unrecognized)
+                     # + source.py (the ReleaseSource ABC: where releases come
+                     #   from and where they are kept, naming no service)
                      # + durations.py (observed-duration cache, mismatch report, and
                      #   TimedCollection: the overlay and where a measurement is taken)
                      # discogs.py is the Discogs API alone (fetch/cache), and knows
@@ -87,7 +89,8 @@ record_keeper/
                      # journal records plus the truth.* a journal can't hold)
   analysis/          # the three analysis layers, each composed over the one below
                      # and reading only its neighbour's public API:
-                     # audio.py (layer 1: the source, level measurement, the
+                     # audio.py (layer 1: the Signal ABC layer 2 drives, and
+                     #   AudioSourceSignal: the source, level measurement, the
                      #   noise floor, frame classification, the level trace,
                      #   the source's dropped-block report),
                      # turntable.py (layer 2: State/Transition and the
@@ -111,7 +114,7 @@ record_keeper/
                      #   in, sink vocabulary out, and the memory of what the
                      #   sinks have already been told that the translation
                      #   needs)
-  notify/            # sinks.py (EventSink protocol + dispatcher)
+  notify/            # sinks.py (EventSink ABC + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
                      # fonts/ + images/. screen.py (event + what last played ->
@@ -327,22 +330,36 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   output rather than failing.
 - **Event sinks are the plugin point** (`notify/sinks.py`): anything reacting
   to playback events (the log, the webhook, a now-playing display) implements
-  the `EventSink` protocol and joins the `EventDispatcher` list in
-  `__main__.py`. `start`, `stop` and `handle` are coroutines awaited on the
-  analysis loop, so `handle()` must not block it. Slow I/O must run on a task
-  or thread the sink owns (see `WebhookSink`). The dispatcher isolates sink
-  failures. It hands over one event and nothing about the ones before it: a
-  sink that wants its predecessor remembers it, which is what both of them
-  did anyway when the parameter existed.
+  the `EventSink` ABC and joins the `EventDispatcher` list in `__main__.py`.
+  `start`, `stop` and `handle` are coroutines awaited on the analysis loop, so
+  `handle()` must not block it. `start` and `stop` default to doing nothing,
+  so a sink owning no task, device or connection implements `handle` alone.
+  Slow I/O must run on a task or thread the sink owns (see `WebhookSink`).
+  The dispatcher isolates sink failures. It hands over one event and nothing
+  about the ones before it: a sink that wants its predecessor remembers it,
+  which is what both of them did anyway when the parameter existed.
 - **`sounddevice` and `discogs_client` are imported lazily** inside the functions
   that use them, not at module top, so the test suite and the file-replay path
   run without PortAudio/hardware or network. Keep new hardware/network imports
   lazy too. `discogs_client` is also why `requests` is still a dependency:
   nothing here imports it, and the rest of the project posts with `httpx2`,
   pinned rather than floored because it is young and releasing fast.
-- **`audio.capture.AudioSource` is a Protocol.** `DeviceCapture` (live) and
+- **An interface is an ABC, and an implementation says which one it
+  implements.** Every implementation here is our own class, so a structural
+  `Protocol` bought nothing a base class doesn't and cost the declaration: a
+  reader of `WebhookSink` could not see that it was a sink, and an interface
+  mirrored in the layer above it (`Signal`) drifted from its implementation
+  with nothing to say so. Defaults live on the base — `EventSink.start` /
+  `stop` — rather than being written out empty at each implementation. A
+  `Protocol` is right again only for something we cannot subclass, and the
+  import direction alone is not a reason for one: where a base class would
+  have the wrong module import the right one, the base class moves to a
+  module of its own (`catalog/source.py`).
+- **`audio.capture.AudioSource` is an ABC.** `DeviceCapture` (live) and
   `FileSource` (WAV replay) are interchangeable. When reading audio, depend on
-  the protocol, not a concrete source.
+  the base class, not a concrete source. `finished`, `stalled` and `overruns`
+  are properties on every implementation, including the ones answering with a
+  constant, so a reader never has to know which kind it was handed.
 - **Levels are measured in-band, not broadband** (`audio/levels.py`
   `band_rms_dbfs`, 300 Hz – 5 kHz). Rumble and warp are below that band and
   are often louder than the music, so a quiet passage and a silent groove read
@@ -360,7 +377,8 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   timestamps are as reproducible as the rest of it. Don't conflate the two
   clocks, and don't reach for a second wall clock in a layer.
 - **The level measurement is a parameter, not a module attribute**
-  (`Signal(config, source, measure=...)`, defaulted in `build_album`). The
+  (`AudioSourceSignal(config, source, measure=...)`, defaulted in
+  `build_album`). The
   whole fixture-replay mechanism is an example's recorded level trace
   standing in for that one call, and it should not rest on a name staying
   patchable.
@@ -427,7 +445,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   next play as trusted durations. Where Discogs lists a duration it stays
   authoritative, and `--durations-report` prints what to fix on Discogs.
 - **There is one collection interface, and everything upstream depends only on
-  it** (`catalog/collection.py`). `Collection` is a protocol; the three
+  it** (`catalog/collection.py`). `Collection` is an ABC; the three
   implementations compose as wrappers, `TimedCollection(RefreshingCollection(
   InMemoryCollection(...)))`, and `__main__` is the only place that knows which
   is which. So `Album` takes one collection rather than a collection, a

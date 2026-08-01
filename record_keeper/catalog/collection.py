@@ -8,10 +8,12 @@ the releases came from; ``discogs.py`` is what fetches them.
 from __future__ import annotations
 
 import re
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING, Protocol, Self
+from typing import TYPE_CHECKING, Self
 
 from ..identify.identification import Identification
 from .release import Release, Track, TrackRef
@@ -27,7 +29,7 @@ class Match:
     score: float
 
 
-class Collection(Protocol):
+class Collection(AbstractAsyncContextManager["Collection"], ABC):
     """The records on the shelf, as a session uses them.
 
     One interface over implementations composed as wrappers: a list-backed
@@ -44,11 +46,13 @@ class Collection(Protocol):
     """
 
     @property
+    @abstractmethod
     def releases(self) -> Sequence[Release]:
         """The releases matching currently runs against."""
         ...
 
     @property
+    @abstractmethod
     def generation(self) -> int:
         """Bumped whenever the membership of ``releases`` is replaced.
 
@@ -57,6 +61,7 @@ class Collection(Protocol):
         """
         ...
 
+    @abstractmethod
     def match(
         self,
         ident: Identification,
@@ -71,6 +76,7 @@ class Collection(Protocol):
         """
         ...
 
+    @abstractmethod
     def request_additions(self) -> int | None:
         """Ask for the collection's newest additions.
 
@@ -87,10 +93,12 @@ class Collection(Protocol):
         """
         ...
 
+    @abstractmethod
     def request_full_refresh(self) -> None:
         """Ask for a full re-fetch, on top of whatever schedule there is."""
         ...
 
+    @abstractmethod
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
     ) -> None:
@@ -101,22 +109,19 @@ class Collection(Protocol):
         """
         ...
 
+    @abstractmethod
     async def __aenter__(self) -> Self:
         """Start whatever runs in the background beneath this collection."""
         ...
 
+    @abstractmethod
     async def __aexit__(
         self,
         exc_type: type[BaseException] | None,
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        """Stop it, and finish what it had in flight.
-
-        The parameters carry typeshed's own names, so a ``Collection`` also
-        satisfies ``AbstractAsyncContextManager`` and can go into an
-        ``AsyncExitStack``.
-        """
+        """Stop it, and finish what it had in flight."""
         ...
 
 
@@ -202,7 +207,7 @@ def _title_similarity(queries: tuple[str, ...], title: str) -> float:
     return max(_ratio(q, c) for q in queries for c in candidates)
 
 
-class InMemoryCollection:
+class InMemoryCollection(Collection):
     """A list of releases, matchable. The base every wrapper wraps.
 
     Nothing here changes: the list is whatever the cache or the fetch

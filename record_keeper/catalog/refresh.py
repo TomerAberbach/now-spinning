@@ -27,7 +27,7 @@ import asyncio
 import time
 import traceback
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Protocol, Self
+from typing import TYPE_CHECKING, Self
 
 from .. import journal
 from ..config import DiscogsConfig
@@ -36,6 +36,7 @@ from ..journal import records
 from ..thread import to_thread
 from .collection import Collection, InMemoryCollection, Match
 from .release import Release, TrackRef
+from .source import ReleaseSource
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -48,29 +49,7 @@ if TYPE_CHECKING:
 _RETRY_AFTER_FAILURE_S = 900.0
 
 
-class ReleaseSource(Protocol):
-    """Where a collection's releases come from, and where they are kept.
-
-    Every call is synchronous and slow — a page of Discogs, an fsync of the
-    cache — so each one is handed to a thread. A source is what this is
-    refreshing *from*, rather than the credentials it would take to go and
-    find one, so nothing here names Discogs.
-    """
-
-    def fetch_all(self) -> list[Release]:
-        """Every release the collection currently holds."""
-        ...
-
-    def fetch_added(self, known_ids: set[int]) -> list[Release]:
-        """The collection's newest additions that aren't already known."""
-        ...
-
-    def save(self, releases: list[Release]) -> None:
-        """Keep these releases for the next process to start."""
-        ...
-
-
-class RefreshingCollection:
+class RefreshingCollection(Collection):
     """A collection that re-fetches itself while the program runs.
 
     Wraps the collection it started with and replaces it wholesale on every

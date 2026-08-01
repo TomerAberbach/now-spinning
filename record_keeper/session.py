@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 
 from . import journal
 from .analysis.album import Album, collection_resolver
-from .analysis.audio import Signal
+from .analysis.audio import AudioSourceSignal
 from .analysis.rematch import HeldIdentification
 from .analysis.reporting import PlaybackReporter
 from .analysis.spans import DurationObserver
@@ -57,7 +57,9 @@ def build_album(
     stack is composed — rather than as patches over the names a layer
     imported.
     """
-    machine = StateMachine(config.state, Signal(config, source, measure=measure))
+    machine = StateMachine(
+        config.state, AudioSourceSignal(config, source, measure=measure)
+    )
     epoch = Epoch()
     tracker = Tracker()
     resolve = collection_resolver(collection, config)

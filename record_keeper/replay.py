@@ -31,11 +31,13 @@ import numpy as np
 from . import thread
 from .analysis.turntable import State
 from .audio import Pcm
+from .audio.capture import AudioSource
 from .catalog.collection import InMemoryCollection
 from .catalog.durations import DurationCache, TimedCollection
 from .config import Config
 from .identify.identification import (
     Identification,
+    Identifier,
     IdentifyOutcome,
     Matched,
     NoMatch,
@@ -66,7 +68,7 @@ class Scripted:
     scores: dict[int, float] = field(default_factory=dict)
 
 
-class _TruthIdentifier:
+class _TruthIdentifier(Identifier):
     """Answers as the session was answered, about whatever is playing at the
     virtual time.
 
@@ -215,16 +217,10 @@ async def _settle() -> None:
         await asyncio.sleep(0)
 
 
-class _CapturingSink:
+class _CapturingSink(EventSink):
     def __init__(self, clock: Clock):
         self._clock = clock
         self.events: list[dict[str, Any]] = []
-
-    async def start(self) -> None:
-        pass
-
-    async def stop(self) -> None:
-        pass
 
     async def handle(self, event: PlaybackEvent) -> None:
         entry = {"t": round(self._clock["now"], 1), "event": event.type}
@@ -268,14 +264,24 @@ async def drive(
     def _index() -> int:
         return min(int(round(clock["now"] / block_s)), len(levels) - 1)
 
-    class _LevelSource:
+    class _LevelSource(AudioSource):
         sample_rate = 44100
         channels = 2
-        stalled = False
-        overruns = 0
 
         def __init__(self) -> None:
-            self.finished = False
+            self._exhausted = False
+
+        @property
+        def finished(self) -> bool:
+            return self._exhausted
+
+        @property
+        def stalled(self) -> bool:
+            return False
+
+        @property
+        def overruns(self) -> int:
+            return 0
 
         def start(self) -> None:
             pass
@@ -287,7 +293,7 @@ async def drive(
             # The recorded levels drive band_rms_dbfs (stubbed); the frame only has
             # to exist. Exhaust the source once the last level is reached.
             if _index() >= len(levels) - 1:
-                self.finished = True
+                self._exhausted = True
             return np.zeros((max(1, frames), self.channels), dtype=np.int16)
 
         def read_seconds(self, seconds: float) -> Pcm:
