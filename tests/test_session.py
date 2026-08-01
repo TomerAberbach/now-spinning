@@ -6,7 +6,7 @@ from record_keeper.audio.capture import AudioStalled
 from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.config import Config
 from record_keeper.session import Session
-from tests.events.test_album import SilentSource, _FakeAcr, dispatcher_with_sink
+from tests.events.test_album import SilentSource, _FakeIdentifier, dispatcher_with_sink
 
 
 async def test_stalled_source_aborts_the_run_loop_instead_of_reading_stale_audio() -> (
@@ -18,7 +18,7 @@ async def test_stalled_source_aborts_the_run_loop_instead_of_reading_stale_audio
         Config(),
         source,
         collection=InMemoryCollection([]),
-        acr=_FakeAcr(None),
+        identifier=_FakeIdentifier(None),
         events=events,
     )
 

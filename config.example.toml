@@ -39,11 +39,10 @@ idle_confirm_silence_s = 8.0
 needle_down_timeout_s = 30.0       # signal that never becomes music: hum, not a needle
 playing_timeout_s = 2700.0         # music with no gap for longer than any side: a locked groove
 
-[acr]
-# ACR_HOST in .env usually sets host; this is the fallback.
-host = "identify-us-west-2.acrcloud.com"
+[identify]
+# Credentials and the service host itself live in .env, not here.
 timeout_s = 10.0
-min_score = 50.0        # ACR score (0-100) below which we re-identify
+min_score = 50.0        # match score (0-100) below which we re-identify
 min_score_in_collection = 25.0  # lower bar when the match is in the collection
 identify_max_attempts = 6   # identify attempts per entry into "playing"
                             # (~12s, 30s, 54s, 84s, 120s, 162s in: a whole track)

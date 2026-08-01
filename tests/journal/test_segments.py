@@ -65,7 +65,7 @@ def a_journal(directory: Path, *, keep: int = 50) -> None:
 
 
 def plays(release: Release, position: str) -> None:
-    """A needle drop that ACR then places."""
+    """A needle drop that an identification then places."""
     journal.playback_began(0.0)
     journal.identified(release, track(release, position))
 

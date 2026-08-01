@@ -145,7 +145,7 @@ class JournalSegmenter:
         self._journal.write(records.JournalHeld())
 
     def identified(self, release: Release, track: Track) -> None:
-        """Settle a hold now that ACR has named what is playing."""
+        """Settle a hold now that what is playing has been named."""
         if self._held_since is not None:
             self._held_since = None
             reason = self._verdict(release, track.side)

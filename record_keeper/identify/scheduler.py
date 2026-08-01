@@ -1,9 +1,9 @@
-"""When to ask ACRCloud, and whether the answer still applies.
+"""When to ask the identifier, and whether the answer still applies.
 
-:mod:`.acrcloud` is how to ask. This is when: a due time, a retry budget that
-grows its spacing, a deferral when playback resumes into a clip that would be
-mostly the quiet stretch before it, and a cancellation when the session moves
-past what a clip was taken from.
+An :class:`~.identification.Identifier` is how to ask. This is when: a due
+time, a retry budget that grows its spacing, a deferral when playback resumes
+into a clip that would be mostly the quiet stretch before it, and a
+cancellation when the session moves past what a clip was taken from.
 
 The call is submit/apply, never inline. A synchronous POST stopped the loop
 measuring audio, and a stall as long as an inter-track gap made that gap
@@ -13,7 +13,7 @@ in one step and the answer is weighed in a later one, on the loop.
 What crosses into the task is a copy (the clip, the attempt, the moment it was
 captured), never anything the loop can change while it runs. Two things guard
 the answer on the way back. ``captured_at`` is what the caller must anchor the
-result in time by, because ACR measures its play offset against the clip it
+result in time by, because the play offset is measured against the clip that
 was sent, so anchoring to the reply slides every track start later by the
 whole round trip. The epoch records whether the record the clip was taken from
 is still the one the session is playing.
@@ -25,14 +25,14 @@ import asyncio
 import traceback
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Protocol, TypeAlias
+from typing import TypeAlias
 
 from .. import journal
 from ..catalog.collection import Match
 from ..config import Config
 from ..journal import records
 from ..thread import to_thread
-from .acrcloud import Identification
+from .identification import Identification, Identifier
 
 # Each retry waits this much longer than the last (fractions of sample_s):
 # back-to-back retries would all sample the same generic intro that just
@@ -71,15 +71,6 @@ Context: TypeAlias = "tuple[int, int] | None"
 Resolve: TypeAlias = "Callable[[Identification, Context], Awaitable[Match | None]]"
 
 
-class Identifier(Protocol):
-    """The fingerprint service, as the scheduler uses it."""
-
-    @property
-    def cool_off_remaining_s(self) -> float: ...
-
-    async def identify(self, wav_bytes: bytes, /) -> Identification | None: ...
-
-
 @dataclass
 class Pending:
     """An identification waiting to run: when it's due and attempts so far."""
@@ -114,18 +105,18 @@ class Answer:
 
 
 class IdentifyScheduler:
-    """The ACR call's lifecycle: due, in flight, retried, given up on."""
+    """An identify call's lifecycle: due, in flight, retried, given up on."""
 
     def __init__(
         self,
         config: Config,
-        acr: Identifier,
+        identifier: Identifier,
         *,
         clip: Callable[[float], bytes],
         resolve: Resolve,
     ):
         self._config = config
-        self._acr = acr
+        self._identifier = identifier
         self._clip = clip
         self._resolve = resolve
         self._pending: Pending | None = None
@@ -179,7 +170,7 @@ class IdentifyScheduler:
 
     def resume(self, now: float, pending: Pending) -> None:
         """Put a suspended identification back on what's left of its budget."""
-        if pending.attempts >= self._config.acr.identify_max_attempts:
+        if pending.attempts >= self._config.identify.identify_max_attempts:
             journal.write(records.IdentifyGaveUp(attempts=pending.attempts))
             return
         journal.write(
@@ -196,8 +187,8 @@ class IdentifyScheduler:
 
         A clip already sent cannot be recalled or paused, and what comes back
         describes audio from before whatever just happened. Cancelling costs
-        the one ACR call, and keeping it risks seeding from the wrong side of
-        a track boundary.
+        the one identify call, and keeping it risks seeding from the wrong side
+        of a track boundary.
         """
         flight = self._in_flight
         if flight is None:
@@ -213,8 +204,8 @@ class IdentifyScheduler:
         journal.write(records.WorkStale(work="identify", reason=reason))
         # The call was spent whether or not its answer was any use. Leaving
         # the budget untouched would let a side that keeps flapping quiet
-        # cancel and re-schedule forever, one ACR call a flap, never reaching
-        # the cap that exists to stop that.
+        # cancel and re-schedule forever, one call a flap, never reaching the
+        # cap that exists to stop that.
         if self._pending is not None:
             self._pending.attempts = flight.attempt + 1
 
@@ -238,9 +229,9 @@ class IdentifyScheduler:
             return
         if now < pending.due:
             return
-        cool_off_s = self._acr.cool_off_remaining_s
+        cool_off_s = self._identifier.cool_off_remaining_s
         if cool_off_s > 0:
-            # ACR is refusing the client and no call will be made, so this
+            # The service is refusing the client and no call will be made, so this
             # must not spend an attempt: a budget spent on calls that never
             # happened leaves the track unidentified even once the cool-off
             # lifts. Wait it out with the budget intact instead.
@@ -258,8 +249,8 @@ class IdentifyScheduler:
         epoch: int = 0,
     ) -> None:
         """Take a clip and send it, leaving the answer to :meth:`take`."""
-        # Retries send the whole ring: a longer clip gives ACR more melodic
-        # structure to discriminate with, and by retry time the ring holds
+        # Retries send the whole ring: a longer clip gives the identifier more
+        # melodic structure to discriminate with, and by retry time the ring holds
         # only music. The first attempt stays at sample_s, because a longer
         # clip that early would reach back into the needle drop.
         seconds = (
@@ -291,8 +282,8 @@ class IdentifyScheduler:
         Both halves are slow, one on the network and one a fuzzy match over
         the collection, and neither touches anything the loop owns.
         """
-        deadline = self._config.acr.timeout_s * _DEADLINE_PHASES
-        ident = await asyncio.wait_for(self._acr.identify(wav), deadline)
+        deadline = self._config.identify.timeout_s * _DEADLINE_PHASES
+        ident = await asyncio.wait_for(self._identifier.identify(wav), deadline)
         if ident is None:
             return None, None
         return ident, await self._resolve(ident, prefer)
@@ -313,7 +304,7 @@ class IdentifyScheduler:
         try:
             ident, match = flight.task.result()
         except TimeoutError:
-            deadline = self._config.acr.timeout_s * _DEADLINE_PHASES
+            deadline = self._config.identify.timeout_s * _DEADLINE_PHASES
             journal.write(records.WorkTimedOut(work="identify", waited_s=deadline))
             ident, match = None, None
         except asyncio.CancelledError:
@@ -326,7 +317,7 @@ class IdentifyScheduler:
         )
 
     def accepted(self) -> None:
-        """The caller took the answer, so nothing is waiting on ACR."""
+        """The caller took the answer, so nothing is waiting on the identifier."""
         self._pending = None
 
     def rejected(self, now: float) -> bool:
@@ -340,7 +331,7 @@ class IdentifyScheduler:
         if pending is None:
             return False  # nothing is waiting on this any more
         pending.attempts += 1
-        if pending.attempts >= self._config.acr.identify_max_attempts:
+        if pending.attempts >= self._config.identify.identify_max_attempts:
             journal.write(records.IdentifyGaveUp(attempts=pending.attempts))
             self._pending = None
             return True

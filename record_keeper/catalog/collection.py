@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Protocol, Self
 
-from ..identify.acrcloud import Identification
+from ..identify.identification import Identification
 from .release import Release, Track
 
 if TYPE_CHECKING:
@@ -64,7 +64,7 @@ class Collection(Protocol):
         *,
         prefer: tuple[int, int] | None = None,
     ) -> Match | None:
-        """The best release/track for an ACR identification.
+        """The best release/track for an identification.
 
         ``None`` when nothing clears ``threshold``. ``prefer`` is the current
         tracking context as ``(discogs_id, track_index)``, which an ambiguous
@@ -124,8 +124,8 @@ def _normalize(text: str) -> str:
 
 def _ratio(na: str, nb: str) -> float:
     """Similarity of two already-normalized strings."""
-    # SequenceMatcher scores two empty strings as a perfect 1.0; an empty ACR
-    # field or untitled track must not produce a false match.
+    # SequenceMatcher scores two empty strings as a perfect 1.0; an empty
+    # identification field or untitled track must not produce a false match.
     if not na or not nb:
         return 0.0
     return SequenceMatcher(None, na, nb).ratio()
@@ -137,7 +137,7 @@ _WORD_RE = re.compile(r"[^\W_]+")
 def _artist_similarity(na: str, nb: str) -> float:
     """Artist similarity of two already-normalized strings.
 
-    ACR credits every featured artist while a Discogs release usually
+    An identification credits every featured artist while a Discogs release usually
     credits only the primary, so one string is often a word-level superset
     of the other ("Abhi The Nomad" vs "Abhi The Nomad, Harrison Sands, …").
     Edit distance punishes supersets; whole-word containment is a full match.
@@ -166,7 +166,7 @@ _QUOTES = "\"'“”‘’«»"
 def _title_queries(nq: str) -> tuple[str, ...]:
     """A normalized query title, plus any work it credits as its source.
 
-    ACR names a cue and credits the work it comes from ("One Summer's Day
+    An identification names a cue and credits the work it comes from ("One Summer's Day
     (Japanese Version / from 'Spirited Away')"), while a soundtrack
     compilation lists the work itself as the track. Only a credit inside a
     qualifier counts, so an ordinary "from" in a title stays part of it.
@@ -186,7 +186,7 @@ def _title_similarity(queries: tuple[str, ...], title: str) -> float:
     """Similarity of a query's title candidates to a track title.
 
     A trailing parenthetical variant ("Song (Intro)") also scores against its
-    base title; ACR's metadata often omits the qualifier even when it matched
+    base title; identified metadata often omits the qualifier even when it matched
     the variant recording.
     """
     title_n = _normalize(title)
@@ -245,25 +245,25 @@ class InMemoryCollection:
         *,
         prefer: tuple[int, int] | None = None,
     ) -> Match | None:
-        """Find the best release/track for an ACR identification.
+        """Find the best release/track for an identification.
 
         Scores each track by the mean of artist similarity and title
         similarity, and returns the best one whose score clears ``threshold``.
 
         A trailing parenthetical variant ("Song (Intro)") ties its base
-        title; ACR's metadata often omits the qualifier even when it matched
+        title; identified metadata often omits the qualifier even when it matched
         the variant recording. A work the query credits as its source ("…
         (from 'Spirited Away')") scores as a title of its own, for the
         soundtrack compilation that lists the work as the track. Ties break
-        by how close each track's Discogs duration is to ACR's recording
-        duration; then agreement with
+        by how close each track's Discogs duration is to the identified
+        recording's duration; then agreement with
         ``prefer``, the current tracking context as ``(discogs_id,
         track_index)`` (an ambiguous fingerprint defers to where the playhead
         says we are); then the earliest tracklist position (short variants
         precede their full siblings, and sessions usually start at a side's
         top). The next identification self-corrects a wrong tie-break.
         """
-        # The ACR query is constant across the scan; normalize it once.
+        # The query is constant across the scan; normalize it once.
         artist_q = _normalize(ident.artist)
         title_qs = _title_queries(_normalize(ident.title))
         scored: list[Match] = []  # tracklist order, the tie fallback

@@ -42,8 +42,11 @@ record_keeper/
   http.py            # the process's one HTTP client, and the per-phase deadlines
   audio/             # capture (ring buffer), levels (in-band dBFS + noise floor), sampler,
                      # source_file.py (WAV replay), recorder.py (--record: live capture to WAV)
-  identify/          # acrcloud.py: HMAC-signed multipart identify request (no SDK)
-                     #   and Identification, the parsed subset of its response
+  identify/          # identification.py: Identification and the Identifier protocol,
+                     #   all any layer above knows about identifying a clip. ACRCloud
+                     #   is named nowhere else
+                     # + acrcloud.py: HMAC-signed multipart identify request (no SDK),
+                     #   the one Identifier, built in __main__
                      # + scheduler.py (when to ask, retries/deferrals/cancellation,
                      #   and whether an answer still applies)
   catalog/           # collection.py (the Collection protocol every caller depends on,
@@ -467,7 +470,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   identify is timed by the level trace's music onset after the gap before it,
   and only a track with neither is extrapolated from durations. Reading the
   offset against the response's own `t` instead stretches every start by the
-  ACR round trip. `truth.acr` contains every answer ACR gave (score, album,
+  ACR round trip. `truth.identification` contains every answer ACR gave (score, album,
   title, or no match), so a replay is answered as the session was answered
   rather than by an invented confident match. Only a track the session never
   asked about gets one. Re-exporting is safe: ACR's own measurement may

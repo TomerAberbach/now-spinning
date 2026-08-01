@@ -5,7 +5,7 @@ import httpx2
 import pytest
 
 import record_keeper.identify.acrcloud as acrcloud
-from record_keeper.config import AcrConfig
+from record_keeper.config import IdentifyConfig
 from record_keeper.identify.acrcloud import (
     AcrClient,
     build_signature,
@@ -48,7 +48,7 @@ def test_parse_response_success() -> None:
     assert ident is not None
     assert ident.title == "Test Track"
     assert ident.artist == "Test Artist"
-    assert ident.acrid == "abc123"
+    assert ident.fingerprint_id == "abc123"
     assert ident.play_offset_ms == 45000
     assert ident.score == 93
 
@@ -108,7 +108,7 @@ class FakeAcrEndpoint:
 def client_against(payload: dict[str, Any]) -> tuple[AcrClient, FakeAcrEndpoint]:
     endpoint = FakeAcrEndpoint(payload)
     client = AcrClient(
-        AcrConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
+        IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
     )
     return client, endpoint
 

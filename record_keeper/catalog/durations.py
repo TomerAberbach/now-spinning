@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Self, cast
 
 from .. import journal
 from ..files import write_json
-from ..identify.acrcloud import Identification
+from ..identify.identification import Identification
 from ..journal import records
 from ..thread import to_thread
 from .collection import Collection, InMemoryCollection, Match
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 # Observed spans end at the detected gap, which trails the music by up to a
-# few seconds, and start anchors carry ACR-offset noise; only a larger
+# few seconds, and start anchors carry play-offset noise; only a larger
 # disagreement with Discogs is worth reporting.
 MISMATCH_TOLERANCE_MS = 10_000
 
@@ -173,7 +173,7 @@ class TimedCollection:
     disarmed across whole records; a played session measures the real thing.
     The fills are applied to the releases matching runs *against*, not to the
     match afterwards, because ties break by how close a track's duration sits
-    to ACR's recording length.
+    to the identified recording's length.
 
     The overlaid view is rebuilt when the collection beneath is replaced, and
     only then: an observation reaches the tracklists at the next refresh pass,

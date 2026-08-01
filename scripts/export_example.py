@@ -8,11 +8,11 @@ Writes examples/<name>/ (default: the release's title, slugified):
     expected.json  the events the current pipeline emits; REVIEW THIS
 
 Everything the session measured is used, and nothing is invented where a
-measurement exists. A track's start comes from a fingerprint where ACR
-identified it (exact, to a tenth of a second), from the moment music rose out
-of the gap before it where ACR never did (as sharp as the level trace), and
+measurement exists. A track's start comes from a fingerprint where the
+identifier named it (exact, to a tenth of a second), from the moment music rose
+out of the gap before it where it never did (as sharp as the level trace), and
 only from running tracklist durations out where the session recorded neither.
-Every ACR answer is carried over too — its score, the album it named, a title
+Every answer is carried over too — its score, the album it named, a title
 that isn't the tracklist's — so a replay is answered as the session was
 answered rather than by an invented confident match.
 
@@ -98,7 +98,7 @@ def level_trace(entries: list[dict[str, Any]]) -> tuple[int, list[float]]:
 
     A record is written after its last block, so its blocks fill the span
     ending at its ``t``, and the trace has holes: the analysis loop measures
-    nothing while it waits on an ACR response, and none at all before it
+    nothing while it waits on an identify response, and none at all before it
     starts. Concatenating the records would pull everything after a hole
     earlier than the ``truth.*`` times, which are journal times — a 12-track
     side loses half a minute that way, and every start after the first
@@ -133,7 +133,7 @@ def level_trace(entries: list[dict[str, Any]]) -> tuple[int, list[float]]:
 
 
 def answers(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Every ACR answer, paired with the request that drew it.
+    """Every identify answer, paired with the request that drew it.
 
     A response is written straight after its own request, and an acceptance
     straight after the response it acted on, so the three read off in order.
@@ -164,12 +164,12 @@ def answers(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def fingerprinted_start(answer: dict[str, Any]) -> float | None:
-    """When the recording ACR matched began, in journal time.
+    """When the matched recording began, in journal time.
 
-    ACR reports ``play_offset_ms`` as the position it had reached in that
-    recording by ``sample_end_time_offset_ms`` into the clip — not by the end
-    of the clip, and certainly not by the time the response came back. Reading
-    it as either stretches every start by the seconds ACR spent thinking, and
+    ``play_offset_ms`` is the position the recording had reached by
+    ``sample_end_time_offset_ms`` into the clip — not by the end of the clip,
+    and certainly not by the time the response came back. Reading it as either
+    stretches every start by the seconds the identifier spent thinking, and
     disagrees with itself across a track's own retries; read this way the
     retries agree to a tenth of a second.
     """
@@ -190,7 +190,7 @@ def measured_starts(
     """Group the fingerprints into one measurement per recording.
 
     Retries measure the same start over again, so a cluster collapses to its
-    median. A cluster ACR gave a title the tracklist doesn't have is not
+    median. A cluster given a title the tracklist doesn't have is not
     dropped — a hidden or untitled track is exactly the one nothing else can
     place — but it can't name its own track, so it comes back separately for
     the tracklist order to attribute.
@@ -304,8 +304,8 @@ def place_tracks(
 # overwrite one, however the guess was arrived at.
 _REVIEWED = ("manual", "legacy")
 
-# What ACR measured itself, rather than what the tracklist order or the
-# durations worked out around it.
+# What a fingerprint measured itself, rather than what the tracklist order or
+# the durations worked out around it.
 _FINGERPRINTED = ("fingerprint", "mismatch")
 
 
@@ -314,7 +314,7 @@ def keep_reviewed_starts(
 ) -> tuple[list[tuple[float, str]], dict[str, str]]:
     """Carry the committed example's reviewed starts through a re-export.
 
-    A fingerprint may overwrite anything — ACR's own measurement of where a
+    A fingerprint may overwrite anything — a measurement of where a
     recording had got to is better evidence than any guess and better than a
     stale correction. Nothing else may overwrite what someone has already
     looked at, which is what makes re-exporting an existing example safe.
@@ -342,18 +342,18 @@ def keep_reviewed_starts(
     )
 
 
-def acr_reports(
+def identifications(
     answers: list[dict[str, Any]], release: Release, starts: list[tuple[float, str]]
-) -> list[tuple[float, fixture.TruthAcr]]:
-    """What ACR said, in the order it said it, against what was playing.
+) -> list[tuple[float, fixture.TruthIdentification]]:
+    """What the identifier said, in order, against what was playing.
 
     Each answer is filed under the track the finished truth says was playing
-    when the clip was taken, which is the only way to file the ones ACR named
+    when the clip was taken, which is the only way to file the ones named
     something else or matched nothing at all. A field equal to the tracklist's
     is left out: a report that differs in nothing but score says only that.
     """
     by_position = {t.position: t for t in release.tracks}
-    reports: list[tuple[float, fixture.TruthAcr]] = []
+    reports: list[tuple[float, fixture.TruthIdentification]] = []
     for answer in answers:
         playing = fixture.playing_at(starts, answer["clip_end_t"])
         if playing is None:
@@ -363,7 +363,10 @@ def acr_reports(
         music: dict[str, Any] | None = answer["music"]
         if music is None:
             reports.append(
-                (answer["clip_end_t"], fixture.TruthAcr(position, matched=False))
+                (
+                    answer["clip_end_t"],
+                    fixture.TruthIdentification(position, matched=False),
+                )
             )
             continue
         title = (music.get("title") or "").strip()
@@ -373,7 +376,7 @@ def acr_reports(
         reports.append(
             (
                 answer["clip_end_t"],
-                fixture.TruthAcr(
+                fixture.TruthIdentification(
                     position=position,
                     title=title if title != track.title else None,
                     album=album if album != release.title else None,
@@ -393,7 +396,7 @@ def slugify(text: str) -> str:
 
 _NOTES = {
     "fingerprint": "",
-    "mismatch": "  (timed by a fingerprint ACR gave another title — REVIEW)",
+    "mismatch": "  (timed by a fingerprint given another title — REVIEW)",
     "boundary": "  (music onset after the gap before it — REVIEW)",
     "extrapolated": "  (extrapolated from durations — REVIEW)",
     "manual": "  (reviewed, kept)",
@@ -457,7 +460,7 @@ def main() -> int:
         levels=levels,
         track_starts=starts,
         anchors=anchors,
-        acr_reports=acr_reports(heard, release, starts),
+        identifications=identifications(heard, release, starts),
     )
     fixture.write(data_path, example, header=header)
 

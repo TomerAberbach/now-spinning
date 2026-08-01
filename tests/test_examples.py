@@ -13,7 +13,7 @@ import pytest
 from record_keeper.catalog.release import Release, Track
 from record_keeper.journal import fixture
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
-from tests.replay import _TruthAcr, simulate
+from tests.replay import _TruthIdentifier, simulate
 
 EXAMPLES = sorted(path.parent for path in _EXAMPLES_DIR.glob("*/data.jsonl"))
 
@@ -31,7 +31,7 @@ async def test_example_reproduces_expected_output(example: Path | None) -> None:
     assert result == expected
 
 
-async def test_recorded_acr_answers_are_replayed_in_the_order_they_were_given() -> None:
+async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> None:
     example_fixture = fixture.Fixture(
         release=Release(
             discogs_id=1,
@@ -42,22 +42,27 @@ async def test_recorded_acr_answers_are_replayed_in_the_order_they_were_given() 
         block_ms=100,
         levels=[-50.0],
         track_starts=[(0.0, "A1")],
-        acr_reports=[
-            (1.0, fixture.TruthAcr(position="A1", matched=False)),
-            (2.0, fixture.TruthAcr(position="A1", score=31)),
-            (3.0, fixture.TruthAcr(position="A1", album="Marbled Remixes", score=88)),
+        identifications=[
+            (1.0, fixture.TruthIdentification(position="A1", matched=False)),
+            (2.0, fixture.TruthIdentification(position="A1", score=31)),
+            (
+                3.0,
+                fixture.TruthIdentification(
+                    position="A1", album="Marbled Remixes", score=88
+                ),
+            ),
         ],
     )
-    acr = _TruthAcr({"now": 0.0}, example_fixture)
+    identifier = _TruthIdentifier({"now": 0.0}, example_fixture)
 
-    answers = [await acr.identify(b"") for _ in range(3)]
+    answers = [await identifier.identify(b"") for _ in range(3)]
 
-    assert answers[0] is None  # ACR matched nothing that time
+    assert answers[0] is None  # nothing matched that time
     named = [a for a in answers[1:] if a is not None]
     assert [a.score for a in named] == [31, 88]
     assert named[1].album == "Marbled Remixes"
     # Asked once more than the session was, the last answer stands.
-    again = await acr.identify(b"")
+    again = await identifier.identify(b"")
     assert again is not None
     assert again.score == 88
 
@@ -75,7 +80,7 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
         track_starts=[(0.0, "A1")],
     )
 
-    answer = await _TruthAcr({"now": 12.0}, example_fixture).identify(b"")
+    answer = await _TruthIdentifier({"now": 12.0}, example_fixture).identify(b"")
 
     assert answer is not None
     assert (answer.title, answer.album) == ("Mama Bling", "Marbled")
@@ -88,7 +93,7 @@ QUIET_DBFS = -85.0
 MUSIC_DBFS = -30.0
 # What a 190 KB upload from a Pi and a fingerprint lookup cost, and squarely
 # inside the 2-5 s an inter-track gap runs for.
-ACR_LATENCY_S = 4.0
+IDENTIFY_LATENCY_S = 4.0
 
 
 def _side_with_its_gap_under_the_identify() -> fixture.Fixture:
@@ -156,22 +161,22 @@ async def test_a_gap_under_an_identify_is_still_seen() -> None:
     example_fixture = _side_with_its_gap_under_the_identify()
 
     prompt = await simulate(example_fixture)
-    slow = await simulate(example_fixture, acr_latency_s=ACR_LATENCY_S)
+    slow = await simulate(example_fixture, identify_latency_s=IDENTIFY_LATENCY_S)
 
     assert _boundary(prompt) == [("track_ended", None), ("track_identified", "A2")]
     assert _boundary(slow) == _boundary(prompt)
 
 
-async def test_scripted_acr_failures_are_survived_by_retries() -> None:
-    # Same session, but ACR misses the first two calls and scores the third
+async def test_scripted_identify_failures_are_survived_by_retries() -> None:
+    # Same session, but the identifier misses the first two calls and scores the third
     # low-but-in-collection (the real Marbled session): the retry budget
     # and the collection-score rescue must still identify track one.
     example = _EXAMPLES_DIR / "marbled"
     if not example.exists():
         pytest.skip("marbled example not recorded")
     example_fixture = fixture.load(example / "data.jsonl")
-    example_fixture.acr_no_match = {1, 2}
-    example_fixture.acr_scores = {3: 42}
+    example_fixture.scripted_no_match = {1, 2}
+    example_fixture.scripted_scores = {3: 42}
 
     result = await simulate(example_fixture)
 

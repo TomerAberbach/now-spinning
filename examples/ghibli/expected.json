@@ -177,6 +177,6 @@
       "event": "playback_ended"
     }
   ],
-  "acr_calls": 8,
+  "identify_calls": 8,
   "final_state": "idle"
 }

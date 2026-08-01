@@ -1,12 +1,12 @@
 """Configuration loading and validation.
 
-Non-secret settings live in ``config.toml`` (sections ``[audio]``, ``[acr]``,
-``[discogs]``, ``[webhook]``, ``[state]``, ``[eink]``, ``[journal]``). Secrets
-come from the
-environment or
-``.env`` (``ACR_ACCESS_KEY``, ``ACR_ACCESS_SECRET``, ``ACR_HOST``,
-``DISCOGS_TOKEN``). Everything is validated up front so a misconfigured Pi fails
-loudly at startup instead of silently mis-detecting playback.
+Non-secret settings live in ``config.toml`` (sections ``[audio]``,
+``[identify]``, ``[discogs]``, ``[webhook]``, ``[state]``, ``[eink]``,
+``[journal]``). Secrets come from the environment or ``.env``
+(``ACR_ACCESS_KEY``, ``ACR_ACCESS_SECRET``, ``ACR_HOST``, ``DISCOGS_TOKEN``),
+which is also where the identification service is named at all. Everything is
+validated up front so a misconfigured Pi fails loudly at startup instead of
+silently mis-detecting playback.
 
 Every optional feature is switched by its section's ``enabled``, and nothing
 else turns a section off: a setting left unset is a default, never a disabled
@@ -43,7 +43,7 @@ class AudioConfig(BaseModel):
     sample_rate: int = Field(default=44_100, gt=0)
     channels: int = Field(default=2, gt=0)
     block_ms: int = Field(default=100, gt=0)  # analysis frame pulled from the ring
-    sample_s: float = Field(default=12.0, gt=0)  # clip length handed to ACRCloud
+    sample_s: float = Field(default=12.0, gt=0)  # clip length handed to the identifier
     ring_s: float = 20.0  # ring buffer capacity (must exceed sample_s)
 
     @field_validator("ring_s")
@@ -153,10 +153,11 @@ class StateConfig(BaseModel):
         return self
 
 
-class AcrConfig(BaseModel):
-    host: str = "identify-eu-west-1.acrcloud.com"
+class IdentifyConfig(BaseModel):
+    # Which service is asked, and the credentials for it, come from the
+    # environment: nothing here names one.
     timeout_s: float = 10.0
-    min_score: float = 50.0  # ACR score (0-100) below which we re-identify
+    min_score: float = 50.0  # match score (0-100) below which we re-identify
     # Lower score bar when the match is also in the Discogs collection; owning
     # the record is strong evidence a weak fingerprint is still right. Live
     # sessions show correct collection-confirmed guesses down to ~31; a wrong
@@ -281,13 +282,13 @@ class Secrets(BaseSettings):
 
     acr_access_key: str = ""
     acr_access_secret: str = ""
-    acr_host: str | None = None  # optional override of [acr].host
+    acr_host: str | None = None  # optional override of the default region host
     discogs_token: str = ""
 
 
 class Config(BaseModel):
     audio: AudioConfig = AudioConfig()
-    acr: AcrConfig = AcrConfig()
+    identify: IdentifyConfig = IdentifyConfig()
     discogs: DiscogsConfig = DiscogsConfig()
     webhook: WebhookConfig = WebhookConfig()
     state: StateConfig = StateConfig()
@@ -326,9 +327,4 @@ def load_config(
     with path.open("rb") as handle:
         raw = tomllib.load(handle)
 
-    secrets = Secrets()
-    # An env-supplied ACR host overrides the TOML default.
-    if secrets.acr_host:
-        raw.setdefault("acr", {})["host"] = secrets.acr_host
-
-    return Config(**raw, secrets=secrets)
+    return Config(**raw, secrets=Secrets())

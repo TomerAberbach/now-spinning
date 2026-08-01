@@ -7,8 +7,9 @@ loop, this drives the production :meth:`Session.run` and stubs only what
 can't run in a test: a virtual clock (``time`` in the session), the
 audio→level boundary (``band_rms_dbfs`` in ``events.audio`` returns the recorded
 level for the current virtual moment), the audio source (a dummy — its frames
-only feed the stubbed measurement and the ACR stub), ACR itself (returns the
-ground truth), and the Discogs fetch (the release comes from the example). So
+only feed the stubbed measurement and the identifier stub), the identifier
+itself (returns the ground truth), and the Discogs fetch (the release comes
+from the example). So
 the loop, the three analysis layers, and the identify logic under test are
 exactly production's.
 
@@ -36,8 +37,8 @@ from record_keeper.catalog.durations import DurationCache, TimedCollection
 from record_keeper.config import Config
 from record_keeper.events.playback import PlaybackEvent
 from record_keeper.events.turntable import StateMachine
-from record_keeper.identify.acrcloud import Identification
-from record_keeper.journal.fixture import Fixture, TruthAcr
+from record_keeper.identify.identification import Identification
+from record_keeper.journal.fixture import Fixture, TruthIdentification
 from record_keeper.notify.sinks import EventDispatcher, EventSink
 from record_keeper.session import Session
 
@@ -49,25 +50,26 @@ _T = TypeVar("_T")
 _SinkT = TypeVar("_SinkT", bound=EventSink)
 
 
-class _TruthAcr:
-    """Answers as ACR answered, about whatever is playing at the virtual time.
+class _TruthIdentifier:
+    """Answers as the session was answered, about whatever is playing at the
+    virtual time.
 
-    The example records everything ACR said (``truth.acr``): its scores, the
-    albums it named, the recording lengths a tracklist lacks, the titles that
-    differ, and the asks it matched nothing at all. Those are replayed in the
-    order they were said, per track — a track ACR was asked about three times
-    answers the first ask as it answered the first, and a fourth ask keeps the
-    last answer. What is *not* recorded is the play offset: it is recomputed
-    from the virtual clock, so an example stays coherent when a timing change
-    moves when the pipeline asks.
+    The example records every answer (``truth.identification``): the scores,
+    the albums named, the recording lengths a tracklist lacks, the titles that
+    differ, and the asks that matched nothing at all. Those are replayed in the
+    order they were given, per track — a track asked about three times answers
+    the first ask as it was answered first, and a fourth ask keeps the last
+    answer. What is *not* recorded is the play offset: it is recomputed from
+    the virtual clock, so an example stays coherent when a timing change moves
+    when the pipeline asks.
 
     Only a track the session never asked about has no recorded answer, and
     that alone is invented: a confident match built from the tracklist, which
-    is what ACR would almost certainly have said had anything asked.
+    is almost certainly what would have come back had anything asked.
 
-    ``acr_no_match`` and ``acr_scores`` are keyed by call number instead of by
-    track: they are not recorded from a session but injected by a test, to
-    exercise recovery paths a session didn't happen to exercise.
+    ``scripted_no_match`` and ``scripted_scores`` are keyed by call number
+    instead of by track: they are not recorded from a session but injected by a
+    test, to exercise recovery paths a session didn't happen to exercise.
     """
 
     # A recorded session never replays a cool-off: the real client's refusals
@@ -82,7 +84,7 @@ class _TruthAcr:
         self._asked: dict[str, int] = {}
         self.calls = 0
 
-    def _answer(self, position: str) -> TruthAcr | None:
+    def _answer(self, position: str) -> TruthIdentification | None:
         """The recorded answer to this ask about ``position``, if any."""
         recorded = self._fixture.reports_for(position)
         asked = self._asked.get(position, 0)
@@ -95,7 +97,7 @@ class _TruthAcr:
         return self._answer_about(self._clock["now"])
 
     def _answer_about(self, captured_at: float) -> Identification | None:
-        """What ACR said about the audio playing at ``captured_at``.
+        """The answer about the audio playing at ``captured_at``.
 
         The clip, not the answer, is what fixes the moment: an offset read
         against the moment the answer came back would stretch every track
@@ -103,7 +105,7 @@ class _TruthAcr:
         """
         self.calls += 1
         fixture = self._fixture
-        if self.calls in fixture.acr_no_match:
+        if self.calls in fixture.scripted_no_match:
             return None
         truth = fixture.playing_at(captured_at)
         if truth is None:
@@ -122,21 +124,21 @@ class _TruthAcr:
             title=(answer.title if answer and answer.title else track.title),
             artist=fixture.release.artist,
             album=(answer.album if answer and answer.album else fixture.release.title),
-            acrid=f"sim-{position}",
+            fingerprint_id=f"sim-{position}",
             duration_ms=(
                 answer.duration_ms
                 if answer and answer.duration_ms is not None
                 else track.duration_ms
             ),
             play_offset_ms=int((captured_at - start) * 1000),
-            score=fixture.acr_scores.get(self.calls, score),
+            score=fixture.scripted_scores.get(self.calls, score),
         )
 
 
-class _SlowAcr(_TruthAcr):
-    """Answers as :class:`_TruthAcr` does, but only after a network round trip.
+class _SlowIdentifier(_TruthIdentifier):
+    """Answers as :class:`_TruthIdentifier` does, but after a network round trip.
 
-    A recorded example models ACR as free — the stub answers in the same
+    A recorded example models identification as free — the stub answers in the same
     virtual instant it is asked — so nothing in the suite exercises what the
     loop does while an identification is outstanding. A real identify uploads
     ~190 KB from a Pi and waits on a service, which takes seconds: long
@@ -217,23 +219,23 @@ async def drive(
     make_sink: Callable[[Clock], _SinkT],
     *,
     durations: DurationCache | None = None,
-    acr_latency_s: float = 0.0,
-) -> tuple[_SinkT, _TruthAcr, StateMachine]:
+    identify_latency_s: float = 0.0,
+) -> tuple[_SinkT, _TruthIdentifier, StateMachine]:
     """Replay an example a block at a time, into ``make_sink``.
 
-    Returns ``(sink, acr, machine)`` once the level trace is exhausted.
+    Returns ``(sink, identifier, machine)`` once the level trace is exhausted.
 
-    ``acr_latency_s`` gives the ACR stub a round trip on the replay clock,
+    ``identify_latency_s`` gives the identifier stub a round trip on the replay clock,
     so an identification is outstanding across several blocks rather than
     answering in the instant it was asked.
     """
     clock: Clock = {"now": 0.0}
     levels = fixture.levels
     block_s = fixture.block_ms / 1000.0
-    acr = (
-        _SlowAcr(clock, fixture, acr_latency_s)
-        if acr_latency_s
-        else _TruthAcr(clock, fixture)
+    identifier = (
+        _SlowIdentifier(clock, fixture, identify_latency_s)
+        if identify_latency_s
+        else _TruthIdentifier(clock, fixture)
     )
     sink = make_sink(clock)
 
@@ -263,7 +265,7 @@ async def drive(
             return np.zeros((max(1, frames), self.channels), dtype=np.int16)
 
         def read_seconds(self, seconds: float) -> Pcm:
-            return np.zeros((10, self.channels), dtype=np.int16)  # ACR stub ignores it
+            return np.zeros((10, self.channels), dtype=np.int16)  # the stub ignores it
 
     source = _LevelSource()
     # With no cache to write to, exactly the object a session composes without
@@ -274,7 +276,7 @@ async def drive(
         Config(),
         source,
         collection,
-        acr,
+        identifier,
         EventDispatcher([sink]),
     )
 
@@ -303,21 +305,24 @@ async def drive(
             finally:
                 await session.end()
 
-    return sink, acr, session._album._machine
+    return sink, identifier, session._album._machine
 
 
 async def simulate(
     fixture: Fixture,
     *,
     durations: DurationCache | None = None,
-    acr_latency_s: float = 0.0,
+    identify_latency_s: float = 0.0,
 ) -> dict[str, Any]:
     """Run one example through the pipeline; return its observable output."""
-    sink, acr, machine = await drive(
-        fixture, _CapturingSink, durations=durations, acr_latency_s=acr_latency_s
+    sink, identifier, machine = await drive(
+        fixture,
+        _CapturingSink,
+        durations=durations,
+        identify_latency_s=identify_latency_s,
     )
     return {
         "events": sink.events,
-        "acr_calls": acr.calls,
+        "identify_calls": identifier.calls,
         "final_state": machine.state.value,
     }

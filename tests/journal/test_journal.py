@@ -319,7 +319,7 @@ def _restore_default_journal() -> Iterator[None]:
 
 def a_fixture(**overrides: Any) -> Fixture:
     from record_keeper.catalog.release import Release, Track
-    from record_keeper.journal.fixture import TruthAcr
+    from record_keeper.journal.fixture import TruthIdentification
 
     return Fixture(
         release=Release(
@@ -335,7 +335,9 @@ def a_fixture(**overrides: Any) -> Fixture:
         levels=[-52.3, -51.0, -83.1] * 7,
         track_starts=[(1.5, "A1"), (2.0, "A2")],
         anchors={"A1": "fingerprint", "A2": "manual"},
-        acr_reports=[(2.1, TruthAcr(position="A2", duration_ms=228_000, score=61))],
+        identifications=[
+            (2.1, TruthIdentification(position="A2", duration_ms=228_000, score=61))
+        ],
         **overrides,
     )
 
@@ -351,7 +353,7 @@ def test_a_fixture_round_trips(tmp_path: Path) -> None:
     assert back.levels == original.levels
     assert back.track_starts == original.track_starts
     assert back.anchors == original.anchors
-    assert back.acr_reports == original.acr_reports
+    assert back.identifications == original.identifications
 
 
 def test_a_fixture_is_a_journal(tmp_path: Path) -> None:
@@ -366,7 +368,7 @@ def test_a_fixture_is_a_journal(tmp_path: Path) -> None:
     assert [line["t"] for line in lines] == sorted(line["t"] for line in lines)
     assert {line["kind"] for line in lines} == {
         "collection.release",
-        "truth.acr",
+        "truth.identification",
         "truth.track_start",
         "levels",
     }

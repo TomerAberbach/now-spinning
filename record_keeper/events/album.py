@@ -23,8 +23,8 @@ from .. import journal
 from ..audio.capture import AudioSource
 from ..catalog.collection import Collection, Match
 from ..config import Config
-from ..identify.acrcloud import Identification
-from ..identify.scheduler import Answer, Identifier, IdentifyScheduler, Pending
+from ..identify.identification import Identification, Identifier
+from ..identify.scheduler import Answer, IdentifyScheduler, Pending
 from ..journal import records
 from ..notify.sinks import EventDispatcher
 from ..thread import to_thread
@@ -46,7 +46,7 @@ from .turntable import SideExpectation, State, StateMachine, Transition
 _RUN_OUT_CONFIRM_S = 12.0
 
 # Observed-duration capture. A same-track re-seed may sharpen the start
-# anchor a little (ACR offsets are noisy by seconds). Moving it further
+# anchor a little (play offsets are noisy by seconds). Moving it further
 # means a capped or wrong-edit offset, and nothing the span measures can be
 # trusted. The length range filters out nonsense spans.
 _SPAN_ANCHOR_DRIFT_S = 10.0
@@ -61,7 +61,7 @@ class _PlaySpan:
     release_id: int
     position: str
     started_at: float
-    fingerprinted: bool  # start anchor derives from an ACR play offset
+    fingerprinted: bool  # start anchor derives from an identification's play offset
 
 
 @dataclass
@@ -107,7 +107,7 @@ class Album:
         config: Config,
         source: AudioSource,
         collection: Collection,
-        acr: Identifier,
+        identifier: Identifier,
         events: EventDispatcher,
     ):
         self._config = config
@@ -131,14 +131,14 @@ class Album:
         # re-identify per track (a long outro must not retrigger forever).
         self._overrun_checked: tuple[int, int] | None = None
         # Context a verify already confirmed: further ambiguous resumes for
-        # the same track are same-track without asking ACR again (a long
+        # the same track are same-track without identifying again (a long
         # quiet tail must not spend a verify call per false gap).
         self._verified_same: tuple[int, int] | None = None
         # Identification waits until the ring buffer holds a full sample of
-        # music. Identifying at the playing transition would send ACR mostly
+        # music. Identifying at the playing transition would send mostly
         # pre-music audio (lead-in groove, needle drop).
         self._identify = IdentifyScheduler(
-            config, acr, clip=self._machine.clip, resolve=self._resolve
+            config, identifier, clip=self._machine.clip, resolve=self._resolve
         )
         # A counter for what the session has concluded is playing, bumped
         # whenever that conclusion is replaced. An answer stamped with an
@@ -165,7 +165,7 @@ class Album:
         )
 
     async def _accept_identification(self, answer: Answer) -> bool:
-        """Weigh ACR's answer and seed the tracker. Returns success.
+        """Weigh the answer and seed the tracker. Returns success.
 
         Runs on the loop, so everything it consults (the playhead, the held
         gap, the journal's own file) is the session's current state, not its
@@ -178,9 +178,9 @@ class Album:
         # Owning the record is a strong prior: a weak fingerprint that also
         # matches the collection clears a lower score bar.
         min_score = (
-            self._config.acr.min_score_in_collection
+            self._config.identify.min_score_in_collection
             if match is not None
-            else self._config.acr.min_score
+            else self._config.identify.min_score
         )
         if ident.score is not None and ident.score < min_score:
             journal.write(
@@ -202,11 +202,11 @@ class Album:
             # A confident fingerprint for a record the collection doesn't have
             # is what a record bought since startup looks like. Ask for the
             # collection's new additions and keep the identification: if the
-            # record turns up, it can be matched without spending another ACR
-            # call, while this side is still playing.
+            # record turns up, it can be matched without spending another
+            # identify call, while this side is still playing.
             self._await_new_releases(ident)
             return False
-        if ident.score is not None and ident.score < self._config.acr.min_score:
+        if ident.score is not None and ident.score < self._config.identify.min_score:
             if not self._reachable_from_playhead(match):
                 playhead = self._tracker.now_playing
                 journal.write(
@@ -223,7 +223,7 @@ class Album:
                 )
             )
         # Anchored to when the clip was taken, never to when the answer came
-        # back: ACR's play offset is measured against the clip, so seeding
+        # back: the play offset is measured against the clip, so seeding
         # from the return would push the track's start later by the whole
         # round trip and drag the playhead, the end-of-side signal and every
         # observed duration along with it.
@@ -265,7 +265,7 @@ class Album:
         # Send a playing update when identification changed what's known:
         # first context after a bare playing event, or a corrected track.
         # A verify that confirms the current track needs no update, and
-        # further ambiguity on that track won't re-ask ACR.
+        # further ambiguity on that track won't ask again.
         if self._context_key() != context_before:
             # A later answer replacing an earlier conclusion is a correction, not
             # the fulfilment of the TrackStarted that opened this track.
@@ -322,7 +322,7 @@ class Album:
             release_id=now_playing.release.discogs_id,
             position=now_playing.track.position,
             started_at=now_playing.started_at,
-            fingerprinted=now_playing.acrid is not None,
+            fingerprinted=now_playing.fingerprint_id is not None,
         )
 
     def _refresh_span(self) -> None:
@@ -334,7 +334,8 @@ class Album:
         if drift > _SPAN_ANCHOR_DRIFT_S:
             span.fingerprinted = False
         elif not span.fingerprinted:
-            # A local advance's rough anchor, confirmed and sharpened by ACR.
+            # A local advance's rough anchor, confirmed and sharpened by a
+            # fingerprint.
             span.started_at = now_playing.started_at
             span.fingerprinted = True
 
@@ -357,7 +358,8 @@ class Album:
             return
         now_playing = self._tracker.now_playing
         if context_before is not None and now_playing is not None:
-            # The previous track ended where ACR put the new track's start.
+            # The previous track ended where the identification put the new
+            # track's start.
             # Boundary-to-boundary matches how published durations are cut,
             # and unlike the held gap's onset it can't be dragged early by
             # a quiet tail's false gaps folding into the real one.
@@ -409,7 +411,7 @@ class Album:
         key = self._context_key()
         if self._overrun_checked == key:
             return
-        overrun_ms = self._config.acr.overrun_grace_s * 1000
+        overrun_ms = self._config.identify.overrun_grace_s * 1000
         if (
             self._tracker.playhead_ms(now=now)
             > now_playing.track.duration_ms + overrun_ms
@@ -420,7 +422,7 @@ class Album:
                     title=now_playing.track.title,
                     playhead_ms=self._tracker.playhead_ms(now=now),
                     duration_ms=now_playing.track.duration_ms,
-                    grace_s=self._config.acr.overrun_grace_s,
+                    grace_s=self._config.identify.overrun_grace_s,
                 )
             )
             self._overrun_checked = key
@@ -499,8 +501,8 @@ class Album:
             if result in (Resume.SAME_TRACK, Resume.VERIFY) and gap is not None:
                 # The same track (probably) resumed: externally nothing
                 # happened, so emit neither the gap nor the resume. When it's
-                # only probable, ACR arbitrates, and a confirmed track change
-                # then goes out as a playing update.
+                # only probable, an identification arbitrates, and a confirmed
+                # track change then goes out as a playing update.
                 self._pending_gap = None
                 # The verified-same guard assumes durations settle later
                 # resumes. With no timing model every resume is VERIFY, so
@@ -535,7 +537,7 @@ class Album:
             ):
                 # Advanced into a track with no duration: nothing to track
                 # locally with, so spend its one identify now. The seed adopts
-                # ACR's duration and re-arms the timing model.
+                # the identified duration and re-arms the timing model.
                 self._identify.schedule(now, "advanced_without_duration")
             await self._emit(transition, now)
             return
@@ -738,7 +740,7 @@ class Album:
         """Report what is playing, if it has been determined yet.
 
         Sourced from the playhead, which a local advance seeds as completely
-        as an identification does, and ``acrid`` tells them apart.
+        as an identification does, and ``fingerprint_id`` tells them apart.
         """
         snapshot = self._tracker.current_snapshot(now=now)
         if snapshot is None:

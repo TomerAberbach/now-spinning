@@ -1,7 +1,7 @@
 """Keep the in-memory collection current while the program runs.
 
 The collection is loaded once at startup, so a process that runs for months
-never sees a record bought after it booted: ACR identifies the new album and
+never sees a record bought after it booted: the new album is identified and
 the collection match drops it, forever. ``cache_ttl_hours`` only ever meant
 anything across restarts; this makes it mean something within one.
 
@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Self
 
 from .. import journal
 from ..config import DiscogsConfig
-from ..identify.acrcloud import Identification
+from ..identify.identification import Identification
 from ..journal import records
 from ..thread import to_thread
 from .collection import Collection, InMemoryCollection, Match

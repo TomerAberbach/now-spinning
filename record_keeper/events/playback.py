@@ -53,10 +53,10 @@ class TrackStarted(PlaybackEvent):
 class TrackIdentified(PlaybackEvent):
     """What the track is.
 
-    Not "ACR answered": a playhead advancing locally onto the next track of a
-    known tracklist determines it just as well, and is the common path at a
-    boundary. ``now_playing["acrid"]`` tells the two apart: null when the
-    tracklist supplied the track and no fingerprint confirmed it.
+    Not "a fingerprint came back": a playhead advancing locally onto the next
+    track of a known tracklist determines it just as well, and is the common
+    path at a boundary. ``now_playing["fingerprint_id"]`` tells the two apart:
+    null when the tracklist supplied the track and no fingerprint confirmed it.
 
     ``corrects`` marks the only break in the ordinary sequence: a
     re-identification (a gapless segue caught by the overrun check, an

@@ -1,6 +1,6 @@
 from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.catalog.release import Release, Track
-from record_keeper.identify.acrcloud import Identification
+from record_keeper.identify.identification import Identification
 
 
 def _release() -> Release:
@@ -33,7 +33,7 @@ def _ident(artist: str, title: str) -> Identification:
         title=title,
         artist=artist,
         album=None,
-        acrid="x",
+        fingerprint_id="x",
         duration_ms=None,
         play_offset_ms=0,
         score=90,
@@ -70,7 +70,7 @@ def test_match_picks_correct_release_among_many() -> None:
 
 
 def test_featured_artist_list_still_matches_the_primary_credit() -> None:
-    # ACR credits every featured artist; the Discogs release credits only
+    # An identification credits every featured artist; the Discogs release credits only
     # the primary. A real miss scored 0.67 against a 0.7 bar.
     match = _collection().match(
         _ident("Pink Floyd, Harrison Sands, Tyler Coolidge, Hooligan Lou", "Money"),
@@ -115,15 +115,15 @@ def _ident_with_duration(title: str, duration_ms: int | None) -> Identification:
         title=title,
         artist="Alex Turner",
         album=None,
-        acrid="x",
+        fingerprint_id="x",
         duration_ms=duration_ms,
         play_offset_ms=0,
         score=49,
     )
 
 
-def test_title_variant_resolved_by_acr_duration() -> None:
-    # ACR matched the 53s intro recording but titles it without "(Intro)".
+def test_title_variant_resolved_by_identified_duration() -> None:
+    # The 53s intro recording matched but is titled without "(Intro)".
     match = _submarine(durations=True).match(
         _ident_with_duration("Stuck on the puzzle", 53000), threshold=0.7
     )
@@ -201,7 +201,7 @@ def _ghibli():
 
 
 def test_a_credited_source_work_matches_the_compilation_track() -> None:
-    # ACR names the cue; the compilation lists the film it comes from.
+    # The identification names the cue; the compilation lists the film it comes from.
     match = _ghibli().match(
         _ident(
             "Joe Hisaishi, Royal Philharmonic Orchestra",

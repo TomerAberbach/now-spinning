@@ -4,10 +4,10 @@ import pytest
 from pydantic import ValidationError
 
 from record_keeper.config import (
-    AcrConfig,
     AudioConfig,
     DiscogsConfig,
     EinkConfig,
+    IdentifyConfig,
     JournalConfig,
     StateConfig,
     WebhookConfig,
@@ -16,7 +16,7 @@ from record_keeper.config import (
 
 def test_defaults_are_valid() -> None:
     StateConfig()
-    AcrConfig()
+    IdentifyConfig()
     AudioConfig()
     WebhookConfig()
     EinkConfig()
@@ -65,7 +65,7 @@ def test_playing_must_be_given_more_patience_than_bare_signal() -> None:
 
 def test_collection_score_bar_cannot_exceed_the_strict_bar() -> None:
     with pytest.raises(ValidationError):
-        AcrConfig(min_score=50.0, min_score_in_collection=60.0)
+        IdentifyConfig(min_score=50.0, min_score_in_collection=60.0)
 
 
 def test_ring_must_hold_a_full_sample() -> None:

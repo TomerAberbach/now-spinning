@@ -123,7 +123,8 @@ def playback_began(now: float) -> None:
 
 
 def identified(release: Release, track: Track) -> None:
-    """Settle the hold: what ACR named decides which file the held records land in."""
+    """Settle the hold: what was identified decides which file the held records
+    land in."""
     if _segments is not None:
         _segments.identified(release, track)
 

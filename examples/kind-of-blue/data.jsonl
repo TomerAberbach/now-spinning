@@ -1,9 +1,9 @@
 {"seq": 1, "t": 0.0, "kind": "collection.release", "discogs_id": 33328743, "artist": "Miles Davis", "title": "Kind Of Blue", "tracklist": [{"position": "A1", "side": "A", "index": 1, "title": "So What", "duration_ms": null}, {"position": "A2", "side": "A", "index": 2, "title": "Freddie Freeloader", "duration_ms": null}, {"position": "A3", "side": "A", "index": 3, "title": "Blue In Green", "duration_ms": null}, {"position": "B1", "side": "B", "index": 4, "title": "Flamenco Sketches", "duration_ms": null}, {"position": "B2", "side": "B", "index": 5, "title": "All Blues", "duration_ms": null}]}
-{"seq": 2, "t": 0.0, "kind": "truth.acr", "position": "A1", "duration_ms": 400000}
-{"seq": 3, "t": 0.0, "kind": "truth.acr", "position": "A2", "duration_ms": 586000}
-{"seq": 4, "t": 0.0, "kind": "truth.acr", "position": "A3", "duration_ms": 334380}
-{"seq": 5, "t": 0.0, "kind": "truth.acr", "position": "B1", "duration_ms": 566000}
-{"seq": 6, "t": 0.0, "kind": "truth.acr", "position": "B2", "duration_ms": 693000}
+{"seq": 2, "t": 0.0, "kind": "truth.identification", "position": "A1", "duration_ms": 400000}
+{"seq": 3, "t": 0.0, "kind": "truth.identification", "position": "A2", "duration_ms": 586000}
+{"seq": 4, "t": 0.0, "kind": "truth.identification", "position": "A3", "duration_ms": 334380}
+{"seq": 5, "t": 0.0, "kind": "truth.identification", "position": "B1", "duration_ms": 566000}
+{"seq": 6, "t": 0.0, "kind": "truth.identification", "position": "B2", "duration_ms": 693000}
 {"seq": 7, "t": 0.0, "kind": "levels", "block_ms": 100, "dbfs": [-79.8, -76.5, -102.8, -102.6, -102.6, -102.9, -102.6, -102.4, -102.7, -103.0]}
 {"seq": 8, "t": 1.0, "kind": "levels", "block_ms": 100, "dbfs": [-102.9, -102.7, -102.9, -102.7, -103.1, -103.2, -102.9, -103.2, -103.1, -102.8]}
 {"seq": 9, "t": 2.0, "kind": "levels", "block_ms": 100, "dbfs": [-103.5, -103.1, -102.4, -103.0, -103.1, -103.2, -102.8, -102.6, -102.5, -103.4]}

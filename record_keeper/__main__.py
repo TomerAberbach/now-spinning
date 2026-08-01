@@ -53,20 +53,20 @@ async def _main(argv: list[str] | None = None) -> int:
         return 0
     collection = _build_collection(args, config)
 
-    acr = _build_acr_client(config)
+    identifier = _build_identifier(config)
     event_dispatcher = EventDispatcher(_build_sinks(config))
     source, recorder = _build_audio_source(args, config)
     session = Session(
         config,
         source,
         collection,
-        acr,
+        identifier,
         event_dispatcher,
     )
 
     notifier = ServiceNotifier()
     _install_signal_handlers(session, notifier, collection)
-    return await _run_session(session, notifier, acr, recorder, collection)
+    return await _run_session(session, notifier, identifier, recorder, collection)
 
 
 def _configure_logging(verbose: bool) -> None:
@@ -178,11 +178,12 @@ def _kept_current(collection: Collection, args: Args, config: Config) -> Collect
     )
 
 
-def _build_acr_client(config: Config) -> AcrClient:
+def _build_identifier(config: Config) -> AcrClient:
     return AcrClient(
-        config.acr,
+        config.identify,
         config.secrets.acr_access_key,
         config.secrets.acr_access_secret,
+        host=config.secrets.acr_host,
     )
 
 
@@ -257,7 +258,7 @@ def _install_signal_handlers(
 async def _run_session(
     session: Session,
     notifier: ServiceNotifier,
-    acr: AcrClient,
+    identifier: AcrClient,
     recorder: WavRecorder | None,
     collection: Collection,
 ) -> int:
@@ -265,7 +266,7 @@ async def _run_session(
     reason = "stopped"
     try:
         async with AsyncExitStack() as stack:
-            await _start_background_pieces(stack, acr, recorder, collection)
+            await _start_background_pieces(stack, identifier, recorder, collection)
             notifier.ready()
             try:
                 await session.run(heartbeat=notifier.ping)
@@ -289,12 +290,12 @@ async def _run_session(
 
 async def _start_background_pieces(
     stack: AsyncExitStack,
-    acr: AcrClient,
+    identifier: AcrClient,
     recorder: WavRecorder | None,
     collection: Collection,
 ) -> None:
     """Start what outlives a single step, each released on the way back out."""
-    stack.push_async_callback(acr.aclose)
+    stack.push_async_callback(identifier.aclose)
     if recorder is not None:
         await recorder.start()
         stack.push_async_callback(recorder.stop)

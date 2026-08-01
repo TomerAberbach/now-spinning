@@ -37,22 +37,25 @@ recording where its time came from:
   hand-corrected, so they count as reviewed.
 
 Everything but `fingerprint` is worth checking, because everything but
-`fingerprint` assumes no track was skipped. Re-exporting is safe: ACR's own
-measurement may overwrite anything, but nothing worked out around it
+`fingerprint` assumes no track was skipped. Re-exporting is safe: a
+fingerprint's own measurement may overwrite anything, but nothing worked out
+around it
 overwrites a start already marked `manual` or `legacy`.
 
-`truth.acr` is what ACR actually said, one record per answer, replayed in the
-order it was said: the score it gave, the album it named — not always the one
+`truth.identification` is what the identifier actually said, one record per
+answer, replayed in the order it was said: the score it gave, the album it
+named — not always the one
 on the turntable — a recording length the tracklist lacks (the tracker adopts
 it, and without it the timing model replays disarmed), a title that differs
 from the tracklist, or `matched: false` for an ask it matched nothing at all.
-A track ACR was asked about three times has three of these; a track it was
+A track asked about three times has three of these; a track it was
 never asked about has none, and a replay that asks anyway gets a confident
 match from the tracklist, which is the one invented thing in an example.
 
-A test that needs ACR to fail somewhere the session didn't injects that on the
-loaded `Fixture` (`acr_no_match`, `acr_scores`). Those are keyed by call number
-rather than by track, because they are scripted rather than recorded.
+A test that needs identification to fail somewhere the session didn't injects
+that on the loaded `Fixture` (`scripted_no_match`, `scripted_scores`). Those are
+keyed by call number rather than by track, because they are scripted rather
+than recorded.
 
 ## E-ink goldens
 

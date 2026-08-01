@@ -103,6 +103,6 @@
       "event": "playback_ended"
     }
   ],
-  "acr_calls": 6,
+  "identify_calls": 6,
   "final_state": "idle"
 }

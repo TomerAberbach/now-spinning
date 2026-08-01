@@ -17,29 +17,19 @@ import base64
 import hashlib
 import hmac
 import time
-from dataclasses import dataclass
 from typing import Any, cast
 
 import httpx2
 
 from .. import journal
-from ..config import AcrConfig
+from ..config import IdentifyConfig
 from ..http import OwnedClient
 from ..journal import records
+from .identification import Identification
 
-
-@dataclass(frozen=True)
-class Identification:
-    """The parsed, relevant subset of an ACRCloud identify response."""
-
-    title: str
-    artist: str
-    album: str | None
-    acrid: str | None
-    duration_ms: int | None
-    play_offset_ms: int | None
-    score: float | None
-
+# The region host to sign against when ``ACR_HOST`` says nothing. A project
+# in another region answers only on its own.
+DEFAULT_HOST = "identify-eu-west-1.acrcloud.com"
 
 _ENDPOINT = "/v1/identify"
 _DATA_TYPE = "audio"
@@ -124,7 +114,7 @@ def parse_response(payload: dict[str, Any]) -> Identification | None:
         title=(music.get("title") or "").strip(),
         artist=artist,
         album=_fields(music.get("album")).get("name"),
-        acrid=music.get("acrid"),
+        fingerprint_id=music.get("acrid"),
         duration_ms=music.get("duration_ms"),
         play_offset_ms=music.get("play_offset_ms"),
         score=music.get("score"),
@@ -136,17 +126,18 @@ class AcrClient:
 
     def __init__(
         self,
-        config: AcrConfig,
+        config: IdentifyConfig,
         access_key: str,
         access_secret: str,
         *,
+        host: str | None = None,
         client: httpx2.AsyncClient | None = None,
     ):
         if not access_key or not access_secret:
             raise ValueError("ACR_ACCESS_KEY and ACR_ACCESS_SECRET are required")
         self._access_key = access_key
         self._access_secret = access_secret
-        self._url = f"https://{config.host}{_ENDPOINT}"
+        self._url = f"https://{host or DEFAULT_HOST}{_ENDPOINT}"
         self._http = OwnedClient(client, timeout_s=config.timeout_s)
         self._cool_off_until = 0.0
 

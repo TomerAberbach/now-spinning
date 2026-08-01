@@ -467,16 +467,17 @@ class IdentifyCoolingOff(Record):
     remaining_s: float
 
     def message(self) -> str:
-        return "Waiting out the ACRCloud cool-off; the attempt is not spent" + detail(
-            remaining_s=f"{self.remaining_s:.1f}"
+        return (
+            "Waiting out the identifier's cool-off; the attempt is not spent"
+            + detail(remaining_s=f"{self.remaining_s:.1f}")
         )
 
 
 @dataclass(frozen=True)
 class IdentifyRequest(Record):
-    """The clip handed to ACR, located in the recorded audio.
+    """The clip handed to the identifier, located in the recorded audio.
 
-    ``clip_start_t``/``clip_end_t`` are journal time, so the exact audio ACR
+    ``clip_start_t``/``clip_end_t`` are journal time, so the exact audio it
     was given can be cut back out of the WAV.
     """
 
@@ -489,7 +490,7 @@ class IdentifyRequest(Record):
     bytes: int
 
     def message(self) -> str:
-        return "Sending a clip to ACR" + detail(
+        return "Sending a clip to the identifier" + detail(
             attempt=self.attempt, seconds=f"{self.seconds:.1f}", bytes=self.bytes
         )
 
@@ -503,7 +504,7 @@ class IdentifyResponse(Record):
     raw: dict[str, Any] | None = None
 
     def message(self) -> str:
-        return "ACR responded" + detail(
+        return "The identifier responded" + detail(
             matched=_flag(self.matched), latency_ms=self.latency_ms
         )
 
@@ -514,7 +515,7 @@ class IdentifyNoMatch(Record):
     attempt: int
 
     def message(self) -> str:
-        return "No ACR match" + detail(attempt=self.attempt)
+        return "No fingerprint match" + detail(attempt=self.attempt)
 
 
 @dataclass(frozen=True)
@@ -534,7 +535,7 @@ class IdentifyBelowMinScore(Record):
 
     def message(self) -> str:
         return (
-            "ACR match below the score bar: "
+            "Match below the score bar: "
             + _release(self.artist, self.title)
             + detail(
                 score=self.score,
@@ -620,7 +621,7 @@ class IdentifyRefused(Record):
     cool_off_s: float
 
     def message(self) -> str:
-        return "ACRCloud refused the request; pausing identification" + detail(
+        return "The identifier refused the request; pausing identification" + detail(
             code=self.code, detail=self.detail, cool_off_s=f"{self.cool_off_s:.0f}"
         )
 
@@ -644,7 +645,7 @@ class TrackerSeeded(Record):
     title: str
     started_at: float
     duration_ms: int | None
-    duration_source: str  # discogs | acr | observed | none
+    duration_source: str  # tracklist | fingerprint | none
 
     def message(self) -> str:
         seeded = track_label(self.position, self.title)

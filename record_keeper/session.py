@@ -17,7 +17,7 @@ from .audio.capture import AudioSource, AudioStalled
 from .catalog.collection import Collection
 from .config import Config
 from .events.album import Album
-from .identify.scheduler import Identifier
+from .identify.identification import Identifier
 from .journal import records
 from .notify.sinks import EventDispatcher
 
@@ -28,14 +28,14 @@ class Session:
         config: Config,
         source: AudioSource,
         collection: Collection,
-        acr: Identifier,
+        identifier: Identifier,
         events: EventDispatcher,
     ):
         self._config = config
         # Layer 1 owns the source's lifecycle; what is read here is its
         # health, which the layers pass through untouched.
         self._source = source
-        self._album = Album(config, source, collection, acr, events)
+        self._album = Album(config, source, collection, identifier, events)
         self._running = False
 
     def stop(self) -> None:

@@ -99,7 +99,7 @@ def playing_event(**overrides: Any) -> TrackIdentified:
 
 
 def unidentified_event() -> TrackStarted:
-    """Playing has been entered but ACR hasn't named the track yet."""
+    """Playing has been entered but nothing has named the track yet."""
     return TrackStarted(occurred_at=datetime.now(UTC))
 
 

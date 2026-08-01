@@ -16,7 +16,7 @@ from record_keeper.events.album import Album
 from record_keeper.events.playback import PlaybackEvent, TrackIdentified
 from record_keeper.events.tracker import NowPlaying
 from record_keeper.events.turntable import State, Transition
-from record_keeper.identify.acrcloud import Identification
+from record_keeper.identify.identification import Identification
 from record_keeper.identify.scheduler import Pending
 from record_keeper.notify.sinks import EventDispatcher
 
@@ -33,7 +33,7 @@ IDENT = Identification(
     title="One",
     artist="Artist",
     album="Album",
-    acrid="x",
+    fingerprint_id="x",
     duration_ms=200_000,
     play_offset_ms=0,
     score=90,
@@ -71,11 +71,11 @@ def payload(sink: FakeSink, index: int) -> dict[str, Any]:
     return now_playing
 
 
-def fake_acr(album: Album) -> "_FakeAcr":
-    """The stub ACR the album was built with."""
-    acr = album._identify._acr
-    assert isinstance(acr, _FakeAcr)
-    return acr
+def fake_identifier(album: Album) -> "_FakeIdentifier":
+    """The stub identifier the album was built with."""
+    identifier = album._identify._identifier
+    assert isinstance(identifier, _FakeIdentifier)
+    return identifier
 
 
 def fake_collection(album: Album) -> "_FakeCollection":
@@ -104,7 +104,7 @@ def seeded_album() -> tuple[Album, FakeSink]:
         Config(),
         source=_FakeSource(),
         collection=_FakeCollection(None),
-        acr=_FakeAcr(None),
+        identifier=_FakeIdentifier(None),
         events=events,
     )
     album._tracker.seed(
@@ -144,11 +144,11 @@ async def test_spurious_gap_within_track_emits_nothing() -> None:
     assert tracked(album).track.index == 1
 
 
-async def test_ambiguous_resume_is_suppressed_and_verified_via_acr() -> None:
+async def test_ambiguous_resume_is_suppressed_and_verified_by_identifying() -> None:
     album, notifier = seeded_album()
 
     # Resume in the ambiguous band (50-95% of expected duration): could be a
-    # quiet tail or the next track. Nothing is emitted; ACR arbitrates.
+    # quiet tail or the next track. Nothing is emitted; an identification arbitrates.
     await gap_at(album, now=145.0)
     await resume_at(album, now=150.0)
 
@@ -229,7 +229,7 @@ class _FakeSource:
         return np.zeros((int(self.sample_rate * seconds), 1), dtype=np.int16)
 
 
-class _FakeAcr:
+class _FakeIdentifier:
     cool_off_remaining_s = 0
 
     def __init__(self, ident: Identification | None):
@@ -328,7 +328,7 @@ async def _identify_with(score: float, in_collection: bool) -> bool:
         Config(),
         source=_FakeSource(),
         collection=_FakeCollection(match),
-        acr=_FakeAcr(replace(IDENT, score=score)),
+        identifier=_FakeIdentifier(replace(IDENT, score=score)),
         events=EventDispatcher([FakeSink()]),
     )
     return await identify_once(album, 0.0)
@@ -363,7 +363,7 @@ _SUITE = Release(
         for i in range(1, 5)
     ),
 )
-# Below acr.min_score (50) but above min_score_in_collection (25): the band
+# Below min_score (50) but above min_score_in_collection (25): the band
 # where owning the record is what carries the match.
 _WEAK = 31
 
@@ -381,7 +381,7 @@ async def _identify_landing_on(
         Config(),
         source=_FakeSource(),
         collection=_FakeCollection(_match(index)),
-        acr=_FakeAcr(replace(IDENT, score=score)),
+        identifier=_FakeIdentifier(replace(IDENT, score=score)),
         events=EventDispatcher([FakeSink()]),
     )
     if playhead is not None:
@@ -426,7 +426,7 @@ async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:
         Config(),
         source=_FakeSource(),
         collection=_FakeCollection(_match(2)),
-        acr=_FakeAcr(replace(IDENT, score=_WEAK)),
+        identifier=_FakeIdentifier(replace(IDENT, score=_WEAK)),
         events=EventDispatcher([FakeSink()]),
     )
     album._tracker.seed(_match(4), IDENT, now=0.0)
@@ -455,7 +455,7 @@ def replace_ident_duration_none():
 
 async def test_verified_same_guard_skipped_without_a_timing_model() -> None:
     # With no durations every resume is VERIFY; a stale verified-same must
-    # not suppress ACR forever (it swallowed half a side on Marbled).
+    # not suppress identification forever (it swallowed half a side on Marbled).
     album, _ = seeded_album()
     _strip_durations(album)
     album._verified_same = album._context_key()
@@ -471,7 +471,7 @@ async def test_advance_into_durationless_track_spends_its_identify() -> None:
 
     # Track One has a duration (so the resume advances confidently) but
     # track Two has none: the advance must schedule the one identify that
-    # seeds ACR's duration.
+    # seeds the identified duration.
     release = dc_replace(
         RELEASE,
         tracks=(RELEASE.tracks[0], dc_replace(RELEASE.tracks[1], duration_ms=None)),
@@ -504,7 +504,7 @@ def failing_album(source: _FakeSource | None = None) -> Album:
         Config(),
         source=source or _RecordingSource(),
         collection=_FakeCollection(None),
-        acr=_FakeAcr(None),  # every attempt fails
+        identifier=_FakeIdentifier(None),  # every attempt fails
         events=EventDispatcher([FakeSink()]),
     )
 
@@ -529,7 +529,7 @@ async def test_identify_retries_back_off_and_send_longer_samples() -> None:
 
 async def test_retry_spacing_stops_growing_at_the_cap() -> None:
     album = failing_album()
-    album._config.acr.identify_max_attempts = 12
+    album._config.identify.identify_max_attempts = 12
     album._machine.state = State.PLAYING
     album._identify.schedule(0.0, "needle_down")
 
@@ -577,13 +577,13 @@ async def test_flapping_quiet_cannot_keep_re_spending_the_identify_budget() -> N
         await gap_at(album, now=now + 1.0)
         await resume_at(album, now=now + 2.0)
 
-    assert calls == album._config.acr.identify_max_attempts
+    assert calls == album._config.identify.identify_max_attempts
 
 
 async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     tmp_path: Path,
 ) -> None:
-    class _BrokenAcr:
+    class _BrokenIdentifier:
         cool_off_remaining_s = 0
 
         async def identify(self, wav: bytes, /) -> Identification | None:
@@ -591,7 +591,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
 
     journal.configure().rotate(tmp_path / "session.jsonl")
     album = failing_album()
-    album._identify._acr = _BrokenAcr()
+    album._identify._identifier = _BrokenIdentifier()
     await album._identify.submit(0.0, prefer=None, epoch=album._epoch)
     await settle(album)
 
@@ -638,7 +638,7 @@ def unseeded_album(
         collection=_FakeCollection(
             Match(release=RELEASE, track=match_track, score=0.9), durations
         ),
-        acr=_FakeAcr(ident),
+        identifier=_FakeIdentifier(ident),
         events=events,
     )
     album._machine.state = State.PLAYING
@@ -649,7 +649,7 @@ def unseeded_album(
 async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken() -> None:
     """The round trip must not push the track's start later by its own length.
 
-    ACR measures its play offset against the clip it was sent, so the only
+    The play offset is measured against the clip that was sent, so the only
     moment it can be subtracted from is the moment that clip was captured.
     Subtracting it from the moment the answer arrived instead would slide
     every start later by the whole round trip — and with it the playhead,
@@ -671,7 +671,7 @@ async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken() -> Non
 async def test_contextless_gap_dropped_when_identified_track_predates_it() -> None:
     from dataclasses import replace
 
-    # ACR's play offset puts the track's start before the gap began: the gap
+    # The play offset puts the track's start before the gap began: the gap
     # was a quiet passage, so only the context update goes out.
     ident = replace(IDENT, play_offset_ms=27_000)
     album, notifier = unseeded_album(ident)
@@ -718,8 +718,8 @@ async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience() -
     assert album._identify.pending is not None
 
 
-async def test_seeded_boundary_gap_dropped_when_acr_confirms_the_same_track() -> None:
-    # ACR seeded the duration, so a resume past its expected end can't be
+async def test_seeded_boundary_gap_dropped_when_the_same_track_is_confirmed() -> None:
+    # The identification seeded the duration, so a resume past its expected end can't be
     # trusted to advance locally, even after a prior same-track verify.
     # The fingerprint confirms the same track: a wrong-edit duration, not
     # a boundary, so nothing goes out.
@@ -738,7 +738,7 @@ async def test_seeded_boundary_gap_dropped_when_acr_confirms_the_same_track() ->
     assert tracked(album).track.index == 1
 
 
-async def test_seeded_boundary_gap_emitted_when_acr_finds_the_next_track() -> None:
+async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found() -> None:
     album, notifier = unseeded_album(IDENT, match_track=RELEASE.tracks[1])
     album._tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
@@ -781,8 +781,8 @@ async def test_boundary_identification_records_observed_duration(
     await poll_identify(album, 12.0)  # seeds track One, started at 0
 
     # The next identification lands on track Two: One's span closes at the
-    # boundary ACR anchors for Two.
-    fake_acr(album)._ident = replace(IDENT, title="Two", play_offset_ms=0)
+    # boundary the identification anchors for Two.
+    fake_identifier(album)._ident = replace(IDENT, title="Two", play_offset_ms=0)
     fake_collection(album)._match = Match(
         release=RELEASE, track=RELEASE.tracks[1], score=0.9
     )
@@ -804,11 +804,11 @@ async def test_drifted_reseed_disqualifies_the_observation(tmp_path: Path) -> No
 
     # A same-track re-seed whose offset moves the start anchor far (a capped
     # or wrong-edit offset): nothing this span measures can be believed.
-    fake_acr(album)._ident = replace(IDENT, play_offset_ms=10_000)
+    fake_identifier(album)._ident = replace(IDENT, play_offset_ms=10_000)
     album._identify.schedule(100.0, "overrun", delay=0.0)
     await poll_identify(album, 100.0)  # anchor would move to 90
 
-    fake_acr(album)._ident = replace(IDENT, title="Two", play_offset_ms=0)
+    fake_identifier(album)._ident = replace(IDENT, title="Two", play_offset_ms=0)
     fake_collection(album)._match = Match(
         release=RELEASE, track=RELEASE.tracks[1], score=0.9
     )
@@ -896,7 +896,7 @@ class _GrowingCollection(_FakeCollection):
         self._generation += 1
 
 
-class _CountingAcr(_FakeAcr):
+class _CountingIdentifier(_FakeIdentifier):
     def __init__(self, ident: Identification | None):
         super().__init__(ident)
         self.calls = 0
@@ -909,13 +909,15 @@ class _CountingAcr(_FakeAcr):
 BOUGHT_TODAY = Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9)
 
 
-def album_over(collection: InMemoryCollection, acr: _FakeAcr) -> tuple[Album, FakeSink]:
+def album_over(
+    collection: InMemoryCollection, identifier: _FakeIdentifier
+) -> tuple[Album, FakeSink]:
     events, notifier = dispatcher_with_sink()
     album = Album(
         Config(),
         source=_FakeSource(),
         collection=collection,
-        acr=acr,
+        identifier=identifier,
         events=events,
     )
     album._machine.state = State.PLAYING
@@ -924,7 +926,7 @@ def album_over(collection: InMemoryCollection, acr: _FakeAcr) -> tuple[Album, Fa
 
 async def test_unrecognized_record_asks_for_the_collections_new_additions() -> None:
     collection = _GrowingCollection()
-    album, _ = album_over(collection, _CountingAcr(IDENT))
+    album, _ = album_over(collection, _CountingIdentifier(IDENT))
 
     identified = await identify_once(album, 0.0)
 
@@ -932,11 +934,11 @@ async def test_unrecognized_record_asks_for_the_collections_new_additions() -> N
     assert collection.requests == 1
 
 
-async def test_a_record_the_refresh_turns_up_is_matched_without_asking_acr_again() -> (
+async def test_a_record_the_refresh_turns_up_is_matched_without_identifying_again() -> (
     None
 ):
-    collection, acr = _GrowingCollection(), _CountingAcr(IDENT)
-    album, notifier = album_over(collection, acr)
+    collection, identifier = _GrowingCollection(), _CountingIdentifier(IDENT)
+    album, notifier = album_over(collection, identifier)
     await identify_once(album, 0.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
@@ -944,12 +946,12 @@ async def test_a_record_the_refresh_turns_up_is_matched_without_asking_acr_again
 
     assert tracked(album).track.title == "One"
     assert [kind for kind, _ in notifier.sent] == ["track_identified"]
-    assert acr.calls == 1
+    assert identifier.calls == 1
 
 
 async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
     collection = _GrowingCollection()
-    album, notifier = album_over(collection, _CountingAcr(IDENT))
+    album, notifier = album_over(collection, _CountingIdentifier(IDENT))
     await identify_once(album, 0.0)
 
     collection.add(BOUGHT_TODAY)  # arrived, but no refresh announced it
@@ -961,7 +963,7 @@ async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
 
 async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
     collection = _GrowingCollection()
-    album, notifier = album_over(collection, _CountingAcr(IDENT))
+    album, notifier = album_over(collection, _CountingIdentifier(IDENT))
     await identify_once(album, 0.0)
 
     album._machine.state = State.IDLE
@@ -974,7 +976,7 @@ async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
 
 async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
     collection = _GrowingCollection(accepts_requests=False)
-    album, notifier = album_over(collection, _CountingAcr(IDENT))
+    album, notifier = album_over(collection, _CountingIdentifier(IDENT))
     await identify_once(album, 0.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
@@ -984,10 +986,10 @@ async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
     assert notifier.sent == []
 
 
-# -- an ACRCloud cool-off -------------------------------------------------------
+# -- an identifier cool-off -------------------------------------------------------
 
 
-class _CoolingOffAcr(_FakeAcr):
+class _CoolingOffIdentifier(_FakeIdentifier):
     """A client sitting out a refusal: it makes no call and returns nothing."""
 
     def __init__(self, remaining_s: float):
@@ -1000,21 +1002,21 @@ class _CoolingOffAcr(_FakeAcr):
         return None
 
 
-def cooling_off_album(remaining_s: float) -> tuple[Album, _CoolingOffAcr]:
-    acr = _CoolingOffAcr(remaining_s)
+def cooling_off_album(remaining_s: float) -> tuple[Album, _CoolingOffIdentifier]:
+    identifier = _CoolingOffIdentifier(remaining_s)
     album = Album(
         Config(),
         source=_FakeSource(),
         collection=_FakeCollection(None),
-        acr=acr,
+        identifier=identifier,
         events=EventDispatcher([FakeSink()]),
     )
     album._machine.state = State.PLAYING
-    return album, acr
+    return album, identifier
 
 
 async def test_a_cool_off_spends_no_identify_attempts() -> None:
-    album, acr = cooling_off_album(600.0)
+    album, identifier = cooling_off_album(600.0)
     album._identify.schedule(0.0, "needle_down")
 
     for now in (12.0, 100.0, 400.0):
@@ -1022,19 +1024,19 @@ async def test_a_cool_off_spends_no_identify_attempts() -> None:
 
     # The call was never made, so an attempt spent here would reach nothing
     # and leave the track unidentified once the cool-off lifts.
-    assert acr.calls == 0
+    assert identifier.calls == 0
     assert pending(album).attempts == 0
 
 
 async def test_identification_resumes_when_the_cool_off_runs_out() -> None:
-    album, acr = cooling_off_album(60.0)
+    album, identifier = cooling_off_album(60.0)
     album._identify.schedule(0.0, "needle_down")
 
     await poll_identify(album, 12.0)
     assert pending(album).due == 72.0  # the far side of it
 
-    acr.cool_off_remaining_s = 0
+    identifier.cool_off_remaining_s = 0
     await poll_identify(album, 72.0)
 
-    assert acr.calls == 1
+    assert identifier.calls == 1
     assert pending(album).attempts == 1

@@ -3,7 +3,7 @@
 from record_keeper.catalog.collection import Match
 from record_keeper.catalog.release import Release, Track
 from record_keeper.events.tracker import NowPlaying, Tracker
-from record_keeper.identify.acrcloud import Identification
+from record_keeper.identify.identification import Identification
 
 RELEASE = Release(
     discogs_id=1,
@@ -18,7 +18,7 @@ IDENT = Identification(
     title="Two",
     artist="Artist",
     album="Album",
-    acrid="x",
+    fingerprint_id="x",
     duration_ms=200_000,
     play_offset_ms=0,
     score=90,
@@ -49,7 +49,8 @@ def seeded_tracker(track_index: int, duration_ms: int | None = 200_000) -> Track
         release = Release(discogs_id=1, title="Album", artist="Artist", tracks=tracks)
     track = release.tracks[track_index - 1]
     # The ident's duration mirrors the track's, so a duration-less track
-    # stays duration-less (seed adopts ACR's duration when Discogs has none).
+    # stays duration-less (the seed adopts the identified duration when Discogs
+    # has none).
     from dataclasses import replace
 
     ident = replace(IDENT, duration_ms=duration_ms)
@@ -83,13 +84,13 @@ def test_last_track_without_a_duration_counts_whole() -> None:
     assert tracker.at_end_of_side(now=10.0)
 
 
-def test_seed_adopts_acr_duration_when_discogs_has_none() -> None:
+def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
     tracker = seeded_tracker(track_index=2, duration_ms=None)
     ident = Identification(
         title="Two",
         artist="Artist",
         album="Album",
-        acrid="x",
+        fingerprint_id="x",
         duration_ms=180_000,
         play_offset_ms=0,
         score=90,
@@ -104,7 +105,7 @@ def test_seed_adopts_acr_duration_when_discogs_has_none() -> None:
     assert release.tracks[1].duration_ms is None
 
 
-def test_seed_keeps_discogs_duration_over_acr() -> None:
+def test_seed_keeps_discogs_duration_over_the_identified_one() -> None:
     tracker = seeded_tracker(track_index=2)  # Discogs says 200s
 
     assert playing(tracker).track.duration_ms == 200_000
@@ -117,14 +118,14 @@ def test_local_advance_clears_stale_identification_fields() -> None:
 
     assert tracker.advance_on_resume(now=199.0) is Resume.ADVANCED
     assert playing(tracker).track.position == "A2"
-    assert playing(tracker).acrid is None
+    assert playing(tracker).fingerprint_id is None
     assert playing(tracker).match_score is None
 
 
 def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
     from record_keeper.events.tracker import Resume
 
-    # Discogs has no duration; the seed adopts ACR's 180s. ACR may have
+    # Discogs has no duration; the seed adopts the identified 180s, which may have
     # matched a different edit, so a boundary-looking resume must not
     # advance locally on that number.
     tracker = seeded_tracker(track_index=1, duration_ms=None)
@@ -132,7 +133,7 @@ def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
         title="One",
         artist="Artist",
         album="Album",
-        acrid="x",
+        fingerprint_id="x",
         duration_ms=180_000,
         play_offset_ms=0,
         score=90,

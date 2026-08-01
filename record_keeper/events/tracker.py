@@ -1,10 +1,10 @@
 """Local playhead: follow the tracklist between identifications.
 
-After one ACR identification seeds the current track and play offset, the
+After one identification seeds the current track and play offset, the
 tracker advances locally: a gap resume steps to the next track, the side's end
 becomes a run-out expectation, and a flip follows. When what is playing stops
 fitting the model (a resume that doesn't fit the timing, or a fresh needle
-drop), it flags a re-identify for a fresh ACR call.
+drop), it flags a re-identify for a fresh call.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Any
 from .. import journal
 from ..catalog.collection import Match
 from ..catalog.release import Release, Track
-from ..identify.acrcloud import Identification
+from ..identify.identification import Identification
 from ..journal import records
 
 
@@ -33,10 +33,10 @@ class NowPlaying:
     track: Track
     started_at: float  # *monotonic* moment the track began, not wall-clock
     match_score: float | None = None
-    acrid: str | None = None
-    # The track duration comes from ACR rather than Discogs. ACR may have
-    # matched a different edit, so it arms the timing model but never advances
-    # tracks locally.
+    fingerprint_id: str | None = None
+    # The track duration comes from the identification rather than Discogs. It
+    # may have matched a different edit, so it arms the timing model but never
+    # advances tracks locally.
     duration_seeded: bool = False
 
     def snapshot(self, *, play_offset_ms: int) -> dict[str, Any]:
@@ -52,7 +52,7 @@ class NowPlaying:
             "track_title": self.track.title,
             "play_offset_ms": play_offset_ms,
             "duration_ms": self.track.duration_ms,
-            "acrid": self.acrid,
+            "fingerprint_id": self.fingerprint_id,
             "match_score": self.match_score,
             "cover_image": self.release.cover_image,
             "next_track": (
@@ -74,7 +74,8 @@ class NowPlaying:
 _RESUME_MIN_PLAYED_FRACTION = 0.5
 # Only a resume past this fraction advances locally with confidence. Between
 # the two fractions the situation is ambiguous, since a quiet tail can read as
-# a gap-plus-resume well before the track's nominal end, so ACR arbitrates.
+# a gap-plus-resume well before the track's nominal end, so an identification
+# arbitrates.
 _RESUME_CONFIDENT_FRACTION = 0.95
 # Past this fraction the track should end soon: the state machine arms its
 # looser near-end gap detection (short/noisy gaps the strict rules miss).
@@ -84,15 +85,15 @@ _NEAR_END_FRACTION = 0.8
 def _duration_source(duration_ms: int | None, seeded: bool) -> str:
     """Where the duration arming the timing model came from.
 
-    An ACR-seeded duration may belong to a different edit, so it arms the
-    model but never advances the playhead on its own; a tracklist duration
-    does both. Cached observed durations reach the tracklist before the
-    tracker sees it and are trusted the same way, so they read as
-    ``tracklist`` here.
+    A duration seeded from an identification may belong to a different edit,
+    so it arms the model but never advances the playhead on its own; a
+    tracklist duration does both. Cached observed durations reach the
+    tracklist before the tracker sees it and are trusted the same way, so they
+    read as ``tracklist`` here.
     """
     if duration_ms is None:
         return "none"
-    return "acr" if seeded else "tracklist"
+    return "fingerprint" if seeded else "tracklist"
 
 
 class Resume(Enum):
@@ -100,11 +101,11 @@ class Resume(Enum):
 
     SAME_TRACK = auto()  # quiet passage within the current track
     ADVANCED = auto()  # stepped to the next track locally
-    VERIFY = auto()  # probably the same track; confirm with ACR
-    # Past the expected end of an ACR-seeded duration: probably the next
-    # track, but the duration may belong to a different edit, so ACR decides.
+    VERIFY = auto()  # probably the same track; confirm by identifying
+    # Past the expected end of a seeded duration: probably the next track, but
+    # the duration may belong to a different edit, so an identification decides.
     VERIFY_BOUNDARY = auto()
-    REIDENTIFY = auto()  # no/diverged context; ACR required
+    REIDENTIFY = auto()  # no/diverged context; an identification is required
 
 
 class Tracker:
@@ -116,13 +117,14 @@ class Tracker:
     def seed(
         self, match: Match, ident: Identification, *, now: float | None = None
     ) -> NowPlaying:
-        """Establish the current track from an ACR match, seeding the playhead."""
+        """Establish the current track from a match, seeding the playhead."""
         now = time.monotonic() if now is None else now
         offset = ident.play_offset_ms or 0
         track = match.track
         duration_seeded = False
         if track.duration_ms is None and ident.duration_ms:
-            # Discogs left the duration blank but ACR knows the recording's;
+            # Discogs left the duration blank but the identification knows
+            # the recording's;
             # without one the whole timing model (verify bands, near-end gap
             # rule, overrun check) is disarmed. Scoped to this NowPlaying; the
             # release's own tracklist stays as Discogs published it.
@@ -131,10 +133,11 @@ class Tracker:
         self.now_playing = NowPlaying(
             release=match.release,
             track=track,
-            # Treat the start of the track as "now minus where ACR found us".
+            # Treat the start of the track as "now minus how far in the
+            # identification found us".
             started_at=now - offset / 1000.0,
             match_score=match.score,
-            acrid=ident.acrid,
+            fingerprint_id=ident.fingerprint_id,
             duration_seeded=duration_seeded,
         )
         journal.write(
@@ -194,7 +197,7 @@ class Tracker:
         now = time.monotonic() if now is None else now
         track = self.now_playing.track
         if track.duration_ms is None:
-            # No timing model to judge against: let ACR arbitrate.
+            # No timing model to judge against: let an identification arbitrate.
             return Resume.VERIFY
         elapsed_ms = (now - self.now_playing.started_at) * 1000.0
         if elapsed_ms < track.duration_ms * _RESUME_MIN_PLAYED_FRACTION:
@@ -210,9 +213,9 @@ class Tracker:
             return Resume.REIDENTIFY
         self.now_playing.track = nxt
         # A local advance is not an identification: the previous track's
-        # acrid/match_score would be stale in the payload. Null until ACR
-        # confirms this track.
-        self.now_playing.acrid = None
+        # fingerprint_id/match_score would be stale in the payload. Null until
+        # an identification confirms this track.
+        self.now_playing.fingerprint_id = None
         self.now_playing.match_score = None
         self.now_playing.started_at = now
         self.now_playing.duration_seeded = False

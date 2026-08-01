@@ -1,4 +1,4 @@
-"""Clip assembly for ACRCloud: downmix, resample, WAV encode."""
+"""Clip assembly for identification: downmix, resample, WAV encode."""
 
 import io
 import wave
@@ -43,7 +43,7 @@ def test_resample_preserves_audible_content() -> None:
 
 
 def test_resample_rejects_frequencies_above_the_new_nyquist() -> None:
-    # Without an anti-aliasing filter these fold back into the band ACR
+    # Without an anti-aliasing filter these fold back into the band the identifier
     # fingerprints — a 15 kHz tone would reappear at ~1 kHz at full strength,
     # and vinyl's broadband surface noise with it.
     for hz in (5_000, 10_000, 15_000, 20_000):

@@ -16,7 +16,7 @@ from record_keeper.catalog.durations import (
 from record_keeper.catalog.refresh import RefreshingCollection
 from record_keeper.catalog.release import Release, Track
 from record_keeper.config import DiscogsConfig
-from record_keeper.identify.acrcloud import Identification
+from record_keeper.identify.identification import Identification
 from record_keeper.journal import fixture
 from tests.paths import EXAMPLES
 from tests.replay import simulate
@@ -182,7 +182,7 @@ QUERY = Identification(
     title="One",
     artist="Artist",
     album="Blank",
-    acrid="x",
+    fingerprint_id="x",
     duration_ms=190_000,
     play_offset_ms=0,
     score=90,
@@ -204,7 +204,7 @@ def test_a_blank_duration_is_filled_from_what_was_observed(tmp_path: Path) -> No
 
 def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
     # Two tracks the query scores identically; the tie breaks on how close
-    # each duration sits to ACR's recording length. Against blanks there is
+    # each duration sits to the identified recording's length. Against blanks there is
     # nothing to break the tie with and the first wins, so this only passes
     # if the overlay reached the releases the match was made over.
     two_takes = Release(

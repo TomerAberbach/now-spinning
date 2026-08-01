@@ -1,4 +1,4 @@
-"""Assemble a mono 16-bit WAV clip from a source for ACRCloud identification."""
+"""Assemble a mono 16-bit WAV clip from a source for identification."""
 
 from __future__ import annotations
 
@@ -12,14 +12,15 @@ from numpy.typing import NDArray
 from . import Pcm
 from .capture import AudioSource
 
-# ACRCloud's default fingerprint window is ~10-12s; keep clips small.
-_ACR_SAMPLERATE = 8_000  # ACR fingerprints low-rate audio; downsample to save bytes
+# A fingerprint window is ~10-12s; keep clips small.
+# Fingerprinting works off low-rate audio; downsample to save bytes.
+_FINGERPRINT_SAMPLERATE = 8_000
 
 # Anti-aliasing for the downsample. Cutoff sits below the destination Nyquist
 # to leave the filter a transition band; the taps buy a narrow enough one that
 # the stopband starts before Nyquist. Vinyl's high end is broadband surface
 # noise, so without this filter it folds down at nearly full amplitude and
-# lands on top of the music ACR fingerprints.
+# lands on top of the music being fingerprinted.
 _ANTIALIAS_CUTOFF_FRACTION = 0.42
 _ANTIALIAS_TAPS = 301
 
@@ -91,7 +92,7 @@ def build_sample(
     source: AudioSource,
     *,
     seconds: float,
-    target_rate: int = _ACR_SAMPLERATE,
+    target_rate: int = _FINGERPRINT_SAMPLERATE,
 ) -> bytes:
     """Pull the latest ``seconds`` of audio and return a mono WAV clip.
 

@@ -17,7 +17,7 @@ journaled, so the journal shows the pipeline before a receiver exists.
     "track_title": "…",
     "play_offset_ms": 45000,
     "duration_ms": 222000,
-    "acrid": "…",
+    "fingerprint_id": "…",
     "match_score": 0.93,
     "cover_image": "https://…"
   },
@@ -39,11 +39,11 @@ measured on the way there. In an ordinary side each follows the one before it:
 | `track_ended` | A confirmed gap, or the run-out, with `"side_ended": true` when the side is over. |
 | `playback_ended` | The needle lifted, or the side ran out and nothing followed. |
 
-`track_identified` means the track is determined, not that ACR answered. A
-playhead advancing onto the next track of a tracklist it already has
-determines it just as well, and is the common path at a boundary. `acrid`
-tells them apart: null when the tracklist supplied the track and no
-fingerprint confirmed it.
+`track_identified` means the track is determined, not that a fingerprint came
+back. A playhead advancing onto the next track of a tracklist it already has
+determines it just as well, and is the common path at a boundary.
+`fingerprint_id` tells them apart: null when the tracklist supplied the track
+and no fingerprint confirmed it.
 
 One event breaks the sequence, and it contains `"corrects": true`. A
 re-identification can land on a different track than the `track_started`

@@ -44,9 +44,9 @@ class TruthTrackStart(Record):
 
     ``anchor`` says where the time came from:
 
-    - ``fingerprint`` — ACR named this track and measured how far into it the
-      needle was. Time and identity both measured.
-    - ``mismatch`` — ACR fingerprinted the audio but gave a title the
+    - ``fingerprint`` — an identification named this track and measured how
+      far into it the needle was. Time and identity both measured.
+    - ``mismatch`` — the audio was fingerprinted but given a title the
       tracklist doesn't have, which is what a hidden or untitled track looks
       like. Time measured, identity from the tracklist order.
     - ``boundary`` — the moment music rose out of the gap before it. Time
@@ -57,8 +57,8 @@ class TruthTrackStart(Record):
     - ``legacy`` — carried over from fixtures built before anchors were
       recorded.
 
-    Only ACR's own measurement may overwrite a reviewed start on re-export;
-    nothing worked out around it does.
+    Only a fingerprint's own measurement may overwrite a reviewed start on
+    re-export; nothing worked out around it does.
     """
 
     kind = "truth.track_start"
@@ -71,23 +71,24 @@ class TruthTrackStart(Record):
 
 
 @dataclass(frozen=True)
-class TruthAcr(Record):
-    """One thing ACR said while a track was playing, as it said it.
+class TruthIdentification(Record):
+    """One answer the identifier gave while a track was playing, as it gave it.
 
-    Real sessions include ACR's imperfections, and the fixture reproduces them
-    rather than inventing a confident match: the score it gave, the album it
-    named — which is not always the one on the turntable — a recording length
-    the tracklist lacks (which the tracker then adopts), a title that drops a
-    qualifier, or no match at all. A field left empty falls back to the
-    tracklist, so a report that differs in nothing but score says only that.
+    Real sessions include the identifier's imperfections, and the fixture
+    reproduces them rather than inventing a confident match: the score it gave,
+    the album it named — which is not always the one on the turntable — a
+    recording length the tracklist lacks (which the tracker then adopts), a
+    title that drops a qualifier, or no match at all. A field left empty falls
+    back to the tracklist, so a report that differs in nothing but score says
+    only that.
 
-    A track ACR was asked about three times has three of these, served in the
-    order they were said; a track it was never asked about has none, and a
-    replay that asks anyway gets a confident match from the tracklist, which
-    is the one thing here that isn't recorded.
+    A track asked about three times has three of these, served in the order
+    they were given; a track never asked about has none, and a replay that asks
+    anyway gets a confident match from the tracklist, which is the one thing
+    here that isn't recorded.
     """
 
-    kind = "truth.acr"
+    kind = "truth.identification"
     level = logging.DEBUG
     position: str
     title: str | None = None
@@ -98,9 +99,9 @@ class TruthAcr(Record):
 
     def message(self) -> str:
         if not self.matched:
-            return f"Truth: ACR matches nothing during {self.position}"
+            return f"Truth: nothing is identified during {self.position}"
         reported = track_label(self.position, self.title or "")
-        return f"Truth: ACR reports {reported}" + detail(
+        return f"Truth: identified as {reported}" + detail(
             album=self.album, duration_ms=self.duration_ms, score=self.score
         )
 
@@ -112,7 +113,8 @@ def playing_at(
     one.
 
     Takes the starts rather than a whole :class:`Fixture`, so the export that
-    is still assembling them can file ACR's answers against what was playing.
+    is still assembling them can file the identifier's answers against what
+    was playing.
     """
     playing = None
     for start, position in track_starts:
@@ -131,13 +133,15 @@ class Fixture:
     # (start seconds, position), in order.
     track_starts: list[tuple[float, str]]
     anchors: dict[str, str] = field(default_factory=dict)
-    # Everything ACR said, each report at the moment it said it.
-    acr_reports: list[tuple[float, TruthAcr]] = field(default_factory=list)
-    # Scripted ACR failures. Unlike everything above these are not recorded
-    # from a session: a test injects them to exercise the recovery paths, so
-    # they are keyed by call number rather than by track.
-    acr_scores: dict[int, float] = field(default_factory=dict)
-    acr_no_match: set[int] = field(default_factory=set)
+    # Every answer the identifier gave, each at the moment it gave it.
+    identifications: list[tuple[float, TruthIdentification]] = field(
+        default_factory=list
+    )
+    # Scripted identify failures. Unlike everything above these are not
+    # recorded from a session: a test injects them to exercise the recovery
+    # paths, so they are keyed by call number rather than by track.
+    scripted_scores: dict[int, float] = field(default_factory=dict)
+    scripted_no_match: set[int] = field(default_factory=set)
 
     @property
     def duration_s(self) -> float:
@@ -148,9 +152,11 @@ class Fixture:
         first one."""
         return playing_at(self.track_starts, t)
 
-    def reports_for(self, position: str) -> list[TruthAcr]:
-        """What ACR said while ``position`` played, in the order it said it."""
-        return [report for _, report in self.acr_reports if report.position == position]
+    def reports_for(self, position: str) -> list[TruthIdentification]:
+        """What the identifier said while ``position`` played, in order."""
+        return [
+            report for _, report in self.identifications if report.position == position
+        ]
 
 
 def write(
@@ -187,7 +193,7 @@ def write(
         )
         for start_t, position in fixture.track_starts
     ]
-    truth += list(fixture.acr_reports)
+    truth += list(fixture.identifications)
     truth.sort(key=lambda pair: pair[0])
 
     per_record = max(1, round(1000 / fixture.block_ms))
@@ -231,7 +237,7 @@ def load(path: str | Path) -> Fixture:
     traced: list[tuple[int, list[float]]] = []
     track_starts: list[tuple[float, str]] = []
     anchors: dict[str, str] = {}
-    reports: list[tuple[float, TruthAcr]] = []
+    reports: list[tuple[float, TruthIdentification]] = []
 
     for line in read(path):
         kind = line["kind"]
@@ -242,11 +248,11 @@ def load(path: str | Path) -> Fixture:
         elif kind == "truth.track_start":
             track_starts.append((line["t"], line["position"]))
             anchors[line["position"]] = line.get("anchor", "manual")
-        elif kind == "truth.acr":
+        elif kind == "truth.identification":
             reports.append(
                 (
                     line["t"],
-                    TruthAcr(
+                    TruthIdentification(
                         position=line["position"],
                         title=line.get("title"),
                         album=line.get("album"),
@@ -266,5 +272,5 @@ def load(path: str | Path) -> Fixture:
         levels=levels,
         track_starts=sorted(track_starts),
         anchors=anchors,
-        acr_reports=sorted(reports, key=lambda pair: pair[0]),
+        identifications=sorted(reports, key=lambda pair: pair[0]),
     )

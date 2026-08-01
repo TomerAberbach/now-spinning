@@ -1,4 +1,4 @@
-"""The ACR call's lifecycle, driven without a session around it.
+"""An identify call's lifecycle, driven without a session around it.
 
 The retry budget, deferrals, cool-off and cancellation are exercised through
 a whole session in ``tests/events/test_album.py``; what is here is the
@@ -13,7 +13,7 @@ import asyncio
 
 from record_keeper.catalog.collection import Match
 from record_keeper.config import Config
-from record_keeper.identify.acrcloud import Identification
+from record_keeper.identify.identification import Identification
 from record_keeper.identify.scheduler import (
     Answer,
     Context,
@@ -25,14 +25,14 @@ IDENT = Identification(
     title="One",
     artist="Artist",
     album="Album",
-    acrid="x",
+    fingerprint_id="x",
     duration_ms=200_000,
     play_offset_ms=4_000,
     score=90,
 )
 
 
-class _Acr:
+class _Identifier:
     cool_off_remaining_s = 0
 
     def __init__(self, ident: Identification | None = IDENT):
@@ -45,7 +45,7 @@ class _Acr:
 
 
 def scheduler(
-    acr: _Acr | None = None, *, match: Match | None = None
+    identifier: _Identifier | None = None, *, match: Match | None = None
 ) -> IdentifyScheduler:
     async def resolve(ident: Identification, prefer: Context) -> Match | None:
         return match
@@ -53,7 +53,9 @@ def scheduler(
     def clip(seconds: float) -> bytes:
         return b"wav"
 
-    return IdentifyScheduler(Config(), acr or _Acr(), clip=clip, resolve=resolve)
+    return IdentifyScheduler(
+        Config(), identifier or _Identifier(), clip=clip, resolve=resolve
+    )
 
 
 def answered(sched: IdentifyScheduler, *, epoch: int) -> Answer:
@@ -76,7 +78,7 @@ async def settle(sched: IdentifyScheduler) -> None:
 
 
 async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
-    """Never the moment it came back: ACR measures against the clip it was
+    """Never the moment it came back: the offset is measured against the clip it was
     sent, so the reply's own time would slide every track start later."""
     sched = scheduler()
     await sched.submit(100.0, prefer=None, epoch=1)
@@ -116,7 +118,7 @@ async def test_a_rejected_answer_keeps_the_budget_moving() -> None:
 async def test_a_spent_budget_gives_up_and_releases_held_events() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
-    for _ in range(Config().acr.identify_max_attempts - 1):
+    for _ in range(Config().identify.identify_max_attempts - 1):
         sched.rejected(now=20.0)
 
     assert sched.rejected(now=20.0) is True
