@@ -109,6 +109,21 @@ async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:
     assert sched.take() is None
 
 
+async def test_an_answer_about_a_replaced_belief_still_costs_its_call() -> None:
+    # It went out and was paid for. Leaving the budget alone would let a side
+    # that keeps moving the needle identify forever without reaching the cap.
+    epoch = Epoch()
+    sched = scheduler(epoch=epoch)
+    sched.schedule(0.0, "needle_down")
+    await sched.submit(12.0, prefer=None)
+    await settle(sched)
+
+    epoch.bump()
+    assert sched.take() is None
+
+    assert scheduled(sched).attempts == 1
+
+
 async def test_nothing_comes_back_before_the_call_does() -> None:
     sched = scheduler()
     await sched.submit(0.0, prefer=None)

@@ -256,6 +256,17 @@ class IdentifyScheduler(Generic[_Resolved]):
             due=now + self._config.audio.sample_s, attempts=pending.attempts
         )
 
+    def _charge(self, flight: _InFlight) -> None:
+        """Spend the budget on a call whose answer is not being used.
+
+        It went out and was paid for, whether it was dropped, arrived about a
+        record the session has moved past, or came back unusable. Leaving the
+        budget alone would let a side that keeps interrupting identification
+        call forever without ever reaching the cap that bounds those calls.
+        """
+        if self._pending is not None:
+            self._pending = replace(self._pending, attempts=flight.attempt + 1)
+
     def _cancel(self, reason: str) -> None:
         """Drop an identification the session has moved past.
 
@@ -280,8 +291,7 @@ class IdentifyScheduler(Generic[_Resolved]):
         # the budget untouched would let a side that keeps flapping quiet
         # cancel and re-schedule forever, one call a flap, never reaching the
         # cap that exists to stop that.
-        if self._pending is not None:
-            self._pending = replace(self._pending, attempts=flight.attempt + 1)
+        self._charge(flight)
 
     # -- going out -------------------------------------------------------------
 
@@ -374,6 +384,7 @@ class IdentifyScheduler(Generic[_Resolved]):
             # The needle moved while this was out: the answer is about a
             # record the session has already moved past.
             journal.write(records.WorkStale(work="identify", reason="epoch"))
+            self._charge(flight)
             return None
         try:
             outcome, resolved = flight.task.result()
