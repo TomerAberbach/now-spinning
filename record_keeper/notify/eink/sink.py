@@ -11,8 +11,8 @@ partial waveform smears the black->white transitions of changing text, so the
 strip carries none, only the track's fixed total duration. Repaints that would
 change nothing on screen are skipped. Rendering and the multi-second refresh
 happen on a worker task of the sink's own, never in the analysis loop's own
-step, and only the latest frame is drawn — Pillow and the panel's SPI both
-block, so the worker hands them to a thread rather than running them itself.
+step — Pillow and the panel's SPI both block, so the worker hands them to a
+thread rather than running them itself.
 
 The panel sleeps whenever it isn't updating, and a static screen is re-drawn at
 least twice a day so it can't burn in.
@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import time
 import traceback
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
@@ -126,7 +127,14 @@ class EinkSink(EventSink):
         self._clock = clock
         self._display = display
         self._renderer: Renderer | None = None
-        self._pending: Screen | None = None
+        # Screens waiting to be drawn, oldest first. A queue rather than one
+        # slot, because one analysis step can produce two — a side ending and
+        # the playback ending behind it — and ``handle`` never yields, so the
+        # worker sees them only once both have arrived. Superseding the first
+        # is what let the end-of-side screen be dropped every time the needle
+        # was lifted promptly. What a screen is worth showing for is the
+        # panel's own judgement, made when it comes off the queue.
+        self._queue: deque[Screen] = deque()
         # The latest screen to arrive, and when: the bar advances from there.
         self._current: _Timed | None = None
         # What the panel last actually drew, and when. Not every screen reaches
@@ -211,9 +219,9 @@ class EinkSink(EventSink):
             await to_thread(self._display.close)
 
     async def handle(self, event: PlaybackEvent) -> None:
-        """Queue the latest screen; older unrendered ones drop."""
+        """Queue the screen this event puts on the panel."""
         self._remember(event)
-        self._pending = screen_for(event, self._last_played)
+        self._queue.append(screen_for(event, self._last_played))
         self._wake.set()
 
     def _remember(self, event: PlaybackEvent) -> None:
@@ -234,10 +242,15 @@ class EinkSink(EventSink):
 
     async def _run(self) -> None:
         while not self._stopping.is_set():
-            try:
-                await asyncio.wait_for(self._wake.wait(), self._wake_interval())
-            except TimeoutError:
-                pass  # nothing arrived; a timer has come due instead
+            if not self._queue:
+                # Nothing queued: wait for a screen to arrive, or for whichever
+                # timer comes due first. A queue with more in it is drawn a
+                # screen per turn, so each one reaches the panel — and is
+                # judged against what the one before it left there.
+                try:
+                    await asyncio.wait_for(self._wake.wait(), self._wake_interval())
+                except TimeoutError:
+                    pass  # nothing arrived; a timer has come due instead
             self._wake.clear()
             if self._stopping.is_set():
                 break
@@ -246,7 +259,7 @@ class EinkSink(EventSink):
     async def _draw_whatever_is_due(self) -> None:
         """Draw the queued screen, a timer that has come due, or a progress
         tick; with nothing to draw, sleep the panel."""
-        job, self._pending = self._pending, None
+        job = self._queue.popleft() if self._queue else None
         if job is not None:
             self._current = _Timed(job, self._clock())
             drew = await self._paint(job)

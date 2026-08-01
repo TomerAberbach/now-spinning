@@ -153,8 +153,8 @@ def held_status(screen: Screen) -> Status:
 
 
 def pending_status(sink: EinkSink) -> Status:
-    """The status screen queued on the sink, held or not."""
-    pending = sink._pending
+    """The status screen last queued on the sink, held or not."""
+    pending = sink._queue[-1]
     if isinstance(pending, Held):
         pending = pending.fallback
     assert isinstance(pending, Status)
@@ -1069,6 +1069,25 @@ async def test_a_held_blank_is_not_dropped_by_the_worker() -> None:
         assert await _wait(lambda: len(display.full) == 2)
     finally:
         await sink.stop()
+
+
+async def test_a_side_ending_is_drawn_though_the_blank_follows_it_at_once() -> None:
+    """One analysis step ends the side and ends playback: the needle was lifted
+    into the run-out's confirmation window, so both events are dispatched
+    before the worker has drawn either."""
+    display = FakeDisplay()
+    sink = EinkSink(EinkConfig(), display=display)
+
+    await sink.start()
+    try:
+        await sink.handle(playing_event())
+        await sink.handle(status_event(State.RUN_OUT_GROOVE))
+        await sink.handle(status_event(State.IDLE))
+        assert await _wait(lambda: sink._blanking is not None)
+    finally:
+        await sink.stop()
+
+    assert painted(sink) == screen(State.RUN_OUT_GROOVE, playing_event())
 
 
 async def test_a_blank_panel_at_startup_sleeps_after_the_grace() -> None:
