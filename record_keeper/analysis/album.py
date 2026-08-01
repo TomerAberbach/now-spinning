@@ -175,23 +175,7 @@ class Album:
         if ident is None:
             journal.write(records.IdentifyNoMatch(attempt=answer.attempt + 1))
             return False
-        # Owning the record is a strong prior: a weak fingerprint that also
-        # matches the collection clears a lower score bar.
-        min_score = (
-            self._config.identify.min_score_in_collection
-            if match is not None
-            else self._config.identify.min_score
-        )
-        if ident.score is not None and ident.score < min_score:
-            journal.write(
-                records.IdentifyBelowMinScore(
-                    artist=ident.artist,
-                    title=ident.title,
-                    score=ident.score,
-                    min_score=min_score,
-                    in_collection=match is not None,
-                )
-            )
+        if not self._clears_score_bar(ident, match):
             return False
         if match is None:
             journal.write(
@@ -206,28 +190,64 @@ class Album:
             # identify call, while this side is still playing.
             self._await_new_releases(ident)
             return False
-        if ident.score is not None and ident.score < self._config.identify.min_score:
-            if not self._reachable_from_playhead(match):
-                playhead = self._tracker.now_playing
-                journal.write(
-                    records.IdentifyRejectedUnreachable(
-                        score=ident.score,
-                        matched=match.track.position,
-                        playhead=playhead.track.position if playhead else "",
-                    )
-                )
-                return False
-            journal.write(
-                records.IdentifyAcceptedLowScore(
-                    score=ident.score, position=match.track.position
-                )
-            )
+        if not self._weak_match_allowed(ident, match):
+            return False
         # Anchored to when the clip was taken, never to when the answer came
         # back: the play offset is measured against the clip, so seeding
         # from the return would push the track's start later by the whole
         # round trip and drag the playhead, the end-of-side signal and every
         # observed duration along with it.
         self._accept(match, ident, answer.captured_at)
+        return True
+
+    def _clears_score_bar(self, ident: Identification, match: Match | None) -> bool:
+        """Whether the fingerprint is confident enough to act on.
+
+        Owning the record is a strong prior: a weak fingerprint that also
+        matches the collection clears a lower score bar.
+        """
+        min_score = (
+            self._config.identify.min_score_in_collection
+            if match is not None
+            else self._config.identify.min_score
+        )
+        if ident.score is None or ident.score >= min_score:
+            return True
+        journal.write(
+            records.IdentifyBelowMinScore(
+                artist=ident.artist,
+                title=ident.title,
+                score=ident.score,
+                min_score=min_score,
+                in_collection=match is not None,
+            )
+        )
+        return False
+
+    def _weak_match_allowed(self, ident: Identification, match: Match) -> bool:
+        """Whether a match let through on the collection's strength may land.
+
+        A fingerprint clearing the full score bar is unconstrained; one that
+        only cleared the in-collection bar must land where the needle could
+        have got to.
+        """
+        if ident.score is None or ident.score >= self._config.identify.min_score:
+            return True
+        if not self._reachable_from_playhead(match):
+            playhead = self._tracker.now_playing
+            journal.write(
+                records.IdentifyRejectedUnreachable(
+                    score=ident.score,
+                    matched=match.track.position,
+                    playhead=playhead.track.position if playhead else "",
+                )
+            )
+            return False
+        journal.write(
+            records.IdentifyAcceptedLowScore(
+                score=ident.score, position=match.track.position
+            )
+        )
         return True
 
     def _accept(self, match: Match, ident: Identification, now: float) -> None:
@@ -446,100 +466,11 @@ class Album:
             self._identify.defer(now)
 
         if target is State.SILENCE and transition.prev is State.PLAYING:
-            if self._pending_gap is not None:
-                # Quiet again while a held gap is being arbitrated: the brief
-                # music burst wasn't worth reporting, so the new quiet
-                # continues the original held gap. The arbitrating
-                # identification keeps its schedule, or a very quiet next
-                # track (each flap re-deferring it) could starve it forever.
-                self._pending_gap.resume = None
-                journal.write(records.GapContinued())
-                return
-            # Hold the gap event until it proves real: the resume settles it.
-            # An in-flight identification pauses with it, since a real gap
-            # makes the clip stale and a spurious one resumes it against fresh
-            # audio. An identification already on the network sent pre-gap
-            # audio and cannot be paused with the rest. Drop it. A spurious gap
-            # resumes the schedule below against fresh audio, on what is left
-            # of the budget the dropped call has already been charged to.
-            self._identify.cancel("gap")
-            self._pending_gap = _HeldGap(
-                transition=transition, since=now, interrupted=self._identify.suspend()
-            )
-            journal.write(records.GapHeld())
+            self._hold_gap(transition, now)
             return
 
         if target is State.PLAYING and transition.prev is State.SILENCE:
-            gap = self._pending_gap
-            interrupted = gap.interrupted if gap is not None else None
-            if gap is not None:
-                gap.interrupted = None
-            before = self._tracker.now_playing
-            playhead_ms = self._tracker.playhead_ms(now=now)
-            result = self._tracker.advance_on_resume(now=now)
-            journal.write(
-                records.TrackerResume(
-                    result=result.name,
-                    playhead_ms=playhead_ms,
-                    duration_ms=before.track.duration_ms if before else None,
-                )
-            )
-            undecidable = (
-                result is Resume.REIDENTIFY and self._tracker.now_playing is None
-            ) or result is Resume.VERIFY_BOUNDARY
-            if undecidable and gap is not None:
-                # Local tracking can't judge this resume: no context at all,
-                # or a boundary-looking resume against a seeded duration that
-                # may belong to a different edit. Keep holding both events
-                # and let the identification arbitrate. An arbitration already
-                # scheduled before a quiet flap keeps its due time.
-                gap.resume = transition
-                journal.write(records.GapArbitrating(resume=result.name))
-                if self._identify.pending is None:
-                    self._identify.schedule(now, "arbitrate")
-                return
-            if result in (Resume.SAME_TRACK, Resume.VERIFY) and gap is not None:
-                # The same track (probably) resumed: externally nothing
-                # happened, so emit neither the gap nor the resume. When it's
-                # only probable, an identification arbitrates, and a confirmed
-                # track change then goes out as a playing update.
-                self._pending_gap = None
-                # The verified-same guard assumes durations settle later
-                # resumes. With no timing model every resume is VERIFY, so
-                # honouring it would silence the rest of the side.
-                duration_known = (
-                    self._tracker.now_playing is not None
-                    and self._tracker.now_playing.track.duration_ms is not None
-                )
-                if result is Resume.VERIFY and (
-                    not duration_known or self._verified_same != self._context_key()
-                ):
-                    self._identify.schedule(now, "verify")
-                elif interrupted is not None:
-                    # The spurious gap paused an identification: resume it
-                    # against post-gap audio, on what is left of its budget.
-                    self._identify.resume(now, interrupted)
-                journal.write(records.GapSuppressed(resume=result.name))
-                return
-            if result is Resume.ADVANCED:
-                # The advance anchors the next track at this resume, and the
-                # previous track's span ends at the same boundary.
-                self._finish_span(now)
-                self._begin_span()
-            await self._flush_pending_gap(now)
-            if result is Resume.REIDENTIFY:
-                # Divergence or unseeded tracker: re-identify.
-                self._identify.schedule(now, "reidentify")
-            elif (
-                result is Resume.ADVANCED
-                and self._tracker.now_playing is not None
-                and self._tracker.now_playing.track.duration_ms is None
-            ):
-                # Advanced into a track with no duration: nothing to track
-                # locally with, so spend its one identify now. The seed adopts
-                # the identified duration and re-arms the timing model.
-                self._identify.schedule(now, "advanced_without_duration")
-            await self._emit(transition, now)
+            await self._resume_from_gap(transition, now)
             return
 
         if target is State.RUN_OUT_GROOVE:
@@ -577,18 +508,220 @@ class Album:
             self._span = None
 
         if target is State.IDLE:
-            # Fresh session: the same record played again gets fresh
-            # overrun/verify checks along with a fresh tracker.
-            journal.write(records.TrackerReset())
-            self._tracker.reset()
-            self._epoch += 1
-            self._overrun_checked = None
-            self._verified_same = None
+            self._reset_tracking()
             # Only needle_down returns to idle without music: the onset was a
             # false alarm, and nothing came off the shelf.
             journal.playback_ended(played=transition.prev is not State.NEEDLE_DOWN)
 
         await self._emit(transition, now)
+
+    def _reset_tracking(self) -> None:
+        """Forget the record that was on. The same one played again gets fresh
+        overrun/verify checks along with a fresh tracker."""
+        journal.write(records.TrackerReset())
+        self._tracker.reset()
+        self._epoch += 1
+        self._overrun_checked = None
+        self._verified_same = None
+
+    # -- held gaps -------------------------------------------------------------
+
+    def _hold_gap(self, transition: Transition, now: float) -> None:
+        """Withhold a gap until a resume settles whether it was real."""
+        if self._pending_gap is not None:
+            # Quiet again while a held gap is being arbitrated: the brief
+            # music burst wasn't worth reporting, so the new quiet
+            # continues the original held gap. The arbitrating
+            # identification keeps its schedule, or a very quiet next
+            # track (each flap re-deferring it) could starve it forever.
+            self._pending_gap.resume = None
+            journal.write(records.GapContinued())
+            return
+        # An in-flight identification pauses with the gap, since a real gap
+        # makes the clip stale and a spurious one resumes it against fresh
+        # audio. An identification already on the network sent pre-gap
+        # audio and cannot be paused with the rest. Drop it. A spurious gap
+        # resumes the schedule against fresh audio, on what is left of the
+        # budget the dropped call has already been charged to.
+        self._identify.cancel("gap")
+        self._pending_gap = _HeldGap(
+            transition=transition, since=now, interrupted=self._identify.suspend()
+        )
+        journal.write(records.GapHeld())
+
+    async def _resume_from_gap(self, transition: Transition, now: float) -> None:
+        """Music again after quiet: suppress the held gap, hold it for
+        arbitration, or let it and the resume out."""
+        gap = self._pending_gap
+        interrupted = gap.interrupted if gap is not None else None
+        if gap is not None:
+            gap.interrupted = None
+        result = self._advance_on_resume(now)
+        if gap is not None:
+            if self._hold_for_arbitration(gap, transition, result, now):
+                return
+            if self._suppress_spurious_gap(result, interrupted, now):
+                return
+        if result is Resume.ADVANCED:
+            # The advance anchors the next track at this resume, and the
+            # previous track's span ends at the same boundary.
+            self._finish_span(now)
+            self._begin_span()
+        await self._flush_pending_gap(now)
+        self._schedule_after_resume(result, now)
+        await self._emit(transition, now)
+
+    def _advance_on_resume(self, now: float) -> Resume:
+        """Move the playhead across the gap and report what the move was."""
+        before = self._tracker.now_playing
+        playhead_ms = self._tracker.playhead_ms(now=now)
+        result = self._tracker.advance_on_resume(now=now)
+        journal.write(
+            records.TrackerResume(
+                result=result.name,
+                playhead_ms=playhead_ms,
+                duration_ms=before.track.duration_ms if before else None,
+            )
+        )
+        return result
+
+    def _hold_for_arbitration(
+        self, gap: _HeldGap, transition: Transition, result: Resume, now: float
+    ) -> bool:
+        """Keep holding both events when local tracking can't judge the resume.
+
+        No context at all, or a boundary-looking resume against a seeded
+        duration that may belong to a different edit. The identification
+        arbitrates. Returns whether the resume was held.
+        """
+        undecidable = (
+            result is Resume.REIDENTIFY and self._tracker.now_playing is None
+        ) or result is Resume.VERIFY_BOUNDARY
+        if not undecidable:
+            return False
+        gap.resume = transition
+        journal.write(records.GapArbitrating(resume=result.name))
+        # An arbitration already scheduled before a quiet flap keeps its due
+        # time.
+        if self._identify.pending is None:
+            self._identify.schedule(now, "arbitrate")
+        return True
+
+    def _suppress_spurious_gap(
+        self, result: Resume, interrupted: Pending | None, now: float
+    ) -> bool:
+        """Drop the held gap when the same track (probably) resumed.
+
+        Externally nothing happened, so neither the gap nor the resume is
+        emitted. When it's only probable, an identification arbitrates, and a
+        confirmed track change then goes out as a playing update. Returns
+        whether the gap was dropped.
+        """
+        if result not in (Resume.SAME_TRACK, Resume.VERIFY):
+            return False
+        self._pending_gap = None
+        # The verified-same guard assumes durations settle later resumes.
+        # With no timing model every resume is VERIFY, so honouring it would
+        # silence the rest of the side.
+        duration_known = (
+            self._tracker.now_playing is not None
+            and self._tracker.now_playing.track.duration_ms is not None
+        )
+        if result is Resume.VERIFY and (
+            not duration_known or self._verified_same != self._context_key()
+        ):
+            self._identify.schedule(now, "verify")
+        elif interrupted is not None:
+            # The spurious gap paused an identification: resume it against
+            # post-gap audio, on what is left of its budget.
+            self._identify.resume(now, interrupted)
+        journal.write(records.GapSuppressed(resume=result.name))
+        return True
+
+    def _schedule_after_resume(self, result: Resume, now: float) -> None:
+        """Ask for an identification the resume left the tracker needing."""
+        if result is Resume.REIDENTIFY:
+            # Divergence or unseeded tracker: re-identify.
+            self._identify.schedule(now, "reidentify")
+        elif (
+            result is Resume.ADVANCED
+            and self._tracker.now_playing is not None
+            and self._tracker.now_playing.track.duration_ms is None
+        ):
+            # Advanced into a track with no duration: nothing to track
+            # locally with, so spend its one identify now. The seed adopts
+            # the identified duration and re-arms the timing model.
+            self._identify.schedule(now, "advanced_without_duration")
+
+    async def _flush_pending_gap(self, now: float) -> None:
+        gap = self._pending_gap
+        if gap is None:
+            return
+        self._pending_gap = None
+        journal.write(records.GapFlushed(with_resume=gap.resume is not None))
+        await self._emit(gap.transition, now)
+        if gap.resume is not None:
+            await self._emit(gap.resume, now)
+
+    async def _resolve_held_resume(
+        self, now: float, context_before: tuple[int, int] | None
+    ) -> bool:
+        """Arbitrate a held gap+resume once an identification has seeded.
+
+        With prior context (a boundary-looking resume against a seeded
+        duration), the fingerprint settles it: a different track means the gap
+        was real. With none, the play offset settles it: a track that was
+        already playing when the gap began makes it an intra-track quiet
+        passage. A real gap emits both held events, the resume with the fresh
+        context. A spurious one drops both, leaving the context change to go
+        out as an ordinary playing update. Returns True when the held events
+        went out.
+        """
+        gap = self._pending_gap
+        if gap is None or gap.resume is None:
+            return False
+        if context_before is not None:
+            spurious = self._context_key() == context_before
+        else:
+            now_playing = self._tracker.now_playing
+            spurious = now_playing is not None and now_playing.started_at <= gap.since
+        if spurious:
+            self._pending_gap = None
+            journal.write(records.GapSuppressed(resume=None, held=True))
+            return False
+        if context_before is not None:
+            # The fingerprint just confirmed the new track: further
+            # ambiguous resumes on it are same-track without asking again.
+            self._verified_same = self._context_key()
+        await self._flush_pending_gap(now)
+        return True
+
+    # -- held run-outs ---------------------------------------------------------
+
+    async def _poll_run_out(self, now: float) -> None:
+        """Announce a held run-out once it has survived its window."""
+        run_out = self._pending_run_out
+        if run_out is None or now - run_out.since < _RUN_OUT_CONFIRM_S:
+            return
+        await self._flush_pending_run_out(now)
+        # Playback context is over, so abandon any pending identification.
+        self._identify.cancel("run_out")
+        self._identify.forget()
+
+    async def _flush_pending_run_out(self, now: float) -> None:
+        run_out = self._pending_run_out
+        if run_out is None:
+            return
+        self._pending_run_out = None
+        journal.write(records.RunOutConfirmed())
+        # The gap that led into the run-out was real, so it goes first.
+        await self._flush_pending_gap(now)
+        await self._emit(run_out.transition, now)
+        # The side is over, and its last track gets no observed duration:
+        # run-out anchors under-measure deep fades.
+        self._span = None
+
+    # -- tracked context -------------------------------------------------------
 
     def _context_key(self) -> tuple[int, int] | None:
         """Identity of the currently-tracked track, or None when unseeded."""
@@ -634,71 +767,7 @@ class Album:
             return (key[0], key[1] + 1)
         return key
 
-    async def _poll_run_out(self, now: float) -> None:
-        """Announce a held run-out once it has survived its window."""
-        run_out = self._pending_run_out
-        if run_out is None or now - run_out.since < _RUN_OUT_CONFIRM_S:
-            return
-        await self._flush_pending_run_out(now)
-        # Playback context is over, so abandon any pending identification.
-        self._identify.cancel("run_out")
-        self._identify.forget()
-
-    async def _flush_pending_run_out(self, now: float) -> None:
-        run_out = self._pending_run_out
-        if run_out is None:
-            return
-        self._pending_run_out = None
-        journal.write(records.RunOutConfirmed())
-        # The gap that led into the run-out was real, so it goes first.
-        await self._flush_pending_gap(now)
-        await self._emit(run_out.transition, now)
-        # The side is over, and its last track gets no observed duration:
-        # run-out anchors under-measure deep fades.
-        self._span = None
-
-    async def _flush_pending_gap(self, now: float) -> None:
-        gap = self._pending_gap
-        if gap is None:
-            return
-        self._pending_gap = None
-        journal.write(records.GapFlushed(with_resume=gap.resume is not None))
-        await self._emit(gap.transition, now)
-        if gap.resume is not None:
-            await self._emit(gap.resume, now)
-
-    async def _resolve_held_resume(
-        self, now: float, context_before: tuple[int, int] | None
-    ) -> bool:
-        """Arbitrate a held gap+resume once an identification has seeded.
-
-        With prior context (a boundary-looking resume against a seeded
-        duration), the fingerprint settles it: a different track means the gap
-        was real. With none, the play offset settles it: a track that was
-        already playing when the gap began makes it an intra-track quiet
-        passage. A real gap emits both held events, the resume with the fresh
-        context. A spurious one drops both, leaving the context change to go
-        out as an ordinary playing update. Returns True when the held events
-        went out.
-        """
-        gap = self._pending_gap
-        if gap is None or gap.resume is None:
-            return False
-        if context_before is not None:
-            spurious = self._context_key() == context_before
-        else:
-            now_playing = self._tracker.now_playing
-            spurious = now_playing is not None and now_playing.started_at <= gap.since
-        if spurious:
-            self._pending_gap = None
-            journal.write(records.GapSuppressed(resume=None, held=True))
-            return False
-        if context_before is not None:
-            # The fingerprint just confirmed the new track: further
-            # ambiguous resumes on it are same-track without asking again.
-            self._verified_same = self._context_key()
-        await self._flush_pending_gap(now)
-        return True
+    # -- reporting -------------------------------------------------------------
 
     async def _emit(self, transition: Transition, now: float) -> None:
         """Report what a transition means, in the vocabulary the sinks use.
