@@ -27,7 +27,15 @@ from ..catalog.collection import Collection, Match
 from ..config import Config
 from ..epoch import Epoch
 from ..identify.identification import Identification
-from ..identify.scheduler import Answer, IdentifyScheduler, Pending, Resolve
+from ..identify.scheduler import (
+    Answer,
+    GaveUp,
+    IdentifyScheduler,
+    Pending,
+    Resolve,
+    Retrying,
+    Waiting,
+)
 from ..journal import records
 from ..notify.sinks import EventDispatcher
 from ..thread import to_thread
@@ -43,6 +51,12 @@ from .turntable import SideExpectation, State, StateMachine, Transition
 # within ~6 s), while a genuine run-out persists until the needle lifts
 # (16 s+ across recorded sessions).
 _RUN_OUT_CONFIRM_S = 12.0
+
+# Identify attempts a held gap waits through for its arbitration before going
+# out anyway. Identification keeps trying past this, but the events cannot be
+# withheld for the whole budget: a webhook minutes late is worse than one a
+# later match corrects.
+_ARBITRATION_MAX_ATTEMPTS = 3
 
 
 def collection_resolver(collection: Collection, config: Config) -> Resolve:
@@ -273,11 +287,18 @@ class Album:
             self._identify.accepted()
             await self._settle_seed(now, context_before)
             return
-        # Either the budget is spent and no verdict is coming, or arbitration
-        # has run past what events can be withheld for. A held gap can't be
-        # proven spurious now, and emitting beats dropping a real one.
-        if self._identify.rejected(now):
-            await self._flush_pending_gap(now)
+        # A held gap cannot be proven spurious once nothing is coming to
+        # prove it with, and emitting a real gap late beats dropping it.
+        match self._identify.rejected(now):
+            case Retrying(attempts=attempts):
+                # Still arbitrating, but not for the whole budget.
+                if attempts >= _ARBITRATION_MAX_ATTEMPTS:
+                    await self._flush_pending_gap(now)
+            case GaveUp() | Waiting():
+                # No verdict is coming at all, or none for a long while.
+                await self._flush_pending_gap(now)
+            case None:
+                pass
 
     def _check_overrun(self, now: float) -> None:
         """Catch gapless track transitions the level signal doesn't show.

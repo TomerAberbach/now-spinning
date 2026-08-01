@@ -23,8 +23,10 @@ from record_keeper.identify.identification import (
 from record_keeper.identify.scheduler import (
     Answer,
     Context,
+    GaveUp,
     IdentifyScheduler,
     Pending,
+    Retrying,
 )
 
 IDENT = Identification(
@@ -124,19 +126,27 @@ async def test_a_rejected_answer_keeps_the_budget_moving() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
 
-    assert sched.rejected(now=20.0) is False  # retrying, hold the events
-    assert scheduled(sched).attempts == 1
+    outcome = sched.rejected(now=20.0)
+
+    assert outcome == Retrying(attempts=1, due=scheduled(sched).due)
     assert scheduled(sched).due > 20.0
 
 
-async def test_a_spent_budget_gives_up_and_releases_held_events() -> None:
+async def test_a_spent_budget_gives_up() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
-    for _ in range(Config().identify.identify_max_attempts - 1):
+    spent = Config().identify.identify_max_attempts
+    for _ in range(spent - 1):
         sched.rejected(now=20.0)
 
-    assert sched.rejected(now=20.0) is True
+    assert sched.rejected(now=20.0) == GaveUp(attempts=spent)
     assert sched.pending is None
+
+
+async def test_a_rejection_with_nothing_waiting_says_so() -> None:
+    sched = scheduler()
+
+    assert sched.rejected(now=20.0) is None
 
 
 async def test_a_suspended_identification_resumes_on_what_is_left() -> None:

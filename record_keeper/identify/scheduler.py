@@ -57,12 +57,6 @@ _RETRY_MAX_S = 45.0
 # still in it probably fails, but that beats never asking.
 _MAX_DEFERRALS = 3
 
-# Attempts a caller's held events wait for their arbitration before going out
-# anyway. Identification keeps trying past this, but the events can't be
-# withheld for the whole budget: a webhook minutes late is worse than one a
-# later match corrects.
-_ARBITRATION_MAX_ATTEMPTS = 3
-
 # A backstop, not the request's deadline: the identifier bounds its own call.
 # What this catches is the half behind it — a fuzzy match on a thread, which
 # cannot be interrupted — wedging identification for the rest of the side,
@@ -96,6 +90,33 @@ class _InFlight:
     attempt: int
     captured_at: float
     epoch: int
+
+
+@dataclass(frozen=True)
+class Retrying:
+    """The budget has more to spend, and the next attempt is due."""
+
+    attempts: int
+    due: float
+
+
+@dataclass(frozen=True)
+class GaveUp:
+    """The budget is spent. Nothing further is coming for this track."""
+
+    attempts: int
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """The service turned the request away; nothing until it lifts."""
+
+    until: float
+
+
+# What became of a rejected answer. A caller withholding anything on the
+# verdict decides for itself what each of these is worth waiting through.
+Rejection = Retrying | GaveUp | Waiting
 
 
 @dataclass(frozen=True)
@@ -334,31 +355,30 @@ class IdentifyScheduler:
         self._pending = None
         self._refusal = None
 
-    def rejected(self, now: float) -> bool:
-        """Book-keep a rejected answer.
+    def rejected(self, now: float) -> Rejection | None:
+        """Book-keep a rejected answer, and say what is left to expect.
 
-        Returns whether the caller's held events should go out now: either
-        the budget is spent and no verdict is coming, or arbitration has run
-        past what events can be withheld for.
+        ``None`` when nothing was waiting on this any more. What the caller
+        does with the rest — how long it is prepared to withhold something on
+        an arbitration that may never arrive — is the caller's to decide.
         """
         pending = self._pending
         if pending is None:
             self._refusal = None
-            return False  # nothing is waiting on this any more
+            return None
         refusal, self._refusal = self._refusal, None
         if refusal is not None:
             # The service turned the request away rather than answering it, so
             # the budget is untouched: an attempt spent on a call that reached
             # no fingerprint leaves the track unidentified once the refusal
-            # lifts. Nothing is coming for as long as it lasts, though, so a
-            # caller withholding events on this arbitration must stop.
+            # lifts.
             pending.due = now + refusal.retry_after_s
-            return True
+            return Waiting(until=pending.due)
         pending.attempts += 1
         if pending.attempts >= self._config.identify.identify_max_attempts:
             journal.write(records.IdentifyGaveUp(attempts=pending.attempts))
             self._pending = None
-            return True
+            return GaveUp(attempts=pending.attempts)
         # Growing spacing drifts later attempts past an intro that won't
         # fingerprint and into the track proper. The cap keeps the tail of a
         # long budget sampling regularly rather than trailing off.
@@ -366,7 +386,7 @@ class IdentifyScheduler:
             self._config.audio.sample_s * (1 + _RETRY_GROWTH * pending.attempts),
             _RETRY_MAX_S,
         )
-        return pending.attempts >= _ARBITRATION_MAX_ATTEMPTS
+        return Retrying(attempts=pending.attempts, due=pending.due)
 
     @staticmethod
     def _journal_error(flight: _InFlight) -> None:
