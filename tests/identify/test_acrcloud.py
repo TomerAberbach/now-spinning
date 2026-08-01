@@ -1,17 +1,10 @@
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
-import httpx2
 import pytest
 
 import record_keeper.identify.acrcloud as acrcloud
-from record_keeper.config import IdentifyConfig
-from record_keeper.identify.acrcloud import (
-    AcrClient,
-    build_signature,
-    parse_response,
-    refused,
-)
+from record_keeper.identify.acrcloud import build_signature, parse_response, refused
+from tests.fakes import acr_client_against
 
 
 def test_signature_matches_precomputed_hmac() -> None:
@@ -86,36 +79,9 @@ def test_service_level_rejections_are_refusals(code: int) -> None:
     assert refused({"status": {"code": code, "msg": "..."}}) == (code, "...")
 
 
-class FakeAcrEndpoint:
-    """Stands in for the ACR HTTP endpoint; counts the requests it serves."""
-
-    def __init__(self, payload: dict[str, Any]):
-        self._payload = payload
-        self.requests = 0
-
-    async def post(
-        self,
-        url: str,
-        data: dict[str, str],
-        files: dict[str, Any],
-    ) -> SimpleNamespace:
-        self.requests += 1
-        return SimpleNamespace(
-            raise_for_status=lambda: None, json=lambda: self._payload
-        )
-
-
-def client_against(payload: dict[str, Any]) -> tuple[AcrClient, FakeAcrEndpoint]:
-    endpoint = FakeAcrEndpoint(payload)
-    client = AcrClient(
-        IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
-    )
-    return client, endpoint
-
-
 async def test_a_refused_request_stops_further_calls() -> None:
     quota_exceeded = {"status": {"code": 3003, "msg": "limit exceeded"}}
-    client, endpoint = client_against(quota_exceeded)
+    client, endpoint = acr_client_against(quota_exceeded)
 
     results = [await client.identify(b"wav") for _ in range(5)]
 
@@ -125,7 +91,7 @@ async def test_a_refused_request_stops_further_calls() -> None:
 
 async def test_a_no_match_keeps_the_client_calling() -> None:
     no_result = {"status": {"code": 1001, "msg": "No result"}}
-    client, endpoint = client_against(no_result)
+    client, endpoint = acr_client_against(no_result)
 
     results = [await client.identify(b"wav") for _ in range(5)]
 
@@ -134,7 +100,7 @@ async def test_a_no_match_keeps_the_client_calling() -> None:
 
 
 async def test_a_refusal_reports_how_long_identification_is_paused() -> None:
-    client, _ = client_against({"status": {"code": 3003, "msg": "limit exceeded"}})
+    client, _ = acr_client_against({"status": {"code": 3003, "msg": "limit exceeded"}})
     assert client.cool_off_remaining_s == 0
 
     await client.identify(b"wav")

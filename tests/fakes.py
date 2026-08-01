@@ -8,8 +8,12 @@ than reaching into the album for what it just handed in.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import Any, cast
 
+import httpx2
 import numpy as np
 
 from record_keeper.analysis.album import Album, collection_resolver
@@ -20,7 +24,8 @@ from record_keeper.audio import Pcm
 from record_keeper.audio.capture import AudioSource
 from record_keeper.catalog.collection import InMemoryCollection, Match
 from record_keeper.catalog.durations import DurationCache
-from record_keeper.config import Config
+from record_keeper.config import Config, IdentifyConfig
+from record_keeper.identify.acrcloud import AcrClient
 from record_keeper.identify.identification import Identification
 from record_keeper.identify.scheduler import IdentifyScheduler
 from record_keeper.notify.sinks import EventDispatcher
@@ -130,6 +135,47 @@ class FakeIdentifier:
 
     async def identify(self, wav: bytes, /) -> Identification | None:
         return self._ident
+
+
+class FakeAcrEndpoint:
+    """Stands in for the ACR HTTP endpoint; counts the requests it serves."""
+
+    def __init__(self, payload: dict[str, Any]):
+        self._payload = payload
+        self.requests = 0
+
+    async def post(
+        self,
+        url: str,
+        data: dict[str, str],
+        files: dict[str, Any],
+    ) -> SimpleNamespace:
+        self.requests += 1
+        return SimpleNamespace(
+            raise_for_status=lambda: None, json=lambda: self._payload
+        )
+
+
+def acr_client_against(payload: dict[str, Any]) -> tuple[AcrClient, FakeAcrEndpoint]:
+    """A real client answering out of one canned ACR payload."""
+    endpoint = FakeAcrEndpoint(payload)
+    client = AcrClient(
+        IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
+    )
+    return client, endpoint
+
+
+async def wait_for_identify(scheduler: IdentifyScheduler) -> None:
+    """Wait for the call the scheduler has out, if it has one.
+
+    Reaches through to the task because the scheduler has no public way to say
+    "the answer has landed": ``take`` refuses to return anything until the task
+    is already done, so a test with no loop turning underneath it cannot get
+    there any other way.
+    """
+    flight = scheduler._in_flight  # noqa: SLF001
+    if flight is not None:
+        await asyncio.gather(flight.task, return_exceptions=True)
 
 
 class FakeCollection(InMemoryCollection):
