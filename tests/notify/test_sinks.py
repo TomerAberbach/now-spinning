@@ -47,19 +47,36 @@ async def test_failing_sink_does_not_reach_the_others() -> None:
 
 
 class UnstartableSink(CapturingSink):
-    async def start(self):
+    def __init__(self) -> None:
+        super().__init__()
+        self.stopped = False
+
+    async def start(self) -> None:
         raise RuntimeError("no panel on the bus")
+
+    async def stop(self) -> None:
+        self.stopped = True
 
 
 async def test_sink_that_cannot_start_does_not_take_the_session_with_it() -> None:
     healthy = CapturingSink()
     dispatcher = EventDispatcher([UnstartableSink(), healthy])
 
-    await dispatcher.start()
-    await dispatcher.dispatch(track_started())
+    async with dispatcher:
+        await dispatcher.dispatch(track_started())
 
     # A panel that fails to initialize is one output missing. Left to
     # propagate it kills the process before the loop starts, and the service
     # manager restarts into the same failure for as long as the hardware is
     # broken.
     assert healthy.seen == ["track_started"]
+
+
+async def test_sink_that_never_opened_is_not_asked_to_close() -> None:
+    broken = UnstartableSink()
+
+    async with EventDispatcher([broken]):
+        pass
+
+    # Closing something never opened is how one failure becomes two.
+    assert not broken.stopped

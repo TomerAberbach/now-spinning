@@ -20,6 +20,8 @@ result is allowed to land.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import TracebackType
+from typing import Self
 
 from .. import journal
 from ..catalog.collection import Collection, Match
@@ -646,16 +648,22 @@ class Album:
         await self._poll_run_out(now)
         journal.poll(now)
 
-    async def begin(self) -> None:
+    async def __aenter__(self) -> Self:
         """Open the source and the sinks, ready for the first :meth:`step`."""
         self._machine.start()
-        await self._reporter.start()
+        await self._reporter.__aenter__()
         journal.write(records.SessionRunning(state=self._machine.state.value))
+        return self
 
-    async def end(self) -> None:
-        """Close what :meth:`begin` opened, flushing the level trace."""
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close what the entry opened, flushing the level trace."""
         await self._identify.aclose()
         await self._held_identification.aclose()
         self._machine.flush()
         self._machine.stop()
-        await self._reporter.stop()
+        await self._reporter.__aexit__(exc_type, exc_value, traceback)

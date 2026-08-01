@@ -10,13 +10,10 @@ from record_keeper.audio.recorder import WavRecorder
 
 async def test_records_blocks_to_wav(tmp_path: Path) -> None:
     path = tmp_path / "session.wav"
-    recorder = WavRecorder(path, sample_rate=44100, channels=2)
-    await recorder.start()
-
     blocks = [np.full((100, 2), fill_value=i, dtype=np.int16) for i in (1, -2, 3000)]
-    for block in blocks:
-        recorder.on_block(block)
-    await recorder.stop()
+    async with WavRecorder(path, sample_rate=44100, channels=2) as recorder:
+        for block in blocks:
+            recorder.on_block(block)
 
     with wave.open(str(path), "rb") as wav:
         assert wav.getnchannels() == 2
@@ -31,25 +28,23 @@ async def test_records_blocks_to_wav(tmp_path: Path) -> None:
 
 async def test_mono_blocks_reshaped(tmp_path: Path) -> None:
     path = tmp_path / "mono.wav"
-    recorder = WavRecorder(path, sample_rate=8000, channels=1)
-    await recorder.start()
-    recorder.on_block(np.arange(50, dtype=np.int16))
-    await recorder.stop()
+    async with WavRecorder(path, sample_rate=8000, channels=1) as recorder:
+        recorder.on_block(np.arange(50, dtype=np.int16))
 
     with wave.open(str(path), "rb") as wav:
         assert wav.getnchannels() == 1
         assert wav.getnframes() == 50
 
 
-async def test_stop_drains_queued_blocks(tmp_path: Path) -> None:
+async def test_exit_drains_queued_blocks(tmp_path: Path) -> None:
     path = tmp_path / "drain.wav"
     recorder = WavRecorder(path, sample_rate=8000, channels=1)
     # Enqueue before the writer task starts, then stop immediately:
     # everything queued must still land in the file.
     recorder.on_block(np.ones(10, dtype=np.int16))
     recorder.on_block(np.ones(10, dtype=np.int16))
-    await recorder.start()
-    await recorder.stop()
+    async with recorder:
+        pass
 
     with wave.open(str(path), "rb") as wav:
         assert wav.getnframes() == 20

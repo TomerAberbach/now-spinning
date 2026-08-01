@@ -324,17 +324,13 @@ async def drive(
     session = Session(config, source, album)
 
     with thread.on_the_calling_thread():
-        async with collection:
-            await session.begin()
-            try:
-                for tick in range(len(levels)):
-                    clock["now"] = tick * block_s
-                    await session.step(clock["now"])
-                    await _settle()
-                    if source.finished:
-                        break
-            finally:
-                await session.end()
+        async with collection, session:
+            for tick in range(len(levels)):
+                clock["now"] = tick * block_s
+                await session.step(clock["now"])
+                await _settle()
+                if source.finished:
+                    break
 
     return sink, identifier, album.turntable_state
 

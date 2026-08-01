@@ -469,13 +469,24 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   that disagreement calls it agreement. `RefreshingCollection` takes an
   `InMemoryCollection` and `build_report` takes an `AsPublished` — a type only
   a Discogs fetch produces — so neither can be handed the overlaid view.
-- **A collection is entered, not started** (`__aenter__`/`__aexit__`, joined by
-  `__main__`'s `AsyncExitStack`). `stop()` is a coroutine and Python has no
-  async destructor, so a worker started in `__init__` would still need
+- **A scoped lifetime is entered, not started** (`__aenter__`/`__aexit__`,
+  joined by `__main__`'s `AsyncExitStack`). `stop()` is a coroutine and Python
+  has no async destructor, so a worker started in `__init__` would still need
   releasing by hand — the asymmetric half of RAII. Construction stays
-  loop-free, which is what lets a test build one with no loop running. Two
-  rules follow. A replay builds **no** refresh layer (`_kept_current`), because
-  entering one reaches `fetch_new_releases` and a replay is offline. And
+  loop-free, which is what lets a test build one with no loop running. A
+  `Collection`, a `Session`, an `Album`, a `PlaybackReporter`, an
+  `EventDispatcher` and a `WavRecorder` are all entered, because each is
+  acquired and released in one scope by one caller and every release has to
+  survive the error path. What stays a method pair is what fails one of those:
+  an `AudioSource` is started through three forwarding layers and released by
+  none of them, an `EventSink`'s release takes a grace period `__aexit__`
+  cannot carry, and a `Display` has a deliberate don't-close path when a
+  refresh outlives its grace. `aclose()` alone — an `Identifier`, an
+  `IdentifyScheduler`, an `OwnedClient` — is release without acquisition, and
+  an `OwnedClient` in particular must not read as owning a borrowed client.
+  Two rules follow for a collection. A replay builds **no** refresh layer
+  (`_kept_current`), because entering one reaches `fetch_new_releases` and a
+  replay is offline. And
   `request_additions()` answers with the generation to wait past, or `None`
   when nothing will come of the request, because a bare yes is a promise an
   implementation can make without being able to keep it: a caller told yes

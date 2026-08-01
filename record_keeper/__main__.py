@@ -299,8 +299,7 @@ async def _start_background_pieces(
     """Start what outlives a single step, each released on the way back out."""
     stack.push_async_callback(identifier.aclose)
     if recorder is not None:
-        await recorder.start()
-        stack.push_async_callback(recorder.stop)
+        await stack.enter_async_context(recorder)
     await stack.enter_async_context(collection)
 
 

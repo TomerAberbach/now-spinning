@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from types import TracebackType
+from typing import Self
 
 from ..notify.sinks import EventDispatcher
 from ..playback import (
@@ -54,13 +56,19 @@ class PlaybackReporter:
         self._track_open = False
         self._playing = False
 
-    async def start(self) -> None:
+    async def __aenter__(self) -> Self:
         """Open the sinks, ready to be told things."""
-        await self._events.start()
+        await self._events.__aenter__()
+        return self
 
-    async def stop(self) -> None:
-        """Close what :meth:`start` opened."""
-        await self._events.stop()
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close them, and finish what they had in flight."""
+        await self._events.__aexit__(exc_type, exc_value, traceback)
 
     async def report(self, transition: Transition, now: float) -> None:
         """Report what a transition means, in the vocabulary the sinks use."""

@@ -20,6 +20,8 @@ import queue
 import threading
 import wave
 from pathlib import Path
+from types import TracebackType
+from typing import Self
 
 import numpy as np
 
@@ -27,6 +29,10 @@ from .. import journal
 from ..journal import records
 from ..thread import to_thread
 from . import Pcm
+
+# How long the exit waits for the queue to drain and the header to be
+# finalized before leaving the thread to finish on its own.
+_DRAIN_GRACE_S = 5.0
 
 
 class WavRecorder:
@@ -45,18 +51,25 @@ class WavRecorder:
         """Enqueue a copy of a captured block. Safe on the callback thread."""
         self._queue.put(np.asarray(block, dtype=np.int16).copy())
 
-    async def start(self) -> None:
-        if self._worker is not None:
-            return
-        self._stop.clear()
-        self._worker = asyncio.create_task(to_thread(self._drain), name="wav-recorder")
-        journal.write(records.RecordingStarted(path=str(self._path)))
+    async def __aenter__(self) -> Self:
+        if self._worker is None:
+            self._stop.clear()
+            self._worker = asyncio.create_task(
+                to_thread(self._drain), name="wav-recorder"
+            )
+            journal.write(records.RecordingStarted(path=str(self._path)))
+        return self
 
-    async def stop(self, *, timeout: float = 5.0) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self._stop.set()
         if self._worker is not None:
             try:
-                await asyncio.wait_for(self._worker, timeout)
+                await asyncio.wait_for(self._worker, _DRAIN_GRACE_S)
             except Exception:
                 # Only the waiting gave up; the thread still owns the file and
                 # closes it on its own. A file that would not close in time is

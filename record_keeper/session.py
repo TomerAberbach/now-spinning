@@ -12,6 +12,8 @@ import asyncio
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from types import TracebackType
+from typing import Self
 
 from . import journal
 from .analysis.album import Album, collection_resolver
@@ -96,15 +98,21 @@ class Session:
     def stop(self) -> None:
         self._running = False
 
-    async def begin(self) -> None:
+    async def __aenter__(self) -> Self:
         """Open the source and the sinks, ready for the first :meth:`step`."""
-        await self._album.begin()
+        await self._album.__aenter__()
         self._running = True
+        return self
 
-    async def end(self) -> None:
-        """Close what :meth:`begin` opened."""
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close what the entry opened."""
         self._running = False
-        await self._album.end()
+        await self._album.__aexit__(exc_type, exc_value, traceback)
 
     async def step(
         self, now: float, *, heartbeat: Callable[[], None] | None = None
@@ -118,8 +126,7 @@ class Session:
 
     async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
         pacer = _Pacer(self._config.audio.block_ms / 1000.0)
-        await self.begin()
-        try:
+        async with self:
             while self._running:
                 await self.step(time.monotonic(), heartbeat=heartbeat)
                 # A device that stopped delivering leaves the ring holding its
@@ -133,8 +140,6 @@ class Session:
                     journal.write(records.SourceExhausted())
                     break
                 await pacer.wait_for_next_block()
-        finally:
-            await self.end()
 
 
 class _Pacer:

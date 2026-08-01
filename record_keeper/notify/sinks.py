@@ -20,6 +20,8 @@ from __future__ import annotations
 import traceback
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
+from types import TracebackType
+from typing import Self
 
 from .. import journal
 from ..journal import records
@@ -56,21 +58,36 @@ class EventDispatcher:
 
     def __init__(self, sinks: Sequence[EventSink]):
         self._sinks = list(sinks)
+        # The sinks that opened, in the order they did, so the exit closes
+        # those and only those. A sink whose start raised owns nothing to
+        # release, and asking it to close something it never opened is how a
+        # failure to initialize becomes a second failure on the way out.
+        self._opened: list[EventSink] = []
 
-    async def start(self) -> None:
-        # Isolated like handle() and stop(): a sink that cannot open its device
-        # is one output missing, not a reason for the session not to run. Left
-        # to propagate, a panel that fails to initialize takes the process down
-        # before the loop starts, and the service manager restarts it into the
-        # same failure for as long as the hardware stays broken.
+    async def __aenter__(self) -> Self:
+        # Isolated like handle() and the exit: a sink that cannot open its
+        # device is one output missing, not a reason for the session not to
+        # run. Left to propagate, a panel that fails to initialize takes the
+        # process down before the loop starts, and the service manager
+        # restarts it into the same failure for as long as the hardware stays
+        # broken.
         for sink in self._sinks:
             try:
                 await sink.start()
             except Exception as error:
                 self._failed(sink, "start", error)
+            else:
+                self._opened.append(sink)
+        return self
 
-    async def stop(self) -> None:
-        for sink in reversed(self._sinks):
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        while self._opened:
+            sink = self._opened.pop()
             try:
                 await sink.stop()
             except Exception as error:
