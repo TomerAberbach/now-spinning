@@ -8,6 +8,7 @@ from record_keeper.identify.identification import (
     ClipUnusable,
     NoMatch,
     Refused,
+    Unreachable,
 )
 from tests.fakes import acr_client_against
 
@@ -114,6 +115,17 @@ async def test_a_clip_the_service_cannot_use_is_not_a_no_match() -> None:
 
     assert all(isinstance(outcome, ClipUnusable) for outcome in outcomes)
     assert endpoint.requests == 2
+
+
+async def test_a_response_with_no_status_code_is_not_a_refusal() -> None:
+    # A garbled body is a response we cannot read, not a service turning us
+    # away, and treating it as one stopped identification for ten minutes.
+    client, endpoint = acr_client_against({"status": {"msg": "???"}})
+
+    outcomes = [await client.identify(b"wav") for _ in range(3)]
+
+    assert all(isinstance(outcome, Unreachable) for outcome in outcomes)
+    assert endpoint.requests == 3
 
 
 async def test_a_refusal_reports_how_long_identification_is_paused() -> None:

@@ -83,6 +83,18 @@ def _fields(value: Any) -> dict[str, Any]:
     return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
 
 
+def status_code(payload: dict[str, Any]) -> int | None:
+    """The status code ACR answered with, or ``None`` if it sent none.
+
+    A body carrying no integer code is not an answer about anything: it is a
+    response we cannot read, which is a different thing from a service that
+    read the request and turned it down.
+    """
+    status: dict[str, Any] = payload.get("status") or {}
+    code = status.get("code")
+    return code if isinstance(code, int) else None
+
+
 def refused(payload: dict[str, Any]) -> tuple[int, str] | None:
     """The (code, message) of a response ACR refused to serve, else ``None``.
 
@@ -91,13 +103,11 @@ def refused(payload: dict[str, Any]) -> tuple[int, str] | None:
     a server error — means the request never got as far as the fingerprint,
     and calling again with different audio won't help.
     """
-    status: dict[str, Any] = payload.get("status") or {}
-    code = status.get("code")
-    if code in (_SUCCESS, _NO_RESULT) or code in _AUDIO_REJECTED:
+    code = status_code(payload)
+    if code is None or code in (_SUCCESS, _NO_RESULT) or code in _AUDIO_REJECTED:
         return None
-    # A body malformed enough to carry no code is still not an answer.
-    reported = code if isinstance(code, int) else _NO_CODE
-    return (reported, str(status.get("msg", "")))
+    status: dict[str, Any] = payload.get("status") or {}
+    return (code, str(status.get("msg", "")))
 
 
 def _audio_rejection(payload: dict[str, Any]) -> int | None:
@@ -223,6 +233,12 @@ class AcrClient:
             # the endpoint raised on, a body that isn't JSON, or too long.
             self._journal_response(started, matched=False, raw={"error": repr(error)})
             return Unreachable(error=repr(error))
+        if status_code(payload) is None:
+            # A 200 whose body carries no code we can read. Not an answer, and
+            # not a refusal either: treating it as one would stop
+            # identification for ten minutes over a garbled response.
+            self._journal_response(started, matched=False, raw=payload)
+            return Unreachable(error="no status code in response")
         rejection = refused(payload)
         if rejection is not None:
             self._journal_response(started, matched=False, raw=payload)
