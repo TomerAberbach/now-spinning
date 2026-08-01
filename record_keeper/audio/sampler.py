@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import wave
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -28,7 +28,8 @@ def downmix_mono(frame: NDArray[Any]) -> Pcm:
     """Average channels into a single int16 mono column."""
     if frame.ndim == 1:
         return frame.astype(np.int16)
-    return np.round(frame.astype(np.float64).mean(axis=1)).astype(np.int16)
+    mono: NDArray[np.float64] = frame.astype(np.float64).mean(axis=1)
+    return np.round(mono).astype(np.int16)
 
 
 def lowpass(
@@ -45,7 +46,11 @@ def lowpass(
     # Slice the full convolution rather than asking for "same": that mode
     # returns the longer of the two inputs, so a clip shorter than the kernel
     # would come back longer than it went in.
-    filtered = np.convolve(mono.astype(np.float64), kernel, mode="full")
+    # numpy's stubs widen convolve's result to complex; both inputs here are
+    # real, so the output is too.
+    filtered = cast(
+        "NDArray[np.float64]", np.convolve(mono.astype(np.float64), kernel, mode="full")
+    )
     lead = (_ANTIALIAS_TAPS - 1) // 2
     return filtered[lead : lead + mono.shape[0]]
 
