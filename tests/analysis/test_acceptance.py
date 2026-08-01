@@ -35,7 +35,7 @@ def _verdict(
     score: float, *, match: Match | None, playhead: NowPlaying | None = None
 ) -> Accepted | NotInCollection | object:
     answer = Answer(
-        ident=replace(IDENT, score=score), match=match, attempt=0, captured_at=0.0
+        ident=replace(IDENT, score=score), resolved=match, attempt=0, captured_at=0.0
     )
     return verdict_for(answer, config=_CONFIG, playhead=playhead)
 
@@ -76,7 +76,9 @@ def test_a_confident_fingerprint_no_release_matched_is_not_in_collection() -> No
 
 
 def test_no_fingerprint_at_all_is_rejected() -> None:
-    answer = Answer(ident=None, match=None, attempt=0, captured_at=0.0)
+    answer: Answer[Match] = Answer(
+        ident=None, resolved=None, attempt=0, captured_at=0.0
+    )
     assert not isinstance(verdict_for(answer, config=_CONFIG, playhead=None), Accepted)
 
 

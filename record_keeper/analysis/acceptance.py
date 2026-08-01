@@ -57,10 +57,10 @@ Verdict = Accepted | NotInCollection | Rejected
 
 
 def verdict_for(
-    answer: Answer, *, config: IdentifyConfig, playhead: NowPlaying | None
+    answer: Answer[Match], *, config: IdentifyConfig, playhead: NowPlaying | None
 ) -> Verdict:
     """What an identification amounts to, given where the needle is."""
-    ident, match = answer.ident, answer.match
+    ident, match = answer.ident, answer.resolved
     if ident is None:
         journal.write(records.IdentifyNoMatch(attempt=answer.attempt + 1))
         return Rejected()

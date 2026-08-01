@@ -25,10 +25,9 @@ import asyncio
 import traceback
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
-from typing import TypeAlias
+from typing import Generic, TypeAlias, TypeVar, cast
 
 from .. import journal
-from ..catalog.collection import Match
 from ..config import Config
 from ..epoch import Epoch
 from ..journal import records
@@ -67,10 +66,12 @@ _TASK_BACKSTOP_S = 120.0
 # Where local tracking expects an identification to land: an ambiguous
 # fingerprint defers to it rather than to the playhead's later position.
 Context: TypeAlias = "tuple[int, int] | None"
-# Matching a fingerprint against the collection. Supplied by the caller, so
-# the schedule contains nothing about what a collection is while the match
-# still happens inside the task, off the loop.
-Resolve: TypeAlias = "Callable[[Identification, Context], Awaitable[Match | None]]"
+# What a fingerprint is worth looking up against, whatever that is. The
+# caller supplies both the lookup and the type it produces, so the schedule
+# can run it inside the task, off the loop, while containing nothing about
+# what it is running.
+_Resolved = TypeVar("_Resolved")
+Resolve: TypeAlias = "Callable[[Identification, Context], Awaitable[_Resolved | None]]"
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,7 @@ class Pending:
 class _InFlight:
     """An identification out on the network, and what it was asked about."""
 
-    task: asyncio.Task[tuple[IdentifyOutcome, Match | None]]
+    task: asyncio.Task[tuple[IdentifyOutcome, object | None]]
     attempt: int
     captured_at: float
     epoch: int
@@ -126,20 +127,22 @@ Rejection = Retrying | GaveUp | Waiting
 
 
 @dataclass(frozen=True)
-class Answer:
+class Answer(Generic[_Resolved]):
     """What came back, and what it was asked about.
 
-    ``captured_at`` is the only correct anchor for anything the answer places
-    in time. The moment it arrived is a round trip too late.
+    ``resolved`` is whatever the caller's own lookup made of the fingerprint;
+    the schedule carries it without reading it. ``captured_at`` is the only
+    correct anchor for anything the answer places in time — the moment it
+    arrived is a round trip too late.
     """
 
     ident: Identification | None
-    match: Match | None
+    resolved: _Resolved | None
     attempt: int
     captured_at: float
 
 
-class IdentifyScheduler:
+class IdentifyScheduler(Generic[_Resolved]):
     """An identify call's lifecycle: due, in flight, retried, given up on."""
 
     def __init__(
@@ -148,7 +151,7 @@ class IdentifyScheduler:
         identifier: Identifier,
         *,
         clip: Callable[[float], bytes],
-        resolve: Resolve,
+        resolve: Resolve[_Resolved],
         epoch: Epoch,
     ):
         self._config = config
@@ -334,7 +337,7 @@ class IdentifyScheduler:
 
     async def _ask(
         self, wav: bytes, prefer: tuple[int, int] | None
-    ) -> tuple[IdentifyOutcome, Match | None]:
+    ) -> tuple[IdentifyOutcome, _Resolved | None]:
         """The whole round trip: fingerprint the clip, then resolve it.
 
         Both halves are slow, one on the network and one a fuzzy match over
@@ -361,7 +364,7 @@ class IdentifyScheduler:
         if flight is not None:
             await asyncio.gather(flight.task, return_exceptions=True)
 
-    def take(self) -> Answer | None:
+    def take(self) -> Answer[_Resolved] | None:
         """The answer to an identification that has come back, if any."""
         flight = self._in_flight
         if flight is None or not flight.task.done():
@@ -373,12 +376,12 @@ class IdentifyScheduler:
             journal.write(records.WorkStale(work="identify", reason="epoch"))
             return None
         try:
-            outcome, match = flight.task.result()
+            outcome, resolved = flight.task.result()
         except TimeoutError:
             journal.write(
                 records.WorkTimedOut(work="identify", waited_s=_TASK_BACKSTOP_S)
             )
-            outcome, match = Unreachable(error="timed out"), None
+            outcome, resolved = Unreachable(error="timed out"), None
         except asyncio.CancelledError:
             return None
         if isinstance(outcome, Refused):
@@ -389,7 +392,7 @@ class IdentifyScheduler:
             self._refusal = outcome
         return Answer(
             ident=outcome.identification if isinstance(outcome, Matched) else None,
-            match=match,
+            resolved=cast("_Resolved | None", resolved),
             attempt=flight.attempt,
             captured_at=flight.captured_at,
         )

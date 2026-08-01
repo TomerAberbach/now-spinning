@@ -59,7 +59,7 @@ _RUN_OUT_CONFIRM_S = 12.0
 _ARBITRATION_MAX_ATTEMPTS = 3
 
 
-def collection_resolver(collection: Collection, config: Config) -> Resolve:
+def collection_resolver(collection: Collection, config: Config) -> Resolve[Match]:
     """How the identify task turns a fingerprint into a release and a track.
 
     Runs inside that task rather than on the loop, because the fuzzy match is
@@ -120,7 +120,7 @@ class Album:
         config: Config,
         machine: StateMachine,
         tracker: Tracker,
-        identify: IdentifyScheduler,
+        identify: IdentifyScheduler[Match],
         collection: Collection,
         events: EventDispatcher,
         epoch: Epoch,
@@ -153,7 +153,7 @@ class Album:
 
     # -- identification -------------------------------------------------------
 
-    async def _accept_identification(self, answer: Answer) -> bool:
+    async def _accept_identification(self, answer: Answer[Match]) -> bool:
         """Weigh the answer and seed the tracker. Returns success.
 
         Runs on the loop, so everything it consults (the playhead, the held

@@ -12,6 +12,7 @@ the next attempt waits out however long the service asked for.
 
 from __future__ import annotations
 
+from record_keeper.catalog.collection import Match
 from record_keeper.config import Config
 from record_keeper.epoch import Epoch
 from record_keeper.identify.identification import Identification
@@ -22,14 +23,14 @@ _QUOTA_EXCEEDED = {"status": {"code": 3003, "msg": "limit exceeded"}}
 _NO_RESULT = {"status": {"code": 1001, "msg": "No result"}}
 
 
-def _scheduler_over(client: object) -> IdentifyScheduler:
-    async def resolve(ident: Identification, prefer: Context) -> None:
+def _scheduler_over(client: object) -> IdentifyScheduler[Match]:
+    async def resolve(ident: Identification, prefer: Context) -> Match | None:
         return None
 
     def clip(seconds: float) -> bytes:
         return b"wav"
 
-    return IdentifyScheduler(
+    return IdentifyScheduler[Match](
         Config(),
         client,  # pyright: ignore[reportArgumentType]
         clip=clip,
@@ -38,7 +39,7 @@ def _scheduler_over(client: object) -> IdentifyScheduler:
     )
 
 
-async def _attempt(sched: IdentifyScheduler, now: float) -> None:
+async def _attempt(sched: IdentifyScheduler[Match], now: float) -> None:
     """One whole attempt: the clip out, the answer back, the book-keeping."""
     await sched.poll(now, playing=True, prefer=None)
     await sched.wait_for_answer()
@@ -46,12 +47,12 @@ async def _attempt(sched: IdentifyScheduler, now: float) -> None:
         sched.rejected(now)
 
 
-def _due(sched: IdentifyScheduler) -> float:
+def _due(sched: IdentifyScheduler[Match]) -> float:
     assert sched.pending is not None
     return sched.pending.due
 
 
-def _attempts(sched: IdentifyScheduler) -> int:
+def _attempts(sched: IdentifyScheduler[Match]) -> int:
     assert sched.pending is not None
     return sched.pending.attempts
 
@@ -60,7 +61,7 @@ def _attempts(sched: IdentifyScheduler) -> int:
 _REFUSED_AT = Config().audio.sample_s
 
 
-async def _refused_once() -> tuple[IdentifyScheduler, FakeAcrEndpoint]:
+async def _refused_once() -> tuple[IdentifyScheduler[Match], FakeAcrEndpoint]:
     client, endpoint = acr_client_against(_QUOTA_EXCEEDED)
     sched = _scheduler_over(client)
     sched.schedule(0.0, "needle_down")

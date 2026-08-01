@@ -53,14 +53,14 @@ def scheduler(
     *,
     match: Match | None = None,
     epoch: Epoch | None = None,
-) -> IdentifyScheduler:
+) -> IdentifyScheduler[Match]:
     async def resolve(ident: Identification, prefer: Context) -> Match | None:
         return match
 
     def clip(seconds: float) -> bytes:
         return b"wav"
 
-    return IdentifyScheduler(
+    return IdentifyScheduler[Match](
         Config(),
         identifier or _Identifier(),
         clip=clip,
@@ -69,20 +69,20 @@ def scheduler(
     )
 
 
-def answered(sched: IdentifyScheduler) -> Answer:
+def answered(sched: IdentifyScheduler[Match]) -> Answer[Match]:
     """The answer waiting on the scheduler."""
     answer = sched.take()
     assert answer is not None
     return answer
 
 
-def scheduled(sched: IdentifyScheduler) -> Pending:
+def scheduled(sched: IdentifyScheduler[Match]) -> Pending:
     """The identification the scheduler is holding."""
     assert sched.pending is not None
     return sched.pending
 
 
-async def settle(sched: IdentifyScheduler) -> None:
+async def settle(sched: IdentifyScheduler[Match]) -> None:
     await sched.wait_for_answer()
 
 

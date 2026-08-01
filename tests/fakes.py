@@ -220,7 +220,7 @@ class AlbumUnderTest:
     album: Album
     machine: StateMachine
     tracker: Tracker
-    identify: IdentifyScheduler
+    identify: IdentifyScheduler[Match]
     epoch: Epoch
     collection: FakeCollection
     identifier: FakeIdentifier
@@ -256,7 +256,7 @@ def album(
     machine = StateMachine(config.state, Signal(config, source))
     tracker = Tracker()
     epoch = Epoch()
-    identify = IdentifyScheduler(
+    identify = IdentifyScheduler[Match](
         config,
         identifier,
         clip=machine.clip,
