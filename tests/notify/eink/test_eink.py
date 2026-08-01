@@ -3,6 +3,7 @@
 import asyncio
 import random
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -13,12 +14,14 @@ from PIL.ImageDraw import ImageDraw
 
 from record_keeper.config import EinkConfig
 from record_keeper.events.playback import (
+    NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
+    UpNext,
 )
 from record_keeper.events.turntable import State
 from record_keeper.notify.eink import (
@@ -71,30 +74,34 @@ from record_keeper.notify.eink.typeset import (
 
 pytest.importorskip("PIL")
 
-PLAYING_CONTEXT: dict[str, Any] = {
-    "artist": "Bill Evans",
-    "release_title": "Sunday at the Village Vanguard",
-    "discogs_release_id": 1,
-    "side": "A",
-    "track_position": "A2",
-    "track_index": 2,
-    "track_title": "Gloria's Step",
-    "play_offset_ms": 90_000,
-    "duration_ms": 360_000,
-    "next_track": {
-        "side": "A",
-        "track_position": "A3",
-        "track_index": 3,
-        "track_title": "My Man's Gone Now",
-        "duration_ms": 380_000,
-    },
-}
+UP_NEXT = UpNext(
+    side="A",
+    track_position="A3",
+    track_index=3,
+    track_title="My Man's Gone Now",
+    duration_ms=380_000,
+)
+PLAYING_CONTEXT = NowPlayingSnapshot(
+    artist="Bill Evans",
+    release_title="Sunday at the Village Vanguard",
+    discogs_release_id=1,
+    side="A",
+    track_position="A2",
+    track_index=2,
+    track_title="Gloria's Step",
+    play_offset_ms=90_000,
+    duration_ms=360_000,
+    fingerprint_id=None,
+    match_score=None,
+    cover_image=None,
+    next_track=UP_NEXT,
+)
 
 
 def playing_event(**overrides: Any) -> TrackIdentified:
     return TrackIdentified(
         occurred_at=datetime.now(UTC),
-        now_playing={**PLAYING_CONTEXT, **overrides},
+        now_playing=replace(PLAYING_CONTEXT, **overrides),
     )
 
 
@@ -278,7 +285,7 @@ def test_no_field_can_overrun_the_margin(field: str) -> None:
     # The artist is letter-spaced, so measuring it as a plain string
     # under-reads its width and it used to run off the panel.
     long = "Nick Cave and the Bad Seeds featuring the London Session Orchestra"
-    value = {**PLAYING_CONTEXT["next_track"], "track_title": long}
+    value = replace(UP_NEXT, track_title=long)
     image = (
         Renderer(960, 680, config=EinkConfig())
         .frame(card(**{field: long if field != "next_track" else value}))

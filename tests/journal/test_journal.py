@@ -55,8 +55,7 @@ def _sample(annotation: Any) -> Any:
         int: 1,
         float: 1.0,
         bool: True,
-        # Shaped like a now_playing snapshot, the one dict a message reads into.
-        dict: {"track_position": "A1", "track_title": "Mama Bling"},
+        dict: {"x": "y"},
     }[origin or annotation]
 
 

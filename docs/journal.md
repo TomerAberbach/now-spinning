@@ -284,7 +284,7 @@ session again without reaching Discogs.
 
 | kind | level | payload |
 | --- | --- | --- |
-| `event.dispatched` | info | `event`, `at`, `now_playing` |
+| `event.dispatched` | info | `event`, `at`, `track_position`, `track_title` |
 | `sink.failed` | error | `sink`, `phase`, `error` |
 | `webhook.posted` | debug | `event`, `attempt` |
 | `webhook.dropped` | warning | `event`, `attempts` |

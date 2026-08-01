@@ -19,6 +19,7 @@ one would only prove the layout survives text nobody will ever play.
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from random import Random
 from typing import Any, cast
@@ -31,12 +32,14 @@ from PIL.Image import Image
 
 from record_keeper.config import EinkConfig
 from record_keeper.events.playback import (
+    NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
+    UpNext,
 )
 from record_keeper.events.turntable import State
 from record_keeper.notify.eink import Held, Renderer, screen_for
@@ -55,31 +58,34 @@ def _track(
     title: str,
     duration_ms: int | None,
     *,
-    next_track: dict[str, Any] | None = None,
+    next_track: UpNext | None = None,
     play_offset_ms: int = 0,
-) -> dict[str, Any]:
-    return {
-        "artist": artist,
-        "release_title": album,
-        "discogs_release_id": 1,
-        "side": position[:1] if position[:1].isalpha() else "",
-        "track_position": position,
-        "track_index": index,
-        "track_title": title,
-        "duration_ms": duration_ms,
-        "play_offset_ms": play_offset_ms,
-        "next_track": next_track,
-    }
+) -> NowPlayingSnapshot:
+    return NowPlayingSnapshot(
+        artist=artist,
+        release_title=album,
+        discogs_release_id=1,
+        side=position[:1] if position[:1].isalpha() else "",
+        track_position=position,
+        track_index=index,
+        track_title=title,
+        play_offset_ms=play_offset_ms,
+        duration_ms=duration_ms,
+        fingerprint_id=None,
+        match_score=None,
+        cover_image=None,
+        next_track=next_track,
+    )
 
 
-def _up_next(position: str, index: int, title: str, duration_ms: int) -> dict[str, Any]:
-    return {
-        "side": position[:1] if position[:1].isalpha() else "",
-        "track_position": position,
-        "track_index": index,
-        "track_title": title,
-        "duration_ms": duration_ms,
-    }
+def _up_next(position: str, index: int, title: str, duration_ms: int) -> UpNext:
+    return UpNext(
+        side=position[:1] if position[:1].isalpha() else "",
+        track_position=position,
+        track_index=index,
+        track_title=title,
+        duration_ms=duration_ms,
+    )
 
 
 # Bill Evans Trio — Sunday at the Village Vanguard (Riverside, 1961). The
@@ -257,9 +263,9 @@ class _LongestVerb:
         return max(options, key=len)
 
 
-def _playing(track: dict[str, Any], **overrides: Any) -> PlaybackEvent:
+def _playing(track: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
     return TrackIdentified(
-        occurred_at=datetime.now(UTC), now_playing={**track, **overrides}
+        occurred_at=datetime.now(UTC), now_playing=replace(track, **overrides)
     )
 
 
@@ -389,6 +395,6 @@ def test_labels_are_unique() -> None:
 def test_the_straining_releases_are_still_the_long_ones() -> None:
     # Each case is named for the strain it puts on the layout; a release swapped
     # for a shorter one would leave the name describing a screen it no longer is.
-    assert len(_KARN_EVIL["release_title"]) > len(_COURT_LP) > len(_VANGUARD)
-    assert len(_CHEEK["artist"]) > len(_FLY_ME["artist"]) > len(_EVANS)
-    assert len(_BLACK_HAWK["track_title"]) > len(_COURT["track_title"])
+    assert len(_KARN_EVIL.release_title) > len(_COURT_LP) > len(_VANGUARD)
+    assert len(_CHEEK.artist) > len(_FLY_ME.artist) > len(_EVANS)
+    assert len(_BLACK_HAWK.track_title) > len(_COURT.track_title)

@@ -1,9 +1,8 @@
 """What the panel shows, parsed from an event once.
 
-An event's ``now_playing`` is the webhook payload's dict: every key optional.
 Parsing an event into one of the screens below — once, as it arrives — is what
 lets the rest of the module ask a screen what it draws instead of re-deriving
-that from a dict of maybes.
+that from the event's ``now_playing`` at every repaint.
 
 Every event maps to exactly one kind of screen: a :class:`Card` for a track the
 panel can name, a :class:`Status` for the screens with only an icon and a
@@ -19,9 +18,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any
 
 from ...events.playback import (
+    NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
@@ -195,45 +194,43 @@ def signature(screen: Screen) -> tuple[Screen, str | None]:
     return (content_key(screen), progress.shown_elapsed if progress else None)
 
 
-def _card(np: dict[str, Any]) -> Card:
-    side = np.get("side") or ""
-    position = np.get("track_position") or ""
-    index = np.get("track_index")
-    duration = np.get("duration_ms")
+def _card(np: NowPlayingSnapshot) -> Card:
+    side = np.side
     return Card(
-        title=np.get("track_title") or "",
-        artist=np.get("artist") or None,
-        album=np.get("release_title") or None,
+        title=np.track_title,
+        artist=np.artist or None,
+        album=np.release_title or None,
         side=side,
         # A tracklist numbered straight through rather than by side carries no
         # side letter, and the header is then the number alone — it must not
         # stand in for a side the track never had.
-        number=position.removeprefix(side) or (str(index) if index else ""),
-        progress=Progress(np.get("play_offset_ms") or 0, duration)
-        if duration
+        number=np.track_position.removeprefix(side)
+        or (str(np.track_index) if np.track_index else ""),
+        progress=Progress(np.play_offset_ms, np.duration_ms)
+        if np.duration_ms
         else None,
         up_next=_up_next(np, side),
     )
 
 
-def _up_next(np: dict[str, Any], side: str) -> str | None:
+def _up_next(np: NowPlayingSnapshot, side: str) -> str | None:
     """The title of the track that follows this one on this side, if any.
 
     A next track on another side isn't what comes next: the side runs out
     first, and someone has to get up and flip it.
     """
-    nxt = np.get("next_track")
-    if not nxt or (nxt.get("side") or side) != side:
+    nxt = np.next_track
+    if nxt is None or (nxt.side or side) != side:
         return None
-    return nxt.get("track_title") or ""
+    return nxt.track_title
 
 
 def _last_played(context: PlaybackEvent | None) -> LastPlayed | None:
-    np = getattr(context, "now_playing", None) if context is not None else None
-    if not np:
+    if not isinstance(context, TrackIdentified):
         return None
+    np = context.now_playing
     return LastPlayed(
-        position=np.get("track_position") or "",
-        title=np.get("track_title") or "",
-        artist=np.get("artist") or None,
+        position=np.track_position,
+        title=np.track_title,
+        artist=np.artist or None,
     )

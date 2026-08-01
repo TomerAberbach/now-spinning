@@ -925,19 +925,14 @@ class EventDispatched(Record):
     kind = "event.dispatched"
     event: str
     at: str
-    now_playing: dict[str, Any] | None = None
+    track_position: str | None = None
+    track_title: str | None = None
 
     def message(self) -> str:
         line = f"Event {self.event}"
-        if self.now_playing is None:
+        if self.track_position is None or self.track_title is None:
             return line
-        return (
-            line
-            + ": "
-            + track_label(
-                self.now_playing["track_position"], self.now_playing["track_title"]
-            )
-        )
+        return line + ": " + track_label(self.track_position, self.track_title)
 
 
 @dataclass(frozen=True)

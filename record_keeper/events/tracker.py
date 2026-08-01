@@ -12,13 +12,13 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, replace
 from enum import Enum, auto
-from typing import Any
 
 from .. import journal
 from ..catalog.collection import Match
 from ..catalog.release import Release, Track
 from ..identify.identification import Identification
 from ..journal import records
+from .playback import NowPlayingSnapshot, UpNext
 
 
 @dataclass
@@ -39,34 +39,34 @@ class NowPlaying:
     # advances tracks locally.
     duration_seeded: bool = False
 
-    def snapshot(self, *, play_offset_ms: int) -> dict[str, Any]:
-        """A JSON-ready view for webhook payloads."""
+    def snapshot(self, *, play_offset_ms: int) -> NowPlayingSnapshot:
+        """A frozen view of this context at one playhead moment."""
         nxt = self.release.track_after(self.track)
-        return {
-            "artist": self.release.artist,
-            "release_title": self.release.title,
-            "discogs_release_id": self.release.discogs_id,
-            "side": self.track.side,
-            "track_position": self.track.position,
-            "track_index": self.track.index,
-            "track_title": self.track.title,
-            "play_offset_ms": play_offset_ms,
-            "duration_ms": self.track.duration_ms,
-            "fingerprint_id": self.fingerprint_id,
-            "match_score": self.match_score,
-            "cover_image": self.release.cover_image,
-            "next_track": (
-                {
-                    "side": nxt.side,
-                    "track_position": nxt.position,
-                    "track_index": nxt.index,
-                    "track_title": nxt.title,
-                    "duration_ms": nxt.duration_ms,
-                }
+        return NowPlayingSnapshot(
+            artist=self.release.artist,
+            release_title=self.release.title,
+            discogs_release_id=self.release.discogs_id,
+            side=self.track.side,
+            track_position=self.track.position,
+            track_index=self.track.index,
+            track_title=self.track.title,
+            play_offset_ms=play_offset_ms,
+            duration_ms=self.track.duration_ms,
+            fingerprint_id=self.fingerprint_id,
+            match_score=self.match_score,
+            cover_image=self.release.cover_image,
+            next_track=(
+                UpNext(
+                    side=nxt.side,
+                    track_position=nxt.position,
+                    track_index=nxt.index,
+                    track_title=nxt.title,
+                    duration_ms=nxt.duration_ms,
+                )
                 if nxt is not None
                 else None
             ),
-        }
+        )
 
 
 # Treat a resume before this fraction of the current track's expected duration
@@ -224,8 +224,10 @@ class Tracker:
     def reset(self) -> None:
         self.now_playing = None
 
-    def current_snapshot(self, *, now: float | None = None) -> dict[str, Any] | None:
-        """A JSON-ready snapshot with the playhead refreshed to ``now``."""
+    def current_snapshot(
+        self, *, now: float | None = None
+    ) -> NowPlayingSnapshot | None:
+        """A snapshot with the playhead refreshed to ``now``."""
         if self.now_playing is None:
             return None
         offset = self.playhead_ms(now=now)

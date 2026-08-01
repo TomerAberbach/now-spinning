@@ -35,7 +35,7 @@ from record_keeper.audio import Pcm
 from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.catalog.durations import DurationCache, TimedCollection
 from record_keeper.config import Config
-from record_keeper.events.playback import PlaybackEvent
+from record_keeper.events.playback import PlaybackEvent, TrackIdentified
 from record_keeper.events.turntable import StateMachine
 from record_keeper.identify.identification import Identification
 from record_keeper.journal.fixture import Fixture, TruthIdentification
@@ -203,10 +203,9 @@ class _CapturingSink:
         self, event: PlaybackEvent, previous: PlaybackEvent | None
     ) -> None:
         entry = {"t": round(self._clock["now"], 1), "event": event.type}
-        now_playing = getattr(event, "now_playing", None)
-        if now_playing:
-            entry["track"] = now_playing["track_position"]
-            entry["title"] = now_playing["track_title"]
+        if isinstance(event, TrackIdentified):
+            entry["track"] = event.now_playing.track_position
+            entry["title"] = event.now_playing.track_title
         if getattr(event, "corrects", False):
             entry["corrects"] = True
         if getattr(event, "side_ended", False):

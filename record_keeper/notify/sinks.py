@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from typing import Protocol
 
 from .. import journal
-from ..events.playback import PlaybackEvent
+from ..events.playback import PlaybackEvent, TrackIdentified
 from ..journal import records
 
 
@@ -67,11 +67,13 @@ class EventDispatcher:
                 self._failed(sink, "stop", error)
 
     async def dispatch(self, event: PlaybackEvent) -> None:
+        now_playing = event.now_playing if isinstance(event, TrackIdentified) else None
         journal.write(
             records.EventDispatched(
                 event=event.type,
                 at=event.occurred_at.isoformat(),
-                now_playing=getattr(event, "now_playing", None),
+                track_position=now_playing.track_position if now_playing else None,
+                track_title=now_playing.track_title if now_playing else None,
             )
         )
         for sink in self._sinks:

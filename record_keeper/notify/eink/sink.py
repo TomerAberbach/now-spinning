@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 
 from ... import journal
 from ...config import EinkConfig
-from ...events.playback import PlaybackEnded, PlaybackEvent
+from ...events.playback import PlaybackEnded, PlaybackEvent, TrackIdentified
 from ...journal import records
 from ...thread import to_thread
 from .display import Display, WaveshareDisplay
@@ -112,7 +112,7 @@ class EinkSink:
         self._painted: _Timed | None = None
         # The last event carrying track context, so a screen that follows a
         # contextless one (run-out after a gap) can still name what just played.
-        self._last_identified: PlaybackEvent | None = None
+        self._last_identified: TrackIdentified | None = None
         self._partials = 0
         self._asleep = False  # panel put to sleep after a static screen idled
         # A just-entered, not-yet-identified playing screen, held back in case
@@ -194,11 +194,11 @@ class EinkSink:
         keeps the "last played" line through those. A blank screen ends the
         run: once the panel clears, nothing carries over to the next record.
         """
-        if getattr(event, "now_playing", None):
+        if isinstance(event, TrackIdentified):
             self._last_identified = event
         elif isinstance(event, PlaybackEnded):
             self._last_identified = None
-        elif previous is None or not getattr(previous, "now_playing", None):
+        elif not isinstance(previous, TrackIdentified):
             return self._last_identified
         return previous
 

@@ -74,9 +74,7 @@ async def _capture(data: Fixture) -> Captured:
 def _desc(event: PlaybackEvent, previous: PlaybackEvent | None) -> str:
     prev = previous.type if previous is not None else "start"
     track = (
-        event.now_playing.get("track_position")
-        if isinstance(event, TrackIdentified)
-        else None
+        event.now_playing.track_position if isinstance(event, TrackIdentified) else None
     )
     name = f"{prev}__{event.type}"
     return f"{name}_{track}" if track else name

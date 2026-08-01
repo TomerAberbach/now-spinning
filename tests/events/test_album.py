@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 
@@ -13,7 +12,11 @@ from record_keeper.catalog.durations import DurationCache
 from record_keeper.catalog.release import Release, Track
 from record_keeper.config import Config
 from record_keeper.events.album import Album
-from record_keeper.events.playback import PlaybackEvent, TrackIdentified
+from record_keeper.events.playback import (
+    NowPlayingSnapshot,
+    PlaybackEvent,
+    TrackIdentified,
+)
 from record_keeper.events.tracker import NowPlaying
 from record_keeper.events.turntable import State, Transition
 from record_keeper.identify.identification import Identification
@@ -44,7 +47,7 @@ class FakeSink:
     """Captures dispatched events as (type, now_playing) pairs."""
 
     def __init__(self) -> None:
-        self.sent: list[tuple[str, dict[str, Any] | None]] = []
+        self.sent: list[tuple[str, NowPlayingSnapshot | None]] = []
 
     async def start(self) -> None:
         pass
@@ -64,7 +67,7 @@ def dispatcher_with_sink() -> tuple[EventDispatcher, FakeSink]:
     return EventDispatcher([sink]), sink
 
 
-def payload(sink: FakeSink, index: int) -> dict[str, Any]:
+def payload(sink: FakeSink, index: int) -> NowPlayingSnapshot:
     """The now_playing of the event the sink captured at ``index``."""
     now_playing = sink.sent[index][1]
     assert now_playing is not None
@@ -166,7 +169,7 @@ async def test_real_gap_advancing_track_emits_gap_then_playing() -> None:
 
     states = [kind for kind, _ in notifier.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert payload(notifier, 2)["track_title"] == "Two"
+    assert payload(notifier, 2).track_title == "Two"
 
 
 def test_overrun_with_no_gap_triggers_one_reidentify() -> None:
@@ -682,7 +685,7 @@ async def test_contextless_gap_dropped_when_identified_track_predates_it() -> No
 
     states = [kind for kind, _ in notifier.sent]
     assert states == ["track_identified"]
-    assert payload(notifier, 0)["track_title"] == "One"
+    assert payload(notifier, 0).track_title == "One"
 
 
 async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -> None:
@@ -698,7 +701,7 @@ async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -
 
     states = [kind for kind, _ in notifier.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert payload(notifier, 2)["track_title"] == "One"
+    assert payload(notifier, 2).track_title == "One"
 
 
 async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience() -> None:
@@ -751,7 +754,7 @@ async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found() -> Non
 
     states = [kind for kind, _ in notifier.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert payload(notifier, 2)["track_title"] == "Two"
+    assert payload(notifier, 2).track_title == "Two"
 
 
 async def test_spurious_gap_resumes_the_paused_identify_with_its_budget() -> None:

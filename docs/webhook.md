@@ -19,7 +19,14 @@ journaled, so the journal shows the pipeline before a receiver exists.
     "duration_ms": 222000,
     "fingerprint_id": "…",
     "match_score": 0.93,
-    "cover_image": "https://…"
+    "cover_image": "https://…",
+    "next_track": {
+      "side": "A",
+      "track_position": "A3",
+      "track_index": 3,
+      "track_title": "…",
+      "duration_ms": 380000
+    }
   },
   "previous_event": { "type": "track_started" },
   "occurred_at": "2026-06-29T21:30:00Z"
@@ -56,6 +63,9 @@ track it recorded rather than append a new one.
 
 Only `track_identified` contains track context. Every other event is its
 `type` alone, plus `side_ended` or `corrects` where they apply.
+
+`next_track` is what the tracklist says follows the current track, or `null`
+when nothing does. It may sit on the other side of the record; `side` says so.
 
 `previous_event` is the whole event emitted before this one, so a
 `playback_ended` payload still contains what had been playing. It is `null` on

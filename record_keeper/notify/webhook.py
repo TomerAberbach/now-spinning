@@ -10,6 +10,7 @@ inline), the previously dispatched ``previous_event``, and ``occurred_at``.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import asdict
 from typing import Any
 
 import httpx2
@@ -24,7 +25,7 @@ from ..journal import records
 def _event_object(event: PlaybackEvent) -> dict[str, Any]:
     body: dict[str, Any] = {"type": event.type}
     if isinstance(event, TrackIdentified):
-        body |= event.now_playing
+        body |= asdict(event.now_playing)
         if event.corrects:
             # This is a different track than the track_started before it, at a
             # start time in the past: a segue, or an arbitration that came back

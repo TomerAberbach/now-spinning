@@ -20,33 +20,69 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import ClassVar
+
+
+@dataclass(frozen=True)
+class UpNext:
+    """The track the tracklist says follows the current one."""
+
+    side: str
+    track_position: str
+    track_index: int
+    track_title: str
+    duration_ms: int | None
+
+
+@dataclass(frozen=True)
+class NowPlayingSnapshot:
+    """The resolved music context at one playhead moment.
+
+    ``fingerprint_id`` is None when the tracklist, not a fingerprint,
+    supplied the track.
+    """
+
+    artist: str
+    release_title: str
+    discogs_release_id: int
+    side: str
+    track_position: str
+    track_index: int
+    track_title: str
+    play_offset_ms: int
+    duration_ms: int | None
+    fingerprint_id: str | None
+    match_score: float | None
+    cover_image: str | None
+    next_track: UpNext | None
 
 
 @dataclass(frozen=True)
 class PlaybackEvent:
-    """Something worth reporting to a sink, at a wall-clock moment."""
+    """Something worth reporting to a sink, at a wall-clock moment.
+
+    ``type`` is the name a payload contains, e.g. ``track_started``. It is
+    part of the wire format, so it is pinned per class rather than derived
+    from the class's name.
+    """
+
+    type: ClassVar[str]
 
     occurred_at: datetime
-
-    @property
-    def type(self) -> str:
-        """The name a payload contains, e.g. ``track_started``."""
-        name = type(self).__name__
-        return "".join(
-            f"_{c.lower()}" if c.isupper() and i else c.lower()
-            for i, c in enumerate(name)
-        )
 
 
 @dataclass(frozen=True)
 class PlaybackStarted(PlaybackEvent):
     """A needle went down. Nothing is known about what is on the platter."""
 
+    type: ClassVar[str] = "playback_started"
+
 
 @dataclass(frozen=True)
 class TrackStarted(PlaybackEvent):
     """A track began. Contains no context: at this point there is none."""
+
+    type: ClassVar[str] = "track_started"
 
 
 @dataclass(frozen=True)
@@ -55,8 +91,8 @@ class TrackIdentified(PlaybackEvent):
 
     Not "a fingerprint came back": a playhead advancing locally onto the next
     track of a known tracklist determines it just as well, and is the common
-    path at a boundary. ``now_playing["fingerprint_id"]`` tells the two apart:
-    null when the tracklist supplied the track and no fingerprint confirmed it.
+    path at a boundary. ``now_playing.fingerprint_id`` tells the two apart:
+    None when the tracklist supplied the track and no fingerprint confirmed it.
 
     ``corrects`` marks the only break in the ordinary sequence: a
     re-identification (a gapless segue caught by the overrun check, an
@@ -64,7 +100,9 @@ class TrackIdentified(PlaybackEvent):
     the one ``TrackStarted`` announced, with a start time in the past.
     """
 
-    now_playing: dict[str, Any]
+    type: ClassVar[str] = "track_identified"
+
+    now_playing: NowPlayingSnapshot
     corrects: bool = False
 
 
@@ -72,9 +110,13 @@ class TrackIdentified(PlaybackEvent):
 class TrackEnded(PlaybackEvent):
     """A track ended: a confirmed gap, or the run-out at the side's end."""
 
+    type: ClassVar[str] = "track_ended"
+
     side_ended: bool = False
 
 
 @dataclass(frozen=True)
 class PlaybackEnded(PlaybackEvent):
     """The needle lifted, or the side ran out and nothing followed."""
+
+    type: ClassVar[str] = "playback_ended"

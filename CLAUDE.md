@@ -87,7 +87,7 @@ record_keeper/
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
                      # fonts/ + images/. screen.py (event -> Card/Status/Blank/Held,
-                     # the only place now_playing's dict is read),
+                     # parsing an event's NowPlayingSnapshot once, on arrival),
                      # sink.py (the EventSink: refresh policy,
                      # worker task, partial vs full), render.py (screen -> frame,
                      # quantized to 4 gray levels; progress band flattened to bilevel),

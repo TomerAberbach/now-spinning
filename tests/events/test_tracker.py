@@ -153,7 +153,7 @@ def test_snapshot_offset_is_derived_from_the_anchor() -> None:
     def offset_at(now: float) -> int:
         snapshot = tracker.current_snapshot(now=now)
         assert snapshot is not None
-        return snapshot["play_offset_ms"]
+        return snapshot.play_offset_ms
 
     # 30s after the seed the derived offset must follow, no stored copy.
     assert offset_at(30.0) == 30_000
