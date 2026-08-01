@@ -62,12 +62,12 @@ _MAX_DEFERRALS = 3
 # later match corrects.
 _ARBITRATION_MAX_ATTEMPTS = 3
 
-# Deadline for a whole identify: the POST plus the match behind it. httpx2
-# bounds connecting, writing, reading and pooling separately, so a request
-# that keeps just barely making progress can outlive `timeout_s` several times
-# over without any one phase ever expiring. Four of them is what all four
-# phases together are allowed to come to.
-_DEADLINE_PHASES = 4
+# A backstop, not the request's deadline: the identifier bounds its own call.
+# What this catches is the half behind it — a fuzzy match on a thread, which
+# cannot be interrupted — wedging identification for the rest of the side,
+# because nothing else would ever clear the flight. Far enough out that the
+# identifier's own deadline is what normally fires.
+_TASK_BACKSTOP_S = 120.0
 
 # Where local tracking expects an identification to land: an ambiguous
 # fingerprint defers to it rather than to the playhead's later position.
@@ -284,8 +284,9 @@ class IdentifyScheduler:
         the collection, and neither touches anything the loop owns. Only a
         clip that was recognized is worth resolving.
         """
-        deadline = self._config.identify.timeout_s * _DEADLINE_PHASES
-        outcome = await asyncio.wait_for(self._identifier.identify(wav), deadline)
+        outcome = await asyncio.wait_for(
+            self._identifier.identify(wav), _TASK_BACKSTOP_S
+        )
         if isinstance(outcome, Matched):
             return outcome, await self._resolve(outcome.identification, prefer)
         return outcome, None
@@ -306,8 +307,9 @@ class IdentifyScheduler:
         try:
             outcome, match = flight.task.result()
         except TimeoutError:
-            deadline = self._config.identify.timeout_s * _DEADLINE_PHASES
-            journal.write(records.WorkTimedOut(work="identify", waited_s=deadline))
+            journal.write(
+                records.WorkTimedOut(work="identify", waited_s=_TASK_BACKSTOP_S)
+            )
             outcome, match = Unreachable(error="timed out"), None
         except asyncio.CancelledError:
             return None

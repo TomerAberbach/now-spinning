@@ -6,9 +6,11 @@ import httpx2
 class OwnedClient:
     """An HTTP client and whether this class closes it.
 
-    A caller may pass its own client in instead. ``aclose`` leaves that one
-    open. That client also keeps whatever deadline it was built with, so
-    ``timeout_s`` applies only to a client constructed here.
+    A caller may pass its own client in instead, and ``aclose`` leaves that
+    one open. ``timeout_s`` reaches only a client constructed here, and it is
+    httpx's per-phase timeout either way — connecting, writing, reading and
+    pooling each get it in full, so a request making slow progress outlives
+    it. A caller that needs the whole exchange bounded must say so itself.
     """
 
     def __init__(self, client: httpx2.AsyncClient | None, *, timeout_s: float):

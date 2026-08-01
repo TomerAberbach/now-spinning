@@ -13,6 +13,7 @@ every track's whole identify budget on calls that cannot succeed.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -158,6 +159,7 @@ class AcrClient:
         self._access_secret = access_secret
         self._url = f"https://{host or DEFAULT_HOST}{_ENDPOINT}"
         self._http = OwnedClient(client, timeout_s=config.timeout_s)
+        self._timeout_s = config.timeout_s
         # The refusal in force, and until when. Kept so a call made during a
         # cool-off can report the same refusal that started it.
         self._cool_off_until = 0.0
@@ -204,12 +206,21 @@ class AcrClient:
         files = {"sample": ("sample.wav", wav_bytes, "audio/wav")}
         started = time.monotonic()
         try:
-            response = await self._http.client.post(self._url, data=data, files=files)
-            response.raise_for_status()
-            payload = response.json()
-        except (httpx2.HTTPError, ValueError) as error:
+            # The whole exchange, not each phase of it: httpx bounds
+            # connecting, writing, reading and pooling separately, so a
+            # request that keeps barely making progress outlives `timeout_s`
+            # several times over without any one phase expiring. This is also
+            # what bounds a client the caller supplied, which carries whatever
+            # deadline it was built with.
+            async with asyncio.timeout(self._timeout_s):
+                response = await self._http.client.post(
+                    self._url, data=data, files=files
+                )
+                response.raise_for_status()
+                payload = response.json()
+        except (httpx2.HTTPError, ValueError, TimeoutError) as error:
             # The call never got as far as an answer: the network, a status
-            # the endpoint raised on, or a body that isn't JSON.
+            # the endpoint raised on, a body that isn't JSON, or too long.
             self._journal_response(started, matched=False, raw={"error": repr(error)})
             return Unreachable(error=repr(error))
         rejection = refused(payload)
