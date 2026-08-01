@@ -1,0 +1,235 @@
+"""The stubs a session is built from, and a builder that holds them.
+
+An album is composed of a state machine, a playhead, an identify schedule and
+a collection. A test that wants to start from the middle of a side has to say
+where those are, so it builds them itself and keeps the references, rather
+than reaching into the album for what it just handed in.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from record_keeper.analysis.album import Album, collection_resolver
+from record_keeper.analysis.audio import Signal
+from record_keeper.analysis.tracker import Tracker
+from record_keeper.analysis.turntable import StateMachine
+from record_keeper.audio import Pcm
+from record_keeper.audio.capture import AudioSource
+from record_keeper.catalog.collection import InMemoryCollection, Match
+from record_keeper.catalog.durations import DurationCache
+from record_keeper.config import Config
+from record_keeper.identify.identification import Identification
+from record_keeper.identify.scheduler import IdentifyScheduler
+from record_keeper.notify.sinks import EventDispatcher
+from record_keeper.playback import (
+    NowPlayingSnapshot,
+    PlaybackEvent,
+    TrackIdentified,
+)
+
+
+class FakeSink:
+    """Captures dispatched events as (type, now_playing) pairs."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, NowPlayingSnapshot | None]] = []
+
+    async def start(self) -> None:
+        pass
+
+    async def stop(self) -> None:
+        pass
+
+    async def handle(
+        self, event: PlaybackEvent, previous: PlaybackEvent | None
+    ) -> None:
+        now_playing = event.now_playing if isinstance(event, TrackIdentified) else None
+        self.sent.append((event.type, now_playing))
+
+
+def dispatcher_with_sink() -> tuple[EventDispatcher, FakeSink]:
+    sink = FakeSink()
+    return EventDispatcher([sink]), sink
+
+
+def payload(sink: FakeSink, index: int) -> NowPlayingSnapshot:
+    """The now_playing of the event the sink captured at ``index``."""
+    now_playing = sink.sent[index][1]
+    assert now_playing is not None
+    return now_playing
+
+
+class FakeSource:
+    """An AudioSource whose frames only have to exist."""
+
+    sample_rate = 8_000
+    channels = 1
+    overruns = 0
+    finished = False
+    stalled = False
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+    def read_latest(self, frames: int) -> Pcm:
+        return np.zeros((max(1, frames), self.channels), dtype=np.int16)
+
+    def read_seconds(self, seconds: float) -> Pcm:
+        return np.zeros((int(self.sample_rate * seconds), 1), dtype=np.int16)
+
+
+class RecordingSource(FakeSource):
+    """A source that remembers how long a clip it was asked for."""
+
+    def __init__(self) -> None:
+        self.requested: list[float] = []
+
+    def read_seconds(self, seconds: float) -> Pcm:
+        self.requested.append(seconds)
+        return super().read_seconds(seconds)
+
+
+class SilentSource:
+    """A source whose audio is all silence; ``stalled`` is the test's lever."""
+
+    sample_rate = 44100
+    channels = 2
+    finished = False
+    overruns = 0
+
+    def __init__(self, *, stalled: bool):
+        self.stalled = stalled
+        self.stopped = False
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        self.stopped = True
+
+    def read_latest(self, frames: int) -> Pcm:
+        return np.zeros((frames, self.channels), dtype=np.int16)
+
+    def read_seconds(self, seconds: float) -> Pcm:
+        return np.zeros((10, self.channels), dtype=np.int16)
+
+
+class FakeIdentifier:
+    """An identifier that answers with the one identification it was given."""
+
+    cool_off_remaining_s = 0
+
+    def __init__(self, ident: Identification | None):
+        self._ident = ident
+
+    async def identify(self, wav: bytes, /) -> Identification | None:
+        return self._ident
+
+
+class FakeCollection(InMemoryCollection):
+    """A collection that answers every query with the one match it was given.
+
+    TimedCollection cannot stand in for this: it matches against the releases
+    it holds, while these tests need an answer fixed regardless of the ident.
+    So an observed duration is written straight through to the cache, and the
+    off-loop write is covered where it lives, in test_durations.py.
+    """
+
+    def __init__(self, match: Match | None, durations: DurationCache | None = None):
+        super().__init__([])
+        self._match = match
+        self._durations = durations
+        self.requests = 0
+        self._accepts_requests = True
+        self._generation = 0
+
+    @property
+    def generation(self) -> int:
+        return self._generation
+
+    def match(
+        self,
+        ident: Identification,
+        threshold: float,
+        *,
+        prefer: tuple[int, int] | None = None,
+    ) -> Match | None:
+        return self._match
+
+    def request_additions(self) -> bool:
+        self.requests += 1
+        return self._accepts_requests
+
+    def observe_duration(
+        self, release_id: int, position: str, observed_ms: int
+    ) -> None:
+        if self._durations is not None:
+            self._durations.record(release_id, position, observed_ms)
+
+
+@dataclass
+class AlbumUnderTest:
+    """An album and the collaborators it was composed from."""
+
+    album: Album
+    machine: StateMachine
+    tracker: Tracker
+    identify: IdentifyScheduler
+    collection: FakeCollection
+    identifier: FakeIdentifier
+    source: AudioSource
+    events: EventDispatcher
+    sink: FakeSink
+    config: Config = field(default_factory=Config)
+
+
+def build(
+    *,
+    match: Match | None = None,
+    ident: Identification | None = None,
+    collection: FakeCollection | None = None,
+    identifier: FakeIdentifier | None = None,
+    source: AudioSource | None = None,
+    durations: DurationCache | None = None,
+    events: EventDispatcher | None = None,
+    sink: FakeSink | None = None,
+) -> AlbumUnderTest:
+    """Compose an album from stubs, keeping every piece.
+
+    Mirrors ``session.build_album``, but built out rather than called, because
+    what a test needs is the collaborators and not just the album.
+    """
+    if events is None:
+        events, sink = dispatcher_with_sink()
+    assert sink is not None
+    config = Config()
+    collection = collection or FakeCollection(match, durations)
+    identifier = identifier or FakeIdentifier(ident)
+    source = source or FakeSource()
+    machine = StateMachine(config.state, Signal(config, source))
+    tracker = Tracker()
+    identify = IdentifyScheduler(
+        config,
+        identifier,
+        clip=machine.clip,
+        resolve=collection_resolver(collection, config),
+    )
+    album = Album(config, machine, tracker, identify, collection, events)
+    return AlbumUnderTest(
+        album=album,
+        machine=machine,
+        tracker=tracker,
+        identify=identify,
+        collection=collection,
+        identifier=identifier,
+        source=source,
+        events=events,
+        sink=sink,
+        config=config,
+    )

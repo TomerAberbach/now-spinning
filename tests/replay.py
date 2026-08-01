@@ -31,7 +31,7 @@ import record_keeper.analysis.album as _album
 import record_keeper.analysis.audio as _audio
 import record_keeper.catalog.durations as _durations
 import record_keeper.identify.scheduler as _scheduler
-from record_keeper.analysis.turntable import StateMachine
+from record_keeper.analysis.turntable import State
 from record_keeper.audio import Pcm
 from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.catalog.durations import DurationCache, TimedCollection
@@ -40,7 +40,7 @@ from record_keeper.identify.identification import Identification
 from record_keeper.journal.fixture import Fixture, TruthIdentification
 from record_keeper.notify.sinks import EventDispatcher, EventSink
 from record_keeper.playback import PlaybackEvent, TrackIdentified
-from record_keeper.session import Session
+from record_keeper.session import Session, build_album
 
 # The replay clock: one mutable cell the driver advances and the stubs read.
 Clock: TypeAlias = "dict[str, float]"
@@ -219,10 +219,10 @@ async def drive(
     *,
     durations: DurationCache | None = None,
     identify_latency_s: float = 0.0,
-) -> tuple[_SinkT, _TruthIdentifier, StateMachine]:
+) -> tuple[_SinkT, _TruthIdentifier, State]:
     """Replay an example a block at a time, into ``make_sink``.
 
-    Returns ``(sink, identifier, machine)`` once the level trace is exhausted.
+    Returns ``(sink, identifier, state)`` once the level trace is exhausted.
 
     ``identify_latency_s`` gives the identifier stub a round trip on the replay clock,
     so an identification is outstanding across several blocks rather than
@@ -271,13 +271,11 @@ async def drive(
     # one — so the examples that pass none can't drift from their goldens.
     base = InMemoryCollection([fixture.release])
     collection = base if durations is None else TimedCollection(base, durations)
-    session = Session(
-        Config(),
-        source,
-        collection,
-        identifier,
-        EventDispatcher([sink]),
-    )
+    config = Config()
+    # Composed exactly as __main__ composes it, so what the examples pin is
+    # the production wiring and not a second one that resembles it.
+    album = build_album(config, source, collection, identifier, EventDispatcher([sink]))
+    session = Session(config, source, album)
 
     # The clock is set to an exact multiple of the block rather than
     # accumulated — accumulating 0.1s drifts and shifts rounded event times.
@@ -304,7 +302,7 @@ async def drive(
             finally:
                 await session.end()
 
-    return sink, identifier, session._album._machine
+    return sink, identifier, album.state
 
 
 async def simulate(
@@ -314,7 +312,7 @@ async def simulate(
     identify_latency_s: float = 0.0,
 ) -> dict[str, Any]:
     """Run one example through the pipeline; return its observable output."""
-    sink, identifier, machine = await drive(
+    sink, identifier, state = await drive(
         fixture,
         _CapturingSink,
         durations=durations,
@@ -323,5 +321,5 @@ async def simulate(
     return {
         "events": sink.events,
         "identify_calls": identifier.calls,
-        "final_state": machine.state.value,
+        "final_state": state.value,
     }

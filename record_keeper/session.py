@@ -13,29 +13,59 @@ import time
 from collections.abc import Callable
 
 from . import journal
-from .analysis.album import Album
+from .analysis.album import Album, collection_resolver
+from .analysis.audio import Signal
+from .analysis.tracker import Tracker
+from .analysis.turntable import StateMachine
 from .audio.capture import AudioSource, AudioStalled
 from .catalog.collection import Collection
 from .config import Config
 from .identify.identification import Identifier
+from .identify.scheduler import IdentifyScheduler
 from .journal import records
 from .notify.sinks import EventDispatcher
 
 
+def build_album(
+    config: Config,
+    source: AudioSource,
+    collection: Collection,
+    identifier: Identifier,
+    events: EventDispatcher,
+) -> Album:
+    """Compose the analysis stack, bottom up.
+
+    The layers are built here rather than by each other, so that one place
+    says what a session is made of and a caller can hand any of the pieces in
+    already made. Each layer still *drives* the one below it: what changes is
+    who does the constructing, not who does the reading.
+    """
+    machine = StateMachine(config.state, Signal(config, source))
+    return Album(
+        config,
+        machine,
+        Tracker(),
+        # Identification waits until the ring buffer holds a full sample of
+        # music. Identifying at the playing transition would send mostly
+        # pre-music audio (lead-in groove, needle drop).
+        IdentifyScheduler(
+            config,
+            identifier,
+            clip=machine.clip,
+            resolve=collection_resolver(collection, config),
+        ),
+        collection,
+        events,
+    )
+
+
 class Session:
-    def __init__(
-        self,
-        config: Config,
-        source: AudioSource,
-        collection: Collection,
-        identifier: Identifier,
-        events: EventDispatcher,
-    ):
+    def __init__(self, config: Config, source: AudioSource, album: Album):
         self._config = config
         # Layer 1 owns the source's lifecycle; what is read here is its
         # health, which the layers pass through untouched.
         self._source = source
-        self._album = Album(config, source, collection, identifier, events)
+        self._album = album
         self._running = False
 
     def stop(self) -> None:

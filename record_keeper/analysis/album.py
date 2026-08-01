@@ -2,10 +2,13 @@
 
 Reads the playback states layer 2 produces as a record being played: which
 track, where the needle is in it, and which of those changes are worth
-reporting. Holds the state that turns a raw transition into something true: a
-gap held until a resume proves it real, a run-out held until it survives its
-window, an identification held until the collection catches up. Drives layer
-2, handing it the side geometry it cannot determine itself.
+reporting. What is here is the deciding — a gap held until a resume proves it
+real, a run-out held until it survives its window, whether the playhead has
+overrun its track — composed over the pieces that hold what a decision needs:
+whether an answer stands (``acceptance``), the track being timed
+(``spans``), the identification waiting on a collection (``rematch``), and
+what the sinks have been told (``announce``). Drives layer 2, handing it the
+side geometry it cannot determine itself.
 
 Everything offloaded follows the same four rules, because the session moves
 while the work runs: the coroutine closes over copies, anything compared
@@ -20,17 +23,15 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from .. import journal
-from ..audio.capture import AudioSource
 from ..catalog.collection import Collection, Match
 from ..config import Config
-from ..identify.identification import Identification, Identifier
-from ..identify.scheduler import Answer, IdentifyScheduler, Pending
+from ..identify.identification import Identification
+from ..identify.scheduler import Answer, IdentifyScheduler, Pending, Resolve
 from ..journal import records
 from ..notify.sinks import EventDispatcher
 from ..thread import to_thread
 from .acceptance import Accepted, Rejected, Unrecognized, weigh
 from .announce import Announcer
-from .audio import Signal
 from .rematch import RematchHold
 from .spans import SpanRecorder
 from .tracker import Resume, Tracker
@@ -41,6 +42,34 @@ from .turntable import SideExpectation, State, StateMachine, Transition
 # within ~6 s), while a genuine run-out persists until the needle lifts
 # (16 s+ across recorded sessions).
 _RUN_OUT_CONFIRM_S = 12.0
+
+
+def collection_resolver(collection: Collection, config: Config) -> Resolve:
+    """How the identify task turns a fingerprint into a release and a track.
+
+    Runs inside that task rather than on the loop, because the fuzzy match is
+    slow enough to cost a session an inter-track gap. So an ambiguous
+    fingerprint (a title-variant tie) defers to where local tracking put the
+    needle when the clip was taken, not to where the playhead has since got
+    to. The threshold is read per call, not bound here, so a configuration
+    changed after the wiring still takes effect.
+
+    This is where identification meets the collection, and the only place the
+    two are composed: the schedule below knows nothing about a collection, and
+    the collection knows nothing about being asked from a thread.
+    """
+
+    async def resolve(
+        ident: Identification, prefer: tuple[int, int] | None
+    ) -> Match | None:
+        return await to_thread(
+            collection.match,
+            ident,
+            config.discogs.match_threshold,
+            prefer=prefer,
+        )
+
+    return resolve
 
 
 @dataclass
@@ -74,18 +103,20 @@ class Album:
     def __init__(
         self,
         config: Config,
-        source: AudioSource,
+        machine: StateMachine,
+        tracker: Tracker,
+        identify: IdentifyScheduler,
         collection: Collection,
-        identifier: Identifier,
         events: EventDispatcher,
     ):
         self._config = config
         self._collection = collection
+        self._machine = machine
+        self._tracker = tracker
+        self._identify = identify
         self._rematch = RematchHold(collection)
         self._spans = SpanRecorder(collection)
-        self._machine = StateMachine(config.state, Signal(config, source))
-        self._tracker = Tracker()
-        self._announce = Announcer(events, self._tracker)
+        self._announce = Announcer(events, tracker)
         self._pending_gap: _HeldGap | None = None
         self._pending_run_out: _HeldRunOut | None = None
         # Context already overrun-checked, so one overrun triggers one
@@ -95,35 +126,18 @@ class Album:
         # the same track are same-track without identifying again (a long
         # quiet tail must not spend a verify call per false gap).
         self._verified_same: tuple[int, int] | None = None
-        # Identification waits until the ring buffer holds a full sample of
-        # music. Identifying at the playing transition would send mostly
-        # pre-music audio (lead-in groove, needle drop).
-        self._identify = IdentifyScheduler(
-            config, identifier, clip=self._machine.clip, resolve=self._resolve
-        )
         # A counter for what the session has concluded is playing, bumped
         # whenever that conclusion is replaced. An answer stamped with an
         # older one arrived too late to be about anything still on the
         # turntable.
         self._epoch = 0
 
+    @property
+    def state(self) -> State:
+        """What the turntable is doing, as layer 2 concluded it."""
+        return self._machine.state
+
     # -- identification -------------------------------------------------------
-
-    async def _resolve(
-        self, ident: Identification, prefer: tuple[int, int] | None
-    ) -> Match | None:
-        """Match a fingerprint against the collection, off the loop.
-
-        Runs inside the identify task, so an ambiguous fingerprint (a
-        title-variant tie) defers to where local tracking put the needle when
-        the clip was taken, not to where the playhead has since got to.
-        """
-        return await to_thread(
-            self._collection.match,
-            ident,
-            self._config.discogs.match_threshold,
-            prefer=prefer,
-        )
 
     async def _accept_identification(self, answer: Answer) -> bool:
         """Weigh the answer and seed the tracker. Returns success.

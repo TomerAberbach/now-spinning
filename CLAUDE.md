@@ -33,8 +33,10 @@ worth typing by hand (`sounddevice`).
 ```
 record_keeper/
   __main__.py        # CLI entry: parse args, load config, wire components, signals
-  session.py         # the run loop and composition root: steps the layers on the
-                     # audio's cadence, and contains none of the analysis itself
+  session.py         # the run loop and composition root: build_album composes the
+                     # stack bottom up, Session steps it on the audio's cadence.
+                     # Contains none of the analysis itself, and takes the album
+                     # already built rather than the pieces it is made of
   thread.py          # to_thread: blocking work, off the loop, on daemon threads
   config.py          # pydantic-settings: config.toml + .env, validated at startup
   service.py         # sd_notify readiness + watchdog pings (no-op outside systemd)
@@ -82,9 +84,10 @@ record_keeper/
                      # turntable.py (layer 2: State/Transition and the
                      #   transition rules alone, and drives layer 1 so the
                      #   floor learns in the right states),
-                     # album.py (layer 3: held gaps/run-outs, duration spans,
-                     #   the unmatched-collection hold, and the playback events
-                     #   sinks receive) + tracker.py (local playhead, NowPlaying)
+                     # album.py (layer 3: the deciding — held gaps/run-outs,
+                     #   the overrun check, the playhead context — composed
+                     #   over the four modules below that hold what a decision
+                     #   needs) + tracker.py (local playhead, NowPlaying)
                      # + acceptance.py (whether an identification stands: the
                      #   score bars and the playhead's reach. Stateless and
                      #   clockless, so a verdict depends on nothing but the
@@ -114,6 +117,10 @@ tests/               # a package mirroring record_keeper's layout, one test_*.py
                      # sit at the root and import as `tests.<name>`: replay.py
                      # drives the real Session.step over an example, stubbing
                      # only the boundaries (clock, rms_dbfs, source, ACR, fetch, to_thread);
+                     # fakes.py holds the stubs a session is built from and a
+                     # builder that keeps every collaborator, so a test drives
+                     # the machine or the playhead it composed rather than
+                     # reaching into the album for what it handed in;
                      # goldens.py compares rendered screens to committed PNGs;
                      # paths.py locates examples/
 examples/            # real-session fixtures in journal format (see examples/readme.md);
@@ -249,7 +256,14 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   the lower object itself. **`clip()` is the only forward that passes data**,
   and adding a second is a design decision rather than a patch: many reasonable
   calls erode the rule faster than one bad one, and a layer 2 whose API is
-  layer 1's plus states adds nothing.
+  layer 1's plus states adds nothing. `Album.state` is the one other forward,
+  and it carries no data from layer 1: it is layer 2's own conclusion, which a
+  replay must record and had been reaching through two private attributes for.
+  **The layers are built by the composition root and driven by each other**
+  (`session.build_album`). Each still reaches only its neighbour; what a layer
+  no longer does is construct the one below it, so a caller can hand any piece
+  in already made and a test can hold the machine or the playhead it composed
+  rather than exhuming it from the album.
   The source's health (`stalled`, `finished`) is not forwarded at all, though
   it was: `__main__` builds the source and hands it to `Session`, so the loop
   reads the flags off the object it already holds rather than through three

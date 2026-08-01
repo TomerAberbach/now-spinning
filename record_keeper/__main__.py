@@ -30,7 +30,7 @@ from .journal import records
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
 from .service import ServiceNotifier
-from .session import Session
+from .session import Session, build_album
 
 if TYPE_CHECKING:
     from .audio.recorder import WavRecorder
@@ -59,9 +59,7 @@ async def _main(argv: list[str] | None = None) -> int:
     session = Session(
         config,
         source,
-        collection,
-        identifier,
-        event_dispatcher,
+        build_album(config, source, collection, identifier, event_dispatcher),
     )
 
     notifier = ServiceNotifier()
