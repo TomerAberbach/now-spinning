@@ -35,6 +35,7 @@ from ..playback import (
     TrackStarted,
 )
 from ..thread import to_thread
+from .acceptance import Accepted, Rejected, Unrecognized, weigh
 from .audio import Signal
 from .tracker import Resume, Tracker
 from .turntable import SideExpectation, State, StateMachine, Transition
@@ -171,84 +172,29 @@ class Album:
         gap, the journal's own file) is the session's current state, not its
         state when the clip went out.
         """
-        ident, match = answer.ident, answer.match
-        if ident is None:
-            journal.write(records.IdentifyNoMatch(attempt=answer.attempt + 1))
-            return False
-        if not self._clears_score_bar(ident, match):
-            return False
-        if match is None:
-            journal.write(
-                records.IdentifyNoCollectionMatch(
-                    artist=ident.artist, title=ident.title, score=ident.score
-                )
-            )
-            # A confident fingerprint for a record the collection doesn't have
-            # is what a record bought since startup looks like. Ask for the
-            # collection's new additions and keep the identification: if the
-            # record turns up, it can be matched without spending another
-            # identify call, while this side is still playing.
-            self._await_new_releases(ident)
-            return False
-        if not self._weak_match_allowed(ident, match):
-            return False
-        # Anchored to when the clip was taken, never to when the answer came
-        # back: the play offset is measured against the clip, so seeding
-        # from the return would push the track's start later by the whole
-        # round trip and drag the playhead, the end-of-side signal and every
-        # observed duration along with it.
-        self._accept(match, ident, answer.captured_at)
-        return True
-
-    def _clears_score_bar(self, ident: Identification, match: Match | None) -> bool:
-        """Whether the fingerprint is confident enough to act on.
-
-        Owning the record is a strong prior: a weak fingerprint that also
-        matches the collection clears a lower score bar.
-        """
-        min_score = (
-            self._config.identify.min_score_in_collection
-            if match is not None
-            else self._config.identify.min_score
+        verdict = weigh(
+            answer,
+            config=self._config.identify,
+            playhead=self._tracker.now_playing,
         )
-        if ident.score is None or ident.score >= min_score:
-            return True
-        journal.write(
-            records.IdentifyBelowMinScore(
-                artist=ident.artist,
-                title=ident.title,
-                score=ident.score,
-                min_score=min_score,
-                in_collection=match is not None,
-            )
-        )
-        return False
-
-    def _weak_match_allowed(self, ident: Identification, match: Match) -> bool:
-        """Whether a match let through on the collection's strength may land.
-
-        A fingerprint clearing the full score bar is unconstrained; one that
-        only cleared the in-collection bar must land where the needle could
-        have got to.
-        """
-        if ident.score is None or ident.score >= self._config.identify.min_score:
-            return True
-        if not self._reachable_from_playhead(match):
-            playhead = self._tracker.now_playing
-            journal.write(
-                records.IdentifyRejectedUnreachable(
-                    score=ident.score,
-                    matched=match.track.position,
-                    playhead=playhead.track.position if playhead else "",
-                )
-            )
-            return False
-        journal.write(
-            records.IdentifyAcceptedLowScore(
-                score=ident.score, position=match.track.position
-            )
-        )
-        return True
+        match verdict:
+            case Accepted(match=matched, ident=ident):
+                # Anchored to when the clip was taken, never to when the answer
+                # came back: the play offset is measured against the clip, so
+                # seeding from the return would push the track's start later by
+                # the whole round trip and drag the playhead, the end-of-side
+                # signal and every observed duration along with it.
+                self._accept(matched, ident, answer.captured_at)
+                return True
+            case Unrecognized(ident=ident):
+                # A record bought since startup looks like this. Ask for the
+                # collection's new additions and keep the identification: if
+                # the record turns up, it can be matched without spending
+                # another identify call, while this side is still playing.
+                self._await_new_releases(ident)
+                return False
+            case Rejected():
+                return False
 
     def _accept(self, match: Match, ident: Identification, now: float) -> None:
         # A new conclusion about what is playing. Anything still out on the
@@ -729,30 +675,6 @@ class Album:
         if now_playing is None:
             return None
         return (now_playing.release.discogs_id, now_playing.track.index)
-
-    def _reachable_from_playhead(self, match: Match) -> bool:
-        """Whether a match lands where the needle could have got to.
-
-        Owning the record buys a weak fingerprint a lower score bar, but a weak
-        fingerprint still picks the wrong track of the right release easily,
-        most of all on a record that works one composer's themes over and over,
-        where every track shares material. Local tracking has the needle either
-        still on its track or just crossed into the next one, so a weak match
-        claiming anywhere else is dropped, and the playhead stands.
-
-        Only a weak match is held to this: a confident fingerprint is allowed
-        to indicate the needle moved somewhere unexpected, which is what a lift
-        and re-drop mid-side looks like. Nothing is tracked after a side ends
-        (the tracker resets at idle), so the next side starts unconstrained.
-        """
-        key = self._context_key()
-        if key is None:
-            return True
-        release_id, index = key
-        if match.release.discogs_id != release_id:
-            # A different record went on, so the playhead constrains nothing.
-            return True
-        return 0 <= match.track.index - index <= 1
 
     def _preferred_context(self) -> tuple[int, int] | None:
         """Where local tracking expects the identification to land.

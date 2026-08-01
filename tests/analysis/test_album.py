@@ -319,42 +319,9 @@ class _FakeCollection(InMemoryCollection):
             self._durations.record(release_id, position, observed_ms)
 
 
-async def _identify_with(score: float, in_collection: bool) -> bool:
-    from dataclasses import replace
-
-    match = (
-        Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9)
-        if in_collection
-        else None
-    )
-    album = Album(
-        Config(),
-        source=_FakeSource(),
-        collection=_FakeCollection(match),
-        identifier=_FakeIdentifier(replace(IDENT, score=score)),
-        events=EventDispatcher([FakeSink()]),
-    )
-    return await identify_once(album, 0.0)
-
-
-async def test_low_score_accepted_when_release_is_in_the_collection() -> None:
-    # Real sessions: correct collection-confirmed guesses at 31 and 40.
-    assert await _identify_with(score=31, in_collection=True)
-
-
-async def test_low_score_rejected_without_a_collection_match() -> None:
-    assert not await _identify_with(score=42, in_collection=False)
-
-
-async def test_score_below_collection_bar_rejected_even_with_a_match() -> None:
-    assert not await _identify_with(score=20, in_collection=True)
-
-
-async def test_confident_score_still_accepted() -> None:
-    assert await _identify_with(score=90, in_collection=True)
-
-
-# -- a weak match must land where the needle could have got to -----------------
+# The score bars and the playhead-reachability rule are weighed in
+# analysis/acceptance.py and tested there. What is here is the one thing that
+# needs a whole album: that a rejection leaves the session's playhead alone.
 
 # Four tracks, so a match can miss the playhead in either direction.
 _SUITE = Release(
@@ -369,54 +336,6 @@ _SUITE = Release(
 # Below min_score (50) but above min_score_in_collection (25): the band
 # where owning the record is what carries the match.
 _WEAK = 31
-
-
-async def _identify_landing_on(
-    index: int, *, score: float, playhead: int | None = None
-) -> bool:
-    """Identify onto track ``index`` with the playhead sitting on ``playhead``."""
-    from dataclasses import replace
-
-    def _match(i: int) -> Match:
-        return Match(release=_SUITE, track=_SUITE.tracks[i - 1], score=0.9)
-
-    album = Album(
-        Config(),
-        source=_FakeSource(),
-        collection=_FakeCollection(_match(index)),
-        identifier=_FakeIdentifier(replace(IDENT, score=score)),
-        events=EventDispatcher([FakeSink()]),
-    )
-    if playhead is not None:
-        album._tracker.seed(_match(playhead), IDENT, now=0.0)
-    return await identify_once(album, 0.0)
-
-
-async def test_weak_match_on_the_tracked_track_is_accepted() -> None:
-    assert await _identify_landing_on(2, score=_WEAK, playhead=2)
-
-
-async def test_weak_match_on_the_next_track_is_accepted() -> None:
-    assert await _identify_landing_on(3, score=_WEAK, playhead=2)
-
-
-async def test_weak_match_jumping_backwards_loses_to_the_playhead() -> None:
-    # The needle cannot have gone from track 4 back to track 2 unaided; on a
-    # record of variations a weak fingerprint matches the wrong track easily.
-    assert not await _identify_landing_on(2, score=_WEAK, playhead=4)
-
-
-async def test_weak_match_skipping_a_track_loses_to_the_playhead() -> None:
-    assert not await _identify_landing_on(4, score=_WEAK, playhead=2)
-
-
-async def test_confident_match_may_land_anywhere() -> None:
-    # A lift and re-drop mid-side; only weak matches defer to the playhead.
-    assert await _identify_landing_on(2, score=90, playhead=4)
-
-
-async def test_weak_match_is_unconstrained_before_anything_is_tracked() -> None:
-    assert await _identify_landing_on(4, score=_WEAK, playhead=None)
 
 
 async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:

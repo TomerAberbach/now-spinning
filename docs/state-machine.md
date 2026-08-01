@@ -5,7 +5,8 @@ measures the signal and classifies each frame against the thresholds and the
 noise floor. **`analysis/turntable.py`** reads those frames as the playback
 states below. **`analysis/album.py`** determines what each transition means:
 which events to send, when to call ACRCloud (through `identify/scheduler.py`),
-and where the playhead is (`analysis/tracker.py`).
+whether an answer stands (`analysis/acceptance.py`), and where the playhead is
+(`analysis/tracker.py`).
 
 A layer reads only its neighbour's public API. Only a `SideExpectation`
 travels downward, whether the needle is near a track's end or a side's,
@@ -14,8 +15,9 @@ which only the top layer has.
 
 > Maintenance: this document mirrors the code. When changing frame
 > classification in `audio.py`, transition rules in `turntable.py`,
-> resume/identify behavior in `album.py`/`tracker.py`/`scheduler.py`, or the
-> related config keys, update the diagrams and tables here in the same change.
+> resume/identify behavior in `album.py`/`tracker.py`/`scheduler.py`, match
+> acceptance in `acceptance.py`, or the related config keys, update the
+> diagrams and tables here in the same change.
 
 ## Frame classification
 

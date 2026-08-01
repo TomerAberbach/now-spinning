@@ -85,6 +85,10 @@ record_keeper/
                      # album.py (layer 3: held gaps/run-outs, duration spans,
                      #   the unmatched-collection hold, and the playback events
                      #   sinks receive) + tracker.py (local playhead, NowPlaying)
+                     # + acceptance.py (whether an identification stands: the
+                     #   score bars and the playhead's reach. Stateless and
+                     #   clockless, so a verdict depends on nothing but the
+                     #   answer, the config and the playhead handed in)
   notify/            # sinks.py (EventSink protocol + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
@@ -483,6 +487,6 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
 - **`docs/state-machine.md` mirrors the detection code.** When changing transition
   rules in `analysis/turntable.py`, frame classification in `analysis/audio.py`,
   resume/identify behavior in `analysis/album.py`, `analysis/tracker.py` or
-  `identify/scheduler.py`, or their config keys, update the diagrams and tables
-  there in the same change.
+  `identify/scheduler.py`, match acceptance in `analysis/acceptance.py`, or their
+  config keys, update the diagrams and tables there in the same change.
 - Targets Python ≥3.11 (uses `StrEnum`, `datetime.UTC`, stdlib `tomllib`).
