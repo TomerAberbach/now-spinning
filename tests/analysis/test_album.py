@@ -13,7 +13,12 @@ from record_keeper.catalog.release import Release, Track
 from record_keeper.identify.identification import Identification
 from record_keeper.identify.scheduler import Pending
 from tests import fakes
-from tests.fakes import AlbumUnderTest, FakeCollection, FakeIdentifier, payload
+from tests.fakes import (
+    AlbumUnderTest,
+    FakeCollection,
+    FakeIdentifier,
+    now_playing_of,
+)
 
 RELEASE = Release(
     discogs_id=1,
@@ -49,7 +54,7 @@ def pending(t: AlbumUnderTest) -> Pending:
 
 
 def seeded_album() -> AlbumUnderTest:
-    t = fakes.build()
+    t = fakes.album()
     t.tracker.seed(
         Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9), IDENT, now=0.0
     )
@@ -64,8 +69,8 @@ def _already_playing(t: AlbumUnderTest) -> None:
     a track, which is what tells an ending it has something to end. These
     tests start from the middle, so they have to say so.
     """
-    t.album._announce._playing = True
-    t.album._announce._track_open = True
+    t.album._reporter._playing = True
+    t.album._reporter._track_open = True
 
 
 async def gap_at(t: AlbumUnderTest, now: float) -> None:
@@ -109,7 +114,7 @@ async def test_real_gap_advancing_track_emits_gap_then_playing() -> None:
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert payload(t.sink, 2).track_title == "Two"
+    assert now_playing_of(t.sink, 2).track_title == "Two"
 
 
 def test_overrun_with_no_gap_triggers_one_reidentify() -> None:
@@ -206,7 +211,7 @@ async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:
     def _match(i: int) -> Match:
         return Match(release=_SUITE, track=_SUITE.tracks[i - 1], score=0.9)
 
-    t = fakes.build(match=_match(2), ident=replace(IDENT, score=_WEAK))
+    t = fakes.album(match=_match(2), ident=replace(IDENT, score=_WEAK))
     t.tracker.seed(_match(4), IDENT, now=0.0)
 
     assert not await identify_once(t, 0.0)
@@ -261,11 +266,11 @@ async def test_advance_into_durationless_track_spends_its_identify() -> None:
 
 def failing_album(**kwargs: object) -> AlbumUnderTest:
     """An album whose every identify attempt fails."""
-    return fakes.build(ident=None, **kwargs)  # pyright: ignore[reportArgumentType]
+    return fakes.album(ident=None, **kwargs)  # pyright: ignore[reportArgumentType]
 
 
 async def test_identify_retries_back_off_and_send_longer_samples() -> None:
-    source = fakes.RecordingSource()
+    source = fakes.ClipLoggingSource()
     t = failing_album(source=source)
     t.machine.state = State.PLAYING
     t.identify.schedule(0.0, "needle_down")  # due at sample_s = 12
@@ -349,7 +354,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     tmp_path: Path,
 ) -> None:
     journal.configure().rotate(tmp_path / "session.jsonl")
-    t = fakes.build(identifier=_BrokenIdentifier())
+    t = fakes.album(identifier=_BrokenIdentifier())
     await t.identify.submit(0.0, prefer=None, epoch=t.album._epoch)
     await settle(t)
 
@@ -389,7 +394,7 @@ def unseeded_album(
     match_track: Track = RELEASE.tracks[0],
     durations: DurationCache | None = None,
 ) -> AlbumUnderTest:
-    t = fakes.build(
+    t = fakes.album(
         match=Match(release=RELEASE, track=match_track, score=0.9),
         ident=ident,
         durations=durations,
@@ -430,7 +435,7 @@ async def test_contextless_gap_dropped_when_identified_track_predates_it() -> No
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_identified"]
-    assert payload(t.sink, 0).track_title == "One"
+    assert now_playing_of(t.sink, 0).track_title == "One"
 
 
 async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -> None:
@@ -443,7 +448,7 @@ async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert payload(t.sink, 2).track_title == "One"
+    assert now_playing_of(t.sink, 2).track_title == "One"
 
 
 async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience() -> None:
@@ -496,7 +501,7 @@ async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found() -> Non
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert payload(t.sink, 2).track_title == "Two"
+    assert now_playing_of(t.sink, 2).track_title == "Two"
 
 
 async def test_spurious_gap_resumes_the_paused_identify_with_its_budget() -> None:
@@ -620,7 +625,7 @@ BOUGHT_TODAY = Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9)
 def album_over(
     collection: FakeCollection, identifier: FakeIdentifier
 ) -> AlbumUnderTest:
-    t = fakes.build(collection=collection, identifier=identifier)
+    t = fakes.album(collection=collection, identifier=identifier)
     t.machine.state = State.PLAYING
     return t
 
@@ -707,7 +712,7 @@ def cooling_off_album(
     remaining_s: float,
 ) -> tuple[AlbumUnderTest, _CoolingOffIdentifier]:
     identifier = _CoolingOffIdentifier(remaining_s)
-    t = fakes.build(identifier=identifier)
+    t = fakes.album(identifier=identifier)
     t.machine.state = State.PLAYING
     return t, identifier
 

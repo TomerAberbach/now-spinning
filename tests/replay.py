@@ -302,7 +302,7 @@ async def drive(
             finally:
                 await session.end()
 
-    return sink, identifier, album.state
+    return sink, identifier, album.turntable_state
 
 
 async def simulate(

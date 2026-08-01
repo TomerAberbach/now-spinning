@@ -30,10 +30,10 @@ from ..identify.scheduler import Answer, IdentifyScheduler, Pending, Resolve
 from ..journal import records
 from ..notify.sinks import EventDispatcher
 from ..thread import to_thread
-from .acceptance import Accepted, Rejected, Unrecognized, weigh
-from .announce import Announcer
-from .rematch import RematchHold
-from .spans import SpanRecorder
+from .acceptance import Accepted, NotInCollection, Rejected, verdict_for
+from .rematch import HeldIdentification
+from .reporting import PlaybackReporter
+from .spans import DurationObserver
 from .tracker import Resume, Tracker
 from .turntable import SideExpectation, State, StateMachine, Transition
 
@@ -114,9 +114,9 @@ class Album:
         self._machine = machine
         self._tracker = tracker
         self._identify = identify
-        self._rematch = RematchHold(collection)
-        self._spans = SpanRecorder(collection)
-        self._announce = Announcer(events, tracker)
+        self._held_identification = HeldIdentification(collection)
+        self._durations = DurationObserver(collection)
+        self._reporter = PlaybackReporter(events, tracker)
         self._pending_gap: _HeldGap | None = None
         self._pending_run_out: _HeldRunOut | None = None
         # Context already overrun-checked, so one overrun triggers one
@@ -133,7 +133,7 @@ class Album:
         self._epoch = 0
 
     @property
-    def state(self) -> State:
+    def turntable_state(self) -> State:
         """What the turntable is doing, as layer 2 concluded it."""
         return self._machine.state
 
@@ -146,7 +146,7 @@ class Album:
         gap, the journal's own file) is the session's current state, not its
         state when the clip went out.
         """
-        verdict = weigh(
+        verdict = verdict_for(
             answer,
             config=self._config.identify,
             playhead=self._tracker.now_playing,
@@ -160,12 +160,12 @@ class Album:
                 # signal and every observed duration along with it.
                 self._accept(matched, ident, answer.captured_at)
                 return True
-            case Unrecognized(ident=ident):
+            case NotInCollection(ident=ident):
                 # A record bought since startup looks like this. Ask for the
                 # collection's new additions and keep the identification: if
                 # the record turns up, it can be matched without spending
                 # another identify call, while this side is still playing.
-                self._rematch.hold(ident)
+                self._held_identification.hold(ident)
                 return False
             case Rejected():
                 return False
@@ -176,7 +176,7 @@ class Album:
         self._epoch += 1
         # Something matched, so an earlier unmatched identification is stale.
         # Re-seeding from it once the collection grows would undo this.
-        self._rematch.cancel()
+        self._held_identification.cancel()
         journal.identified(match.release, match.track)
         # Once per release per journal: the tracklist in force is what the
         # whole timing model rests on, and it is all a replay needs.
@@ -195,7 +195,7 @@ class Album:
             )
         )
 
-    async def _announce_seed(
+    async def _settle_seed(
         self, now: float, context_before: tuple[int, int] | None
     ) -> None:
         """Settle spans and events for a seed that just landed."""
@@ -209,7 +209,7 @@ class Album:
         if self._context_key() != context_before:
             # A later answer replacing an earlier conclusion is a correction, not
             # the fulfilment of the TrackStarted that opened this track.
-            await self._announce.announce_track(
+            await self._reporter.report_now_playing(
                 datetime.now(UTC), now, corrects=context_before is not None
             )
         elif context_before is not None:
@@ -219,7 +219,9 @@ class Album:
 
     async def _poll_new_releases(self, now: float) -> None:
         """Re-match an unrecognized identification against a grown collection."""
-        ident = self._rematch.due(playing=self._machine.state is State.PLAYING)
+        ident = self._held_identification.take_if_ready(
+            playing=self._machine.state is State.PLAYING
+        )
         if ident is None:
             return
         match = self._collection.match(
@@ -232,7 +234,7 @@ class Album:
         context_before = self._context_key()
         self._accept(match, ident, now)
         self._identify.accepted()
-        await self._announce_seed(now, context_before)
+        await self._settle_seed(now, context_before)
 
     # -- observed durations ---------------------------------------------------
 
@@ -240,7 +242,7 @@ class Album:
         """Update duration spans for what an identification just seeded."""
         now_playing = self._tracker.now_playing
         if self._context_key() == context_before:
-            self._spans.refreshed(now_playing)
+            self._durations.reanchor(now_playing)
             return
         if context_before is not None and now_playing is not None:
             # The previous track ended where the identification put the new
@@ -248,8 +250,8 @@ class Album:
             # Boundary-to-boundary matches how published durations are cut,
             # and unlike the held gap's onset it can't be dragged early by
             # a quiet tail's false gaps folding into the real one.
-            self._spans.finished(now_playing.started_at)
-        self._spans.began(now_playing)
+            self._durations.finish_at(now_playing.started_at)
+        self._durations.start(now_playing)
 
     async def _poll_identify(self, now: float) -> None:
         await self._identify.poll(
@@ -270,7 +272,7 @@ class Album:
         context_before = self._context_key()
         if await self._accept_identification(answer):
             self._identify.accepted()
-            await self._announce_seed(now, context_before)
+            await self._settle_seed(now, context_before)
             return
         # Either the budget is spent and no verdict is coming, or arbitration
         # has run past what events can be withheld for. A held gap can't be
@@ -370,17 +372,17 @@ class Album:
             # deep fades, and a wrong trusted duration is worse than none.
             self._identify.cancel("playback_ended")
             self._identify.forget()
-            self._spans.dropped()
+            self._durations.discard()
 
         if target is State.IDLE:
-            self._reset_tracking()
+            self._forget_current_record()
             # Only needle_down returns to idle without music: the onset was a
             # false alarm, and nothing came off the shelf.
             journal.playback_ended(played=transition.prev is not State.NEEDLE_DOWN)
 
-        await self._announce.emit(transition, now)
+        await self._reporter.report(transition, now)
 
-    def _reset_tracking(self) -> None:
+    def _forget_current_record(self) -> None:
         """Forget the record that was on. The same one played again gets fresh
         overrun/verify checks along with a fresh tracker."""
         journal.write(records.TrackerReset())
@@ -421,7 +423,7 @@ class Album:
         interrupted = gap.interrupted if gap is not None else None
         if gap is not None:
             gap.interrupted = None
-        result = self._advance_on_resume(now)
+        result = self._advance_playhead(now)
         if gap is not None:
             if self._hold_for_arbitration(gap, transition, result, now):
                 return
@@ -430,13 +432,13 @@ class Album:
         if result is Resume.ADVANCED:
             # The advance anchors the next track at this resume, and the
             # previous track's span ends at the same boundary.
-            self._spans.finished(now)
-            self._spans.began(self._tracker.now_playing)
+            self._durations.finish_at(now)
+            self._durations.start(self._tracker.now_playing)
         await self._flush_pending_gap(now)
-        self._schedule_after_resume(result, now)
-        await self._announce.emit(transition, now)
+        self._schedule_identify_after_resume(result, now)
+        await self._reporter.report(transition, now)
 
-    def _advance_on_resume(self, now: float) -> Resume:
+    def _advance_playhead(self, now: float) -> Resume:
         """Move the playhead across the gap and report what the move was."""
         before = self._tracker.now_playing
         playhead_ms = self._tracker.playhead_ms(now=now)
@@ -503,7 +505,7 @@ class Album:
         journal.write(records.GapSuppressed(resume=result.name))
         return True
 
-    def _schedule_after_resume(self, result: Resume, now: float) -> None:
+    def _schedule_identify_after_resume(self, result: Resume, now: float) -> None:
         """Ask for an identification the resume left the tracker needing."""
         if result is Resume.REIDENTIFY:
             # Divergence or unseeded tracker: re-identify.
@@ -524,9 +526,9 @@ class Album:
             return
         self._pending_gap = None
         journal.write(records.GapFlushed(with_resume=gap.resume is not None))
-        await self._announce.emit(gap.transition, now)
+        await self._reporter.report(gap.transition, now)
         if gap.resume is not None:
-            await self._announce.emit(gap.resume, now)
+            await self._reporter.report(gap.resume, now)
 
     async def _resolve_held_resume(
         self, now: float, context_before: tuple[int, int] | None
@@ -581,10 +583,10 @@ class Album:
         journal.write(records.RunOutConfirmed())
         # The gap that led into the run-out was real, so it goes first.
         await self._flush_pending_gap(now)
-        await self._announce.emit(run_out.transition, now)
+        await self._reporter.report(run_out.transition, now)
         # The side is over, and its last track gets no observed duration:
         # run-out anchors under-measure deep fades.
-        self._spans.dropped()
+        self._durations.discard()
 
     # -- tracked context -------------------------------------------------------
 
@@ -631,7 +633,7 @@ class Album:
     async def begin(self) -> None:
         """Open the source and the sinks, ready for the first :meth:`step`."""
         self._machine.start()
-        await self._announce.start()
+        await self._reporter.start()
         journal.write(records.SessionRunning(state=self._machine.state.value))
 
     async def end(self) -> None:
@@ -639,4 +641,4 @@ class Album:
         self._identify.cancel("shutdown")
         self._machine.flush()
         self._machine.stop()
-        await self._announce.stop()
+        await self._reporter.stop()

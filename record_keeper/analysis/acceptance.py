@@ -38,7 +38,7 @@ class Accepted:
 
 
 @dataclass(frozen=True)
-class Unrecognized:
+class NotInCollection:
     """A confident fingerprint for a record no release matched.
 
     Which is what a record bought since startup looks like, so the caller is
@@ -53,10 +53,10 @@ class Rejected:
     """The answer does not stand. The reason is already journaled."""
 
 
-Verdict = Accepted | Unrecognized | Rejected
+Verdict = Accepted | NotInCollection | Rejected
 
 
-def weigh(
+def verdict_for(
     answer: Answer, *, config: IdentifyConfig, playhead: NowPlaying | None
 ) -> Verdict:
     """What an identification amounts to, given where the needle is."""
@@ -64,7 +64,7 @@ def weigh(
     if ident is None:
         journal.write(records.IdentifyNoMatch(attempt=answer.attempt + 1))
         return Rejected()
-    if not _clears_score_bar(ident, match, config):
+    if not _meets_min_score(ident, match, config):
         return Rejected()
     if match is None:
         journal.write(
@@ -72,16 +72,16 @@ def weigh(
                 artist=ident.artist, title=ident.title, score=ident.score
             )
         )
-        return Unrecognized(ident=ident)
-    if not _weak_match_allowed(ident, match, config, playhead):
+        return NotInCollection(ident=ident)
+    if not _allowed_by_playhead(ident, match, config, playhead):
         return Rejected()
     return Accepted(match=match, ident=ident)
 
 
-def _clears_score_bar(
+def _meets_min_score(
     ident: Identification, match: Match | None, config: IdentifyConfig
 ) -> bool:
-    """Whether the fingerprint is confident enough to act on.
+    """Whether the fingerprint scores high enough to act on.
 
     Owning the record is a strong prior: a weak fingerprint that also matches
     the collection clears a lower score bar.
@@ -103,7 +103,7 @@ def _clears_score_bar(
     return False
 
 
-def _weak_match_allowed(
+def _allowed_by_playhead(
     ident: Identification,
     match: Match,
     config: IdentifyConfig,
@@ -116,7 +116,7 @@ def _weak_match_allowed(
     """
     if ident.score is None or ident.score >= config.min_score:
         return True
-    if not reachable_from_playhead(match, playhead):
+    if not _reachable_from_playhead(match, playhead):
         journal.write(
             records.IdentifyRejectedUnreachable(
                 score=ident.score,
@@ -133,7 +133,7 @@ def _weak_match_allowed(
     return True
 
 
-def reachable_from_playhead(match: Match, playhead: NowPlaying | None) -> bool:
+def _reachable_from_playhead(match: Match, playhead: NowPlaying | None) -> bool:
     """Whether a match lands where the needle could have got to.
 
     Owning the record buys a weak fingerprint a lower score bar, but a weak

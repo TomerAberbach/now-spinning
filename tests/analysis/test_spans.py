@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from record_keeper.analysis.spans import SpanRecorder
+from record_keeper.analysis.spans import DurationObserver
 from record_keeper.analysis.tracker import NowPlaying
 from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.catalog.release import Release, Track
@@ -39,25 +39,25 @@ class _RecordingCollection(InMemoryCollection):
 
 
 def _playing(
-    index: int = 1, *, started_at: float = 0.0, fingerprinted: bool = True
+    index: int = 1, *, started_at: float = 0.0, anchored: bool = True
 ) -> NowPlaying:
     return NowPlaying(
         release=RELEASE,
         track=RELEASE.tracks[index - 1],
         started_at=started_at,
-        fingerprint_id="x" if fingerprinted else None,
+        fingerprint_id="x" if anchored else None,
     )
 
 
-def _recorder() -> tuple[SpanRecorder, _RecordingCollection]:
+def _observer() -> tuple[DurationObserver, _RecordingCollection]:
     collection = _RecordingCollection()
-    return SpanRecorder(collection), collection
+    return DurationObserver(collection), collection
 
 
 def test_a_fingerprinted_span_is_observed() -> None:
-    spans, collection = _recorder()
-    spans.began(_playing(started_at=10.0))
-    spans.finished(210.0)
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0))
+    observer.finish_at(210.0)
 
     assert collection.observed == [_Observation(1, "A1", 200_000)]
 
@@ -65,42 +65,42 @@ def test_a_fingerprinted_span_is_observed() -> None:
 def test_a_span_the_playhead_never_anchored_is_not_observed() -> None:
     # A local advance's start is the moment a resume was detected, which is as
     # early or late as the gap rules happened to be.
-    spans, collection = _recorder()
-    spans.began(_playing(started_at=10.0, fingerprinted=False))
-    spans.finished(210.0)
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0, anchored=False))
+    observer.finish_at(210.0)
 
     assert collection.observed == []
 
 
 def test_a_dropped_span_is_not_observed() -> None:
-    spans, collection = _recorder()
-    spans.began(_playing(started_at=10.0))
-    spans.dropped()
-    spans.finished(210.0)
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0))
+    observer.discard()
+    observer.finish_at(210.0)
 
     assert collection.observed == []
 
 
 def test_a_span_with_no_end_anchor_is_not_observed() -> None:
-    spans, collection = _recorder()
-    spans.began(_playing(started_at=10.0))
-    spans.finished(None)
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0))
+    observer.finish_at(None)
 
     assert collection.observed == []
 
 
 def test_an_implausibly_short_span_is_discarded() -> None:
-    spans, collection = _recorder()
-    spans.began(_playing(started_at=10.0))
-    spans.finished(35.0)  # 25 s, under the 30 s floor
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0))
+    observer.finish_at(35.0)  # 25 s, under the 30 s floor
 
     assert collection.observed == []
 
 
 def test_an_implausibly_long_span_is_discarded() -> None:
-    spans, collection = _recorder()
-    spans.began(_playing(started_at=0.0))
-    spans.finished(41.0 * 60.0)  # past the 40 min ceiling
+    observer, collection = _observer()
+    observer.start(_playing(started_at=0.0))
+    observer.finish_at(41.0 * 60.0)  # past the 40 min ceiling
 
     assert collection.observed == []
 
@@ -108,10 +108,10 @@ def test_an_implausibly_long_span_is_discarded() -> None:
 def test_a_reseed_sharpens_a_locally_advanced_anchor() -> None:
     # The advance guessed the start; a fingerprint then placed it against the
     # audio, close enough that it is the same track start.
-    spans, collection = _recorder()
-    spans.began(_playing(started_at=10.0, fingerprinted=False))
-    spans.refreshed(_playing(started_at=13.0))
-    spans.finished(213.0)
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0, anchored=False))
+    observer.reanchor(_playing(started_at=13.0))
+    observer.finish_at(213.0)
 
     assert collection.observed == [_Observation(1, "A1", 200_000)]
 
@@ -119,17 +119,17 @@ def test_a_reseed_sharpens_a_locally_advanced_anchor() -> None:
 def test_a_drifted_reseed_disqualifies_the_span() -> None:
     # More than the drift bound apart: one of the two anchors is a capped or
     # wrong-edit play offset, so nothing the span measures can be trusted.
-    spans, collection = _recorder()
-    spans.began(_playing(started_at=10.0))
-    spans.refreshed(_playing(started_at=40.0))
-    spans.finished(240.0)
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0))
+    observer.reanchor(_playing(started_at=40.0))
+    observer.finish_at(240.0)
 
     assert collection.observed == []
 
 
 def test_beginning_with_nothing_playing_measures_nothing() -> None:
-    spans, collection = _recorder()
-    spans.began(None)
-    spans.finished(210.0)
+    observer, collection = _observer()
+    observer.start(None)
+    observer.finish_at(210.0)
 
     assert collection.observed == []

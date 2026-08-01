@@ -25,8 +25,8 @@ from .tracker import NowPlaying
 _ANCHOR_DRIFT_S = 10.0
 # The length range a real side's track falls in. Outside it the span measured
 # something else.
-_MIN_S = 30.0
-_MAX_S = 40.0 * 60.0
+_MIN_PLAUSIBLE_TRACK_S = 30.0
+_MAX_PLAUSIBLE_TRACK_S = 40.0 * 60.0
 
 
 @dataclass
@@ -36,17 +36,18 @@ class _PlaySpan:
     release_id: int
     position: str
     started_at: float
-    fingerprinted: bool  # start anchor derives from an identification's play offset
+    # whether started_at came from an identification's play offset
+    anchored_by_fingerprint: bool
 
 
-class SpanRecorder:
+class DurationObserver:
     """The track currently being timed, and what its measurement comes to."""
 
     def __init__(self, collection: Collection):
         self._collection = collection
         self._span: _PlaySpan | None = None
 
-    def began(self, now_playing: NowPlaying | None) -> None:
+    def start(self, now_playing: NowPlaying | None) -> None:
         """Start timing the track the playhead now holds."""
         if now_playing is None:
             self._span = None
@@ -55,36 +56,36 @@ class SpanRecorder:
             release_id=now_playing.release.discogs_id,
             position=now_playing.track.position,
             started_at=now_playing.started_at,
-            fingerprinted=now_playing.fingerprint_id is not None,
+            anchored_by_fingerprint=now_playing.fingerprint_id is not None,
         )
 
-    def refreshed(self, now_playing: NowPlaying | None) -> None:
+    def reanchor(self, now_playing: NowPlaying | None) -> None:
         """A same-track re-seed moved the start anchor: adopt or distrust it."""
         span = self._span
         if span is None or now_playing is None:
             return
         drift = abs(now_playing.started_at - span.started_at)
         if drift > _ANCHOR_DRIFT_S:
-            span.fingerprinted = False
-        elif not span.fingerprinted:
+            span.anchored_by_fingerprint = False
+        elif not span.anchored_by_fingerprint:
             # A local advance's rough anchor, confirmed and sharpened by a
             # fingerprint.
             span.started_at = now_playing.started_at
-            span.fingerprinted = True
+            span.anchored_by_fingerprint = True
 
-    def finished(self, end_anchor: float | None) -> None:
+    def finish_at(self, end_anchor: float | None) -> None:
         """Close the span at ``end_anchor`` and report what it measured."""
         span = self._span
         self._span = None
-        if span is None or end_anchor is None or not span.fingerprinted:
+        if span is None or end_anchor is None or not span.anchored_by_fingerprint:
             return
         observed_s = end_anchor - span.started_at
-        if not (_MIN_S <= observed_s <= _MAX_S):
+        if not (_MIN_PLAUSIBLE_TRACK_S <= observed_s <= _MAX_PLAUSIBLE_TRACK_S):
             return
         self._collection.observe_duration(
             span.release_id, span.position, int(observed_s * 1000)
         )
 
-    def dropped(self) -> None:
+    def discard(self) -> None:
         """Abandon the span unmeasured, because its end anchor can't be trusted."""
         self._span = None

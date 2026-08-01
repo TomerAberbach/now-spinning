@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from record_keeper.analysis.acceptance import Accepted, Unrecognized, weigh
+from record_keeper.analysis.acceptance import Accepted, NotInCollection, verdict_for
 from record_keeper.analysis.tracker import NowPlaying
 from record_keeper.catalog.collection import Match
 from record_keeper.catalog.release import Release, Track
@@ -31,13 +31,13 @@ IDENT = Identification(
 _CONFIG = Config().identify
 
 
-def _weighed(
+def _verdict(
     score: float, *, match: Match | None, playhead: NowPlaying | None = None
-) -> Accepted | Unrecognized | object:
+) -> Accepted | NotInCollection | object:
     answer = Answer(
         ident=replace(IDENT, score=score), match=match, attempt=0, captured_at=0.0
     )
-    return weigh(answer, config=_CONFIG, playhead=playhead)
+    return verdict_for(answer, config=_CONFIG, playhead=playhead)
 
 
 # -- the score bars ------------------------------------------------------------
@@ -49,7 +49,7 @@ def _accepts(score: float, *, in_collection: bool) -> bool:
         if in_collection
         else None
     )
-    return isinstance(_weighed(score, match=match), Accepted)
+    return isinstance(_verdict(score, match=match), Accepted)
 
 
 def test_low_score_accepted_when_release_is_in_the_collection() -> None:
@@ -69,15 +69,15 @@ def test_confident_score_still_accepted() -> None:
     assert _accepts(90, in_collection=True)
 
 
-def test_a_confident_fingerprint_no_release_matched_is_unrecognized() -> None:
+def test_a_confident_fingerprint_no_release_matched_is_not_in_collection() -> None:
     # The one verdict that is neither: the caller holds it for a collection
     # that might yet grow into it.
-    assert isinstance(_weighed(90, match=None), Unrecognized)
+    assert isinstance(_verdict(90, match=None), NotInCollection)
 
 
 def test_no_fingerprint_at_all_is_rejected() -> None:
     answer = Answer(ident=None, match=None, attempt=0, captured_at=0.0)
-    assert not isinstance(weigh(answer, config=_CONFIG, playhead=None), Accepted)
+    assert not isinstance(verdict_for(answer, config=_CONFIG, playhead=None), Accepted)
 
 
 # -- a weak match must land where the needle could have got to -----------------
@@ -110,7 +110,7 @@ def _lands_on(index: int, *, score: float, playhead: int | None = None) -> bool:
             release=_SUITE, track=_SUITE.tracks[playhead - 1], started_at=0.0
         )
     )
-    return isinstance(_weighed(score, match=_match(index), playhead=tracked), Accepted)
+    return isinstance(_verdict(score, match=_match(index), playhead=tracked), Accepted)
 
 
 def test_weak_match_on_the_tracked_track_is_accepted() -> None:
@@ -144,4 +144,4 @@ def test_a_weak_match_on_another_release_is_unconstrained() -> None:
     # A different record went on, so the playhead constrains nothing.
     other = replace(_SUITE, discogs_id=2)
     tracked = NowPlaying(release=other, track=other.tracks[3], started_at=0.0)
-    assert isinstance(_weighed(_WEAK, match=_match(1), playhead=tracked), Accepted)
+    assert isinstance(_verdict(_WEAK, match=_match(1), playhead=tracked), Accepted)

@@ -30,7 +30,7 @@ class _Unmatched:
     generation: int
 
 
-class RematchHold:
+class HeldIdentification:
     """The one unrecognized identification worth re-matching, if there is one."""
 
     def __init__(self, collection: Collection):
@@ -49,7 +49,7 @@ class RematchHold:
         )
         self._held = _Unmatched(ident=ident, generation=self._collection.generation)
 
-    def due(self, *, playing: bool) -> Identification | None:
+    def take_if_ready(self, *, playing: bool) -> Identification | None:
         """The held identification, once it is worth re-matching.
 
         Taking it clears the hold either way: a collection that grew has had

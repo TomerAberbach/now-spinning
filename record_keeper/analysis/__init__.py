@@ -9,7 +9,7 @@ The rest of the modules here belong to that top layer, which is the one with
 enough to decide to need help holding it: ``tracker`` (the local playhead),
 ``acceptance`` (whether an identification stands), ``spans`` (a track being
 timed), ``rematch`` (an identification waiting on the collection) and
-``announce`` (what the sinks have been told). ``album`` composes them and
+``reporting`` (what the sinks have been told). ``album`` composes them and
 keeps the deciding.
 
 What a sink finally receives is :mod:`record_keeper.playback`, which sits

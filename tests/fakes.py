@@ -55,7 +55,7 @@ def dispatcher_with_sink() -> tuple[EventDispatcher, FakeSink]:
     return EventDispatcher([sink]), sink
 
 
-def payload(sink: FakeSink, index: int) -> NowPlayingSnapshot:
+def now_playing_of(sink: FakeSink, index: int) -> NowPlayingSnapshot:
     """The now_playing of the event the sink captured at ``index``."""
     now_playing = sink.sent[index][1]
     assert now_playing is not None
@@ -84,8 +84,8 @@ class FakeSource:
         return np.zeros((int(self.sample_rate * seconds), 1), dtype=np.int16)
 
 
-class RecordingSource(FakeSource):
-    """A source that remembers how long a clip it was asked for."""
+class ClipLoggingSource(FakeSource):
+    """A source that logs how long a clip it was asked for."""
 
     def __init__(self) -> None:
         self.requested: list[float] = []
@@ -189,7 +189,7 @@ class AlbumUnderTest:
     config: Config = field(default_factory=Config)
 
 
-def build(
+def album(
     *,
     match: Match | None = None,
     ident: Identification | None = None,

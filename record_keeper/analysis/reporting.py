@@ -8,7 +8,7 @@ holds is a start and an identification, because a tracklist determines it as
 surely as a fingerprint would.
 
 Translating between them takes memory of what the sinks have already been
-told — a track that was never announced cannot end — so that much state lives
+told — a track that was never reported cannot end — so that much state lives
 here. Nothing else does: whether a transition is worth reporting at all is
 decided before it arrives.
 """
@@ -29,7 +29,7 @@ from .tracker import Tracker
 from .turntable import State, Transition
 
 
-class Announcer:
+class PlaybackReporter:
     """What the sinks have been told, and what a transition adds to it."""
 
     def __init__(self, events: EventDispatcher, tracker: Tracker):
@@ -49,7 +49,7 @@ class Announcer:
         """Close what :meth:`start` opened."""
         await self._events.stop()
 
-    async def emit(self, transition: Transition, now: float) -> None:
+    async def report(self, transition: Transition, now: float) -> None:
         """Report what a transition means, in the vocabulary the sinks use."""
         target, at = transition.next, transition.at
         if target is State.NEEDLE_DOWN:
@@ -58,18 +58,18 @@ class Announcer:
         elif target is State.PLAYING:
             self._track_open = True
             await self._events.dispatch(TrackStarted(occurred_at=at))
-            await self.announce_track(at, now)
+            await self.report_now_playing(at, now)
         elif target is State.SILENCE:
-            await self._end_track(at, side_ended=False)
+            await self._report_track_ended(at, side_ended=False)
         elif target is State.RUN_OUT_GROOVE:
-            await self._end_track(at, side_ended=True)
+            await self._report_track_ended(at, side_ended=True)
         else:  # stopped, idle: the needle is off the record either way
-            await self._end_track(at, side_ended=True)
+            await self._report_track_ended(at, side_ended=True)
             if self._playing:
                 self._playing = False
                 await self._events.dispatch(PlaybackEnded(occurred_at=at))
 
-    async def announce_track(
+    async def report_now_playing(
         self, at: datetime, now: float, *, corrects: bool = False
     ) -> None:
         """Report what is playing, if it has been determined yet.
@@ -84,7 +84,7 @@ class Announcer:
             TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
         )
 
-    async def _end_track(self, at: datetime, *, side_ended: bool) -> None:
+    async def _report_track_ended(self, at: datetime, *, side_ended: bool) -> None:
         if not self._track_open:
             return
         self._track_open = False
