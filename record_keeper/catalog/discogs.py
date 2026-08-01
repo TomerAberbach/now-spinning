@@ -28,7 +28,6 @@ def _release_from_dict(data: dict[str, Any]) -> Release:
     tracks = tuple(
         Track(
             position=t["position"],
-            side=t["side"],
             index=t["index"],
             title=t["title"],
             duration_ms=t["duration_ms"],

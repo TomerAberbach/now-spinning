@@ -15,9 +15,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, ClassVar, cast
-
-from ..catalog.release import Release, Track
+from typing import Any, ClassVar
 
 # Journal schema version, carried on session.started. Bumped only when an
 # existing kind changes incompatibly; new kinds and new optional fields are
@@ -745,42 +743,6 @@ class CollectionRelease(Record):
     # duration_ms.
     tracklist: tuple[dict[str, Any], ...]
     cover_image: str | None = None
-
-    @classmethod
-    def of(cls, release: Release) -> CollectionRelease:
-        return cls(
-            discogs_id=release.discogs_id,
-            artist=release.artist,
-            title=release.title,
-            tracklist=tuple(
-                {
-                    "position": track.position,
-                    "side": track.side,
-                    "index": track.index,
-                    "title": track.title,
-                    "duration_ms": track.duration_ms,
-                }
-                for track in release.tracks
-            ),
-            cover_image=release.cover_image,
-        )
-
-    @staticmethod
-    def release(entry: dict[str, Any]) -> Release:
-        """The release a journaled ``collection.release`` line describes.
-
-        The inverse of :meth:`of`, kept beside it so a field added to one
-        cannot be forgotten in the other.
-        """
-        return Release(
-            discogs_id=entry["discogs_id"],
-            title=entry["title"],
-            artist=entry["artist"],
-            tracks=tuple(
-                Track(**track) for track in cast("list[Any]", entry["tracklist"])
-            ),
-            cover_image=entry.get("cover_image"),
-        )
 
     def message(self) -> str:
         return (

@@ -326,8 +326,8 @@ def a_fixture(**overrides: Any) -> Fixture:
             title="Marbled",
             artist="Abhi the Nomad",
             tracks=(
-                Track("A1", "A", 1, "Mama Bling", 221_000),
-                Track("A2", "A", 2, "Dogs", None),
+                Track("A1", 1, "Mama Bling", 221_000),
+                Track("A2", 2, "Dogs", None),
             ),
         ),
         block_ms=100,

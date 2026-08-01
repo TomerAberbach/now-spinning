@@ -221,7 +221,7 @@ class TimedCollection:
     ) -> Match | None:
         return self._current().match(ident, threshold, prefer=prefer)
 
-    def request_additions(self) -> bool:
+    def request_additions(self) -> int | None:
         return self._collection.request_additions()
 
     def request_full_refresh(self) -> None:

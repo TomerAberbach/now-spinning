@@ -28,8 +28,8 @@ RELEASE = Release(
     title="Album",
     artist="Artist",
     tracks=(
-        Track(position="A1", side="A", index=1, title="One", duration_ms=200_000),
-        Track(position="A2", side="A", index=2, title="Two", duration_ms=None),
+        Track(position="A1", index=1, title="One", duration_ms=200_000),
+        Track(position="A2", index=2, title="Two", duration_ms=None),
     ),
 )
 
@@ -177,7 +177,7 @@ BLANK = Release(
     discogs_id=9,
     title="Blank",
     artist="Artist",
-    tracks=(Track(position="A1", side="A", index=1, title="One", duration_ms=None),),
+    tracks=(Track(position="A1", index=1, title="One", duration_ms=None),),
 )
 
 QUERY = Identification(
@@ -214,8 +214,8 @@ def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
         title="Takes",
         artist="Artist",
         tracks=(
-            Track(position="A1", side="A", index=1, title="One", duration_ms=400_000),
-            Track(position="A2", side="A", index=2, title="One", duration_ms=None),
+            Track(position="A1", index=1, title="One", duration_ms=400_000),
+            Track(position="A2", index=2, title="One", duration_ms=None),
         ),
     )
     cache = DurationCache(tmp_path / "durations.json")

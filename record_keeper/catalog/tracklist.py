@@ -7,18 +7,8 @@ from typing import Any
 
 from .release import Track
 
-# A Discogs position is typically a side letter followed by a number ("A1",
-# "B12"), but vinyl also uses bare numbers, dotted forms ("1-1"), and CD-style
-# digits. We extract a leading alphabetic "side" when present.
-_SIDE_RE = re.compile(r"^([A-Za-z]+)")
 # Optional hours, then minutes and seconds: matches both "3:45" and "1:02:33".
 _DURATION_RE = re.compile(r"^\s*(?:(\d+):)?(\d+):(\d{2})\s*$")
-
-
-def parse_side(position: str) -> str:
-    """Return the side letter(s) of a position, or "" when absent."""
-    match = _SIDE_RE.match(position.strip())
-    return match.group(1).upper() if match else ""
 
 
 def parse_duration_ms(duration: str | None) -> int | None:
@@ -59,7 +49,6 @@ def build_tracks(raw_tracklist: list[dict[str, Any]]) -> tuple[Track, ...]:
         tracks.append(
             Track(
                 position=position,
-                side=parse_side(position),
                 index=index,
                 title=title,
                 duration_ms=parse_duration_ms(entry.get("duration")),

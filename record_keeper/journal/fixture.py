@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..catalog.release import Release
+from ..catalog.release import Release, as_entry, from_entry
 from .reader import read
 from .records import CollectionRelease, Levels, Record, detail, track_label
 from .writer import dumps, entry
@@ -181,7 +181,7 @@ def write(
     for raw in header or []:
         seq += 1
         lines.append({**raw, "seq": seq})
-    add(CollectionRelease.of(fixture.release), 0.0)
+    add(CollectionRelease(**as_entry(fixture.release)), 0.0)
 
     # Truth markers interleave with the level trace they describe.
     truth: list[tuple[float, Record]] = [
@@ -242,7 +242,7 @@ def load(path: str | Path) -> Fixture:
     for line in read(path):
         kind = line["kind"]
         if kind == "collection.release":
-            release = CollectionRelease.release(line)
+            release = from_entry(line)
         elif kind == "levels":
             traced.append((line["block_ms"], line["dbfs"]))
         elif kind == "truth.track_start":

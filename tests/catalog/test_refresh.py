@@ -15,13 +15,13 @@ OWNED = Release(
     discogs_id=1,
     title="Owned",
     artist="Artist",
-    tracks=(Track(position="A1", side="A", index=1, title="One", duration_ms=200_000),),
+    tracks=(Track(position="A1", index=1, title="One", duration_ms=200_000),),
 )
 BOUGHT_LATER = Release(
     discogs_id=2,
     title="Bought Later",
     artist="Artist",
-    tracks=(Track(position="A1", side="A", index=1, title="Two", duration_ms=None),),
+    tracks=(Track(position="A1", index=1, title="Two", duration_ms=None),),
 )
 
 
@@ -188,7 +188,7 @@ def test_a_request_is_refused_while_nothing_is_refreshing(
 
     # Never entered, so no worker will service the request. Saying yes would
     # have the caller hold an identification for a fetch nobody makes.
-    assert not refresher.request_additions()
+    assert refresher.request_additions() is None
 
 
 async def test_a_second_request_within_the_interval_is_refused(
@@ -201,8 +201,8 @@ async def test_a_second_request_within_the_interval_is_refused(
         first = refresher.request_additions()
         second = refresher.request_additions()
 
-    assert first
-    assert not second
+    assert first is not None
+    assert second is None
 
 
 async def test_a_request_is_allowed_again_once_the_interval_has_passed(
@@ -214,7 +214,7 @@ async def test_a_request_is_allowed_again_once_the_interval_has_passed(
     async with refresher:
         refresher.request_additions()
 
-        assert refresher.request_additions()
+        assert refresher.request_additions() is not None
 
 
 def test_a_failed_pass_retries_well_inside_the_ttl(config: DiscogsConfig) -> None:

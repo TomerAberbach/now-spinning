@@ -11,10 +11,10 @@ from record_keeper.config import DiscogsConfig
 
 def _release() -> Release:
     tracks = (
-        Track("A1", "A", 1, "Speak to Me", 67000),
-        Track("A2", "A", 2, "Breathe (In the Air)", 163000),
-        Track("A3", "A", 3, "On the Run", 216000),
-        Track("B1", "B", 4, "Money", 382000),
+        Track("A1", 1, "Speak to Me", 67000),
+        Track("A2", 2, "Breathe (In the Air)", 163000),
+        Track("A3", 3, "On the Run", 216000),
+        Track("B1", 4, "Money", 382000),
     )
     return Release(
         discogs_id=123456,

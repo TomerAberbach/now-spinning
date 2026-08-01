@@ -206,9 +206,9 @@ class FakeCollection(InMemoryCollection):
     ) -> Match | None:
         return self._match
 
-    def request_additions(self) -> bool:
+    def request_additions(self) -> int | None:
         self.requests += 1
-        return self._accepts_requests
+        return self._generation if self._accepts_requests else None
 
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int

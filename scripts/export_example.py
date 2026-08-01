@@ -37,10 +37,12 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from record_keeper.catalog.release import Release  # noqa: E402
+from record_keeper.catalog.release import (
+    Release,  # noqa: E402
+    from_entry,  # noqa: E402
+)
 from record_keeper.journal import fixture  # noqa: E402
 from record_keeper.journal.reader import read  # noqa: E402
-from record_keeper.journal.records import CollectionRelease  # noqa: E402
 from tests.replay import simulate  # noqa: E402
 
 # Two identifications of the same track this far apart are the record being
@@ -422,7 +424,7 @@ def main() -> int:
             f"{journal_path}: {len(releases)} releases played; an example is "
             "one record, so split the journal first"
         )
-    release = CollectionRelease.release(releases[0])
+    release = from_entry(releases[0])
     name = sys.argv[2] if len(sys.argv) > 2 else slugify(release.title)
     out_dir = Path("examples") / name
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -69,15 +69,15 @@ class HeldIdentification:
 
     def hold(self, ident: Identification) -> None:
         """Keep an identification, and ask for the collection's new additions."""
-        if not self._collection.request_additions():
-            # A promise that the generation will not move on account of this
-            # call. Holding an identification for an answer that is not coming
-            # would hold it forever.
+        generation = self._collection.request_additions()
+        if generation is None:
+            # Nothing will come of the request. Holding an identification for
+            # an answer that is not coming would hold it forever.
             return
         journal.write(
             records.CollectionAwaitingNew(artist=ident.artist, title=ident.title)
         )
-        self._held = _Unmatched(ident=ident, generation=self._collection.generation)
+        self._held = _Unmatched(ident=ident, generation=generation)
 
     async def poll(self, *, playing: bool, prefer: TrackRef | None) -> None:
         """Look again, once the collection has moved and nothing is already out.

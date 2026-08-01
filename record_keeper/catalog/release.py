@@ -1,8 +1,26 @@
-"""A release and its tracklist, as the collection holds them."""
+"""A release and its tracklist, as the collection holds them.
+
+Also how one is written down and read back — a release recorded in a journal
+or an example is still a release, and knowing the shape it takes on disk is
+this module's business rather than that of whatever holds the file.
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+# A Discogs position is typically a side letter followed by a number ("A1",
+# "B12"), but vinyl also uses bare numbers, dotted forms ("1-1"), and CD-style
+# digits. The leading alphabetic part is the side, when there is one.
+_SIDE_RE = re.compile(r"^([A-Za-z]+)")
+
+
+def parse_side(position: str) -> str:
+    """Return the side letter(s) of a position, or "" when absent."""
+    match = _SIDE_RE.match(position.strip())
+    return match.group(1).upper() if match else ""
 
 
 @dataclass(frozen=True)
@@ -27,10 +45,15 @@ class Track:
     """A track on a release, normalized from a Discogs tracklist entry."""
 
     position: str  # raw Discogs position, e.g. "A2"
-    side: str  # letter parsed from the position, e.g. "A"
     index: int  # 1-based index within the whole tracklist
     title: str
     duration_ms: int | None = None  # None when Discogs leaves it blank
+    # Read off the position rather than stored beside it: two copies of the
+    # same fact drift, and a hand-built fixture drifts them silently.
+    side: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "side", parse_side(self.position))
 
 
 @dataclass(frozen=True)
@@ -43,6 +66,17 @@ class Release:
     tracks: tuple[Track, ...] = field(default_factory=tuple)
     cover_image: str | None = None
 
+    def __post_init__(self) -> None:
+        # ``index`` is the identity of a track, and the timing model steps
+        # through a side by adding one to it. Numbered here, from the
+        # tracklist's own order, so that assumption cannot come apart in a
+        # release someone built by hand.
+        object.__setattr__(
+            self,
+            "tracks",
+            tuple(replace(t, index=n) for n, t in enumerate(self.tracks, start=1)),
+        )
+
     def tracks_on_side(self, side: str) -> list[Track]:
         return [t for t in self.tracks if t.side == side]
 
@@ -52,3 +86,48 @@ class Release:
 
     def ref(self, track: Track) -> TrackRef:
         return TrackRef(release_id=self.discogs_id, track_index=track.index)
+
+
+def as_entry(release: Release) -> dict[str, Any]:
+    """A release as plain JSON-shaped data, tracklist and all."""
+    return {
+        "discogs_id": release.discogs_id,
+        "artist": release.artist,
+        "title": release.title,
+        "tracklist": tuple(
+            {
+                "position": track.position,
+                "side": track.side,
+                "index": track.index,
+                "title": track.title,
+                "duration_ms": track.duration_ms,
+            }
+            for track in release.tracks
+        ),
+        "cover_image": release.cover_image,
+    }
+
+
+def from_entry(entry: dict[str, Any]) -> Release:
+    """The release such an entry describes.
+
+    The inverse of :func:`as_entry`, kept beside it so a field added to one
+    cannot be forgotten in the other. ``side`` is read back for a human
+    scanning the file; a ``Track`` derives its own.
+    """
+    tracklist: list[dict[str, Any]] = list(entry["tracklist"])
+    return Release(
+        discogs_id=entry["discogs_id"],
+        title=entry["title"],
+        artist=entry["artist"],
+        tracks=tuple(
+            Track(
+                position=track["position"],
+                index=track["index"],
+                title=track["title"],
+                duration_ms=track["duration_ms"],
+            )
+            for track in tracklist
+        ),
+        cover_image=entry.get("cover_image"),
+    )

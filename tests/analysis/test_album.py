@@ -29,8 +29,8 @@ RELEASE = Release(
     title="Album",
     artist="Artist",
     tracks=(
-        Track(position="A1", side="A", index=1, title="One", duration_ms=200_000),
-        Track(position="A2", side="A", index=2, title="Two", duration_ms=200_000),
+        Track(position="A1", index=1, title="One", duration_ms=200_000),
+        Track(position="A2", index=2, title="Two", duration_ms=200_000),
     ),
 )
 IDENT = Identification(
@@ -203,7 +203,7 @@ _SUITE = Release(
     title="Album",
     artist="Artist",
     tracks=tuple(
-        Track(position=f"A{i}", side="A", index=i, title=f"T{i}", duration_ms=200_000)
+        Track(position=f"A{i}", index=i, title=f"T{i}", duration_ms=200_000)
         for i in range(1, 5)
     ),
 )

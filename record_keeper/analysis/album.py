@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from .. import journal
 from ..catalog.collection import Collection, Match
-from ..catalog.release import TrackRef
+from ..catalog.release import TrackRef, as_entry
 from ..config import Config
 from ..epoch import Epoch
 from ..identify.identification import Identification
@@ -190,11 +190,19 @@ class Album:
         # Something matched, so an earlier unmatched identification is stale.
         # Re-seeding from it once the collection grows would undo this.
         self._held_identification.cancel()
-        journal.identified(match.release, match.track)
+        journal.identified(
+            journal.NamedRecord(
+                release_id=match.release.discogs_id,
+                artist=match.release.artist,
+                title=match.release.title,
+                side=match.track.side,
+            )
+        )
         # Once per release per journal: the tracklist in force is what the
         # whole timing model rests on, and it is all a replay needs.
         journal.write_once(
-            match.release.discogs_id, records.CollectionRelease.of(match.release)
+            match.release.discogs_id,
+            records.CollectionRelease(**as_entry(match.release)),
         )
         self._tracker.seed(match, ident, now=now)
         journal.write(

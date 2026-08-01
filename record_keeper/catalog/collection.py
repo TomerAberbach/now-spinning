@@ -71,13 +71,19 @@ class Collection(Protocol):
         """
         ...
 
-    def request_additions(self) -> bool:
-        """Ask for the collection's newest additions; False if nothing will come of it.
+    def request_additions(self) -> int | None:
+        """Ask for the collection's newest additions.
 
-        Returns as soon as the request is queued, because the caller is the
-        analysis loop and cannot wait on Discogs. False is a promise that
-        ``generation`` will not move on account of this call, so a caller must
-        not hold an identification waiting on an answer that is not coming.
+        Returns the generation to wait past: the caller holds its
+        identification until ``generation`` moves beyond that, then re-matches.
+        ``None`` means nothing will come of the request, so there is nothing
+        to hold for. Returns as soon as the request is queued, because the
+        caller is the analysis loop and cannot wait on Discogs.
+
+        A generation rather than a yes, because a yes is a promise an
+        implementation can make without being able to keep it — and a caller
+        told yes holds an identification, and journals that it is holding it,
+        for a fetch nobody makes.
         """
         ...
 
@@ -214,9 +220,9 @@ class InMemoryCollection:
     def generation(self) -> int:
         return 0
 
-    def request_additions(self) -> bool:
+    def request_additions(self) -> int | None:
         """Nothing fetches, so nothing would come of asking."""
-        return False
+        return None
 
     def request_full_refresh(self) -> None:
         """Nothing fetches, so there is nothing to ask for."""

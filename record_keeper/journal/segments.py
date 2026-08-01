@@ -27,11 +27,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..catalog.release import Release, Track
 from . import records
 from .writer import Journal
 
@@ -50,10 +50,32 @@ _UNSLUGGABLE = re.compile(r"[^a-z0-9]+")
 _PLACEMENT_TIMEOUT_S = 240.0
 
 
-def slug(release: Release) -> str:
-    """A filename fragment for a release, e.g. ``abhi-the-nomad-marbled``."""
-    text = _UNSLUGGABLE.sub("-", f"{release.artist} {release.title}".lower())
-    return text.strip("-")[:_SLUG_MAX].strip("-")
+@dataclass(frozen=True)
+class NamedRecord:
+    """What a journal is told is playing.
+
+    Not a release: a journal names a file and tells one record's sides apart,
+    and needs exactly this much to do it. Taking a release instead would have
+    the package everything imports depend on the one that fetches from
+    Discogs, for four scalars.
+    """
+
+    release_id: int
+    artist: str
+    title: str
+    side: str
+
+
+def slug(record: NamedRecord) -> str:
+    """A filename fragment for a record, e.g. ``abhi-the-nomad-marbled``.
+
+    A title with nothing ASCII in it slugs to nothing at all, and a journal
+    called ``<stamp>-.jsonl`` reads as named while telling a reader less than
+    an unnamed one. Such a record is named by its release id instead.
+    """
+    text = _UNSLUGGABLE.sub("-", f"{record.artist} {record.title}".lower())
+    trimmed = text.strip("-")[:_SLUG_MAX].strip("-")
+    return trimmed or f"release-{record.release_id}"
 
 
 def named(path: Path) -> bool:
@@ -144,24 +166,24 @@ class JournalSegmenter:
         self._journal.hold()
         self._journal.write(records.JournalHeld())
 
-    def identified(self, release: Release, track: Track) -> None:
+    def identified(self, playing: NamedRecord) -> None:
         """Settle a hold now that what is playing has been named."""
         if self._held_since is not None:
             self._held_since = None
-            reason = self._verdict(release, track.side)
+            reason = self._verdict(playing)
             if reason is None:
-                self._split(release, reason="different_record")
+                self._split(playing, reason="different_record")
             else:
                 # After the held records: the decision follows its evidence.
                 self._journal.commit()
                 self._journal.write(
-                    records.JournalContinued(reason=reason, side=track.side or None)
+                    records.JournalContinued(reason=reason, side=playing.side or None)
                 )
-        self._release_id = release.discogs_id
-        self._side = track.side
+        self._release_id = playing.release_id
+        self._side = playing.side
         self._holds_unnamed = False
         if not self._named:
-            self._name_for(release)
+            self._name_for(playing)
 
     def playback_ended(self, *, played: bool) -> None:
         """Back to idle. A hold that named nothing settles here.
@@ -191,25 +213,25 @@ class JournalSegmenter:
 
     # -- internals ------------------------------------------------------------
 
-    def _verdict(self, release: Release, side: str) -> str | None:
+    def _verdict(self, playing: NamedRecord) -> str | None:
         """Why the held records belong in the open file, or None if they don't."""
         if self._release_id is None:
             # Nothing has been identified into this file yet, so it is this
             # record's file — unless a side nobody could name already has it.
             return None if self._holds_unnamed else "first_record"
-        if self._release_id != release.discogs_id:
+        if self._release_id != playing.release_id:
             return None
-        step = _side_step(self._side or "", side)
+        step = _side_step(self._side or "", playing.side)
         if step == 0:
             # The needle came back to the side it left: a lift long enough to
             # settle to idle, not a new record.
             return "same_side"
         return "next_side" if step == 1 else None
 
-    def _split(self, release: Release | None = None, *, reason: str) -> None:
+    def _split(self, playing: NamedRecord | None = None, *, reason: str) -> None:
         prune(self._directory, self._keep - 1)
         at = self._wall_clock()
-        path = self._path(at, release)
+        path = self._path(at, playing)
         previous, self._current = self._current, path
         self._journal.rotate(
             path,
@@ -218,22 +240,22 @@ class JournalSegmenter:
         )
         self._release_id = None
         self._side = None
-        self._named = release is not None
-        self._holds_unnamed = release is None
+        self._named = playing is not None
+        self._holds_unnamed = playing is None
 
-    def _name_for(self, release: Release) -> None:
+    def _name_for(self, playing: NamedRecord) -> None:
         path = self._current
         if path is None:
             return
-        self._current = path.with_name(f"{path.stem}-{slug(release)}{path.suffix}")
+        self._current = path.with_name(f"{path.stem}-{slug(playing)}{path.suffix}")
         self._journal.rename(self._current)
         self._named = True
         self._journal.write(records.JournalNamed(path=self._current.name))
 
-    def _path(self, at: datetime, release: Release | None = None) -> Path:
+    def _path(self, at: datetime, playing: NamedRecord | None = None) -> Path:
         stem = at.strftime(_STAMP)
-        if release is not None:
-            stem = f"{stem}-{slug(release)}"
+        if playing is not None:
+            stem = f"{stem}-{slug(playing)}"
         return self._directory / f"{stem}.jsonl"
 
     def _header(self, at: datetime, *, previous: str | None = None) -> records.Record:

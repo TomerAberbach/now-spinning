@@ -5,10 +5,10 @@ from record_keeper.identify.identification import Identification
 
 def _release() -> Release:
     tracks = (
-        Track("A1", "A", 1, "Speak to Me", 67000),
-        Track("A2", "A", 2, "Breathe (In the Air)", 163000),
-        Track("A3", "A", 3, "On the Run", 216000),
-        Track("B1", "B", 4, "Money", 382000),
+        Track("A1", 1, "Speak to Me", 67000),
+        Track("A2", 2, "Breathe (In the Air)", 163000),
+        Track("A3", 3, "On the Run", 216000),
+        Track("B1", 4, "Money", 382000),
     )
     return Release(
         discogs_id=123456,
@@ -23,7 +23,7 @@ def _collection() -> InMemoryCollection:
         discogs_id=999,
         title="Abbey Road",
         artist="The Beatles",
-        tracks=(Track("A1", "A", 1, "Come Together", 259000),),
+        tracks=(Track("A1", 1, "Come Together", 259000),),
     )
     return InMemoryCollection([_release(), other])
 
@@ -89,14 +89,19 @@ def test_containment_requires_whole_words() -> None:
     assert match is None
 
 
+def _at(collection: InMemoryCollection, position: str) -> TrackRef:
+    """Where the playhead would be, sitting on ``position``."""
+    release = collection.releases[0]
+    track = next(t for t in release.tracks if t.position == position)
+    return release.ref(track)
+
+
 def _submarine(durations: bool = False) -> InMemoryCollection:
     tracks = (
-        Track(
-            "A1", "A", 1, "Stuck On The Puzzle (Intro)", 55000 if durations else None
-        ),
-        Track("A2", "A", 2, "Hiding Tonight", 220000 if durations else None),
-        Track("B5", "B", 5, "Stuck On The Puzzle", 201000 if durations else None),
-        Track("B6", "B", 6, "Piledriver Waltz", 205000 if durations else None),
+        Track("A1", 1, "Stuck On The Puzzle (Intro)", 55000 if durations else None),
+        Track("A2", 2, "Hiding Tonight", 220000 if durations else None),
+        Track("B5", 5, "Stuck On The Puzzle", 201000 if durations else None),
+        Track("B6", 6, "Piledriver Waltz", 205000 if durations else None),
     )
     return InMemoryCollection(
         [
@@ -162,10 +167,11 @@ def test_explicit_variant_title_beats_the_base_track() -> None:
 
 def test_tie_defers_to_the_current_tracking_context() -> None:
     # Confirming B5 mid-side: the title tie must not flip context to A1.
-    match = _submarine().match(
+    collection = _submarine()
+    match = collection.match(
         _ident_with_duration("Stuck On The Puzzle", 210000),
         threshold=0.7,
-        prefer=TrackRef(8750122, 5),
+        prefer=_at(collection, "B5"),
     )
     assert match is not None
     assert match.track.position == "B5"
@@ -173,10 +179,11 @@ def test_tie_defers_to_the_current_tracking_context() -> None:
 
 def test_duration_evidence_beats_the_context_hint() -> None:
     # A 53s recording is the intro no matter where the playhead thinks it is.
-    match = _submarine(durations=True).match(
+    collection = _submarine(durations=True)
+    match = collection.match(
         _ident_with_duration("Stuck on the puzzle", 53000),
         threshold=0.7,
-        prefer=TrackRef(8750122, 5),
+        prefer=_at(collection, "B5"),
     )
     assert match is not None
     assert match.track.position == "A1"
@@ -184,9 +191,9 @@ def test_duration_evidence_beats_the_context_hint() -> None:
 
 def _ghibli():
     tracks = (
-        Track("C3", "C", 8, "Howl’s Moving Castle", None),
-        Track("D1", "D", 9, "Spirited Away", None),
-        Track("D2", "D", 10, "My Neighbor Totoro", None),
+        Track("C3", 8, "Howl’s Moving Castle", None),
+        Track("D1", 9, "Spirited Away", None),
+        Track("D2", 10, "My Neighbor Totoro", None),
     )
     return InMemoryCollection(
         [
@@ -224,7 +231,7 @@ def test_a_venue_qualifier_is_not_a_source_work() -> None:
                 discogs_id=1,
                 title="Live",
                 artist="A Band",
-                tracks=(Track("A1", "A", 1, "Wembley", None),),
+                tracks=(Track("A1", 1, "Wembley", None),),
             )
         ]
     )

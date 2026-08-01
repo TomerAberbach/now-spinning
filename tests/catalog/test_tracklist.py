@@ -1,8 +1,5 @@
-from record_keeper.catalog.tracklist import (
-    build_tracks,
-    parse_duration_ms,
-    parse_side,
-)
+from record_keeper.catalog.release import parse_side
+from record_keeper.catalog.tracklist import build_tracks, parse_duration_ms
 
 
 def test_parse_side_letter_positions() -> None:

@@ -19,23 +19,23 @@ MARBLED = Release(
     title="Marbled",
     artist="Abhi the Nomad",
     tracks=(
-        Track("A1", "A", 1, "Mama Bling", 221_000),
-        Track("B1", "B", 2, "Sex n' Drugs", 195_000),
-        Track("C1", "C", 3, "Somedays", 204_000),
+        Track("A1", 1, "Mama Bling", 221_000),
+        Track("B1", 2, "Sex n' Drugs", 195_000),
+        Track("C1", 3, "Somedays", 204_000),
     ),
 )
 UNTOLD = Release(
     discogs_id=2,
     title="Untold",
     artist="Sault",
-    tracks=(Track("A1", "A", 1, "Wildfires", 180_000),),
+    tracks=(Track("A1", 1, "Wildfires", 180_000),),
 )
 # A CD-style tracklist: bare numbers, so no side letters to compare.
 SIDELESS = Release(
     discogs_id=3,
     title="Nothing",
     artist="Nobody",
-    tracks=(Track("1", "", 1, "One", 100_000), Track("2", "", 2, "Two", 100_000)),
+    tracks=(Track("1", 1, "One", 100_000), Track("2", 2, "Two", 100_000)),
 )
 
 
@@ -64,10 +64,20 @@ def a_journal(directory: Path, *, keep: int = 50) -> None:
     )
 
 
+def playing(release: Release, position: str) -> journal.NamedRecord:
+    """What the journal is told, for a release and one of its positions."""
+    return journal.NamedRecord(
+        release_id=release.discogs_id,
+        artist=release.artist,
+        title=release.title,
+        side=track(release, position).side,
+    )
+
+
 def plays(release: Release, position: str) -> None:
     """A needle drop that an identification then places."""
     journal.playback_began(0.0)
-    journal.identified(release, track(release, position))
+    journal.identified(playing(release, position))
 
 
 @pytest.fixture(autouse=True)
@@ -202,7 +212,7 @@ def test_records_written_while_held_land_in_the_file_that_wins(tmp_path: Path) -
 
     journal.playback_began(0.0)
     journal.write(records.SourceExhausted())
-    journal.identified(UNTOLD, track(UNTOLD, "A1"))
+    journal.identified(playing(UNTOLD, "A1"))
     journal.close()
 
     first, second = (tmp_path / name for name in journals(tmp_path))
@@ -275,8 +285,8 @@ def test_prune_ignores_a_missing_directory(tmp_path: Path) -> None:
 
 
 def test_a_slug_is_the_artist_and_title(tmp_path: Path) -> None:
-    assert slug(MARBLED) == "abhi-the-nomad-marbled"
-    assert slug(UNTOLD) == "sault-untold"
+    assert slug(playing(MARBLED, "A1")) == "abhi-the-nomad-marbled"
+    assert slug(playing(UNTOLD, "A1")) == "sault-untold"
 
 
 def test_a_slug_survives_punctuation_and_length() -> None:
@@ -286,7 +296,14 @@ def test_a_slug_survives_punctuation_and_length() -> None:
         artist="Sun Ra & His Solar-Myth Arkestra",
         tracks=(),
     )
-    name = slug(release)
+    name = slug(
+        journal.NamedRecord(
+            release_id=release.discogs_id,
+            artist=release.artist,
+            title=release.title,
+            side="A",
+        )
+    )
     assert name.startswith("sun-ra-his-solar-myth-arkestra-ho-deluxe")
     assert len(name) <= 48
     assert name == name.strip("-")

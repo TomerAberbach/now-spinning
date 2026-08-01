@@ -28,9 +28,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..catalog.release import Release, Track
 from .records import Record
-from .segments import JournalSegmenter
+from .segments import JournalSegmenter, NamedRecord
 from .writer import Journal
 
 _journal = Journal()
@@ -122,11 +121,11 @@ def playback_began(now: float) -> None:
         _segments.playback_began(now)
 
 
-def identified(release: Release, track: Track) -> None:
+def identified(playing: NamedRecord) -> None:
     """Settle the hold: what was identified decides which file the held records
     land in."""
     if _segments is not None:
-        _segments.identified(release, track)
+        _segments.identified(playing)
 
 
 def playback_ended(*, played: bool) -> None:

@@ -141,24 +141,25 @@ class RefreshingCollection:
             await asyncio.gather(worker, return_exceptions=True)
         await self._current.__aexit__(exc_type, exc_value, traceback)
 
-    def request_additions(self) -> bool:
-        """Ask the worker for a targeted pass; False if one was too recent.
+    def request_additions(self) -> int | None:
+        """Ask the worker for a targeted pass, and say what to wait past.
 
-        Returns as soon as the request is queued — the caller is the analysis
-        loop, which cannot wait on Discogs.
+        ``None`` when one was too recent, or when nothing is running to
+        service it. Returns as soon as the request is queued — the caller is
+        the analysis loop, which cannot wait on Discogs.
         """
         if self._worker is None:
-            # Nothing is running, so nothing would come of a request. True
-            # here would have the caller hold an identification, and journal
-            # that it is holding it, for a fetch that is never made.
-            return False
+            # Nothing is running, so nothing would come of a request. A
+            # generation here would have the caller hold an identification,
+            # and journal that it is holding it, for a fetch never made.
+            return None
         now = time.monotonic()
         interval_s = self._config.additions_min_interval_s
         if self._last_request is not None and now - self._last_request < interval_s:
-            return False
+            return None
         self._last_request = now
         self._wake.set()
-        return True
+        return self._generation
 
     def request_full_refresh(self) -> None:
         """Ask the worker for a full pass, on top of the TTL's own."""

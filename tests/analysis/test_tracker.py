@@ -10,8 +10,8 @@ RELEASE = Release(
     title="Album",
     artist="Artist",
     tracks=(
-        Track(position="A1", side="A", index=1, title="One", duration_ms=200_000),
-        Track(position="A2", side="A", index=2, title="Two", duration_ms=200_000),
+        Track(position="A1", index=1, title="One", duration_ms=200_000),
+        Track(position="A2", index=2, title="Two", duration_ms=200_000),
     ),
 )
 IDENT = Identification(
@@ -39,7 +39,6 @@ def seeded_tracker(track_index: int, duration_ms: int | None = 200_000) -> Track
         tracks = tuple(
             Track(
                 position=t.position,
-                side=t.side,
                 index=t.index,
                 title=t.title,
                 duration_ms=duration_ms,
