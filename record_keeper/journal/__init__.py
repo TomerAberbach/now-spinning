@@ -43,10 +43,12 @@ __all__ = [
     "configure",
     "elapsed",
     "identified",
+    "path",
     "playback_began",
     "playback_ended",
     "poll",
     "start",
+    "unidentified",
     "write",
     "write_once",
 ]
@@ -56,13 +58,18 @@ def configure(
     *,
     clock: Callable[[], float] = time.monotonic,
     logger: logging.Logger | None = None,
-) -> Journal:
-    """Install a journal that renders to the log and writes no files."""
+) -> None:
+    """Install a journal that renders to the log and writes no files.
+
+    Returns nothing, deliberately: handing the journal back puts ``hold``,
+    ``commit`` and ``rotate`` one call away from every caller, and those are
+    the file mechanics the segmenter drives. A caller that reaches them is
+    placing records behind its back.
+    """
     global _journal, _segments
     _journal.close()
     _journal = Journal(clock=clock, logger=logger)
     _segments = None
-    return _journal
 
 
 def start(
@@ -75,12 +82,12 @@ def start(
     wav: str | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-) -> Journal:
+) -> None:
     """Install a journal that writes files, split one per record played."""
     global _segments
-    journal = configure(clock=clock)
+    configure(clock=clock)
     _segments = JournalSegmenter(
-        journal,
+        _journal,
         directory,
         keep=keep,
         version=version,
@@ -89,11 +96,15 @@ def start(
         wall_clock=wall_clock,
     )
     _segments.start(at)
-    return journal
 
 
 def close() -> None:
     _journal.close()
+
+
+def path() -> Path | None:
+    """The file records are going to, if any."""
+    return _journal.path
 
 
 # -- records ------------------------------------------------------------------
@@ -126,6 +137,12 @@ def identified(playing: NamedRecord) -> None:
     land in."""
     if _segments is not None:
         _segments.identified(playing)
+
+
+def unidentified() -> None:
+    """Identification gave up: settle the hold rather than wait it out."""
+    if _segments is not None:
+        _segments.unidentified()
 
 
 def playback_ended(*, played: bool) -> None:

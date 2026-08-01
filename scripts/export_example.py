@@ -41,9 +41,10 @@ from record_keeper.catalog.release import (
     Release,  # noqa: E402
     from_entry,  # noqa: E402
 )
+from record_keeper.config import Config  # noqa: E402
 from record_keeper.journal import fixture  # noqa: E402
 from record_keeper.journal.reader import read  # noqa: E402
-from tests.replay import simulate  # noqa: E402
+from record_keeper.replay import simulate  # noqa: E402
 
 # Two identifications of the same track this far apart are the record being
 # played twice in one session, not two measurements of one playing.
@@ -55,8 +56,10 @@ _SAME_PLAY_TOLERANCE_S = 60.0
 _ONSET_TOLERANCE_S = 30.0
 
 # Where the level trace is walked back to when locating a music onset: the
-# groove noise of a gap sits below this, every playing passage above it.
-_GROOVE_NOISE_MAX_DBFS = -66.0
+# groove noise of a gap sits below this, every playing passage above it. The
+# session's own threshold, so an example is cut where the pipeline that
+# replays it draws the line.
+_GROOVE_NOISE_MAX_DBFS = Config().state.groove_noise_max_dbfs
 
 
 def _level_records(

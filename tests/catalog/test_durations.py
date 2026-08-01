@@ -19,9 +19,9 @@ from record_keeper.catalog.release import Release, Track
 from record_keeper.config import DiscogsConfig
 from record_keeper.identify.identification import Identification
 from record_keeper.journal import fixture
+from record_keeper.replay import simulate
 from tests.catalog.test_refresh import FakeLibrary
 from tests.paths import EXAMPLES
-from tests.replay import simulate
 
 RELEASE = Release(
     discogs_id=7,

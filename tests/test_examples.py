@@ -13,8 +13,8 @@ import pytest
 from record_keeper.catalog.release import Release, Track
 from record_keeper.identify.identification import Matched, NoMatch
 from record_keeper.journal import fixture
+from record_keeper.replay import Scripted, _TruthIdentifier, simulate
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
-from tests.replay import _TruthIdentifier, simulate
 
 EXAMPLES = sorted(path.parent for path in _EXAMPLES_DIR.glob("*/data.jsonl"))
 
@@ -177,10 +177,10 @@ async def test_scripted_identify_failures_are_survived_by_retries() -> None:
     if not example.exists():
         pytest.skip("marbled example not recorded")
     example_fixture = fixture.load(example / "data.jsonl")
-    example_fixture.scripted_no_match = {1, 2}
-    example_fixture.scripted_scores = {3: 42}
 
-    result = await simulate(example_fixture)
+    result = await simulate(
+        example_fixture, scripted=Scripted(no_match={1, 2}, scores={3: 42})
+    )
 
     first_tracked = next(e for e in result["events"] if "track" in e)
     assert first_tracked["track"] == "A1"

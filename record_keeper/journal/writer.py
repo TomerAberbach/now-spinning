@@ -23,7 +23,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Hashable, Iterable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
@@ -32,6 +32,17 @@ from typing import Any, cast
 from .records import Record
 
 log = logging.getLogger("record_keeper")
+
+
+@dataclass(frozen=True)
+class _Parked:
+    """A record written during a hold, waiting for a file to be chosen."""
+
+    record: Record
+    t: float
+    # The ``write_once`` key it was written under, which follows it into
+    # whichever file it lands in.
+    once: Hashable | None
 
 
 def _encode(value: object) -> object:
@@ -87,7 +98,7 @@ class Journal:
         self._file = None
         # Records written while which file they belong to is still undecided.
         # None means writing straight through, which is the usual state.
-        self._held: list[tuple[Record, float]] | None = None
+        self._held: list[_Parked] | None = None
         # What `write_once` has already written into the open file.
         self._once: set[Hashable] = set()
 
@@ -100,27 +111,34 @@ class Journal:
         return round(monotonic - self._epoch, 3)
 
     def write(self, record: Record) -> None:
-        self._log.log(record.level, "%s", record.message())
-        if self._file is None:
-            return
-        with self._lock:
-            t = self._clock() - self._epoch
-            if self._held is not None:
-                self._held.append((record, t))
-                return
-            self._emit(record, t)
+        self._write(record, once=None)
 
     def write_once(self, key: Hashable, record: Record) -> None:
         """Write ``record`` unless ``key`` has already been written to this file.
 
         A new file holds nothing of what earlier ones did, so it takes the
-        record again.
+        record again — which is why the key is registered where the record is
+        placed and not before. Registered on the way in, a record parked by a
+        hold would carry its key into whichever file it landed in while the
+        key stayed behind in the one it was written from, so the new file
+        would take it a second time.
         """
+        self._write(record, once=key)
+
+    def _write(self, record: Record, *, once: Hashable | None) -> None:
+        self._log.log(record.level, "%s", record.message())
+        if self._file is None:
+            return
         with self._lock:
-            if key in self._once:
+            if once is not None:
+                if once in self._once:
+                    return
+                self._once.add(once)
+            t = self._clock() - self._epoch
+            if self._held is not None:
+                self._held.append(_Parked(record=record, t=t, once=once))
                 return
-            self._once.add(key)
-        self.write(record)
+            self._emit(record, t)
 
     # -- files ----------------------------------------------------------------
 
@@ -194,5 +212,11 @@ class Journal:
 
     def _release(self) -> None:
         held, self._held = self._held, None
-        for record, t in held or ():
-            self._emit(record, t)
+        for parked in held or ():
+            if parked.once is not None:
+                # A rotate emptied the once-keys of the file being left, and
+                # these records are landing in a new one. Their keys belong to
+                # wherever they end up, or the new file would take the same
+                # record a second time.
+                self._once.add(parked.once)
+            self._emit(parked.record, parked.t)

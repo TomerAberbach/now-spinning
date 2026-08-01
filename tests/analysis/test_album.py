@@ -356,9 +356,8 @@ class _BrokenIdentifier(FakeIdentifier):
 
 
 async def test_an_identification_that_errored_before_being_dropped_is_journaled(
-    tmp_path: Path,
+    journal_file: Path,
 ) -> None:
-    journal.configure().rotate(tmp_path / "session.jsonl")
     t = fakes.album(identifier=_BrokenIdentifier())
     await t.identify.submit(0.0, prefer=None)
     await settle(t)
@@ -368,7 +367,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     journal.close()
     failures = [
         json.loads(line)
-        for line in (tmp_path / "session.jsonl").read_text().splitlines()
+        for line in journal_file.read_text().splitlines()
         if json.loads(line)["kind"] == "work.failed"
     ]
     # Cancelling a task that already returned never reads its exception, so

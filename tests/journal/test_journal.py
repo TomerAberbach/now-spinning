@@ -9,7 +9,7 @@ import logging
 import time
 import types
 import typing
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -153,11 +153,11 @@ def test_the_journal_is_not_filtered_by_log_level(
 def test_an_unconfigured_journal_logs_without_a_file(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    installed = journal.configure()
+    journal.configure()
     with caplog.at_level(logging.INFO, logger="record_keeper"):
         journal.write(records.SourceExhausted())
     assert caplog.messages == ["Source exhausted; stopping"]
-    assert installed.path is None
+    assert journal.path() is None
 
 
 def test_elapsed_converts_a_monotonic_reading(tmp_path: Path) -> None:
@@ -279,6 +279,23 @@ def test_write_once_writes_again_in_the_next_file(tmp_path: Path) -> None:
     ]
 
 
+def test_a_held_write_once_is_not_taken_twice_by_the_file_it_lands_in(
+    tmp_path: Path,
+) -> None:
+    """A record parked by a hold carries its key into whichever file it ends
+    up in, so that file doesn't take the same record a second time."""
+    written = a_journal(tmp_path / "one.jsonl")
+    written.hold()
+    written.write_once(1, records.SessionRunning(state="idle"))
+    written.rotate(tmp_path / "two.jsonl")
+    written.write_once(1, records.SessionRunning(state="idle"))
+    written.close()
+
+    assert [entry["kind"] for entry in read(tmp_path / "two.jsonl")] == [
+        "session.running"
+    ]
+
+
 # -- secrets ------------------------------------------------------------------
 
 
@@ -305,12 +322,6 @@ def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
     assert "secrets" not in body
     # The settings that shape detection are there, which is the point.
     assert json.loads(body)["config"]["state"]["music_threshold_dbfs"] == -44.0
-
-
-@pytest.fixture(autouse=True)
-def _restore_default_journal() -> Iterator[None]:
-    yield
-    journal.configure()
 
 
 # -- fixtures -----------------------------------------------------------------

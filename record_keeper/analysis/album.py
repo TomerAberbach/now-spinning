@@ -301,8 +301,12 @@ class Album:
                 # Still arbitrating, but not for the whole budget.
                 if attempts >= _ARBITRATION_MAX_ATTEMPTS:
                     await self._flush_pending_gap(now)
-            case GaveUp() | Waiting():
-                # No verdict is coming at all, or none for a long while.
+            case GaveUp():
+                # Nothing more is coming about this track at all.
+                journal.unidentified()
+                await self._flush_pending_gap(now)
+            case Waiting():
+                # None for a long while; the events cannot wait it out.
                 await self._flush_pending_gap(now)
             case None:
                 pass

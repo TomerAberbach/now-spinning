@@ -43,11 +43,6 @@ class WavRecorder:
 
     def on_block(self, block: Pcm) -> None:
         """Enqueue a copy of a captured block. Safe on the callback thread."""
-        if not self._anchored:
-            # The recorder starts before the analysis loop, so the file's
-            # sample 0 is not journal time zero; anchor the two here.
-            self._anchored = True
-            journal.write(records.RecordingFirstBlock(path=str(self._path)))
         self._queue.put(np.asarray(block, dtype=np.int16).copy())
 
     async def start(self) -> None:
@@ -80,6 +75,15 @@ class WavRecorder:
                     block = self._queue.get(timeout=0.25)
                 except queue.Empty:
                     continue
+                if not self._anchored:
+                    # The recorder starts before the analysis loop, so the
+                    # file's sample 0 is not journal time zero; anchor the two
+                    # at the first block. Written from here rather than from
+                    # where the block arrived, because that is PortAudio's
+                    # realtime thread and formatting a record and appending to
+                    # a file is exactly what it must not do.
+                    self._anchored = True
+                    journal.write(records.RecordingFirstBlock(path=str(self._path)))
                 if block.ndim == 1:
                     block = block.reshape(-1, 1)
                 wav.writeframes(block.astype("<i2").tobytes())

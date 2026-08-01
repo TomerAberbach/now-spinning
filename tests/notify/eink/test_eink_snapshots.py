@@ -35,9 +35,9 @@ from record_keeper.journal.fixture import Fixture
 from record_keeper.notify.eink import Card, Held, Renderer, screen_for
 from record_keeper.notify.eink.screen import bar
 from record_keeper.playback import PlaybackEvent, TrackIdentified
+from record_keeper.replay import Clock, drive
 from tests import goldens
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
-from tests.replay import Clock, drive
 
 _W, _H = 960, 680
 _BAR_TICK_S = 120  # sample a playing track's bar this often, to show it advance

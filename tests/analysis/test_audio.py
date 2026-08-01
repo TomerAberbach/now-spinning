@@ -41,9 +41,8 @@ class _Blocks:
         return np.zeros((10, self.channels), dtype=np.int16)
 
 
-def trace(tmp_path: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
+def trace(journal_file: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
     """Observe a run of levels and return the ``levels`` records journaled."""
-    journal.configure().rotate(tmp_path / "session.jsonl")
     current = {"level": 0.0}
 
     def traced_level(frame: Pcm, rate: int) -> float:
@@ -57,7 +56,7 @@ def trace(tmp_path: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
     journal.close()
     return [
         json.loads(line)
-        for line in (tmp_path / "session.jsonl").read_text().splitlines()
+        for line in journal_file.read_text().splitlines()
         if json.loads(line)["kind"] == "levels"
     ]
 
@@ -88,34 +87,36 @@ def test_a_frame_carries_what_it_was_classified_from() -> None:
 # -- the level trace ------------------------------------------------------------
 
 
-def test_playback_is_traced_a_block_at_a_time(tmp_path: Path) -> None:
-    records = trace(tmp_path, [float(level) for level in range(-60, -50)])
+def test_playback_is_traced_a_block_at_a_time(journal_file: Path) -> None:
+    records = trace(journal_file, [float(level) for level in range(-60, -50)])
 
     (record,) = records
     assert record["block_ms"] == 100
     assert record["dbfs"] == [float(level) for level in range(-60, -50)]
 
 
-def test_settled_quiet_is_traced_a_second_at_a_time(tmp_path: Path) -> None:
+def test_settled_quiet_is_traced_a_second_at_a_time(journal_file: Path) -> None:
     """The state a turntable spends its months in costs a tenth as much."""
     coarsen_after = int(_coarsen_blocks())
-    records = trace(tmp_path, [QUIET] * (coarsen_after + 600))
+    records = trace(journal_file, [QUIET] * (coarsen_after + 600))
 
     assert shapes(records) == [(100, 10)] * (coarsen_after // 10) + [(1000, 60)]
     # The loudest block of each second: an average would bury a needle drop.
     assert records[-1]["dbfs"] == [QUIET] * 60
 
 
-def test_returning_signal_closes_the_coarse_batch_off(tmp_path: Path) -> None:
+def test_returning_signal_closes_the_coarse_batch_off(journal_file: Path) -> None:
     """A record's block_ms has to fit every level in it."""
-    records = trace(tmp_path, [QUIET] * (int(_coarsen_blocks()) + 20) + [MUSIC] * 10)
+    records = trace(
+        journal_file, [QUIET] * (int(_coarsen_blocks()) + 20) + [MUSIC] * 10
+    )
 
     coarse, fine = records[-2:]
     assert (coarse["block_ms"], coarse["dbfs"]) == (1000, [QUIET, QUIET])
     assert (fine["block_ms"], fine["dbfs"]) == (100, [MUSIC] * 10)
 
 
-def test_an_inter_track_gap_keeps_full_resolution(tmp_path: Path) -> None:
+def test_an_inter_track_gap_keeps_full_resolution(journal_file: Path) -> None:
     """The trace coarsens on how long quiet has held, never on the level.
 
     Gaps and run-out grooves are quiet too, and they are the stretches a
@@ -123,14 +124,14 @@ def test_an_inter_track_gap_keeps_full_resolution(tmp_path: Path) -> None:
     throw away exactly the evidence gap detection is replayed against.
     """
     gap = [QUIET] * 60  # 6 s: longer than gap_max_silence_s, shorter than the wait
-    records = trace(tmp_path, [MUSIC] * 10 + gap + [MUSIC] * 10)
+    records = trace(journal_file, [MUSIC] * 10 + gap + [MUSIC] * 10)
 
     assert {record["block_ms"] for record in records} == {100}
 
 
-def test_signal_that_never_goes_quiet_keeps_full_resolution(tmp_path: Path) -> None:
+def test_signal_that_never_goes_quiet_keeps_full_resolution(journal_file: Path) -> None:
     """A locked groove is what someone reads that journal to find."""
-    records = trace(tmp_path, [SURFACE] * (int(_coarsen_blocks()) + 100))
+    records = trace(journal_file, [SURFACE] * (int(_coarsen_blocks()) + 100))
 
     assert {record["block_ms"] for record in records} == {100}
 
@@ -161,23 +162,22 @@ class _Dropping(_Blocks):
         self.overruns = 0
 
 
-def journaled_overruns(tmp_path: Path) -> list[dict[str, Any]]:
+def journaled_overruns(journal_file: Path) -> list[dict[str, Any]]:
     journal.close()
     return [
         json.loads(line)
-        for line in (tmp_path / "session.jsonl").read_text().splitlines()
+        for line in journal_file.read_text().splitlines()
         if json.loads(line)["kind"] == "audio.overruns"
     ]
 
 
-def observing_signal(tmp_path: Path, source: _Blocks) -> Signal:
-    journal.configure().rotate(tmp_path / "session.jsonl")
+def observing_signal(source: _Blocks) -> Signal:
     return Signal(Config(), source)
 
 
-def test_dropped_blocks_are_journaled_as_the_count_grows(tmp_path: Path) -> None:
+def test_dropped_blocks_are_journaled_as_the_count_grows(journal_file: Path) -> None:
     source = _Dropping()
-    signal = observing_signal(tmp_path, source)
+    signal = observing_signal(source)
 
     source.overruns = 3
     signal.observe(100.0, learning=False)
@@ -185,14 +185,14 @@ def test_dropped_blocks_are_journaled_as_the_count_grows(tmp_path: Path) -> None
     signal.observe(120.0, learning=False)  # inside the reporting interval
     signal.observe(200.0, learning=False)
 
-    reported = journaled_overruns(tmp_path)
+    reported = journaled_overruns(journal_file)
     assert [(r["total"], r["since_last"]) for r in reported] == [(3, 3), (5, 2)]
 
 
-def test_a_healthy_interface_journals_nothing(tmp_path: Path) -> None:
-    signal = observing_signal(tmp_path, _Dropping())
+def test_a_healthy_interface_journals_nothing(journal_file: Path) -> None:
+    signal = observing_signal(_Dropping())
 
     signal.observe(100.0, learning=False)
     signal.observe(500.0, learning=False)
 
-    assert journaled_overruns(tmp_path) == []
+    assert journaled_overruns(journal_file) == []

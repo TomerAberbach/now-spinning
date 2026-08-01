@@ -43,10 +43,10 @@ _STAMP_EXAMPLE = "20260728-211558"
 _SLUG_MAX = 48
 _UNSLUGGABLE = re.compile(r"[^a-z0-9]+")
 
-# How long a needle drop holds the journal before it is called a new record.
-# Comfortably past the whole identify budget, so the normal answer arrives
-# first; what has not been named by then is not going to be, and holding
-# longer only widens what a crash would lose.
+# A backstop, not the rule. Identification says when it has given up, and
+# that is what normally settles a hold; this catches a session that stopped
+# saying anything at all — a wedged loop, a process about to be killed —
+# where the only cost of holding on is what a crash would lose.
 _PLACEMENT_TIMEOUT_S = 240.0
 
 
@@ -184,6 +184,17 @@ class JournalSegmenter:
         self._holds_unnamed = False
         if not self._named:
             self._name_for(playing)
+
+    def unidentified(self) -> None:
+        """Nothing is going to name what is playing: settle the hold now.
+
+        A record that cannot be named is not the one already in the open
+        file, so it gets one of its own.
+        """
+        if self._held_since is None:
+            return
+        self._held_since = None
+        self._split(reason="unidentified")
 
     def playback_ended(self, *, played: bool) -> None:
         """Back to idle. A hold that named nothing settles here.

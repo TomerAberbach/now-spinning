@@ -114,7 +114,8 @@ def playing_at(
 
     Takes the starts rather than a whole :class:`Fixture`, so the export that
     is still assembling them can file the identifier's answers against what
-    was playing.
+    was playing. One of these, not two: a fixture and a half-built export
+    ask the same question.
     """
     playing = None
     for start, position in track_starts:
@@ -137,20 +138,10 @@ class Fixture:
     identifications: list[tuple[float, TruthIdentification]] = field(
         default_factory=list
     )
-    # Scripted identify failures. Unlike everything above these are not
-    # recorded from a session: a test injects them to exercise the recovery
-    # paths, so they are keyed by call number rather than by track.
-    scripted_scores: dict[int, float] = field(default_factory=dict)
-    scripted_no_match: set[int] = field(default_factory=set)
 
     @property
     def duration_s(self) -> float:
         return len(self.levels) * self.block_ms / 1000.0
-
-    def playing_at(self, t: float) -> tuple[float, str] | None:
-        """The track playing at ``t`` and when it started, or None before the
-        first one."""
-        return playing_at(self.track_starts, t)
 
     def reports_for(self, position: str) -> list[TruthIdentification]:
         """What the identifier said while ``position`` played, in order."""

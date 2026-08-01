@@ -6,8 +6,6 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-import pytest
-
 from record_keeper import journal
 from record_keeper.catalog.release import Release, Track
 from record_keeper.config import Config
@@ -78,12 +76,6 @@ def plays(release: Release, position: str) -> None:
     """A needle drop that an identification then places."""
     journal.playback_began(0.0)
     journal.identified(playing(release, position))
-
-
-@pytest.fixture(autouse=True)
-def _restore_default_journal():
-    yield
-    journal.configure()
 
 
 # -- one file per record ------------------------------------------------------
@@ -316,8 +308,8 @@ async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     """Side A, idle, side B: one record, so one file — driven by the real
     session over a real example, not by calling the hooks by hand."""
     from record_keeper.journal import fixture
+    from record_keeper.replay import _CapturingSink, drive
     from tests.paths import EXAMPLES
-    from tests.replay import _CapturingSink, drive
 
     example = fixture.load(EXAMPLES / "ghibli" / "data.jsonl")  # a four-sided set
     a_journal(tmp_path)

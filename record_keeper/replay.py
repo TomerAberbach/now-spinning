@@ -23,26 +23,27 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any, ParamSpec, TypeAlias, TypeVar
 
 import numpy as np
 
-from record_keeper import thread
-from record_keeper.analysis.turntable import State
-from record_keeper.audio import Pcm
-from record_keeper.catalog.collection import InMemoryCollection
-from record_keeper.catalog.durations import DurationCache, TimedCollection
-from record_keeper.config import Config
-from record_keeper.identify.identification import (
+from . import thread
+from .analysis.turntable import State
+from .audio import Pcm
+from .catalog.collection import InMemoryCollection
+from .catalog.durations import DurationCache, TimedCollection
+from .config import Config
+from .identify.identification import (
     Identification,
     IdentifyOutcome,
     Matched,
     NoMatch,
 )
-from record_keeper.journal.fixture import Fixture, TruthIdentification
-from record_keeper.notify.sinks import EventDispatcher, EventSink
-from record_keeper.playback import PlaybackEvent, TrackIdentified
-from record_keeper.session import Session, build_album
+from .journal.fixture import Fixture, TruthIdentification, playing_at
+from .notify.sinks import EventDispatcher, EventSink
+from .playback import PlaybackEvent, TrackIdentified
+from .session import Session, build_album
 
 # The replay clock: one mutable cell the driver advances and the stubs read.
 Clock: TypeAlias = "dict[str, float]"
@@ -50,6 +51,19 @@ Clock: TypeAlias = "dict[str, float]"
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
 _SinkT = TypeVar("_SinkT", bound=EventSink)
+
+
+@dataclass(frozen=True)
+class Scripted:
+    """Identify calls a caller wants to go badly, keyed by call number.
+
+    The one thing in a replay that no session recorded: a fixture holds what
+    was played, and this is what a test wants to happen to it — a call that
+    matches nothing, a call that comes back too weak to accept.
+    """
+
+    no_match: set[int] = field(default_factory=set)
+    scores: dict[int, float] = field(default_factory=dict)
 
 
 class _TruthIdentifier:
@@ -69,16 +83,21 @@ class _TruthIdentifier:
     that alone is invented: a confident match built from the tracklist, which
     is almost certainly what would have come back had anything asked.
 
-    ``scripted_no_match`` and ``scripted_scores`` are keyed by call number
-    instead of by track: they are not recorded from a session but injected by a
-    test, to exercise recovery paths a session didn't happen to exercise.
+    ``scripted`` is the one thing here that no session recorded: a caller
+    exercising a recovery path a session didn't happen to exercise says which
+    calls fail, and which come back weak. Keyed by call number rather than by
+    track, and kept beside the identifier rather than on the fixture, because
+    a fixture holds what was played and this is what a test wants to happen.
     """
 
     _UNRECORDED_SCORE = 95
 
-    def __init__(self, clock: Clock, fixture: Fixture):
+    def __init__(
+        self, clock: Clock, fixture: Fixture, scripted: Scripted | None = None
+    ):
         self._clock = clock
         self._fixture = fixture
+        self._scripted = scripted or Scripted()
         self._asked: dict[str, int] = {}
         self.calls = 0
 
@@ -106,9 +125,9 @@ class _TruthIdentifier:
         """
         self.calls += 1
         fixture = self._fixture
-        if self.calls in fixture.scripted_no_match:
+        if self.calls in self._scripted.no_match:
             return None
-        truth = fixture.playing_at(captured_at)
+        truth = playing_at(fixture.track_starts, captured_at)
         if truth is None:
             return None
         start, position = truth
@@ -132,7 +151,7 @@ class _TruthIdentifier:
                 else track.duration_ms
             ),
             play_offset_ms=int((captured_at - start) * 1000),
-            score=fixture.scripted_scores.get(self.calls, score),
+            score=self._scripted.scores.get(self.calls, score),
         )
 
 
@@ -151,8 +170,14 @@ class _SlowIdentifier(_TruthIdentifier):
     was captured, so the answer is about the audio actually sent.
     """
 
-    def __init__(self, clock: Clock, fixture: Fixture, latency_s: float):
-        super().__init__(clock, fixture)
+    def __init__(
+        self,
+        clock: Clock,
+        fixture: Fixture,
+        latency_s: float,
+        scripted: Scripted | None = None,
+    ):
+        super().__init__(clock, fixture, scripted)
         self._latency_s = latency_s
 
     async def identify(self, wav: bytes) -> IdentifyOutcome:
@@ -214,6 +239,7 @@ async def drive(
     *,
     durations: DurationCache | None = None,
     identify_latency_s: float = 0.0,
+    scripted: Scripted | None = None,
 ) -> tuple[_SinkT, _TruthIdentifier, State]:
     """Replay an example a block at a time, into ``make_sink``.
 
@@ -221,15 +247,16 @@ async def drive(
 
     ``identify_latency_s`` gives the identifier stub a round trip on the replay clock,
     so an identification is outstanding across several blocks rather than
-    answering in the instant it was asked.
+    answering in the instant it was asked. ``scripted`` makes chosen calls go
+    badly.
     """
     clock: Clock = {"now": 0.0}
     levels = fixture.levels
     block_s = fixture.block_ms / 1000.0
     identifier = (
-        _SlowIdentifier(clock, fixture, identify_latency_s)
+        _SlowIdentifier(clock, fixture, identify_latency_s, scripted)
         if identify_latency_s
-        else _TruthIdentifier(clock, fixture)
+        else _TruthIdentifier(clock, fixture, scripted)
     )
     sink = make_sink(clock)
 
@@ -306,6 +333,7 @@ async def simulate(
     *,
     durations: DurationCache | None = None,
     identify_latency_s: float = 0.0,
+    scripted: Scripted | None = None,
 ) -> dict[str, Any]:
     """Run one example through the pipeline; return its observable output."""
     sink, identifier, state = await drive(
@@ -313,6 +341,7 @@ async def simulate(
         _CapturingSink,
         durations=durations,
         identify_latency_s=identify_latency_s,
+        scripted=scripted,
     )
     return {
         "events": sink.events,
