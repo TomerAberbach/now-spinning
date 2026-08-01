@@ -53,7 +53,7 @@ def journaled_overruns(tmp_path: Path) -> list[dict[str, Any]]:
 
 
 def overrun_orchestrator(tmp_path: Path, source: SilentSource) -> Orchestrator:
-    journal.configure(tmp_path / "session.jsonl")
+    journal.configure().rotate(tmp_path / "session.jsonl")
     return Orchestrator(
         Config(),
         source,

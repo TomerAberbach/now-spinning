@@ -9,9 +9,11 @@ which is the whole reason the journal exists.
 
 A run writes a succession of files rather than one (see ``segments.py``), so
 ``rotate`` moves to the next while ``hold``/``commit`` park the records
-written before it is known which file they belong to. ``t`` is unaffected:
-one epoch spans the run, so a later file's records simply start further from
-zero, and every ``*_t`` field a record carries stays comparable with them.
+written before it is known which file they belong to. Which file that is, and
+what it is called, is the segmenter's decision; a journal is told. ``t`` is
+unaffected: one epoch spans the run, so a later file's records simply start
+further from zero, and every ``*_t`` field a record carries stays comparable
+with them.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Hashable, Iterable
 from dataclasses import asdict
 from datetime import date, datetime
 from enum import Enum
@@ -63,18 +65,17 @@ def dumps(line: dict[str, Any]) -> str:
 class Journal:
     """A run's record files, plus their rendering to the log.
 
-    Constructed without a path it logs only, which is what tests and the
+    Until ``rotate`` opens one it logs only, which is what tests and the
     reporting subcommands get.
     """
 
     def __init__(
         self,
-        path: Path | None = None,
         *,
         clock: Callable[[], float] = time.monotonic,
         logger: logging.Logger | None = None,
     ):
-        self._path = path
+        self._path: Path | None = None
         self._clock = clock
         self._epoch = clock()
         self._log = logger or log
@@ -87,8 +88,8 @@ class Journal:
         # Records written while which file they belong to is still undecided.
         # None means writing straight through, which is the usual state.
         self._held: list[tuple[Record, float]] | None = None
-        if path is not None:
-            self._open(path)
+        # What `write_once` has already written into the open file.
+        self._once: set[Hashable] = set()
 
     @property
     def path(self) -> Path | None:
@@ -108,6 +109,18 @@ class Journal:
                 self._held.append((record, t))
                 return
             self._emit(record, t)
+
+    def write_once(self, key: Hashable, record: Record) -> None:
+        """Write ``record`` unless ``key`` has already been written to this file.
+
+        A new file holds nothing of what earlier ones did, so it takes the
+        record again.
+        """
+        with self._lock:
+            if key in self._once:
+                return
+            self._once.add(key)
+        self.write(record)
 
     # -- files ----------------------------------------------------------------
 
@@ -143,6 +156,7 @@ class Journal:
             if self._file is not None:
                 self._file.close()
             self._seq = 0
+            self._once.clear()
             self._open(path)
             if first is not None:
                 self._log.log(first.level, "%s", first.message())
@@ -182,88 +196,3 @@ class Journal:
         held, self._held = self._held, None
         for record, t in held or ():
             self._emit(record, t)
-
-
-# Length of the leading timestamp every journal is named with.
-_STAMP_LEN = len("20260728-211558")
-
-
-def named(path: Path) -> bool:
-    """Whether a journal is named for the record it holds."""
-    return len(path.stem) > _STAMP_LEN
-
-
-def prune(directory: Path, keep: int) -> None:
-    """Delete all but the newest ``keep`` journals, unnamed ones first.
-
-    Names lead with a timestamp, so lexical order is chronological. A journal
-    named for a record outlives one that never identified anything: a boot
-    that fails before the needle goes down leaves the latter, and a restart
-    loop producing dozens of them would otherwise push every named journal
-    out of the directory in the minutes before anyone noticed.
-    """
-    if not directory.is_dir():
-        return
-    journals = sorted(directory.glob("*.jsonl"))
-    excess = len(journals) - keep
-    if excess <= 0:
-        return
-    for stale in sorted(journals, key=lambda path: (named(path), path.name))[:excess]:
-        try:
-            stale.unlink()
-        except OSError:
-            pass
-
-
-# The journal is a module-level singleton, the way `logging` already is
-# throughout this codebase: nearly every module writes records, and threading
-# an instance through every constructor would be all noise. Unconfigured, it
-# degrades to logging only.
-_journal = Journal()
-
-
-def configure(
-    path: Path | None,
-    *,
-    clock: Callable[[], float] = time.monotonic,
-    logger: logging.Logger | None = None,
-) -> Journal:
-    """Install the process journal. ``path`` of ``None`` logs without a file."""
-    global _journal
-    _journal.close()
-    _journal = Journal(path, clock=clock, logger=logger)
-    return _journal
-
-
-def current() -> Journal:
-    return _journal
-
-
-def hold() -> None:
-    _journal.hold()
-
-
-def commit() -> None:
-    _journal.commit()
-
-
-def rotate(
-    path: Path, *, last: Record | None = None, first: Record | None = None
-) -> None:
-    _journal.rotate(path, last=last, first=first)
-
-
-def rename(path: Path) -> None:
-    _journal.rename(path)
-
-
-def write(record: Record) -> None:
-    _journal.write(record)
-
-
-def elapsed(monotonic: float) -> float:
-    return _journal.elapsed(monotonic)
-
-
-def close() -> None:
-    _journal.close()

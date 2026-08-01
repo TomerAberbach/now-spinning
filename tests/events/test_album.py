@@ -589,7 +589,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
         async def identify(self, wav: bytes, /) -> Identification | None:
             raise RuntimeError("boom")
 
-    journal.configure(tmp_path / "session.jsonl")
+    journal.configure().rotate(tmp_path / "session.jsonl")
     album = failing_album()
     album._identify._acr = _BrokenAcr()
     await album._identify.submit(0.0, prefer=None, epoch=album._epoch)

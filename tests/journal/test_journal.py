@@ -6,9 +6,10 @@ import dataclasses
 import inspect
 import json
 import logging
+import time
 import types
 import typing
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -18,10 +19,18 @@ from record_keeper import journal
 from record_keeper.config import Config, Secrets
 from record_keeper.journal import records
 from record_keeper.journal.fixture import Fixture
+from record_keeper.journal.writer import Journal
 
 
 def read(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def a_journal(path: Path, *, clock: Callable[[], float] = time.monotonic) -> Journal:
+    """A journal writing straight to ``path``, with nothing segmenting it."""
+    written = Journal(clock=clock)
+    written.rotate(path)
+    return written
 
 
 def all_record_types() -> list[type[records.Record]]:
@@ -105,7 +114,7 @@ def test_empty_detail_leaves_no_dangling_parentheses() -> None:
 
 def test_writes_one_line_per_record_with_seq_and_t(tmp_path: Path) -> None:
     clock = iter([0.0, 1.5, 4.25])
-    written = journal.configure(tmp_path / "s.jsonl", clock=lambda: next(clock, 9.0))
+    written = a_journal(tmp_path / "s.jsonl", clock=lambda: next(clock, 9.0))
     written.write(records.SessionRunning(state="idle"))
     written.write(records.SourceExhausted())
     written.close()
@@ -121,7 +130,7 @@ def test_writes_one_line_per_record_with_seq_and_t(tmp_path: Path) -> None:
 def test_the_log_line_is_the_records_own_message(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    written = journal.configure(tmp_path / "s.jsonl")
+    written = a_journal(tmp_path / "s.jsonl")
     with caplog.at_level(logging.INFO, logger="record_keeper"):
         record = records.CollectionLoaded(releases=61)
         written.write(record)
@@ -133,7 +142,7 @@ def test_the_journal_is_not_filtered_by_log_level(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """``-v`` decides what the terminal shows, never what is journaled."""
-    written = journal.configure(tmp_path / "s.jsonl")
+    written = a_journal(tmp_path / "s.jsonl")
     with caplog.at_level(logging.INFO, logger="record_keeper"):
         written.write(records.GapHeld())  # a debug-level record
     written.close()
@@ -145,16 +154,16 @@ def test_the_journal_is_not_filtered_by_log_level(
 def test_an_unconfigured_journal_logs_without_a_file(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    journal.configure(None)
+    installed = journal.configure()
     with caplog.at_level(logging.INFO, logger="record_keeper"):
         journal.write(records.SourceExhausted())
     assert caplog.messages == ["Source exhausted; stopping"]
-    assert journal.current().path is None
+    assert installed.path is None
 
 
 def test_elapsed_converts_a_monotonic_reading(tmp_path: Path) -> None:
     clock = iter([100.0])
-    written = journal.configure(tmp_path / "s.jsonl", clock=lambda: next(clock, 0.0))
+    written = a_journal(tmp_path / "s.jsonl", clock=lambda: next(clock, 0.0))
     assert written.elapsed(112.5) == 12.5
     written.close()
 
@@ -162,7 +171,7 @@ def test_elapsed_converts_a_monotonic_reading(tmp_path: Path) -> None:
 def test_non_json_values_are_encoded(tmp_path: Path) -> None:
     from pathlib import Path
 
-    written = journal.configure(tmp_path / "s.jsonl")
+    written = a_journal(tmp_path / "s.jsonl")
     written.write(records.RecordingStarted(path=str(Path("a/b.wav"))))
     written.write(records.Levels(block_ms=100, dbfs=(-52.3, -51.0), floor=None))
     written.close()
@@ -180,7 +189,7 @@ def test_non_json_values_are_encoded(tmp_path: Path) -> None:
 
 
 def test_held_records_reach_the_file_only_on_commit(tmp_path: Path) -> None:
-    written = journal.configure(tmp_path / "s.jsonl")
+    written = a_journal(tmp_path / "s.jsonl")
     written.hold()
     written.write(records.GapHeld())
     assert read(tmp_path / "s.jsonl") == []
@@ -195,7 +204,7 @@ def test_held_records_reach_the_file_only_on_commit(tmp_path: Path) -> None:
 
 
 def test_rotating_brackets_the_held_records(tmp_path: Path) -> None:
-    written = journal.configure(tmp_path / "one.jsonl")
+    written = a_journal(tmp_path / "one.jsonl")
     written.write(records.SessionRunning(state="idle"))
     written.hold()
     written.write(records.GapHeld())
@@ -220,7 +229,7 @@ def test_rotating_brackets_the_held_records(tmp_path: Path) -> None:
 
 def test_closing_writes_out_what_is_still_held(tmp_path: Path) -> None:
     """A shutdown mid-hold is not a reason to drop the records."""
-    written = journal.configure(tmp_path / "s.jsonl")
+    written = a_journal(tmp_path / "s.jsonl")
     written.hold()
     written.write(records.GapHeld())
     written.close()
@@ -228,7 +237,7 @@ def test_closing_writes_out_what_is_still_held(tmp_path: Path) -> None:
 
 
 def test_renaming_carries_the_open_file(tmp_path: Path) -> None:
-    written = journal.configure(tmp_path / "s.jsonl")
+    written = a_journal(tmp_path / "s.jsonl")
     written.write(records.SessionRunning(state="idle"))
     written.rename(tmp_path / "s-marbled.jsonl")
     written.write(records.SourceExhausted())
@@ -239,15 +248,36 @@ def test_renaming_carries_the_open_file(tmp_path: Path) -> None:
     assert len(read(tmp_path / "s-marbled.jsonl")) == 2
 
 
-def test_an_unconfigured_journal_holds_nothing(
+def test_a_journal_with_no_files_holds_nothing(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """With no file there is nothing to decide, so a hold must not swallow."""
-    journal.configure(None)
-    journal.hold()
+    """With no file there is nothing to decide, so a needle drop must not
+    swallow the records that follow it."""
+    journal.configure()
+    journal.playback_began(0.0)
     with caplog.at_level(logging.INFO, logger="record_keeper"):
         journal.write(records.SourceExhausted())
     assert caplog.messages == ["Source exhausted; stopping"]
+
+
+def test_write_once_writes_again_in_the_next_file(tmp_path: Path) -> None:
+    """A new file holds nothing of what earlier ones did, so it takes the
+    record it already has upstream again."""
+    written = a_journal(tmp_path / "one.jsonl")
+    written.write_once(1, records.SessionRunning(state="idle"))
+    written.write_once(1, records.SessionRunning(state="idle"))
+    written.write_once(2, records.SourceExhausted())
+    assert [entry["kind"] for entry in read(tmp_path / "one.jsonl")] == [
+        "session.running",
+        "source.exhausted",
+    ]
+
+    written.rotate(tmp_path / "two.jsonl")
+    written.write_once(1, records.SessionRunning(state="idle"))
+    written.close()
+    assert [entry["kind"] for entry in read(tmp_path / "two.jsonl")] == [
+        "session.running"
+    ]
 
 
 # -- secrets ------------------------------------------------------------------
@@ -261,7 +291,7 @@ def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
             discogs_token="DISCOGS-shouldnotappear",
         )
     )
-    written = journal.configure(tmp_path / "s.jsonl")
+    written = a_journal(tmp_path / "s.jsonl")
     written.write(
         records.SessionStarted(
             version="0.1.0",
@@ -278,43 +308,10 @@ def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
     assert json.loads(body)["config"]["state"]["music_threshold_dbfs"] == -44.0
 
 
-# -- retention ----------------------------------------------------------------
-
-
-def test_prune_keeps_the_newest_journals(tmp_path: Path) -> None:
-    for name in ("20260101-000000", "20260102-000000", "20260103-000000"):
-        (tmp_path / f"{name}.jsonl").write_text("{}\n")
-    journal.prune(tmp_path, keep=2)
-    assert sorted(p.name for p in tmp_path.glob("*.jsonl")) == [
-        "20260102-000000.jsonl",
-        "20260103-000000.jsonl",
-    ]
-
-
-def test_prune_deletes_unnamed_journals_first(tmp_path: Path) -> None:
-    """A restart loop leaves boot journals that named no record; those go
-    before a journal anyone would go looking for."""
-    for name in (
-        "20260101-000000-abhi-the-nomad-marbled",
-        "20260102-000000",
-        "20260103-000000",
-    ):
-        (tmp_path / f"{name}.jsonl").write_text("{}\n")
-    journal.prune(tmp_path, keep=2)
-    assert sorted(p.name for p in tmp_path.glob("*.jsonl")) == [
-        "20260101-000000-abhi-the-nomad-marbled.jsonl",
-        "20260103-000000.jsonl",
-    ]
-
-
-def test_prune_ignores_a_missing_directory(tmp_path: Path) -> None:
-    journal.prune(tmp_path / "absent", keep=2)
-
-
 @pytest.fixture(autouse=True)
 def _restore_default_journal() -> Iterator[None]:
     yield
-    journal.configure(None)
+    journal.configure()
 
 
 # -- fixtures -----------------------------------------------------------------

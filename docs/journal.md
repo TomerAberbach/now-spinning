@@ -363,17 +363,29 @@ collection's refresh worker), and a lock keeps `seq` in emission order where a
 queue would not.
 
 `record_keeper/journal/segments.py` decides which file each record belongs
-in, and drives the `Journal`'s `hold`/`commit`/`rotate`/`rename` to put it
-there. Only the orchestrator calls it: at a needle leaving idle, at an
-identification landing, and at playback settling back to idle. Holding
-is what the split rule costs. The alternative is journaling to a file a later
-record may prove to be the wrong one, and that cannot be taken back.
+in, and drives the `hold`/`commit`/`rotate`/`rename` of a `Journal` it is
+handed to put it there. It owns the names and the pruning too, so a `Journal`
+is only ever told which file to write. Holding is what the split rule costs.
+The alternative is journaling to a file a later record may prove to be the
+wrong one, and that cannot be taken back.
 
-The journal is a module-level singleton, configured once in `__main__`,
-mirroring how `logging` is used everywhere in this codebase. Unconfigured, it
-degrades to logging only, which is what tests and `--durations-report` get.
-The clock is injected at configure time so a replay driving a virtual clock
-produces coherent `t` values.
+`record_keeper/journal/__init__.py` composes the two and is the whole of what
+a caller sees. Records go through `journal.write`, and the three moments the
+boundaries are drawn from arrive the same way: `journal.playback_began` at a
+needle leaving idle, `journal.identified` at an identification landing,
+`journal.playback_ended` at playback settling back to idle, plus
+`journal.poll` for a hold that outlasts the identify budget. So the analysis
+layers announce what happened and carry no journal of their own, and how the
+files open, hold and rotate stays inside the two modules below.
+`journal.write_once` is the same write bounded to one per file, for a record
+whose file is what makes it worth repeating (the tracklist in force).
+
+The journal is a module-level singleton, installed once in `__main__`,
+mirroring how `logging` is used everywhere in this codebase: `journal.start`
+for a run that writes files, `journal.configure` for one that renders to the
+terminal alone, which is what tests and `--durations-report` get. The clock is
+injected there so a replay driving a virtual clock produces coherent `t`
+values.
 
 **The journal is never filtered by log level**, which is what it exists for.
 `-v` controls the terminal only, while a production session still journals

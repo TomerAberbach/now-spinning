@@ -12,7 +12,7 @@ from record_keeper import journal
 from record_keeper.catalog.release import Release, Track
 from record_keeper.config import Config
 from record_keeper.journal import records
-from record_keeper.journal.segments import JournalSegmenter, slug
+from record_keeper.journal.segments import prune, slug
 
 MARBLED = Release(
     discogs_id=1,
@@ -51,77 +51,73 @@ def kinds(path: Path) -> list[str]:
     return [json.loads(line)["kind"] for line in path.read_text().splitlines()]
 
 
-def a_segmenter(directory: Path, *, keep: int = 50) -> JournalSegmenter:
-    """A segmenter whose clocks are ours: one wall-clock minute per file."""
+def a_journal(directory: Path, *, keep: int = 50) -> None:
+    """Install a journal whose clocks are ours: one wall-clock minute per file."""
     minute = iter(range(1, 60))
-    return JournalSegmenter(
+    journal.start(
         directory,
+        datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC),
         keep=keep,
         version="0.1.0",
         config=Config().snapshot(),
-        clock=lambda: 0.0,
         wall_clock=lambda: datetime(2026, 7, 28, 21, next(minute), 0, tzinfo=UTC),
     )
 
 
-def plays(segments: JournalSegmenter, release: Release, position: str) -> bool:
-    """A needle drop that ACR then places. Returns whether a file was split."""
-    segments.playback_began(0.0)
-    return segments.identified(release, track(release, position))
+def plays(release: Release, position: str) -> None:
+    """A needle drop that ACR then places."""
+    journal.playback_began(0.0)
+    journal.identified(release, track(release, position))
 
 
 @pytest.fixture(autouse=True)
 def _restore_default_journal():
     yield
-    journal.configure(None)
+    journal.configure()
 
 
 # -- one file per record ------------------------------------------------------
 
 
 def test_a_run_opens_one_journal_named_for_the_record(tmp_path: Path) -> None:
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
+    a_journal(tmp_path)
 
     assert journals(tmp_path) == ["20260728-210000.jsonl"]
-    assert not plays(segments, MARBLED, "A1")
+    plays(MARBLED, "A1")
     # The file the run opened is this record's; it is only renamed.
     assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
 
 def test_the_next_side_continues_the_same_file(tmp_path: Path) -> None:
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    plays(segments, MARBLED, "A1")
-    segments.playback_ended(played=True)
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
 
-    assert not plays(segments, MARBLED, "B1")
+    plays(MARBLED, "B1")
     assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
     # And the side after that, on a two-record set.
-    segments.playback_ended(played=True)
-    assert not plays(segments, MARBLED, "C1")
+    journal.playback_ended(played=True)
+    plays(MARBLED, "C1")
     assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
 
 def test_the_same_side_again_continues_the_same_file(tmp_path: Path) -> None:
     """A needle lifted long enough to settle to idle, then dropped back."""
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    plays(segments, MARBLED, "A1")
-    segments.playback_ended(played=True)
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
 
-    assert not plays(segments, MARBLED, "A1")
+    plays(MARBLED, "A1")
     assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
 
 def test_a_different_record_starts_a_new_file(tmp_path: Path) -> None:
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    plays(segments, MARBLED, "A1")
-    segments.playback_ended(played=True)
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
 
-    assert plays(segments, UNTOLD, "A1")
+    plays(UNTOLD, "A1")
     assert journals(tmp_path) == [
         "20260728-210000-abhi-the-nomad-marbled.jsonl",
         "20260728-210100-sault-untold.jsonl",
@@ -130,23 +126,21 @@ def test_a_different_record_starts_a_new_file(tmp_path: Path) -> None:
 
 def test_a_side_out_of_order_starts_a_new_file(tmp_path: Path) -> None:
     """Side A after side B is a record going back on, not a side flip."""
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    plays(segments, MARBLED, "B1")
-    segments.playback_ended(played=True)
+    a_journal(tmp_path)
+    plays(MARBLED, "B1")
+    journal.playback_ended(played=True)
 
-    assert plays(segments, MARBLED, "A1")
+    plays(MARBLED, "A1")
     assert len(journals(tmp_path)) == 2
 
 
 def test_a_sideless_tracklist_never_flips(tmp_path: Path) -> None:
     """No side letters to compare, so only the same record continues."""
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    plays(segments, SIDELESS, "1")
-    segments.playback_ended(played=True)
+    a_journal(tmp_path)
+    plays(SIDELESS, "1")
+    journal.playback_ended(played=True)
 
-    assert not plays(segments, SIDELESS, "2")
+    plays(SIDELESS, "2")
     assert len(journals(tmp_path)) == 1
 
 
@@ -155,28 +149,26 @@ def test_a_sideless_tracklist_never_flips(tmp_path: Path) -> None:
 
 def test_a_false_start_stays_in_the_file(tmp_path: Path) -> None:
     """An onset that never became music took nothing off the shelf."""
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    plays(segments, MARBLED, "A1")
-    segments.playback_ended(played=True)
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
 
-    segments.playback_began(0.0)
-    segments.playback_ended(played=False)
+    journal.playback_began(0.0)
+    journal.playback_ended(played=False)
     assert len(journals(tmp_path)) == 1
 
     # And the record is still the file's, so its next side continues it.
-    assert not plays(segments, MARBLED, "B1")
+    plays(MARBLED, "B1")
     assert len(journals(tmp_path)) == 1
 
 
 def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    plays(segments, MARBLED, "A1")
-    segments.playback_ended(played=True)
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
 
-    segments.playback_began(0.0)
-    segments.playback_ended(played=True)
+    journal.playback_began(0.0)
+    journal.playback_ended(played=True)
     assert journals(tmp_path) == [
         "20260728-210000-abhi-the-nomad-marbled.jsonl",
         "20260728-210100.jsonl",
@@ -184,20 +176,19 @@ def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
 
     # A file holding a side nobody could name is spoken for: the next record
     # is not that one, whatever it turns out to be.
-    assert plays(segments, MARBLED, "A1")
+    plays(MARBLED, "A1")
     assert len(journals(tmp_path)) == 3
 
 
 def test_a_hold_settles_once_it_outlasts_the_identify_budget(tmp_path: Path) -> None:
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    plays(segments, MARBLED, "A1")
-    segments.playback_ended(played=True)
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
 
-    segments.playback_began(0.0)
-    segments.poll(100.0)
+    journal.playback_began(0.0)
+    journal.poll(100.0)
     assert len(journals(tmp_path)) == 1  # still holding
-    segments.poll(1000.0)
+    journal.poll(1000.0)
     assert len(journals(tmp_path)) == 2
 
 
@@ -205,14 +196,13 @@ def test_a_hold_settles_once_it_outlasts_the_identify_budget(tmp_path: Path) -> 
 
 
 def test_records_written_while_held_land_in_the_file_that_wins(tmp_path: Path) -> None:
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    plays(segments, MARBLED, "A1")
-    segments.playback_ended(played=True)
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
 
-    segments.playback_began(0.0)
+    journal.playback_began(0.0)
     journal.write(records.SourceExhausted())
-    segments.identified(UNTOLD, track(UNTOLD, "A1"))
+    journal.identified(UNTOLD, track(UNTOLD, "A1"))
     journal.close()
 
     first, second = (tmp_path / name for name in journals(tmp_path))
@@ -224,11 +214,10 @@ def test_records_written_while_held_land_in_the_file_that_wins(tmp_path: Path) -
 
 
 def test_a_new_file_says_which_one_it_continues(tmp_path: Path) -> None:
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    plays(segments, MARBLED, "A1")
-    segments.playback_ended(played=True)
-    plays(segments, UNTOLD, "A1")
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
+    plays(UNTOLD, "A1")
     journal.close()
 
     first, second = journals(tmp_path)
@@ -244,13 +233,42 @@ def test_a_new_file_says_which_one_it_continues(tmp_path: Path) -> None:
 
 
 def test_each_new_file_prunes_the_directory(tmp_path: Path) -> None:
-    segments = a_segmenter(tmp_path, keep=2)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
+    a_journal(tmp_path, keep=2)
     for release in (MARBLED, UNTOLD, MARBLED):
-        plays(segments, release, "A1")
-        segments.playback_ended(played=True)
+        plays(release, "A1")
+        journal.playback_ended(played=True)
 
     assert len(journals(tmp_path)) == 2
+
+
+def test_prune_keeps_the_newest_journals(tmp_path: Path) -> None:
+    for name in ("20260101-000000", "20260102-000000", "20260103-000000"):
+        (tmp_path / f"{name}.jsonl").write_text("{}\n")
+    prune(tmp_path, keep=2)
+    assert sorted(p.name for p in tmp_path.glob("*.jsonl")) == [
+        "20260102-000000.jsonl",
+        "20260103-000000.jsonl",
+    ]
+
+
+def test_prune_deletes_unnamed_journals_first(tmp_path: Path) -> None:
+    """A restart loop leaves boot journals that named no record; those go
+    before a journal anyone would go looking for."""
+    for name in (
+        "20260101-000000-abhi-the-nomad-marbled",
+        "20260102-000000",
+        "20260103-000000",
+    ):
+        (tmp_path / f"{name}.jsonl").write_text("{}\n")
+    prune(tmp_path, keep=2)
+    assert sorted(p.name for p in tmp_path.glob("*.jsonl")) == [
+        "20260101-000000-abhi-the-nomad-marbled.jsonl",
+        "20260103-000000.jsonl",
+    ]
+
+
+def test_prune_ignores_a_missing_directory(tmp_path: Path) -> None:
+    prune(tmp_path / "absent", keep=2)
 
 
 # -- names --------------------------------------------------------------------
@@ -285,9 +303,8 @@ async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     from tests.replay import _CapturingSink, drive
 
     example = fixture.load(EXAMPLES / "ghibli" / "data.jsonl")  # a four-sided set
-    segments = a_segmenter(tmp_path)
-    segments.start(datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC))
-    await drive(example, _CapturingSink, segments=segments)
+    a_journal(tmp_path)
+    await drive(example, _CapturingSink)
     journal.close()
 
     (name,) = journals(tmp_path)

@@ -27,7 +27,6 @@ from .catalog.refresh import RefreshingCollection
 from .config import Config, load_config
 from .identify.acrcloud import AcrClient
 from .journal import records
-from .journal.segments import JournalSegmenter
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
 from .orchestrator import Orchestrator
@@ -46,7 +45,7 @@ async def _main(argv: list[str] | None = None) -> int:
     _configure_logging(args.verbose)
     started_at = datetime.now(UTC)
     config = load_config(args.config)
-    journal_segmenter = _open_journal(config, args, started_at)
+    _open_journal(config, args, started_at)
     _warn_if_clock_is_unset(args.config)
 
     if args.durations_report:
@@ -63,7 +62,6 @@ async def _main(argv: list[str] | None = None) -> int:
         collection,
         acr,
         event_dispatcher,
-        segments=journal_segmenter,
     )
 
     notifier = ServiceNotifier()
@@ -81,29 +79,26 @@ def _configure_logging(verbose: bool) -> None:
     logging.getLogger("urllib3").setLevel(logging.INFO)
 
 
-def _open_journal(
-    config: Config, args: Args, started_at: datetime
-) -> JournalSegmenter | None:
+def _open_journal(config: Config, args: Args, started_at: datetime) -> None:
     """Start this run's journal (see docs/journal.md).
 
-    Returns the segmenter that goes on splitting it, one file per record
-    played, or None when no journal is open.
+    Without the files it renders to the terminal alone, which is all a
+    durations report wants.
 
     Verbosity is ignored here, because ``-v`` controls only what reaches the
     terminal while the journal records everything.
     """
     if not config.journal.enabled or args.durations_report:
-        journal.configure(None)
-        return None
-    segments = JournalSegmenter(
+        journal.configure()
+        return
+    journal.start(
         config.journal.dir,
+        started_at,
         keep=config.journal.keep_sessions,
         version=_version(),
         config=config.snapshot(),
         wav=args.record,
     )
-    segments.start(started_at)
-    return segments
 
 
 def _version() -> str:

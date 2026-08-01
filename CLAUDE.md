@@ -58,9 +58,12 @@ record_keeper/
                      # + release.py (Release/Track, what a collection holds)
   journal/           # the session journal (see docs/journal.md): records.py (one
                      # frozen dataclass per kind, each with its log level and
-                     # its terminal rendering) + writer.py (JSONL + logger,
-                     # hold/rotate/prune) + segments.py (one file per record
-                     # played: the split rule and the naming)
+                     # its terminal rendering) + writer.py (Journal: one open
+                     # file, JSONL + logger, hold/rotate, and nothing about
+                     # names) + segments.py (which file: the split rule, the
+                     # naming and the pruning, driving a Journal it is handed)
+                     # + __init__.py (the process journal: composes those two
+                     # and is the whole surface a caller sees)
                      # + reader.py + fixture.py (examples/, in the same format:
                      # journal records plus the truth.* a journal can't hold)
   events/            # the three analysis layers, each composed over the one below
@@ -175,6 +178,18 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   timestamp so `prune` can sort them chronologically. `prune` deletes unnamed
   journals first, because a restart loop leaves one per boot and would
   otherwise evict every named journal in minutes.
+- **Where the files divide arrives through `journal.*`, like a record does**
+  (`journal/__init__.py`): the boundaries are drawn from playback, so `album`
+  calls `journal.playback_began`, `journal.identified`, `journal.playback_ended`
+  and `journal.poll` the same ambient way it calls `journal.write`. No layer
+  carries a journal object, and none holds an `if journaling` branch: with
+  `[journal] enabled` off there is no segmenter and the calls are inert. Keep
+  `hold`/`commit`/`rotate`/`rename` off that surface — they are the file
+  mechanics `segments.py` drives, and a caller that reaches them is placing
+  records behind the segmenter's back. `journal.write_once` is the one bounded
+  by a file rather than by the caller: whoever writes a record once per journal
+  (the tracklist in force) must not keep the set that decides it, because only
+  the journal knows when a file rotated out from under it.
 - **Idle is traced coarsely** (`orchestrator._level_shape`): the level trace
   is most of a journal's bulk, and a turntable is idle except while a record
   plays. Per-block idle costs ~12 MB a day to record that the room was

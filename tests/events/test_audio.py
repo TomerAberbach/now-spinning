@@ -45,7 +45,7 @@ class _Blocks:
 
 def trace(tmp_path: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
     """Observe a run of levels and return the ``levels`` records journaled."""
-    journal.configure(tmp_path / "session.jsonl")
+    journal.configure().rotate(tmp_path / "session.jsonl")
     current = {"level": 0.0}
     signal = Signal(Config(), _Blocks())
 

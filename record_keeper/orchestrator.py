@@ -19,7 +19,6 @@ from .config import Config
 from .events.album import Album
 from .identify.scheduler import Identifier
 from .journal import records
-from .journal.segments import JournalSegmenter
 from .notify.sinks import EventDispatcher
 
 # How often a growing dropped-block count is worth another journal record.
@@ -42,10 +41,9 @@ class Orchestrator:
         collection: Collection,
         acr: Identifier,
         events: EventDispatcher,
-        segments: JournalSegmenter | None = None,
     ):
         self._config = config
-        self._album = Album(config, source, collection, acr, events, segments=segments)
+        self._album = Album(config, source, collection, acr, events)
         self._running = False
         # The dropped-block count last journaled, and when.
         self._overruns_reported = 0

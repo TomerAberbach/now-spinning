@@ -26,7 +26,6 @@ from ..config import Config
 from ..identify.acrcloud import Identification
 from ..identify.scheduler import Answer, Identifier, IdentifyScheduler, Pending
 from ..journal import records
-from ..journal.segments import JournalSegmenter
 from ..notify.sinks import EventDispatcher
 from ..thread import to_thread
 from .audio import Signal
@@ -110,13 +109,10 @@ class Album:
         collection: Collection,
         acr: Identifier,
         events: EventDispatcher,
-        *,
-        segments: JournalSegmenter | None = None,
     ):
         self._config = config
         self._collection = collection
         self._events = events
-        self._segments = segments
         # An identification no collection release matched, held while the
         # collection re-fetches in case the record is a new one.
         self._unmatched: _Unmatched | None = None
@@ -138,8 +134,6 @@ class Album:
         # the same track are same-track without asking ACR again (a long
         # quiet tail must not spend a verify call per false gap).
         self._verified_same: tuple[int, int] | None = None
-        # Releases whose tracklist has been journaled this session.
-        self._journaled_releases: set[int] = set()
         # Identification waits until the ring buffer holds a full sample of
         # music. Identifying at the playing transition would send ACR mostly
         # pre-music audio (lead-in groove, needle drop).
@@ -243,16 +237,12 @@ class Album:
         # Something matched, so an earlier unmatched identification is stale.
         # Re-seeding from it once the collection grows would undo this.
         self._unmatched = None
-        if self._segments is not None and self._segments.identified(
-            match.release, match.track
-        ):
-            # A new journal file, holding nothing of what earlier ones did.
-            self._journaled_releases.clear()
-        if match.release.discogs_id not in self._journaled_releases:
-            # Once per release per session: the tracklist in force is what the
-            # whole timing model rests on, and it is all a replay needs.
-            self._journaled_releases.add(match.release.discogs_id)
-            journal.write(records.CollectionRelease.of(match.release))
+        journal.identified(match.release, match.track)
+        # Once per release per journal: the tracklist in force is what the
+        # whole timing model rests on, and it is all a replay needs.
+        journal.write_once(
+            match.release.discogs_id, records.CollectionRelease.of(match.release)
+        )
         self._tracker.seed(match, ident, now=now)
         journal.write(
             records.IdentifyAccepted(
@@ -442,11 +432,11 @@ class Album:
     async def _handle(self, transition: Transition, now: float) -> None:
         target = transition.next
 
-        if transition.prev is State.IDLE and self._segments is not None:
+        if transition.prev is State.IDLE:
             # A needle went down on something. Hold the journal until an
             # identification determines whether it is the next side of the
             # record the open file already holds, or a different record.
-            self._segments.playback_began(now)
+            journal.playback_began(now)
 
         if target is State.PLAYING:
             # Music is back. Any identification still carrying a due time from
@@ -592,12 +582,9 @@ class Album:
             self._epoch += 1
             self._overrun_checked = None
             self._verified_same = None
-            if self._segments is not None:
-                # Only needle_down returns to idle without music: the onset
-                # was a false alarm, and nothing came off the shelf.
-                self._segments.playback_ended(
-                    played=transition.prev is not State.NEEDLE_DOWN
-                )
+            # Only needle_down returns to idle without music: the onset was a
+            # false alarm, and nothing came off the shelf.
+            journal.playback_ended(played=transition.prev is not State.NEEDLE_DOWN)
 
         await self._emit(transition, now)
 
@@ -778,8 +765,7 @@ class Album:
         await self._poll_new_releases(now)
         self._check_overrun(now)
         await self._poll_run_out(now)
-        if self._segments is not None:
-            self._segments.poll(now)
+        journal.poll(now)
 
     async def begin(self) -> None:
         """Open the source and the sinks, ready for the first :meth:`step`."""

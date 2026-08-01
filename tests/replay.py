@@ -38,7 +38,6 @@ from record_keeper.events.playback import PlaybackEvent
 from record_keeper.events.turntable import StateMachine
 from record_keeper.identify.acrcloud import Identification
 from record_keeper.journal.fixture import Fixture, TruthAcr
-from record_keeper.journal.segments import JournalSegmenter
 from record_keeper.notify.sinks import EventDispatcher, EventSink
 from record_keeper.orchestrator import Orchestrator
 
@@ -218,7 +217,6 @@ async def drive(
     make_sink: Callable[[Clock], _SinkT],
     *,
     durations: DurationCache | None = None,
-    segments: JournalSegmenter | None = None,
     acr_latency_s: float = 0.0,
 ) -> tuple[_SinkT, _TruthAcr, StateMachine]:
     """Replay an example a block at a time, into ``make_sink``.
@@ -278,7 +276,6 @@ async def drive(
         collection,
         acr,
         EventDispatcher([sink]),
-        segments=segments,
     )
 
     # The clock is set to an exact multiple of the block rather than

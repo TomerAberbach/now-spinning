@@ -15,15 +15,17 @@ side follows the one before it on the same record, a new one for anything
 else — a different record, a side out of order, or nothing identified at all.
 
 Files are named ``<timestamp>-<artist>-<title>.jsonl``. The timestamp leads so
-that lexical order stays chronological for :func:`~.writer.prune`, and a file
-whose record is not yet known carries the timestamp alone until the first
+that lexical order stays chronological for :func:`prune`, and a file whose
+record is not yet known carries the timestamp alone until the first
 identification renames it.
+
+A :class:`~.writer.Journal` is what the records go through; the names, the
+pruning and the placement are all decided here and it is told.
 """
 
 from __future__ import annotations
 
 import re
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,9 +33,11 @@ from typing import Any
 
 from ..catalog.release import Release, Track
 from . import records
-from .writer import commit, configure, current, hold, prune, rename, rotate, write
+from .writer import Journal
 
 _STAMP = "%Y%m%d-%H%M%S"
+# The leading timestamp every journal is named with, for its length alone.
+_STAMP_EXAMPLE = "20260728-211558"
 # Trimmed hard: the timestamp in front is what disambiguates, and a long
 # name only makes a directory listing harder to read.
 _SLUG_MAX = 48
@@ -50,6 +54,33 @@ def slug(release: Release) -> str:
     """A filename fragment for a release, e.g. ``abhi-the-nomad-marbled``."""
     text = _UNSLUGGABLE.sub("-", f"{release.artist} {release.title}".lower())
     return text.strip("-")[:_SLUG_MAX].strip("-")
+
+
+def named(path: Path) -> bool:
+    """Whether a journal is named for the record it holds."""
+    return len(path.stem) > len(_STAMP_EXAMPLE)
+
+
+def prune(directory: Path, keep: int) -> None:
+    """Delete all but the newest ``keep`` journals, unnamed ones first.
+
+    Names lead with a timestamp, so lexical order is chronological. A journal
+    named for a record outlives one that never identified anything: a boot
+    that fails before the needle goes down leaves the latter, and a restart
+    loop producing dozens of them would otherwise push every named journal
+    out of the directory in the minutes before anyone noticed.
+    """
+    if not directory.is_dir():
+        return
+    journals = sorted(directory.glob("*.jsonl"))
+    excess = len(journals) - keep
+    if excess <= 0:
+        return
+    for stale in sorted(journals, key=lambda path: (named(path), path.name))[:excess]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
 
 
 def _side_step(previous: str, side: str) -> int | None:
@@ -69,21 +100,21 @@ class JournalSegmenter:
 
     def __init__(
         self,
+        journal: Journal,
         directory: Path,
         *,
         keep: int,
         version: str,
         config: dict[str, Any],
         wav: str | None = None,
-        clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):
+        self._journal = journal
         self._directory = directory
         self._keep = keep
         self._version = version
         self._config = config
         self._wav = wav
-        self._clock = clock
         self._wall_clock = wall_clock
         # The record the open file holds, and the last side of it played.
         self._release_id: int | None = None
@@ -94,12 +125,14 @@ class JournalSegmenter:
         self._holds_unnamed = False
         # When the current hold began, or None when writing straight through.
         self._held_since: float | None = None
+        # The file the records are going to. Every one of them is named here.
+        self._current: Path | None = None
 
     def start(self, at: datetime) -> None:
         """Open the run's first journal."""
         prune(self._directory, self._keep - 1)
-        configure(self._path(at))
-        write(self._header(at))
+        self._current = self._path(at)
+        self._journal.rotate(self._current, first=self._header(at))
 
     # -- boundaries -----------------------------------------------------------
 
@@ -108,32 +141,27 @@ class JournalSegmenter:
         if self._held_since is not None:
             return
         self._held_since = now
-        hold()
-        write(records.JournalHeld())
+        self._journal.hold()
+        self._journal.write(records.JournalHeld())
 
-    def identified(self, release: Release, track: Track) -> bool:
-        """Settle a hold now that ACR has named what is playing.
-
-        Returns whether a new file was started, which is to say whether
-        anything already journaled about this release is still in reach.
-        """
-        split = False
+    def identified(self, release: Release, track: Track) -> None:
+        """Settle a hold now that ACR has named what is playing."""
         if self._held_since is not None:
             self._held_since = None
             reason = self._verdict(release, track.side)
             if reason is None:
                 self._split(release, reason="different_record")
-                split = True
             else:
                 # After the held records: the decision follows its evidence.
-                commit()
-                write(records.JournalContinued(reason=reason, side=track.side or None))
+                self._journal.commit()
+                self._journal.write(
+                    records.JournalContinued(reason=reason, side=track.side or None)
+                )
         self._release_id = release.discogs_id
         self._side = track.side
         self._holds_unnamed = False
         if not self._named:
             self._name_for(release)
-        return split
 
     def playback_ended(self, *, played: bool) -> None:
         """Back to idle. A hold that named nothing settles here.
@@ -149,8 +177,8 @@ class JournalSegmenter:
         if played:
             self._split(reason="unidentified")
         else:
-            commit()
-            write(records.JournalContinued(reason="false_start"))
+            self._journal.commit()
+            self._journal.write(records.JournalContinued(reason="false_start"))
 
     def poll(self, now: float) -> None:
         """Settle a hold that has outlasted the identify budget."""
@@ -182,8 +210,8 @@ class JournalSegmenter:
         prune(self._directory, self._keep - 1)
         at = self._wall_clock()
         path = self._path(at, release)
-        previous = current().path
-        rotate(
+        previous, self._current = self._current, path
+        self._journal.rotate(
             path,
             last=records.JournalSplit(path=path.name, reason=reason),
             first=self._header(at, previous=previous.name if previous else None),
@@ -194,13 +222,13 @@ class JournalSegmenter:
         self._holds_unnamed = release is None
 
     def _name_for(self, release: Release) -> None:
-        path = current().path
+        path = self._current
         if path is None:
             return
-        named = path.with_name(f"{path.stem}-{slug(release)}{path.suffix}")
-        rename(named)
+        self._current = path.with_name(f"{path.stem}-{slug(release)}{path.suffix}")
+        self._journal.rename(self._current)
         self._named = True
-        write(records.JournalNamed(path=named.name))
+        self._journal.write(records.JournalNamed(path=self._current.name))
 
     def _path(self, at: datetime, release: Release | None = None) -> Path:
         stem = at.strftime(_STAMP)
