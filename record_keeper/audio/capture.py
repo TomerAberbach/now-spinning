@@ -20,7 +20,7 @@ from . import Pcm, frames_for
 
 # How long the device may go without delivering a block before the capture is
 # declared dead. Blocks arrive every ``block_ms`` (100 ms by default), so this
-# is orders of magnitude beyond any scheduling hiccup.
+# is orders of magnitude beyond any scheduling delay.
 _STALL_AFTER_S = 5.0
 
 

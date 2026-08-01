@@ -5,9 +5,8 @@ from pathlib import Path
 import pytest
 
 import record_keeper.catalog.refresh as refresh
-from record_keeper.catalog.discogs import Collection
-from record_keeper.catalog.durations import DurationCache
-from record_keeper.catalog.refresh import CollectionRefresher
+from record_keeper.catalog.collection import InMemoryCollection
+from record_keeper.catalog.refresh import RefreshingCollection
 from record_keeper.config import DiscogsConfig
 from record_keeper.models import Release, Track
 
@@ -34,8 +33,7 @@ def refresher_fetching(
     monkeypatch: pytest.MonkeyPatch,
     config: DiscogsConfig,
     releases: list[Release] | Exception,
-    durations: DurationCache | None = None,
-) -> tuple[CollectionRefresher, Collection]:
+) -> RefreshingCollection:
     """A refresher over a one-release collection, whose fetch returns
     ``releases`` (or raises, if ``releases`` is an exception)."""
 
@@ -45,53 +43,36 @@ def refresher_fetching(
         return releases
 
     monkeypatch.setattr(refresh, "fetch_collection", _fetch)
-    collection = Collection([OWNED])
-    return CollectionRefresher(collection, config, "token", durations), collection
+    return RefreshingCollection(InMemoryCollection([OWNED]), config, "token")
 
 
 async def test_refresh_picks_up_a_release_added_after_startup(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
-    refresher, collection = refresher_fetching(
-        monkeypatch, config, [OWNED, BOUGHT_LATER]
-    )
+    refresher = refresher_fetching(monkeypatch, config, [OWNED, BOUGHT_LATER])
 
     await refresher.refresh_once()
 
-    assert [r.discogs_id for r in collection.releases] == [1, 2]
+    assert [r.discogs_id for r in refresher.releases] == [1, 2]
 
 
 async def test_failed_refresh_keeps_the_collection_it_already_had(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
-    refresher, collection = refresher_fetching(
+    refresher = refresher_fetching(
         monkeypatch, config, ConnectionError("discogs is down")
     )
 
     refreshed = await refresher.refresh_once()
 
     assert not refreshed
-    assert [r.discogs_id for r in collection.releases] == [1]
-
-
-async def test_refresh_applies_durations_observed_during_this_run(
-    monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig, tmp_path: Path
-) -> None:
-    durations = DurationCache(tmp_path / "durations.json")
-    durations.record(BOUGHT_LATER.discogs_id, "A1", 190_000)
-    refresher, collection = refresher_fetching(
-        monkeypatch, config, [BOUGHT_LATER], durations
-    )
-
-    await refresher.refresh_once()
-
-    assert collection.releases[0].tracks[0].duration_ms == 190_000
+    assert [r.discogs_id for r in refresher.releases] == [1]
 
 
 async def test_refresh_rewrites_the_cache_for_the_next_startup(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
-    refresher, _ = refresher_fetching(monkeypatch, config, [OWNED, BOUGHT_LATER])
+    refresher = refresher_fetching(monkeypatch, config, [OWNED, BOUGHT_LATER])
 
     await refresher.refresh_once()
 
@@ -105,8 +86,7 @@ def refresher_finding_additions(
     monkeypatch: pytest.MonkeyPatch,
     config: DiscogsConfig,
     additions: list[Release] | Exception,
-    durations: DurationCache | None = None,
-) -> tuple[CollectionRefresher, Collection, list[set[int]]]:
+) -> tuple[RefreshingCollection, list[set[int]]]:
     """A refresher over a one-release collection whose additions fetch
     returns ``additions`` (or raises, if it is an exception), recording the
     ids it was told were already known."""
@@ -121,66 +101,51 @@ def refresher_finding_additions(
         return additions
 
     monkeypatch.setattr(refresh, "fetch_new_releases", _fetch_new)
-    collection = Collection([OWNED])
-    refresher = CollectionRefresher(collection, config, "token", durations)
-    return refresher, collection, asked_about
+    refresher = RefreshingCollection(InMemoryCollection([OWNED]), config, "token")
+    return refresher, asked_about
 
 
 async def test_targeted_pass_appends_a_release_bought_since_startup(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
-    refresher, collection, asked_about = refresher_finding_additions(
+    refresher, asked_about = refresher_finding_additions(
         monkeypatch, config, [BOUGHT_LATER]
     )
 
     await refresher.refresh_additions()
 
-    assert [r.discogs_id for r in collection.releases] == [1, 2]
+    assert [r.discogs_id for r in refresher.releases] == [1, 2]
     assert asked_about == [{OWNED.discogs_id}]
 
 
 async def test_targeted_pass_leaves_the_collection_alone_when_nothing_is_new(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
-    refresher, collection, _ = refresher_finding_additions(monkeypatch, config, [])
+    refresher, _ = refresher_finding_additions(monkeypatch, config, [])
 
     added = await refresher.refresh_additions()
 
     assert not added
-    assert [r.discogs_id for r in collection.releases] == [1]
+    assert [r.discogs_id for r in refresher.releases] == [1]
 
 
 async def test_failed_targeted_pass_keeps_the_collection_it_already_had(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
-    refresher, collection, _ = refresher_finding_additions(
+    refresher, _ = refresher_finding_additions(
         monkeypatch, config, ConnectionError("discogs is down")
     )
 
     added = await refresher.refresh_additions()
 
     assert not added
-    assert [r.discogs_id for r in collection.releases] == [1]
-
-
-async def test_targeted_pass_applies_durations_observed_during_this_run(
-    monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig, tmp_path: Path
-) -> None:
-    durations = DurationCache(tmp_path / "durations.json")
-    durations.record(BOUGHT_LATER.discogs_id, "A1", 190_000)
-    refresher, collection, _ = refresher_finding_additions(
-        monkeypatch, config, [BOUGHT_LATER], durations
-    )
-
-    await refresher.refresh_additions()
-
-    assert collection.releases[1].tracks[0].duration_ms == 190_000
+    assert [r.discogs_id for r in refresher.releases] == [1]
 
 
 async def test_targeted_pass_rewrites_the_cache_for_the_next_startup(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
-    refresher, _, _ = refresher_finding_additions(monkeypatch, config, [BOUGHT_LATER])
+    refresher, _ = refresher_finding_additions(monkeypatch, config, [BOUGHT_LATER])
 
     await refresher.refresh_additions()
 
@@ -197,7 +162,7 @@ async def test_a_swapped_collection_announces_a_new_generation(
     refresh_pass: str,
     additions: list[Release],
 ) -> None:
-    refresher, _ = refresher_fetching(monkeypatch, config, additions)
+    refresher = refresher_fetching(monkeypatch, config, additions)
 
     def _fetch_new(*_: object) -> list[Release]:
         return additions
@@ -210,35 +175,48 @@ async def test_a_swapped_collection_announces_a_new_generation(
     assert refresher.generation != before
 
 
-def test_a_second_request_within_the_interval_is_refused(
+def test_a_request_is_refused_while_nothing_is_refreshing(
+    monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
+) -> None:
+    config.additions_min_interval_s = 0.0
+    refresher, _ = refresher_finding_additions(monkeypatch, config, [])
+
+    # Never entered, so no worker will service the request. Saying yes would
+    # have the caller hold an identification for a fetch nobody makes.
+    assert not refresher.request_additions()
+
+
+async def test_a_second_request_within_the_interval_is_refused(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
     config.additions_min_interval_s = 3600.0
-    refresher, _ = refresher_fetching(monkeypatch, config, [])
+    refresher, _ = refresher_finding_additions(monkeypatch, config, [])
 
-    first = refresher.request_additions()
-    second = refresher.request_additions()
+    async with refresher:
+        first = refresher.request_additions()
+        second = refresher.request_additions()
 
     assert first
     assert not second
 
 
-def test_a_request_is_allowed_again_once_the_interval_has_passed(
+async def test_a_request_is_allowed_again_once_the_interval_has_passed(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
     config.additions_min_interval_s = 0.0
-    refresher, _ = refresher_fetching(monkeypatch, config, [])
+    refresher, _ = refresher_finding_additions(monkeypatch, config, [])
 
-    refresher.request_additions()
+    async with refresher:
+        refresher.request_additions()
 
-    assert refresher.request_additions()
+        assert refresher.request_additions()
 
 
 def test_a_failed_pass_retries_well_inside_the_ttl(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
     config.cache_ttl_hours = 24.0
-    refresher, _ = refresher_fetching(
+    refresher = refresher_fetching(
         monkeypatch, config, ConnectionError("discogs is down")
     )
 
@@ -252,6 +230,6 @@ def test_a_ttl_shorter_than_the_retry_is_not_made_less_frequent(
     monkeypatch: pytest.MonkeyPatch, config: DiscogsConfig
 ) -> None:
     config.cache_ttl_hours = 0.05  # 3 minutes
-    refresher, _ = refresher_fetching(monkeypatch, config, [])
+    refresher = refresher_fetching(monkeypatch, config, [])
 
     assert refresher.next_full_delay(succeeded=False) == pytest.approx(180.0)

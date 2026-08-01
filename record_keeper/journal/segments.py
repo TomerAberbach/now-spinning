@@ -64,7 +64,7 @@ def _side_step(previous: str, side: str) -> int | None:
     return ord(side) - ord(previous)
 
 
-class Segmenter:
+class JournalSegmenter:
     """Which journal file each record belongs in."""
 
     def __init__(

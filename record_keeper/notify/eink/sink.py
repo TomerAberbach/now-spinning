@@ -155,7 +155,7 @@ class EinkSink:
         panel_is_ours = True
         if self._worker is not None:
             # Ask the worker to finish rather than cancelling it outright: a
-            # refresh already on the wire is seconds of SPI, and the closing
+            # refresh already under way is seconds of SPI, and the closing
             # flush that follows drives the same panel. Cancelling only
             # abandons the await, so the two would overlap on the bus.
             self._stopping.set()

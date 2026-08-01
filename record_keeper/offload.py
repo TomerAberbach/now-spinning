@@ -32,9 +32,9 @@ class DaemonExecutor(Executor):
     """Runs each job on its own daemon thread, and never waits for one.
 
     A pool would bound the thread count, but nothing here submits enough
-    work for that to be the pressing property: jobs are a panel refresh, a
-    collection fetch, a convolution. Outliving a shutdown is the pressing
-    property, and a daemon thread cannot.
+    work for that to be the property that matters: jobs are a panel refresh, a
+    collection fetch, a convolution. Outliving a shutdown is the property that
+    matters, and a daemon thread cannot.
     """
 
     def submit(

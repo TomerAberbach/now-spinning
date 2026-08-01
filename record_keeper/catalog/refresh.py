@@ -7,9 +7,12 @@ anything across restarts; this makes it mean something within one.
 
 The re-fetch pages the whole collection through ``discogs_client``, which is
 synchronous, so it runs on a task of its own that hands each fetch to a
-thread, and swaps the finished list in. Re-applying the observed-duration
-overlay is part of the same pass, which is also how durations measured during
-this run reach the tracklists that use them.
+thread, and swaps the finished list in.
+
+What it fetches is the raw Discogs view, and stays that way: an overlay of
+measured durations belongs above this, because these are the releases written
+back to the collection cache, and a duration this session observed must not
+land there looking like one Discogs published.
 
 A day is still a long time to wait with a record you bought this afternoon on
 the turntable, so an unrecognized record can also ask for a targeted pass
@@ -23,68 +26,92 @@ from __future__ import annotations
 import asyncio
 import time
 import traceback
-from typing import Protocol
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Self
 
 from .. import journal
 from ..config import DiscogsConfig
 from ..journal import records
-from ..models import Release
+from ..models import Identification, Release
 from ..offload import to_thread
-from .discogs import Collection, fetch_collection, fetch_new_releases, save_cache
-from .durations import DurationCache
+from .collection import Collection, InMemoryCollection, Match
+from .discogs import fetch_collection, fetch_new_releases, save_cache
+
+if TYPE_CHECKING:
+    from types import TracebackType
 
 # How long a failed full pass waits before trying again, rather than the whole
-# TTL. A nightly network blip is the common failure and it clears in minutes,
-# so treating it as "nothing changed today" costs a day of a stale collection
-# for no reason. Capped by the TTL, so a short one is never made less frequent.
+# TTL. A brief nightly network outage is the common failure and it clears in
+# minutes, so treating it as "nothing changed today" costs a day of a stale
+# collection for no reason. Capped by the TTL, so a short one is never made
+# less frequent.
 _RETRY_AFTER_FAILURE_S = 900.0
 
 
-class Refresher(Protocol):
-    """The collection refresh a caller can ask for, as it uses it."""
+class RefreshingCollection:
+    """A collection that re-fetches itself while the program runs.
 
-    @property
-    def generation(self) -> int:
-        """Bumped on every swap of the collection beneath a caller."""
-        ...
-
-    def request_additions(self) -> bool:
-        """Ask for a targeted pass; False if one was too recent."""
-        ...
-
-
-class CollectionRefresher:
-    """Re-fetches the Discogs collection on the cache's TTL, in the background."""
+    Wraps the collection it started with and replaces it wholesale on every
+    successful pass: full on the cache's TTL, on demand, and targeted when an
+    unrecognized record asks. Inert until entered — with no worker running, a
+    request for additions is a promise nothing can keep, so it is refused.
+    """
 
     def __init__(
         self,
         collection: Collection,
         config: DiscogsConfig,
         token: str,
-        durations: DurationCache | None = None,
     ):
-        self._collection = collection
+        self._current = collection
         self._config = config
         self._token = token
-        self._durations = durations
         self._wake = asyncio.Event()
         self._worker: asyncio.Task[None] | None = None
-        #: Bumped on every successful swap; a caller that remembers the value
-        #: it matched against can tell when the collection beneath it changed.
-        self.generation = 0
+        self._generation = 0
         self._last_request: float | None = None
         self._full_requested = False
 
-    async def start(self) -> None:
-        if self._worker is not None:
-            return
-        self._worker = asyncio.create_task(self._run(), name="collection-refresh")
+    # -- the collection --------------------------------------------------------
 
-    async def stop(self, *, timeout: float = 5.0) -> None:
-        if self._worker is not None:
-            self._worker.cancel()
-            await asyncio.gather(self._worker, return_exceptions=True)
-            self._worker = None
+    @property
+    def releases(self) -> Sequence[Release]:
+        return self._current.releases
+
+    @property
+    def generation(self) -> int:
+        return self._generation
+
+    def match(
+        self,
+        ident: Identification,
+        threshold: float,
+        *,
+        prefer: tuple[int, int] | None = None,
+    ) -> Match | None:
+        return self._current.match(ident, threshold, prefer=prefer)
+
+    def observe_duration(
+        self, release_id: int, position: str, observed_ms: int
+    ) -> None:
+        self._current.observe_duration(release_id, position, observed_ms)
+
+    async def __aenter__(self) -> Self:
+        await self._current.__aenter__()
+        self._worker = asyncio.create_task(self._run(), name="collection-refresh")
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+        await self._current.__aexit__(exc_type, exc_value, traceback)
 
     def request_additions(self) -> bool:
         """Ask the worker for a targeted pass; False if one was too recent.
@@ -92,6 +119,11 @@ class CollectionRefresher:
         Returns as soon as the request is queued — the caller is the analysis
         loop, which cannot wait on Discogs.
         """
+        if self._worker is None:
+            # Nothing is running, so nothing would come of a request. True
+            # here would have the caller hold an identification, and journal
+            # that it is holding it, for a fetch that is never made.
+            return False
         now = time.monotonic()
         interval_s = self._config.additions_min_interval_s
         if self._last_request is not None and now - self._last_request < interval_s:
@@ -161,7 +193,7 @@ class CollectionRefresher:
         day late costs nothing, and the whole point of this pass is to not
         page the collection to find out.
         """
-        known = self._collection.releases
+        known = list(self._current.releases)
         try:
             added = await to_thread(
                 fetch_new_releases,
@@ -201,9 +233,7 @@ class CollectionRefresher:
         )
 
     def _swap(self, releases: list[Release]) -> None:
-        if self._durations is not None:
-            releases = self._durations.overlay(releases)
-        # One assignment: a match already scanning the old list finishes
-        # against it rather than seeing a half-swapped collection.
-        self._collection.releases = releases
-        self.generation += 1
+        # One assignment: a match already scanning the old collection finishes
+        # against it rather than seeing a half-swapped one.
+        self._current = InMemoryCollection(releases)
+        self._generation += 1

@@ -8,7 +8,7 @@ import pytest
 
 from record_keeper import journal
 from record_keeper.audio.capture import AudioStalled
-from record_keeper.catalog.discogs import Collection
+from record_keeper.catalog.collection import InMemoryCollection
 from record_keeper.config import Config
 from record_keeper.notify.sinks import EventDispatcher
 from record_keeper.orchestrator import Orchestrator
@@ -23,7 +23,7 @@ async def test_stalled_source_aborts_the_run_loop_instead_of_reading_stale_audio
     orchestrator = Orchestrator(
         Config(),
         source,
-        collection=Collection([]),
+        collection=InMemoryCollection([]),
         acr=_FakeAcr(None),
         events=events,
     )
@@ -57,7 +57,7 @@ def overrun_orchestrator(tmp_path: Path, source: SilentSource) -> Orchestrator:
     return Orchestrator(
         Config(),
         source,
-        collection=Collection([]),
+        collection=InMemoryCollection([]),
         acr=_FakeAcr(None),
         events=EventDispatcher([]),
     )

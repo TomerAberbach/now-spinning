@@ -7,6 +7,7 @@ import asyncio
 import logging
 import signal
 import sys
+from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -14,13 +15,19 @@ from typing import TYPE_CHECKING
 
 from . import journal
 from .audio.capture import AudioSource, AudioStalled
-from .catalog.discogs import Collection, load_or_fetch_collection
-from .catalog.durations import DurationCache, build_report, format_report
-from .catalog.refresh import CollectionRefresher
+from .catalog.collection import Collection
+from .catalog.discogs import load_or_fetch_collection
+from .catalog.durations import (
+    DurationCache,
+    TimedCollection,
+    build_report,
+    format_report,
+)
+from .catalog.refresh import RefreshingCollection
 from .config import Config, load_config
 from .identify.acrcloud import AcrClient
 from .journal import records
-from .journal.segments import Segmenter
+from .journal.segments import JournalSegmenter
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
 from .orchestrator import Orchestrator
@@ -39,19 +46,19 @@ async def _main(argv: list[str] | None = None) -> int:
     _configure_logging(args.verbose)
     started_at = datetime.now(UTC)
     config = load_config(args.config)
-    segments = _open_journal(config, args, started_at)
+    journal_segmenter = _open_journal(config, args, started_at)
     _warn_if_clock_is_unset(args.config)
 
-    collection = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
-    journal.write(records.CollectionLoaded(releases=len(collection.releases)))
+    # The raw Discogs view, before anything overlays it. The report compares
+    # against this, and its type is what says so.
+    fetched = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
+    journal.write(records.CollectionLoaded(releases=len(fetched.releases)))
 
     durations = DurationCache(config.discogs.durations_cache_path)
     if args.durations_report:
-        # Compare against the raw Discogs view; overlay would fill the
-        # blanks the report exists to surface.
-        print(format_report(build_report(collection.releases, durations)))
+        print(format_report(build_report(fetched.releases, durations)))
         return 0
-    collection.releases = durations.overlay(collection.releases)
+    collection = TimedCollection(_kept_current(fetched, args, config), durations)
 
     acr = AcrClient(
         config.acr,
@@ -60,21 +67,18 @@ async def _main(argv: list[str] | None = None) -> int:
     )
     event_dispatcher = EventDispatcher(_build_sinks(config))
     source, recorder = _build_audio_source(args, config)
-    refresher = _build_refresher(args, config, collection, durations)
     orchestrator = Orchestrator(
         config,
         source,
         collection,
         acr,
         event_dispatcher,
-        durations=durations,
-        refresher=refresher,
-        segments=segments,
+        segments=journal_segmenter,
     )
 
     notifier = ServiceNotifier()
-    _install_signal_handlers(orchestrator, notifier, refresher)
-    return await _run_session(orchestrator, notifier, acr, recorder, refresher)
+    _install_signal_handlers(orchestrator, notifier, collection)
+    return await _run_session(orchestrator, notifier, acr, recorder, collection)
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -114,25 +118,25 @@ def _configure_logging(verbose: bool) -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     # urllib3's DEBUG log prints full request URLs, including the Discogs
-    # token query param; hold it at INFO even in verbose mode.
+    # token query param. Hold it at INFO even in verbose mode.
     logging.getLogger("urllib3").setLevel(logging.INFO)
 
 
 def _open_journal(
     config: Config, args: argparse.Namespace, started_at: datetime
-) -> Segmenter | None:
+) -> JournalSegmenter | None:
     """Start this run's journal (see docs/journal.md).
 
-    Returns the segmenter that will go on splitting it, one file per record
-    played, or None when nothing is being written to.
+    Returns the segmenter that goes on splitting it, one file per record
+    played, or None when no journal is open.
 
-    Verbosity is not consulted: ``-v`` decides what reaches the terminal,
-    while the journal always records everything.
+    Verbosity is ignored here, because ``-v`` controls only what reaches the
+    terminal while the journal records everything.
     """
     if not config.journal.enabled or args.durations_report:
         journal.configure(None)
         return None
-    segments = Segmenter(
+    segments = JournalSegmenter(
         config.journal.dir,
         keep=config.journal.keep_sessions,
         version=_version(),
@@ -153,13 +157,13 @@ def _version() -> str:
 def _warn_if_clock_is_unset(config_path: str) -> None:
     """Warn when the wall clock predates a file that already exists.
 
-    Every webhook carries an ``occurred_at`` read from the wall clock, and a
-    Pi has no battery-backed one: booting without a network leaves it at
+    Every webhook contains an ``occurred_at`` read from the wall clock, and a
+    Pi has no battery-backed one. Booting without a network leaves the clock at
     whatever fake-hwclock restored, so the first events of a session can be
     stamped hours or years off. The config file's own timestamp is a lower
     bound on the present that needs no hardcoded date. The service unit orders
-    itself after time-sync.target, so this catches the boots where that
-    couldn't be honored.
+    itself after time-sync.target, so this catches the boots where the sync
+    never happened.
     """
     try:
         written_at = datetime.fromtimestamp(Path(config_path).stat().st_mtime, UTC)
@@ -175,7 +179,7 @@ def _warn_if_clock_is_unset(config_path: str) -> None:
 
 
 def _build_sinks(config: Config) -> list[EventSink]:
-    """Return the sinks the enabled features ask for.
+    """Return one sink per enabled feature.
 
     Event sinks are the plugin point: anything reacting to playback events (a
     now-playing display, a scrobbler) implements EventSink and joins this list.
@@ -193,7 +197,7 @@ def _build_sinks(config: Config) -> list[EventSink]:
 def _build_audio_source(
     args: argparse.Namespace, config: Config
 ) -> tuple[AudioSource, WavRecorder | None]:
-    """Return (source, recorder); recorder is None unless --record is set."""
+    """Return (source, recorder). The recorder is None unless --record is set."""
     if args.file:
         from .audio.source_file import FileSource
 
@@ -210,30 +214,29 @@ def _build_audio_source(
     return DeviceCapture(config.audio), None
 
 
-def _build_refresher(
-    args: argparse.Namespace,
-    config: Config,
-    collection: Collection,
-    durations: DurationCache,
-) -> CollectionRefresher | None:
-    """Return the collection refresher, or None when nothing can go stale.
+def _kept_current(
+    collection: Collection, args: argparse.Namespace, config: Config
+) -> Collection:
+    """Wrap the collection in whatever keeps it current.
 
-    A replay is offline by definition, and its collection is whatever the
-    example fixed; only a live session outlives its collection.
+    A replay is offline and its collection is whatever the example fixed, so
+    there is nothing to keep current: the collection is handed back as it is,
+    and refuses a request for additions rather than having a caller hold an
+    identification for a fetch nobody makes.
     """
     if args.file:
-        return None
-    return CollectionRefresher(
-        collection, config.discogs, config.secrets.discogs_token, durations
+        return collection
+    return RefreshingCollection(
+        collection, config.discogs, config.secrets.discogs_token
     )
 
 
 def _install_signal_handlers(
     orchestrator: Orchestrator,
     notifier: ServiceNotifier,
-    refresher: CollectionRefresher | None,
+    collection: Collection,
 ) -> None:
-    """Route the signals a service receives to the components that answer them.
+    """Route the signals a service receives to the components that handle them.
 
     Handled on the loop rather than between bytecodes, so a signal cannot land
     in the middle of a step and leave half of one behind.
@@ -243,19 +246,19 @@ def _install_signal_handlers(
         journal.write(records.SessionSignal(signum=signum))
         # Before the teardown rather than after it: stopping the sinks can take
         # longer than the watchdog deadline, and until the manager is told this
-        # is a shutdown it reads the silence as a wedged loop and kills us.
+        # is a shutdown it reads the silence as a hung loop and kills the
+        # process.
         notifier.stopping()
         orchestrator.stop()
 
     def _handle_refresh_signal(signum: int) -> None:
         journal.write(records.CollectionRefreshRequested(signum=signum))
-        if refresher is not None:
-            refresher.request_full_refresh()
+        collection.request_full_refresh()
 
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, _handle_signal, signum)
-    # A full pass on demand: the way to pull a Discogs metadata edit through
+    # A full pass on demand, for pulling a Discogs metadata edit through
     # without waiting out the TTL or restarting the service.
     loop.add_signal_handler(signal.SIGHUP, _handle_refresh_signal, signal.SIGHUP)
 
@@ -265,30 +268,33 @@ async def _run_session(
     notifier: ServiceNotifier,
     acr: AcrClient,
     recorder: WavRecorder | None,
-    refresher: CollectionRefresher | None,
+    collection: Collection,
 ) -> int:
     """Start the background pieces, run until stopped, then tear everything down."""
-    if recorder is not None:
-        await recorder.start()
-    if refresher is not None:
-        await refresher.start()
-    notifier.ready()
     reason = "stopped"
     try:
-        await orchestrator.run(heartbeat=notifier.ping)
-    except AudioStalled as stall:
-        # The device is gone; a restart re-opens it. Report failure so the
-        # service manager does exactly that.
-        journal.write(records.AudioStalled(detail=str(stall)))
-        reason = "audio_stalled"
-        return 1
+        async with AsyncExitStack() as stack:
+            stack.push_async_callback(acr.aclose)
+            if recorder is not None:
+                await recorder.start()
+                stack.push_async_callback(recorder.stop)
+            await stack.enter_async_context(collection)
+            notifier.ready()
+            try:
+                await orchestrator.run(heartbeat=notifier.ping)
+            except AudioStalled as stall:
+                # The device is gone, and a restart re-opens it. Report failure
+                # so the service manager restarts the service.
+                journal.write(records.AudioStalled(detail=str(stall)))
+                reason = "audio_stalled"
+                return 1
+            finally:
+                # Before the teardown rather than after it: stopping the sinks
+                # can take longer than the watchdog deadline, and until the
+                # manager is told this is a shutdown it reads the silence as a
+                # hung loop and kills the process.
+                notifier.stopping()
     finally:
-        notifier.stopping()
-        if refresher is not None:
-            await refresher.stop()
-        if recorder is not None:
-            await recorder.stop()
-        await acr.aclose()
         journal.write(records.SessionStopped(reason=reason))
         journal.close()
     return 0

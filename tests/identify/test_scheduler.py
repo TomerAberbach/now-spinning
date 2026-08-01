@@ -1,17 +1,17 @@
 """The ACR call's lifecycle, driven without an orchestrator around it.
 
 The retry budget, deferrals, cool-off and cancellation are exercised through
-a whole session in ``tests/test_orchestrator.py``; what is here is the seam
-itself — that the schedule holds a clip's own moment and its own epoch, and
-hands back an answer only while the session still believes in the record it
-was asked about.
+a whole session in ``tests/test_orchestrator.py``; what is here is the
+scheduler's own contract — that the schedule holds a clip's own moment and its
+own epoch, and hands back an answer only while the session still believes in
+the record it was asked about.
 """
 
 from __future__ import annotations
 
 import asyncio
 
-from record_keeper.catalog.discogs import Match
+from record_keeper.catalog.collection import Match
 from record_keeper.config import Config
 from record_keeper.identify.scheduler import (
     Answer,

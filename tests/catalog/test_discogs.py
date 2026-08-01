@@ -4,7 +4,8 @@ from typing import Any
 
 import pytest
 
-from record_keeper.catalog.discogs import Collection, _primary_artist
+from record_keeper.catalog.collection import InMemoryCollection
+from record_keeper.catalog.discogs import _primary_artist
 from record_keeper.config import DiscogsConfig
 from record_keeper.models import Identification, Release, Track
 
@@ -24,14 +25,14 @@ def _release() -> Release:
     )
 
 
-def _collection() -> Collection:
+def _collection() -> InMemoryCollection:
     other = Release(
         discogs_id=999,
         title="Abbey Road",
         artist="The Beatles",
         tracks=(Track("A1", "A", 1, "Come Together", 259000),),
     )
-    return Collection([_release(), other])
+    return InMemoryCollection([_release(), other])
 
 
 def _ident(artist: str, title: str) -> Identification:
@@ -118,7 +119,7 @@ def test_is_vinyl_accepts_lp_and_rejects_cd() -> None:
     assert not _is_vinyl(unknown)
 
 
-def _submarine(durations: bool = False) -> Collection:
+def _submarine(durations: bool = False) -> InMemoryCollection:
     tracks = (
         Track(
             "A1", "A", 1, "Stuck On The Puzzle (Intro)", 55000 if durations else None
@@ -127,7 +128,7 @@ def _submarine(durations: bool = False) -> Collection:
         Track("B5", "B", 5, "Stuck On The Puzzle", 201000 if durations else None),
         Track("B6", "B", 6, "Piledriver Waltz", 205000 if durations else None),
     )
-    return Collection(
+    return InMemoryCollection(
         [
             Release(
                 discogs_id=8750122,
@@ -217,7 +218,7 @@ def _ghibli():
         Track("D1", "D", 9, "Spirited Away", None),
         Track("D2", "D", 10, "My Neighbor Totoro", None),
     )
-    return Collection(
+    return InMemoryCollection(
         [
             Release(
                 discogs_id=35860810,
@@ -247,7 +248,7 @@ def test_a_credited_source_work_matches_the_compilation_track() -> None:
 def test_a_venue_qualifier_is_not_a_source_work() -> None:
     # "(Live from Wembley)" credits where the recording was made; only a
     # qualifier that is itself the credit names a work.
-    collection = Collection(
+    collection = InMemoryCollection(
         [
             Release(
                 discogs_id=1,

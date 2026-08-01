@@ -11,7 +11,7 @@ import pytest
 from record_keeper import journal
 from record_keeper.config import Config
 from record_keeper.journal import records
-from record_keeper.journal.segments import Segmenter, slug
+from record_keeper.journal.segments import JournalSegmenter, slug
 from record_keeper.models import Release, Track
 
 MARBLED = Release(
@@ -51,10 +51,10 @@ def kinds(path: Path) -> list[str]:
     return [json.loads(line)["kind"] for line in path.read_text().splitlines()]
 
 
-def a_segmenter(directory: Path, *, keep: int = 50) -> Segmenter:
+def a_segmenter(directory: Path, *, keep: int = 50) -> JournalSegmenter:
     """A segmenter whose clocks are ours: one wall-clock minute per file."""
     minute = iter(range(1, 60))
-    return Segmenter(
+    return JournalSegmenter(
         directory,
         keep=keep,
         version="0.1.0",
@@ -64,7 +64,7 @@ def a_segmenter(directory: Path, *, keep: int = 50) -> Segmenter:
     )
 
 
-def plays(segments: Segmenter, release: Release, position: str) -> bool:
+def plays(segments: JournalSegmenter, release: Release, position: str) -> bool:
     """A needle drop that ACR then places. Returns whether a file was split."""
     segments.playback_began(0.0)
     return segments.identified(release, track(release, position))

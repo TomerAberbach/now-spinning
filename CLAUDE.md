@@ -44,10 +44,15 @@ record_keeper/
   identify/          # acrcloud.py: HMAC-signed multipart identify request (no SDK)
                      # + scheduler.py (when to ask, retries/deferrals/cancellation,
                      #   and whether an answer still applies)
-  catalog/           # discogs.py (fetch/cache/fuzzy-match) + tracklist.py (parse positions/durations)
-                     # + durations.py (observed-duration cache, overlay, mismatch report)
-                     # + refresh.py (background re-fetch: full on the cache TTL,
-                     #   targeted when a record goes unrecognized)
+  catalog/           # collection.py (the Collection protocol every caller depends on,
+                     #   Match, the fuzzy match, and InMemoryCollection: the
+                     #   list-backed base the other two wrap) + the wrappers:
+                     # refresh.py (RefreshingCollection: background re-fetch, full on
+                     #   the cache TTL, targeted when a record goes unrecognized)
+                     # + durations.py (observed-duration cache, mismatch report, and
+                     #   TimedCollection: the overlay and where a measurement is taken)
+                     # discogs.py is the Discogs API alone (fetch/cache), and knows
+                     #   nothing about matching + tracklist.py (parse positions/durations)
                      # + cachefile.py (write_json: the caches' crash-safe write)
   journal/           # the session journal (see docs/journal.md): records.py (one
                      # frozen dataclass per kind, each with its log level and
@@ -309,11 +314,42 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   resume past its expected end holds both events and lets ACR arbitrate.
 - **Observed durations are measured and cached** (`catalog/durations.py`,
   `durations_cache.json`): a fingerprint-anchored track start to the next
-  track's anchored start, recorded by the orchestrator when a boundary
-  confirms. Sides' last tracks are excluded, because run-out anchors
-  under-measure fades. Cached medians fill duration-less tracklists on the
+  track's anchored start, handed to the collection when a boundary confirms.
+  Sides' last tracks are excluded, because run-out anchors under-measure fades. Cached medians fill duration-less tracklists on the
   next play as trusted durations. Where Discogs lists a duration it stays
   authoritative, and `--durations-report` prints what to fix on Discogs.
+- **There is one collection interface, and everything upstream depends only on
+  it** (`catalog/collection.py`). `Collection` is a protocol; the three
+  implementations compose as wrappers, `TimedCollection(RefreshingCollection(
+  InMemoryCollection(...)))`, and `__main__` is the only place that knows which
+  is which. So `Album` takes one collection rather than a collection, a
+  duration cache and a refresher, and nothing downstream carries an `is None`
+  branch for the two that used to be optional. Four things fix the order and
+  must not be rearranged. **Nothing outside an implementation replaces
+  `releases`**; a collection whose membership changed says so by moving
+  `generation`, which is what an unmatched identification waits on. **The
+  overlay is inside matching, not applied to the match**, because
+  `_break_tie` ranks by how close a track's duration sits to ACR's recording
+  length, so patching a match afterwards silently picks a different track.
+  **The overlay is rebuilt on the inner `generation` and nothing else**, so an
+  observation reaches the tracklists at the next refresh pass rather than
+  mid-side, where a duration measured under the record now playing would arm
+  `near_track_end`, `at_end_of_side` and the overrun check beneath it. And
+  **the refresh sits below the overlay**, because what it fetches is what gets
+  written to the collection cache and what `--durations-report` compares
+  against; a measured duration cached there returns on the next startup
+  looking like one Discogs published, and the report whose job is spotting
+  that disagreement calls it agreement.
+- **A collection is entered, not started** (`__aenter__`/`__aexit__`, joined by
+  `__main__`'s `AsyncExitStack`). `stop()` is a coroutine and Python has no
+  async destructor, so a worker started in `__init__` would still need
+  releasing by hand — the asymmetric half of RAII. Construction stays
+  loop-free, which is what lets a test build one with no loop running. Two
+  rules follow. A replay builds **no** refresh layer (`_kept_current`), because
+  entering one reaches `fetch_new_releases` and a replay is offline. And
+  `request_additions()` is False whenever nothing is running, because True is a
+  promise that `generation` will move: a caller told yes holds an
+  identification, and journals that it is holding it, for a fetch nobody makes.
 - **A JSON cache is written through `catalog/cachefile.write_json`**, never
   `Path.write_text`: the Pi loses power when its plug is pulled, and a
   truncate-then-write leaves half a file behind. Both caches recover from that
@@ -327,8 +363,8 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   afternoon". A confident ACR match that no release fuzzy-matches triggers a
   targeted pass instead (the collection listing sorted newest-first, one
   request plus one per new record). The orchestrator holds the
-  identification, re-matching it when `CollectionRefresher.generation` moves
-  rather than spending another ACR call. The targeted pass is additive only.
+  identification, re-matching it when `Collection.generation` moves rather
+  than spending another ACR call. The targeted pass is additive only.
   Removals wait for the TTL. Keep the full pass on the TTL, because only it
   pulls Discogs metadata edits (a corrected duration) through. `SIGHUP` forces
   one on demand.

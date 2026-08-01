@@ -1,6 +1,6 @@
 """The local playhead's side/track-position signals for the state machine."""
 
-from record_keeper.catalog.discogs import Match
+from record_keeper.catalog.collection import Match
 from record_keeper.events.tracker import Tracker
 from record_keeper.models import Identification, NowPlaying, Release, Track
 

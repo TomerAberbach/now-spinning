@@ -359,7 +359,8 @@ disagree.
 
 Writes go under a lock rather than through a queue: they are small and
 buffered, several threads produce them (sink workers, the collection
-refresher), and a lock keeps `seq` in emission order where a queue would not.
+collection's refresh worker), and a lock keeps `seq` in emission order where a
+queue would not.
 
 `record_keeper/journal/segments.py` decides which file each record belongs
 in, and drives the `Journal`'s `hold`/`commit`/`rotate`/`rename` to put it

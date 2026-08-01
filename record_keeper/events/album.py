@@ -16,19 +16,16 @@ result is allowed to land.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from .. import journal
 from ..audio.capture import AudioSource
-from ..catalog.discogs import Collection, Match
-from ..catalog.durations import DurationCache
-from ..catalog.refresh import Refresher
+from ..catalog.collection import Collection, Match
 from ..config import Config
 from ..identify.scheduler import Answer, Identifier, IdentifyScheduler, Pending
 from ..journal import records
-from ..journal.segments import Segmenter
+from ..journal.segments import JournalSegmenter
 from ..models import (
     Identification,
     PlaybackEnded,
@@ -116,15 +113,11 @@ class Album:
         acr: Identifier,
         events: EventDispatcher,
         *,
-        durations: DurationCache | None = None,
-        refresher: Refresher | None = None,
-        segments: Segmenter | None = None,
+        segments: JournalSegmenter | None = None,
     ):
         self._config = config
         self._collection = collection
         self._events = events
-        self._durations = durations
-        self._refresher = refresher
         self._segments = segments
         # An identification no collection release matched, held while the
         # collection re-fetches in case the record is a new one.
@@ -145,7 +138,7 @@ class Album:
         self._overrun_checked: tuple[int, int] | None = None
         # Context a verify already confirmed: further ambiguous resumes for
         # the same track are same-track without asking ACR again (a long
-        # quiet tail must not burn a verify call per false gap).
+        # quiet tail must not spend a verify call per false gap).
         self._verified_same: tuple[int, int] | None = None
         # Releases whose tracklist has been journaled this session.
         self._journaled_releases: set[int] = set()
@@ -160,10 +153,6 @@ class Album:
         # older one arrived too late to be about anything still on the
         # turntable.
         self._epoch = 0
-        # The last observed duration being written to disk. Held so the task
-        # isn't collected mid-write, and so each write waits for the one
-        # before it rather than racing it through the same file.
-        self._duration_write: asyncio.Task[None] | None = None
 
     # -- identification -------------------------------------------------------
 
@@ -301,23 +290,25 @@ class Album:
     # -- unrecognized records -------------------------------------------------
 
     def _await_new_releases(self, ident: Identification) -> None:
-        if self._refresher is None or not self._refresher.request_additions():
+        if not self._collection.request_additions():
             return
         journal.write(
             records.CollectionAwaitingNew(artist=ident.artist, title=ident.title)
         )
-        self._unmatched = _Unmatched(ident=ident, generation=self._refresher.generation)
+        self._unmatched = _Unmatched(
+            ident=ident, generation=self._collection.generation
+        )
 
     async def _poll_new_releases(self, now: float) -> None:
         """Re-match an unrecognized identification against a grown collection."""
         unmatched = self._unmatched
-        if unmatched is None or self._refresher is None:
+        if unmatched is None:
             return
         if self._machine.state is not State.PLAYING:
             # Whatever was playing is over, so the identification is stale.
             self._unmatched = None
             return
-        if self._refresher.generation == unmatched.generation:
+        if self._collection.generation == unmatched.generation:
             return
         self._unmatched = None
         match = self._collection.match(
@@ -362,46 +353,14 @@ class Album:
     def _finish_span(self, end_anchor: float | None) -> None:
         span = self._span
         self._span = None
-        if (
-            span is None
-            or end_anchor is None
-            or self._durations is None
-            or not span.fingerprinted
-        ):
+        if span is None or end_anchor is None or not span.fingerprinted:
             return
         observed_s = end_anchor - span.started_at
         if not (_SPAN_MIN_S <= observed_s <= _SPAN_MAX_S):
             return
-        observed_ms = int(observed_s * 1000)
-        self._record_duration(span.release_id, span.position, observed_ms)
-        journal.write(
-            records.DurationObserved(
-                release_id=span.release_id,
-                position=span.position,
-                observed_ms=observed_ms,
-            )
+        self._collection.observe_duration(
+            span.release_id, span.position, int(observed_s * 1000)
         )
-
-    def _record_duration(
-        self, release_id: int, position: str, observed_ms: int
-    ) -> None:
-        """Cache an observed duration without waiting for the disk.
-
-        The write rewrites the whole cache and fsyncs it, which is not
-        something a track boundary should stop to do. Each write waits for
-        the one before it instead of racing it through the same file.
-        """
-        if self._durations is None:
-            return
-        previous = self._duration_write
-        durations = self._durations
-
-        async def write() -> None:
-            if previous is not None:
-                await asyncio.gather(previous, return_exceptions=True)
-            await to_thread(durations.record, release_id, position, observed_ms)
-
-        self._duration_write = asyncio.create_task(write(), name="durations")
 
     def _note_seed(self, context_before: tuple[int, int] | None) -> None:
         """Update duration spans for what an identification just seeded."""
@@ -440,7 +399,7 @@ class Album:
             return
         # Either the budget is spent and no verdict is coming, or arbitration
         # has run past what events can be withheld for. A held gap can't be
-        # proven spurious now, and emitting beats swallowing a real one.
+        # proven spurious now, and emitting beats dropping a real one.
         if self._identify.rejected(now):
             await self._flush_pending_gap(now)
 
@@ -659,7 +618,7 @@ class Album:
         most of all on a record that works one composer's themes over and over,
         where every track shares material. Local tracking has the needle either
         still on its track or just crossed into the next one, so a weak match
-        claiming anywhere else is outvoted by the playhead.
+        claiming anywhere else is dropped, and the playhead stands.
 
         Only a weak match is held to this: a confident fingerprint is allowed
         to indicate the needle moved somewhere unexpected, which is what a lift
@@ -758,7 +717,7 @@ class Album:
         """Report what a transition means, in the vocabulary the sinks use.
 
         A state is how the pipeline models playback, while a sink receives what
-        happened to the record. The two part company at the boundaries: the
+        happened to the record. The two differ at the boundaries: the
         run-out and a stop both end a track, a stop and the idle that follows
         it are one ending rather than two, and a resume onto a track the
         playhead already holds is a start and an identification, because a
@@ -833,11 +792,6 @@ class Album:
     async def end(self) -> None:
         """Close what :meth:`begin` opened, flushing the level trace."""
         self._identify.cancel("shutdown")
-        if self._duration_write is not None:
-            # A duration measured seconds before a shutdown is still worth
-            # keeping, and the write is one small file.
-            await asyncio.gather(self._duration_write, return_exceptions=True)
-            self._duration_write = None
         self._machine.flush()
         self._machine.stop()
         await self._events.stop()

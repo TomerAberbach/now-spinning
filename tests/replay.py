@@ -5,7 +5,7 @@ tracklist, the level trace, and the ground-truth track starts the journal
 itself cannot hold (see docs/journal.md). Rather than reimplement the analysis
 loop, this drives the production :meth:`Orchestrator.run` and stubs only what
 can't run in a test: a virtual clock (``time`` in the orchestrator), the
-audio→level seam (``band_rms_dbfs`` in ``events.audio`` returns the recorded
+audio→level boundary (``band_rms_dbfs`` in ``events.audio`` returns the recorded
 level for the current virtual moment), the audio source (a dummy — its frames
 only feed the stubbed measurement and the ACR stub), ACR itself (returns the
 ground truth), and the Discogs fetch (the release comes from the example). So
@@ -26,16 +26,17 @@ from unittest import mock
 
 import numpy as np
 
+import record_keeper.catalog.durations as _durations
 import record_keeper.events.album as _album
 import record_keeper.events.audio as _audio
 import record_keeper.identify.scheduler as _scheduler
 from record_keeper.audio import Pcm
-from record_keeper.catalog.discogs import Collection
-from record_keeper.catalog.durations import DurationCache
+from record_keeper.catalog.collection import InMemoryCollection
+from record_keeper.catalog.durations import DurationCache, TimedCollection
 from record_keeper.config import Config
 from record_keeper.events.turntable import StateMachine
 from record_keeper.journal.fixture import Fixture, TruthAcr
-from record_keeper.journal.segments import Segmenter
+from record_keeper.journal.segments import JournalSegmenter
 from record_keeper.models import Identification, PlaybackEvent
 from record_keeper.notify.sinks import EventDispatcher, EventSink
 from record_keeper.orchestrator import Orchestrator
@@ -132,7 +133,7 @@ class _TruthAcr:
         )
 
 
-class _LatentAcr(_TruthAcr):
+class _SlowAcr(_TruthAcr):
     """Answers as :class:`_TruthAcr` does, but only after a network round trip.
 
     A recorded example models ACR as free — the stub answers in the same
@@ -216,7 +217,7 @@ async def drive(
     make_sink: Callable[[Clock], _SinkT],
     *,
     durations: DurationCache | None = None,
-    segments: Segmenter | None = None,
+    segments: JournalSegmenter | None = None,
     acr_latency_s: float = 0.0,
 ) -> tuple[_SinkT, _TruthAcr, StateMachine]:
     """Replay an example a block at a time, into ``make_sink``.
@@ -231,7 +232,7 @@ async def drive(
     levels = fixture.levels
     block_s = fixture.block_ms / 1000.0
     acr = (
-        _LatentAcr(clock, fixture, acr_latency_s)
+        _SlowAcr(clock, fixture, acr_latency_s)
         if acr_latency_s
         else _TruthAcr(clock, fixture)
     )
@@ -266,13 +267,16 @@ async def drive(
             return np.zeros((10, self.channels), dtype=np.int16)  # ACR stub ignores it
 
     source = _LevelSource()
+    # With no cache to write to, exactly the object a session composes without
+    # one — so the examples that pass none can't drift from their goldens.
+    base = InMemoryCollection([fixture.release])
+    collection = base if durations is None else TimedCollection(base, durations)
     orchestrator = Orchestrator(
         Config(),
         source,
-        Collection([fixture.release]),
+        collection,
         acr,
         EventDispatcher([sink]),
-        durations=durations,
         segments=segments,
     )
 
@@ -285,17 +289,21 @@ async def drive(
         mock.patch.object(_audio, "band_rms_dbfs", traced_level),
         mock.patch.object(_album, "to_thread", _inline),
         mock.patch.object(_scheduler, "to_thread", _inline),
+        # Without this the duration write lands on a real thread, and the
+        # replay stops being reproducible to the block.
+        mock.patch.object(_durations, "to_thread", _inline),
     ):
-        await orchestrator.begin()
-        try:
-            for tick in range(len(levels)):
-                clock["now"] = tick * block_s
-                await orchestrator.step(clock["now"])
-                await _settle()
-                if source.finished:
-                    break
-        finally:
-            await orchestrator.end()
+        async with collection:
+            await orchestrator.begin()
+            try:
+                for tick in range(len(levels)):
+                    clock["now"] = tick * block_s
+                    await orchestrator.step(clock["now"])
+                    await _settle()
+                    if source.finished:
+                        break
+            finally:
+                await orchestrator.end()
 
     return sink, acr, orchestrator._album._machine
 

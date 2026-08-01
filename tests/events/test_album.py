@@ -8,7 +8,7 @@ import numpy as np
 
 from record_keeper import journal
 from record_keeper.audio import Pcm
-from record_keeper.catalog.discogs import Collection, Match
+from record_keeper.catalog.collection import InMemoryCollection, Match
 from record_keeper.catalog.durations import DurationCache
 from record_keeper.config import Config
 from record_keeper.events.album import Album
@@ -260,7 +260,6 @@ async def identify_once(album: Album, now: float = 0.0, *, attempt: int = 0) -> 
     )
     await settle(album)
     await album._apply_identify(now)
-    await flush_durations(album)
     return album._epoch != epoch
 
 
@@ -273,33 +272,34 @@ async def settle(album: Album) -> None:
         await asyncio.gather(flight.task, return_exceptions=True)
 
 
-async def flush_durations(album: Album) -> None:
-    """Wait for an observed duration still being written out.
-
-    The write is fire-and-forget in production — a track boundary does not
-    stop for an fsync — so a test reading the cache back has to wait for it.
-    """
-    import asyncio
-
-    if album._duration_write is not None:
-        await asyncio.gather(album._duration_write, return_exceptions=True)
-
-
 async def poll_identify(album: Album, now: float) -> None:
     """Poll for a due identification and let its answer land."""
     await album._apply_identify(now)
     await album._poll_identify(now)
     await settle(album)
     await album._apply_identify(now)
-    await flush_durations(album)
 
 
-class _FakeCollection(Collection):
-    """A collection that answers every query with the one match it was given."""
+class _FakeCollection(InMemoryCollection):
+    """A collection that answers every query with the one match it was given.
 
-    def __init__(self, match: Match | None):
+    TimedCollection cannot stand in for this: it matches against the releases
+    it holds, while these tests need an answer fixed regardless of the ident.
+    So an observed duration is written straight through to the cache, and the
+    off-loop write is covered where it lives, in test_durations.py.
+    """
+
+    def __init__(self, match: Match | None, durations: DurationCache | None = None):
         super().__init__([])
         self._match = match
+        self._durations = durations
+        self.requests = 0
+        self._accepts_requests = True
+        self._generation = 0
+
+    @property
+    def generation(self) -> int:
+        return self._generation
 
     def match(
         self,
@@ -309,6 +309,16 @@ class _FakeCollection(Collection):
         prefer: tuple[int, int] | None = None,
     ) -> Match | None:
         return self._match
+
+    def request_additions(self) -> bool:
+        self.requests += 1
+        return self._accepts_requests
+
+    def observe_duration(
+        self, release_id: int, position: str, observed_ms: int
+    ) -> None:
+        if self._durations is not None:
+            self._durations.record(release_id, position, observed_ms)
 
 
 async def _identify_with(score: float, in_collection: bool) -> bool:
@@ -631,11 +641,10 @@ def unseeded_album(
         Config(),
         source=_FakeSource(),
         collection=_FakeCollection(
-            Match(release=RELEASE, track=match_track, score=0.9)
+            Match(release=RELEASE, track=match_track, score=0.9), durations
         ),
         acr=_FakeAcr(ident),
         events=events,
-        durations=durations,
     )
     album._machine.state = State.PLAYING
     _already_playing(album)
@@ -875,39 +884,21 @@ class SilentSource:
 # -- a record bought since startup ---------------------------------------------
 
 
-class _GrowingCollection(Collection):
-    """A collection with nothing in it until the record is added."""
+class _GrowingCollection(_FakeCollection):
+    """A collection with nothing in it until a refresh turns the record up."""
 
-    def __init__(self) -> None:
-        super().__init__([])
-        self._match: Match | None = None
-
-    def add(self, match: Match) -> None:
-        self._match = match
-
-    def match(
-        self,
-        ident: Identification,
-        threshold: float,
-        *,
-        prefer: tuple[int, int] | None = None,
-    ) -> Match | None:
-        return self._match
-
-
-class _FakeRefresher:
     def __init__(self, *, accepts_requests: bool = True):
-        self.generation = 0
-        self.requests = 0
+        super().__init__(None)
         self._accepts_requests = accepts_requests
 
-    def request_additions(self) -> bool:
-        self.requests += 1
-        return self._accepts_requests
+    def add(self, match: Match) -> None:
+        """The record arrives, with nothing announcing it."""
+        self._match = match
 
-    def finds_the_record(self, collection: _GrowingCollection, match: Match) -> None:
-        collection.add(match)
-        self.generation += 1
+    def finds_the_record(self, match: Match) -> None:
+        """A refresh pass turns the record up and says so."""
+        self.add(match)
+        self._generation += 1
 
 
 class _CountingAcr(_FakeAcr):
@@ -923,9 +914,7 @@ class _CountingAcr(_FakeAcr):
 BOUGHT_TODAY = Match(release=RELEASE, track=RELEASE.tracks[0], score=0.9)
 
 
-def album_over(
-    collection: Collection, refresher: _FakeRefresher, acr: _FakeAcr
-) -> tuple[Album, FakeSink]:
+def album_over(collection: InMemoryCollection, acr: _FakeAcr) -> tuple[Album, FakeSink]:
     events, notifier = dispatcher_with_sink()
     album = Album(
         Config(),
@@ -933,34 +922,29 @@ def album_over(
         collection=collection,
         acr=acr,
         events=events,
-        refresher=refresher,
     )
     album._machine.state = State.PLAYING
     return album, notifier
 
 
 async def test_unrecognized_record_asks_for_the_collections_new_additions() -> None:
-    refresher = _FakeRefresher()
-    album, _ = album_over(_GrowingCollection(), refresher, _CountingAcr(IDENT))
+    collection = _GrowingCollection()
+    album, _ = album_over(collection, _CountingAcr(IDENT))
 
     identified = await identify_once(album, 0.0)
 
     assert not identified
-    assert refresher.requests == 1
+    assert collection.requests == 1
 
 
 async def test_a_record_the_refresh_turns_up_is_matched_without_asking_acr_again() -> (
     None
 ):
-    collection, refresher, acr = (
-        _GrowingCollection(),
-        _FakeRefresher(),
-        _CountingAcr(IDENT),
-    )
-    album, notifier = album_over(collection, refresher, acr)
+    collection, acr = _GrowingCollection(), _CountingAcr(IDENT)
+    album, notifier = album_over(collection, acr)
     await identify_once(album, 0.0)
 
-    refresher.finds_the_record(collection, BOUGHT_TODAY)
+    collection.finds_the_record(BOUGHT_TODAY)
     await album._poll_new_releases(now=5.0)
 
     assert tracked(album).track.title == "One"
@@ -969,8 +953,8 @@ async def test_a_record_the_refresh_turns_up_is_matched_without_asking_acr_again
 
 
 async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
-    collection, refresher = _GrowingCollection(), _FakeRefresher()
-    album, notifier = album_over(collection, refresher, _CountingAcr(IDENT))
+    collection = _GrowingCollection()
+    album, notifier = album_over(collection, _CountingAcr(IDENT))
     await identify_once(album, 0.0)
 
     collection.add(BOUGHT_TODAY)  # arrived, but no refresh announced it
@@ -981,12 +965,12 @@ async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
 
 
 async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
-    collection, refresher = _GrowingCollection(), _FakeRefresher()
-    album, notifier = album_over(collection, refresher, _CountingAcr(IDENT))
+    collection = _GrowingCollection()
+    album, notifier = album_over(collection, _CountingAcr(IDENT))
     await identify_once(album, 0.0)
 
     album._machine.state = State.IDLE
-    refresher.finds_the_record(collection, BOUGHT_TODAY)
+    collection.finds_the_record(BOUGHT_TODAY)
     await album._poll_new_releases(now=5.0)
 
     assert album._tracker.now_playing is None
@@ -994,12 +978,11 @@ async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
 
 
 async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
-    collection = _GrowingCollection()
-    refresher = _FakeRefresher(accepts_requests=False)
-    album, notifier = album_over(collection, refresher, _CountingAcr(IDENT))
+    collection = _GrowingCollection(accepts_requests=False)
+    album, notifier = album_over(collection, _CountingAcr(IDENT))
     await identify_once(album, 0.0)
 
-    refresher.finds_the_record(collection, BOUGHT_TODAY)
+    collection.finds_the_record(BOUGHT_TODAY)
     await album._poll_new_releases(now=5.0)
 
     assert album._tracker.now_playing is None

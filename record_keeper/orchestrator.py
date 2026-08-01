@@ -14,14 +14,12 @@ from collections.abc import Callable
 
 from . import journal
 from .audio.capture import AudioSource, AudioStalled
-from .catalog.discogs import Collection
-from .catalog.durations import DurationCache
-from .catalog.refresh import CollectionRefresher
+from .catalog.collection import Collection
 from .config import Config
 from .events.album import Album
 from .identify.scheduler import Identifier
 from .journal import records
-from .journal.segments import Segmenter
+from .journal.segments import JournalSegmenter
 from .notify.sinks import EventDispatcher
 
 # How often a growing dropped-block count is worth another journal record.
@@ -44,21 +42,10 @@ class Orchestrator:
         collection: Collection,
         acr: Identifier,
         events: EventDispatcher,
-        durations: DurationCache | None = None,
-        refresher: CollectionRefresher | None = None,
-        segments: Segmenter | None = None,
+        segments: JournalSegmenter | None = None,
     ):
         self._config = config
-        self._album = Album(
-            config,
-            source,
-            collection,
-            acr,
-            events,
-            durations=durations,
-            refresher=refresher,
-            segments=segments,
-        )
+        self._album = Album(config, source, collection, acr, events, segments=segments)
         self._running = False
         # The dropped-block count last journaled, and when.
         self._overruns_reported = 0

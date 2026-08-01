@@ -2,9 +2,9 @@
 
 After one ACR identification seeds the current track and play offset, the
 tracker advances locally: a gap resume steps to the next track, the side's end
-becomes a run-out expectation, and a flip follows. When reality diverges from
-the model (a resume that doesn't fit the timing, or a fresh needle drop), it
-flags a re-identify for a fresh ACR call.
+becomes a run-out expectation, and a flip follows. When what is playing stops
+fitting the model (a resume that doesn't fit the timing, or a fresh needle
+drop), it flags a re-identify for a fresh ACR call.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from enum import Enum, auto
 from typing import Any
 
 from .. import journal
-from ..catalog.discogs import Match
+from ..catalog.collection import Match
 from ..journal import records
 from ..models import Identification, NowPlaying
 
@@ -156,7 +156,7 @@ class Tracker:
             return Resume.VERIFY_BOUNDARY
         nxt = self.now_playing.release.track_after(self.now_playing.track)
         if nxt is None:
-            # Past the last track: reality has diverged; re-identify.
+            # Past the last track: the playhead has left the side; re-identify.
             return Resume.REIDENTIFY
         self.now_playing.track = nxt
         # A local advance is not an identification: the previous track's

@@ -243,9 +243,9 @@ Identification itself ("identify once per track, then track locally"):
 - A playhead running `overrun_grace_s` past the track's expected end with no
   gap seen means a missed gapless segue: one re-identify per track.
 - A confident match that no collection release fuzzy-matches is what a record
-  bought since startup looks like. So the orchestrator asks the refresher for
-  the collection's newest additions (at most once per
-  `additions_min_interval_s`) and holds the identification. If the record
+  bought since startup looks like. So the orchestrator asks the collection for
+  its newest additions (at most once per `additions_min_interval_s`) and holds
+  the identification. If the record
   turns up, the seed comes from that held identification rather than from
   another ACR call, while the side is still playing. The identification is
   dropped once anything else matches or playback leaves `playing`.

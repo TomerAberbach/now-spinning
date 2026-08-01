@@ -75,7 +75,7 @@ class _Rejected(Enum):
 
 
 class Signal(Protocol):
-    """The layer-1 surface this machine drives.
+    """The layer-1 interface this machine drives.
 
     ``observe`` is what the machine itself reads. The rest is forwarded
     through :class:`StateMachine` unchanged, so the layer above can identify

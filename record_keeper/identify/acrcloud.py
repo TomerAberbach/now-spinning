@@ -41,9 +41,9 @@ _AUDIO_REJECTED = frozenset({2004, 2005, 3014})
 _NO_CODE = -1
 
 # How long to stop calling after ACR refuses us: a quota or rate limit that
-# needs time to reset, credentials that need a human. Long enough not to hammer
-# a service that has said no, short enough that a lifted limit is picked up the
-# same evening.
+# needs time to reset, credentials that need a human. Long enough not to keep
+# calling a service that has said no, short enough that a lifted limit is picked
+# up the same evening.
 _COOL_OFF_S = 600.0
 
 

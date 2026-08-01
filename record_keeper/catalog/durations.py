@@ -11,18 +11,25 @@ model; the report only makes the disagreement visible.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import traceback
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import median
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, Self, cast
 
 from .. import journal
 from ..journal import records
-from ..models import Release
+from ..models import Identification, Release
+from ..offload import to_thread
 from .cachefile import write_json
+from .collection import Collection, InMemoryCollection, Match
+
+if TYPE_CHECKING:
+    from types import TracebackType
 
 # Observed spans end at the detected gap, which trails the music by up to a
 # few seconds, and start anchors carry ACR-offset noise; only a larger
@@ -135,7 +142,7 @@ class DurationCache:
             return None
         return int(median(o.observed_ms for o in observations))
 
-    def overlay(self, releases: list[Release]) -> list[Release]:
+    def overlay(self, releases: Sequence[Release]) -> list[Release]:
         """Fill duration-less tracks from observations.
 
         Only blanks are filled: a Discogs-listed duration stays
@@ -158,6 +165,106 @@ class DurationCache:
         return result
 
 
+class TimedCollection:
+    """A collection read through the durations sessions have measured.
+
+    Discogs leaves durations blank often enough that the timing model would be
+    disarmed across whole records; a played session measures the real thing.
+    The fills are applied to the releases matching runs *against*, not to the
+    match afterwards, because ties break by how close a track's duration sits
+    to ACR's recording length.
+
+    The overlaid view is rebuilt when the collection beneath is replaced, and
+    only then: an observation reaches the tracklists at the next refresh pass,
+    never mid-side, so a duration measured under the record now playing cannot
+    arm the timing model beneath it.
+    """
+
+    def __init__(self, collection: Collection, cache: DurationCache):
+        self._collection = collection
+        self._cache = cache
+        # The generation the view was built from, paired with the view. One
+        # tuple, so a rebuild is a single store and a reader never sees a
+        # fresh generation beside a stale view.
+        self._view = (collection.generation, self._overlaid())
+        # The observation being written out. Held so the task isn't collected
+        # mid-write, and so each write waits for the one before it rather than
+        # racing it through the same file.
+        self._write: asyncio.Task[None] | None = None
+
+    def _overlaid(self) -> InMemoryCollection:
+        return InMemoryCollection(self._cache.overlay(self._collection.releases))
+
+    def _current(self) -> InMemoryCollection:
+        generation, view = self._view
+        if self._collection.generation != generation:
+            view = self._overlaid()
+            self._view = (self._collection.generation, view)
+        return view
+
+    @property
+    def releases(self) -> Sequence[Release]:
+        return self._current().releases
+
+    @property
+    def generation(self) -> int:
+        return self._collection.generation
+
+    def match(
+        self,
+        ident: Identification,
+        threshold: float,
+        *,
+        prefer: tuple[int, int] | None = None,
+    ) -> Match | None:
+        return self._current().match(ident, threshold, prefer=prefer)
+
+    def request_additions(self) -> bool:
+        return self._collection.request_additions()
+
+    def request_full_refresh(self) -> None:
+        self._collection.request_full_refresh()
+
+    def observe_duration(
+        self, release_id: int, position: str, observed_ms: int
+    ) -> None:
+        """Cache a measured duration without waiting for the disk.
+
+        The write rewrites the whole cache and fsyncs it, which is not
+        something a track boundary should stop to do.
+        """
+        journal.write(
+            records.DurationObserved(
+                release_id=release_id, position=position, observed_ms=observed_ms
+            )
+        )
+        previous, cache = self._write, self._cache
+
+        async def write() -> None:
+            if previous is not None:
+                await asyncio.gather(previous, return_exceptions=True)
+            await to_thread(cache.record, release_id, position, observed_ms)
+
+        self._write = asyncio.create_task(write(), name="durations")
+
+    async def __aenter__(self) -> Self:
+        await self._collection.__aenter__()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        write, self._write = self._write, None
+        if write is not None:
+            # A duration measured seconds before a shutdown is still worth
+            # keeping, and the write is one small file.
+            await asyncio.gather(write, return_exceptions=True)
+        await self._collection.__aexit__(exc_type, exc_value, traceback)
+
+
 @dataclass(frozen=True)
 class ReportRow:
     position: str
@@ -167,7 +274,7 @@ class ReportRow:
 
 
 def build_report(
-    releases: list[Release],
+    releases: Sequence[Release],
     cache: DurationCache,
     *,
     tolerance_ms: int = MISMATCH_TOLERANCE_MS,

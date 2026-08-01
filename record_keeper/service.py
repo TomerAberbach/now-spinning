@@ -1,7 +1,7 @@
 """Liveness reporting to the service manager (systemd's sd_notify protocol).
 
 An exit the manager can see is a failure it can restart. A process still
-running but no longer analyzing anything — a wedged loop, a driver call that
+running but no longer analyzing anything — a hung loop, a driver call that
 never returns — is invisible: `Restart=always` never fires, and the turntable
 quietly stops being watched. The analysis loop pings a deadline instead, and
 the manager restarts the service when a ping doesn't arrive.
@@ -67,7 +67,7 @@ class ServiceNotifier:
         Announced as soon as the decision is made rather than once teardown is
         done: closing the sinks can outlast the watchdog deadline (an e-ink
         panel's shutdown flush runs for the better part of a minute), and until
-        this lands a shutdown is indistinguishable from a wedged loop. Repeats
+        this lands a shutdown is indistinguishable from a hung loop. Repeats
         are dropped so the announcement can be made from wherever the decision
         happens and again on the way out.
         """

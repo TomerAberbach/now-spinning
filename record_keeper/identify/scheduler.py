@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
 from .. import journal
-from ..catalog.discogs import Match
+from ..catalog.collection import Match
 from ..config import Config
 from ..journal import records
 from ..models import Identification
@@ -45,8 +45,8 @@ _RETRY_MAX_S = 45.0
 # How many times a resumed playback may push a due identification back before
 # it fires anyway. Sampling the moment music returns would clip the quiet
 # stretch that just interrupted it, but a track flapping in and out of quiet
-# must not defer its identification forever: a contaminated clip that probably
-# fails still beats never asking.
+# must not defer its identification forever: a clip with some of that quiet
+# still in it probably fails, but that beats never asking.
 _MAX_DEFERRALS = 3
 
 # Attempts a caller's held events wait for their arbitration before going out
@@ -55,7 +55,7 @@ _MAX_DEFERRALS = 3
 # later match corrects.
 _ARBITRATION_MAX_ATTEMPTS = 3
 
-# Backstop on a whole identify: the POST plus the match behind it. httpx2
+# Deadline for a whole identify: the POST plus the match behind it. httpx2
 # bounds connecting, writing, reading and pooling separately, so a request
 # that keeps just barely making progress can outlive `timeout_s` several times
 # over without any one phase ever expiring. Four of them is what all four
@@ -205,7 +205,7 @@ class IdentifyScheduler:
         self._in_flight = None
         if flight.task.done():
             # Cancelling a task that already came back does nothing, so an
-            # error it holds would go unretrieved and surface only as a
+            # error it holds would go unretrieved and appear only as a
             # stray warning at collection, with no record behind it.
             self._journal_error(flight)
         else:
@@ -241,7 +241,7 @@ class IdentifyScheduler:
         cool_off_s = self._acr.cool_off_remaining_s
         if cool_off_s > 0:
             # ACR is refusing the client and no call will be made, so this
-            # must not spend an attempt: a budget burned on calls that never
+            # must not spend an attempt: a budget spent on calls that never
             # happened leaves the track unidentified even once the cool-off
             # lifts. Wait it out with the budget intact instead.
             pending.due = now + cool_off_s
@@ -344,9 +344,9 @@ class IdentifyScheduler:
             journal.write(records.IdentifyGaveUp(attempts=pending.attempts))
             self._pending = None
             return True
-        # Growing spacing drifts later attempts past a fingerprint-hostile
-        # intro and into the track proper. The cap keeps the tail of a long
-        # budget sampling regularly rather than trailing off.
+        # Growing spacing drifts later attempts past an intro that won't
+        # fingerprint and into the track proper. The cap keeps the tail of a
+        # long budget sampling regularly rather than trailing off.
         pending.due = now + min(
             self._config.audio.sample_s * (1 + _RETRY_GROWTH * pending.attempts),
             _RETRY_MAX_S,

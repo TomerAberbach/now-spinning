@@ -32,8 +32,8 @@ _CLEAR_CYCLES = 3
 
 # Tools that can set a pin's function and level directly, newest first. The
 # chip select is owned by the kernel's SPI driver, so it can't be claimed
-# through the GPIO character device; these write the pin registers behind its
-# back.
+# through the GPIO character device; these write the pin registers directly,
+# bypassing the driver.
 _PIN_TOOLS = ("pinctrl", "raspi-gpio")
 
 # The chip select's alt function: SPI0_CE0 is alt 0 on every Pi that runs this,

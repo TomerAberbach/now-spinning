@@ -1,8 +1,8 @@
 """The parts of ``sounddevice`` this program uses.
 
 PortAudio's wrapper ships no types of its own, and what the capture path
-touches is four calls wide. Typing them here keeps that seam checked instead
-of ``Any``.
+touches is four calls wide. Typing them here keeps that boundary checked
+instead of ``Any``.
 """
 
 from collections.abc import Callable

@@ -79,7 +79,7 @@ class Journal:
         self._epoch = clock()
         self._log = logger or log
         # Writes come from the analysis loop, the sink workers and the
-        # collection refresher. A lock rather than a queue: the writes are
+        # collection's refresh worker. A lock rather than a queue: the writes are
         # small and buffered, and it keeps `seq` in emission order.
         self._lock = threading.Lock()
         self._seq = 0
