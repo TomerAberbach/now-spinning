@@ -12,6 +12,7 @@ Everything runs through `uv` (the project's env/dependency manager):
 uv sync                                # install runtime + dev deps (incl. dev group)
 uv run record-keeper -c config.toml    # live capture
 uv run record-keeper -c config.toml --file side-a.wav -v   # offline WAV replay
+uv run record-keeper -c config.toml --file side-a.wav --loop  # replay, looping the file
 uv run record-keeper -c config.toml --record side-a.wav    # live capture, also saved to WAV
 uv run record-keeper -c config.toml --durations-report     # observed vs Discogs durations
 scripts/test tests/analysis/test_turntable.py  # run a single test file (prefer this)
@@ -32,7 +33,11 @@ worth typing by hand (`sounddevice`).
 
 ```
 record_keeper/
-  __main__.py        # CLI entry: parse args, load config, wire components, signals
+  __main__.py        # CLI entry: load config, wire components, signals
+  args.py            # Args and parse_args: the command line alone, including
+                     # which flags exclude each other (--record is live-only,
+                     # --loop is replay-only). Separate from __main__ so parsing
+                     # is testable without building a session
   session.py         # the run loop and composition root: build_album composes the
                      # stack bottom up, Session steps it on the audio's cadence.
                      # Contains none of the analysis itself, and takes the album
