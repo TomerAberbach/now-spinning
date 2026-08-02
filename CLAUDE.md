@@ -194,16 +194,16 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   rather than a copy of the defaults. `pi-setup` copies it, so a fresh Pi
   still comes up with the journal, webhook, and display on. Options within a
   section use a different idiom: a bool (`grayscale`, `levels`) or a zero that
-  means off (`progress_refresh_s`).
+  means off (`min_progress_refresh_s`).
 - **Leave `[journal] enabled` on for every session, and pass `--record` per
   run.** A record's journal is ~500 KB against the ~400 MB of its audio, and
-  `keep_sessions` bounds the journal directory. Audio is needed only to change
+  `max_sessions` bounds the journal directory. Audio is needed only to change
   the layer below the journal: how levels are measured, or what clip goes to
   ACR. The journal alone covers everything downstream of levels and ACR
   responses.
 - **One journal per record played, not per run** (`journal/segments.py`): the
   service runs for months, so a journal per process grows without bound, past
-  a gigabyte a year. `keep_sessions` never bounds a directory holding one
+  a gigabyte a year. `max_sessions` never bounds a directory holding one
   file. The boundary is idle but cannot be drawn there, because side B after
   side A crosses idle like a different record going on, and only what plays
   next distinguishes them. So a needle drop **holds** the journal, and the
@@ -232,9 +232,9 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
 - **Idle is traced coarsely** (`analysis.audio._trace_shape`): the level trace
   is most of a journal's bulk, and a turntable is idle except while a record
   plays. Per-block idle costs ~12 MB a day to record that the room was
-  quiet. Each journaled idle level is the loudest block of an `idle_level_s`
-  window, since the trace exists to show what crossed a threshold and a mean
-  would hide a needle drop that failed to register. `Levels.block_ms` contains
+  quiet. Each journaled idle level is the loudest block of an
+  `idle_level_period_s` window, since the trace exists to show what crossed a
+  level bound and a mean would hide a needle drop that failed to register. `Levels.block_ms` contains
   the resolution the record was written at, because the stride varies between
   records. Anything reading a trace (`fixture.load`,
   `export_example.level_trace`) must lay each record out at its own stride.
@@ -366,7 +366,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   alike broadband. That is the failure that made a symphonic record flap
   between `playing` and `silence` every few seconds. In-band, gaps and run-out land on
   a groove floor near −83 dBFS across every measured record while the quietest
-  playing stays above −60. Every `[turntable]` threshold is in this domain and is
+  playing stays above −60. Every `[turntable]` level bound is in this domain and is
   20–30 dB below its broadband equivalent. Don't mix the two.
   `examples/*/data.jsonl` level traces are in-band too.
 - **The wall clock lives in `analysis/reporting.py`, and nowhere else above
@@ -387,12 +387,12 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   run-out on the last track, distinguished by the tracker's `at_end_of_side`
   signal plus residual surface noise above the adaptive noise floor. Quiet
   playing is distinguished from gap/run-out groove noise by the rolling
-  density of frames above `groove_noise_max_dbfs`. The album layer holds a
+  density of frames above `max_groove_noise_dbfs`. The album layer holds a
   run-out event until it persists ~12 s, because a quiet fade can blip into
   run-out and back.
 - **Identify once per track, then track locally:** Record Keeper calls ACRCloud
   once `playing` is confirmed, deferred `sample_s` so the ring buffer holds
-  music rather than the needle drop, retried up to `identify_max_attempts`,
+  music rather than the needle drop, retried up to `max_attempts`,
   then re-emits the `playing` webhook with the track context. The call is
   **submit/apply, never inline** (`identify/scheduler.py`'s `poll` and the
   album's `_apply_identify`). A
@@ -419,7 +419,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   end the machine also arms a looser gap rule based on rolling music density,
   for the short or noisy gaps the strict rules miss. A playhead overrunning
   the track's duration with no gap detected (gapless segue) triggers one re-identify per
-  track (`overrun_grace_s`). Don't add per-frame or periodic
+  track (`max_overrun_s`). Don't add per-frame or periodic
   re-identification.
 - **A weak match must be reachable from the playhead**
   (`analysis/acceptance.py`): `min_score_in_collection` lets a

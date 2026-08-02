@@ -124,7 +124,7 @@ class NoiseFloorTracker:
     floor_dbfs: float = SILENCE_FLOOR_DBFS
     # Only learn from frames below this. Sits under the quietest playing so a
     # soft passage misread as a gap can't drag the floor up toward the music.
-    quiet_threshold_dbfs: float = -65.0
+    max_quiet_dbfs: float = -65.0
     attack: float = 0.5  # weight toward a newly-seen lower level
     # Weight toward rising back up. Must converge within seconds at ~10 fps:
     # a floor seeded during turntable-off silence must climb to the turntable-on
@@ -147,7 +147,7 @@ class NoiseFloorTracker:
 
     def update(self, level_dbfs: float) -> float:
         """Feed one frame's level; return the current floor estimate."""
-        if level_dbfs > self.quiet_threshold_dbfs:
+        if level_dbfs > self.max_quiet_dbfs:
             # Music / loud surface noise: don't let it raise the floor.
             return self.floor_dbfs
 

@@ -168,7 +168,7 @@ async def test_a_rejected_answer_keeps_the_budget_moving() -> None:
 async def test_a_spent_budget_gives_up() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
-    spent = Config().identify.identify_max_attempts
+    spent = Config().identify.max_attempts
     for _ in range(spent - 1):
         sched.rejected(now=20.0)
 

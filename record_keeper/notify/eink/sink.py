@@ -320,7 +320,7 @@ class EinkSink(EventSink):
         the track spends the budget evenly instead, and re-reading the count
         each time re-paces around any full refresh that intervenes.
         """
-        configured = self._config.progress_refresh_s
+        configured = self._config.min_progress_refresh_s
         remaining_s = self._progress_remaining_s()
         if remaining_s is None:
             return configured
@@ -347,7 +347,7 @@ class EinkSink(EventSink):
         on would hold the panel awake — the manual's damaging state — for as
         long as ``playing`` lasts, redrawing a screen that cannot change.
         """
-        if self._config.progress_refresh_s <= 0 or self._current is None:
+        if self._config.min_progress_refresh_s <= 0 or self._current is None:
             return False
         progress = bar(self._current.screen)
         if progress is None:

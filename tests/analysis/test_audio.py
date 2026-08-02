@@ -133,7 +133,7 @@ def test_an_inter_track_gap_keeps_full_resolution(journal_file: Path) -> None:
     journal is read for — a rule that coarsened on the current frame would
     throw away exactly the evidence gap detection is replayed against.
     """
-    gap = [QUIET] * 60  # 6 s: longer than gap_max_silence_s, shorter than the wait
+    gap = [QUIET] * 60  # 6 s: longer than max_gap_silence_s, shorter than the wait
     records = trace(journal_file, [MUSIC] * 10 + gap + [MUSIC] * 10)
 
     assert {record["block_ms"] for record in records} == {100}
@@ -151,7 +151,7 @@ def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over() -> None:
     cfg = TurntableConfig()
     signal = AudioSourceSignal(Config(), _Blocks())
     assert signal._coarsen_after() > max(
-        cfg.idle_confirm_silence_s, cfg.gap_max_silence_s, cfg.run_out_min_silence_s
+        cfg.min_idle_silence_s, cfg.max_gap_silence_s, cfg.min_run_out_silence_s
     )
 
 

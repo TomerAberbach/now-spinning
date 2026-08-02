@@ -79,7 +79,7 @@ So `Identified Sault — A1 "Mama Bling" (score=95, offset_ms=11380)`, not
 
 The service runs for months, so a journal per process is a file that only
 grows: at a second of level trace apiece it passes a gigabyte inside a year,
-and `keep_sessions` never gets to bound a directory holding one file. A
+and `max_sessions` never gets to bound a directory holding one file. A
 journal per record is the useful unit anyway, because debugging starts from
 the side that misbehaved.
 
@@ -113,7 +113,7 @@ the config snapshot and, on every file but the first, `previous`, naming the
 one before it. The file being left ends with `journal.split`
 naming the one taking over, so the chain reads in either direction.
 
-`keep_sessions` bounds the directory, pruned at startup and at each new file.
+`max_sessions` bounds the directory, pruned at startup and at each new file.
 Unnamed journals go first: a boot that fails before the needle goes down
 leaves one, and a restart loop producing dozens of them would otherwise push
 every named journal out within minutes.
@@ -135,9 +135,9 @@ Settled quiet is the exception. A turntable spends its months quiet, and
 tracing that per block costs ~12 MB a day to record that the room was silent.
 So once the input has been continuously quiet for longer than any detection
 rule measures quiet over, each journaled level becomes the loudest block of a
-`[journal] idle_level_s` window: the loudest, not the mean, because the trace
-exists to show what crossed a threshold, and averaging buries the needle drop
-that failed to register. `block_ms` records the resolution the record was
+`[journal] idle_level_period_s` window: the loudest, not the mean, because the
+trace exists to show what crossed a level bound, and averaging buries the needle
+drop that failed to register. `block_ms` records the resolution the record was
 written at (1000 rather than 100 at the default), so a reader needs nothing
 else to lay its levels back on the run's time base.
 
@@ -248,7 +248,7 @@ raw body: it is small, and it contains fields the parser ignores today.
 | --- | --- | --- |
 | `tracker.seeded` | debug | `release_id`, `position`, `title`, `started_at`, `duration_ms`, `duration_source` |
 | `tracker.resume` | debug | `result`, `playhead_ms`, `duration_ms` |
-| `tracker.overrun` | info | `position`, `title`, `playhead_ms`, `duration_ms`, `grace_s` |
+| `tracker.overrun` | info | `position`, `title`, `playhead_ms`, `duration_ms`, `overrun_s` |
 | `tracker.reset` | debug | — |
 | `duration.observed` | debug | `release_id`, `position`, `observed_ms` |
 | `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path` |

@@ -76,11 +76,11 @@ def classify(
     floor is learned.
     """
     return Frame(
-        music=level_dbfs >= config.music_threshold_dbfs,
-        quiet=level_dbfs <= config.silence_threshold_dbfs,
+        music=level_dbfs >= config.min_music_dbfs,
+        quiet=level_dbfs <= config.max_quiet_dbfs,
         above_floor=floor_dbfs is not None
         and level_dbfs > floor_dbfs + config.noise_floor_margin_db,
-        musicish=level_dbfs >= config.groove_noise_max_dbfs,
+        musicish=level_dbfs >= config.max_groove_noise_dbfs,
         level_dbfs=level_dbfs,
         floor_dbfs=floor_dbfs,
     )
@@ -138,9 +138,7 @@ class AudioSourceSignal(Signal):
         # The source's dropped-block count last journaled, and when.
         self._overruns_reported = 0
         self._overruns_reported_at = 0.0
-        self._floor = NoiseFloorTracker(
-            quiet_threshold_dbfs=config.turntable.silence_threshold_dbfs
-        )
+        self._floor = NoiseFloorTracker(max_quiet_dbfs=config.turntable.max_quiet_dbfs)
         # Levels accumulate into one journal record per second, because
         # per-block records would be most of the file's size for no added
         # fidelity.
@@ -239,7 +237,7 @@ class AudioSourceSignal(Signal):
             self._write_trace(floor)
 
     def _note_quiet(self, level: float, now: float) -> None:
-        if level <= self._config.turntable.silence_threshold_dbfs:
+        if level <= self._config.turntable.max_quiet_dbfs:
             if self._quiet_since is None:
                 self._quiet_since = now
         else:
@@ -251,7 +249,7 @@ class AudioSourceSignal(Signal):
         Playback is traced at full resolution, one record per second. A
         turntable spends its months quiet, and tracing that per block costs
         ~12 MB a day to record that the room was silent, so quiet that has
-        held long enough collapses to one level per ``idle_level_s``.
+        held long enough collapses to one level per ``idle_level_period_s``.
 
         The rule is the duration of quiet, never the instantaneous level:
         inter-track gaps and run-out grooves are quiet too, and they are the
@@ -267,7 +265,9 @@ class AudioSourceSignal(Signal):
         stride = max(
             1,
             round(
-                self._config.journal.idle_level_s * 1000 / self._config.audio.block_ms
+                self._config.journal.idle_level_period_s
+                * 1000
+                / self._config.audio.block_ms
             ),
         )
         return stride, _COARSE_LEVELS_PER_RECORD
@@ -275,9 +275,9 @@ class AudioSourceSignal(Signal):
     def _coarsen_after(self) -> float:
         cfg = self._config.turntable
         return _COARSEN_QUIET_MULTIPLE * max(
-            cfg.idle_confirm_silence_s,
-            cfg.gap_max_silence_s,
-            cfg.run_out_min_silence_s,
+            cfg.min_idle_silence_s,
+            cfg.max_gap_silence_s,
+            cfg.min_run_out_silence_s,
         )
 
     def flush(self) -> None:

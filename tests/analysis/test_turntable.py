@@ -139,7 +139,7 @@ def test_full_session_transition_order() -> None:
 
 def test_expected_silences_do_not_transition() -> None:
     machine = Turntable(TurntableConfig(), initial=State.PLAYING)
-    # A 3-second inter-track gap (< gap_max_silence_s=4) then resume must
+    # A 3-second inter-track gap (< max_gap_silence_s=4) then resume must
     # produce exactly one gap and one resume, no spurious run-out/stopped.
     order = drive(
         machine,
@@ -154,7 +154,7 @@ def test_expected_silences_do_not_transition() -> None:
 
 def test_needle_drop_debounce_rejects_brief_blip() -> None:
     machine = Turntable(TurntableConfig())
-    # A blip shorter than needle_drop_debounce_s (0.5s) must not leave idle.
+    # A blip shorter than min_needle_down_signal_s (0.5s) must not leave idle.
     order = drive(
         machine,
         [
@@ -175,7 +175,7 @@ def test_needle_thump_does_not_start_playing() -> None:
         machine,
         [
             (MUSIC, 0.1, False),  # the thump
-            (LEAD_IN, 3.0, False),  # lead-in groove, longer than music_gap_grace_s
+            (LEAD_IN, 3.0, False),  # lead-in groove, longer than max_music_gap_s
             (MUSIC, 2.0, False),  # actual music
         ],
     )
@@ -216,7 +216,7 @@ def test_noisy_gap_that_never_reaches_silence_is_still_a_gap() -> None:
 
 def test_brief_deadband_dip_is_not_a_gap() -> None:
     machine = Turntable(TurntableConfig(), initial=State.PLAYING)
-    # A quiet passage shorter than gap_max_silence_s stays "playing".
+    # A quiet passage shorter than max_gap_silence_s stays "playing".
     order = drive(
         machine,
         [
@@ -266,7 +266,7 @@ def test_stopped_when_true_silence_mid_side() -> None:
         machine,
         [
             (MUSIC, 0.5, False),
-            (SILENCE, 9.0, False),  # > idle_confirm_silence_s, no surface noise
+            (SILENCE, 9.0, False),  # > min_idle_silence_s, no surface noise
             (SILENCE, 9.0, False),
         ],
     )
@@ -415,8 +415,8 @@ def test_quiet_restores_belief_in_a_bare_signal() -> None:
 
 
 # Shortened so the test doesn't have to drive 45 minutes of frames; must stay
-# above needle_down_timeout_s, which the config validates.
-BRIEF_SIDE = TurntableConfig(playing_timeout_s=60.0)
+# above max_needle_down_s, which the config validates.
+BRIEF_SIDE = TurntableConfig(max_playing_s=60.0)
 
 
 def test_music_that_never_gaps_gives_up_on_playing() -> None:

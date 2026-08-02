@@ -956,7 +956,7 @@ def test_progressing_only_while_the_bar_advances() -> None:
     sink._current = _Timed(card(duration_ms=None), 0.0)
     assert not sink._progressing()  # no running time → no bar to advance
 
-    off = sink_with(FakeDisplay(), EinkConfig(progress_refresh_s=0))
+    off = sink_with(FakeDisplay(), EinkConfig(min_progress_refresh_s=0))
     off._current = _Timed(card(), 0.0)
     assert not off._progressing()  # bar disabled → treated as static
 
@@ -980,7 +980,7 @@ def test_a_track_that_fits_the_partial_budget_keeps_the_configured_cadence() -> 
     import time
 
     six_minutes_ms = 360_000
-    sink = sink_with(FakeDisplay(), EinkConfig(progress_refresh_s=30))
+    sink = sink_with(FakeDisplay(), EinkConfig(min_progress_refresh_s=30))
     sink._current = _Timed(
         card(duration_ms=six_minutes_ms, play_offset_ms=0), time.monotonic()
     )
@@ -992,7 +992,7 @@ def test_a_long_track_stretches_its_ticks_to_fit_the_partial_budget() -> None:
     import time
 
     twenty_minutes_s = 1200
-    sink = sink_with(FakeDisplay(), EinkConfig(progress_refresh_s=30))
+    sink = sink_with(FakeDisplay(), EinkConfig(min_progress_refresh_s=30))
     sink._current = _Timed(
         card(duration_ms=twenty_minutes_s * 1000, play_offset_ms=0), time.monotonic()
     )
@@ -1008,7 +1008,7 @@ def test_ticks_re_pace_around_partials_already_spent() -> None:
     import time
 
     twenty_minutes_ms = 1_200_000
-    sink = sink_with(FakeDisplay(), EinkConfig(progress_refresh_s=30))
+    sink = sink_with(FakeDisplay(), EinkConfig(min_progress_refresh_s=30))
     sink._current = _Timed(
         card(duration_ms=twenty_minutes_ms, play_offset_ms=0), time.monotonic()
     )
@@ -1111,7 +1111,7 @@ async def test_playing_with_a_bar_keeps_the_panel_awake() -> None:
 
     display = FakeDisplay()
     # A long interval so no tick fires mid-test, but > 0 so it counts as active.
-    sink = EinkSink(EinkConfig(progress_refresh_s=3600), display=display)
+    sink = EinkSink(EinkConfig(min_progress_refresh_s=3600), display=display)
 
     await sink.start()
     try:

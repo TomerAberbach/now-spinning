@@ -93,7 +93,7 @@ def _open_journal(config: Config, args: Args, started_at: datetime) -> None:
     journal.start(
         config.journal.dir,
         started_at,
-        keep=config.journal.keep_sessions,
+        keep=config.journal.max_sessions,
         version=_version(),
         config=config.snapshot(),
         wav=args.record,

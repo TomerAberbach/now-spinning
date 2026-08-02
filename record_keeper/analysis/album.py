@@ -81,7 +81,7 @@ def collection_resolver(
         return await to_thread(
             collection.match,
             ident,
-            config.discogs.match_threshold,
+            config.discogs.min_match_ratio,
             prefer=prefer,
         )
 
@@ -331,7 +331,7 @@ class Album:
         key = self._tracker.context()
         if self._overrun_checked == key:
             return
-        overrun_ms = self._config.identify.overrun_grace_s * 1000
+        overrun_ms = self._config.identify.max_overrun_s * 1000
         if (
             self._tracker.playhead_ms(now=now)
             > now_playing.track.duration_ms + overrun_ms
@@ -342,7 +342,7 @@ class Album:
                     title=now_playing.track.title,
                     playhead_ms=self._tracker.playhead_ms(now=now),
                     duration_ms=now_playing.track.duration_ms,
-                    grace_s=self._config.identify.overrun_grace_s,
+                    overrun_s=self._config.identify.max_overrun_s,
                 )
             )
             self._overrun_checked = key

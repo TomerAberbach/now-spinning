@@ -245,7 +245,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
 
     def resume(self, now: float, pending: Pending) -> None:
         """Put a suspended identification back on what's left of its budget."""
-        if pending.attempts >= self._config.identify.identify_max_attempts:
+        if pending.attempts >= self._config.identify.max_attempts:
             journal.write(records.IdentifyGaveUp(attempts=pending.attempts))
             return
         journal.write(
@@ -452,7 +452,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
             self._pending = replace(pending, due=now + refusal.retry_after_s)
             return Waiting(until=self._pending.due)
         attempts = pending.attempts + 1
-        if attempts >= self._config.identify.identify_max_attempts:
+        if attempts >= self._config.identify.max_attempts:
             journal.write(records.IdentifyGaveUp(attempts=attempts))
             self._pending = None
             return GaveUp(attempts=attempts)

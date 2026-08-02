@@ -51,7 +51,7 @@ turntable RCA → (phono preamp, if needed) → interface line in → USB → Pi
 The preamp is the part that's easy to miss. Most interfaces have no phono preamp
 / RIAA EQ, so the turntable must output line level through a built-in or inline
 one. A bare phono signal is too quiet and bass-light, so it breaks the level
-thresholds. [docs/hardware.md](docs/hardware.md) covers the rest: picking a
+bounds. [docs/hardware.md](docs/hardware.md) covers the rest: picking a
 panel, and how Record Keeper refreshes and sleeps it to avoid burn-in.
 
 ## Setup

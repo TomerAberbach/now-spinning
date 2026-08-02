@@ -87,7 +87,7 @@ def test_band_level_of_empty_frame_returns_floor() -> None:
 
 
 def test_noise_floor_drops_quickly_to_quiet_minimum() -> None:
-    tracker = NoiseFloorTracker(quiet_threshold_dbfs=-45.0, attack=0.5)
+    tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0, attack=0.5)
     tracker.update(-60.0)
     # First quiet sample initializes the floor exactly.
     assert tracker.floor_dbfs == -60.0
@@ -97,7 +97,7 @@ def test_noise_floor_drops_quickly_to_quiet_minimum() -> None:
 
 
 def test_noise_floor_ignores_music() -> None:
-    tracker = NoiseFloorTracker(quiet_threshold_dbfs=-45.0)
+    tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
     tracker.update(-60.0)
     before = tracker.floor_dbfs
     tracker.update(-10.0)  # music, above the quiet threshold
@@ -105,7 +105,7 @@ def test_noise_floor_ignores_music() -> None:
 
 
 def test_noise_floor_rises_only_slowly() -> None:
-    tracker = NoiseFloorTracker(quiet_threshold_dbfs=-45.0, attack=0.5, decay=0.001)
+    tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0, attack=0.5, decay=0.001)
     tracker.update(-80.0)
     tracker.update(-50.0)  # still quiet, but higher than the floor
     # Decay is tiny, so the floor barely moves up.
@@ -113,21 +113,21 @@ def test_noise_floor_rises_only_slowly() -> None:
 
 
 def test_floor_unlearned_until_a_quiet_frame_is_seen() -> None:
-    tracker = NoiseFloorTracker(quiet_threshold_dbfs=-45.0)
+    tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
     assert not tracker.learned
     tracker.update(-60.0)
     assert tracker.learned
 
 
 def test_floor_stays_unlearned_on_digitally_dead_input() -> None:
-    tracker = NoiseFloorTracker(quiet_threshold_dbfs=-45.0)
+    tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
     # Digital zero reports the silence sentinel, not a measured floor.
     tracker.update(SILENCE_FLOOR_DBFS)
     assert not tracker.learned
 
 
 def test_floor_learns_once_real_noise_follows_digital_silence() -> None:
-    tracker = NoiseFloorTracker(quiet_threshold_dbfs=-45.0)
+    tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
     tracker.update(SILENCE_FLOOR_DBFS)
     tracker.update(-90.0)
     assert tracker.learned

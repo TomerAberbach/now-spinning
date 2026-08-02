@@ -192,7 +192,7 @@ class _MusicClock:
     """Sustained-music detection.
 
     A single loud frame (needle-drop thump, crackle) must not read as
-    playback. Dips below the music threshold within ``music_gap_grace_s`` keep
+    playback. Dips below the music threshold within ``max_music_gap_s`` keep
     the clock running, since quiet music crosses the threshold only in sparse
     peaks; longer lapses or true silence restart it.
     """
@@ -211,7 +211,7 @@ class _MusicClock:
             return False
         stale = (
             self._last_at is not None
-            and now - self._last_at > self._config.music_gap_grace_s
+            and now - self._last_at > self._config.max_music_gap_s
         )
         if not frame.music:
             # Deadband (lead-in, surface noise): abandon a stale onset.
@@ -221,7 +221,7 @@ class _MusicClock:
         if self._since is None or stale:
             self._since = now
         self._last_at = now
-        return now - self._since >= self._config.music_debounce_s
+        return now - self._since >= self._config.min_playing_music_s
 
     def mark_music(self, now: float) -> None:
         """Record a music frame outside onset detection (while playing)."""
@@ -258,7 +258,7 @@ class StateMachine:
         self._end_quiet_music = RollingDensity(_TRACK_END_GAP_WINDOW)
         # Musicish-frame density while playing: tells quiet passages (which
         # keep poking above the groove-noise bound) from real gaps/run-out.
-        self._quiet_music = RollingDensity(config.gap_max_silence_s)
+        self._quiet_music = RollingDensity(config.max_gap_silence_s)
         # Set when a state times out on an input that never ends; cleared when
         # the input finally goes quiet.
         self._rejected: _Rejected | None = None
@@ -331,7 +331,7 @@ class StateMachine:
                 return self._to(State.NEEDLE_DOWN, now)
             return None
         # Signal onset after idle, debounced, is a needle drop.
-        if self._onset.elapsed(now) >= self._config.needle_drop_debounce_s:
+        if self._onset.elapsed(now) >= self._config.min_needle_down_signal_s:
             return self._to(State.NEEDLE_DOWN, now)
         return None
 
@@ -341,14 +341,14 @@ class StateMachine:
             return self._to(State.PLAYING, now)
         if not frame.quiet:
             self._quiet.reset()
-            if self._state_elapsed(now) >= cfg.needle_down_timeout_s:
+            if self._state_elapsed(now) >= cfg.max_needle_down_s:
                 # Signal that never became music and never went quiet either:
                 # hum, a ground loop, a turntable left running. Quiet is
                 # otherwise the only way out, so this holds needle_down for as
                 # long as the noise lasts — which is to say forever.
                 self._rejected = _Rejected.SIGNAL
                 return self._to(State.IDLE, now)
-        elif self._quiet.elapsed(now) >= cfg.idle_confirm_silence_s:
+        elif self._quiet.elapsed(now) >= cfg.min_idle_silence_s:
             # Onset was a false alarm; settle back to idle.
             return self._to(State.IDLE, now)
         return None
@@ -357,7 +357,7 @@ class StateMachine:
         self, frame: Frame, now: float, at_end_of_side: bool, near_track_end: bool
     ) -> Transition | None:
         cfg = self._config
-        if self._state_elapsed(now) >= cfg.playing_timeout_s:
+        if self._state_elapsed(now) >= cfg.max_playing_s:
             # Music running this long with no gap at all is not a side: it is a
             # locked groove, or a line input left connected to something that
             # is not the turntable. Every other exit from playing needs the
@@ -396,12 +396,12 @@ class StateMachine:
             # first such frame and confirm here.
             quiet_elapsed = self._quiet.elapsed(now)
             if (
-                quiet_elapsed >= cfg.run_out_min_silence_s
+                quiet_elapsed >= cfg.min_run_out_silence_s
                 and frame.above_floor
                 and self._quiet_music.fraction() <= _QUIET_MUSIC_MAX_FRACTION
             ):
                 return self._to(State.RUN_OUT_GROOVE, now)
-            if quiet_elapsed >= cfg.idle_confirm_silence_s and not frame.above_floor:
+            if quiet_elapsed >= cfg.min_idle_silence_s and not frame.above_floor:
                 return self._to(State.STOPPED, now)
             return None
         # Mid-side: a deadband-level quiet passage is still the track playing,
@@ -410,14 +410,14 @@ class StateMachine:
         # sustained absence of music frames is also a gap.
         if not frame.quiet:
             if (
-                self._music.music_absent_for(now) >= cfg.gap_max_silence_s
+                self._music.music_absent_for(now) >= cfg.max_gap_silence_s
                 and self._quiet_music.fraction() <= _QUIET_MUSIC_MAX_FRACTION
             ):
                 return self._to(State.SILENCE, now)
             self._quiet.reset()
             return None
         # Debounce so a momentary dip (a fade or drum break) doesn't trip a gap.
-        if self._quiet.elapsed(now) >= cfg.silence_debounce_s:
+        if self._quiet.elapsed(now) >= cfg.min_gap_silence_s:
             return self._to(State.SILENCE, now)
         return None
 
@@ -434,7 +434,7 @@ class StateMachine:
             return None
         self._gap.count(frame.noisy, now)
         quiet_elapsed = self._state_elapsed(now)
-        if quiet_elapsed < cfg.gap_max_silence_s:
+        if quiet_elapsed < cfg.max_gap_silence_s:
             return None
         # Gap has outlasted a normal track gap. Run-out is plausible only at
         # the end of the side; a noisy gap mid-side (a quiet track tail, a long
@@ -442,17 +442,17 @@ class StateMachine:
         surface_noise = self._gap.fraction() >= _SURFACE_NOISE_MIN_FRACTION
         if (
             at_end_of_side
-            and quiet_elapsed >= cfg.run_out_min_silence_s
+            and quiet_elapsed >= cfg.min_run_out_silence_s
             and surface_noise
         ):
             return self._to(State.RUN_OUT_GROOVE, now)
-        if quiet_elapsed >= cfg.idle_confirm_silence_s:
+        if quiet_elapsed >= cfg.min_idle_silence_s:
             if not surface_noise:
                 # True silence: the needle lifted or stopped.
                 return self._to(State.STOPPED, now)
             # Undecided: judge over rolling windows so a later change of
             # character (needle lifted after a noisy stretch) is still seen.
-            if self._gap.window_elapsed(now) >= cfg.idle_confirm_silence_s:
+            if self._gap.window_elapsed(now) >= cfg.min_idle_silence_s:
                 self._gap.restart(now)
         return None
 
@@ -460,11 +460,11 @@ class StateMachine:
         if self._music.update(frame, now):
             # Unexpected music (e.g. a flipped side): re-evaluate.
             return self._to(State.PLAYING, now)
-        # Judge windows of idle_confirm_silence_s: a mostly-silent window means
+        # Judge windows of min_idle_silence_s: a mostly-silent window means
         # the needle was lifted; a noisy one (surface noise still looping)
         # starts a fresh window rather than waiting forever.
         self._gap.count(frame.noisy, now)
-        if self._gap.window_elapsed(now) < self._config.idle_confirm_silence_s:
+        if self._gap.window_elapsed(now) < self._config.min_idle_silence_s:
             return None
         if self._gap.fraction() <= _TRUE_SILENCE_MAX_FRACTION:
             return self._to(State.IDLE, now)
@@ -476,11 +476,11 @@ class StateMachine:
         if not frame.quiet:
             # Renewed signal (music included): treat as a fresh needle drop;
             # needle_down then confirms sustained music before playing.
-            if self._onset.elapsed(now) >= cfg.needle_drop_debounce_s:
+            if self._onset.elapsed(now) >= cfg.min_needle_down_signal_s:
                 return self._to(State.NEEDLE_DOWN, now)
             return None
         self._onset.reset()
-        if self._state_elapsed(now) >= cfg.idle_confirm_silence_s:
+        if self._state_elapsed(now) >= cfg.min_idle_silence_s:
             return self._to(State.IDLE, now)
         return None
 

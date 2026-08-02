@@ -2,7 +2,7 @@
 
 The service runs for months, so a journal per process is a file that only
 grows: at a second of level trace apiece it passes a gigabyte inside a year,
-and ``keep_sessions`` never gets to bound a directory holding one file. A
+and ``max_sessions`` never gets to bound a directory holding one file. A
 journal per *record* is the useful unit anyway — the thing anyone goes
 looking for is the session where a particular side misbehaved.
 

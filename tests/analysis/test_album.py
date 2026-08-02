@@ -294,7 +294,7 @@ async def test_identify_retries_back_off_and_send_longer_samples() -> None:
 
 async def test_retry_spacing_stops_growing_at_the_cap() -> None:
     t = failing_album()
-    t.config.identify.identify_max_attempts = 12
+    t.config.identify.max_attempts = 12
     t.machine.state = State.PLAYING
     t.identify.schedule(0.0, "needle_down")
 
@@ -342,7 +342,7 @@ async def test_flapping_quiet_cannot_keep_re_spending_the_identify_budget() -> N
         await gap_at(t, now=now + 1.0)
         await resume_at(t, now=now + 2.0)
 
-    assert calls == t.config.identify.identify_max_attempts
+    assert calls == t.config.identify.max_attempts
 
 
 class _BrokenIdentifier(FakeIdentifier):

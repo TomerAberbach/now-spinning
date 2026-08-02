@@ -184,7 +184,7 @@ async def test_a_swapped_collection_announces_a_new_generation(
 def test_a_request_is_refused_while_nothing_is_refreshing(
     config: DiscogsConfig,
 ) -> None:
-    config.additions_min_interval_s = 0.0
+    config.min_additions_interval_s = 0.0
     refresher, _ = refresher_finding_additions(config, [])
 
     # Never entered, so no worker will service the request. Saying yes would
@@ -195,7 +195,7 @@ def test_a_request_is_refused_while_nothing_is_refreshing(
 async def test_a_second_request_within_the_interval_is_refused(
     config: DiscogsConfig,
 ) -> None:
-    config.additions_min_interval_s = 3600.0
+    config.min_additions_interval_s = 3600.0
     refresher, _ = refresher_finding_additions(config, [])
 
     async with refresher:
@@ -209,7 +209,7 @@ async def test_a_second_request_within_the_interval_is_refused(
 async def test_a_request_is_allowed_again_once_the_interval_has_passed(
     config: DiscogsConfig,
 ) -> None:
-    config.additions_min_interval_s = 0.0
+    config.min_additions_interval_s = 0.0
     refresher, _ = refresher_finding_additions(config, [])
 
     async with refresher:

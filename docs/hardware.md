@@ -17,9 +17,9 @@ Any USB audio interface with a line-level RCA/analog input.
 
 Most interfaces have no phono preamp / RIAA EQ, so your turntable must output
 line level, via a built-in or inline preamp. A bare phono signal is too quiet
-and bass-light. It also breaks the level thresholds: the `[turntable]` cutoffs in
+and bass-light. It also breaks the level bounds: the `[turntable]` cutoffs in
 `config.toml` are calibrated in dBFS against a line-level signal, so a phono
-signal sits below `silence_threshold_dbfs` for most of a side and the deck
+signal sits below `max_quiet_dbfs` for most of a side and the deck
 reads as idle while it plays.
 
 Wiring: turntable RCA → (phono preamp, if needed) → interface line in → USB → Pi.
@@ -67,7 +67,7 @@ Keeper protects the panel automatically:
   Pi OS). Both ship with Raspberry Pi OS. Without them the display still works.
   It grays while idle, and the next refresh undoes that.
 
-**Progress-bar rate (`progress_refresh_s`).** The bar advances by flash-free
+**Progress-bar rate (`min_progress_refresh_s`).** The bar advances by flash-free
 partial refreshes, which the manual exempts from its 180 s interval, but every
 refresh counts toward the panel's ~1,000,000-refresh rated life. At 30 s that's
 decades of normal listening, and 10 s still lasts a few years of heavy use.

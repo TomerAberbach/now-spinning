@@ -1,7 +1,7 @@
 # How playback detection works
 
 Three layers cooperate, each composed over the one below. **`analysis/audio.py`**
-measures the signal and classifies each frame against the thresholds and the
+measures the signal and classifies each frame against the level bounds and the
 noise floor. **`analysis/turntable.py`** reads those frames as the playback
 states below. **`analysis/album.py`** determines what each transition means:
 which events to send, when to call ACRCloud (through `identify/scheduler.py`),
@@ -29,17 +29,17 @@ record warp sit below that band and are often the loudest thing on the
 platter, so a broadband meter barely moves between a pianissimo passage and a
 silent groove. In-band, every measured record's gaps and run-out settle
 onto a groove floor near −83 dBFS while even the quietest playing stays above
-−60. So every threshold below sits 20–30 dB lower than its broadband
+−60. So every level bound below sits 20–30 dB lower than its broadband
 equivalent would be.
 
-Frames are classified against those thresholds and the adaptive noise floor
+Frames are classified against those bounds and the adaptive noise floor
 (learned only while `idle`/`stopped`/`run_out_groove`):
 
 | Class | Meaning |
 |---|---|
-| music | level ≥ `music_threshold_dbfs` (−44) |
-| musicish | level ≥ `groove_noise_max_dbfs` (−66): music, or deadband too loud to be groove noise (quiet playing) |
-| quiet | level ≤ `silence_threshold_dbfs` (−80) |
+| music | level ≥ `min_music_dbfs` (−44) |
+| musicish | level ≥ `max_groove_noise_dbfs` (−66): music, or deadband too loud to be groove noise (quiet playing) |
+| quiet | level ≤ `max_quiet_dbfs` (−80) |
 | deadband | between quiet and music: lead-in groove, loud crackle, quiet passages, gap groove noise |
 | surface noise | quiet but > noise floor + `noise_floor_margin_db`: stylus in a groove |
 | true silence | quiet at the floor: needle lifted / turntable off |
@@ -56,7 +56,7 @@ toward the groove noise until the run-out reads as silence and settles to
 Density, not any single frame, tells quiet playing from gap/run-out groove
 noise: quiet passages keep ≥ ~25% of frames above the groove bound, while real
 gaps and run-out grooves (clicks and swish included) stay ≤ ~15%. The rolling
-musicish fraction over the trailing `gap_max_silence_s` gates the deadband-gap
+musicish fraction over the trailing `max_gap_silence_s` gates the deadband-gap
 rule and the run-out rule below. The near-end rule is gated the same way over
 its own 2.5 s window: the wider window still contains the music that preceded
 the collapse, and would veto every gap the rule exists to catch.
@@ -66,34 +66,34 @@ the collapse, and would veto every gap the rule exists to catch.
 ```mermaid
 stateDiagram-v2
     [*] --> idle
-    idle --> needle_down: signal ≥ needle_drop_debounce_s
+    idle --> needle_down: signal ≥ min_needle_down_signal_s
     idle --> needle_down: sustained music (1), once signal alone is rejected (3)
     needle_down --> playing: sustained music (1)
-    needle_down --> idle: quiet ≥ idle_confirm_silence_s (false alarm)
-    needle_down --> idle: no music within needle_down_timeout_s (3)
-    playing --> idle: no gap within playing_timeout_s (3)
+    needle_down --> idle: quiet ≥ min_idle_silence_s (false alarm)
+    needle_down --> idle: no music within max_needle_down_s (3)
+    playing --> idle: no gap within max_playing_s (3)
     playing --> silence: gap detected (2)
-    playing --> run_out_groove: end of side + no music ≥ run_out_min_silence_s + surface noise
-    playing --> stopped: end of side + true silence ≥ idle_confirm_silence_s
+    playing --> run_out_groove: end of side + no music ≥ min_run_out_silence_s + surface noise
+    playing --> stopped: end of side + true silence ≥ min_idle_silence_s
     silence --> playing: sustained music (1) — next track or quiet passage over
-    silence --> run_out_groove: end of side + quiet ≥ run_out_min_silence_s + noisy ≥ 50%
-    silence --> stopped: quiet ≥ idle_confirm_silence_s + true silence
+    silence --> run_out_groove: end of side + quiet ≥ min_run_out_silence_s + noisy ≥ 50%
+    silence --> stopped: quiet ≥ min_idle_silence_s + true silence
     run_out_groove --> playing: sustained music (unexpected — re-evaluate)
-    run_out_groove --> idle: idle_confirm_silence_s window ≤ 20% noisy
-    stopped --> needle_down: signal ≥ needle_drop_debounce_s
-    stopped --> idle: quiet ≥ idle_confirm_silence_s
+    run_out_groove --> idle: min_idle_silence_s window ≤ 20% noisy
+    stopped --> needle_down: signal ≥ min_needle_down_signal_s
+    stopped --> idle: quiet ≥ min_idle_silence_s
 ```
 
-**(1) Sustained music**: music frames persisting `music_debounce_s`, where
-dips shorter than `music_gap_grace_s` don't restart the clock. A needle-drop
+**(1) Sustained music**: music frames persisting `min_playing_music_s`, where
+dips shorter than `max_music_gap_s` don't restart the clock. A needle-drop
 thump or a lone crackle never reads as playback.
 
 **(2) Gap detection** while `playing`, three rules:
 
 | Rule | Condition | Catches |
 |---|---|---|
-| strict quiet | quiet frames sustained `silence_debounce_s` | clean gaps on quiet pressings |
-| deadband gap | no music frame for `gap_max_silence_s` **and** trailing musicish fraction ≤ 20% | gaps whose groove noise never reaches true quiet, without misreading quiet passages |
+| strict quiet | quiet frames sustained `min_gap_silence_s` | clean gaps on quiet pressings |
+| deadband gap | no music frame for `max_gap_silence_s` **and** trailing musicish fraction ≤ 20% | gaps whose groove noise never reaches true quiet, without misreading quiet passages |
 | near-end density | armed at ≥ 80% of the track's expected duration (not on the side's last track): trailing 2.5 s window with ≤ 8% music frames **and** ≤ 20% musicish frames | short/noisy gaps between tight tracks, including ones too loud for the deadband rule |
 
 The end-of-side run-out rule uses the same musicish-fraction gate, so a last
@@ -101,16 +101,16 @@ track's quiet ending doesn't read as the run-out groove.
 
 **(3) Giving up on an input that never ends**: the states below are entered on
 a level and left only when that level changes, so an unchanging input holds
-them for as long as it lasts. Each has a timeout back to `idle`. Because
+them for as long as it lasts. Each has a `max_` back to `idle`. Because
 `idle` records what it gave up on until the input goes quiet, the same noise
-raises one transition rather than one every timeout.
+raises one transition rather than one every time the bound is reached.
 
-| State | Timeout | What it catches | What gets out of `idle` afterwards |
+| State | Longest it may last | What it catches | What gets out of `idle` afterwards |
 |---|---|---|---|
-| `needle_down` | `needle_down_timeout_s` (30 s) | signal that never becomes music: hum, a ground loop, a turntable left running | sustained music: a record put on over the hum still plays, one music debounce later than usual |
-| `playing` | `playing_timeout_s` (45 min) | music with no gap at all: a locked groove, or a line input left connected to something that isn't the turntable | nothing. More music is the same input, so only quiet clears it |
+| `needle_down` | `max_needle_down_s` (30 s) | signal that never becomes music: hum, a ground loop, a turntable left running | sustained music: a record put on over the hum still plays, `min_playing_music_s` later than usual |
+| `playing` | `max_playing_s` (45 min) | music with no gap at all: a locked groove, or a line input left connected to something that isn't the turntable | nothing. More music is the same input, so only quiet clears it |
 
-`needle_down`'s timeout is generous next to any lead-in groove. `playing`'s
+`needle_down`'s bound is generous next to any lead-in groove. `playing`'s
 clears the longest LP side by a wide margin, since giving up early means
 dropping a record that is playing. Nothing else produces `playing → idle`, so
 the `state.transition` record identifies it without a reason field.
@@ -212,7 +212,7 @@ Identification itself ("identify once per track, then track locally"):
   because it was made either way, and a track flapping in and out of quiet
   would otherwise re-schedule forever without ever reaching the cap.
 - Identification is deferred `sample_s` after `playing` so the clip is music,
-  not the needle drop. It gets up to `identify_max_attempts` tries, spaced by
+  not the needle drop. It gets up to `max_attempts` tries, spaced by
   growing, capped intervals (~12 s, 30 s, 54 s, 84 s, 120 s, 162 s), with
   full-ring clips on retries. The budget spans a whole track rather than its
   first minute: an intro that fails to fingerprint must not cost the track,
@@ -252,11 +252,11 @@ Identification itself ("identify once per track, then track locally"):
   run-out anchors under-measure fades; a same-track re-seed that moves the
   start anchor > 10 s distrusts the whole span). `--durations-report` lists
   observations missing from or contradicting Discogs.
-- A playhead running `overrun_grace_s` past the track's expected end with no
+- A playhead running `max_overrun_s` past the track's expected end with no
   gap seen means a missed gapless segue: one re-identify per track.
 - A confident match that no collection release fuzzy-matches is what a record
   bought since startup looks like. So the album layer asks the collection for
-  its newest additions (at most once per `additions_min_interval_s`) and holds
+  its newest additions (at most once per `min_additions_interval_s`) and holds
   the identification, against the generation the collection promised to move
   past. If the record turns up, the seed comes from that held identification
   rather than from another ACR call, while the side is still playing. Looking

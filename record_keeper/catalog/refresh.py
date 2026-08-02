@@ -138,7 +138,7 @@ class RefreshingCollection(Collection):
             # and journal that it is holding it, for a fetch never made.
             return None
         now = time.monotonic()
-        interval_s = self._config.additions_min_interval_s
+        interval_s = self._config.min_additions_interval_s
         if self._last_request is not None and now - self._last_request < interval_s:
             return None
         self._last_request = now

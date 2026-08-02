@@ -661,7 +661,7 @@ class TrackerOverrun(Record):
     title: str
     playhead_ms: int
     duration_ms: int
-    grace_s: float
+    overrun_s: float
 
     def message(self) -> str:
         return (
@@ -670,7 +670,7 @@ class TrackerOverrun(Record):
             + detail(
                 playhead_ms=self.playhead_ms,
                 duration_ms=self.duration_ms,
-                grace_s=f"{self.grace_s:.1f}",
+                overrun_s=f"{self.overrun_s:.1f}",
             )
         )
 

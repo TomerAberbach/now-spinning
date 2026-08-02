@@ -14,7 +14,8 @@ feature. All of them default off, so a section a config doesn't mention costs
 nothing and a feature can't run on settings nobody wrote down;
 ``config.example.toml`` carries the recommended set to turn on. Options *within*
 a section keep their own idiom — a bool of their own (``grayscale``,
-``levels``) or a zero that means off (``progress_refresh_s``).
+``levels``) or a zero that means off (``min_progress_refresh_s``). A tunable is
+named for the bound it sets, ``min_`` or ``max_``, with its unit as the suffix.
 """
 
 from __future__ import annotations
@@ -56,65 +57,61 @@ class AudioConfig(BaseModel):
 
 
 class TurntableConfig(BaseModel):
-    # Level thresholds in dBFS (negative; closer to 0 is louder), measured over
-    # the music band (see audio/levels.py), not broadband. Rumble and warp sit
+    # Level bounds in dBFS (negative; closer to 0 is louder), measured over the
+    # music band (see audio/levels.py), not broadband. Rumble and warp sit
     # below that band and hold a broadband level up through gaps, so broadband
-    # thresholds cannot be carried over — every number here is 20-30 dB lower
-    # than its broadband equivalent.
-    silence_threshold_dbfs: float = -80.0  # below this we call it "quiet"
-    music_threshold_dbfs: float = -44.0  # above this we call it "music"
+    # numbers cannot be carried over — every one here is 20-30 dB lower than
+    # its broadband equivalent.
+    max_quiet_dbfs: float = -80.0  # at most this loud is "quiet"
+    min_music_dbfs: float = -44.0  # at least this loud is "music"
     # The loudest a gap's groove noise plausibly gets. Deadband above this is
     # quiet playing (a soft passage, a fading tail), not a gap or run-out:
     # across measured sessions gaps and run-out settle onto a groove floor near
     # -83 dBFS in-band, while even pianissimo playing stays above -60.
-    groove_noise_max_dbfs: float = -66.0
+    max_groove_noise_dbfs: float = -66.0
     noise_floor_margin_db: float = 6.0  # quiet-but-above-floor => surface noise
 
-    # Timing windows, in seconds.
-    needle_drop_debounce_s: float = 0.5
-    music_debounce_s: float = 1.5  # sustained music before declaring "playing"
-    # Music-level peaks this far apart still count as one continuous piece of
-    # music: quiet ballads only cross the music threshold every second or two,
-    # while a real gap has no music-level frames for gap_max_silence_s.
-    music_gap_grace_s: float = 2.0
-    silence_debounce_s: float = 0.5  # sustained quiet before declaring a gap
-    gap_max_silence_s: float = 4.0
-    run_out_min_silence_s: float = 6.0
-    idle_confirm_silence_s: float = 8.0
+    # Timing bounds, in seconds. A `min_` is how much of something it takes to
+    # believe a state; a `max_` is how much of it the state can survive.
+    min_needle_down_signal_s: float = 0.5  # sustained signal, music or not
+    min_playing_music_s: float = 1.5  # sustained music before declaring "playing"
+    # Music-level peaks at most this far apart still count as one continuous
+    # piece of music: quiet ballads reach music level only every second or two,
+    # while a real gap has no music-level frames for max_gap_silence_s.
+    max_music_gap_s: float = 2.0
+    min_gap_silence_s: float = 0.5  # sustained quiet before declaring a gap
+    max_gap_silence_s: float = 4.0  # quiet past this is more than a gap
+    min_run_out_silence_s: float = 6.0  # + surface noise, on the last track
+    min_idle_silence_s: float = 8.0  # without surface noise: the needle lifted
     # A needle drop that hasn't reached music within this is not a needle drop:
     # it is hum, a ground loop, or a turntable left running. Generous next to
     # any lead-in groove, since the cost of giving up early is a missed first
     # track, while never giving up parks the machine in needle_down for good.
-    needle_down_timeout_s: float = 30.0
+    max_needle_down_s: float = 30.0
     # Music with no gap at all for this long is not a record side: it is a
     # locked groove, or a line input left connected to something that isn't the
     # turntable. Nothing else ends `playing` without the music stopping, so
     # without this the state is held for as long as the source lasts. Well
     # clear of the longest LP side (~30 min), since giving up early on a
     # gapless side would drop a record that really is playing.
-    playing_timeout_s: float = 45.0 * 60.0
+    max_playing_s: float = 45.0 * 60.0
 
-    @field_validator("music_threshold_dbfs")
+    @field_validator("min_music_dbfs")
     @classmethod
-    def music_above_silence(cls, value: float, info: ValidationInfo) -> float:
-        silence = info.data.get("silence_threshold_dbfs")
-        if silence is not None and value <= silence:
+    def music_above_quiet(cls, value: float, info: ValidationInfo) -> float:
+        quiet = info.data.get("max_quiet_dbfs")
+        if quiet is not None and value <= quiet:
             raise ValueError(
-                "music_threshold_dbfs must be greater (louder) than "
-                "silence_threshold_dbfs"
+                "min_music_dbfs must be greater (louder) than max_quiet_dbfs"
             )
         return value
 
     @model_validator(mode="after")
-    def groove_bound_between_thresholds(self) -> TurntableConfig:
-        if not (
-            self.silence_threshold_dbfs
-            < self.groove_noise_max_dbfs
-            < self.music_threshold_dbfs
-        ):
+    def groove_noise_bound_between_levels(self) -> TurntableConfig:
+        if not (self.max_quiet_dbfs < self.max_groove_noise_dbfs < self.min_music_dbfs):
             raise ValueError(
-                "groove_noise_max_dbfs must lie between silence_threshold_dbfs "
-                "and music_threshold_dbfs"
+                "max_groove_noise_dbfs must lie between max_quiet_dbfs "
+                "and min_music_dbfs"
             )
         return self
 
@@ -124,32 +121,32 @@ class TurntableConfig(BaseModel):
         each window must be at least as long as the one before it, or later
         stages could never be reached."""
         if not (
-            self.gap_max_silence_s
-            <= self.run_out_min_silence_s
-            <= self.idle_confirm_silence_s
+            self.max_gap_silence_s
+            <= self.min_run_out_silence_s
+            <= self.min_idle_silence_s
         ):
             raise ValueError(
-                "quiet windows must escalate: gap_max_silence_s <= "
-                "run_out_min_silence_s <= idle_confirm_silence_s"
+                "quiet windows must escalate: max_gap_silence_s <= "
+                "min_run_out_silence_s <= min_idle_silence_s"
             )
         return self
 
     @model_validator(mode="after")
     def needle_down_outlasts_a_quiet_lead_in(self) -> TurntableConfig:
         """A needle drop onto a silent lead-in already falls back to idle after
-        idle_confirm_silence_s; giving up on a noisy one sooner than that would
+        min_idle_silence_s; giving up on a noisy one sooner than that would
         make deadband lead-in grooves the stricter case."""
-        if self.needle_down_timeout_s < self.idle_confirm_silence_s:
-            raise ValueError("needle_down_timeout_s must be >= idle_confirm_silence_s")
+        if self.max_needle_down_s < self.min_idle_silence_s:
+            raise ValueError("max_needle_down_s must be >= min_idle_silence_s")
         return self
 
     @model_validator(mode="after")
-    def playing_is_the_most_patient_timeout(self) -> TurntableConfig:
-        """Both timeouts give up on an input that never ends, but music is far
+    def playing_is_the_most_patient_state(self) -> TurntableConfig:
+        """Both maxima give up on an input that never ends, but music is far
         better evidence of a record than signal is; giving up on it sooner than
         on mere signal would have the machine trust the weaker one longer."""
-        if self.playing_timeout_s <= self.needle_down_timeout_s:
-            raise ValueError("playing_timeout_s must be > needle_down_timeout_s")
+        if self.max_playing_s <= self.max_needle_down_s:
+            raise ValueError("max_playing_s must be > max_needle_down_s")
         return self
 
 
@@ -167,10 +164,10 @@ class IdentifyConfig(BaseModel):
     # than only its first minute: a track whose intro won't fingerprint is
     # otherwise abandoned while minutes of identifiable audio still play. Only
     # a track that never matches spends the whole budget.
-    identify_max_attempts: int = Field(default=6, ge=1)
+    max_attempts: int = Field(default=6, ge=1)
     # Playhead this far past the track's expected end with no gap seen means a
     # gapless transition was probably missed: re-identify to resync.
-    overrun_grace_s: float = Field(default=10.0, ge=0)
+    max_overrun_s: float = Field(default=10.0, ge=0)
 
     @field_validator("min_score_in_collection")
     @classmethod
@@ -192,11 +189,11 @@ class DiscogsConfig(BaseModel):
     # Floor between the targeted re-fetches an unrecognized record triggers.
     # A record that isn't in anyone's collection (a friend's, a borrowed one)
     # would otherwise ask Discogs again on every track it fails to match.
-    additions_min_interval_s: float = Field(default=3600.0, ge=0)
+    min_additions_interval_s: float = Field(default=3600.0, ge=0)
     # Observed track durations measured from played sessions; fills
     # duration-less tracklists and feeds the mismatch report.
     durations_cache_path: Path = Path("durations_cache.json")
-    match_threshold: float = 0.7  # difflib ratio floor for a track match
+    min_match_ratio: float = 0.7  # difflib ratio floor for a track match
 
     @model_validator(mode="after")
     def fold_legacy_username(self) -> DiscogsConfig:
@@ -236,9 +233,10 @@ class EinkConfig(BaseModel):
     # TrueType font for the big title, replacing the bundled display serif.
     # A font that fails to load falls back to PIL's built-in bitmap font.
     font_path: Path | None = None
-    # Advance the progress bar this often (seconds) via flash-free partial
-    # refreshes; 0 leaves the bar at its offset when the event arrived.
-    progress_refresh_s: float = Field(default=30.0, ge=0)
+    # Least time (seconds) between flash-free partial refreshes advancing the
+    # progress bar; a long track ticks more slowly, so its ticks fit the panel's
+    # partial budget. 0 leaves the bar at its offset when the event arrived.
+    min_progress_refresh_s: float = Field(default=30.0, ge=0)
 
     @field_validator("rotate")
     @classmethod
@@ -263,14 +261,14 @@ class JournalConfig(BaseModel):
     dir: Path = Path("journals")
     # One journal per record played. Oldest are deleted past this many, at
     # startup and at each new file.
-    keep_sessions: int = Field(default=50, ge=1)
+    max_sessions: int = Field(default=50, ge=1)
     # The per-block level trace, which is most of a journal's size and all of
     # what makes a journal-only session sufficient to build an example from.
     levels: bool = True
-    # Seconds of idle per journaled level. The service is idle almost all of
-    # the time, and tracing that per block is most of what a long-running
-    # journal would cost.
-    idle_level_s: float = Field(default=1.0, gt=0)
+    # Seconds of idle covered by each journaled level, once quiet has outlasted
+    # every rule that judges it. The service is idle almost all of the time, and
+    # tracing that per block is most of what a long-running journal would cost.
+    idle_level_period_s: float = Field(default=1.0, gt=0)
 
 
 class Secrets(BaseSettings):
@@ -313,7 +311,7 @@ class Config(BaseModel):
     def snapshot(self) -> dict[str, Any]:
         """The settings in force, for the journal; secrets are left out.
 
-        A recording outlives the thresholds it was made under, so a journal
+        A recording outlives the settings it was made under, so a journal
         that can't say what they were is far less useful a year later.
         """
         return self.model_dump(mode="json", exclude={"secrets"})

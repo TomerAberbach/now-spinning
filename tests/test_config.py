@@ -48,19 +48,19 @@ def test_legacy_username_key_does_not_duplicate_a_listed_collection() -> None:
 
 def test_music_threshold_must_be_louder_than_silence() -> None:
     with pytest.raises(ValidationError):
-        TurntableConfig(music_threshold_dbfs=-60.0, silence_threshold_dbfs=-55.0)
+        TurntableConfig(min_music_dbfs=-60.0, max_quiet_dbfs=-55.0)
 
 
 def test_quiet_windows_must_escalate() -> None:
     with pytest.raises(ValidationError):
-        TurntableConfig(run_out_min_silence_s=10.0, idle_confirm_silence_s=8.0)
+        TurntableConfig(min_run_out_silence_s=10.0, min_idle_silence_s=8.0)
     with pytest.raises(ValidationError):
-        TurntableConfig(gap_max_silence_s=7.0, run_out_min_silence_s=6.0)
+        TurntableConfig(max_gap_silence_s=7.0, min_run_out_silence_s=6.0)
 
 
 def test_playing_must_be_given_more_patience_than_bare_signal() -> None:
     with pytest.raises(ValidationError):
-        TurntableConfig(needle_down_timeout_s=60.0, playing_timeout_s=45.0)
+        TurntableConfig(max_needle_down_s=60.0, max_playing_s=45.0)
 
 
 def test_collection_score_bar_cannot_exceed_the_strict_bar() -> None:
