@@ -1,29 +1,29 @@
 # Record Keeper configuration. Copy to config.toml and edit.
-# Secrets do NOT go here; put them in .env (see .env.example).
+# Secrets go in .env (see .env.example), not here.
 #
 # Every optional feature is switched by its section's `enabled`, and all of
 # them default off, so this file is the recommendation of what to turn on
 # rather than a copy of the defaults.
 #
-# Sections follow the signal's path: capture it, decide what the deck is
-# doing, name the music, resolve it against the collection, tell the world,
-# write it all down.
+# Sections follow the signal's path: capture it, classify what the deck is
+# doing, identify the music, resolve it against the collection, send the
+# events, write it all down.
 
 [audio]
-# Substring matched against input device names; omit this line to use the
+# Substring matched against input device names. Omit this line to use the
 # system default input. Find names with `uv run python -m sounddevice`.
 device = "USB Audio"
 sample_rate = 44100
 channels = 2
 block_ms = 100          # analysis frame length pulled from the ring buffer
 sample_s = 12.0   # length of the clip sent to ACRCloud (~fingerprint window)
-ring_s = 20.0     # ring buffer capacity; must be >= sample_s
+ring_s = 20.0     # ring buffer capacity, which must be >= sample_s
 
 [turntable]
 # Level thresholds in dBFS (negative; closer to 0 is louder). Levels are
 # measured over the music band (300 Hz - 5 kHz), not broadband, so rumble and
-# warp can't hold the level up through a gap; these sit 20-30 dB below what a
-# broadband meter would show.
+# warp can't hold the level up through a gap. These thresholds sit 20-30 dB
+# below what a broadband meter would show.
 silence_threshold_dbfs = -80.0   # below this is "quiet"
 music_threshold_dbfs = -44.0     # above this is "music"
 groove_noise_max_dbfs = -66.0    # deadband above this is quiet playing, not a gap
@@ -40,9 +40,10 @@ needle_down_timeout_s = 30.0       # signal that never becomes music: hum, not a
 playing_timeout_s = 2700.0         # music with no gap for longer than any side: a locked groove
 
 [identify]
-# Credentials and the service host itself live in .env, not here.
+# Credentials and the service host are stored in .env.
 timeout_s = 10.0
-min_score = 50.0        # match score (0-100) below which we re-identify
+min_score = 50.0        # match score (0-100) below which the track is
+                        # identified again
 min_score_in_collection = 25.0  # lower bar when the match is in the collection
 identify_max_attempts = 6   # identify attempts per entry into "playing"
                             # (~12s, 30s, 54s, 84s, 120s, 162s in: a whole track)
@@ -51,7 +52,7 @@ overrun_grace_s = 10.0      # playhead past track end + this => re-identify (gap
 [discogs]
 user_agent = "RecordKeeper/0.1 +https://github.com/TomerAberbach/record-keeper"
 # Collections to merge (e.g. yours and your partner's). Omit to use the token
-# owner's collection; any other listed collection must be public on Discogs.
+# owner's collection. Any other listed collection must be public on Discogs.
 # usernames = ["your-discogs-username", "partners-discogs-username"]
 cache_path = "discogs_cache.json"
 cache_ttl_hours = 24.0  # also the interval of the in-process full re-fetch
@@ -63,34 +64,34 @@ durations_cache_path = "durations_cache.json"  # observed track durations
 match_threshold = 0.7   # difflib ratio floor for accepting a track match
 
 [webhook]
-# POST every transition to `url`. Off, no webhook runs at all and nothing is
-# journaled about one; the transitions themselves are journaled regardless, so
-# you can still watch the pipeline before you have a receiver. An enabled
-# webhook needs a url.
-enabled = true
+# POST every transition to `url`. Off, no webhook runs and nothing is
+# journaled about one. The transitions are journaled regardless, so the
+# journal shows the pipeline before a receiver exists. An enabled webhook
+# needs a url.
+enabled = false
 url = "https://example.com/now-playing"
 timeout_s = 5.0
 max_retries = 5
 backoff_base_s = 1.0
 
 [eink]
-# Now-playing display on a Waveshare e-ink panel. Once on, a panel that isn't
-# wired up (or a missing driver) disables it again and the rest of the app runs
-# unaffected. `pi-setup` installs the render dep and driver — set
+# Now-playing display on a Waveshare e-ink panel. When enabled, a panel that
+# isn't wired up (or a missing driver) disables it again, and the rest of the
+# app runs unaffected. `pi-setup` installs the render dep and driver. Set
 # enabled = false here (or run it with --no-eink) to leave the display off.
 enabled = true
 driver = "epd13in3k"   # waveshare_epd module for the panel (13.3" mono HAT)
 rotate = 0             # 0/90/180/270 to match how the panel is mounted
 # Antialias text into the panel's four gray levels instead of pure black and
 # white. At 88 PPI a bilevel grid rounds a serif's hairlines to one pixel or
-# none, which reads as uneven stroke weight. Full refreshes take the slower,
-# more visible 4-gray waveform; the progress bar keeps its flash-free partials.
+# none, so the stroke weight reads as uneven. Full refreshes use the slower,
+# more visible 4-gray waveform. The progress bar keeps its flash-free partials.
 grayscale = true
 # font_path = "/path/to/Title.ttf"   # override the title font (bundled serif by default)
-# Advance the bar at most this often (flash-free); 0 = off. A long track ticks
+# Advance the bar at most this often (flash-free). 0 = off. A long track ticks
 # more slowly so its ticks fit between clean-up flashes. Every refresh counts
-# toward the panel's ~1M-refresh life, so 15-30s is the best balance; avoid very
-# low values (e.g. 3s) on an always-on build. See docs/hardware.md "Panel care".
+# toward the panel's ~1M-refresh life, so keep this at 15-30s and avoid low
+# values (e.g. 3s) on an always-on build. See docs/hardware.md "Panel care".
 progress_refresh_s = 30.0
 
 [journal]
@@ -98,16 +99,16 @@ progress_refresh_s = 30.0
 # own time base, and the source of every line the terminal shows. One file per
 # record played, named for it. See docs/journal.md.
 #
-# `enabled` is about the files alone; the terminal shows the same records
-# either way, and `-v` decides which of them. Worth leaving on — a record's
-# journal is ~500 KB against the ~400 MB of a recorded WAV, and its worth is
-# being there for the session nobody planned to debug.
+# `enabled` is about the files alone. The terminal shows the same records
+# either way, and `-v` selects which of them. Leave it on, because a record's
+# journal is ~500 KB against the ~400 MB of a recorded WAV, and the session
+# nobody planned to debug is the one that needs it.
 enabled = true
 dir = "journals"
 keep_sessions = 50    # records kept; oldest are deleted at startup and at
                       # each new file, unnamed ones first
 levels = true         # the per-block level trace: most of the size, and what
-                      # lets a journal alone reconstruct a session's shape
+                      # a journal alone needs to reconstruct a session's shape
 idle_level_s = 1.0    # seconds of idle per journaled level. The deck is idle
-                      # almost always, and tracing that per block costs ~12 MB
-                      # a day to say the room was quiet
+                      # except while a record plays, and tracing that per block
+                      # costs ~12 MB a day to record that the room was quiet
