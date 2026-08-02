@@ -98,7 +98,7 @@ that go into `.env` below.
 Edit the files the setup script created:
 
 - **`.env`** (secrets): `ACR_ACCESS_KEY`, `ACR_ACCESS_SECRET`, `ACR_HOST`
-  (from the ACRCloud project above, e.g. `identify-eu-west-1.acrcloud.com`)
+  (from the ACRCloud project above, e.g. `identify-us-west-2.acrcloud.com`)
   and `DISCOGS_TOKEN` (from `discogs.com/settings/developers`).
 - **`config.toml`** (non-secrets): at minimum `[audio] device`, and
   `[webhook] url` once you have a receiver. Until then set

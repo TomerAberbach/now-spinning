@@ -39,7 +39,7 @@ from .identification import (
 
 # The region host to sign against when ``ACR_HOST`` says nothing. A project
 # in another region answers only on its own.
-DEFAULT_HOST = "identify-eu-west-1.acrcloud.com"
+DEFAULT_HOST = "identify-us-west-2.acrcloud.com"
 
 _ENDPOINT = "/v1/identify"
 _DATA_TYPE = "audio"
