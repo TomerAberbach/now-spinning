@@ -119,7 +119,7 @@ uv run record-keeper --config config.toml -v
 
 Watch for state transitions and a successful identification. With `-v`, a
 `level=… floor=…` line prints every second. When transitions fire at the wrong
-time, compare those numbers against the `[state]` thresholds in `config.toml`.
+time, compare those numbers against the `[turntable]` thresholds in `config.toml`.
 The interface must receive line-level audio: a bare phono signal is too
 quiet and breaks the level thresholds (see [hardware.md](hardware.md)).
 

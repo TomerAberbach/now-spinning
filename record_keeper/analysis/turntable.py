@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
 
 from .. import journal
-from ..config import StateConfig
+from ..config import TurntableConfig
 from ..journal import records
 from .audio import Frame, Signal
 
@@ -197,7 +197,7 @@ class _MusicClock:
     peaks; longer lapses or true silence restart it.
     """
 
-    def __init__(self, config: StateConfig):
+    def __init__(self, config: TurntableConfig):
         self._config = config
         self._since: float | None = None  # onset start; None outside onsets
         # Last music frame seen, tracked even outside onsets (when _since is
@@ -240,7 +240,7 @@ class _MusicClock:
 
 class StateMachine:
     def __init__(
-        self, config: StateConfig, signal: Signal, *, initial: State = State.IDLE
+        self, config: TurntableConfig, signal: Signal, *, initial: State = State.IDLE
     ):
         self._config = config
         self._signal = signal

@@ -13,7 +13,7 @@ from record_keeper import journal
 from record_keeper.analysis.audio import AudioSourceSignal, classify
 from record_keeper.audio import Pcm
 from record_keeper.audio.capture import AudioSource
-from record_keeper.config import Config, StateConfig
+from record_keeper.config import Config, TurntableConfig
 
 DT = 0.1  # 100 ms analysis frames
 
@@ -80,17 +80,17 @@ def shapes(records: list[dict[str, Any]]) -> list[tuple[int, int]]:
 
 def test_no_learned_floor_leaves_nothing_above_it() -> None:
     """Without a floor, surface noise and true silence can't be told apart."""
-    frame = classify(-90.0, None, StateConfig())
+    frame = classify(-90.0, None, TurntableConfig())
     assert frame.quiet and not frame.above_floor
 
 
 def test_surface_noise_reads_above_a_learned_floor() -> None:
-    frame = classify(-80.0, -95.0, StateConfig())
+    frame = classify(-80.0, -95.0, TurntableConfig())
     assert frame.quiet and frame.above_floor
 
 
 def test_a_frame_carries_what_it_was_classified_from() -> None:
-    frame = classify(-30.0, -95.0, StateConfig())
+    frame = classify(-30.0, -95.0, TurntableConfig())
     assert (frame.level_dbfs, frame.floor_dbfs) == (-30.0, -95.0)
 
 
@@ -148,7 +148,7 @@ def test_signal_that_never_goes_quiet_keeps_full_resolution(journal_file: Path) 
 
 def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over() -> None:
     """No stretch still under deliberation may be sampled coarsely."""
-    cfg = StateConfig()
+    cfg = TurntableConfig()
     signal = AudioSourceSignal(Config(), _Blocks())
     assert signal._coarsen_after() > max(
         cfg.idle_confirm_silence_s, cfg.gap_max_silence_s, cfg.run_out_min_silence_s

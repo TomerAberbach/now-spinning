@@ -1,7 +1,7 @@
 """Configuration loading and validation.
 
 Non-secret settings live in ``config.toml`` (sections ``[audio]``,
-``[identify]``, ``[discogs]``, ``[webhook]``, ``[state]``, ``[eink]``,
+``[identify]``, ``[discogs]``, ``[webhook]``, ``[turntable]``, ``[eink]``,
 ``[journal]``). Secrets come from the environment or ``.env``
 (``ACR_ACCESS_KEY``, ``ACR_ACCESS_SECRET``, ``ACR_HOST``, ``DISCOGS_TOKEN``),
 which is also where the identification service is named at all. Everything is
@@ -55,7 +55,7 @@ class AudioConfig(BaseModel):
         return value
 
 
-class StateConfig(BaseModel):
+class TurntableConfig(BaseModel):
     # Level thresholds in dBFS (negative; closer to 0 is louder), measured over
     # the music band (see audio/levels.py), not broadband. Rumble and warp sit
     # below that band and hold a broadband level up through gaps, so broadband
@@ -106,7 +106,7 @@ class StateConfig(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def groove_bound_between_thresholds(self) -> StateConfig:
+    def groove_bound_between_thresholds(self) -> TurntableConfig:
         if not (
             self.silence_threshold_dbfs
             < self.groove_noise_max_dbfs
@@ -119,7 +119,7 @@ class StateConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def quiet_windows_escalate(self) -> StateConfig:
+    def quiet_windows_escalate(self) -> TurntableConfig:
         """The silence cascade judges gap, then run-out, then stopped/idle;
         each window must be at least as long as the one before it, or later
         stages could never be reached."""
@@ -135,7 +135,7 @@ class StateConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def needle_down_outlasts_a_quiet_lead_in(self) -> StateConfig:
+    def needle_down_outlasts_a_quiet_lead_in(self) -> TurntableConfig:
         """A needle drop onto a silent lead-in already falls back to idle after
         idle_confirm_silence_s; giving up on a noisy one sooner than that would
         make deadband lead-in grooves the stricter case."""
@@ -144,7 +144,7 @@ class StateConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def playing_is_the_most_patient_timeout(self) -> StateConfig:
+    def playing_is_the_most_patient_timeout(self) -> TurntableConfig:
         """Both timeouts give up on an input that never ends, but music is far
         better evidence of a record than signal is; giving up on it sooner than
         on mere signal would have the machine trust the weaker one longer."""
@@ -301,7 +301,7 @@ class Config(BaseModel):
     identify: IdentifyConfig = IdentifyConfig()
     discogs: DiscogsConfig = DiscogsConfig()
     webhook: WebhookConfig = WebhookConfig()
-    state: StateConfig = StateConfig()
+    turntable: TurntableConfig = TurntableConfig()
     eink: EinkConfig = EinkConfig()
     journal: JournalConfig = JournalConfig()
     # Empty unless a caller says otherwise. A default that read the ambient

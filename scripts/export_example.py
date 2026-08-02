@@ -59,7 +59,7 @@ _ONSET_TOLERANCE_S = 30.0
 # groove noise of a gap sits below this, every playing passage above it. The
 # session's own threshold, so an example is cut where the pipeline that
 # replays it draws the line.
-_GROOVE_NOISE_MAX_DBFS = Config().state.groove_noise_max_dbfs
+_GROOVE_NOISE_MAX_DBFS = Config().turntable.groove_noise_max_dbfs
 
 
 def _level_records(

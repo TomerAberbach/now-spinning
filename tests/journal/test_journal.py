@@ -321,7 +321,7 @@ def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
     assert "shouldnotappear" not in body
     assert "secrets" not in body
     # The settings that shape detection are there, which is the point.
-    assert json.loads(body)["config"]["state"]["music_threshold_dbfs"] == -44.0
+    assert json.loads(body)["config"]["turntable"]["music_threshold_dbfs"] == -44.0
 
 
 # -- fixtures -----------------------------------------------------------------

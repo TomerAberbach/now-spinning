@@ -19,7 +19,7 @@ block_ms = 100          # analysis frame length pulled from the ring buffer
 sample_s = 12.0   # length of the clip sent to ACRCloud (~fingerprint window)
 ring_s = 20.0     # ring buffer capacity; must be >= sample_s
 
-[state]
+[turntable]
 # Level thresholds in dBFS (negative; closer to 0 is louder). Levels are
 # measured over the music band (300 Hz - 5 kHz), not broadband, so rumble and
 # warp can't hold the level up through a gap; these sit 20-30 dB below what a

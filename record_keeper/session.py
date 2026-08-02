@@ -60,7 +60,7 @@ def build_album(
     imported.
     """
     machine = StateMachine(
-        config.state, AudioSourceSignal(config, source, measure=measure)
+        config.turntable, AudioSourceSignal(config, source, measure=measure)
     )
     epoch = Epoch()
     tracker = Tracker()

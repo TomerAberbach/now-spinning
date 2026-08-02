@@ -17,7 +17,7 @@ Any USB audio interface with a line-level RCA/analog input.
 
 Most interfaces have no phono preamp / RIAA EQ, so your turntable must output
 line level, via a built-in or inline preamp. A bare phono signal is too quiet
-and bass-light. It also breaks the level thresholds: the `[state]` cutoffs in
+and bass-light. It also breaks the level thresholds: the `[turntable]` cutoffs in
 `config.toml` are calibrated in dBFS against a line-level signal, so a phono
 signal sits below `silence_threshold_dbfs` for most of a side and the deck
 reads as idle while it plays.

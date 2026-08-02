@@ -225,7 +225,7 @@ def test_a_new_file_says_which_one_it_continues(tmp_path: Path) -> None:
     first, second = journals(tmp_path)
     header = json.loads((tmp_path / second).read_text().splitlines()[0])
     assert header["previous"] == first
-    assert header["config"]["state"]["music_threshold_dbfs"] == -44.0
+    assert header["config"]["turntable"]["music_threshold_dbfs"] == -44.0
 
     split = json.loads((tmp_path / first).read_text().splitlines()[-1])
     assert (split["path"], split["reason"]) == (second, "different_record")

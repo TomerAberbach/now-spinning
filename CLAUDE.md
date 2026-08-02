@@ -366,7 +366,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   alike broadband. That is the failure that made a symphonic record flap
   between `playing` and `silence` every few seconds. In-band, gaps and run-out land on
   a groove floor near −83 dBFS across every measured record while the quietest
-  playing stays above −60. Every `[state]` threshold is in this domain and is
+  playing stays above −60. Every `[turntable]` threshold is in this domain and is
   20–30 dB below its broadband equivalent. Don't mix the two.
   `examples/*/data.jsonl` level traces are in-band too.
 - **The wall clock lives in `analysis/reporting.py`, and nowhere else above

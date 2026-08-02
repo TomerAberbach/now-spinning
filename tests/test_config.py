@@ -9,13 +9,13 @@ from record_keeper.config import (
     EinkConfig,
     IdentifyConfig,
     JournalConfig,
-    StateConfig,
+    TurntableConfig,
     WebhookConfig,
 )
 
 
 def test_defaults_are_valid() -> None:
-    StateConfig()
+    TurntableConfig()
     IdentifyConfig()
     AudioConfig()
     WebhookConfig()
@@ -48,19 +48,19 @@ def test_legacy_username_key_does_not_duplicate_a_listed_collection() -> None:
 
 def test_music_threshold_must_be_louder_than_silence() -> None:
     with pytest.raises(ValidationError):
-        StateConfig(music_threshold_dbfs=-60.0, silence_threshold_dbfs=-55.0)
+        TurntableConfig(music_threshold_dbfs=-60.0, silence_threshold_dbfs=-55.0)
 
 
 def test_quiet_windows_must_escalate() -> None:
     with pytest.raises(ValidationError):
-        StateConfig(run_out_min_silence_s=10.0, idle_confirm_silence_s=8.0)
+        TurntableConfig(run_out_min_silence_s=10.0, idle_confirm_silence_s=8.0)
     with pytest.raises(ValidationError):
-        StateConfig(gap_max_silence_s=7.0, run_out_min_silence_s=6.0)
+        TurntableConfig(gap_max_silence_s=7.0, run_out_min_silence_s=6.0)
 
 
 def test_playing_must_be_given_more_patience_than_bare_signal() -> None:
     with pytest.raises(ValidationError):
-        StateConfig(needle_down_timeout_s=60.0, playing_timeout_s=45.0)
+        TurntableConfig(needle_down_timeout_s=60.0, playing_timeout_s=45.0)
 
 
 def test_collection_score_bar_cannot_exceed_the_strict_bar() -> None:

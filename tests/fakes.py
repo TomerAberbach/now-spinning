@@ -282,7 +282,7 @@ def album(
     collection = collection or FakeCollection(match, durations)
     identifier = identifier or FakeIdentifier(ident)
     source = source or FakeSource()
-    machine = StateMachine(config.state, AudioSourceSignal(config, source))
+    machine = StateMachine(config.turntable, AudioSourceSignal(config, source))
     tracker = Tracker()
     epoch = Epoch()
     resolve = collection_resolver(collection, config)

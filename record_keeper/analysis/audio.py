@@ -24,7 +24,7 @@ from ..audio import Pcm, frames_for
 from ..audio.capture import AudioSource
 from ..audio.levels import NoiseFloorTracker, band_rms_dbfs
 from ..audio.sampler import build_sample
-from ..config import Config, StateConfig
+from ..config import Config, TurntableConfig
 from ..journal import records
 
 # Levels per journaled record while the trace is coarse: one line a minute at
@@ -65,7 +65,9 @@ class Frame:
         return self.music or self.above_floor or not self.quiet
 
 
-def classify(level_dbfs: float, floor_dbfs: float | None, config: StateConfig) -> Frame:
+def classify(
+    level_dbfs: float, floor_dbfs: float | None, config: TurntableConfig
+) -> Frame:
     """Judge one measured level against the thresholds and the noise floor.
 
     A ``floor_dbfs`` of ``None`` means none has been learned yet, and surface
@@ -137,7 +139,7 @@ class AudioSourceSignal(Signal):
         self._overruns_reported = 0
         self._overruns_reported_at = 0.0
         self._floor = NoiseFloorTracker(
-            quiet_threshold_dbfs=config.state.silence_threshold_dbfs
+            quiet_threshold_dbfs=config.turntable.silence_threshold_dbfs
         )
         # Levels accumulate into one journal record per second, because
         # per-block records would be most of the file's size for no added
@@ -171,7 +173,7 @@ class AudioSourceSignal(Signal):
             self._floor.update(level)
         floor = self._floor.floor_dbfs if self._floor.learned else None
         self._trace(level, floor, now)
-        return classify(level, floor, self._config.state)
+        return classify(level, floor, self._config.turntable)
 
     # -- forwarded to the source ----------------------------------------------
 
@@ -237,7 +239,7 @@ class AudioSourceSignal(Signal):
             self._write_trace(floor)
 
     def _note_quiet(self, level: float, now: float) -> None:
-        if level <= self._config.state.silence_threshold_dbfs:
+        if level <= self._config.turntable.silence_threshold_dbfs:
             if self._quiet_since is None:
                 self._quiet_since = now
         else:
@@ -271,7 +273,7 @@ class AudioSourceSignal(Signal):
         return stride, _COARSE_LEVELS_PER_RECORD
 
     def _coarsen_after(self) -> float:
-        cfg = self._config.state
+        cfg = self._config.turntable
         return _COARSEN_QUIET_MULTIPLE * max(
             cfg.idle_confirm_silence_s,
             cfg.gap_max_silence_s,
