@@ -30,8 +30,8 @@ pytest.importorskip("PIL")
 from PIL.Image import Image
 
 from record_keeper.config import EinkConfig
-from record_keeper.journal import fixture
-from record_keeper.journal.fixture import Fixture
+from record_keeper.journal.example import Example
+from record_keeper.journal.example import load as load_example
 from record_keeper.notify.eink.render import Renderer
 from record_keeper.notify.eink.screen import Card, Held, bar, screen_for
 from record_keeper.notify.sinks import EventSink
@@ -50,7 +50,7 @@ EXAMPLES = sorted(p.parent for p in _EXAMPLES_DIR.glob("*/data.jsonl"))
 Captured = list[tuple[PlaybackEvent, PlaybackEvent | None, float]]
 
 
-async def _capture(data: Fixture) -> Captured:
+async def _capture(data: Example) -> Captured:
     """Every (event, previous, wall-clock t) the pipeline dispatches."""
     captured: Captured = []
 
@@ -137,7 +137,7 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
 async def test_transition_snapshots(example: Path | None) -> None:
     if example is None:
         pytest.skip("no examples recorded yet")
-    captured = await _capture(fixture.load(example / "data.jsonl"))
+    captured = await _capture(load_example(example / "data.jsonl"))
 
     # A golden the replay no longer renders is a behavior change as much as a
     # changed pixel is: screens the panel used to show it now skips, or shows

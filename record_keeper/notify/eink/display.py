@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ... import journal
-from ...journal import records
+from ...journal import entries
 
 if TYPE_CHECKING:
     import numpy as np
@@ -49,7 +49,7 @@ _CS_ALT = "a0"
 # 4-gray bank bits per level, darkest first, read out of the driver's own
 # display_4Gray and confirmed against the panel with ``--gray``: the middle
 # two are the pair whose order only the panel's lookup table knows. Black and
-# white land on matching bits, which is what lets a bilevel band survive in a
+# white land on matching bits, which is what lets a bilevel strip survive in a
 # 4-gray frame.
 _GRAY_NEW = (1, 0, 1, 0)
 _GRAY_OLD = (1, 1, 0, 0)
@@ -150,10 +150,10 @@ def _holding_lut(epd: Any) -> list[int] | None:
 
 
 @dataclass(frozen=True)
-class Band:
+class Strip:
     """Rows a partial refresh may redraw, and the promises that come with them.
 
-    Not any rectangle. A band spans the full width, because the RAM window a
+    Not any rectangle. A strip spans the full width, because the RAM window a
     partial write addresses is written a row's stride at a time. It contains
     nothing but black and white, because a partial write lands in one RAM bank
     and the bilevel waveform reads a midtone there as a change to drive out.
@@ -169,7 +169,7 @@ class Band:
     bottom: int
 
     def crop(self, width: int) -> tuple[int, int, int, int]:
-        """The band as a box, for the imaging library's benefit."""
+        """The strip as a box, for the imaging library's benefit."""
         return (0, self.top, width, self.bottom)
 
 
@@ -183,7 +183,7 @@ class Display(ABC):
     def render_full(self, image: Image) -> None: ...
 
     @abstractmethod
-    def render_partial(self, image: Image, band: Band) -> None: ...
+    def render_partial(self, image: Image, strip: Strip) -> None: ...
 
     @abstractmethod
     def clear(self) -> None: ...
@@ -203,8 +203,8 @@ class RotatedDisplay(Display):
     only ever have to think in the orientation someone reads it in. So the
     turn happens once, here, rather than at each of them.
 
-    A quarter turn has no partial refresh: it puts the band down one side,
-    and a band is rows. Such a frame is drawn in full.
+    A quarter turn has no partial refresh: it puts the strip down one side,
+    and a strip is rows. Such a frame is drawn in full.
     """
 
     def __init__(self, panel: Display, degrees: int):
@@ -217,13 +217,13 @@ class RotatedDisplay(Display):
     def render_full(self, image: Image) -> None:
         self._panel.render_full(self._turned(image))
 
-    def render_partial(self, image: Image, band: Band) -> None:
+    def render_partial(self, image: Image, strip: Strip) -> None:
         turned = self._turned(image)
         if self._degrees == 0:
-            self._panel.render_partial(turned, band)
+            self._panel.render_partial(turned, strip)
         elif self._degrees == 180:
             self._panel.render_partial(
-                turned, Band(self.height - band.bottom, self.height - band.top)
+                turned, Strip(self.height - strip.bottom, self.height - strip.top)
             )
         else:
             self._panel.render_full(turned)
@@ -266,7 +266,7 @@ class WaveshareDisplay(Display):
             _white_border(epd)
             epd.Clear()
         except Exception:
-            journal.write(records.EinkUnavailable(driver=driver))
+            journal.write(entries.EinkUnavailable(driver=driver))
             return None
         return cls(epd, module.epdconfig)
 
@@ -285,7 +285,7 @@ class WaveshareDisplay(Display):
             self._cs_parked = True
         else:
             self._cs_pin = None  # no tool available; stop trying
-            journal.write(records.EinkCsUnparkable())
+            journal.write(entries.EinkCsUnparkable())
 
     def _wake_bus(self) -> None:
         """Reopen the SPI device and hand the chip select back to it.
@@ -294,7 +294,7 @@ class WaveshareDisplay(Display):
         the SPI device and cuts the module's power pin, and no later ``init()``
         opens either again: without this, the first command after a sleep
         fails on a closed descriptor, and the panel stays frozen for the rest
-        of the run. Parking left the chip select an ordinary output, which the
+        of the process. Parking left the chip select an ordinary output, which the
         SPI controller cannot assert through, so it goes back to its alt
         function rather than merely to an idle level.
         """
@@ -368,33 +368,33 @@ class WaveshareDisplay(Display):
             self._epd.Lut(held)  # after init_Part, which loads the stock one
         flattened = _pack_mono(levels)
         for command in (0x24, 0x26):
-            self._address_band(0, self.height)
+            self._address_strip(0, self.height)
             self._epd.send_command(command)
             self._epd.send_data2(flattened)
 
-    def render_partial(self, image: Image, band: Band) -> None:
+    def render_partial(self, image: Image, strip: Strip) -> None:
         if not self._partial_armed:
             self.render_full(image)
             return
-        y0, y1 = band.top, band.bottom
+        y0, y1 = strip.top, strip.bottom
         self._wake_bus()
         epd = self._epd
         levels = _levels(image, self.width, self.height)
         buffer = _pack_mono(levels) if levels is not None else epd.getbuffer(image)
         stride = self.width // 8
-        self._address_band(y0, y1)
-        epd.send_command(0x24)  # write the band's rows to the new-image bank
+        self._address_strip(y0, y1)
+        epd.send_command(0x24)  # write the strip's rows to the new-image bank
         epd.send_data2(buffer[y0 * stride : y1 * stride])
         epd.TurnOnDisplay_Part()
 
-    def _address_band(self, y0: int, y1: int) -> None:
-        """Point the panel's RAM window and cursor at the band's rows.
+    def _address_strip(self, y0: int, y1: int) -> None:
+        """Point the panel's RAM window and cursor at the strip's rows.
 
         The driver's own display_Partial masks the RAM-address high byte with
         0x01, so any row >= 512 is misaddressed by -512 (the bar, near the
         bottom, lands at the top). Set the window ourselves with the full high
-        byte, exactly as init() does, confined to the band's rows. Only the
-        progress bar lives in the band and it only grows (white->black), the
+        byte, exactly as init() does, confined to the strip's rows. Only the
+        progress bar lives in the strip and it only grows (white->black), the
         clean direction for the partial waveform, so no ghost accumulates.
         """
         epd = self._epd
@@ -431,7 +431,7 @@ class WaveshareDisplay(Display):
             self._epd.sleep()
         except Exception as error:
             journal.write(
-                records.EinkPanelFailed(
+                entries.EinkPanelFailed(
                     action="sleep", error=repr(error), traceback=traceback.format_exc()
                 )
             )
@@ -463,7 +463,7 @@ class WaveshareDisplay(Display):
             self._flush(_CLEAR_CYCLES)  # leave the panel blank for storage
         except Exception as error:
             journal.write(
-                records.EinkPanelFailed(
+                entries.EinkPanelFailed(
                     action="clear", error=repr(error), traceback=traceback.format_exc()
                 )
             )

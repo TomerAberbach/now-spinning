@@ -26,7 +26,7 @@ TRACK_CONTEXT = NowPlayingSnapshot(
     play_offset_ms=15_000,
     duration_ms=210_000,
     fingerprint_id="acr-1",
-    match_score=92.0,
+    match_similarity=92.0,
     cover_image=None,
     next_track=UpNext(
         side="A",
@@ -49,7 +49,7 @@ TRACK_CONTEXT_WIRE: dict[str, Any] = {
     "play_offset_ms": 15_000,
     "duration_ms": 210_000,
     "fingerprint_id": "acr-1",
-    "match_score": 92.0,
+    "match_similarity": 92.0,
     "cover_image": None,
     "next_track": {
         "side": "A",

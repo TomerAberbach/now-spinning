@@ -3,19 +3,19 @@
 The client is what knows it has been told no, and the schedule is what decides
 what that costs, so the rule only exists where the two meet. Each half used to
 be tested against a stand-in for the other — ``test_acrcloud.py`` against the
-client alone, ``tests/analysis/test_album.py`` against a fake service — and
+client alone, ``tests/analyze/test_album.py`` against a fake service — and
 nothing covered them together.
 
-A refusal is not an answer about the audio, so it costs the budget nothing and
-the next attempt waits out however long the service asked for.
+A refusal is not an answer about the audio, so it counts no attempt and
+the next one waits out however long the service asked for.
 """
 
 from __future__ import annotations
 
-from record_keeper.catalog.collection import Match
-from record_keeper.catalog.release import TrackRef
+from record_keeper.collection.collection import Match
+from record_keeper.collection.release import TrackRef
 from record_keeper.config import Config
-from record_keeper.epoch import Epoch
+from record_keeper.generation import SessionGeneration
 from record_keeper.identify.identification import Identification
 from record_keeper.identify.scheduler import IdentifyScheduler
 from tests.fakes import FakeAcrEndpoint, acr_client_against
@@ -36,7 +36,7 @@ def _scheduler_over(client: object) -> IdentifyScheduler[TrackRef, Match]:
         client,  # pyright: ignore[reportArgumentType]
         clip=clip,
         resolve=resolve,
-        epoch=Epoch(),
+        generation=SessionGeneration(),
     )
 
 
@@ -59,7 +59,7 @@ def _attempts(sched: IdentifyScheduler[TrackRef, Match]) -> int:
 
 
 # When the one call that reaches the service is made: the first due time.
-_REFUSED_AT = Config().audio.sample_s
+_REFUSED_AT = Config().audio.clip_s
 
 
 async def _refused_once() -> tuple[IdentifyScheduler[TrackRef, Match], FakeAcrEndpoint]:
@@ -100,8 +100,8 @@ async def test_waiting_out_a_cool_off_spends_no_further_attempts() -> None:
 
 
 async def test_the_refusal_itself_costs_no_attempt() -> None:
-    # The call reached no fingerprint, so charging it would leave the track
-    # unidentified once the refusal lifts, with the budget spent on nothing.
+    # The call reached no fingerprint, so counting it would leave the track
+    # unidentified once the refusal lifts, its attempts used on nothing.
     sched, _ = await _refused_once()
 
     assert _attempts(sched) == 0

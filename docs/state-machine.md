@@ -1,23 +1,23 @@
 # How playback detection works
 
-Three layers cooperate, each composed over the one below. **`analysis/audio.py`**
+Three layers cooperate, each composed over the one below. **`analyze/audio.py`**
 measures the signal and classifies each frame against the level bounds and the
-noise floor. **`analysis/turntable.py`** reads those frames as the playback
-states below. **`analysis/album.py`** determines what each transition means:
+noise floor. **`analyze/turntable.py`** reads those frames as the playback
+states below. **`analyze/album.py`** determines what each transition means:
 which events to send, when to call ACRCloud (through `identify/scheduler.py`),
-whether an answer stands (`analysis/acceptance.py`), and where the playhead is
-(`analysis/tracker.py`).
+whether an answer stands (`analyze/acceptance.py`), and where the playhead is
+(`analyze/playhead.py`).
 
 A layer reads only its neighbour's public API. Only a `SideExpectation`
 travels downward, whether the needle is near a track's end or a side's,
 because telling a run-out groove from an inter-track gap takes the tracklist,
 which only the top layer has. No layer reads a clock: timing arrives as a
 monotonic `now`, and the wall-clock instant a sink reports is stamped in
-`analysis/reporting.py`, where sink vocabulary begins.
+`analyze/report.py`, where sink vocabulary begins.
 
 > Maintenance: this document mirrors the code. When changing frame
 > classification in `audio.py`, transition rules in `turntable.py`,
-> resume/identify behavior in `album.py`/`tracker.py`/`scheduler.py`, match
+> resume/identify behavior in `album.py`/`playhead.py`/`scheduler.py`, match
 > acceptance in `acceptance.py`, or the related config keys, update the
 > diagrams and tables here in the same change.
 
@@ -113,16 +113,16 @@ raises one transition rather than one every time the bound is reached.
 `needle_down`'s bound is generous next to any lead-in groove. `playing`'s
 clears the longest LP side by a wide margin, since giving up early means
 dropping a record that is playing. Nothing else produces `playing → idle`, so
-the `state.transition` record identifies it without a reason field.
+the `state.transition` entry identifies it without a reason field.
 
-"End of side" and "near track end" come from the tracker. **End of side**
+"End of side" and "near track end" come from the playhead. **End of side**
 means the playhead is in the tail (≥ 80%) of the side's last track, or
 anywhere in that track when its duration is unknown; **near track end** is the
 same 80% signal for any track. Which of run-out and stopped applies depends on
 the quiet: a stylus looping the run-out groove keeps surface noise above the
 floor, while a lifted needle reads as true silence.
 
-## What transitions mean (album layer + tracker)
+## What transitions mean (album layer + playhead)
 
 A `playing → silence` is held, not sent: quiet passages inside a track look
 identical to gaps. The resume decides what it was.
@@ -140,10 +140,10 @@ when identification gives up they are sent rather than dropped. A fresh quiet
 spell while holding folds into the original held gap, but the arbitrating
 identification keeps its schedule (except for the bounded resume deferral), so
 a very quiet next track can't delay the arbitration indefinitely. An
-identification a held gap interrupted resumes with its attempt budget intact
-once the gap proves spurious. Held events don't wait out the whole identify
-budget: after three failed attempts they go out anyway, and a later match
-corrects the track with a playing update.
+identification a held gap interrupted resumes with its attempt count intact
+once the gap proves spurious. Held events don't wait out all of
+`max_attempts`: after three failed attempts they go out anyway, and a later
+match corrects the track with a playing update.
 
 Whether a track ending also ends the side is the same **end of side** signal,
 read as the track ends. So a gap that turns out to be the side's last says so
@@ -185,7 +185,7 @@ Identification itself ("identify once per track, then track locally"):
   used to be a blocking POST, and a stall as long as an inter-track gap made
   that gap vanish outright: the quiet never reached the machine, so there was
   no silence, no resume, no boundary and no webhook. Everything downstream of
-  the answer still happens on the loop: the score gates, the seed, the events,
+  the answer still happens on the loop: the confidence gates, the seed, the events,
   and the journal-file placement.
 
   ```mermaid
@@ -194,9 +194,9 @@ Identification itself ("identify once per track, then track locally"):
       CLIP --> TASK["task: POST to ACR,<br/>then match the collection"]
       CLIP --> LOOP["the loop keeps measuring<br/>levels, gaps, transitions"]
       TASK --> BACK{"back, on a later step"}
-      BACK -->|"epoch moved"| STALE["drop; journal work.stale"]
+      BACK -->|"generation moved"| STALE["drop; journal work.stale"]
       BACK -->|"deadline passed"| TO["journal work.timed_out<br/>count the attempt, retry"]
-      BACK -->|"answer"| GATE["score gates → accept → seed → events"]
+      BACK -->|"answer"| GATE["confidence gates → accept → seed → events"]
       LOOP -->|"a gap is held"| CANCEL["cancel it; journal work.stale<br/>charge the attempt; the resume re-schedules"]
   ```
 
@@ -207,14 +207,14 @@ Identification itself ("identify once per track, then track locally"):
   duration with it.
 - A gap held while an identification is out cancels it: the clip is from
   before the gap, and an answer about the previous track cannot be seeded into
-  a side that has moved on. The resume path re-schedules against post-gap
-  audio, on what is left of the budget: the cancelled call is charged to it,
+  a side that has moved on. The resume path re-schedules on the attempts left
+  under `max_attempts`: the cancelled call counts as one,
   because it was made either way, and a track flapping in and out of quiet
   would otherwise re-schedule forever without ever reaching the cap.
-- Identification is deferred `sample_s` after `playing` so the clip is music,
+- Identification is deferred `clip_s` after `playing` so the clip is music,
   not the needle drop. It gets up to `max_attempts` tries, spaced by
   growing, capped intervals (~12 s, 30 s, 54 s, 84 s, 120 s, 162 s), with
-  full-ring clips on retries. The budget spans a whole track rather than its
+  full-ring clips on retries. The attempts span a whole track rather than its
   first minute: an intro that fails to fingerprint must not cost the track,
   and later attempts sample past it.
 - Audio bound for ACR is filtered before it is downsampled to 8 kHz.
@@ -222,12 +222,12 @@ Identification itself ("identify once per track, then track locally"):
   vinyl's broadband high end would alias back onto the music at full strength,
   enough to lose a quiet intro or to fingerprint as some other record
   entirely.
-- A resume pushes a due identification back a full `sample_s` (at most three
+- A resume pushes a due identification back a full `clip_s` (at most three
   times) so the clip contains music rather than the quiet stretch that
   interrupted it. Sampling at the resume captures mostly gap and the audio
   before it, so the clip reads as the previous track and arbitrates a real
   boundary away.
-- A match must score ≥ `min_score`, or ≥ `min_score_in_collection` when it
+- A match's confidence must reach `min_confidence`, or `min_confidence_in_collection` when it
   fuzzy-matches a release in the Discogs collection (owning the record is a
   strong prior). Featured-artist credit lists match the primary credit, and a
   trailing title qualifier ("Song (Intro)") ties its base title, resolved by
@@ -235,12 +235,13 @@ Identification itself ("identify once per track, then track locally"):
   context, then the earliest tracklist position.
 - A match accepted on that lower in-collection bar must also land where the
   needle could have reached: the tracked track or the one after it. The lower
-  bar confirms the release, and a weak fingerprint still picks the wrong track
+  bar confirms the release, and a match below the full bar still picks the wrong track
   of the right release easily, worst of all on a record whose tracks share
-  material. So a weak match that jumps backwards or skips ahead is
-  dropped and the local playhead stands. A match clearing the full `min_score`
+  material. So weak acceptance is granted only onto where the needle could be:
+  a match that jumps backwards or skips ahead is
+  dropped and the local playhead stands. A match clearing the full `min_confidence`
   may land anywhere (a lift and re-drop mid-side), as may any match once
-  nothing is tracked, since the tracker resets at `idle`.
+  nothing is tracked, since the playhead resets at `idle`.
 - The seed adopts ACR's track duration when Discogs lists none. Without a
   duration the verify bands, near-end rule, and overrun check are disarmed.
   A seeded duration arms the timing model but is never trusted to advance
@@ -253,7 +254,7 @@ Identification itself ("identify once per track, then track locally"):
   start anchor > 10 s distrusts the whole span). `--durations-report` lists
   observations missing from or contradicting Discogs.
 - A playhead running `max_overrun_s` past the track's expected end with no
-  gap seen means a missed gapless segue: one re-identify per track.
+  gap seen means a missed segue: one re-identify per track.
 - A confident match that no collection release fuzzy-matches is what a record
   bought since startup looks like. So the album layer asks the collection for
   its newest additions (at most once per `min_additions_interval_s`) and holds
@@ -268,6 +269,6 @@ Identification itself ("identify once per track, then track locally"):
   status code in a 200 response, and only the first is a normal part of playing
   records. An exhausted quota, a rate limit, or a rotated key is logged as a
   refusal and puts the client on a 10-minute cool-off, rather than spending
-  every track's whole identify budget on calls that cannot succeed. Codes about
+  all of every track's `max_attempts` on calls that cannot succeed. Codes about
   the audio (no result, no fingerprint) are answers, not refusals, and keep
   their retries.

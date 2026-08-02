@@ -6,7 +6,7 @@ identified track, a wrapping-but-not-truncating title, a next track on the same
 side. The edge cases — identification never landing, a title too long for the
 panel, an empty or full progress bar, a missing artist — never appear there.
 
-This catalog renders them from hand-built events into ``examples/screens/``,
+This collection renders them from hand-built events into ``examples/screens/``,
 where they can be browsed alongside the session goldens and reviewed in a diff
 when the layout changes. Same mechanics as the session snapshots: the first run
 writes the goldens, ``UPDATE_SNAPSHOTS=1`` rewrites and prunes them.
@@ -30,7 +30,7 @@ pytest.importorskip("PIL")
 
 from PIL.Image import Image
 
-from record_keeper.analysis.turntable import State
+from record_keeper.analyze.turntable import TurntableState
 from record_keeper.config import EinkConfig
 from record_keeper.notify.eink.render import Renderer
 from record_keeper.notify.eink.screen import Held, screen_for
@@ -74,7 +74,7 @@ def _track(
         play_offset_ms=play_offset_ms,
         duration_ms=duration_ms,
         fingerprint_id=None,
-        match_score=None,
+        match_similarity=None,
         cover_image=None,
         next_track=next_track,
     )
@@ -272,15 +272,15 @@ def _playing(track: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
 
 
 def _status(
-    state: State, previous: PlaybackEvent | None = None
+    state: TurntableState, previous: PlaybackEvent | None = None
 ) -> tuple[PlaybackEvent, PlaybackEvent | None]:
     at = datetime.now(UTC)
     event = {
-        State.NEEDLE_DOWN: PlaybackStarted(occurred_at=at),
-        State.RUN_OUT_GROOVE: TrackEnded(occurred_at=at, side_ended=True),
-        State.IDLE: PlaybackEnded(occurred_at=at),
-        State.STOPPED: PlaybackEnded(occurred_at=at),
-        State.PLAYING: TrackStarted(occurred_at=at),
+        TurntableState.NEEDLE_DOWN: PlaybackStarted(occurred_at=at),
+        TurntableState.RUN_OUT_GROOVE: TrackEnded(occurred_at=at, side_ended=True),
+        TurntableState.IDLE: PlaybackEnded(occurred_at=at),
+        TurntableState.STOPPED: PlaybackEnded(occurred_at=at),
+        TurntableState.PLAYING: TrackStarted(occurred_at=at),
     }[state]
     return event, previous
 
@@ -289,27 +289,27 @@ def _status(
 # "LAST <track>" line on a status screen.
 _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     # -- status screens, with and without a track to look back on ------------
-    ("00__needle_down", *_status(State.NEEDLE_DOWN)),
-    ("01__idle__blank", *_status(State.IDLE, _playing(_GLORIA))),
-    ("02__stopped__blank", *_status(State.STOPPED, _playing(_GLORIA))),
-    ("03__run_out_groove", *_status(State.RUN_OUT_GROOVE, _playing(_SOLAR))),
+    ("00__needle_down", *_status(TurntableState.NEEDLE_DOWN)),
+    ("01__idle__blank", *_status(TurntableState.IDLE, _playing(_GLORIA))),
+    ("02__stopped__blank", *_status(TurntableState.STOPPED, _playing(_GLORIA))),
+    ("03__run_out_groove", *_status(TurntableState.RUN_OUT_GROOVE, _playing(_SOLAR))),
     # Nothing identified all side, so there is no track to name.
-    ("04__run_out_groove__no_last_track", *_status(State.RUN_OUT_GROOVE)),
+    ("04__run_out_groove__no_last_track", *_status(TurntableState.RUN_OUT_GROOVE)),
     (
         "05__run_out_groove__last_track_wraps",
-        *_status(State.RUN_OUT_GROOVE, _playing(_COURT)),
+        *_status(TurntableState.RUN_OUT_GROOVE, _playing(_COURT)),
     ),
     # Past what the line cap holds, so the rest of the track is elided.
     (
         "06__run_out_groove__last_track_elided",
-        *_status(State.RUN_OUT_GROOVE, _playing(_BLACK_HAWK)),
+        *_status(TurntableState.RUN_OUT_GROOVE, _playing(_BLACK_HAWK)),
     ),
     # Identification never landed: the playing card has no track to draw, so
     # the status screen stands in for it.
-    ("07__playing__unidentified", *_status(State.PLAYING)),
+    ("07__playing__unidentified", *_status(TurntableState.PLAYING)),
     (
         "08__playing__unidentified_after_a_track",
-        *_status(State.PLAYING, _playing(_GLORIA)),
+        *_status(TurntableState.PLAYING, _playing(_GLORIA)),
     ),
     # -- playing card ---------------------------------------------------------
     ("10__playing__bar_empty", _playing(_GLORIA, play_offset_ms=0), None),
@@ -371,7 +371,7 @@ def _rendered() -> Iterator[tuple[str, Image]]:
         screen = screen_for(event, last_played_of(previous))
         # A playing event with nothing identified holds the panel, carrying the
         # screen the sink falls back on once it gives up waiting. That fallback
-        # is what the two "unidentified" entries below catalog.
+        # is what the two "unidentified" entries below collection.
         if isinstance(screen, Held):
             assert screen.fallback is not None
             yield label, renderer.frame(screen.fallback).image

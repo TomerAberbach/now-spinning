@@ -4,7 +4,7 @@ Usage:
     uv run python scripts/export_example.py <journal.jsonl> [name]
 
 Writes examples/<name>/ (default: the release's title, slugified):
-    data.jsonl     the journal's own records, plus the ground truth
+    data.jsonl     the journal's own entries, plus the ground truth
     expected.json  the events the current pipeline emits; REVIEW THIS
 
 Everything the session measured is used, and nothing is invented where a
@@ -12,7 +12,7 @@ measurement exists. A track's start comes from a fingerprint where the
 identifier named it (exact, to a tenth of a second), from the moment music rose
 out of the gap before it where it never did (as sharp as the level trace), and
 only from running tracklist durations out where the session recorded neither.
-Every answer is carried over too — its score, the album it named, a title
+Every answer is carried over too — its confidence, the album it named, a title
 that isn't the tracklist's — so a replay is answered as the session was
 answered rather than by an invented confident match.
 
@@ -23,7 +23,7 @@ anything, but a guess never overwrites a start someone has already reviewed.
 
 To make an example from a session recorded before journals, or from a WAV,
 replay it through the app first — `record-keeper -c config.toml --file
-side-a.wav` writes a journal like any other run.
+side-a.wav` writes a journal like any other process.
 """
 
 from __future__ import annotations
@@ -37,12 +37,12 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from record_keeper.catalog.release import (
+from record_keeper.collection.release import (
     Release,  # noqa: E402
     from_entry,  # noqa: E402
 )
 from record_keeper.config import Config  # noqa: E402
-from record_keeper.journal import fixture  # noqa: E402
+from record_keeper.journal import example  # noqa: E402
 from record_keeper.journal.reader import read  # noqa: E402
 from record_keeper.replay import simulate  # noqa: E402
 
@@ -62,7 +62,7 @@ _ONSET_TOLERANCE_S = 30.0
 _GROOVE_NOISE_MAX_DBFS = Config().turntable.max_groove_noise_dbfs
 
 
-def _level_records(
+def _level_entries(
     entries: list[dict[str, Any]],
 ) -> list[tuple[float, int, list[float]]]:
     return [
@@ -75,14 +75,15 @@ def _level_records(
 def rebase(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Shift the time base so the level trace starts at zero.
 
-    ``t`` counts from the moment the run started, and a run writes a
+    ``t`` counts from the moment the process started, and a process writes a
     succession of journals (see docs/journal.md), so a file opened hours in starts
     hours in. Everything below reads ``t`` as an offset into the trace, which
     needs the file's own origin.
     """
-    records = _level_records(entries)
+    level_entries = _level_entries(entries)
     origin = min(
-        (t - len(dbfs) * block / 1000.0 for t, block, dbfs in records), default=0.0
+        (t - len(dbfs) * block / 1000.0 for t, block, dbfs in level_entries),
+        default=0.0,
     )
     if origin <= 0:
         return entries
@@ -99,28 +100,28 @@ _TIME_KEYS = frozenset({"t", "clip_start_t", "clip_end_t"})
 
 
 def level_trace(entries: list[dict[str, Any]]) -> tuple[int, list[float]]:
-    """Lay the level records back onto the journal's own time base.
+    """Lay the level entries back onto the journal's own time base.
 
-    A record is written after its last block, so its blocks fill the span
+    An entry is written after its last block, so its blocks fill the span
     ending at its ``t``, and the trace has holes: the analysis loop measures
     nothing while it waits on an identify response, and none at all before it
-    starts. Concatenating the records would pull everything after a hole
+    starts. Concatenating the entries would pull everything after a hole
     earlier than the ``truth.*`` times, which are journal times — a 12-track
     side loses half a minute that way, and every start after the first
     identification lands on the wrong track.
 
     A hole is filled with the level before it: the needle was still where it
     was, and the missing seconds are the ones nothing was deciding anything
-    about anyway. A coarse record — idle is traced at one level per second,
+    about anyway. A coarse entry — idle is traced at one level per second,
     not per block — fills its span the same way.
     """
-    records = _level_records(entries)
-    if not records:
+    level_entries = _level_entries(entries)
+    if not level_entries:
         return 100, []
-    block_ms = min(block for _, block, _ in records)
+    block_ms = min(block for _, block, _ in level_entries)
     block_s = block_ms / 1000.0
-    placed: list[float | None] = [None] * round(records[-1][0] / block_s)
-    for t, block, dbfs in records:
+    placed: list[float | None] = [None] * round(level_entries[-1][0] / block_s)
+    for t, block, dbfs in level_entries:
         stride = max(1, round(block / block_ms))
         end = round(t / block_s)
         for index, level in enumerate(dbfs):
@@ -326,7 +327,7 @@ def keep_reviewed_starts(
     """
     if not path.exists():
         return starts, anchors
-    previous = fixture.load(path)
+    previous = example.load(path)
     reviewed = {
         position: t
         for t, position in previous.track_starts
@@ -349,18 +350,18 @@ def keep_reviewed_starts(
 
 def identifications(
     answers: list[dict[str, Any]], release: Release, starts: list[tuple[float, str]]
-) -> list[tuple[float, fixture.TruthIdentification]]:
+) -> list[tuple[float, example.TruthIdentification]]:
     """What the identifier said, in order, against what was playing.
 
     Each answer is filed under the track the finished truth says was playing
     when the clip was taken, which is the only way to file the ones named
     something else or matched nothing at all. A field equal to the tracklist's
-    is left out: a report that differs in nothing but score says only that.
+    is left out: a report that differs in nothing but confidence says only that.
     """
     by_position = {t.position: t for t in release.tracks}
-    reports: list[tuple[float, fixture.TruthIdentification]] = []
+    reports: list[tuple[float, example.TruthIdentification]] = []
     for answer in answers:
-        playing = fixture.playing_at(starts, answer["clip_end_t"])
+        playing = example.playing_at(starts, answer["clip_end_t"])
         if playing is None:
             continue
         _, position = playing
@@ -370,7 +371,7 @@ def identifications(
             reports.append(
                 (
                     answer["clip_end_t"],
-                    fixture.TruthIdentification(position, matched=False),
+                    example.TruthIdentification(position, matched=False),
                 )
             )
             continue
@@ -381,14 +382,14 @@ def identifications(
         reports.append(
             (
                 answer["clip_end_t"],
-                fixture.TruthIdentification(
+                example.TruthIdentification(
                     position=position,
                     title=title if title != track.title else None,
                     album=album if album != release.title else None,
                     duration_ms=(
                         duration_ms if duration_ms != track.duration_ms else None
                     ),
-                    score=music.get("score"),
+                    confidence=music.get("score"),  # "score" is ACR's wire name
                 ),
             )
         )
@@ -419,7 +420,7 @@ def main() -> int:
     releases = [e for e in entries if e["kind"] == "collection.release"]
     if not releases:
         raise SystemExit(
-            f"{journal_path}: no collection.release record — nothing was "
+            f"{journal_path}: no collection.release entry — nothing was "
             "identified in this session, so there is no example to make"
         )
     if len({e["discogs_id"] for e in releases}) > 1:
@@ -459,7 +460,7 @@ def main() -> int:
         print(f"  {start:8.1f}s  {position}{_NOTES[anchors[position]]}")
 
     header = [e for e in entries if e["kind"] == "session.started"]
-    example = fixture.Fixture(
+    built = example.Example(
         release=release,
         block_ms=block_ms,
         levels=levels,
@@ -467,11 +468,11 @@ def main() -> int:
         anchors=anchors,
         identifications=identifications(heard, release, starts),
     )
-    fixture.write(data_path, example, header=header)
+    example.write(data_path, built, header=header)
 
     print("\nSimulating the pipeline for expected.json...")
     (out_dir / "expected.json").write_text(
-        json.dumps(asyncio.run(simulate(fixture.load(data_path))), indent=2) + "\n"
+        json.dumps(asyncio.run(simulate(example.load(data_path))), indent=2) + "\n"
     )
 
     print(f"\nWrote {data_path} and {out_dir}/expected.json")

@@ -14,24 +14,24 @@ from typing import TYPE_CHECKING
 
 from . import journal
 from .args import Args, parse_args
-from .audio.capture import AudioSource, AudioStalled
-from .catalog.collection import Collection, InMemoryCollection
-from .catalog.discogs import AsPublished, DiscogsLibrary, load_or_fetch_collection
-from .catalog.durations import (
+from .audio.capture import AudioSource, AudioStalledError
+from .collection.collection import Collection, InMemoryCollection
+from .collection.discogs import AsPublished, DiscogsSource, load_or_fetch_collection
+from .collection.durations import (
     DurationCache,
     TimedCollection,
     build_report,
     format_report,
 )
-from .catalog.refresh import RefreshingCollection
+from .collection.fetch import FetchingCollection
 from .config import Config, load_config
 from .identify.acrcloud import AcrClient
 from .identify.identification import Identifier
-from .journal import records
+from .journal import entries
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
+from .process import Process, build_album
 from .service import ServiceNotifier
-from .session import Session, build_album
 
 if TYPE_CHECKING:
     from .audio.recorder import WavRecorder
@@ -57,15 +57,15 @@ async def _main(argv: list[str] | None = None) -> int:
     identifier = _build_identifier(config)
     event_dispatcher = EventDispatcher(_build_sinks(config))
     source, recorder = _build_audio_source(args, config)
-    session = Session(
+    process = Process(
         config,
         source,
         build_album(config, source, collection, identifier, event_dispatcher),
     )
 
     notifier = ServiceNotifier()
-    _install_signal_handlers(session, notifier, collection)
-    return await _run_session(session, notifier, identifier, recorder, collection)
+    _install_signal_handlers(process, notifier, collection)
+    return await _run_process(process, notifier, identifier, recorder, collection)
 
 
 def _configure_logging(verbose: bool) -> None:
@@ -79,13 +79,13 @@ def _configure_logging(verbose: bool) -> None:
 
 
 def _open_journal(config: Config, args: Args, started_at: datetime) -> None:
-    """Start this run's journal (see docs/journal.md).
+    """Start this process's journal (see docs/journal.md).
 
     Without the files it renders to the terminal alone, which is all a
     durations report wants.
 
     Verbosity is ignored here, because ``-v`` controls only what reaches the
-    terminal while the journal records everything.
+    terminal while the journal keeps everything.
     """
     if not config.journal.enabled or args.durations_report:
         journal.configure()
@@ -125,7 +125,7 @@ def _warn_if_clock_is_unset(config_path: str) -> None:
     now = datetime.now(UTC)
     if now < written_at:
         journal.write(
-            records.ClockUnset(
+            entries.ClockUnset(
                 now=now.isoformat(), config_written_at=written_at.isoformat()
             )
         )
@@ -145,7 +145,7 @@ def _durations_report(config: Config) -> str:
 def _build_collection(args: Args, config: Config) -> Collection:
     """Fetch the collection and stack the wrappers that make it one.
 
-    The order is fixed: the refresh sits below the overlay, so what it fetches
+    The order is fixed: the fetching sits below the overlay, so what it fetches
     is what gets written to the collection cache, and a measured duration never
     returns from it looking like one Discogs published.
     """
@@ -157,7 +157,7 @@ def _build_collection(args: Args, config: Config) -> Collection:
 def _fetch_collection(config: Config) -> AsPublished:
     """Return the raw Discogs view, before anything overlays it."""
     fetched = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
-    journal.write(records.CollectionLoaded(releases=len(fetched)))
+    journal.write(entries.CollectionLoaded(releases=len(fetched)))
     return fetched
 
 
@@ -173,9 +173,9 @@ def _kept_current(
     """
     if args.file:
         return collection
-    return RefreshingCollection(
+    return FetchingCollection(
         collection,
-        DiscogsLibrary(config.discogs, config.secrets.discogs_token),
+        DiscogsSource(config.discogs, config.secrets.discogs_token),
         config.discogs,
     )
 
@@ -226,7 +226,7 @@ def _build_audio_source(
 
 
 def _install_signal_handlers(
-    session: Session,
+    process: Process,
     notifier: ServiceNotifier,
     collection: Collection,
 ) -> None:
@@ -237,28 +237,28 @@ def _install_signal_handlers(
     """
 
     def _handle_signal(signum: int) -> None:
-        journal.write(records.SessionSignal(signum=signum))
+        journal.write(entries.SessionSignal(signum=signum))
         # Before the teardown rather than after it: stopping the sinks can take
         # longer than the watchdog deadline, and until the manager is told this
         # is a shutdown it reads the silence as a hung loop and kills the
         # process.
         notifier.stopping()
-        session.stop()
+        process.stop()
 
-    def _handle_refresh_signal(signum: int) -> None:
-        journal.write(records.CollectionRefreshRequested(signum=signum))
-        collection.request_full_refresh()
+    def _handle_fetch_signal(signum: int) -> None:
+        journal.write(entries.CollectionFetchRequested(signum=signum))
+        collection.request_full_fetch()
 
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, _handle_signal, signum)
     # A full pass on demand, for pulling a Discogs metadata edit through
     # without waiting out the TTL or restarting the service.
-    loop.add_signal_handler(signal.SIGHUP, _handle_refresh_signal, signal.SIGHUP)
+    loop.add_signal_handler(signal.SIGHUP, _handle_fetch_signal, signal.SIGHUP)
 
 
-async def _run_session(
-    session: Session,
+async def _run_process(
+    process: Process,
     notifier: ServiceNotifier,
     identifier: Identifier,
     recorder: WavRecorder | None,
@@ -271,11 +271,11 @@ async def _run_session(
             await _start_background_pieces(stack, identifier, recorder, collection)
             notifier.ready()
             try:
-                await session.run(heartbeat=notifier.ping)
-            except AudioStalled as stall:
+                await process.run(heartbeat=notifier.ping)
+            except AudioStalledError as stall:
                 # The device is gone, and a restart re-opens it. Report failure
                 # so the service manager restarts the service.
-                journal.write(records.AudioStalled(detail=str(stall)))
+                journal.write(entries.AudioStalled(detail=str(stall)))
                 reason = "audio_stalled"
                 return 1
             finally:
@@ -285,7 +285,7 @@ async def _run_session(
                 # hung loop and kills the process.
                 notifier.stopping()
     finally:
-        journal.write(records.SessionStopped(reason=reason))
+        journal.write(entries.SessionStopped(reason=reason))
         journal.close()
     return 0
 

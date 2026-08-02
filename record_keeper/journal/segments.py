@@ -10,7 +10,7 @@ The boundary is idle, but it cannot be drawn there. Playing side B after side
 A crosses idle exactly like putting a different record on, and the two are
 told apart only by what plays next, which takes an identification to learn.
 So a needle drop *holds* the journal (:meth:`Journal.hold`) and the
-identification settles where the held records land: the same file when the
+identification settles where the held entries land: the same file when the
 side follows the one before it on the same record, a new one for anything
 else — a different record, a side out of order, or nothing identified at all.
 
@@ -19,7 +19,7 @@ that lexical order stays chronological for :func:`prune`, and a file whose
 record is not yet known carries the timestamp alone until the first
 identification renames it.
 
-A :class:`~.writer.Journal` is what the records go through; the names, the
+A :class:`~.writer.Journal` is what the entries go through; the names, the
 pruning and the placement are all decided here and it is told.
 """
 
@@ -32,7 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import records
+from . import entries
 from .writer import Journal
 
 _STAMP = "%Y%m%d-%H%M%S"
@@ -118,7 +118,7 @@ def _side_step(previous: str, side: str) -> int | None:
 
 
 class JournalSegmenter:
-    """Which journal file each record belongs in."""
+    """Which journal file each entry belongs in."""
 
     def __init__(
         self,
@@ -147,11 +147,11 @@ class JournalSegmenter:
         self._holds_unnamed = False
         # When the current hold began, or None when writing straight through.
         self._held_since: float | None = None
-        # The file the records are going to. Every one of them is named here.
+        # The file the entries are going to. Every one of them is named here.
         self._current: Path | None = None
 
     def start(self, at: datetime) -> None:
-        """Open the run's first journal."""
+        """Open the process's first journal."""
         prune(self._directory, self._keep - 1)
         self._current = self._path(at)
         self._journal.rotate(self._current, first=self._header(at))
@@ -164,7 +164,7 @@ class JournalSegmenter:
             return
         self._held_since = now
         self._journal.hold()
-        self._journal.write(records.JournalHeld())
+        self._journal.write(entries.JournalHeld())
 
     def identified(self, playing: NamedRecord) -> None:
         """Settle a hold now that what is playing has been named."""
@@ -174,10 +174,10 @@ class JournalSegmenter:
             if reason is None:
                 self._split(playing, reason="different_record")
             else:
-                # After the held records: the decision follows its evidence.
+                # After the held entries: the decision follows its evidence.
                 self._journal.commit()
                 self._journal.write(
-                    records.JournalContinued(reason=reason, side=playing.side or None)
+                    entries.JournalContinued(reason=reason, side=playing.side or None)
                 )
         self._release_id = playing.release_id
         self._side = playing.side
@@ -211,10 +211,10 @@ class JournalSegmenter:
             self._split(reason="unidentified")
         else:
             self._journal.commit()
-            self._journal.write(records.JournalContinued(reason="false_start"))
+            self._journal.write(entries.JournalContinued(reason="false_start"))
 
     def poll(self, now: float) -> None:
-        """Settle a hold that has outlasted the identify budget."""
+        """Settle a hold that has outlasted any identification still coming."""
         if self._held_since is None:
             return
         if now - self._held_since < _PLACEMENT_TIMEOUT_S:
@@ -225,7 +225,7 @@ class JournalSegmenter:
     # -- internals ------------------------------------------------------------
 
     def _verdict(self, playing: NamedRecord) -> str | None:
-        """Why the held records belong in the open file, or None if they don't."""
+        """Why the held entries belong in the open file, or None if they don't."""
         if self._release_id is None:
             # Nothing has been identified into this file yet, so it is this
             # record's file — unless a side nobody could name already has it.
@@ -246,7 +246,7 @@ class JournalSegmenter:
         previous, self._current = self._current, path
         self._journal.rotate(
             path,
-            last=records.JournalSplit(path=path.name, reason=reason),
+            last=entries.JournalSplit(path=path.name, reason=reason),
             first=self._header(at, previous=previous.name if previous else None),
         )
         self._release_id = None
@@ -261,7 +261,7 @@ class JournalSegmenter:
         self._current = path.with_name(f"{path.stem}-{slug(playing)}{path.suffix}")
         self._journal.rename(self._current)
         self._named = True
-        self._journal.write(records.JournalNamed(path=self._current.name))
+        self._journal.write(entries.JournalNamed(path=self._current.name))
 
     def _path(self, at: datetime, playing: NamedRecord | None = None) -> Path:
         stem = at.strftime(_STAMP)
@@ -269,8 +269,8 @@ class JournalSegmenter:
             stem = f"{stem}-{slug(playing)}"
         return self._directory / f"{stem}.jsonl"
 
-    def _header(self, at: datetime, *, previous: str | None = None) -> records.Record:
-        return records.SessionStarted(
+    def _header(self, at: datetime, *, previous: str | None = None) -> entries.Entry:
+        return entries.SessionStarted(
             version=self._version,
             started_at=at.isoformat(),
             config=self._config,

@@ -1,13 +1,13 @@
 """What a sink receives.
 
-The states in :mod:`record_keeper.analysis.turntable` are how the pipeline
+The states in :mod:`record_keeper.analyze.turntable` are how the pipeline
 models playback. These are what a sink receives. A sink handed `silence`
 followed by `playing` at the same instant gets a track boundary in the
 vocabulary of the level detector that found it, and has to derive the track
 change by diffing a dict.
 
 This sits above both packages rather than inside either, because it is the
-vocabulary they agree on: ``analysis`` produces these and ``notify`` consumes
+vocabulary they agree on: ``analyze`` produces these and ``notify`` consumes
 them, and neither owns the contract. Nothing here imports anything of ours,
 which is what lets both sides depend on it.
 
@@ -57,7 +57,7 @@ class NowPlayingSnapshot:
     play_offset_ms: int
     duration_ms: int | None
     fingerprint_id: str | None
-    match_score: float | None
+    match_similarity: float | None
     cover_image: str | None
     next_track: UpNext | None
 
@@ -100,7 +100,7 @@ class TrackIdentified(PlaybackEvent):
     None when the tracklist supplied the track and no fingerprint confirmed it.
 
     ``corrects`` marks the only break in the ordinary sequence: a
-    re-identification (a gapless segue caught by the overrun check, an
+    re-identification (a segue caught by the overrun check, an
     arbitration, a collection that grew) can land on a different track than
     the one ``TrackStarted`` announced, with a start time in the past.
     """

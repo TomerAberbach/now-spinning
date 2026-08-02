@@ -7,9 +7,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from record_keeper import journal
-from record_keeper.catalog.release import Release, Track
+from record_keeper.collection.release import Release, Track
 from record_keeper.config import Config
-from record_keeper.journal import records
+from record_keeper.journal import entries
 from record_keeper.journal.segments import prune, slug
 
 MARBLED = Release(
@@ -182,7 +182,7 @@ def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
     assert len(journals(tmp_path)) == 3
 
 
-def test_a_hold_settles_once_it_outlasts_the_identify_budget(tmp_path: Path) -> None:
+def test_a_hold_settles_once_it_outlasts_identification(tmp_path: Path) -> None:
     a_journal(tmp_path)
     plays(MARBLED, "A1")
     journal.playback_ended(played=True)
@@ -194,21 +194,21 @@ def test_a_hold_settles_once_it_outlasts_the_identify_budget(tmp_path: Path) -> 
     assert len(journals(tmp_path)) == 2
 
 
-# -- the held records ---------------------------------------------------------
+# -- the held entries ---------------------------------------------------------
 
 
-def test_records_written_while_held_land_in_the_file_that_wins(tmp_path: Path) -> None:
+def test_entries_written_while_held_land_in_the_file_that_wins(tmp_path: Path) -> None:
     a_journal(tmp_path)
     plays(MARBLED, "A1")
     journal.playback_ended(played=True)
 
     journal.playback_began(0.0)
-    journal.write(records.SourceExhausted())
+    journal.write(entries.SourceExhausted())
     journal.identified(playing(UNTOLD, "A1"))
     journal.close()
 
     first, second = (tmp_path / name for name in journals(tmp_path))
-    # The old file ends by naming its successor; the record written while the
+    # The old file ends by naming its successor; the entry written while the
     # needle was down went to the successor, not to it.
     assert kinds(first)[-1] == "journal.split"
     assert "source.exhausted" not in kinds(first)
@@ -307,11 +307,11 @@ def test_a_slug_survives_punctuation_and_length() -> None:
 async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     """Side A, idle, side B: one record, so one file — driven by the real
     session over a real example, not by calling the hooks by hand."""
-    from record_keeper.journal import fixture
+    from record_keeper.journal import example
     from record_keeper.replay import _CapturingSink, drive
     from tests.paths import EXAMPLES
 
-    example = fixture.load(EXAMPLES / "ghibli" / "data.jsonl")  # a four-sided set
+    example = example.load(EXAMPLES / "ghibli" / "data.jsonl")  # a four-sided set
     a_journal(tmp_path)
     await drive(example, _CapturingSink)
     journal.close()

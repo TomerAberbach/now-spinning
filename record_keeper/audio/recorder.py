@@ -26,7 +26,7 @@ from typing import Self
 import numpy as np
 
 from .. import journal
-from ..journal import records
+from ..journal import entries
 from ..thread import to_thread
 from . import Pcm
 
@@ -57,7 +57,7 @@ class WavRecorder:
             self._worker = asyncio.create_task(
                 to_thread(self._drain), name="wav-recorder"
             )
-            journal.write(records.RecordingStarted(path=str(self._path)))
+            journal.write(entries.RecordingStarted(path=str(self._path)))
         return self
 
     async def __aexit__(
@@ -93,11 +93,11 @@ class WavRecorder:
                     # file's sample 0 is not journal time zero; anchor the two
                     # at the first block. Written from here rather than from
                     # where the block arrived, because that is PortAudio's
-                    # realtime thread and formatting a record and appending to
+                    # realtime thread and formatting an entry and appending to
                     # a file is exactly what it must not do.
                     self._anchored = True
-                    journal.write(records.RecordingFirstBlock(path=str(self._path)))
+                    journal.write(entries.RecordingFirstBlock(path=str(self._path)))
                 if block.ndim == 1:
                     block = block.reshape(-1, 1)
                 wav.writeframes(block.astype("<i2").tobytes())
-        journal.write(records.RecordingStopped(path=str(self._path)))
+        journal.write(entries.RecordingStopped(path=str(self._path)))

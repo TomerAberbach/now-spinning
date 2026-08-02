@@ -7,7 +7,7 @@ a status screen with an icon for every other state.
 
 The panel is optional. Its driver (``waveshare_epd``) and Pillow are imported
 lazily, and a missing driver or a panel that fails to initialize disables the
-display instead of crashing the run.
+display instead of crashing the process.
 
 The work is split by concern: :mod:`.screen` parses an event into the screen it
 puts on the panel, :mod:`.typeset` measures and fits text to the panel,

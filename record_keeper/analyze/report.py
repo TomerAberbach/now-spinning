@@ -1,0 +1,133 @@
+"""TurntableState vocabulary in, sink vocabulary out.
+
+A state is how the pipeline models playback. What a sink receives is what
+happened to the record, and the two do not line up at the boundaries: the
+run-out and a stop both end a track, a stop and the idle that follows it are
+one ending rather than two, a stop after the last track ends the side while
+the same stop mid-side ends only a track, and a resume onto a track the
+playhead already holds is a start and an identification, because a tracklist
+determines it as surely as a fingerprint would.
+
+Translating between them takes memory of what the sinks have already been
+told — a track that was never reported cannot end — so that much state lives
+here. Nothing else does: whether a transition is worth reporting at all is
+decided before it arrives.
+
+The wall clock lives here too, and only here. Everything upstream times by a
+monotonic ``now`` handed in, so the one place a calendar instant is wanted is
+where an event is addressed to a sink — which keeps a replay's ``occurred_at``
+as reproducible as the rest of it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from types import TracebackType
+from typing import Self
+
+from ..notify.sinks import EventDispatcher
+from ..playback import (
+    PlaybackEnded,
+    PlaybackStarted,
+    TrackEnded,
+    TrackIdentified,
+    TrackStarted,
+)
+from .playhead import Playhead
+from .turntable import TurntableState, TurntableTransition
+
+
+class PlaybackReporter:
+    """What the sinks have been told, and what a transition adds to it."""
+
+    def __init__(
+        self,
+        events: EventDispatcher,
+        playhead: Playhead,
+        *,
+        wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ):
+        self._events = events
+        self._playhead = playhead
+        self._wall_clock = wall_clock
+        # Whether a track and a side are currently open, so an ending is
+        # announced once however many states the machine passes through to
+        # get there.
+        self._track_open = False
+        self._playing = False
+
+    async def __aenter__(self) -> Self:
+        """Open the sinks, ready to be told things."""
+        await self._events.__aenter__()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close them, and finish what they had in flight."""
+        await self._events.__aexit__(exc_type, exc_value, traceback)
+
+    async def report(self, transition: TurntableTransition, now: float) -> None:
+        """Report what a transition means, in the vocabulary the sinks use."""
+        target, at = transition.next, self._wall_clock()
+        if target is TurntableState.NEEDLE_DOWN:
+            self._playing = True
+            await self._events.dispatch(PlaybackStarted(occurred_at=at))
+        elif target is TurntableState.PLAYING:
+            self._track_open = True
+            await self._events.dispatch(TrackStarted(occurred_at=at))
+            await self._now_playing_at(at, now)
+        elif target is TurntableState.SILENCE:
+            await self._report_track_ended(at, side_ended=self._side_ended(now))
+        elif target is TurntableState.RUN_OUT_GROOVE:
+            # The run-out groove is the end of the side by definition: it is
+            # the one state the needle reaches by playing off the last track.
+            await self._report_track_ended(at, side_ended=True)
+        else:  # stopped, idle: the needle is off the record
+            await self._report_track_ended(at, side_ended=self._side_ended(now))
+            if self._playing:
+                self._playing = False
+                await self._events.dispatch(PlaybackEnded(occurred_at=at))
+
+    async def report_now_playing(self, now: float, *, corrects: bool = False) -> None:
+        """Report what is playing, if it has been determined yet.
+
+        Sourced from the playhead, which a local advance seeds as completely
+        as an identification does, and ``fingerprint_id`` tells them apart.
+        """
+        await self._now_playing_at(self._wall_clock(), now, corrects=corrects)
+
+    async def _now_playing_at(
+        self, at: datetime, now: float, *, corrects: bool = False
+    ) -> None:
+        snapshot = self._playhead.current_snapshot(now=now)
+        if snapshot is None:
+            return
+        await self._events.dispatch(
+            TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
+        )
+
+    def _side_ended(self, now: float) -> bool:
+        """Whether the track that just ended was the side's last, played out.
+
+        Lifting the needle ends a track wherever it sits, and only the
+        tracklist tells a lift mid-side from the same lift after the last
+        track. So the playhead answers this, and answers no for a record
+        nothing identified — which is also the record whose run-out goes
+        undetected, so the two stay consistent.
+
+        Taken as the track ends rather than when a run-out later confirms it,
+        because a gap that turns out to be the end of the side is still the
+        end of the side, and the events go out in that order.
+        """
+        return self._playhead.at_end_of_side(now=now)
+
+    async def _report_track_ended(self, at: datetime, *, side_ended: bool) -> None:
+        if not self._track_open:
+            return
+        self._track_open = False
+        await self._events.dispatch(TrackEnded(occurred_at=at, side_ended=side_ended))

@@ -10,9 +10,10 @@ from typing import Any
 
 import pytest
 
-from record_keeper.catalog.release import Release, Track
+from record_keeper.collection.release import Release, Track
 from record_keeper.identify.identification import Matched, NoMatch
-from record_keeper.journal import fixture
+from record_keeper.journal.example import Example, TruthIdentification
+from record_keeper.journal.example import load as load_example
 from record_keeper.replay import Scripted, _TruthIdentifier, simulate
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 
@@ -27,13 +28,13 @@ async def test_example_reproduces_expected_output(example: Path | None) -> None:
         pytest.skip("no examples recorded yet")
     expected = json.loads((example / "expected.json").read_text())
 
-    result = await simulate(fixture.load(example / "data.jsonl"))
+    result = await simulate(load_example(example / "data.jsonl"))
 
     assert result == expected
 
 
 async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> None:
-    example_fixture = fixture.Fixture(
+    loaded = Example(
         release=Release(
             discogs_id=1,
             title="Marbled",
@@ -44,32 +45,32 @@ async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> N
         levels=[-50.0],
         track_starts=[(0.0, "A1")],
         identifications=[
-            (1.0, fixture.TruthIdentification(position="A1", matched=False)),
-            (2.0, fixture.TruthIdentification(position="A1", score=31)),
+            (1.0, TruthIdentification(position="A1", matched=False)),
+            (2.0, TruthIdentification(position="A1", confidence=31)),
             (
                 3.0,
-                fixture.TruthIdentification(
-                    position="A1", album="Marbled Remixes", score=88
+                TruthIdentification(
+                    position="A1", album="Marbled Remixes", confidence=88
                 ),
             ),
         ],
     )
-    identifier = _TruthIdentifier({"now": 0.0}, example_fixture)
+    identifier = _TruthIdentifier({"now": 0.0}, loaded)
 
     outcomes = [await identifier.identify(b"") for _ in range(3)]
 
     assert isinstance(outcomes[0], NoMatch)  # nothing matched that time
     named = [o.identification for o in outcomes[1:] if isinstance(o, Matched)]
-    assert [a.score for a in named] == [31, 88]
+    assert [a.confidence for a in named] == [31, 88]
     assert named[1].album == "Marbled Remixes"
     # Asked once more than the session was, the last answer stands.
     again = await identifier.identify(b"")
     assert isinstance(again, Matched)
-    assert again.identification.score == 88
+    assert again.identification.confidence == 88
 
 
 async def test_a_track_the_session_never_asked_about_answers_confidently() -> None:
-    example_fixture = fixture.Fixture(
+    loaded = Example(
         release=Release(
             discogs_id=1,
             title="Marbled",
@@ -81,12 +82,12 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
         track_starts=[(0.0, "A1")],
     )
 
-    outcome = await _TruthIdentifier({"now": 12.0}, example_fixture).identify(b"")
+    outcome = await _TruthIdentifier({"now": 12.0}, loaded).identify(b"")
 
     assert isinstance(outcome, Matched)
     answer = outcome.identification
     assert (answer.title, answer.album) == ("Mama Bling", "Marbled")
-    assert answer.score == 95
+    assert answer.confidence == 95
     assert answer.play_offset_ms == 12_000
 
 
@@ -98,7 +99,7 @@ MUSIC_DBFS = -30.0
 IDENTIFY_LATENCY_S = 4.0
 
 
-def _side_with_its_gap_under_the_identify() -> fixture.Fixture:
+def _side_with_its_gap_under_the_identify() -> Example:
     """A side whose first inter-track gap opens as the identify goes out.
 
     Identification is scheduled a sample after playback is confirmed, so a
@@ -111,7 +112,7 @@ def _side_with_its_gap_under_the_identify() -> fixture.Fixture:
     def blocks(seconds: float, level: float) -> list[float]:
         return [level] * int(seconds * 1000 / BLOCK_MS)
 
-    return fixture.Fixture(
+    return Example(
         release=Release(
             discogs_id=1,
             title="Test Pressing",
@@ -160,26 +161,26 @@ async def test_a_gap_under_an_identify_is_still_seen() -> None:
     arbitration after the resume names the second. One track's context
     against the whole boundary is the trade this makes deliberately.
     """
-    example_fixture = _side_with_its_gap_under_the_identify()
+    loaded = _side_with_its_gap_under_the_identify()
 
-    prompt = await simulate(example_fixture)
-    slow = await simulate(example_fixture, identify_latency_s=IDENTIFY_LATENCY_S)
+    prompt = await simulate(loaded)
+    slow = await simulate(loaded, identify_latency_s=IDENTIFY_LATENCY_S)
 
     assert _boundary(prompt) == [("track_ended", None), ("track_identified", "A2")]
     assert _boundary(slow) == _boundary(prompt)
 
 
 async def test_scripted_identify_failures_are_survived_by_retries() -> None:
-    # Same session, but the identifier misses the first two calls and scores the third
-    # low-but-in-collection (the real Marbled session): the retry budget
-    # and the collection-score rescue must still identify track one.
+    # Same session, but the identifier misses the first two calls and answers
+    # the third low-but-in-collection (the real Marbled session): the retries
+    # and the collection-confidence rescue must still identify track one.
     example = _EXAMPLES_DIR / "marbled"
     if not example.exists():
         pytest.skip("marbled example not recorded")
-    example_fixture = fixture.load(example / "data.jsonl")
+    loaded = load_example(example / "data.jsonl")
 
     result = await simulate(
-        example_fixture, scripted=Scripted(no_match={1, 2}, scores={3: 42})
+        loaded, scripted=Scripted(no_match={1, 2}, confidences={3: 42})
     )
 
     first_tracked = next(e for e in result["events"] if "track" in e)

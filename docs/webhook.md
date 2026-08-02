@@ -18,7 +18,7 @@ journaled, so the journal shows the pipeline before a receiver exists.
     "play_offset_ms": 45000,
     "duration_ms": 222000,
     "fingerprint_id": "…",
-    "match_score": 0.93,
+    "match_similarity": 0.93,
     "cover_image": "https://…",
     "next_track": {
       "side": "A",
@@ -54,7 +54,7 @@ and no fingerprint confirmed it.
 
 One event breaks the sequence, and it contains `"corrects": true`. A
 re-identification can land on a different track than the `track_started`
-before it, with a start time in the past: a gapless segue that never appeared
+before it, with a start time in the past: a segue that never appeared
 in the levels, an arbitration that came back late, or a record the collection
 only just grew to contain. A receiver keeping a play history must replace the
 track it recorded rather than append a new one.
@@ -69,7 +69,7 @@ when nothing does. It may sit on the other side of the record; `side` says so.
 
 `previous_event` is the whole event emitted before this one, so a
 `playback_ended` payload still contains what had been playing. It is `null` on
-the first event of a run.
+the first event of a process.
 
 `occurred_at` is wall-clock UTC, taken when the event fired rather than when
 the POST went out.
@@ -96,7 +96,7 @@ playhead, and is true only where the side's last track had reached its end. A
 needle lifted mid-side ends a track and nothing more. A record nothing
 identified has no tracklist to place the needle in, so its sides never end.
 
-Identification runs a few seconds into playback, so the sampled clip is music
+Identification runs a few seconds into playback, so the captured clip is music
 rather than the needle drop. A `track_started` therefore arrives before the
 track can be identified, and `track_identified` follows once it is. On a track
 nothing ever identifies, it never follows at all.

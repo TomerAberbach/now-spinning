@@ -14,7 +14,7 @@ from typing import Any
 
 
 def read(path: str | Path) -> Iterator[dict[str, Any]]:
-    """Yield every record in a journal, in file order.
+    """Yield every entry in a journal, in file order.
 
     A truncated final line is skipped rather than raised on: a session killed
     mid-write still has a journal worth reading.
@@ -31,6 +31,6 @@ def read(path: str | Path) -> Iterator[dict[str, Any]]:
 
 
 def of_kind(path: str | Path, *kinds: str) -> list[dict[str, Any]]:
-    """Every record of the given kinds, in file order."""
+    """Every entry of the given kinds, in file order."""
     wanted = set(kinds)
     return [entry for entry in read(path) if entry.get("kind") in wanted]

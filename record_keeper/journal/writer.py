@@ -1,19 +1,19 @@
-"""Write journal records to JSONL and render them to the terminal log.
+"""Write journal entries to JSONL and render them to the terminal log.
 
 One object owns both halves so they cannot drift: ``write`` serializes the
-record's fields to the file and hands its ``message()`` to the logger.
+entry's fields to the file and hands its ``message()`` to the logger.
 
 The file is never filtered by log level. ``-v`` decides what reaches the
 terminal; a production session still journals every debug-level decision,
 which is the whole reason the journal exists.
 
-A run writes a succession of files rather than one (see ``segments.py``), so
-``rotate`` moves to the next while ``hold``/``commit`` park the records
+A process writes a succession of files rather than one (see ``segments.py``),
+so ``rotate`` moves to the next while ``hold``/``commit`` park the entries
 written before it is known which file they belong to. Which file that is, and
 what it is called, is the segmenter's decision; a journal is told. ``t`` is
-unaffected: one epoch spans the run, so a later file's records simply start
-further from zero, and every ``*_t`` field a record carries stays comparable
-with them.
+unaffected: one origin spans the process, so a later file's entries simply
+start further from zero, and every ``*_t`` field an entry carries stays
+comparable with them.
 """
 
 from __future__ import annotations
@@ -29,16 +29,16 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, cast
 
-from .records import Record
+from .entries import Entry
 
 log = logging.getLogger("record_keeper")
 
 
 @dataclass(frozen=True)
 class _Parked:
-    """A record written during a hold, waiting for a file to be chosen."""
+    """An entry written during a hold, waiting for a file to be chosen."""
 
-    record: Record
+    entry: Entry
     t: float
     # The ``write_once`` key it was written under, which follows it into
     # whichever file it lands in.
@@ -57,16 +57,16 @@ def _encode(value: object) -> object:
     return str(value)
 
 
-def entry(record: Record, *, seq: int, t: float) -> dict[str, Any]:
-    """One record as it appears on a journal line, reserved keys first.
+def line(entry: Entry, *, seq: int, t: float) -> dict[str, Any]:
+    """One entry as it appears on a journal line, reserved keys first.
 
     Fields that are ``None`` are left out rather than written as nulls: they
     mean "not applicable" everywhere in the schema, a reader reaches them
     through ``.get`` either way, and on the level trace — most of a journal's
     bulk — the two always-null telemetry fields are a fifth of each record.
     """
-    fields = {key: value for key, value in asdict(record).items() if value is not None}
-    return {"seq": seq, "t": round(t, 3), "kind": record.kind, **fields}
+    fields = {key: value for key, value in asdict(entry).items() if value is not None}
+    return {"seq": seq, "t": round(t, 3), "kind": entry.kind, **fields}
 
 
 def dumps(line: dict[str, Any]) -> str:
@@ -74,7 +74,7 @@ def dumps(line: dict[str, Any]) -> str:
 
 
 class Journal:
-    """A run's record files, plus their rendering to the log.
+    """A process's entry files, plus their rendering to the log.
 
     Until ``rotate`` opens one it logs only, which is what tests and the
     reporting subcommands get.
@@ -88,15 +88,15 @@ class Journal:
     ):
         self._path: Path | None = None
         self._clock = clock
-        self._epoch = clock()
+        self._origin = clock()
         self._log = logger or log
         # Writes come from the analysis loop, the sink workers and the
-        # collection's refresh worker. A lock rather than a queue: the writes are
+        # collection's fetch worker. A lock rather than a queue: the writes are
         # small and buffered, and it keeps `seq` in emission order.
         self._lock = threading.Lock()
         self._seq = 0
         self._file = None
-        # Records written while which file they belong to is still undecided.
+        # Entries written while which file they belong to is still undecided.
         # None means writing straight through, which is the usual state.
         self._held: list[_Parked] | None = None
         # What `write_once` has already written into the open file.
@@ -108,25 +108,25 @@ class Journal:
 
     def elapsed(self, monotonic: float) -> float:
         """Journal time for a moment already read off the monotonic clock."""
-        return round(monotonic - self._epoch, 3)
+        return round(monotonic - self._origin, 3)
 
-    def write(self, record: Record) -> None:
-        self._write(record, once=None)
+    def write(self, entry: Entry) -> None:
+        self._write(entry, once=None)
 
-    def write_once(self, key: Hashable, record: Record) -> None:
-        """Write ``record`` unless ``key`` has already been written to this file.
+    def write_once(self, key: Hashable, entry: Entry) -> None:
+        """Write ``entry`` unless ``key`` has already been written to this file.
 
         A new file holds nothing of what earlier ones did, so it takes the
-        record again — which is why the key is registered where the record is
-        placed and not before. Registered on the way in, a record parked by a
+        entry again — which is why the key is registered where the entry is
+        placed and not before. Registered on the way in, an entry parked by a
         hold would carry its key into whichever file it landed in while the
         key stayed behind in the one it was written from, so the new file
         would take it a second time.
         """
-        self._write(record, once=key)
+        self._write(entry, once=key)
 
-    def _write(self, record: Record, *, once: Hashable | None) -> None:
-        self._log.log(record.level, "%s", record.message())
+    def _write(self, entry: Entry, *, once: Hashable | None) -> None:
+        self._log.log(entry.level, "%s", entry.message())
         if self._file is None:
             return
         with self._lock:
@@ -134,18 +134,18 @@ class Journal:
                 if once in self._once:
                     return
                 self._once.add(once)
-            t = self._clock() - self._epoch
+            t = self._clock() - self._origin
             if self._held is not None:
-                self._held.append(_Parked(record=record, t=t, once=once))
+                self._held.append(_Parked(entry=entry, t=t, once=once))
                 return
-            self._emit(record, t)
+            self._emit(entry, t)
 
     # -- files ----------------------------------------------------------------
 
     def hold(self) -> None:
-        """Park records rather than writing them, until a file is chosen.
+        """Park entries rather than writing them, until a file is chosen.
 
-        Journaling to a file that a later record may prove to be the wrong
+        Journaling to a file that a later entry may prove to be the wrong
         one is the alternative, and it cannot be taken back.
         """
         with self._lock:
@@ -158,19 +158,19 @@ class Journal:
             self._release()
 
     def rotate(
-        self, path: Path, *, last: Record | None = None, first: Record | None = None
+        self, path: Path, *, last: Entry | None = None, first: Entry | None = None
     ) -> None:
         """Continue in ``path``: close the open file, open that one, and move
-        the held records across.
+        the held entries across.
 
         ``last`` closes out the file being left and ``first`` opens the new
-        one, both written past the hold so they bracket the records rather
+        one, both written past the hold so they bracket the entries rather
         than following them.
         """
         with self._lock:
             if last is not None:
                 self._log.log(last.level, "%s", last.message())
-                self._emit(last, self._clock() - self._epoch)
+                self._emit(last, self._clock() - self._origin)
             if self._file is not None:
                 self._file.close()
             self._seq = 0
@@ -178,7 +178,7 @@ class Journal:
             self._open(path)
             if first is not None:
                 self._log.log(first.level, "%s", first.message())
-                self._emit(first, self._clock() - self._epoch)
+                self._emit(first, self._clock() - self._origin)
             self._release()
 
     def rename(self, path: Path) -> None:
@@ -203,11 +203,11 @@ class Journal:
         self._path = path
         self._file = path.open("a", encoding="utf-8")
 
-    def _emit(self, record: Record, t: float) -> None:
+    def _emit(self, entry: Entry, t: float) -> None:
         if self._file is None:
             return
         self._seq += 1
-        self._file.write(dumps(entry(record, seq=self._seq, t=t)) + "\n")
+        self._file.write(dumps(line(entry, seq=self._seq, t=t)) + "\n")
         self._file.flush()
 
     def _release(self) -> None:
@@ -215,8 +215,8 @@ class Journal:
         for parked in held or ():
             if parked.once is not None:
                 # A rotate emptied the once-keys of the file being left, and
-                # these records are landing in a new one. Their keys belong to
+                # these entries are landing in a new one. Their keys belong to
                 # wherever they end up, or the new file would take the same
-                # record a second time.
+                # entry a second time.
                 self._once.add(parked.once)
-            self._emit(parked.record, parked.t)
+            self._emit(parked.entry, parked.t)

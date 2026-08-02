@@ -33,11 +33,11 @@
 6. POSTs a JSON payload to a webhook on every state transition (optional)
 7. Shows now-playing (track, album, artist, side/track, next track, progress)
    on a Waveshare e-ink panel (optional)
-8. Journals every run, one file per record played, on the audio's own time
+8. Journals every session, one file per record played, on the audio's own time
    base, so a session can be read back later and replayed offline from a
    recorded WAV (optional)
 9. Runs unattended on a Raspberry Pi as a systemd service, reporting readiness
-   and liveness so a hung run gets restarted (optional)
+   and liveness so a hung process gets restarted (optional)
 
 ## Hardware
 
@@ -84,8 +84,8 @@ Discogs credentials.
   transition rules, and when ACR is called
 - [docs/webhook.md](docs/webhook.md) — the payload, its fields, and what it
   guarantees about delivery
-- [docs/journal.md](docs/journal.md) — the session journal every run writes:
-  format, record kinds, message style
+- [docs/journal.md](docs/journal.md) — the session journal every process writes:
+  format, entry kinds, message style
 
 ## Contributing
 

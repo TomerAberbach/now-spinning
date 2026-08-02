@@ -18,7 +18,7 @@ import httpx2
 from .. import journal
 from ..config import WebhookConfig
 from ..http import OwnedClient
-from ..journal import records
+from ..journal import entries
 from ..playback import PlaybackEvent, TrackEnded, TrackIdentified
 from .sinks import EventSink
 
@@ -115,7 +115,7 @@ class WebhookSink(EventSink):
             try:
                 if not await self._deliver(delivery):
                     journal.write(
-                        records.WebhookDropped(
+                        entries.WebhookDropped(
                             event=delivery.event,
                             attempts=self._config.max_retries,
                         )
@@ -132,7 +132,7 @@ class WebhookSink(EventSink):
                 response = await self._http.client.post(url, json=delivery.payload)
                 response.raise_for_status()
                 journal.write(
-                    records.WebhookPosted(event=delivery.event, attempt=attempt)
+                    entries.WebhookPosted(event=delivery.event, attempt=attempt)
                 )
                 return True
             except httpx2.HTTPError:

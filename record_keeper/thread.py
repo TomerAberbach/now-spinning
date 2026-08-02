@@ -38,7 +38,7 @@ def on_the_calling_thread() -> Generator[None]:
     For driving a session on a clock that only moves when it is told to. What
     a replay offloads is pure and fast — building a clip from a dummy source,
     matching one release, recording a duration — and a real thread makes the
-    result depend on how quickly one happened to get scheduled, so a fixture
+    result depend on how quickly one happened to get scheduled, so a example
     stops reproducing to the block. Which is also why the work runs without
     even yielding: the awaits a session gets are the ones it would get anyway.
 

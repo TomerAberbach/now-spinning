@@ -6,7 +6,7 @@ import random
 from typing import TYPE_CHECKING, NamedTuple
 
 from ...config import EinkConfig
-from .display import Band
+from .display import Strip
 from .playing import draw_card
 from .screen import Blank, Card, Drawable, Status
 from .status import draw_status
@@ -19,15 +19,15 @@ if TYPE_CHECKING:
 # value is its index times 85 and ``value >> 6`` recovers the index.
 GRAY_LEVELS = (0, 85, 170, 255)
 
-# Above this a gray counts as paper when the progress band is flattened.
-_BAND_THRESHOLD = 128
+# Above this a gray counts as paper when the progress strip is flattened.
+_STRIP_THRESHOLD = 128
 
 
 class Frame(NamedTuple):
     image: Image
     # The progress bar's rows, refreshable on their own, or None when the
     # frame has no advancing region.
-    progress: Band | None
+    progress: Strip | None
 
 
 class Renderer:
@@ -52,19 +52,19 @@ class Renderer:
         mode, paper = ("L", 255) if gray else ("1", 1)
         image = Image.new(mode, (self._typeset.width, self._typeset.height), paper)
         draw = ImageDraw.Draw(image)
-        band = None
+        strip = None
         match screen:
             case Card():
-                band = draw_card(self._typeset, image, draw, screen)
+                strip = draw_card(self._typeset, image, draw, screen)
             case Status():
                 draw_status(self._typeset, image, draw, screen, self._rng)
             case Blank():
                 pass  # nothing to draw: a white panel has nothing to retain
         if gray:
             _quantize(image)
-            if band is not None:
-                _flatten(image, band)
-        return Frame(image, band)
+            if strip is not None:
+                _flatten(image, strip)
+        return Frame(image, strip)
 
 
 def _quantize(image: Image) -> None:
@@ -73,16 +73,16 @@ def _quantize(image: Image) -> None:
     image.paste(image.point([GRAY_LEVELS[value // step] for value in range(256)]))
 
 
-def _flatten(image: Image, band: Band) -> None:
-    """Reduce the progress band to pure black and white, in place.
+def _flatten(image: Image, strip: Strip) -> None:
+    """Reduce the progress strip to pure black and white, in place.
 
-    The band is the one region a partial refresh writes, and a partial write
+    The strip is the one region a partial refresh writes, and a partial write
     goes into a single RAM bank under the bilevel waveform. A gray there needs
     both banks to disagree, which that waveform would resolve as a change and
-    drive to black or white anyway — so the band is flattened while it is still
+    drive to black or white anyway — so the strip is flattened while it is still
     being composed, and what the panel retains is what the next partial expects.
     """
-    box = band.crop(image.width)
-    strip = image.crop(box)
-    flat = strip.point([0 if v < _BAND_THRESHOLD else 255 for v in range(256)])
+    box = strip.crop(image.width)
+    region = image.crop(box)
+    flat = region.point([0 if v < _STRIP_THRESHOLD else 255 for v in range(256)])
     image.paste(flat, box)

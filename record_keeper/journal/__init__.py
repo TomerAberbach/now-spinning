@@ -1,20 +1,21 @@
-"""The session journal: the primary record of a run.
+"""The session journal: the primary account of a process.
 
-Every run appends JSONL records on the audio's own time base, and the terminal
-log is a rendering of them — nothing is logged that isn't journaled. See
-docs/journal.md for the format and the record kinds.
+Every process appends JSONL entries on the audio's own time base, and the
+terminal log is a rendering of them — nothing is logged that isn't journaled.
+See docs/journal.md for the format and the entry kinds.
 
-Modules write records with ``journal.write(records.SomeThing(...))``. The
+Modules write entries with ``journal.write(entries.SomeThing(...))``. The
 journal is a module-level singleton, the way ``logging`` already is throughout
-this codebase: nearly every module writes records, and threading an instance
+this codebase: nearly every module writes entries, and threading an instance
 through every constructor would be all noise. Unconfigured, it degrades to
 logging only, which is what tests and ``--durations-report`` get.
 
-A run's records are split across a succession of files, one per record played,
+A process's entries are split across a succession of files, one per record
+played,
 and where the boundaries fall is decided from playback: a needle drop, an
 identification, a return to idle. Those arrive here as
 :func:`playback_began`, :func:`identified` and :func:`playback_ended`, in the
-same ambient way a record does, so nothing has to carry a journal around to
+same ambient way an entry does, so nothing has to carry a journal around to
 place one. How the files are opened, held and named stays inside ``writer.py``
 and ``segments.py``.
 """
@@ -28,7 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .records import Record
+from .entries import Entry
 from .segments import JournalSegmenter, NamedRecord
 from .writer import Journal
 
@@ -64,7 +65,7 @@ def configure(
     Returns nothing, deliberately: handing the journal back puts ``hold``,
     ``commit`` and ``rotate`` one call away from every caller, and those are
     the file mechanics the segmenter drives. A caller that reaches them is
-    placing records behind its back.
+    placing entries behind its back.
     """
     global _journal, _segments
     _journal.close()
@@ -103,20 +104,20 @@ def close() -> None:
 
 
 def path() -> Path | None:
-    """The file records are going to, if any."""
+    """The file entries are going to, if any."""
     return _journal.path
 
 
-# -- records ------------------------------------------------------------------
+# -- entries ------------------------------------------------------------------
 
 
-def write(record: Record) -> None:
-    _journal.write(record)
+def write(entry: Entry) -> None:
+    _journal.write(entry)
 
 
-def write_once(key: Hashable, record: Record) -> None:
-    """Write ``record`` unless ``key`` has already been written to this file."""
-    _journal.write_once(key, record)
+def write_once(key: Hashable, entry: Entry) -> None:
+    """Write ``entry`` unless ``key`` has already been written to this file."""
+    _journal.write_once(key, entry)
 
 
 def elapsed(monotonic: float) -> float:
@@ -133,7 +134,7 @@ def playback_began(now: float) -> None:
 
 
 def identified(playing: NamedRecord) -> None:
-    """Settle the hold: what was identified decides which file the held records
+    """Settle the hold: what was identified decides which file the held entries
     land in."""
     if _segments is not None:
         _segments.identified(playing)
@@ -152,6 +153,6 @@ def playback_ended(*, played: bool) -> None:
 
 
 def poll(now: float) -> None:
-    """Settle a hold that has outlasted the identify budget."""
+    """Settle a hold that has outlasted any identification still coming."""
     if _segments is not None:
         _segments.poll(now)

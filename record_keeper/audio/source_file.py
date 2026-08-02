@@ -56,7 +56,7 @@ class FileSource(AudioSource):
         return False
 
     @property
-    def overruns(self) -> int:
+    def dropped_blocks(self) -> int:
         """Nothing to drop: the audio is already in memory."""
         return 0
 

@@ -57,7 +57,7 @@ def test_parse_response_success() -> None:
     assert ident.artist == "Test Artist"
     assert ident.fingerprint_id == "abc123"
     assert ident.play_offset_ms == 45000
-    assert ident.score == 93
+    assert ident.confidence == 93
 
 
 def test_parse_response_no_result() -> None:

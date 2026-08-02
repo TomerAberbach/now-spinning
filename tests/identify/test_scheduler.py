@@ -1,18 +1,18 @@
 """An identify call's lifecycle, driven without a session around it.
 
-The retry budget, deferrals, cool-off and cancellation are exercised through
-a whole session in ``tests/analysis/test_album.py``; what is here is the
-scheduler's own contract — that the schedule holds a clip's own moment and its
-own epoch, and hands back an answer only while the session still believes in
-the record it was asked about.
+The retries, deferrals, cool-off and cancellation are exercised through
+a whole session in ``tests/analyze/test_album.py``; what is here is the
+scheduler's own contract — that the schedule holds a clip's own moment and the
+generation it was stamped with, and hands back an answer only while the
+session still believes in the record it was asked about.
 """
 
 from __future__ import annotations
 
-from record_keeper.catalog.collection import Match
-from record_keeper.catalog.release import TrackRef
+from record_keeper.collection.collection import Match
+from record_keeper.collection.release import TrackRef
 from record_keeper.config import Config
-from record_keeper.epoch import Epoch
+from record_keeper.generation import SessionGeneration
 from record_keeper.identify.identification import (
     Identification,
     Identifier,
@@ -21,10 +21,10 @@ from record_keeper.identify.identification import (
     NoMatch,
 )
 from record_keeper.identify.scheduler import (
-    Answer,
     GaveUp,
+    IdentifyAnswer,
     IdentifyScheduler,
-    Pending,
+    PendingIdentify,
     Retrying,
 )
 
@@ -35,7 +35,7 @@ IDENT = Identification(
     fingerprint_id="x",
     duration_ms=200_000,
     play_offset_ms=4_000,
-    score=90,
+    confidence=90,
 )
 
 
@@ -56,7 +56,7 @@ def scheduler(
     identifier: _Identifier | None = None,
     *,
     match: Match | None = None,
-    epoch: Epoch | None = None,
+    generation: SessionGeneration | None = None,
 ) -> IdentifyScheduler[TrackRef, Match]:
     async def resolve(ident: Identification, prefer: TrackRef | None) -> Match | None:
         return match
@@ -69,18 +69,18 @@ def scheduler(
         identifier or _Identifier(),
         clip=clip,
         resolve=resolve,
-        epoch=epoch or Epoch(),
+        generation=generation or SessionGeneration(),
     )
 
 
-def answered(sched: IdentifyScheduler[TrackRef, Match]) -> Answer[Match]:
+def answered(sched: IdentifyScheduler[TrackRef, Match]) -> IdentifyAnswer[Match]:
     """The answer waiting on the scheduler."""
     answer = sched.take()
     assert answer is not None
     return answer
 
 
-def scheduled(sched: IdentifyScheduler[TrackRef, Match]) -> Pending:
+def scheduled(sched: IdentifyScheduler[TrackRef, Match]) -> PendingIdentify:
     """The identification the scheduler is holding."""
     assert sched.pending is not None
     return sched.pending
@@ -103,26 +103,26 @@ async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
 
 
 async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:
-    epoch = Epoch()
-    sched = scheduler(epoch=epoch)
+    generation = SessionGeneration()
+    sched = scheduler(generation=generation)
     await sched.submit(100.0, prefer=None)
     await settle(sched)
 
-    epoch.bump()  # a needle drop, a seed: whatever was asked about is gone
+    generation.bump()  # a needle drop, a seed: whatever was asked about is gone
 
     assert sched.take() is None
 
 
 async def test_an_answer_about_a_replaced_belief_still_costs_its_call() -> None:
-    # It went out and was paid for. Leaving the budget alone would let a side
+    # It went out, so its attempt counts. Leaving it uncounted would let a side
     # that keeps moving the needle identify forever without reaching the cap.
-    epoch = Epoch()
-    sched = scheduler(epoch=epoch)
+    generation = SessionGeneration()
+    sched = scheduler(generation=generation)
     sched.schedule(0.0, "needle_down")
     await sched.submit(12.0, prefer=None)
     await settle(sched)
 
-    epoch.bump()
+    generation.bump()
     assert sched.take() is None
 
     assert scheduled(sched).attempts == 1
@@ -155,7 +155,7 @@ async def test_nothing_comes_back_before_the_call_does() -> None:
     assert sched.take() is not None
 
 
-async def test_a_rejected_answer_keeps_the_budget_moving() -> None:
+async def test_a_rejected_answer_keeps_the_attempts_moving() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
 
@@ -165,7 +165,7 @@ async def test_a_rejected_answer_keeps_the_budget_moving() -> None:
     assert scheduled(sched).due > 20.0
 
 
-async def test_a_spent_budget_gives_up() -> None:
+async def test_using_every_attempt_gives_up() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
     spent = Config().identify.max_attempts
@@ -193,11 +193,11 @@ async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
     assert interrupted is not None
     sched.resume(50.0, interrupted)
     assert scheduled(sched).attempts == 1
-    assert scheduled(sched).due == 50.0 + Config().audio.sample_s
+    assert scheduled(sched).due == 50.0 + Config().audio.clip_s
 
 
-async def test_an_interrupted_call_is_charged_to_the_budget() -> None:
-    # It went out and was paid for, so a side flapping in and out of quiet
+async def test_an_interrupted_call_counts_its_attempt() -> None:
+    # It went out, so its attempt counts: a side flapping in and out of quiet
     # cannot interrupt and re-schedule forever without reaching the cap.
     sched = scheduler()
     sched.schedule(0.0, "needle_down")

@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping
 
 from . import journal
-from .journal import records
+from .journal import entries
 
 
 class ServiceNotifier:
@@ -67,7 +67,7 @@ class ServiceNotifier:
                 sock.sendall(message.encode("utf-8"))
         except OSError as error:
             # Reporting liveness must never end the process.
-            journal.write(records.ServiceNotifyFailed(error=repr(error)))
+            journal.write(entries.ServiceNotifyFailed(error=repr(error)))
 
 
 def _notify_address(env: Mapping[str, str]) -> str | None:

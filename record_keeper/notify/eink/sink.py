@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from ... import journal
 from ...config import EinkConfig
-from ...journal import records
+from ...journal import entries
 from ...playback import PlaybackEnded, PlaybackEvent, TrackIdentified
 from ...thread import to_thread
 from ..sinks import EventSink
@@ -179,14 +179,14 @@ class EinkSink(EventSink):
         if self._display is None:
             panel = await to_thread(WaveshareDisplay.open, self._config.driver)
             if panel is None:
-                return  # no panel: the sink stays a no-op for the run
+                return  # no panel: the sink stays a no-op for the process
             self._display = (
                 RotatedDisplay(panel, self._config.rotate)
                 if self._config.rotate
                 else panel
             )
         if not shaping_available():
-            journal.write(records.EinkUnshapedText())
+            journal.write(entries.EinkUnshapedText())
         self._renderer = Renderer(
             self._panel.width, self._panel.height, config=self._config
         )
@@ -209,7 +209,7 @@ class EinkSink(EventSink):
                 # left it writing. Leave the panel showing whatever that
                 # refresh ends up drawing rather than closing across it.
                 panel_is_ours = False
-                journal.write(records.EinkCloseSkipped(waited_s=timeout))
+                journal.write(entries.EinkCloseSkipped(waited_s=timeout))
             except Exception:
                 pass  # the worker was already dead; the panel is ours
             self._worker = None
@@ -230,8 +230,8 @@ class EinkSink(EventSink):
         Only an identified track says what is playing, and most events are
         not one — a side end reached through a gap is the gap's successor,
         not the track's. So the last track named stands until another is, and
-        a blank screen ends the run: once the panel clears, nothing carries
-        over to the next record.
+        a blank screen ends that continuity: once the panel clears, nothing
+        carries over to the next record.
         """
         if isinstance(event, TrackIdentified):
             self._last_played = last_played(event.now_playing)
@@ -428,7 +428,7 @@ class EinkSink(EventSink):
             return True
         except Exception as error:
             journal.write(
-                records.EinkRenderFailed(
+                entries.EinkRenderFailed(
                     error=repr(error), traceback=traceback.format_exc()
                 )
             )
@@ -453,24 +453,24 @@ class EinkSink(EventSink):
         return self._clock() - at >= seconds
 
     async def _refresh(self, frame: Frame, screen: Drawable, force: bool) -> None:
-        """Draw the frame, partially where the bar's band is all that moved.
+        """Draw the frame, partially where the bar's strip is all that moved.
 
-        Same track and the bar only grew: advance its band flash-free. A new
+        Same track and the bar only grew: advance its strip flash-free. A new
         track/state, a backward jump, or the ghost-clear cap flashes a clean
         full refresh.
         """
         image = frame.image
-        band = frame.progress
+        strip = frame.progress
         shown = self._painted.screen if self._painted is not None else None
         if (
             not force
-            and band is not None
+            and strip is not None
             and shown is not None
             and content_key(screen) == content_key(shown)
             and _bar_grew(screen, shown)
             and self._partials < self._policy.max_partials
         ):
-            await to_thread(self._panel.render_partial, image, band)
+            await to_thread(self._panel.render_partial, image, strip)
             self._partials += 1
         else:
             await to_thread(self._panel.render_full, image)
@@ -483,7 +483,7 @@ def _is_end_of_side(screen: Screen) -> bool:
 
 def _bar_grew(screen: Screen, shown: Screen) -> bool:
     """Whether the bar only advanced between the two, the one direction a
-    partial refresh of its band stays clean in."""
+    partial refresh of its strip stays clean in."""
     drawing, drawn = bar(screen), bar(shown)
     if drawing is None or drawn is None:
         return False

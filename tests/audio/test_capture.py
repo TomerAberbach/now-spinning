@@ -88,11 +88,11 @@ def test_stream_that_never_delivered_its_first_block_is_stalled(
     assert device.stalled
 
 
-def test_overruns_are_counted_rather_than_logged(clock: FakeClock) -> None:
+def test_dropped_blocks_are_counted_rather_than_logged(clock: FakeClock) -> None:
     device = started_capture(clock)
 
     device._callback(block(4410), 4410, None, "input overflow")
     device._callback(block(4410), 4410, None, None)
     device._callback(block(4410), 4410, None, "input overflow")
 
-    assert device.overruns == 2
+    assert device.dropped_blocks == 2

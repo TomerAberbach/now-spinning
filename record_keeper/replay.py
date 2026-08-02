@@ -3,8 +3,8 @@
 An example (``examples/<album>/data.jsonl``) is a journal: the release's
 tracklist, the level trace, and the ground-truth track starts the journal
 itself cannot hold (see docs/journal.md). Rather than reimplement the analysis
-loop, this drives the production :meth:`Session.run` and stubs only what
-can't run in a test: a virtual clock (``time`` in the session), the
+loop, this drives the production :meth:`Process.run` and stubs only what
+can't run in a test: a virtual clock (``time`` in the process), the
 audio→level boundary (the measurement handed to ``build_album`` returns the
 recorded level for the current virtual moment), the audio source (a dummy —
 its frames only feed the stubbed measurement and the identifier stub), the
@@ -29,11 +29,11 @@ from typing import Any, ParamSpec, TypeAlias, TypeVar
 import numpy as np
 
 from . import thread
-from .analysis.turntable import State
+from .analyze.turntable import TurntableState
 from .audio import Pcm
 from .audio.capture import AudioSource
-from .catalog.collection import InMemoryCollection
-from .catalog.durations import DurationCache, TimedCollection
+from .collection.collection import InMemoryCollection
+from .collection.durations import DurationCache, TimedCollection
 from .config import Config
 from .identify.identification import (
     Identification,
@@ -42,10 +42,10 @@ from .identify.identification import (
     Matched,
     NoMatch,
 )
-from .journal.fixture import Fixture, TruthIdentification, playing_at
+from .journal.example import Example, TruthIdentification, playing_at
 from .notify.sinks import EventDispatcher, EventSink
 from .playback import PlaybackEvent, TrackIdentified
-from .session import Session, build_album
+from .process import Process, build_album
 
 # The replay clock: one mutable cell the driver advances and the stubs read.
 Clock: TypeAlias = "dict[str, float]"
@@ -59,20 +59,20 @@ _SinkT = TypeVar("_SinkT", bound=EventSink)
 class Scripted:
     """Identify calls a caller wants to go badly, keyed by call number.
 
-    The one thing in a replay that no session recorded: a fixture holds what
+    The one thing in a replay that no session recorded: a example holds what
     was played, and this is what a test wants to happen to it — a call that
     matches nothing, a call that comes back too weak to accept.
     """
 
     no_match: set[int] = field(default_factory=set)
-    scores: dict[int, float] = field(default_factory=dict)
+    confidences: dict[int, float] = field(default_factory=dict)
 
 
 class _TruthIdentifier(Identifier):
     """Answers as the session was answered, about whatever is playing at the
     virtual time.
 
-    The example records every answer (``truth.identification``): the scores,
+    The example holds every answer (``truth.identification``): the confidences,
     the albums named, the recording lengths a tracklist lacks, the titles that
     differ, and the asks that matched nothing at all. Those are replayed in the
     order they were given, per track — a track asked about three times answers
@@ -88,24 +88,24 @@ class _TruthIdentifier(Identifier):
     ``scripted`` is the one thing here that no session recorded: a caller
     exercising a recovery path a session didn't happen to exercise says which
     calls fail, and which come back weak. Keyed by call number rather than by
-    track, and kept beside the identifier rather than on the fixture, because
-    a fixture holds what was played and this is what a test wants to happen.
+    track, and kept beside the identifier rather than on the example, because
+    a example holds what was played and this is what a test wants to happen.
     """
 
-    _UNRECORDED_SCORE = 95
+    _UNRECORDED_CONFIDENCE = 95
 
     def __init__(
-        self, clock: Clock, fixture: Fixture, scripted: Scripted | None = None
+        self, clock: Clock, example: Example, scripted: Scripted | None = None
     ):
         self._clock = clock
-        self._fixture = fixture
+        self._example = example
         self._scripted = scripted or Scripted()
         self._asked: dict[str, int] = {}
         self.calls = 0
 
     def _answer(self, position: str) -> TruthIdentification | None:
         """The recorded answer to this ask about ``position``, if any."""
-        recorded = self._fixture.reports_for(position)
+        recorded = self._example.reports_for(position)
         asked = self._asked.get(position, 0)
         self._asked[position] = asked + 1
         if not recorded:
@@ -129,26 +129,26 @@ class _TruthIdentifier(Identifier):
         start by however long the round trip took.
         """
         self.calls += 1
-        fixture = self._fixture
+        example = self._example
         if self.calls in self._scripted.no_match:
             return None
-        truth = playing_at(fixture.track_starts, captured_at)
+        truth = playing_at(example.track_starts, captured_at)
         if truth is None:
             return None
         start, position = truth
-        track = next(t for t in fixture.release.tracks if t.position == position)
+        track = next(t for t in example.release.tracks if t.position == position)
         answer = self._answer(position)
         if answer is not None and not answer.matched:
             return None
-        score = (
-            answer.score
-            if answer is not None and answer.score is not None
-            else self._UNRECORDED_SCORE
+        confidence = (
+            answer.confidence
+            if answer is not None and answer.confidence is not None
+            else self._UNRECORDED_CONFIDENCE
         )
         return Identification(
             title=(answer.title if answer and answer.title else track.title),
-            artist=fixture.release.artist,
-            album=(answer.album if answer and answer.album else fixture.release.title),
+            artist=example.release.artist,
+            album=(answer.album if answer and answer.album else example.release.title),
             fingerprint_id=f"sim-{position}",
             duration_ms=(
                 answer.duration_ms
@@ -156,7 +156,7 @@ class _TruthIdentifier(Identifier):
                 else track.duration_ms
             ),
             play_offset_ms=int((captured_at - start) * 1000),
-            score=self._scripted.scores.get(self.calls, score),
+            confidence=self._scripted.confidences.get(self.calls, confidence),
         )
 
 
@@ -178,11 +178,11 @@ class _SlowIdentifier(_TruthIdentifier):
     def __init__(
         self,
         clock: Clock,
-        fixture: Fixture,
+        example: Example,
         latency_s: float,
         scripted: Scripted | None = None,
     ):
-        super().__init__(clock, fixture, scripted)
+        super().__init__(clock, example, scripted)
         self._latency_s = latency_s
 
     async def identify(self, wav: bytes) -> IdentifyOutcome:
@@ -235,13 +235,13 @@ class _CapturingSink(EventSink):
 
 
 async def drive(
-    fixture: Fixture,
+    example: Example,
     make_sink: Callable[[Clock], _SinkT],
     *,
     durations: DurationCache | None = None,
     identify_latency_s: float = 0.0,
     scripted: Scripted | None = None,
-) -> tuple[_SinkT, _TruthIdentifier, State]:
+) -> tuple[_SinkT, _TruthIdentifier, TurntableState]:
     """Replay an example a block at a time, into ``make_sink``.
 
     Returns ``(sink, identifier, state)`` once the level trace is exhausted.
@@ -252,12 +252,12 @@ async def drive(
     badly.
     """
     clock: Clock = {"now": 0.0}
-    levels = fixture.levels
-    block_s = fixture.block_ms / 1000.0
+    levels = example.levels
+    block_s = example.block_ms / 1000.0
     identifier = (
-        _SlowIdentifier(clock, fixture, identify_latency_s, scripted)
+        _SlowIdentifier(clock, example, identify_latency_s, scripted)
         if identify_latency_s
-        else _TruthIdentifier(clock, fixture, scripted)
+        else _TruthIdentifier(clock, example, scripted)
     )
     sink = make_sink(clock)
 
@@ -280,7 +280,7 @@ async def drive(
             return False
 
         @property
-        def overruns(self) -> int:
+        def dropped_blocks(self) -> int:
             return 0
 
         def start(self) -> None:
@@ -290,8 +290,8 @@ async def drive(
             pass
 
         def read_latest(self, frames: int) -> Pcm:
-            # The recorded levels drive band_rms_dbfs (stubbed); the frame only has
-            # to exist. Exhaust the source once the last level is reached.
+            # The recorded levels drive band_rms_dbfs (stubbed); the audio only
+            # has to exist. Exhaust the source once the last level is reached.
             if _index() >= len(levels) - 1:
                 self._exhausted = True
             return np.zeros((max(1, frames), self.channels), dtype=np.int16)
@@ -302,7 +302,7 @@ async def drive(
     source = _LevelSource()
     # With no cache to write to, exactly the object a session composes without
     # one — so the examples that pass none can't drift from their goldens.
-    base = InMemoryCollection([fixture.release])
+    base = InMemoryCollection([example.release])
     collection = base if durations is None else TimedCollection(base, durations)
     config = Config()
 
@@ -310,7 +310,7 @@ async def drive(
     # the production wiring and not a second one that resembles it.
     # The clock is set to an exact multiple of the block rather than
     # accumulated — accumulating 0.1s drifts and shifts rounded event times.
-    def traced_level(frame: Pcm, rate: int) -> float:
+    def traced_level(block: Pcm, rate: int) -> float:
         return levels[_index()]
 
     album = build_album(
@@ -321,13 +321,13 @@ async def drive(
         EventDispatcher([sink]),
         measure=traced_level,
     )
-    session = Session(config, source, album)
+    process = Process(config, source, album)
 
     with thread.on_the_calling_thread():
-        async with collection, session:
+        async with collection, process:
             for tick in range(len(levels)):
                 clock["now"] = tick * block_s
-                await session.step(clock["now"])
+                await process.step(clock["now"])
                 await _settle()
                 if source.finished:
                     break
@@ -336,7 +336,7 @@ async def drive(
 
 
 async def simulate(
-    fixture: Fixture,
+    example: Example,
     *,
     durations: DurationCache | None = None,
     identify_latency_s: float = 0.0,
@@ -344,7 +344,7 @@ async def simulate(
 ) -> dict[str, Any]:
     """Run one example through the pipeline; return its observable output."""
     sink, identifier, state = await drive(
-        fixture,
+        example,
         _CapturingSink,
         durations=durations,
         identify_latency_s=identify_latency_s,

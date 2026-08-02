@@ -24,7 +24,7 @@ from types import TracebackType
 from typing import Self
 
 from .. import journal
-from ..journal import records
+from ..journal import entries
 from ..playback import PlaybackEvent, TrackIdentified
 
 
@@ -96,7 +96,7 @@ class EventDispatcher:
     async def dispatch(self, event: PlaybackEvent) -> None:
         now_playing = event.now_playing if isinstance(event, TrackIdentified) else None
         journal.write(
-            records.EventDispatched(
+            entries.EventDispatched(
                 event=event.type,
                 at=event.occurred_at.isoformat(),
                 track_position=now_playing.track_position if now_playing else None,
@@ -112,7 +112,7 @@ class EventDispatcher:
     @staticmethod
     def _failed(sink: EventSink, phase: str, error: Exception) -> None:
         journal.write(
-            records.SinkFailed(
+            entries.SinkFailed(
                 sink=type(sink).__name__,
                 phase=phase,
                 error=repr(error),

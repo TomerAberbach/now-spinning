@@ -1,4 +1,4 @@
-# Examples: real-session regression fixtures
+# Examples: real-session regression examples
 
 Every directory but `screens/` is one recorded listening session:
 
@@ -42,8 +42,8 @@ fingerprint's own measurement may overwrite anything, but nothing worked out
 around it
 overwrites a start already marked `manual` or `legacy`.
 
-`truth.identification` is what the identifier actually said, one record per
-answer, replayed in the order it was said: the score it gave, the album it
+`truth.identification` is what the identifier actually said, one entry per
+answer, replayed in the order it was said: the confidence it gave, the album it
 named — not always the one
 on the turntable — a recording length the tracklist lacks (the tracker adopts
 it, and without it the timing model replays disarmed), a title that differs
@@ -53,7 +53,7 @@ never asked about has none, and a replay that asks anyway gets a confident
 match from the tracklist, which is the one invented thing in an example.
 
 A test that needs identification to fail somewhere the session didn't injects
-that on the loaded `Fixture` (`scripted_no_match`, `scripted_scores`). Those are
+that on the loaded `Fixture` (`Scripted.no_match`, `Scripted.confidences`). Those are
 keyed by call number rather than by track, because they are scripted rather
 than recorded.
 

@@ -51,7 +51,7 @@ def test_music_threshold_must_be_louder_than_silence() -> None:
         TurntableConfig(min_music_dbfs=-60.0, max_quiet_dbfs=-55.0)
 
 
-def test_quiet_windows_must_escalate() -> None:
+def test_silence_windows_must_escalate() -> None:
     with pytest.raises(ValidationError):
         TurntableConfig(min_run_out_silence_s=10.0, min_idle_silence_s=8.0)
     with pytest.raises(ValidationError):
@@ -63,11 +63,11 @@ def test_playing_must_be_given_more_patience_than_bare_signal() -> None:
         TurntableConfig(max_needle_down_s=60.0, max_playing_s=45.0)
 
 
-def test_collection_score_bar_cannot_exceed_the_strict_bar() -> None:
+def test_collection_confidence_bar_cannot_exceed_the_strict_bar() -> None:
     with pytest.raises(ValidationError):
-        IdentifyConfig(min_score=50.0, min_score_in_collection=60.0)
+        IdentifyConfig(min_confidence=50.0, min_confidence_in_collection=60.0)
 
 
-def test_ring_must_hold_a_full_sample() -> None:
+def test_ring_must_hold_a_full_clip() -> None:
     with pytest.raises(ValidationError):
-        AudioConfig(sample_s=12.0, ring_s=10.0)
+        AudioConfig(clip_s=12.0, ring_s=10.0)

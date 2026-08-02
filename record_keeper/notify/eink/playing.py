@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from .display import Band
+from .display import Strip
 from .icons import ICON_RECORD, paste_icon
 from .screen import Card, Progress
 from .typeset import (
@@ -28,7 +28,7 @@ _MARK_R = 0.045  # radius of the record mark in the header
 _BAR_HALF = 0.011  # half-height of the progress bar
 
 
-def draw_card(t: Typesetter, image: Image, draw: ImageDraw, card: Card) -> Band | None:
+def draw_card(t: Typesetter, image: Image, draw: ImageDraw, card: Card) -> Strip | None:
     W, H = t.width, t.height
     m = t.sp(8)
 
@@ -37,21 +37,21 @@ def draw_card(t: Typesetter, image: Image, draw: ImageDraw, card: Card) -> Band 
     # Bottom stack first, so the title block knows how much room is left and
     # can shrink to fit instead of overrunning it. The up-next row's space is
     # always reserved so the bar keeps a stable position with or without one.
-    band = None
+    strip = None
     baseline = H - t.sp(4)
     next_font = t.font(SERIF_TEXT, 0.058)
     bottom = baseline - t.text_h(next_font) - t.sp(1)
     _draw_up_next(t, draw, card.up_next, m, W - m, baseline)
     if card.progress is not None:
         progress = _draw_progress(t, draw, card.progress, m, W - m, bottom)
-        band = progress.band
+        strip = progress.strip
         info_bottom = progress.top - t.sp(2)  # clear of the running time
     else:
         info_bottom = bottom - t.sp(2)
 
     info_top = rule_y + t.sp(2)
     _draw_info_block(t, draw, card, m, W - m, info_top, info_bottom)
-    return band
+    return strip
 
 
 def _draw_header(
@@ -183,9 +183,9 @@ def _draw_block(
 
 
 class _ProgressBox(NamedTuple):
-    """Where the progress block ended up: its refresh band, and its top y."""
+    """Where the progress block ended up: its refresh strip, and its top y."""
 
-    band: Band
+    strip: Strip
     top: int
 
 
@@ -199,19 +199,19 @@ def _draw_progress(
 ) -> _ProgressBox:
     """Draw the bar across the column, with the running time above its right end.
 
-    The total sits above the bar rather than beside it because the band is the
+    The total sits above the bar rather than beside it because the strip is the
     one place a partial refresh writes, and a partial write is one bit deep:
     anything inside it is drawn without antialiasing. A bar is rectangles and
     loses nothing that way, but a numeral has curves, and set beside the bar it
     was the one piece of text on the card rendered coarser than the rest. Above
-    the band it is ordinary text again, and the bar gets the whole width.
+    the strip it is ordinary text again, and the bar gets the whole width.
     """
     line_y = bottom - t.sp(2)
     half = round(t.height * _BAR_HALF)
     # An outlined track, not a rule: at offset 0 a bare rule with a short
     # stub on it reads as an artifact, where an empty box reads as a bar
     # waiting to fill. The outline is static, so partial refreshes of the
-    # band only ever grow the fill inside it.
+    # strip only ever grow the fill inside it.
     draw.rectangle([left, line_y - half, right, line_y + half], outline=0, width=2)
     filled = round((right - left) * progress.fraction)
     if filled > 0:
@@ -223,12 +223,12 @@ def _draw_progress(
     dur_h = t.text_h(dur_font)
     dur_y = line_y - half - t.sp(2) - dur_h
     draw.text((right - dur_w, dur_y), duration, font=dur_font, fill=0)
-    # The band is a thin full-width strip around the bar alone. Its padding is
+    # The strip is thin and hugs the bar alone. Its padding is
     # a step narrower than the gap holding the time off the bar, so the strip
     # closes below the numeral however that numeral is measured. The bar just
     # grows, so refreshing this strip never fights a black->white transition.
     pad = t.sp(1)
-    return _ProgressBox(Band(line_y - half - pad, line_y + half + pad), dur_y)
+    return _ProgressBox(Strip(line_y - half - pad, line_y + half + pad), dur_y)
 
 
 def _draw_up_next(

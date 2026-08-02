@@ -43,16 +43,16 @@ class AudioConfig(BaseModel):
     )
     sample_rate: int = Field(default=44_100, gt=0)
     channels: int = Field(default=2, gt=0)
-    block_ms: int = Field(default=100, gt=0)  # analysis frame pulled from the ring
-    sample_s: float = Field(default=12.0, gt=0)  # clip length handed to the identifier
-    ring_s: float = 20.0  # ring buffer capacity (must exceed sample_s)
+    block_ms: int = Field(default=100, gt=0)  # analysis block pulled from the ring
+    clip_s: float = Field(default=12.0, gt=0)  # clip length handed to the identifier
+    ring_s: float = 20.0  # ring buffer capacity (must exceed clip_s)
 
     @field_validator("ring_s")
     @classmethod
-    def ring_must_hold_a_sample(cls, value: float, info: ValidationInfo) -> float:
-        sample = info.data.get("sample_s", 0.0)
-        if value < sample:
-            raise ValueError("ring_s must be >= sample_s")
+    def ring_must_hold_a_clip(cls, value: float, info: ValidationInfo) -> float:
+        clip = info.data.get("clip_s", 0.0)
+        if value < clip:
+            raise ValueError("ring_s must be >= clip_s")
         return value
 
 
@@ -77,7 +77,7 @@ class TurntableConfig(BaseModel):
     min_playing_music_s: float = 1.5  # sustained music before declaring "playing"
     # Music-level peaks at most this far apart still count as one continuous
     # piece of music: quiet ballads reach music level only every second or two,
-    # while a real gap has no music-level frames for max_gap_silence_s.
+    # while a real gap has no music-level blocks for max_gap_silence_s.
     max_music_gap_s: float = 2.0
     min_gap_silence_s: float = 0.5  # sustained quiet before declaring a gap
     max_gap_silence_s: float = 4.0  # quiet past this is more than a gap
@@ -116,7 +116,7 @@ class TurntableConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def quiet_windows_escalate(self) -> TurntableConfig:
+    def silence_windows_escalate(self) -> TurntableConfig:
         """The silence cascade judges gap, then run-out, then stopped/idle;
         each window must be at least as long as the one before it, or later
         stages could never be reached."""
@@ -126,7 +126,7 @@ class TurntableConfig(BaseModel):
             <= self.min_idle_silence_s
         ):
             raise ValueError(
-                "quiet windows must escalate: max_gap_silence_s <= "
+                "silence windows must escalate: max_gap_silence_s <= "
                 "min_run_out_silence_s <= min_idle_silence_s"
             )
         return self
@@ -154,27 +154,28 @@ class IdentifyConfig(BaseModel):
     # Which service is asked, and the credentials for it, come from the
     # environment: nothing here names one.
     timeout_s: float = 10.0
-    min_score: float = 50.0  # match score (0-100) below which we re-identify
-    # Lower score bar when the match is also in the Discogs collection; owning
-    # the record is strong evidence a weak fingerprint is still right. Live
-    # sessions show correct collection-confirmed guesses down to ~31; a wrong
-    # guess almost never fuzzy-matches an owned artist+title anyway.
-    min_score_in_collection: float = 25.0
+    min_confidence: float = 50.0  # match confidence (0-100) below which we re-identify
+    # Lower confidence bar when the match is also in the Discogs collection;
+    # owning the record is strong evidence a weakly accepted identification is
+    # still right. Live sessions show correct collection-confirmed guesses down
+    # to ~31; a wrong guess almost never fuzzy-matches an owned artist+title
+    # anyway.
+    min_confidence_in_collection: float = 25.0
     # Attempts per entry into playing. Enough to span a whole LP track rather
     # than only its first minute: a track whose intro won't fingerprint is
     # otherwise abandoned while minutes of identifiable audio still play. Only
-    # a track that never matches spends the whole budget.
+    # a track that never matches uses every attempt.
     max_attempts: int = Field(default=6, ge=1)
     # Playhead this far past the track's expected end with no gap seen means a
-    # gapless transition was probably missed: re-identify to resync.
+    # segue was probably missed: re-identify to resync.
     max_overrun_s: float = Field(default=10.0, ge=0)
 
-    @field_validator("min_score_in_collection")
+    @field_validator("min_confidence_in_collection")
     @classmethod
     def collection_bar_not_stricter(cls, value: float, info: ValidationInfo) -> float:
-        min_score = info.data.get("min_score")
-        if min_score is not None and value > min_score:
-            raise ValueError("min_score_in_collection must be <= min_score")
+        min_confidence = info.data.get("min_confidence")
+        if min_confidence is not None and value > min_confidence:
+            raise ValueError("min_confidence_in_collection must be <= min_confidence")
         return value
 
 
@@ -186,7 +187,7 @@ class DiscogsConfig(BaseModel):
     username: str | None = None  # legacy single-collection key, merged into usernames
     cache_path: Path = Path("discogs_cache.json")
     cache_ttl_hours: float = 24.0
-    # Floor between the targeted re-fetches an unrecognized record triggers.
+    # Floor between the targeted fetches an unrecognized record triggers.
     # A record that isn't in anyone's collection (a friend's, a borrowed one)
     # would otherwise ask Discogs again on every track it fails to match.
     min_additions_interval_s: float = Field(default=3600.0, ge=0)
@@ -254,9 +255,10 @@ class JournalConfig(BaseModel):
     being there for the session nobody planned to debug.
     """
 
-    # Whether records are written to JSONL files. The terminal is not on this
-    # switch: every record renders there either way, and `-v` is what decides
-    # which ones. Off leaves a run that says what it is doing and keeps nothing.
+    # Whether entries are written to JSONL files. The terminal is not on this
+    # switch: every entry renders there either way, and `-v` is what decides
+    # which ones. Off leaves a process that says what it is doing and keeps
+    # nothing.
     enabled: bool = False
     dir: Path = Path("journals")
     # One journal per record played. Oldest are deleted past this many, at

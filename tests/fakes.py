@@ -1,4 +1,4 @@
-"""The stubs a session is built from, and a builder that holds them.
+"""The stubs a process is built from, and a builder that holds them.
 
 An album is composed of a state machine, a playhead, an identify schedule and
 a collection. A test that wants to start from the middle of a side has to say
@@ -15,20 +15,20 @@ from typing import Any, cast
 import httpx2
 import numpy as np
 
-from record_keeper.analysis.album import Album, collection_resolver
-from record_keeper.analysis.audio import AudioSourceSignal
-from record_keeper.analysis.rematch import HeldIdentification
-from record_keeper.analysis.reporting import PlaybackReporter
-from record_keeper.analysis.spans import DurationObserver
-from record_keeper.analysis.tracker import Tracker
-from record_keeper.analysis.turntable import StateMachine
+from record_keeper.analyze.album import Album, collection_resolver
+from record_keeper.analyze.audio import AudioSourceSignal
+from record_keeper.analyze.playhead import Playhead
+from record_keeper.analyze.rematch import HeldIdentification
+from record_keeper.analyze.report import PlaybackReporter
+from record_keeper.analyze.spans import DurationObserver
+from record_keeper.analyze.turntable import StateMachine
 from record_keeper.audio import Pcm
 from record_keeper.audio.capture import AudioSource
-from record_keeper.catalog.collection import InMemoryCollection, Match
-from record_keeper.catalog.durations import DurationCache
-from record_keeper.catalog.release import TrackRef
+from record_keeper.collection.collection import InMemoryCollection, Match
+from record_keeper.collection.durations import DurationCache
+from record_keeper.collection.release import TrackRef
 from record_keeper.config import Config, IdentifyConfig
-from record_keeper.epoch import Epoch
+from record_keeper.generation import SessionGeneration
 from record_keeper.identify.acrcloud import AcrClient
 from record_keeper.identify.identification import (
     Identification,
@@ -80,7 +80,7 @@ def now_playing_of(sink: FakeSink, index: int) -> NowPlayingSnapshot:
 
 
 class FakeSource(AudioSource):
-    """An AudioSource whose frames only have to exist."""
+    """An AudioSource whose audio only has to exist."""
 
     sample_rate = 8_000
     channels = 1
@@ -94,7 +94,7 @@ class FakeSource(AudioSource):
         return False
 
     @property
-    def overruns(self) -> int:
+    def dropped_blocks(self) -> int:
         return 0
 
     def start(self) -> None:
@@ -140,7 +140,7 @@ class SilentSource(AudioSource):
         return self._stalled
 
     @property
-    def overruns(self) -> int:
+    def dropped_blocks(self) -> int:
         return 0
 
     def start(self) -> None:
@@ -248,9 +248,9 @@ class AlbumUnderTest:
 
     album: Album
     machine: StateMachine
-    tracker: Tracker
+    playhead: Playhead
     identify: IdentifyScheduler[TrackRef, Match]
-    epoch: Epoch
+    generation: SessionGeneration
     collection: FakeCollection
     identifier: FakeIdentifier
     source: AudioSource
@@ -272,7 +272,7 @@ def album(
 ) -> AlbumUnderTest:
     """Compose an album from stubs, keeping every piece.
 
-    Mirrors ``session.build_album``, but built out rather than called, because
+    Mirrors ``process.build_album``, but built out rather than called, because
     what a test needs is the collaborators and not just the album.
     """
     if events is None:
@@ -283,32 +283,32 @@ def album(
     identifier = identifier or FakeIdentifier(ident)
     source = source or FakeSource()
     machine = StateMachine(config.turntable, AudioSourceSignal(config, source))
-    tracker = Tracker()
-    epoch = Epoch()
+    playhead = Playhead()
+    generation = SessionGeneration()
     resolve = collection_resolver(collection, config)
     identify = IdentifyScheduler[TrackRef, Match](
         config,
         identifier,
         clip=machine.clip,
         resolve=resolve,
-        epoch=epoch,
+        generation=generation,
     )
     album = Album(
         config,
         machine,
-        tracker,
+        playhead,
         identify,
-        HeldIdentification(collection, resolve=resolve, epoch=epoch),
+        HeldIdentification(collection, resolve=resolve, generation=generation),
         DurationObserver(collection),
-        PlaybackReporter(events, tracker),
-        epoch,
+        PlaybackReporter(events, playhead),
+        generation,
     )
     return AlbumUnderTest(
         album=album,
         machine=machine,
-        tracker=tracker,
+        playhead=playhead,
         identify=identify,
-        epoch=epoch,
+        generation=generation,
         collection=collection,
         identifier=identifier,
         source=source,

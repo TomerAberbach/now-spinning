@@ -7,8 +7,8 @@ contract is small and stable.
 "Nothing matched" and "the service is refusing us" arrive the same way — a
 status code in an otherwise-fine 200 response — and only the first is a normal
 part of playing records. Rejections are logged for what they are and put the
-client on a cool-off, so an exhausted quota or a rotated key doesn't spend
-every track's whole identify budget on calls that cannot succeed.
+client on a cool-off, so an exhausted quota or a rotated key doesn't use up
+every track's identify attempts on calls that cannot succeed.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import httpx2
 from .. import journal
 from ..config import IdentifyConfig
 from ..http import OwnedClient
-from ..journal import records
+from ..journal import entries
 from .identification import (
     ClipUnusable,
     Identification,
@@ -50,7 +50,7 @@ _SIGNATURE_VERSION = "1"
 _SUCCESS = 0
 _NO_RESULT = 1001
 # Codes for audio ACR couldn't work with (unusable recording, no fingerprint).
-# Ours to fix by sampling again, so they don't trigger a cool-off.
+# Ours to fix with a fresh clip, so they don't trigger a cool-off.
 _AUDIO_REJECTED = frozenset({2004, 2005, 3014})
 # Stands in for the status code of a response too malformed to carry one.
 _NO_CODE = -1
@@ -153,7 +153,7 @@ def parse_response(payload: dict[str, Any]) -> Identification | None:
         fingerprint_id=music.get("acrid"),
         duration_ms=music.get("duration_ms"),
         play_offset_ms=music.get("play_offset_ms"),
-        score=music.get("score"),
+        confidence=music.get("score"),  # "score" is ACR's name on the wire
     )
 
 
@@ -269,7 +269,7 @@ class AcrClient(Identifier):
         started: float, *, matched: bool, raw: dict[str, Any]
     ) -> None:
         journal.write(
-            records.IdentifyResponse(
+            entries.IdentifyResponse(
                 matched=matched,
                 latency_ms=int((time.monotonic() - started) * 1000),
                 raw=raw,
@@ -286,7 +286,7 @@ class AcrClient(Identifier):
         not ask again.
         """
         journal.write(
-            records.IdentifyRefused(code=code, detail=message, cool_off_s=_COOL_OFF_S)
+            entries.IdentifyRefused(code=code, detail=message, cool_off_s=_COOL_OFF_S)
         )
         self._cool_off_until = time.monotonic() + _COOL_OFF_S
         self._refused_code = code

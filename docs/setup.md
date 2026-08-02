@@ -191,9 +191,9 @@ to open.
 
 ## Debugging a past session
 
-Every run writes a session journal: one JSONL record per thing that happened,
+Every process writes session journals: one JSONL entry per thing that happened,
 on the audio's own time base, including every ACR request and response and
-every decision the tracker made. The journal ignores the log level, so a
+every decision the playhead made. The journal ignores the log level, so a
 session that misbehaved can be diagnosed after the fact. Pull the newest one
 off the Pi:
 
@@ -202,7 +202,7 @@ scp "pi@record-keeper.local:record-keeper/journals/$(
   ssh pi@record-keeper.local ls -t record-keeper/journals | head -1)" .
 ```
 
-See [journal.md](journal.md) for the record kinds. `jq -r 'select(.kind != "levels")'` gives
+See [journal.md](journal.md) for the entry kinds. `jq -r 'select(.kind != "levels")'` gives
 a readable session summary.
 
 `pi-setup` enables persistent journald storage, so the terminal logs remain
@@ -219,7 +219,7 @@ timestamps, and `-b` limits to the current boot.
 The journal reconstructs everything but the audio. To answer a question
 about the level measurement itself, or about what ACR was given, record the
 next session with `--record` as in step 6. That WAV replays offline through
-`--file`, and can become a regression fixture (see `examples/readme.md`).
+`--file`, and can become a regression example (see `examples/readme.md`).
 
 ## Updating later
 

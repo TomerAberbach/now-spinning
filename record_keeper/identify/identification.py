@@ -11,7 +11,8 @@ fingerprint are both answers about the audio, and asking again with fresh
 audio is the right response to either. A refusal is not about the audio at
 all — a spent quota, a rotated key — so asking again with anything changes
 nothing until it lifts. A call that never arrived is a third thing again.
-Flattening these into one "no answer" is what makes a budget leak.
+Flattening these into one "no answer" is what makes attempts leak: one gets
+counted against a call that reached no fingerprint at all.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ class Identification:
     fingerprint_id: str | None
     duration_ms: int | None
     play_offset_ms: int | None
-    score: float | None
+    confidence: float | None
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ class NoMatch:
 class ClipUnusable:
     """The service could not fingerprint the clip.
 
-    An answer about the audio, not about us: ours to fix by sampling again.
+    An answer about the audio, not about us: ours to fix with a fresh clip.
     """
 
     code: int

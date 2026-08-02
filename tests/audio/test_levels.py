@@ -89,7 +89,7 @@ def test_band_level_of_empty_frame_returns_floor() -> None:
 def test_noise_floor_drops_quickly_to_quiet_minimum() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0, attack=0.5)
     tracker.update(-60.0)
-    # First quiet sample initializes the floor exactly.
+    # First quiet level initializes the floor exactly.
     assert tracker.floor_dbfs == -60.0
     tracker.update(-70.0)
     # A lower quiet level pulls the floor down fast (attack).

@@ -25,7 +25,7 @@ from . import Pcm, frames_for
 _STALL_AFTER_S = 5.0
 
 
-class AudioStalled(RuntimeError):
+class AudioStalledError(RuntimeError):
     """The capture device stopped delivering audio."""
 
 
@@ -54,7 +54,7 @@ class AudioSource(ABC):
 
     @property
     @abstractmethod
-    def overruns(self) -> int:
+    def dropped_blocks(self) -> int:
         """Blocks the source has reported dropping (always 0 offline)."""
         ...
 
@@ -159,7 +159,7 @@ class DeviceCapture(AudioSource):
         # reported. Both are written on the callback thread and read on the
         # analysis loop; single stores of an int/float need no lock.
         self._last_block_at: float | None = None
-        self._overruns = 0
+        self._dropped_blocks = 0
 
     @staticmethod
     def resolve_device(name: str | None) -> int | None:
@@ -191,7 +191,7 @@ class DeviceCapture(AudioSource):
         if status:
             # Overflows/underruns are non-fatal; the ring drops history. Only
             # counted here — the callback thread must not touch the log.
-            self._overruns += 1
+            self._dropped_blocks += 1
         self._last_block_at = self._clock()
         self._ring.write(indata)
         if self._on_block is not None:
@@ -203,8 +203,8 @@ class DeviceCapture(AudioSource):
         return False
 
     @property
-    def overruns(self) -> int:
-        return self._overruns
+    def dropped_blocks(self) -> int:
+        return self._dropped_blocks
 
     @property
     def stalled(self) -> bool:
