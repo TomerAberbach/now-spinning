@@ -1,4 +1,10 @@
-"""Config validation: cross-field invariants that would break detection."""
+"""Config validation: cross-field invariants that would break detection.
+
+Plus what loading one does beyond validating it: the config file's directory is
+the install, so every path in it and the secrets beside it resolve there.
+"""
+
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -11,6 +17,7 @@ from now_spinning.config import (
     JournalConfig,
     TurntableConfig,
     WebhookConfig,
+    load_config,
 )
 
 
@@ -71,3 +78,64 @@ def test_collection_confidence_bar_cannot_exceed_the_strict_bar() -> None:
 def test_ring_must_hold_a_full_clip() -> None:
     with pytest.raises(ValidationError):
         AudioConfig(clip_s=12.0, ring_s=10.0)
+
+
+def install_at(directory: Path, config: str = "", env: str = "") -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "config.toml"
+    path.write_text(config, encoding="utf-8")
+    (directory / ".env").write_text(env, encoding="utf-8")
+    return path
+
+
+def test_a_relative_path_lands_beside_the_config(tmp_path: Path) -> None:
+    path = install_at(tmp_path, '[journal]\ndir = "journals"\n')
+
+    config = load_config(path)
+
+    assert config.journal.dir == tmp_path / "journals"
+
+
+def test_an_absolute_path_is_left_where_it_points(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere" / "discogs_cache.json"
+    path = install_at(tmp_path, f'[discogs]\ncache_path = "{elsewhere}"\n')
+
+    config = load_config(path)
+
+    assert config.discogs.cache_path == elsewhere
+
+
+def test_secrets_come_from_the_env_beside_the_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DISCOGS_TOKEN", raising=False)
+    install_at(tmp_path, env="DISCOGS_TOKEN=beside-another-config\n")
+    path = install_at(tmp_path / "away", env="DISCOGS_TOKEN=the-one-that-applies\n")
+
+    config = load_config(path)
+
+    assert config.secrets.discogs_token == "the-one-that-applies"
+
+
+def test_the_working_directory_is_not_where_the_install_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DISCOGS_TOKEN", raising=False)
+    install_at(tmp_path, env="DISCOGS_TOKEN=the-one-that-applies\n")
+    started_from = tmp_path / "started_from"
+    install_at(started_from, env="DISCOGS_TOKEN=not-this-one\n")
+    monkeypatch.chdir(started_from)
+
+    config = load_config(tmp_path / "config.toml")
+
+    assert config.discogs.cache_path == tmp_path / "discogs_cache.json"
+    assert config.secrets.discogs_token == "the-one-that-applies"
+
+
+def test_the_environment_still_wins_over_the_env_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = install_at(tmp_path, env="DISCOGS_TOKEN=from-the-file\n")
+    monkeypatch.setenv("DISCOGS_TOKEN", "from-the-environment")
+
+    assert load_config(path).secrets.discogs_token == "from-the-environment"

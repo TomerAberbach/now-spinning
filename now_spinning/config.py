@@ -2,18 +2,24 @@
 
 Non-secret settings live in ``config.toml`` (sections ``[audio]``,
 ``[identify]``, ``[discogs]``, ``[webhook]``, ``[turntable]``, ``[eink]``,
-``[journal]``). Secrets come from the environment or ``.env``
+``[journal]``). Secrets come from the environment or the ``.env`` beside it
 (``ACR_ACCESS_KEY``, ``ACR_ACCESS_SECRET``, ``ACR_HOST``, ``DISCOGS_TOKEN``),
 which is also where the identification service is named at all. Everything is
 validated up front so a misconfigured Pi fails loudly at startup instead of
 silently mis-detecting playback.
 
+The config file's directory is the whole of the install: a relative path in it
+(a cache, the journal directory) is resolved against that directory rather than
+against the working directory, and the secrets are read from the ``.env``
+beside it. So a service started from anywhere writes beside the config file it
+was given, and an install amounts to that directory.
+
 Every optional feature is switched by its section's ``enabled``, and nothing
 else turns a section off: a setting left unset is a default, never a disabled
 feature. All of them default off, so a section a config doesn't mention costs
 nothing and a feature can't run on settings nobody wrote down;
-``config.example.toml`` carries the recommended set to turn on. Options *within*
-a section keep their own idiom — a bool of their own (``grayscale``,
+``config.example.toml`` contains the recommended set to turn on. Options
+*within* a section keep their own idiom — a bool of their own (``grayscale``,
 ``levels``) or a zero that means off (``min_progress_refresh_s``). A tunable is
 named for the bound it sets, ``min_`` or ``max_``, with its unit as the suffix.
 """
@@ -24,7 +30,6 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
 from pydantic import (
     BaseModel,
     Field,
@@ -36,6 +41,10 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from . import __version__
+
+# What a config file is called when nobody says otherwise, in the directory the
+# command was run from.
+DEFAULT_CONFIG_NAME = "config.toml"
 
 
 class AudioConfig(BaseModel):
@@ -291,9 +300,7 @@ class Secrets(BaseSettings):
     once, in :func:`load_config`.
     """
 
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file_encoding="utf-8", extra="ignore")
 
     acr_access_key: str = ""
     acr_access_secret: str = ""
@@ -301,9 +308,16 @@ class Secrets(BaseSettings):
     discogs_token: str = ""
 
     @staticmethod
-    def from_environment() -> Secrets:
-        """Whatever the environment and ``.env`` have to say."""
-        return Secrets()
+    def from_environment(env_file: Path) -> Secrets:
+        """Whatever the environment and the named ``.env`` have to say.
+
+        The file is named rather than searched for, because the one that
+        applies is the one beside the config file rather than one in whatever
+        directory the service was started from.
+        """
+        # `_env_file` is pydantic-settings' own init argument, and a type
+        # checker sees only the fields it synthesizes an __init__ from.
+        return Secrets(_env_file=env_file)  # pyright: ignore[reportCallIssue]
 
 
 class Config(BaseModel):
@@ -329,7 +343,7 @@ class Config(BaseModel):
         return self.model_dump(mode="json", exclude={"secrets"})
 
 
-def load_config(config_path: str | Path = "config.toml") -> Config:
+def load_config(config_path: str | Path = DEFAULT_CONFIG_NAME) -> Config:
     """Load and validate configuration from ``config.toml`` + environment.
 
     The one place the environment is read: everywhere else a ``Config`` is
@@ -338,9 +352,7 @@ def load_config(config_path: str | Path = "config.toml") -> Config:
     Raises ``FileNotFoundError`` if the TOML file is missing and
     ``pydantic.ValidationError`` on any invalid value.
     """
-    load_dotenv()
-
-    path = Path(config_path)
+    path = Path(config_path).resolve()
     if not path.exists():
         raise FileNotFoundError(
             f"Config file not found: {path}. Copy config.example.toml to {path}."
@@ -349,4 +361,21 @@ def load_config(config_path: str | Path = "config.toml") -> Config:
     with path.open("rb") as handle:
         raw = tomllib.load(handle)
 
-    return Config(**raw, secrets=Secrets.from_environment())
+    config = Config(**raw, secrets=Secrets.from_environment(path.parent / ".env"))
+    _root_paths_at(config, path.parent)
+    return config
+
+
+def _root_paths_at(config: Config, directory: Path) -> None:
+    """Resolve every path setting against the config file's directory.
+
+    ``Path.__truediv__`` returns an absolute operand unchanged, so a setting
+    naming an absolute path is left where it points.
+    """
+    config.discogs.cache_path = directory / config.discogs.cache_path
+    config.discogs.durations_cache_path = (
+        directory / config.discogs.durations_cache_path
+    )
+    config.journal.dir = directory / config.journal.dir
+    if config.eink.font_path is not None:
+        config.eink.font_path = directory / config.eink.font_path

@@ -47,7 +47,9 @@ now_spinning/
                      # only the boundaries (clock, the level measurement, the
                      # source, ACR, the Discogs fetch). In the package rather
                      # than in tests/, because export_example.py runs it too
-  config.py          # pydantic-settings: config.toml + .env, validated at startup
+  config.py          # pydantic-settings: config.toml + the .env beside it,
+                     # validated at startup, with every path in it resolved
+                     # against the config file's own directory
   service.py         # what the service manager is told: sd_notify readiness,
                      # watchdog pings, and holding the start deadline open
                      # across the cold-cache collection fetch (all no-ops
@@ -178,6 +180,14 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
 - **Secrets are stored in `.env` only** (`ACR_*`, `DISCOGS_TOKEN`).
   `config.toml` holds non-secret settings. Both are gitignored. Copy from the
   `*.example` files.
+- **The config file's directory is the whole of the install** (`config.py`'s
+  `_root_paths_at`). A relative path in the config (a cache, the journal
+  directory) is resolved against the config file's own directory rather than
+  against whatever directory the service was started from, and the secrets are
+  read from the `.env` beside it rather than from an ambient one. So an install
+  is the directory the config sits in, and a new path setting must be rooted
+  there like the others. A path setting that is already absolute is left where
+  it points, so rooting every one of them is safe.
 - **The panel drivers come from `waveshare-epaper`** (`pyproject.toml`).
   Waveshare publishes their own to no index, so the `eink` extra takes a
   redistribution of the same files, pinned because it is a snapshot of

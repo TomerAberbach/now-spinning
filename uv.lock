@@ -304,7 +304,6 @@ dependencies = [
     { name = "numpy", version = "2.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
-    { name = "python-dotenv" },
     { name = "sounddevice" },
 ]
 
@@ -337,7 +336,6 @@ requires-dist = [
     { name = "pillow", marker = "extra == 'eink'", specifier = ">=10" },
     { name = "pydantic", specifier = ">=2.5" },
     { name = "pydantic-settings", specifier = ">=2.1" },
-    { name = "python-dotenv", specifier = ">=1.0" },
     { name = "sounddevice", specifier = ">=0.4" },
     { name = "spidev", marker = "sys_platform == 'linux' and extra == 'eink'" },
     { name = "waveshare-epaper", marker = "sys_platform == 'linux' and extra == 'eink'", specifier = "==1.4.0" },
