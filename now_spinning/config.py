@@ -12,13 +12,13 @@ The config file's directory is the whole of the install: a relative path in it
 (a cache, the journal directory) is resolved against that directory rather than
 against the working directory, and the secrets are read from the ``.env``
 beside it. So a service started from anywhere writes beside the config file it
-was given, and an install amounts to that directory.
+was given. An install amounts to the directory ``now-spinning init`` writes.
 
 Every optional feature is switched by its section's ``enabled``, and nothing
 else turns a section off: a setting left unset is a default, never a disabled
 feature. All of them default off, so a section a config doesn't mention costs
 nothing and a feature can't run on settings nobody wrote down;
-``config.example.toml`` contains the recommended set to turn on. Options
+``templates/config.toml`` contains the recommended set to turn on. Options
 *within* a section keep their own idiom — a bool of their own (``grayscale``,
 ``levels``) or a zero that means off (``min_progress_refresh_s``). A tunable is
 named for the bound it sets, ``min_`` or ``max_``, with its unit as the suffix.
@@ -355,7 +355,7 @@ def load_config(config_path: str | Path = DEFAULT_CONFIG_NAME) -> Config:
     path = Path(config_path).resolve()
     if not path.exists():
         raise FileNotFoundError(
-            f"Config file not found: {path}. Copy config.example.toml to {path}."
+            f"Config file not found: {path}. Run `now-spinning init` to write one."
         )
 
     with path.open("rb") as handle:

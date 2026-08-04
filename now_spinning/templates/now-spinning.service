@@ -19,17 +19,19 @@ WatchdogSec=60
 TimeoutStartSec=60
 # A backstop, not a working limit: the ring buffer and caches are all bounded.
 MemoryMax=512M
-# Adjust User/paths to your Pi. The user must be in the "audio" group.
-User=pi
-WorkingDirectory=/home/pi/now-spinning
-# uv runs the app inside the project's managed virtualenv.
-ExecStart=/home/pi/.local/bin/uv run now-spinning --config config.toml
+# `now-spinning service-unit` fills in the user, the executable and the config
+# path from the install it was run from. The user must be in the "audio" group.
+User=@USER@
+# The caches and the journals are resolved against the config file, so the
+# service needs no working directory of its own.
+ExecStart=@EXECUTABLE@ --config @CONFIG@
 Restart=always
 RestartSec=5
 # An appliance keeps trying: a device left unplugged for a week must still come
 # back when it is plugged in, rather than leaving the unit failed.
 StartLimitIntervalSec=0
-# Secrets are read from the project's .env; no need to duplicate them here.
+# Secrets are read from the .env beside the config file; no need to duplicate
+# them here.
 
 [Install]
 WantedBy=multi-user.target

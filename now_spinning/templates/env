@@ -1,4 +1,5 @@
-# Secrets for Now Spinning. Copy to .env and fill in. Never commit .env.
+# Secrets for Now Spinning, written here by `now-spinning init`. Fill them in.
+# They are read from this file alone, the one beside config.toml.
 
 # ACRCloud Identification project credentials (console.acrcloud.com).
 ACR_ACCESS_KEY=your-acr-access-key

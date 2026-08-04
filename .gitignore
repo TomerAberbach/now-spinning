@@ -1,12 +1,15 @@
 .venv/
 __pycache__/
 *.pyc
-.env
-config.toml
-discogs_cache.json
-durations_cache.json
 *.wav
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
-journals/
+
+# What a session run from the repo root writes. Anchored to the root, so the
+# starting config shipped in now_spinning/templates/ stays tracked.
+/.env
+/config.toml
+/discogs_cache.json
+/durations_cache.json
+/journals/

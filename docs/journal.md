@@ -149,7 +149,7 @@ example. See below.
 
 ## What to leave on, and what not to
 
-**The files are worth leaving on**, which is why `config.example.toml` ships
+**The files are worth leaving on**, so the starting config ships
 `[journal] enabled = true`. They cost roughly 350 KB for a record played against
 the ~400 MB of a WAV, and they are there for the session nobody planned to
 debug. The switch is about the files alone: entries render to the terminal

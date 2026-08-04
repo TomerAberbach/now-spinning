@@ -8,6 +8,7 @@ import signal
 import sys
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import __version__, journal
@@ -22,9 +23,10 @@ from .collection.durations import (
     format_report,
 )
 from .collection.fetch import FetchingCollection
-from .config import Config, load_config
+from .config import DEFAULT_CONFIG_NAME, Config, load_config
 from .identify.acrcloud import AcrClient
 from .identify.identification import Identifier
+from .install import service_unit, write_starting_files
 from .journal import entries
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
@@ -36,11 +38,72 @@ if TYPE_CHECKING:
 
 
 def main(argv: list[str] | None = None) -> int:
-    return asyncio.run(_main(argv))
-
-
-async def _main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.command is not None:
+        return _run_command(args)
+    return asyncio.run(_main(args))
+
+
+def _run_command(args: Args) -> int:
+    """Run a subcommand: what someone does to an install, not with one.
+
+    None of them touches a session, so none of them starts a loop, opens a
+    journal or reads a config.
+    """
+    config_path = Path(args.config)
+    if args.command == "init":
+        return _init(config_path)
+    return _service_unit(config_path)
+
+
+def _service_unit(config_path: Path) -> int:
+    """Print the systemd unit for the install at ``config_path``.
+
+    The config must already be there. The unit restarts the service forever
+    under no start limit, so a unit naming a path nobody wrote a config to
+    crash-loops on startup. Refusing here reports that before the unit is
+    installed.
+    """
+    if not config_path.exists():
+        print(
+            f"No config at {config_path.resolve()}. "
+            f"Run: now-spinning init --config {config_path}",
+            file=sys.stderr,
+        )
+        return 1
+    print(service_unit(config_path))
+    return 0
+
+
+def _init(config_path: Path) -> int:
+    written = write_starting_files(config_path)
+    for path in written:
+        print(f"Wrote {path}")
+    if not written:
+        print(f"Nothing to write: {config_path.parent} already has both files")
+        return 0
+    print(
+        "Fill in .env (ACR_* and DISCOGS_TOKEN) and edit the config, "
+        f"then run: {_how_to_run(config_path)}"
+    )
+    return 0
+
+
+def _how_to_run(config_path: Path) -> str:
+    """The command that starts a session against this config.
+
+    A config file under its default name is found by running from its own
+    directory, and that is how the docs have it. A file under any other name
+    must be named on the command line.
+    """
+    if config_path.name != DEFAULT_CONFIG_NAME:
+        return f"now-spinning --config {config_path}"
+    if config_path.parent.resolve() == Path.cwd():
+        return "now-spinning"
+    return f"cd {config_path.parent} && now-spinning"
+
+
+async def _main(args: Args) -> int:
     _configure_logging(args.verbose)
     started_at = datetime.now(UTC)
     config = load_config(args.config)

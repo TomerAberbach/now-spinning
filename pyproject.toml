@@ -92,6 +92,10 @@ known-first-party = ["now_spinning", "tests"]
 version = { attr = "now_spinning.__version__" }
 
 [tool.setuptools.package-data]
+# The starting config, the secrets stub and the service unit `now-spinning
+# init` and `service-unit` write out. They ship in the wheel because an install
+# from an index has no checkout to copy them from.
+"now_spinning" = ["templates/*"]
 "now_spinning.notify.eink" = ["fonts/*.ttf", "fonts/*.txt", "images/*.png"]
 
 [tool.setuptools.packages.find]

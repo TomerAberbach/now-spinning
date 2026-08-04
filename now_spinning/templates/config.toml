@@ -1,5 +1,8 @@
-# Now Spinning configuration. Copy to config.toml and edit.
-# Secrets go in .env (see .env.example), not here.
+# Now Spinning configuration, written here by `now-spinning init`.
+# Secrets go in the .env beside it, not here.
+#
+# Every path below is resolved against this file's directory, so the caches and
+# the journals are written beside it wherever the service is started from.
 #
 # Every optional feature is turned on by its section's `enabled`, and they
 # default off, so this file is the recommendation of what to turn on rather than
@@ -11,7 +14,7 @@
 
 [audio]
 # Substring matched against input device names. Omit this line to use the system
-# default input. Find names with `uv run python -m sounddevice`.
+# default input. Find names with `python -m sounddevice`.
 device = "USB Audio"
 sample_rate = 44100
 channels = 2
@@ -85,8 +88,8 @@ backoff_base_s = 1.0
 [eink]
 # Now-playing display on a Waveshare e-ink panel. When enabled, an unwired
 # panel or a missing driver leaves the display off, and the rest of the app
-# runs unaffected. `pi-setup` installs the render dep and driver. Set
-# enabled = false here (or run it with --no-eink) to leave the display off.
+# runs unaffected. It needs the `eink` extra and Waveshare's driver, which
+# docs/setup.md covers installing. Set enabled = false to leave the display off.
 enabled = true
 driver = "epd13in3k"   # Waveshare's driver module for the panel (13.3" mono HAT)
 rotate = 0             # 0/90/180/270 to match how the panel is mounted

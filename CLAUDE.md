@@ -50,6 +50,15 @@ now_spinning/
   config.py          # pydantic-settings: config.toml + the .env beside it,
                      # validated at startup, with every path in it resolved
                      # against the config file's own directory
+  install.py         # what an install is made of rather than what a session
+                     # does: `init` writing the starting files out of
+                     # templates/, and the systemd unit for the install it is
+                     # run from
+  templates/         # the starting config.toml, the .env stub and the service
+                     # unit, shipped in the wheel because an install from an
+                     # index has no checkout to copy them from. config.toml
+                     # documents every setting, in place. The readme doesn't
+                     # repeat them
   service.py         # what the service manager is told: sd_notify readiness,
                      # watchdog pings, and holding the start deadline open
                      # across the cold-cache collection fetch (all no-ops
@@ -153,7 +162,6 @@ examples/            # real-session examples in journal format (see examples/rea
 scripts/             # the CI gates, runnable locally (format, lint, typecheck, test)
                      # + setup helpers (sync-to-pi, pi-setup, pi-install-service)
                      # + export_example.py
-systemd/             # now-spinning.service unit for the Pi (runs via `uv run`)
 .github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
                      # (macOS installs fribidi, or the e-ink goldens don't run)
 docs/                # everything readme.md's "Docs" section links out to:
@@ -165,10 +173,6 @@ docs/                # everything readme.md's "Docs" section links out to:
                      # webhook.md (the payload, its fields, delivery),
                      # journal.md (the session journal: format, entry kinds,
                      # message style)
-config.example.toml  # copy to config.toml (gitignored); non-secret settings.
-                     # Every setting is documented here, in place. The readme
-                     # doesn't repeat them
-.env.example         # copy to .env (gitignored); secrets only
 ```
 
 ## Glossary
@@ -178,8 +182,8 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
 ## Conventions & constraints
 
 - **Secrets are stored in `.env` only** (`ACR_*`, `DISCOGS_TOKEN`).
-  `config.toml` holds non-secret settings. Both are gitignored. Copy from the
-  `*.example` files.
+  `config.toml` holds non-secret settings. Both are gitignored, and
+  `now-spinning init` writes them from `templates/`.
 - **The config file's directory is the whole of the install** (`config.py`'s
   `_root_paths_at`). A relative path in the config (a cache, the journal
   directory) is resolved against the config file's own directory rather than
@@ -188,6 +192,9 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   is the directory the config sits in, and a new path setting must be rooted
   there like the others. A path setting that is already absolute is left where
   it points, so rooting every one of them is safe.
+- **A file the user needs a copy of ships in the package** (`templates/`), and
+  `now-spinning init` writes it out. An install from an index has no checkout,
+  so a file left in the repo root is one nobody who installed it can reach.
 - **The panel drivers come from `waveshare-epaper`** (`pyproject.toml`).
   Waveshare publishes their own to no index, so the `eink` extra takes a
   redistribution of the same files, pinned because it is a snapshot of
@@ -225,11 +232,11 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   unless its section is on. So nothing downstream contains an `if disabled`
   branch, and a session records nothing about a feature nobody asked for.
   Defaulting off keeps a feature from running on settings nobody wrote down, and
-  makes `config.example.toml` the recommendation of what to turn on rather than
-  a copy of the defaults. `pi-setup` copies it, so a fresh Pi still comes up
-  with the journal, webhook, and display on. Options within a section use a
-  different idiom: a bool (`grayscale`, `levels`) or a zero that means off
-  (`min_progress_refresh_s`).
+  makes `templates/config.toml` the recommendation of what to turn on rather
+  than a copy of the defaults. `now-spinning init` writes it, so a fresh Pi
+  still comes up with the journal, webhook, and display on. Options within a
+  section use a different idiom: a bool (`grayscale`, `levels`) or a zero that
+  means off (`min_progress_refresh_s`).
 - **Leave `[journal] enabled` on for every session, and pass `--record` per
   process.** A record's journal is ~500 KB against the ~400 MB of its audio, and
   `max_sessions` bounds the journal directory. Audio is needed only to change

@@ -139,3 +139,8 @@ def test_the_environment_still_wins_over_the_env_file(
     monkeypatch.setenv("DISCOGS_TOKEN", "from-the-environment")
 
     assert load_config(path).secrets.discogs_token == "from-the-environment"
+
+
+def test_a_missing_config_says_how_to_write_one(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="init"):
+        load_config(tmp_path / "absent.toml")
