@@ -580,7 +580,12 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   so the margin flashes on each full frame. The 4-gray init follows black→black,
   leaving it solid. `init_Part` holds VCOM, so it drifts across a run of
   partials. `_white_border` pins it to a fixed VSL (the pole the waveform's
-  white-holding row drives to) and follows every init.
+  white-holding row drives to) and follows every init but the closing flush's. A
+  pinned margin is held rather than driven, which is what a frame beside it
+  requires everywhere else and what would leave it black there: `_flush`'s are
+  the only black frames the panel is given, and nothing after them drives the
+  margin back to paper. So the flush keeps the bilevel init's own black→white
+  row, whose flash ends where the screen does.
 - **Sleeping the panel shuts the bus down, and only `_wake_bus` restores it.**
   The driver's `sleep()` ends in `epdconfig.module_exit()`, which closes the SPI
   device and cuts the module's power pin. Only `module_init()` opens either, and

@@ -122,7 +122,8 @@ def _white_border(epd: Any) -> None:
     the bilevel one follows the black-to-white row, which flashes the margin on
     each full frame; the 4-gray one follows black-to-black, which drives it
     solid; the partial one holds VCOM, which drifts. So this follows each of
-    them.
+    them, except in the closing flush, where the flash is what takes the margin
+    back to paper (see :meth:`WaveshareDisplay._flush`).
     """
     epd.send_command(0x3C)
     epd.send_data(_BORDER_WHITE)
@@ -447,12 +448,19 @@ class WaveshareDisplay(Display):
         # Cycle black<->white, ending white, to reset the particles. One pass
         # leaves a ghost that deepens as the unpowered panel settles; more
         # passes lift accumulated retention.
+        #
+        # The one path that leaves the init's own border behaviour alone. A
+        # held margin (see _white_border) keeps its charge rather than being
+        # driven, which is what a frame beside it wants everywhere else and
+        # what leaves it dark here: these are the only black frames the panel
+        # is given, and nothing afterwards drives the margin back to paper.
+        # The bilevel init follows the black-to-white row, so the margin
+        # flashes with each cycle and ends where the screen does.
         from PIL import Image
 
         self._wake_bus()
         black = self._epd.getbuffer(Image.new("1", (self.width, self.height), 0))
         self._epd.init()
-        _white_border(self._epd)
         for _ in range(cycles):
             self._epd.display(black)
             self._epd.Clear()

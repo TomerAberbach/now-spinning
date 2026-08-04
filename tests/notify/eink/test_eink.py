@@ -1374,6 +1374,19 @@ def test_every_init_leaves_the_border_held_at_paper() -> None:
     assert len({data for _, data in borders}) == 1  # every init, the same pin
 
 
+def test_the_closing_flush_leaves_the_border_on_the_init_that_flashes_it() -> None:
+    """The black frames of the flush are the only ones the margin sits beside,
+    and a pinned margin is held rather than driven, so it keeps their black.
+    The bilevel init flashes it white with each cycle instead."""
+    epd = FakeEpd()
+    display = waveshare(epd)
+
+    display.close()
+
+    assert ("send_command", (0x3C,)) not in epd.calls
+    assert "Clear" in driver_calls(epd)  # the flush ran
+
+
 def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel() -> None:
     """A partial update drives the whole panel, not the rows it addresses, so
     every pixel's banks must agree with what it is showing — not just the bar's.
