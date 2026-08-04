@@ -77,9 +77,6 @@ asyncio_mode = "auto"
 pythonVersion = "3.12"
 include = ["now_spinning", "tests", "scripts"]
 typeCheckingMode = "strict"
-# sounddevice ships neither inline types nor stubs, and the code that reaches
-# it is thin. The calls are typed where they cross back into ours.
-reportMissingTypeStubs = "none"
 
 # Tests reach into the internals of what they test, since a private attribute is
 # often the state a test asserts a behaviour through. So the rule that keeps
