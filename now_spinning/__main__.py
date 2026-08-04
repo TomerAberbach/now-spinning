@@ -8,10 +8,9 @@ import signal
 import sys
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime
-from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
-from . import journal
+from . import __version__, journal
 from .args import Args, parse_args
 from .audio.capture import AudioSource, AudioStalledError
 from .collection.collection import Collection, InMemoryCollection
@@ -91,17 +90,10 @@ def _open_journal(config: Config, args: Args, started_at: datetime) -> None:
         config.journal.dir,
         started_at,
         keep=config.journal.max_sessions,
-        version=_version(),
+        version=__version__,
         config=config.snapshot(),
         wav=args.record,
     )
-
-
-def _version() -> str:
-    try:
-        return version("now-spinning")
-    except PackageNotFoundError:
-        return "unknown"
 
 
 async def _durations_report(config: Config) -> str:
