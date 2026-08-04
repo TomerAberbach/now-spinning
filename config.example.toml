@@ -60,6 +60,9 @@ user_agent = "NowSpinning/0.1 +https://github.com/TomerAberbach/now-spinning"
 # usernames = ["your-discogs-username", "partners-discogs-username"]
 cache_path = "discogs_cache.json"
 cache_ttl_hours = 24.0  # also the interval of the in-process full re-fetch
+# Deadline on one Discogs request. A pass gives up on the first that expires
+# and runs again on the TTL, so a slow answer is worth waiting for.
+timeout_s = 15.0
 # A record the collection doesn't recognize triggers a targeted fetch of
 # recent additions, no more often than this. Send SIGHUP to force a full
 # re-fetch (e.g. after editing durations on Discogs).

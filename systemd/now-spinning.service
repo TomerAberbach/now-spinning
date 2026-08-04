@@ -12,8 +12,11 @@ Wants=network-online.target time-sync.target
 # Restart=always, and the turntable quietly stops being watched.
 Type=notify
 WatchdogSec=60
-# Startup pages the whole Discogs collection on a cold cache.
-TimeoutStartSec=300
+# Startup pages the whole Discogs collection on a cold cache, a request per
+# release, and extends this for as long as that is running. So it bounds how
+# long startup may go without a sign of life, not how large a collection may
+# be before a service that is working is killed for taking too long.
+TimeoutStartSec=60
 # A backstop, not a working limit: the ring buffer and caches are all bounded.
 MemoryMax=512M
 # Adjust User/paths to your Pi. The user must be in the "audio" group.

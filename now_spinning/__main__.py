@@ -50,9 +50,11 @@ async def _main(argv: list[str] | None = None) -> int:
     _warn_if_clock_is_unset(args.config)
 
     if args.durations_report:
-        print(_durations_report(config))
+        print(await _durations_report(config))
         return 0
-    collection = _build_collection(args, config)
+    notifier = ServiceNotifier()
+    async with notifier.starting_slowly():
+        collection = await _build_collection(args, config)
 
     identifier = _build_identifier(config)
     event_dispatcher = EventDispatcher(_build_sinks(config))
@@ -63,7 +65,6 @@ async def _main(argv: list[str] | None = None) -> int:
         build_album(config, source, collection, identifier, event_dispatcher),
     )
 
-    notifier = ServiceNotifier()
     _install_signal_handlers(process, notifier, collection)
     return await _run_process(process, notifier, identifier, recorder, collection)
 
@@ -73,9 +74,6 @@ def _configure_logging(verbose: bool) -> None:
         level=logging.DEBUG if verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    # urllib3's DEBUG log prints full request URLs, including the Discogs
-    # token query param. Hold it at INFO even in verbose mode.
-    logging.getLogger("urllib3").setLevel(logging.INFO)
 
 
 def _open_journal(config: Config, args: Args, started_at: datetime) -> None:
@@ -131,7 +129,7 @@ def _warn_if_clock_is_unset(config_path: str) -> None:
         )
 
 
-def _durations_report(config: Config) -> str:
+async def _durations_report(config: Config) -> str:
     """Render what the observed durations say about the Discogs tracklists.
 
     The comparison is against the raw Discogs view rather than the collection,
@@ -139,10 +137,10 @@ def _durations_report(config: Config) -> str:
     it is.
     """
     durations = DurationCache(config.discogs.durations_cache_path)
-    return format_report(build_report(_fetch_collection(config), durations))
+    return format_report(build_report(await _fetch_collection(config), durations))
 
 
-def _build_collection(args: Args, config: Config) -> Collection:
+async def _build_collection(args: Args, config: Config) -> Collection:
     """Fetch the collection and stack the wrappers that make it one.
 
     The order is fixed: the fetching sits below the overlay, so what it fetches
@@ -150,13 +148,15 @@ def _build_collection(args: Args, config: Config) -> Collection:
     returns from it looking like one Discogs published.
     """
     durations = DurationCache(config.discogs.durations_cache_path)
-    published = InMemoryCollection(list(_fetch_collection(config)))
+    published = InMemoryCollection(list(await _fetch_collection(config)))
     return TimedCollection(_kept_current(published, args, config), durations)
 
 
-def _fetch_collection(config: Config) -> AsPublished:
+async def _fetch_collection(config: Config) -> AsPublished:
     """Return the raw Discogs view, before anything overlays it."""
-    fetched = load_or_fetch_collection(config.discogs, config.secrets.discogs_token)
+    fetched = await load_or_fetch_collection(
+        config.discogs, config.secrets.discogs_token
+    )
     journal.write(entries.CollectionLoaded(releases=len(fetched)))
     return fetched
 

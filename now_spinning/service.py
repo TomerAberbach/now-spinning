@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import socket
 import time
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
 
 from . import journal
 from .journal import entries
@@ -28,6 +30,42 @@ class ServiceNotifier:
     def ready(self) -> None:
         """Report that startup finished and the program is about to start."""
         self._send("READY=1")
+
+    @asynccontextmanager
+    async def starting_slowly(self) -> AsyncGenerator[None]:
+        """Hold the start deadline open for the length of one slow step.
+
+        The manager's start timeout runs until readiness is reported, and a
+        cold-cache collection fetch is a request per release, so a fixed one
+        bounds how large a collection may be before the manager kills a
+        service that is working. Extending it for as long as the step runs
+        makes it bound how long startup may go without a sign of life instead,
+        which is what it is for.
+
+        Scoped to the step rather than to the whole of startup: everything
+        else before readiness answers a hardware call or opens a file, and a
+        deadline is the only thing that catches one of those wedging.
+        """
+        self._extend_start_timeout()
+        extending = asyncio.create_task(self._extend_repeatedly(), name="start-timeout")
+        try:
+            yield
+        finally:
+            extending.cancel()
+            await asyncio.gather(extending, return_exceptions=True)
+
+    def _extend_start_timeout(self) -> None:
+        self._send(f"EXTEND_TIMEOUT_USEC={int(_STARTUP_EXTENSION_S * 1_000_000)}")
+
+    async def _extend_repeatedly(self) -> None:
+        """Ask again well inside each extension, as the pings do.
+
+        The first extension is sent by the caller rather than here, so a step
+        that never reaches an await has still reported that it started.
+        """
+        while True:
+            await asyncio.sleep(_STARTUP_EXTENSION_S / _PINGS_PER_DEADLINE)
+            self._extend_start_timeout()
 
     def stopping(self) -> None:
         """Report a deliberate shutdown, so the manager doesn't call it a
@@ -91,6 +129,12 @@ def _ping_interval_s(env: Mapping[str, str], address: str | None) -> float | Non
         return None
     return float(timeout_us) / _PINGS_PER_DEADLINE / 1_000_000.0
 
+
+# How long each extension buys. Long enough that a Discogs request timing out
+# and being retried is still one step of a startup that is getting on with it,
+# and short enough that a startup which stops getting on with it is restarted
+# while someone is still standing at the turntable.
+_STARTUP_EXTENSION_S = 60.0
 
 # Pings per watchdog deadline. The protocol calls for half the deadline, which
 # leaves no margin, because the second ping falls due exactly when the deadline

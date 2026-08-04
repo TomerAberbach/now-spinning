@@ -46,10 +46,10 @@ class FakeLibrary(ReleaseSource):
         self._additions = additions
         self.asked_about: list[set[int]] = []
 
-    def fetch_all(self) -> list[Release]:
+    async def fetch_all(self) -> list[Release]:
         return _answer(self._all)
 
-    def fetch_added(self, known_ids: set[int]) -> list[Release]:
+    async def fetch_added(self, known_ids: set[int]) -> list[Release]:
         self.asked_about.append(known_ids)
         return _answer(self._additions)
 

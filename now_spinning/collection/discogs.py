@@ -4,21 +4,33 @@ On startup we page each collection, fetch each release's tracklist, and cache
 the normalized result to a JSON file (re-fetched on a configurable interval).
 Everything Discogs-shaped lives here — its API, its disambiguation suffixes,
 its format entries — and matching against what comes back does not.
+
+The API is called directly over ``httpx2`` rather than through
+``python3-discogs-client``, because that client is synchronous: a pass over
+the collection is a request per release, and every one of them stopped the
+analysis loop or occupied a thread for as long as Discogs took to answer.
+The contract used here is four GETs and a page cursor.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
 import traceback
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
+import httpx2
+
 from .. import journal
 from ..config import DiscogsConfig
 from ..files import write_json
+from ..http import OwnedClient
 from ..journal import entries
 from .release import Release, Track
 from .source import ReleaseSource
@@ -107,105 +119,277 @@ def _fields(value: Any) -> dict[str, Any]:
     return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
 
 
-def _primary_artist(discogs_release: Any) -> str:
-    artists: list[Any] = getattr(discogs_release, "artists", None) or []
-    names = (getattr(a, "name", "") for a in artists)
+def _listed(value: Any) -> list[Any]:
+    """A JSON array as one; anything else as empty."""
+    return cast("list[Any]", value) if isinstance(value, list) else []
+
+
+class UnexpectedPayload(ValueError):
+    """Discogs answered with a document this cannot read.
+
+    Raised where a lenient reading would produce a plausible answer instead of
+    no answer: a listing that is not a list of releases, or a listed release
+    with no ID, both read leniently as a collection of nothing. That empty
+    collection is then saved over the cache and swapped in as a successful
+    pass, and every record goes unidentified until Discogs answers normally
+    again — twice over, because the next startup loads the emptied cache.
+    """
+
+
+def _required_listing(value: Any, field: str) -> list[Any]:
+    """A JSON array as one; anything else as an error naming the field."""
+    if not isinstance(value, list):
+        raise UnexpectedPayload(f"{field} is {type(value).__name__}, not a list")
+    return cast("list[Any]", value)
+
+
+def _primary_artist(release: dict[str, Any]) -> str:
+    names = (_fields(a).get("name") or "" for a in _listed(release.get("artists")))
     return _normalize_artist(", ".join(n for n in names if n))
 
 
-def _cover_image(discogs_release: Any) -> str | None:
-    images: list[Any] = getattr(discogs_release, "images", None) or []
-    for image in images:
+def _cover_image(release: dict[str, Any]) -> str | None:
+    for image in _listed(release.get("images")):
         uri = _fields(image).get("uri")
         if uri:
-            return uri
+            return cast("str", uri)
     return None
 
 
-def _raw_tracklist(discogs_release: Any) -> list[dict[str, Any]]:
+def _raw_tracklist(release: dict[str, Any]) -> list[dict[str, Any]]:
     """Pull the position/title/duration fields ``build_tracks`` consumes."""
-    tracklist: list[Any] = getattr(discogs_release, "tracklist", None) or []
     return [
         {
-            "position": getattr(t, "position", ""),
-            "title": getattr(t, "title", ""),
-            "duration": getattr(t, "duration", ""),
+            "position": _fields(t).get("position", ""),
+            "title": _fields(t).get("title", ""),
+            "duration": _fields(t).get("duration", ""),
         }
-        for t in tracklist
+        for t in _listed(release.get("tracklist"))
     ]
 
 
 def _formats_are_vinyl(formats: Any) -> bool:
-    listed: list[Any] = formats or []
-    return any(_fields(f).get("name") == "Vinyl" for f in listed)
-
-
-def _is_vinyl(discogs_release: Any) -> bool:
-    """True when any of the release's formats is Vinyl.
+    """True when any of the listed formats is Vinyl.
 
     Collections mix formats (CD + LP of the same album); only vinyl can be
     on the turntable, and a CD entry brings digital-style tracklists (no
     sides, often no durations) that leave the timing model without what it
     depends on.
     """
-    return _formats_are_vinyl(getattr(discogs_release, "formats", None))
+    return any(_fields(f).get("name") == "Vinyl" for f in _listed(formats))
 
 
-def _normalize_release(discogs_release: Any) -> Release:
-    """Convert one ``discogs_client`` release to our :class:`Release`."""
+def _normalize_release(release: dict[str, Any]) -> Release:
+    """Convert one Discogs release document to our :class:`Release`."""
     return Release(
-        discogs_id=discogs_release.id,
-        title=getattr(discogs_release, "title", ""),
-        artist=_primary_artist(discogs_release),
-        tracks=build_tracks(_raw_tracklist(discogs_release)),
-        cover_image=_cover_image(discogs_release),
+        discogs_id=release["id"],
+        title=release.get("title") or "",
+        artist=_primary_artist(release),
+        tracks=build_tracks(_raw_tracklist(release)),
+        cover_image=_cover_image(release),
     )
 
 
-def fetch_collection(config: DiscogsConfig, token: str) -> list[Release]:
-    """Page each configured Discogs collection and normalize every release.
+_BASE_URL = "https://api.discogs.com"
 
-    ``config.usernames`` lists the collections to merge (a household can have
-    one per person); empty means the token's own collection. A release owned
-    by more than one person is kept once. Uses ``python3-discogs-client``; its
-    built-in throttling respects the 60 req/min cap. Imported lazily so tests
-    and the cache path don't need the dependency installed.
+# Discogs allows 60 requests a minute against a token, measured over a sliding
+# window, and answers 429 past it. Spacing requests evenly holds a pass under
+# the cap without ever having to be turned away and wait a minute for the
+# window to clear.
+_MIN_REQUEST_INTERVAL_S = 1.0
+# The status Discogs turns a request away with once the window is full.
+_TOO_MANY_REQUESTS = 429
+# What to wait when a 429 arrives anyway and carries no Retry-After.
+_DEFAULT_RETRY_AFTER_S = 60.0
+# How many times a refused request waits and asks again before the pass gives
+# up. A rate limit clears in under a minute; anything still refusing after two
+# waits is not a rate limit, and the pass runs again on the TTL.
+_MAX_RATE_LIMIT_WAITS = 2
+
+# One listing page is 100 items, the most Discogs serves at once.
+_PER_PAGE = 100
+
+
+class _Api:
+    """The Discogs HTTP API: authenticated GETs, evenly spaced.
+
+    One at a time, because the rate limit is per token rather than per
+    connection, so requests in flight together only arrive at the cap sooner.
     """
-    _, users = _client_and_users(config, token)
 
-    releases: list[Release] = []
-    seen: set[int] = set()
-    for user in users:
-        for item in user.collection_folders[0].releases:
-            release = item.release
-            if release.id in seen or not _is_vinyl(release):
+    def __init__(
+        self,
+        config: DiscogsConfig,
+        token: str,
+        *,
+        client: httpx2.AsyncClient | None = None,
+    ):
+        # The token goes in a header rather than the query string Discogs also
+        # accepts, so nothing logging a URL logs the credential with it.
+        self._headers = {
+            "Authorization": f"Discogs token={token}",
+            "User-Agent": config.user_agent,
+        }
+        self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
+        self._next_request_at = 0.0
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    async def identity(self) -> str:
+        """The username the token belongs to."""
+        return cast("str", (await self.get("/oauth/identity"))["username"])
+
+    async def release(self, release_id: int) -> dict[str, Any]:
+        """One release, with its tracklist."""
+        return await self.get(f"/releases/{release_id}")
+
+    async def collection_page(
+        self, username: str, *, page: int, newest_first: bool
+    ) -> dict[str, Any]:
+        """One page of a user's collection listing.
+
+        Sorted newest-first for a targeted pass, so every addition since the
+        last one is on the first page.
+        """
+        params: dict[str, str | int] = {"per_page": _PER_PAGE, "page": page}
+        if newest_first:
+            params |= {"sort": "added", "sort_order": "desc"}
+        return await self.get(
+            f"/users/{username}/collection/folders/0/releases", params=params
+        )
+
+    async def get(
+        self, path: str, *, params: dict[str, str | int] | None = None
+    ) -> dict[str, Any]:
+        """The JSON document at ``path``, waiting out a rate limit if asked to.
+
+        The last refusal is raised rather than waited out, because there is no
+        request left for the wait to buy a slot for.
+        """
+        waits = 0
+        while True:
+            await self._wait_for_a_slot()
+            response = await self._http.client.get(
+                f"{_BASE_URL}{path}", params=params, headers=self._headers
+            )
+            if (
+                response.status_code == _TOO_MANY_REQUESTS
+                and waits < _MAX_RATE_LIMIT_WAITS
+            ):
+                waits += 1
+                await asyncio.sleep(_retry_after_s(response))
                 continue
-            seen.add(release.id)
-            releases.append(_normalize_release(release))
-    return releases
+            response.raise_for_status()
+            return _fields(response.json())
+
+    async def _wait_for_a_slot(self) -> None:
+        now = time.monotonic()
+        if now < self._next_request_at:
+            await asyncio.sleep(self._next_request_at - now)
+        self._next_request_at = time.monotonic() + _MIN_REQUEST_INTERVAL_S
 
 
-def _client_and_users(config: DiscogsConfig, token: str) -> tuple[Any, list[Any]]:
-    import discogs_client
-
-    client: Any = discogs_client.Client(config.user_agent, user_token=token)
-    users: list[Any] = (
-        [client.user(name) for name in config.usernames]
-        if config.usernames
-        else [client.identity()]
-    )
-    return client, users
+def _retry_after_s(response: httpx2.Response) -> float:
+    header = response.headers.get("Retry-After")
+    try:
+        return float(header) if header else _DEFAULT_RETRY_AFTER_S
+    except ValueError:
+        # Retry-After may also be a date, which is worth no parser here.
+        return _DEFAULT_RETRY_AFTER_S
 
 
-# One listing page is 100 items; a session's worth of new additions is a
-# handful, so the newest page always covers them.
-_ADDITIONS_PAGE = (
-    "/collection/folders/0/releases?sort=added&sort_order=desc&per_page=100"
-)
+@asynccontextmanager
+async def _api(
+    config: DiscogsConfig, token: str, client: httpx2.AsyncClient | None
+) -> AsyncGenerator[_Api]:
+    """An API open for the length of one pass.
+
+    A pass runs once a day, or once an hour at its most frequent, so a
+    connection pool held between them would spend nearly all its life idle.
+    Within a pass the connection is reused across every request.
+    """
+    api = _Api(config, token, client=client)
+    try:
+        yield api
+    finally:
+        await api.aclose()
 
 
-def fetch_new_releases(
-    config: DiscogsConfig, token: str, known_ids: set[int]
+async def _usernames(api: _Api, config: DiscogsConfig) -> list[str]:
+    """The collections to merge: those configured, or the token's own.
+
+    A household can have one collection per person, and a release owned by
+    more than one of them is kept once.
+    """
+    return config.usernames or [await api.identity()]
+
+
+async def _release_if_new(
+    api: _Api, item: dict[str, Any], seen: set[int]
+) -> Release | None:
+    """Fetch and normalize one listed release, or skip it.
+
+    Skipped when it has been seen or isn't vinyl. The format comes from the
+    listing entry, so a CD costs nothing: the tracklist a release is wanted
+    for is the request, and the listing carries no tracklist.
+    """
+    info = _fields(item.get("basic_information"))
+    release_id = info.get("id")
+    if not isinstance(release_id, int):
+        raise UnexpectedPayload("a listed release has no ID")
+    if release_id in seen:
+        return None
+    if not _formats_are_vinyl(info.get("formats")):
+        return None
+    seen.add(release_id)
+    return _normalize_release(await api.release(release_id))
+
+
+async def _every_page(api: _Api, username: str) -> AsyncIterator[dict[str, Any]]:
+    """Every item of a user's collection, a page at a time."""
+    page = 1
+    while True:
+        payload = await api.collection_page(username, page=page, newest_first=False)
+        for item in _required_listing(payload.get("releases"), "the collection page"):
+            yield _fields(item)
+        pages = _fields(payload.get("pagination")).get("pages") or 1
+        if page >= int(pages):
+            return
+        page += 1
+
+
+async def _newest_page(api: _Api, username: str) -> list[dict[str, Any]]:
+    """The newest page of a user's collection, sorted by when it was added."""
+    payload = await api.collection_page(username, page=1, newest_first=True)
+    listing = _required_listing(payload.get("releases"), "the collection page")
+    return [_fields(item) for item in listing]
+
+
+async def fetch_collection(
+    config: DiscogsConfig,
+    token: str,
+    *,
+    client: httpx2.AsyncClient | None = None,
+) -> list[Release]:
+    """Page each configured Discogs collection and normalize every release."""
+    async with _api(config, token, client) as api:
+        releases: list[Release] = []
+        seen: set[int] = set()
+        for username in await _usernames(api, config):
+            async for item in _every_page(api, username):
+                release = await _release_if_new(api, item, seen)
+                if release is not None:
+                    releases.append(release)
+        return releases
+
+
+async def fetch_new_releases(
+    config: DiscogsConfig,
+    token: str,
+    known_ids: set[int],
+    *,
+    client: httpx2.AsyncClient | None = None,
 ) -> list[Release]:
     """Normalize the collection's newest additions that aren't already known.
 
@@ -215,25 +399,16 @@ def fetch_new_releases(
     the first page, so this costs one listing request per collection plus one
     per genuinely-new record — an answer while the first track is still
     playing.
-
-    Format comes from the listing itself, so a newly-added CD costs nothing.
     """
-    client, users = _client_and_users(config, token)
-
-    releases: list[Release] = []
-    seen: set[int] = set(known_ids)
-    for user in users:
-        listed = _newest_page(client, user.username)
-        for item in listed:
-            info: dict[str, Any] = item.get("basic_information") or {}
-            release_id = info.get("id")
-            if release_id is None or release_id in seen:
-                continue
-            if not _formats_are_vinyl(info.get("formats")):
-                continue
-            seen.add(release_id)
-            releases.append(_normalize_release(client.release(release_id)))
-    return releases
+    async with _api(config, token, client) as api:
+        releases: list[Release] = []
+        seen = set(known_ids)
+        for username in await _usernames(api, config):
+            for item in await _newest_page(api, username):
+                release = await _release_if_new(api, item, seen)
+                if release is not None:
+                    releases.append(release)
+        return releases
 
 
 class AsPublished(tuple[Release, ...]):
@@ -255,36 +430,35 @@ class DiscogsSource(ReleaseSource):
     from instead of the settings it would need to go and find one.
     """
 
-    def __init__(self, config: DiscogsConfig, token: str):
+    def __init__(
+        self,
+        config: DiscogsConfig,
+        token: str,
+        *,
+        client: httpx2.AsyncClient | None = None,
+    ):
         self._config = config
         self._token = token
+        self._client = client
 
-    def fetch_all(self) -> list[Release]:
-        return fetch_collection(self._config, self._token)
+    async def fetch_all(self) -> list[Release]:
+        return await fetch_collection(self._config, self._token, client=self._client)
 
-    def fetch_added(self, known_ids: set[int]) -> list[Release]:
-        return fetch_new_releases(self._config, self._token, known_ids)
+    async def fetch_added(self, known_ids: set[int]) -> list[Release]:
+        return await fetch_new_releases(
+            self._config, self._token, known_ids, client=self._client
+        )
 
     def save(self, releases: list[Release]) -> None:
         save_cache(self._config.cache_path, releases, self._config.usernames)
 
 
-def _newest_page(client: Any, username: str) -> list[dict[str, Any]]:
-    """The newest page of a user's collection listing, sorted by date added.
-
-    Reaches past ``discogs_client``'s public surface, which models the listing
-    without the sort parameters and would page through the whole collection to
-    reach what this wants in one request. Confined to this one function so an
-    upgrade that moves those privates breaks in a single place, with the
-    request it was making written out beside it.
-    """
-    page: dict[str, Any] = client._get(
-        f"{client._base_url}/users/{username}{_ADDITIONS_PAGE}"
-    )
-    return page.get("releases", [])
-
-
-def load_or_fetch_collection(config: DiscogsConfig, token: str) -> AsPublished:
+async def load_or_fetch_collection(
+    config: DiscogsConfig,
+    token: str,
+    *,
+    client: httpx2.AsyncClient | None = None,
+) -> AsPublished:
     """Return the collection's releases, preferring a fresh cache over a fetch.
 
     A fetch that fails falls back to the expired cache. The alternative is an
@@ -297,7 +471,7 @@ def load_or_fetch_collection(config: DiscogsConfig, token: str) -> AsPublished:
         return AsPublished(cached)
 
     try:
-        releases = fetch_collection(config, token)
+        releases = await fetch_collection(config, token, client=client)
     except Exception as error:
         stale = load_cache(config.cache_path, float("inf"), config.usernames)
         if stale is None:

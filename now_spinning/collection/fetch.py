@@ -5,9 +5,8 @@ never sees a record bought after it booted: the new album is identified and
 the collection match drops it, forever. ``cache_ttl_hours`` only ever meant
 anything across restarts; this makes it mean something within one.
 
-The re-fetch pages the whole collection through ``discogs_client``, which is
-synchronous, so it runs on a task of its own that hands each fetch to a
-thread, and swaps the finished list in.
+The re-fetch pages the whole collection a request at a time, so it runs on a
+task of its own that awaits each pass and swaps the finished list in.
 
 What it fetches is the raw Discogs view, and stays that way: an overlay of
 measured durations belongs above this, because these are the releases written
@@ -189,7 +188,7 @@ class FetchingCollection(Collection):
         everything owned when the process started.
         """
         try:
-            releases = await to_thread(self._source.fetch_all)
+            releases = await self._source.fetch_all()
         except Exception as error:
             journal.write(
                 entries.CollectionFetchFailed(
@@ -214,9 +213,7 @@ class FetchingCollection(Collection):
         """
         known = list(self._current.releases)
         try:
-            added = await to_thread(
-                self._source.fetch_added, {r.discogs_id for r in known}
-            )
+            added = await self._source.fetch_added({r.discogs_id for r in known})
         except Exception as error:
             journal.write(
                 entries.CollectionAdditionsFailed(

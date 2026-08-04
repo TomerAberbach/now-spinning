@@ -1,5 +1,6 @@
 """Liveness reporting to the service manager."""
 
+import asyncio
 import socket
 import tempfile
 from collections.abc import Iterator
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import now_spinning.service as service
 from now_spinning.service import ServiceNotifier
 
 
@@ -51,6 +53,44 @@ def test_readiness_reaches_the_manager(manager: socket.socket) -> None:
     notifier.ready()
 
     assert messages(manager) == ["READY=1"]
+
+
+async def test_a_slow_step_holds_the_start_deadline_open(
+    manager: socket.socket,
+) -> None:
+    notifier = notifier_for(manager)
+
+    async with notifier.starting_slowly():
+        await asyncio.sleep(0)
+
+    extension = int(service._STARTUP_EXTENSION_S * 1_000_000)
+    assert messages(manager) == [f"EXTEND_TIMEOUT_USEC={extension}"]
+
+
+async def test_a_step_outlasting_one_extension_asks_for_another(
+    manager: socket.socket, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "_STARTUP_EXTENSION_S", 0.04)
+    notifier = notifier_for(manager)
+
+    async with notifier.starting_slowly():
+        await asyncio.sleep(0.05)
+
+    assert len(messages(manager)) >= 2
+
+
+async def test_nothing_extends_the_deadline_once_the_step_is_done(
+    manager: socket.socket, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "_STARTUP_EXTENSION_S", 0.04)
+    notifier = notifier_for(manager)
+
+    async with notifier.starting_slowly():
+        pass
+    sent = len(messages(manager))
+    await asyncio.sleep(0.05)
+
+    assert messages(manager) == [] and sent == 1
 
 
 def test_pings_are_rationed_to_a_quarter_of_the_watchdog_deadline(

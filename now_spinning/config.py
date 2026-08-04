@@ -187,6 +187,10 @@ class DiscogsConfig(BaseModel):
     username: str | None = None  # legacy single-collection key, merged into usernames
     cache_path: Path = Path("discogs_cache.json")
     cache_ttl_hours: float = 24.0
+    # Per-phase deadline on one Discogs request. A pass is a request per
+    # release and gives up on the first that expires, so it is generous: the
+    # next pass is minutes away, and a slow answer is worth waiting for.
+    timeout_s: float = Field(default=15.0, gt=0)
     # Floor between the targeted fetches an unrecognized record triggers.
     # A record that isn't in anyone's collection (a friend's, a borrowed one)
     # would otherwise ask Discogs again on every track it fails to match.

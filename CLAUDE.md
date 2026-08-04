@@ -46,7 +46,9 @@ now_spinning/
                      # source, ACR, the Discogs fetch). In the package rather
                      # than in tests/, because export_example.py runs it too
   config.py          # pydantic-settings: config.toml + .env, validated at startup
-  service.py         # sd_notify readiness + watchdog pings (no-op outside systemd)
+  service.py         # sd_notify readiness, watchdog pings, and holding the
+                     # start deadline open across the cold-cache collection
+                     # fetch (all no-ops outside systemd)
   files.py           # write_json: the crash-safe write every on-disk cache uses
   http.py            # OwnedClient: a client opened here and closed here, or
                      # one borrowed and left alone. Per-phase deadlines
@@ -246,7 +248,8 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
 - **The program is one asyncio loop, and blocking work goes to a thread**
   (`thread.py`). The executor exists because some work cannot be a coroutine:
   PortAudio's callback is a foreign C thread, the e-ink panel is seconds of
-  blocking SPI, and `discogs_client` is synchronous. Reach them with
+  blocking SPI, and an fsync of a cache blocks however it is written. Reach
+  them with
   `thread.to_thread`, never `asyncio.to_thread`, because the two differ at
   interpreter exit. Both a `ThreadPoolExecutor` and asyncio's default one join
   their workers at interpreter exit, so the process cannot go down until the
@@ -343,12 +346,17 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   The dispatcher isolates sink failures. It hands over one event and nothing
   about the ones before it: a sink that wants its predecessor remembers it,
   which is what both of them did anyway when the parameter existed.
-- **`sounddevice` and `discogs_client` are imported lazily** inside the functions
-  that use them, not at module top, so the test suite and the file-replay path
-  run without PortAudio/hardware or network. Keep new hardware/network imports
-  lazy too. `discogs_client` is also why `requests` is still a dependency:
-  nothing here imports it, and the rest of the project posts with `httpx2`,
-  pinned rather than floored because it is young and releasing fast.
+- **`sounddevice` is imported lazily** inside the functions that use it, not at
+  module top, so the test suite and the file-replay path run without
+  PortAudio/hardware. Keep new hardware imports lazy too.
+- **Every HTTP call is ours, over `httpx2`**, pinned rather than floored because
+  it is young and releasing fast. ACR's SDK is a compiled C extension awkward to
+  build on ARM, and `python3-discogs-client` is synchronous: a pass over the
+  collection is a request per release, and each one either stopped the loop or
+  occupied a thread for as long as the service took to answer. Both contracts
+  are small enough to sign and page ourselves. The rate limit each service
+  imposes is then ours to respect: a Discogs pass spaces its requests, and a
+  refused ACR call puts that client on a cool-off.
 - **An interface is an ABC, and an implementation says which one it
   implements.** Every implementation here is our own class, so a structural
   `Protocol` bought nothing a base class doesn't and cost the declaration: a

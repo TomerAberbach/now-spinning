@@ -20,17 +20,19 @@ if TYPE_CHECKING:
 class ReleaseSource(ABC):
     """A collection's releases, fetchable and keepable.
 
-    Every call is synchronous and slow — a page of an API, an fsync of the
-    cache — so a caller hands each one to a thread.
+    A fetch is a coroutine, because it is a long wait on somebody else's
+    service and the loop has audio to measure meanwhile. Keeping them is an
+    fsync, which is blocking however it is written, so a caller hands that one
+    to a thread.
     """
 
     @abstractmethod
-    def fetch_all(self) -> list[Release]:
+    async def fetch_all(self) -> list[Release]:
         """Every release the collection currently holds."""
         ...
 
     @abstractmethod
-    def fetch_added(self, known_ids: set[int]) -> list[Release]:
+    async def fetch_added(self, known_ids: set[int]) -> list[Release]:
         """The collection's newest additions that aren't already known."""
         ...
 

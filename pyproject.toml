@@ -10,9 +10,6 @@ dependencies = [
   # Pinned rather than floored: httpx2 is young and releasing fast, so a new
   # release must not reach an appliance that runs unattended for months.
   "httpx2==2.9.1",
-  # discogs-client posts with it. Nothing here imports it.
-  "requests>=2.31",
-  "python3-discogs-client>=2.6",
   "pydantic>=2.5",
   "pydantic-settings>=2.1",
   "python-dotenv>=1.0",
@@ -59,9 +56,8 @@ asyncio_mode = "auto"
 pythonVersion = "3.12"
 include = ["now_spinning", "tests", "scripts"]
 typeCheckingMode = "strict"
-# sounddevice and discogs_client ship neither inline types nor stubs, and the
-# code that reaches them is thin. The calls are typed where they cross back into
-# ours.
+# sounddevice ships neither inline types nor stubs, and the code that reaches
+# it is thin. The calls are typed where they cross back into ours.
 reportMissingTypeStubs = "none"
 
 # Tests reach into the internals of what they test, since a private attribute is
