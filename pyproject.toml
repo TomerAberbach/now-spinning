@@ -7,9 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
   "sounddevice>=0.4",
   "numpy>=1.24",
-  # Pinned rather than floored: httpx2 is young and releasing fast, so a new
-  # release must not reach an appliance that runs unattended for months.
-  "httpx2==2.9.1",
+  "httpx2>=2.9.1",
   "pydantic>=2.5",
   "pydantic-settings>=2.1",
   "python-dotenv>=1.0",
