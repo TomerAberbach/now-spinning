@@ -40,9 +40,9 @@ exact panel, and `rotate` (0/90/180/270) matches how you mounted it. A wrong or
 missing driver logs a warning and disables the display rather than crashing.
 Now Spinning also runs with no panel attached.
 
-The panel's driver library isn't on PyPI, so `scripts/pi-setup` installs it
-from Waveshare's e-Paper repo along with the SPI/GPIO deps, unless you pass
-`--no-eink`.
+Waveshare publishes the driver library to no index, so the `eink` extra depends
+on a pinned commit of their e-Paper repo, along with the SPI/GPIO packages.
+`scripts/pi-setup` installs that extra unless you pass `--no-eink`.
 
 ### Panel care
 

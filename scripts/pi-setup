@@ -22,6 +22,15 @@ sudo apt-get update
 # is missing, so the panel would quietly disagree with the rendering goldens.
 sudo apt-get install -y libportaudio2 libfribidi0
 
+if [ "$eink" -eq 1 ]; then
+  echo "==> Setting up the e-ink display (pass --no-eink to skip)"
+  # lgpio lacks a prebuilt wheel for the Pi and compiles from source: it needs
+  # SWIG and a C toolchain (absent on Raspberry Pi OS Lite) to build, and the
+  # liblgpio C library to link against. Install them before the sync builds it.
+  sudo apt-get install -y swig python3-dev build-essential liblgpio-dev
+  sudo raspi-config nonint do_spi 0
+fi
+
 if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
   echo "==> Installing uv"
   curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -63,23 +72,6 @@ if [ ! -d /var/log/journal ]; then
   sudo mkdir -p /var/log/journal
   sudo systemd-tmpfiles --create --prefix /var/log/journal
   sudo systemctl restart systemd-journald
-fi
-
-if [ "$eink" -eq 1 ]; then
-  # The e-ink display: enable SPI, the GPIO/SPI Python deps, and Waveshare's
-  # driver library (not on PyPI). A later `uv sync` prunes these, so re-running
-  # this script re-installs them. Skip the whole block with --no-eink.
-  echo "==> Setting up the e-ink display (pass --no-eink to skip)"
-  # lgpio has no prebuilt wheel for the Pi and compiles from source: it needs
-  # SWIG and a C toolchain (absent on Raspberry Pi OS Lite) to build, and the
-  # liblgpio C library to link against. Install them first.
-  sudo apt-get install -y git swig python3-dev build-essential liblgpio-dev
-  sudo raspi-config nonint do_spi 0
-  uv pip install spidev gpiozero lgpio
-  if [ ! -d "$HOME/e-Paper" ]; then
-    git clone --depth 1 https://github.com/waveshareteam/e-Paper "$HOME/e-Paper"
-  fi
-  uv pip install "$HOME/e-Paper/RaspberryPi_JetsonNano/python"
 fi
 
 echo

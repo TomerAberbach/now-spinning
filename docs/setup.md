@@ -155,15 +155,17 @@ journalctl -u now-spinning -f
 
 ## e-ink now-playing display
 
-`pi-setup` sets up a Waveshare e-ink panel by default: it enables SPI and
-installs Pillow (the `eink` extra), the GPIO/SPI packages, and Waveshare's
-`waveshare_epd` driver library, which comes from their e-Paper repo rather than
-PyPI. `config.example.toml` ships `[eink] enabled = true`, so the `config.toml`
-it copies has the display on. Run `scripts/pi-setup --no-eink` to skip all of
-that and leave the display off.
+`pi-setup` sets up a Waveshare e-ink panel by default: it enables SPI, installs
+the C toolchain `lgpio` compiles against, and syncs the `eink` extra, which
+contains Pillow, the GPIO/SPI packages and Waveshare's `waveshare_epd` driver.
+`config.example.toml` ships `[eink] enabled = true`, so the `config.toml` it
+copies has the display on. Run `scripts/pi-setup --no-eink` to skip all of that
+and leave the display off.
 
-These driver/GPIO packages aren't in `pyproject.toml`, so a later `uv sync`
-prunes them. Re-running `pi-setup` reinstalls them.
+`[tool.uv.sources]` pins the driver to a commit of Waveshare's e-Paper repo,
+since they publish it to no index. It is an ordinary locked dependency even so:
+`uv sync --extra eink` keeps it, and a later `uv sync` without the extra
+removes it.
 
 All that's left is matching the panel in `config.toml`:
 
