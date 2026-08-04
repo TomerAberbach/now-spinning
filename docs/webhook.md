@@ -35,16 +35,16 @@ journaled, so the journal shows the pipeline before a receiver exists.
 
 ## The events
 
-These describe what happened to the record, not what the level detector
-measured on the way there. In an ordinary side each follows the one before it:
+These describe what happened to the record, not what the level detector measured
+on the way there. In an ordinary side each follows the one before it:
 
-| `type` | What it means |
-| --- | --- |
-| `playback_started` | A needle went down. Nothing is known about the record yet. |
-| `track_started` | A track began. Contains no context: at this point there is none. |
-| `track_identified` | What the track is. Contains the context above. |
-| `track_ended` | A confirmed gap, or the run-out. `"side_ended": true` when the side is over. |
-| `playback_ended` | The needle lifted, or the side ran out and nothing followed. |
+| `type`             | What it means                                                                |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `playback_started` | A needle went down. Nothing is known about the record yet.                   |
+| `track_started`    | A track began. Contains no context: at this point there is none.             |
+| `track_identified` | What the track is. Contains the context above.                               |
+| `track_ended`      | A confirmed gap, or the run-out. `"side_ended": true` when the side is over. |
+| `playback_ended`   | The needle lifted, or the side ran out and nothing followed.                 |
 
 `track_identified` means the track is determined, not that a fingerprint came
 back. A playhead advancing onto the next track of a tracklist it already has
@@ -53,16 +53,16 @@ determines it just as well, and is the common path at a boundary.
 and no fingerprint confirmed it.
 
 One event breaks the sequence, and it contains `"corrects": true`. A
-re-identification can land on a different track than the `track_started`
-before it, with a start time in the past: a segue that never appeared
-in the levels, an arbitration that came back late, or a record the collection
-only just grew to contain. A receiver keeping a play history must replace the
-track it recorded rather than append a new one.
+re-identification can land on a different track than the `track_started` before
+it, with a start time in the past: a segue that never appeared in the levels, an
+arbitration that came back late, or a record the collection only just grew to
+contain. A receiver keeping a play history must replace the track it recorded
+rather than append a new one.
 
 ## Fields
 
-Only `track_identified` contains track context. Every other event is its
-`type` alone, plus `side_ended` or `corrects` where they apply.
+Only `track_identified` contains track context. Every other event is its `type`
+alone, plus `side_ended` or `corrects` where they apply.
 
 `next_track` is what the tracklist says follows the current track, or `null`
 when nothing does. It may sit on the other side of the record; `side` says so.
@@ -71,25 +71,25 @@ when nothing does. It may sit on the other side of the record; `side` says so.
 `playback_ended` payload still contains what had been playing. It is `null` on
 the first event of a process.
 
-`occurred_at` is wall-clock UTC, taken when the event fired rather than when
-the POST went out.
+`occurred_at` is wall-clock UTC, taken when the event fired rather than when the
+POST went out.
 
-The payload contains ACR and Discogs metadata only. Streaming platform links
-and better artwork are the receiver's job, so the extra network calls stay off
-the Pi's loop.
+The payload contains ACR and Discogs metadata only. Streaming platform links and
+better artwork are the receiver's job, so the extra network calls stay off the
+Pi's loop.
 
 ## Delivery
 
 A background task drains the queue and retries with exponential backoff
-(`[webhook] max_retries`, `backoff_base_s`), so a slow or failing receiver
-never stalls the analysis loop.
+(`[webhook] max_retries`, `backoff_base_s`), so a slow or failing receiver never
+stalls the analysis loop.
 
-`track_ended` is held until the gap that suggested it is confirmed. If the
-same track resumes, the quiet passage was never a gap, and neither the ending
-nor the start after it is sent. If the gap is confirmed, the held events go
-out a few seconds late with their original `occurred_at`. An ending reached
-through the run-out groove is held longer still, because a last track's quiet
-fade can blip into the run-out and straight back out.
+`track_ended` is held until the gap that suggested it is confirmed. If the same
+track resumes, the quiet passage was never a gap, and neither the ending nor the
+start after it is sent. If the gap is confirmed, the held events go out a few
+seconds late with their original `occurred_at`. An ending reached through the
+run-out groove is held longer still, because a last track's quiet fade can blip
+into the run-out and straight back out.
 
 `side_ended` says the side ran out, not that playback stopped: it follows the
 playhead, and is true only where the side's last track had reached its end. A

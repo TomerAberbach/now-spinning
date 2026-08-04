@@ -9,9 +9,9 @@ marked **[script]**.
 Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/)
 (`brew install --cask raspberry-pi-imager` on macOS):
 
-1. **OS:** Raspberry Pi OS Lite (64-bit), since nothing here needs a desktop.
-   In the Imager it sits under **Raspberry Pi OS (other)** → **Raspberry Pi OS
-   Lite (64-bit)**.
+1. **OS:** Raspberry Pi OS Lite (64-bit), since nothing here needs a desktop. In
+   the Imager it sits under **Raspberry Pi OS (other)** → **Raspberry Pi OS Lite
+   (64-bit)**.
 2. **Storage:** your SD card.
 3. When prompted to apply OS customisation, say yes and set:
    - hostname: `now-spinning`
@@ -70,9 +70,9 @@ ssh pi@now-spinning.local
 cd ~/now-spinning
 ```
 
-Run every later `uv` command from `~/now-spinning`. `uv run` finds the
-project's virtualenv through the `pyproject.toml` in the current directory, and
-from anywhere else it falls back to the system Python and fails with
+Run every later `uv` command from `~/now-spinning`. `uv run` finds the project's
+virtualenv through the `pyproject.toml` in the current directory, and from
+anywhere else it falls back to the system Python and fails with
 `No module named ...`.
 
 ## 5. Configure
@@ -82,13 +82,13 @@ from anywhere else it falls back to the system Python and fails with
 At [console.acrcloud.com](https://console.acrcloud.com), create an
 **Identification** project (Audio & Video Recognition) with:
 
-| Setting                  | Value                                                                                          |
-|--------------------------|------------------------------------------------------------------------------------------------|
+| Setting                  | Value                                                                                              |
+| ------------------------ | -------------------------------------------------------------------------------------------------- |
 | Audio Source             | **Recorded Audio**, since vinyl has surface noise; "Line-in" means clean digital streams and files |
-| Audio Engine             | **Audio Fingerprinting**                                                                        |
-| Buckets                  | **ACRCloud Music**                                                                              |
-| 3rd Party ID Integration | none: leave every box unchecked, since the payload contains ACR and Discogs metadata only       |
-| Include Works            | unchecked                                                                                       |
+| Audio Engine             | **Audio Fingerprinting**                                                                           |
+| Buckets                  | **ACRCloud Music**                                                                                 |
+| 3rd Party ID Integration | none: leave every box unchecked, since the payload contains ACR and Discogs metadata only          |
+| Include Works            | unchecked                                                                                          |
 
 The new project's page lists the **Host**, **Access Key**, and **Secret Key**
 that go into `.env` below.
@@ -97,13 +97,14 @@ that go into `.env` below.
 
 Edit the files the setup script created:
 
-- **`.env`** (secrets): `ACR_ACCESS_KEY`, `ACR_ACCESS_SECRET`, `ACR_HOST`
-  (from the ACRCloud project above, e.g. `identify-us-west-2.acrcloud.com`)
-  and `DISCOGS_TOKEN` (from `discogs.com/settings/developers`).
+- **`.env`** (secrets): `ACR_ACCESS_KEY`, `ACR_ACCESS_SECRET`, `ACR_HOST` (from
+  the ACRCloud project above, e.g. `identify-us-west-2.acrcloud.com`) and
+  `DISCOGS_TOKEN` (from `discogs.com/settings/developers`).
+
 - **`config.toml`** (non-secrets): at minimum `[audio] device`, and
   `[webhook] url` once you have a receiver. Until then set
-  `[webhook] enabled = false`, because the transitions are journaled either
-  way. Find your interface's device name with:
+  `[webhook] enabled = false`, because the transitions are journaled either way.
+  Find your interface's device name with:
 
   ```bash
   uv run python -m sounddevice
@@ -120,8 +121,8 @@ uv run now-spinning --config config.toml -v
 Watch for state transitions and a successful identification. With `-v`, a
 `level=… floor=…` line prints every second. When transitions fire at the wrong
 time, compare those numbers against the `[turntable]` bounds in `config.toml`.
-The interface must receive line-level audio: a bare phono signal is too
-quiet and breaks the level bounds (see [hardware.md](hardware.md)).
+The interface must receive line-level audio: a bare phono signal is too quiet
+and breaks the level bounds (see [hardware.md](hardware.md)).
 
 ### Debugging misbehaving state detection
 
@@ -131,8 +132,9 @@ Capture a session to a WAV while running live:
 uv run now-spinning --config config.toml -v --record session.wav
 ```
 
-Then copy it to your computer (`scp pi@now-spinning.local:now-spinning/session.wav .`)
-and replay the same session through the full pipeline without the hardware:
+Then copy it to your computer
+(`scp pi@now-spinning.local:now-spinning/session.wav .`) and replay the same
+session through the full pipeline without the hardware:
 
 ```bash
 uv run now-spinning --config config.toml -v --file session.wav
@@ -164,8 +166,8 @@ and leave the display off.
 
 `[tool.uv.sources]` pins the driver to a commit of Waveshare's e-Paper repo,
 since they publish it to no index. It is an ordinary locked dependency even so:
-`uv sync --extra eink` keeps it, and a later `uv sync` without the extra
-removes it.
+`uv sync --extra eink` keeps it, and a later `uv sync` without the extra removes
+it.
 
 All that's left is matching the panel in `config.toml`:
 
@@ -177,9 +179,9 @@ rotate = 0             # 0/90/180/270 to match how the panel is mounted
 ```
 
 See [hardware.md](hardware.md#e-ink-panel) for picking `driver` and `rotate`,
-and for how Now Spinning protects the panel while it runs. Reboot to apply
-SPI, then restart the service and watch `journalctl -u now-spinning -f` for
-the panel to come up, or for the warning that explains why it didn't.
+and for how Now Spinning protects the panel while it runs. Reboot to apply SPI,
+then restart the service and watch `journalctl -u now-spinning -f` for the panel
+to come up, or for the warning that explains why it didn't.
 
 To check the panel directly, draw a test frame:
 
@@ -194,18 +196,17 @@ to open.
 ## Debugging a past session
 
 Every process writes session journals: one JSONL entry per thing that happened,
-on the audio's own time base, including every ACR request and response and
-every decision the playhead made. The journal ignores the log level, so a
-session that misbehaved can be diagnosed after the fact. Pull the newest one
-off the Pi:
+on the audio's own time base, including every ACR request and response and every
+decision the playhead made. The journal ignores the log level, so a session that
+misbehaved can be diagnosed after the fact. Pull the newest one off the Pi:
 
 ```bash
 scp "pi@now-spinning.local:now-spinning/journals/$(
   ssh pi@now-spinning.local ls -t now-spinning/journals | head -1)" .
 ```
 
-See [journal.md](journal.md) for the entry kinds. `jq -r 'select(.kind != "levels")'` gives
-a readable session summary.
+See [journal.md](journal.md) for the entry kinds.
+`jq -r 'select(.kind != "levels")'` gives a readable session summary.
 
 `pi-setup` enables persistent journald storage, so the terminal logs remain
 after a reboot as well. If you set your Pi up before that existed, re-run it
@@ -218,10 +219,10 @@ ssh pi@now-spinning.local journalctl -u now-spinning --since "-2h" > session.log
 `--since`/`--until` take `"-2h"`-style offsets or `"2026-07-10 13:00"`
 timestamps, and `-b` limits to the current boot.
 
-The journal reconstructs everything but the audio. To answer a question
-about the level measurement itself, or about what ACR was given, record the
-next session with `--record` as in step 6. That WAV replays offline through
-`--file`, and can become a regression example (see `examples/readme.md`).
+The journal reconstructs everything but the audio. To answer a question about
+the level measurement itself, or about what ACR was given, record the next
+session with `--record` as in step 6. That WAV replays offline through `--file`,
+and can become a regression example (see `examples/readme.md`).
 
 ## Updating later
 

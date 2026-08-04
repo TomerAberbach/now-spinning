@@ -18,21 +18,21 @@
 ## Features
 
 1. Captures audio from a turntable via a line-level USB audio interface
-2. Tracks the turntable's playback state (idle, needle-down, playing,
-   temporary silence, run-out groove, stopped)
+2. Tracks the turntable's playback state (idle, needle-down, playing, temporary
+   silence, run-out groove, stopped)
 3. Identifies the music with the
    [ACRCloud Identification API](https://docs.acrcloud.com/reference/identification-api/identification-api),
    once per track rather than continuously. Between calls a local playhead
    advances side and track through the tracklist, and ACR is called again only
    when the audio no longer matches it
 4. Cross-references your [Discogs](https://www.discogs.com/) collection to
-   resolve the exact record, side, and track, and re-fetches the collection
-   when a record that matches nothing in it turns up
+   resolve the exact record, side, and track, and re-fetches the collection when
+   a record that matches nothing in it turns up
 5. Measures how long each track plays, fills in tracklists that list no
    durations, and reports what to fix on Discogs (`--durations-report`)
 6. POSTs a JSON payload to a webhook on every state transition (optional)
-7. Shows now-playing (track, album, artist, side/track, next track, progress)
-   on a Waveshare e-ink panel (optional)
+7. Shows now-playing (track, album, artist, side/track, next track, progress) on
+   a Waveshare e-ink panel (optional)
 8. Journals every session, one file per record played, on the audio's own time
    base, so a session can be read back later and replayed offline from a
    recorded WAV (optional)
@@ -51,8 +51,8 @@ turntable RCA → (phono preamp, if needed) → interface line in → USB → Pi
 The preamp is the part that's easy to miss. Most interfaces have no phono preamp
 / RIAA EQ, so the turntable must output line level through a built-in or inline
 one. A bare phono signal is too quiet and bass-light, so it breaks the level
-bounds. [docs/hardware.md](docs/hardware.md) covers the rest: picking a
-panel, and how Now Spinning refreshes and sleeps it to avoid burn-in.
+bounds. [docs/hardware.md](docs/hardware.md) covers the rest: picking a panel,
+and how Now Spinning refreshes and sleeps it to avoid burn-in.
 
 ## Setup
 
@@ -76,10 +76,10 @@ Discogs credentials.
 
 ## Docs
 
-- [docs/hardware.md](docs/hardware.md) — the parts, the wiring, picking an
-  e-ink panel, and panel care
-- [docs/setup.md](docs/setup.md) — blank SD card to running service, e-ink
-  panel included, plus how to debug a past session
+- [docs/hardware.md](docs/hardware.md) — the parts, the wiring, picking an e-ink
+  panel, and panel care
+- [docs/setup.md](docs/setup.md) — blank SD card to running service, e-ink panel
+  included, plus how to debug a past session
 - [docs/state-machine.md](docs/state-machine.md) — the detection: states,
   transition rules, and when ACR is called
 - [docs/webhook.md](docs/webhook.md) — the payload, its fields, and what it

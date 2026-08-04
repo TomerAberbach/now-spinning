@@ -1,7 +1,20 @@
 #!/usr/bin/env bash
-# Format the tree. Pass --check to report instead of rewriting.
-# Usage: scripts/format [ruff format args...]
+# Format the tree: Python through ruff, Markdown through mdformat. Pass --check
+# to report instead of rewriting. Both tools take that flag, and a flag only one
+# of them takes breaks the other.
+# Usage: scripts/format [--check]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-exec uv run ruff format "$@" .
+
+status=0
+uv run ruff format "$@" . || status=$?
+
+# mdformat takes paths rather than a tree to walk, and reads no ignore file, so
+# find lists the sources.
+find . \
+  \( -path ./.git -o -path ./.jj -o -path ./.venv -o -name '.*_cache' \) -prune \
+  -o -name '*.md' -print0 |
+  xargs -0 uv run mdformat "$@" || status=$?
+
+exit $status

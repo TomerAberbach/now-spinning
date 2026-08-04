@@ -13,7 +13,7 @@ uv run now-spinning -c config.toml --record side-a.wav    # live capture, also s
 uv run now-spinning -c config.toml --durations-report     # observed vs Discogs durations
 scripts/test tests/analyze/test_turntable.py  # run a single test file (prefer this)
 UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py  # regenerate e-ink goldens
-scripts/format                         # format (CI runs it with --check)
+scripts/format                         # format Python and Markdown (CI runs it with --check)
 scripts/lint                           # lint (CI gate; --fix applies what ruff can)
 scripts/typecheck                      # type check (CI gate)
 ```
@@ -21,9 +21,11 @@ scripts/typecheck                      # type check (CI gate)
 The four checks CI gates on are `scripts/format`, `lint`, `typecheck` and
 `test`, each taking the underlying tool's arguments; CI runs those same scripts,
 so a local pass is the CI pass. `ruff` does formatting and linting. No
-black/flake8/isort. `basedpyright` type checks `now_spinning`, `tests` and
-`scripts` in strict mode; `typings/` holds the stubs for the one dependency
-worth typing by hand (`sounddevice`).
+black/flake8/isort. `mdformat` formats the Markdown, because `ruff` formats
+Python alone. `.mdformat.toml` sets the wrap, and `scripts/format` accepts
+`--check` alone, the one flag both tools take. `basedpyright` type checks
+`now_spinning`, `tests` and `scripts` in strict mode; `typings/` holds the stubs
+for the one dependency worth typing by hand (`sounddevice`).
 
 ## Layout
 
@@ -174,58 +176,59 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
 ## Conventions & constraints
 
 - **Secrets are stored in `.env` only** (`ACR_*`, `DISCOGS_TOKEN`).
-  `config.toml` holds non-secret settings. Both are gitignored. Copy from the `*.example` files.
-- **Everything logged is journaled** (`journal/`, and docs/journal.md).
-  Every process appends JSONL entries on the audio's own time base, and each
-  terminal line is one entry's `message()`. So only `journal/writer.py` emits
-  log lines. To emit one, add an entry type in `journal/entries.py` and
+  `config.toml` holds non-secret settings. Both are gitignored. Copy from the
+  `*.example` files.
+- **Everything logged is journaled** (`journal/`, and docs/journal.md). Every
+  process appends JSONL entries on the audio's own time base, and each terminal
+  line is one entry's `message()`. So only `journal/writer.py` emits log lines.
+  To emit one, add an entry type in `journal/entries.py` and
   `journal.write(...)` it. `__main__` configures the root logger and
-  `entries.py` sets each entry's level, and neither logs.
-  Three rules follow. The journal is **never filtered by log level**, since `-v`
-  controls only what reaches the terminal while a production session still
-  journals every debug-level decision. **`[journal] enabled` is about the
-  files alone**: an entry renders to the terminal whether or not one is open,
-  because `Journal.write` logs first and appends only
-  `if self._file is not None`. So a feature must never journal an entry to get
-  a log line, nor stay quiet because files are off. And messages follow one
-  shape, `Statement[; consequence] [(key=value, ...)]`: sentence case, no trailing
-  period, numbers and flags only in the trailing group, `Artist — "Title"` for
-  a release and `A1 "Title"` for a track. `tests/journal/test_journal.py`
-  checks that shape.
+  `entries.py` sets each entry's level, and neither logs. Three rules follow.
+  The journal is **never filtered by log level**, since `-v` controls only what
+  reaches the terminal while a production session still journals every
+  debug-level decision. **`[journal] enabled` is about the files alone**: an
+  entry renders to the terminal whether or not one is open, because
+  `Journal.write` logs first and appends only `if self._file is not None`. So a
+  feature must never journal an entry to get a log line, nor stay quiet because
+  files are off. And messages follow one shape,
+  `Statement[; consequence] [(key=value, ...)]`: sentence case, no trailing
+  period, numbers and flags only in the trailing group, `Artist — "Title"` for a
+  release and `A1 "Title"` for a track. `tests/journal/test_journal.py` checks
+  that shape.
 - **Only a section's `enabled` turns an optional feature off, and it defaults
   off.** A setting left unset is a default, never a disabled feature, so an
-  enabled `[webhook]` must contain a `url`. A disabled feature is
-  **absent, not present and silent**: `__main__` builds neither `WebhookSink`
-  nor `EinkSink` unless its section is on. So nothing downstream contains an
-  `if disabled` branch, and a session records nothing about a feature nobody
-  asked for. Defaulting off keeps a feature from running on settings nobody wrote
-  down, and makes `config.example.toml` the recommendation of what to turn on
-  rather than a copy of the defaults. `pi-setup` copies it, so a fresh Pi
-  still comes up with the journal, webhook, and display on. Options within a
-  section use a different idiom: a bool (`grayscale`, `levels`) or a zero that
-  means off (`min_progress_refresh_s`).
+  enabled `[webhook]` must contain a `url`. A disabled feature is **absent, not
+  present and silent**: `__main__` builds neither `WebhookSink` nor `EinkSink`
+  unless its section is on. So nothing downstream contains an `if disabled`
+  branch, and a session records nothing about a feature nobody asked for.
+  Defaulting off keeps a feature from running on settings nobody wrote down, and
+  makes `config.example.toml` the recommendation of what to turn on rather than
+  a copy of the defaults. `pi-setup` copies it, so a fresh Pi still comes up
+  with the journal, webhook, and display on. Options within a section use a
+  different idiom: a bool (`grayscale`, `levels`) or a zero that means off
+  (`min_progress_refresh_s`).
 - **Leave `[journal] enabled` on for every session, and pass `--record` per
   process.** A record's journal is ~500 KB against the ~400 MB of its audio, and
   `max_sessions` bounds the journal directory. Audio is needed only to change
   the layer below the journal: how levels are measured, or what clip goes to
   ACR. The journal alone covers everything downstream of levels and ACR
   responses.
-- **One journal per record played, not per process** (`journal/segments.py`): the
-  service runs for months, so a journal per process grows without bound, past
-  a gigabyte a year. `max_sessions` never bounds a directory holding one
+- **One journal per record played, not per process** (`journal/segments.py`):
+  the service runs for months, so a journal per process grows without bound,
+  past a gigabyte a year. `max_sessions` never bounds a directory holding one
   file. The boundary is idle but cannot be drawn there, because side B after
-  side A crosses idle like a different record going on, and only what plays
-  next distinguishes them. So a needle drop **holds** the journal, and the
+  side A crosses idle like a different record going on, and only what plays next
+  distinguishes them. So a needle drop **holds** the journal, and the
   identification settles where the held entries land. The open file takes the
-  next side, the same side again, or an onset that never became music. A new
-  one takes a different record, a side out of order, or a side nothing could
+  next side, the same side again, or an onset that never became music. A new one
+  takes a different record, a side out of order, or a side nothing could
   identify. A hold outlasting the identify attempts settles as unidentified, so
-  a crash loses at most that. `t` keeps one origin across every
-  file of a process, because an entry's own `clip_start_t` must stay comparable
-  with the `t` beside it, while `seq` restarts per file. Files lead with their
-  timestamp so `prune` can sort them chronologically. `prune` deletes unnamed
-  journals first, because a restart loop leaves one per boot and would
-  otherwise evict every named journal in minutes.
+  a crash loses at most that. `t` keeps one origin across every file of a
+  process, because an entry's own `clip_start_t` must stay comparable with the
+  `t` beside it, while `seq` restarts per file. Files lead with their timestamp
+  so `prune` can sort them chronologically. `prune` deletes unnamed journals
+  first, because a restart loop leaves one per boot and would otherwise evict
+  every named journal in minutes.
 - **Where the files divide arrives through `journal.*`, like a record does**
   (`journal/__init__.py`): the boundaries are drawn from playback, so `album`
   calls `journal.playback_began`, `journal.identified`, `journal.playback_ended`
@@ -240,46 +243,44 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   the journal knows when a file rotated out from under it.
 - **Idle is traced coarsely** (`analysis.audio._trace_shape`): the level trace
   is most of a journal's bulk, and a turntable is idle except while a record
-  plays. Per-block idle costs ~12 MB a day to record that the room was
-  quiet. Each journaled idle level is the loudest block of an
-  `idle_level_period_s` window, since the trace exists to show what crossed a
-  level bound and a mean would hide a needle drop that failed to register. `Levels.block_ms` contains
+  plays. Per-block idle costs ~12 MB a day to record that the room was quiet.
+  Each journaled idle level is the loudest block of an `idle_level_period_s`
+  window, since the trace exists to show what crossed a level bound and a mean
+  would hide a needle drop that failed to register. `Levels.block_ms` contains
   the resolution the entry was written at, because the stride varies between
   entries. Anything reading a trace (`example.load`,
   `export_example.level_trace`) must lay each entry out at its own stride.
 - **The program is one asyncio loop, and blocking work goes to a thread**
   (`thread.py`). The executor exists because some work cannot be a coroutine:
   PortAudio's callback is a foreign C thread, the e-ink panel is seconds of
-  blocking SPI, and an fsync of a cache blocks however it is written. Reach
-  them with
-  `thread.to_thread`, never `asyncio.to_thread`, because the two differ at
+  blocking SPI, and an fsync of a cache blocks however it is written. Reach them
+  with `thread.to_thread`, never `asyncio.to_thread`, because the two differ at
   interpreter exit. Both a `ThreadPoolExecutor` and asyncio's default one join
   their workers at interpreter exit, so the process cannot go down until the
-  last job comes back. `thread`'s private executor runs each job on its own daemon
-  thread and leaves a hung job behind. An appliance the service manager is
-  restarting must be able to exit with a job still running. The coroutine
-  interface is at the session layer only. Underneath, blocking work is
-  still blocking, and asyncio stops the loop waiting on it.
-  **Where a job runs is `thread`'s decision, not its callers'.**
-  `thread.on_the_calling_thread()` is the one place that answers differently,
-  for a replay that wants every step reproducible to the block. It was three
-  `mock.patch.object(module, "to_thread", ...)` calls, one per module that
-  had imported the name — and the third was found only by debugging a replay
-  that had silently stopped reproducing. Never add a fourth.
-- **Offloaded work follows staleness rules**, because the session moves
-  while it runs. (1) The coroutine closes over copies (the clip, the attempt,
-  the capture time) and never reads mutable analysis state. (2) Anything
-  compared against the previous state is read fresh at apply, so
-  `context_before` is read there and not at submit. (3) Anything the result
-  anchors in time uses `captured_at`, never the moment it returned. Breaking
-  this one corrupts data silently rather than failing (see the identify
-  bullet). (4) The loop-side guard is re-checked at apply: the session's generation
-  (`generation.py`), bumped on playhead reset, on the transition to `IDLE`, and on
-  each accepted seed. A mismatch drops the result and journals `work.stale`.
-  It is one object shared by whoever offloads and whoever concludes, rather
-  than a number threaded through each call: the analysis bumps it, the peers
-  stamp and compare, and a second offloaded thing joins the same counter
-  instead of growing one that can drift.
+  last job comes back. `thread`'s private executor runs each job on its own
+  daemon thread and leaves a hung job behind. An appliance the service manager
+  is restarting must be able to exit with a job still running. The coroutine
+  interface is at the session layer only. Underneath, blocking work is still
+  blocking, and asyncio stops the loop waiting on it. **Where a job runs is
+  `thread`'s decision, not its callers'.** `thread.on_the_calling_thread()` is
+  the one place that answers differently, for a replay that wants every step
+  reproducible to the block. It was three
+  `mock.patch.object(module, "to_thread", ...)` calls, one per module that had
+  imported the name — and the third was found only by debugging a replay that
+  had silently stopped reproducing. Never add a fourth.
+- **Offloaded work follows staleness rules**, because the session moves while it
+  runs. (1) The coroutine closes over copies (the clip, the attempt, the capture
+  time) and never reads mutable analysis state. (2) Anything compared against
+  the previous state is read fresh at apply, so `context_before` is read there
+  and not at submit. (3) Anything the result anchors in time uses `captured_at`,
+  never the moment it returned. Breaking this one corrupts data silently rather
+  than failing (see the identify bullet). (4) The loop-side guard is re-checked
+  at apply: the session's generation (`generation.py`), bumped on playhead
+  reset, on the transition to `IDLE`, and on each accepted seed. A mismatch
+  drops the result and journals `work.stale`. It is one object shared by whoever
+  offloads and whoever concludes, rather than a number threaded through each
+  call: the analysis bumps it, the peers stamp and compare, and a second
+  offloaded thing joins the same counter instead of growing one that can drift.
 - **The analysis is three layers, composed, and each may reach only its
   neighbour** (`analyze/`). `audio` classifies the signal, `turntable` the
   turntable's state, `album` what is on the platter. Each drives the one below
@@ -288,66 +289,64 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   identification, `start`/`stop`/`flush` for the lifecycle), but never hand out
   the lower object itself. **`clip()` is the only forward that passes data**,
   and adding a second is a design decision rather than a patch: many reasonable
-  calls erode the rule faster than one bad one, and a layer 2 whose API is
-  layer 1's plus states adds nothing. `Album.state` is the one other forward,
-  and it carries no data from layer 1: it is layer 2's own conclusion, which a
-  replay must record and had been reaching through two private attributes for.
-  **The layers are built by the composition root and driven by each other**
+  calls erode the rule faster than one bad one, and a layer 2 whose API is layer
+  1's plus states adds nothing. `Album.state` is the one other forward, and it
+  carries no data from layer 1: it is layer 2's own conclusion, which a replay
+  must record and had been reaching through two private attributes for. **The
+  layers are built by the composition root and driven by each other**
   (`session.build_album`). Each still reaches only its neighbour; what a layer
   no longer does is construct the one below it, so a caller can hand any piece
   in already made and a test can hold the machine or the playhead it composed
-  rather than exhuming it from the album.
-  The source's health (`stalled`, `finished`) is not forwarded at all, though
-  it was: `__main__` builds the source and hands it to `Process`, so the loop
-  reads the flags off the object it already holds rather than through three
-  pass-through properties. Layer 1 still owns the source's lifecycle; the loop
-  only observes it, and never reads audio from it.
-  What the layer below cannot determine is passed downward rather than
-  returned upward: a `SideExpectation`, since only the tracklist
+  rather than exhuming it from the album. The source's health (`stalled`,
+  `finished`) is not forwarded at all, though it was: `__main__` builds the
+  source and hands it to `Process`, so the loop reads the flags off the object
+  it already holds rather than through three pass-through properties. Layer 1
+  still owns the source's lifecycle; the loop only observes it, and never reads
+  audio from it. What the layer below cannot determine is passed downward rather
+  than returned upward: a `SideExpectation`, since only the tracklist
   distinguishes a run-out groove from an inter-track gap, and whether the noise
   floor may learn from this frame, since it must not learn from music or from
   the gaps between tracks. They are parameters, not back-edges.
   **`Signal.observe` is one call**: measuring, folding the level into the floor
-  and classifying against it happen in a fixed order, where the
-  floor takes the current level before that level is compared against it. An
-  ordering split across two calls would be a convention someone tidies away,
-  shifting every threshold decision by a block.
+  and classifying against it happen in a fixed order, where the floor takes the
+  current level before that level is compared against it. An ordering split
+  across two calls would be a convention someone tidies away, shifting every
+  threshold decision by a block.
 - **Identification is a peer, not a layer** (`identify/scheduler.py`). It
   requires PCM rather than states, so it is beside the stack, holding the clip
   it was forwarded. It contains nothing about what a collection is: the caller
-  supplies `resolve` and the schedule is generic over whatever that produces,
-  so `identify/` names `collection/` nowhere. The fuzzy match still happens
-  inside the identify task, off the loop, without Discogs entering the
-  layering.
-  **The identifier says how a call ended, and the schedule decides what that
-  costs** (`identify/identification.py`): `Matched`, `NoMatch`, `ClipUnusable`,
-  `Refused` or `Unreachable`. One `None` for all five is what let attempts
-  leak — an attempt counted for a call that reached no fingerprint leaves the
-  track unidentified once the refusal lifts — and what forced the rule to be
-  enforced half in the client and half in a pre-check that could not see it.
-  A refusal costs no attempt and releases whatever the album was withholding,
-  because nothing is arbitrating for as long as it lasts. The client keeps its
-  own cool-off deadline even so: a refusal reaches the schedule as an answer,
-  and an answer can be dropped by a gap or a needle drop, but the client has
-  still been told no.
-  **What the album does to the schedule is one call per intent**: `interrupt`
-  keeps the attempt count, `abandon` discards it, `aclose` waits for the call to
-  stop. Each replaced a pair whose order was load-bearing and unstated — dropping
-  the call is what counts the attempt, so suspending first forgot it.
-- **No layer reads the clock. `now` is always a parameter.** The examples
-  replay on a virtual clock injected at `Process.step`, so a layer object
-  calling `time.monotonic()` itself silently produces plausible, wrong example
-  output rather than failing.
-- **Event sinks are the plugin point** (`notify/sinks.py`): anything reacting
-  to playback events (the log, the webhook, a now-playing display) implements
-  the `EventSink` ABC and joins the `EventDispatcher` list in `__main__.py`.
+  supplies `resolve` and the schedule is generic over whatever that produces, so
+  `identify/` names `collection/` nowhere. The fuzzy match still happens inside
+  the identify task, off the loop, without Discogs entering the layering. **The
+  identifier says how a call ended, and the schedule decides what that costs**
+  (`identify/identification.py`): `Matched`, `NoMatch`, `ClipUnusable`,
+  `Refused` or `Unreachable`. One `None` for all five is what let attempts leak
+  — an attempt counted for a call that reached no fingerprint leaves the track
+  unidentified once the refusal lifts — and what forced the rule to be enforced
+  half in the client and half in a pre-check that could not see it. A refusal
+  costs no attempt and releases whatever the album was withholding, because
+  nothing is arbitrating for as long as it lasts. The client keeps its own
+  cool-off deadline even so: a refusal reaches the schedule as an answer, and an
+  answer can be dropped by a gap or a needle drop, but the client has still been
+  told no. **What the album does to the schedule is one call per intent**:
+  `interrupt` keeps the attempt count, `abandon` discards it, `aclose` waits for
+  the call to stop. Each replaced a pair whose order was load-bearing and
+  unstated — dropping the call is what counts the attempt, so suspending first
+  forgot it.
+- **No layer reads the clock. `now` is always a parameter.** The examples replay
+  on a virtual clock injected at `Process.step`, so a layer object calling
+  `time.monotonic()` itself silently produces plausible, wrong example output
+  rather than failing.
+- **Event sinks are the plugin point** (`notify/sinks.py`): anything reacting to
+  playback events (the log, the webhook, a now-playing display) implements the
+  `EventSink` ABC and joins the `EventDispatcher` list in `__main__.py`.
   `start`, `stop` and `handle` are coroutines awaited on the analysis loop, so
-  `handle()` must not block it. `start` and `stop` default to doing nothing,
-  so a sink owning no task, device or connection implements `handle` alone.
-  Slow I/O must run on a task or thread the sink owns (see `WebhookSink`).
-  The dispatcher isolates sink failures. It hands over one event and nothing
-  about the ones before it: a sink that wants its predecessor remembers it,
-  which is what both of them did anyway when the parameter existed.
+  `handle()` must not block it. `start` and `stop` default to doing nothing, so
+  a sink owning no task, device or connection implements `handle` alone. Slow
+  I/O must run on a task or thread the sink owns (see `WebhookSink`). The
+  dispatcher isolates sink failures. It hands over one event and nothing about
+  the ones before it: a sink that wants its predecessor remembers it, which is
+  what both of them did anyway when the parameter existed.
 - **`sounddevice` is imported lazily** inside the functions that use it, not at
   module top, so the test suite and the file-replay path run without
   PortAudio/hardware. Keep new hardware imports lazy too.
@@ -360,288 +359,278 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   imposes is then ours to respect: a Discogs pass spaces its requests, and a
   refused ACR call puts that client on a cool-off.
 - **A test reaches only what a caller outside the package may reach.**
-  `reportPrivateUsage` applies to `tests/` like everywhere else, and there is
-  no suppression left to add back. What a private access asks for has one of
-  four answers. A test that drives an object step by step goes through the
-  public driver its own worker or loop uses (`Process.step`, `Album.step`,
+  `reportPrivateUsage` applies to `tests/` like everywhere else, and there is no
+  suppression left to add back. What a private access asks for has one of four
+  answers. A test that drives an object step by step goes through the public
+  driver its own worker or loop uses (`Process.step`, `Album.step`,
   `EinkSink.step`), with the collaborator that decides what a step sees handed
   in (`tests.fakes.ScriptedMachine`). A test that reads state asserts on what
-  the state produced, through the test double that received it, or on a
-  property the thing is entitled to expose (`EinkSink.showing`). A test that
-  cannot wait out a duration is handed a shorter one, as a setting on an
-  object rather than a patched module constant (`RefreshPolicy`,
-  `discogs.RateLimit`, `ServiceNotifier(start_extension_s=...)`); a constant
-  nothing needs to shorten stays private and unasserted, because a value
-  compared against the constant that produced it cannot fail. And a decision
-  worth testing on its own is extracted stateless and public, as
-  `analyze/acceptance.py` was and `eink/sink.py`'s `bar_advancing` /
-  `bar_interval_s` now are. Reaching a private name is none of those, and
-  says the interface is missing something.
+  the state produced, through the test double that received it, or on a property
+  the thing is entitled to expose (`EinkSink.showing`). A test that cannot wait
+  out a duration is handed a shorter one, as a setting on an object rather than
+  a patched module constant (`RefreshPolicy`, `discogs.RateLimit`,
+  `ServiceNotifier(start_extension_s=...)`); a constant nothing needs to shorten
+  stays private and unasserted, because a value compared against the constant
+  that produced it cannot fail. And a decision worth testing on its own is
+  extracted stateless and public, as `analyze/acceptance.py` was and
+  `eink/sink.py`'s `bar_advancing` / `bar_interval_s` now are. Reaching a
+  private name is none of those, and says the interface is missing something.
 - **An interface is an ABC, and an implementation says which one it
   implements.** Every implementation here is our own class, so a structural
   `Protocol` bought nothing a base class doesn't and cost the declaration: a
   reader of `WebhookSink` could not see that it was a sink, and an interface
-  mirrored in the layer above it (`Signal`) drifted from its implementation
-  with nothing to say so. Defaults live on the base — `EventSink.start` /
-  `stop` — rather than being written out empty at each implementation. A
-  `Protocol` is right again only for something we cannot subclass, and the
-  import direction alone is not a reason for one: where a base class would
-  have the wrong module import the right one, the base class moves to a
-  module of its own (`collection/source.py`).
+  mirrored in the layer above it (`Signal`) drifted from its implementation with
+  nothing to say so. Defaults live on the base — `EventSink.start` / `stop` —
+  rather than being written out empty at each implementation. A `Protocol` is
+  right again only for something we cannot subclass, and the import direction
+  alone is not a reason for one: where a base class would have the wrong module
+  import the right one, the base class moves to a module of its own
+  (`collection/source.py`).
 - **`audio.capture.AudioSource` is an ABC.** `DeviceCapture` (live) and
   `FileSource` (WAV replay) are interchangeable. When reading audio, depend on
   the base class, not a concrete source. `finished`, `stalled` and `overruns`
   are properties on every implementation, including the ones answering with a
   constant, so a reader never has to know which kind it was handed.
 - **Levels are measured in-band, not broadband** (`audio/levels.py`
-  `band_rms_dbfs`, 300 Hz – 5 kHz). Rumble and warp are below that band and
-  are often louder than the music, so a quiet passage and a silent groove read
-  alike broadband. That is the failure that made a symphonic record flap
-  between `playing` and `silence` every few seconds. In-band, gaps and run-out land on
-  a groove floor near −83 dBFS across every measured record while the quietest
-  playing stays above −60. Every `[turntable]` level bound is in this domain and is
-  20–30 dB below its broadband equivalent. Don't mix the two.
+  `band_rms_dbfs`, 300 Hz – 5 kHz). Rumble and warp are below that band and are
+  often louder than the music, so a quiet passage and a silent groove read alike
+  broadband. That is the failure that made a symphonic record flap between
+  `playing` and `silence` every few seconds. In-band, gaps and run-out land on a
+  groove floor near −83 dBFS across every measured record while the quietest
+  playing stays above −60. Every `[turntable]` level bound is in this domain and
+  is 20–30 dB below its broadband equivalent. Don't mix the two.
   `examples/*/data.jsonl` level traces are in-band too.
-- **The wall clock lives in `analyze/report.py`, and nowhere else above
-  it.** `StateMachine.step` takes a monotonic `now` for all timing/debounce
-  math, and a `TurntableTransition` carries states alone — no moment of its own. The
+- **The wall clock lives in `analyze/report.py`, and nowhere else above it.**
+  `StateMachine.step` takes a monotonic `now` for all timing/debounce math, and
+  a `TurntableTransition` carries states alone — no moment of its own. The
   calendar instant a sink reports (`occurred_at`) is stamped where sink
   vocabulary begins, from a clock `build_album` was handed, so a replay's
   timestamps are as reproducible as the rest of it. Don't conflate the two
   clocks, and don't reach for a second wall clock in a layer.
 - **The level measurement is a parameter, not a module attribute**
   (`AudioSourceSignal(config, source, measure=...)`, defaulted in
-  `build_album`). The
-  whole example-replay mechanism is an example's recorded level trace
-  standing in for that one call, and it should not rest on a name staying
-  patchable.
+  `build_album`). The whole example-replay mechanism is an example's recorded
+  level trace standing in for that one call, and it should not rest on a name
+  staying patchable.
 - **`run_out_groove` is reached directly from `playing`**, not via a second
-  `silence`: a quiet stretch is an inter-track gap mid-side but the
-  run-out on the last track, distinguished by the playhead's `at_end_of_side`
-  signal plus residual surface noise above the adaptive noise floor. Quiet
-  playing is distinguished from gap/run-out groove noise by the rolling
-  density of frames above `max_groove_noise_dbfs`. The album layer holds a
-  run-out event until it persists ~12 s, because a quiet fade can blip into
-  run-out and back.
+  `silence`: a quiet stretch is an inter-track gap mid-side but the run-out on
+  the last track, distinguished by the playhead's `at_end_of_side` signal plus
+  residual surface noise above the adaptive noise floor. Quiet playing is
+  distinguished from gap/run-out groove noise by the rolling density of frames
+  above `max_groove_noise_dbfs`. The album layer holds a run-out event until it
+  persists ~12 s, because a quiet fade can blip into run-out and back.
 - **Identify once per track, then track locally:** Now Spinning calls ACRCloud
-  once `playing` is confirmed, deferred `clip_s` so the ring buffer holds
-  music rather than the needle drop, retried up to `max_attempts`,
-  then re-emits the `playing` webhook with the track context. The call is
-  **submit/apply, never inline** (`identify/scheduler.py`'s `poll` and the
-  album's `_apply_identify`). A
-  synchronous POST stopped the loop measuring audio, and a stall as long as an
+  once `playing` is confirmed, deferred `clip_s` so the ring buffer holds music
+  rather than the needle drop, retried up to `max_attempts`, then re-emits the
+  `playing` webhook with the track context. The call is **submit/apply, never
+  inline** (`identify/scheduler.py`'s `poll` and the album's `_apply_identify`).
+  A synchronous POST stopped the loop measuring audio, and a stall as long as an
   inter-track gap made that gap vanish: no silence, no resume, no boundary, no
-  webhook. The clip goes out in one step and the answer is evaluated in a
-  later one, on the loop, where `_accept`, `_settle_seed` and
-  `journal.identified` belong. **The seed is anchored to `captured_at`,
-  never to the moment the answer arrived**: ACR measures its play offset
-  against the clip it was sent. Anchoring to the reply slides every track
-  start later by the whole round trip, and drags the playhead,
-  `at_end_of_side`, the overrun check and every observed duration with it. A
-  gap landing on an in-flight identify cancels it, because the clip is from
-  before the gap and cannot be seeded into a side that has moved on. The
-  existing resume path re-schedules on the attempts left under `max_attempts`,
-  and the cancelled call counts as one: it went out either way.
+  webhook. The clip goes out in one step and the answer is evaluated in a later
+  one, on the loop, where `_accept`, `_settle_seed` and `journal.identified`
+  belong. **The seed is anchored to `captured_at`, never to the moment the
+  answer arrived**: ACR measures its play offset against the clip it was sent.
+  Anchoring to the reply slides every track start later by the whole round trip,
+  and drags the playhead, `at_end_of_side`, the overrun check and every observed
+  duration with it. A gap landing on an in-flight identify cancels it, because
+  the clip is from before the gap and cannot be seeded into a side that has
+  moved on. The existing resume path re-schedules on the attempts left under
+  `max_attempts`, and the cancelled call counts as one: it went out either way.
   Otherwise a quiet track flapping in and out of silence would cancel and
   re-schedule forever, spending an ACR call per flap without reaching the cap
   that bounds those calls. The `analyze/playhead.py` playhead advances
   side/track from the Discogs tracklist between identifications to keep API
-  usage low. A resume past 95% of the expected duration advances locally,
-  before 50% is the same track, and the ambiguous band between asks ACR to
-  arbitrate (`Resume.VERIFY`, at most once per track). Near a track's expected
-  end the machine also arms a looser gap rule based on rolling music density,
-  for the short or noisy gaps the strict rules miss. A playhead overrunning
-  the track's duration with no gap detected (a segue) triggers one re-identify per
-  track (`max_overrun_s`). Don't add per-frame or periodic
-  re-identification.
+  usage low. A resume past 95% of the expected duration advances locally, before
+  50% is the same track, and the ambiguous band between asks ACR to arbitrate
+  (`Resume.VERIFY`, at most once per track). Near a track's expected end the
+  machine also arms a looser gap rule based on rolling music density, for the
+  short or noisy gaps the strict rules miss. A playhead overrunning the track's
+  duration with no gap detected (a segue) triggers one re-identify per track
+  (`max_overrun_s`). Don't add per-frame or periodic re-identification.
 - **Weak acceptance must be reachable from the playhead**
-  (`analyze/acceptance.py`): `min_confidence_in_collection` lets a
-  match below the full bar through on the strength of owning the record, but that only
+  (`analyze/acceptance.py`): `min_confidence_in_collection` lets a match below
+  the full bar through on the strength of owning the record, but that only
   confirms the release. Picking the wrong track of the right release is the
-  common failure on albums whose tracks share material. So a match below
-  the full `min_confidence` is accepted only onto the tracked track or the next
-  one. Otherwise it is dropped and the local playhead stands. Keep the
-  constraint on weak acceptance only, so a confident match can still indicate
-  that the needle moved.
+  common failure on albums whose tracks share material. So a match below the
+  full `min_confidence` is accepted only onto the tracked track or the next one.
+  Otherwise it is dropped and the local playhead stands. Keep the constraint on
+  weak acceptance only, so a confident match can still indicate that the needle
+  moved.
 - **Missing Discogs durations are seeded from ACR** (`playhead.seed` adopts
   `ident.duration_ms`, scoped to the current `NowPlaying`): some releases list
   no durations, and that would otherwise disarm the verify bands, near-end gap
   rule, and overrun check. A local advance into a still duration-less track
   spends its one identify immediately. The verified-same suppression applies
-  only when a duration is known. A seeded duration never advances the
-  playhead locally, though, because ACR may have matched a different edit. A
-  resume past its expected end holds both events and lets ACR arbitrate.
+  only when a duration is known. A seeded duration never advances the playhead
+  locally, though, because ACR may have matched a different edit. A resume past
+  its expected end holds both events and lets ACR arbitrate.
 - **Observed durations are measured and cached** (`collection/durations.py`,
   `durations_cache.json`): a fingerprint-anchored track start to the next
   track's anchored start, handed to the collection when a boundary confirms.
-  Sides' last tracks are excluded, because run-out anchors under-measure fades. Cached medians fill duration-less tracklists on the
-  next play as trusted durations. Where Discogs lists a duration it stays
-  authoritative, and `--durations-report` prints what to fix on Discogs.
+  Sides' last tracks are excluded, because run-out anchors under-measure fades.
+  Cached medians fill duration-less tracklists on the next play as trusted
+  durations. Where Discogs lists a duration it stays authoritative, and
+  `--durations-report` prints what to fix on Discogs.
 - **There is one collection interface, and everything upstream depends only on
   it** (`collection/collection.py`). `Collection` is an ABC; the three
-  implementations compose as wrappers, `TimedCollection(FetchingCollection(
-  InMemoryCollection(...)))`, and `__main__` is the only place that knows which
-  is which. So `Album` takes one collection rather than a collection, a
-  duration cache and a fetcher, and nothing downstream carries an `is None`
-  branch for the two that used to be optional. Four things fix the order and
-  must not be rearranged; the first two are now structural, and the types
-  will stop you. **Nothing outside an implementation replaces
-  `releases`**; a collection whose membership changed says so by moving
-  `generation`, which is what an unmatched identification waits on. **The
-  overlay is inside matching, not applied to the match**, because
-  `_break_tie` ranks by how close a track's duration sits to ACR's recording
-  length, so patching a match afterwards silently picks a different track.
-  **The overlay is rebuilt on the inner `generation` and nothing else**, so an
-  observation reaches the tracklists at the next fetch pass rather than
+  implementations compose as wrappers,
+  `TimedCollection(FetchingCollection( InMemoryCollection(...)))`, and
+  `__main__` is the only place that knows which is which. So `Album` takes one
+  collection rather than a collection, a duration cache and a fetcher, and
+  nothing downstream carries an `is None` branch for the two that used to be
+  optional. Four things fix the order and must not be rearranged; the first two
+  are now structural, and the types will stop you. **Nothing outside an
+  implementation replaces `releases`**; a collection whose membership changed
+  says so by moving `generation`, which is what an unmatched identification
+  waits on. **The overlay is inside matching, not applied to the match**,
+  because `_break_tie` ranks by how close a track's duration sits to ACR's
+  recording length, so patching a match afterwards silently picks a different
+  track. **The overlay is rebuilt on the inner `generation` and nothing else**,
+  so an observation reaches the tracklists at the next fetch pass rather than
   mid-side, where a duration measured under the record now playing would arm
-  `near_track_end`, `at_end_of_side` and the overrun check beneath it. And
-  **the fetch sits below the overlay**, because what it fetches is what gets
-  written to the collection cache and what `--durations-report` compares
-  against; a measured duration cached there returns on the next startup
-  looking like one Discogs published, and the report whose job is spotting
-  that disagreement calls it agreement. `FetchingCollection` takes an
-  `InMemoryCollection` and `build_report` takes an `AsPublished` — a type only
-  a Discogs fetch produces — so neither can be handed the overlaid view.
+  `near_track_end`, `at_end_of_side` and the overrun check beneath it. And **the
+  fetch sits below the overlay**, because what it fetches is what gets written
+  to the collection cache and what `--durations-report` compares against; a
+  measured duration cached there returns on the next startup looking like one
+  Discogs published, and the report whose job is spotting that disagreement
+  calls it agreement. `FetchingCollection` takes an `InMemoryCollection` and
+  `build_report` takes an `AsPublished` — a type only a Discogs fetch produces —
+  so neither can be handed the overlaid view.
 - **A scoped lifetime is entered, not started** (`__aenter__`/`__aexit__`,
   joined by `__main__`'s `AsyncExitStack`). `stop()` is a coroutine and Python
   has no async destructor, so a worker started in `__init__` would still need
-  releasing by hand — the asymmetric half of RAII. Construction stays
-  loop-free, which is what lets a test build one with no loop running. A
-  `Collection`, a `Process`, an `Album`, a `PlaybackReporter`, an
-  `EventDispatcher` and a `WavRecorder` are all entered, because each is
-  acquired and released in one scope by one caller and every release has to
-  survive the error path. What stays a method pair is what fails one of those:
-  an `AudioSource` is started through three forwarding layers and released by
-  none of them, an `EventSink`'s release takes a grace period `__aexit__`
-  cannot carry, and a `Display` has a deliberate don't-close path when a
-  refresh outlives its grace. `aclose()` alone — an `Identifier`, an
-  `IdentifyScheduler`, an `OwnedClient` — is release without acquisition, and
-  an `OwnedClient` in particular must not read as owning a borrowed client.
-  Two rules follow for a collection. A replay builds **no** fetch layer
-  (`_kept_current`), because entering one reaches `fetch_new_releases` and a
-  replay is offline. And
-  `request_additions()` answers with the generation to wait past, or `None`
-  when nothing will come of the request, because a bare yes is a promise an
-  implementation can make without being able to keep it: a caller told yes
-  holds an identification, and journals that it is holding it, for a fetch
-  nobody makes. Nothing is running, nothing is promised.
+  releasing by hand — the asymmetric half of RAII. Construction stays loop-free,
+  which is what lets a test build one with no loop running. A `Collection`, a
+  `Process`, an `Album`, a `PlaybackReporter`, an `EventDispatcher` and a
+  `WavRecorder` are all entered, because each is acquired and released in one
+  scope by one caller and every release has to survive the error path. What
+  stays a method pair is what fails one of those: an `AudioSource` is started
+  through three forwarding layers and released by none of them, an `EventSink`'s
+  release takes a grace period `__aexit__` cannot carry, and a `Display` has a
+  deliberate don't-close path when a refresh outlives its grace. `aclose()`
+  alone — an `Identifier`, an `IdentifyScheduler`, an `OwnedClient` — is release
+  without acquisition, and an `OwnedClient` in particular must not read as
+  owning a borrowed client. Two rules follow for a collection. A replay builds
+  **no** fetch layer (`_kept_current`), because entering one reaches
+  `fetch_new_releases` and a replay is offline. And `request_additions()`
+  answers with the generation to wait past, or `None` when nothing will come of
+  the request, because a bare yes is a promise an implementation can make
+  without being able to keep it: a caller told yes holds an identification, and
+  journals that it is holding it, for a fetch nobody makes. Nothing is running,
+  nothing is promised.
 - **A JSON cache is written through `files.write_json`**, never
   `Path.write_text`: the Pi loses power when its plug is pulled, and a
   truncate-then-write leaves half a file behind. Both caches recover from that
   only by discarding it, at the cost of a whole collection fetch or every
   duration ever observed. `write_json` writes beside the target, fsyncs, and
-  renames over it, so the file is only ever the old contents or the new. Any
-  new state a session keeps across restarts goes out the same way.
-- **An unrecognized record triggers a collection fetch** (`collection/fetch.py`):
-  a full fetch costs one request per release, so the TTL pass answers "did
-  anything change" but is too slow to answer "is this a record I bought this
-  afternoon". A confident ACR match that no release fuzzy-matches triggers a
-  targeted pass instead (the collection listing sorted newest-first, one
-  request plus one per new record). The album layer holds the
-  identification, re-matching it when `Collection.generation` moves rather
-  than spending another ACR call. The targeted pass is additive only.
-  Removals wait for the TTL. Keep the full pass on the TTL, because only it
-  pulls Discogs metadata edits (a corrected duration) through. `SIGHUP` forces
-  one on demand.
+  renames over it, so the file is only ever the old contents or the new. Any new
+  state a session keeps across restarts goes out the same way.
+- **An unrecognized record triggers a collection fetch**
+  (`collection/fetch.py`): a full fetch costs one request per release, so the
+  TTL pass answers "did anything change" but is too slow to answer "is this a
+  record I bought this afternoon". A confident ACR match that no release
+  fuzzy-matches triggers a targeted pass instead (the collection listing sorted
+  newest-first, one request plus one per new record). The album layer holds the
+  identification, re-matching it when `Collection.generation` moves rather than
+  spending another ACR call. The targeted pass is additive only. Removals wait
+  for the TTL. Keep the full pass on the TTL, because only it pulls Discogs
+  metadata edits (a corrected duration) through. `SIGHUP` forces one on demand.
 - **The collection fetch keeps only vinyl** (`_is_vinyl`): a CD entry of the
   same album ties the fuzzy match, and its tracklist is sideless and often
   duration-less, so the timing model lacks the sides and durations it depends
   on.
 - **What a partial refresh may be asked for is a `Strip`** (`eink/display.py`):
-  full-width rows, containing black and white alone, whose ink only ever
-  grows. Those are the physics below, and stating them in the type is what
-  keeps the five places that draw, flatten, compare and address the thing
-  from each re-deriving them. Rotation is a `RotatedDisplay` around the
-  panel — including that a quarter turn puts the strip on its side and so
-  draws in full — and everything above it works in the orientation someone
-  reads the panel in.
+  full-width rows, containing black and white alone, whose ink only ever grows.
+  Those are the physics below, and stating them in the type is what keeps the
+  five places that draw, flatten, compare and address the thing from each
+  re-deriving them. Rotation is a `RotatedDisplay` around the panel — including
+  that a quarter turn puts the strip on its side and so draws in full — and
+  everything above it works in the orientation someone reads the panel in.
 - **The panel's two waveforms encode ink differently.** Under the bilevel
   waveform the "new" RAM bank alone is the image and a set bit is paper; under
   4-gray the `(0x24, 0x26)` pair is a two-bit level with the opposite polarity
   (white `(0,0)`, black `(1,1)`). Black and white land on matching bits, so a
   strictly bilevel region is preserved inside a gray frame, and the progress
-  strip can still be partial-refreshed.
-  **A partial update drives the whole panel, not the rows `_address_strip`
-  addresses**: the RAM window only determines where written bytes land. The
-  rest of the screen is undisturbed because both banks already match there,
-  holding each pixel at what it already shows. So after a gray frame
-  `_render_gray` rewrites the whole frame, flattened to one bit in the bilevel
-  polarity, into both banks (RAM only, no update). Resyncing only the strip
-  leaves paper at `(0,0)`, which the bilevel waveform treats as
-  black-holding-black and drives dark, so the picture turns into its own
-  negative as the bar ticks. Don't let a midtone into the strip. That is why
-  the strip contains the bar alone, and why the running time is above it
-  rather than beside it: rectangles lose nothing to one-bit rendering, but a
-  numeral does. Don't narrow that resync back to the strip either.
-  The resync alone isn't enough, though, because flattening makes every gray
-  count as unchanged and the stock LUT still drives an unchanged pixel.
-  `Lut_Partial`'s five ten-byte rows are the per-transition waveforms. The
-  held rows 0 (black→black, `0x15`) and 3 (white→white, `0x08`) apply drive,
-  enough to take a held midtone the rest of the way to its pole on the first
-  tick. So `_holding_lut` zeroes those two rows and `_render_gray` loads it
-  after `init_Part`. Row 2 (white→black) is the bar's own growth and must
-  stay. The bilevel path keeps the stock waveform, where that drive is
-  invisible and helps hold a black solid. Waveshare's own
-  `getbuffer_4Gray`/`display_4Gray` are unused: the first collapses two levels
-  into one, and the second sends 163,200 single-byte SPI writes.
+  strip can still be partial-refreshed. **A partial update drives the whole
+  panel, not the rows `_address_strip` addresses**: the RAM window only
+  determines where written bytes land. The rest of the screen is undisturbed
+  because both banks already match there, holding each pixel at what it already
+  shows. So after a gray frame `_render_gray` rewrites the whole frame,
+  flattened to one bit in the bilevel polarity, into both banks (RAM only, no
+  update). Resyncing only the strip leaves paper at `(0,0)`, which the bilevel
+  waveform treats as black-holding-black and drives dark, so the picture turns
+  into its own negative as the bar ticks. Don't let a midtone into the strip.
+  That is why the strip contains the bar alone, and why the running time is
+  above it rather than beside it: rectangles lose nothing to one-bit rendering,
+  but a numeral does. Don't narrow that resync back to the strip either. The
+  resync alone isn't enough, though, because flattening makes every gray count
+  as unchanged and the stock LUT still drives an unchanged pixel.
+  `Lut_Partial`'s five ten-byte rows are the per-transition waveforms. The held
+  rows 0 (black→black, `0x15`) and 3 (white→white, `0x08`) apply drive, enough
+  to take a held midtone the rest of the way to its pole on the first tick. So
+  `_holding_lut` zeroes those two rows and `_render_gray` loads it after
+  `init_Part`. Row 2 (white→black) is the bar's own growth and must stay. The
+  bilevel path keeps the stock waveform, where that drive is invisible and helps
+  hold a black solid. Waveshare's own `getbuffer_4Gray`/`display_4Gray` are
+  unused: the first collapses two levels into one, and the second sends 163,200
+  single-byte SPI writes.
 - **The panel's inactive margin is driven separately from the image**, by the
   Border Waveform Control register, and every one of the driver's inits leaves
   it somewhere other than white. The bilevel init follows the black→white row,
-  so the margin flashes on each full frame. The 4-gray init follows
-  black→black, leaving it solid. `init_Part` holds VCOM, so it drifts across a
-  run of partials. `_white_border` pins it to a fixed VSL (the pole the
-  waveform's white-holding row drives to) and follows every init.
+  so the margin flashes on each full frame. The 4-gray init follows black→black,
+  leaving it solid. `init_Part` holds VCOM, so it drifts across a run of
+  partials. `_white_border` pins it to a fixed VSL (the pole the waveform's
+  white-holding row drives to) and follows every init.
 - **Sleeping the panel shuts the bus down, and only `_wake_bus` restores it.**
-  The driver's `sleep()` ends in `epdconfig.module_exit()`, which closes the
-  SPI device and cuts the module's power pin. Only `module_init()` opens
-  either, and it runs once, in `EPD.__init__`. A later `init()`
-  does not reopen it, so a woken panel requires an explicit `module_init()`.
-  Parking the chip select causes a second failure: `pinctrl set 8 op dl`
-  makes it an ordinary output, and the SPI controller cannot assert a pin it no
-  longer owns. So waking restores it to its alt function (`a0`) rather than
-  driving it to an idle high. Each failure appears on the first command after
-  an idle sleep: the bus is a closed descriptor, and the mux leaves the panel
-  receiving nothing. So keep every panel entry point going through `_wake_bus`
-  first.
-- **Type is shaped, and shaping requires fribidi** (`typeset.font`): the
-  bundled serif faces store their kerning in `GPOS`, which only Pillow's Raqm
-  layout reads. Without it the same string measures wider, and wraps, steps
-  down a size, or elides where it otherwise wouldn't. That is a layout
-  difference, not a rasterization one, and far past the goldens' tolerance.
-  Pillow compiles Raqm in but loads fribidi at runtime and falls back
-  silently, so the layout engine is pinned to `RAQM` rather than left to what
-  a machine happens to have. Without fribidi the image snapshot tests error
-  out, and a session journals `eink.unshaped_text` rather than drawing
-  something no golden shows. Linux packages it as `libfribidi0` and resolves
-  the leaf name through `ld.so`. macOS searches `/usr/local/lib` and
-  `/usr/lib` alone, and strips `DYLD_*` from a script started through a
-  protected interpreter, so a variable exported by the caller never reaches
-  pytest. **Run the goldens through `scripts/test`**, which searches the
-  Homebrew and nix locations and exports the path itself, `uv` being
-  unprotected. `FRIBIDI_LIB_DIR` names the directory where that search comes
-  up empty. Don't restore a `DYLD_*` export in CI or in a wrapper: it is
+  The driver's `sleep()` ends in `epdconfig.module_exit()`, which closes the SPI
+  device and cuts the module's power pin. Only `module_init()` opens either, and
+  it runs once, in `EPD.__init__`. A later `init()` does not reopen it, so a
+  woken panel requires an explicit `module_init()`. Parking the chip select
+  causes a second failure: `pinctrl set 8 op dl` makes it an ordinary output,
+  and the SPI controller cannot assert a pin it no longer owns. So waking
+  restores it to its alt function (`a0`) rather than driving it to an idle high.
+  Each failure appears on the first command after an idle sleep: the bus is a
+  closed descriptor, and the mux leaves the panel receiving nothing. So keep
+  every panel entry point going through `_wake_bus` first.
+- **Type is shaped, and shaping requires fribidi** (`typeset.font`): the bundled
+  serif faces store their kerning in `GPOS`, which only Pillow's Raqm layout
+  reads. Without it the same string measures wider, and wraps, steps down a
+  size, or elides where it otherwise wouldn't. That is a layout difference, not
+  a rasterization one, and far past the goldens' tolerance. Pillow compiles Raqm
+  in but loads fribidi at runtime and falls back silently, so the layout engine
+  is pinned to `RAQM` rather than left to what a machine happens to have.
+  Without fribidi the image snapshot tests error out, and a session journals
+  `eink.unshaped_text` rather than drawing something no golden shows. Linux
+  packages it as `libfribidi0` and resolves the leaf name through `ld.so`. macOS
+  searches `/usr/local/lib` and `/usr/lib` alone, and strips `DYLD_*` from a
+  script started through a protected interpreter, so a variable exported by the
+  caller never reaches pytest. **Run the goldens through `scripts/test`**, which
+  searches the Homebrew and nix locations and exports the path itself, `uv`
+  being unprotected. `FRIBIDI_LIB_DIR` names the directory where that search
+  comes up empty. Don't restore a `DYLD_*` export in CI or in a wrapper: it is
   dropped at the next `#!/usr/bin/env` shebang, and looks exactly like fribidi
   being absent.
-- **An example is a journal.** `examples/*/data.jsonl` holds the same entries
-  a live process writes, plus the `truth.*` ones for what was playing. A journal
-  can't record that, since it holds what the pipeline concluded.
-  An example uses the session's own measurement wherever there is one: a track
-  ACR identified is timed by its fingerprint (`clip_start_t` plus ACR's
+- **An example is a journal.** `examples/*/data.jsonl` holds the same entries a
+  live process writes, plus the `truth.*` ones for what was playing. A journal
+  can't record that, since it holds what the pipeline concluded. An example uses
+  the session's own measurement wherever there is one: a track ACR identified is
+  timed by its fingerprint (`clip_start_t` plus ACR's
   `sample_end_time_offset_ms` less its `play_offset_ms`), a track ACR didn't
   identify is timed by the level trace's music onset after the gap before it,
   and only a track with neither is extrapolated from durations. Reading the
-  offset against the response's own `t` instead stretches every start by the
-  ACR round trip. `truth.identification` contains every answer ACR gave (confidence, album,
-  title, or no match), so a replay is answered as the session was answered
-  rather than by an invented confident match. Only a track the session never
-  asked about gets one. Re-exporting is safe: ACR's own measurement may
+  offset against the response's own `t` instead stretches every start by the ACR
+  round trip. `truth.identification` contains every answer ACR gave (confidence,
+  album, title, or no match), so a replay is answered as the session was
+  answered rather than by an invented confident match. Only a track the session
+  never asked about gets one. Re-exporting is safe: ACR's own measurement may
   overwrite anything, but a start derived any other way never overwrites a
-  reviewed one. The replay ignores the config on an example's
-  `session.started` and uses current `Config()` defaults, or a threshold
-  change would stop showing up as an `expected.json` diff.
-- **`docs/state-machine.md` mirrors the detection code.** When changing transition
-  rules in `analyze/turntable.py`, frame classification in `analyze/audio.py`,
-  resume/identify behavior in `analyze/album.py`, `analyze/playhead.py` or
-  `identify/scheduler.py`, match acceptance in `analyze/acceptance.py`, or their
-  config keys, update the diagrams and tables there in the same change.
+  reviewed one. The replay ignores the config on an example's `session.started`
+  and uses current `Config()` defaults, or a threshold change would stop showing
+  up as an `expected.json` diff.
+- **`docs/state-machine.md` mirrors the detection code.** When changing
+  transition rules in `analyze/turntable.py`, frame classification in
+  `analyze/audio.py`, resume/identify behavior in `analyze/album.py`,
+  `analyze/playhead.py` or `identify/scheduler.py`, match acceptance in
+  `analyze/acceptance.py`, or their config keys, update the diagrams and tables
+  there in the same change.
 - Targets Python ≥3.11 (uses `StrEnum`, `datetime.UTC`, stdlib `tomllib`).
