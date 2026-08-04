@@ -1,0 +1,38 @@
+name: Release
+
+# Publishes to PyPI when a version tag is pushed. PyPI authenticates the
+# workflow itself through a trusted publisher (project now-spinning, this
+# repository, workflow release.yml), so there is no API token to hold.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  publish:
+    name: Publish to PyPI
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      # What the trusted publisher exchanges for a short-lived upload token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Build
+        run: uv build
+
+      # The tag and now_spinning.__version__ are written by hand in different
+      # places, and a mismatch would publish a version nobody asked for.
+      - name: Check the tag against the built version
+        run: |
+          built=$(basename dist/*.tar.gz .tar.gz)
+          expected="now_spinning-${GITHUB_REF_NAME#v}"
+          test "$built" = "$expected" ||
+            { echo "Tag $GITHUB_REF_NAME builds $built, expected $expected"; exit 1; }
+
+      - name: Publish
+        run: uv publish

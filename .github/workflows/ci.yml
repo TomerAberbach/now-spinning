@@ -54,3 +54,55 @@ jobs:
 
       - name: Test
         run: scripts/test
+
+  package:
+    name: Package
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Build
+        run: uv build
+
+      # A release must install from an index alone: a dependency list free of
+      # URLs, and a wheel holding the templates and the fonts. So this installs
+      # the wheel into an empty environment, then runs `init` and
+      # `service-unit`, which read templates/, and renders one card, which
+      # reads the fonts and the images.
+      - name: Install the wheel and write a config directory
+        run: |
+          uv venv /tmp/install
+          # The same override scripts/pi-setup passes, for the RPi.GPIO
+          # waveshare-epaper declares and never imports (see the eink extra).
+          echo "RPi.GPIO; sys_platform == 'never'" >/tmp/overrides.txt
+          uv pip install --python /tmp/install/bin/python \
+            --overrides /tmp/overrides.txt "$(echo dist/*.whl)[eink]"
+          mkdir /tmp/config
+          /tmp/install/bin/now-spinning init --config /tmp/config/config.toml
+          /tmp/install/bin/now-spinning --config /tmp/config/config.toml service-unit
+
+      - name: Render a card from the installed wheel
+        run: |
+          /tmp/install/bin/python - <<'PY'
+          from now_spinning.config import EinkConfig
+          from now_spinning.notify.eink.render import Renderer
+          from now_spinning.notify.eink.screen import Card, Progress
+
+          Renderer(960, 680, config=EinkConfig()).frame(
+              Card(
+                  title="Blue in Green",
+                  artist="Miles Davis",
+                  album="Kind of Blue",
+                  side="A",
+                  number="3",
+                  progress=Progress(90_000, 337_000),
+                  up_next="All Blues",
+              )
+          )
+          PY

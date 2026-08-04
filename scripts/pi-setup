@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# One-time Pi setup: system deps, uv, project env, config stubs.
-# Run on the Pi from the repo root: scripts/pi-setup [--no-eink]
+# One-time Pi setup: system packages, uv, Now Spinning, and a config directory.
+# Needs no checkout, so it can be run straight off the web:
+#
+#   curl -LsSf https://raw.githubusercontent.com/TomerAberbach/now-spinning/main/scripts/pi-setup | bash
+#
+# Usage: pi-setup [--no-eink] [DIRECTORY]
 #
 #   --no-eink   Skip the e-ink display: no Pillow, SPI, or Waveshare driver,
 #               and the display stays off in a freshly created config.toml.
+#   DIRECTORY   Where the config, caches and journals go (default:
+#               ~/now-spinning).
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
-
 eink=1
+dir="$HOME/now-spinning"
 for arg in "$@"; do
   case "$arg" in
     --no-eink) eink=0 ;;
-    *) echo "Unknown option: $arg (use --no-eink)" >&2; exit 2 ;;
+    -*) echo "Unknown option: $arg (use --no-eink)" >&2; exit 2 ;;
+    *) dir="$arg" ;;
   esac
 done
 
@@ -26,8 +32,9 @@ if [ "$eink" -eq 1 ]; then
   echo "==> Setting up the e-ink display (pass --no-eink to skip)"
   # lgpio lacks a prebuilt wheel for the Pi and compiles from source: it needs
   # SWIG and a C toolchain (absent on Raspberry Pi OS Lite) to build, and the
-  # liblgpio C library to link against. Install them before the sync builds it.
-  sudo apt-get install -y swig python3-dev build-essential liblgpio-dev
+  # liblgpio C library to link against. Install them before Now Spinning builds
+  # it.
+  sudo apt-get install -y swig python3-dev build-essential liblgpio-dev git
   sudo raspi-config nonint do_spi 0
 fi
 
@@ -37,26 +44,34 @@ if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
 fi
 export PATH="$HOME/.local/bin:$PATH"
 
-echo "==> Installing project dependencies"
+echo "==> Installing Now Spinning"
 if [ "$eink" -eq 1 ]; then
-  uv sync --extra eink
+  # waveshare-epaper's metadata declares RPi.GPIO, which its Raspberry Pi path
+  # never imports: it drives the panel through gpiozero and spidev, installed
+  # beside it. RPi.GPIO publishes wheels for armv6l alone, so 64-bit Raspberry
+  # Pi OS compiles it from source to install a library nothing loads, and the
+  # library fails on a Pi 5. A marker that no platform satisfies drops
+  # it from the resolution.
+  overrides="$(mktemp)"
+  trap 'rm -f "$overrides"' EXIT
+  echo "RPi.GPIO; sys_platform == 'never'" >"$overrides"
+  uv tool install --force --overrides "$overrides" "now-spinning[eink]"
 else
-  uv sync
+  uv tool install --force now-spinning
 fi
 
-if [ ! -f config.toml ]; then
-  cp config.example.toml config.toml
-  if [ "$eink" -eq 0 ]; then
-    # The example enables the display; turn it off when it's being skipped.
-    # Scoped to the section: every optional feature has an enabled=, and an
-    # unscoped substitution would switch off the journal and webhook too.
-    sed -i '/^\[eink\]/,/^\[/ s/^enabled = true/enabled = false/' config.toml
-  fi
-  echo "==> Created config.toml from example — edit it (audio device, webhook URL)"
-fi
-if [ ! -f .env ]; then
-  cp .env.example .env
-  echo "==> Created .env from example — fill in ACR_* and DISCOGS_TOKEN"
+echo "==> Writing the config directory at $dir"
+# What init writes is what --no-eink may edit. A config already there is the
+# user's, and init keeps it: turning the display off in it would undo a setting
+# they chose.
+fresh_config=0
+[ -f "$dir/config.toml" ] || fresh_config=1
+"$HOME/.local/bin/now-spinning" init --config "$dir/config.toml"
+if [ "$eink" -eq 0 ] && [ "$fresh_config" -eq 1 ]; then
+  # The starting config enables the display, so turn it off when it's being
+  # skipped. Scoped to the section: every optional feature has an enabled=, and
+  # an unscoped substitution would switch off the journal and webhook too.
+  sed -i '/^\[eink\]/,/^\[/ s/^enabled = true/enabled = false/' "$dir/config.toml"
 fi
 
 if ! id -nG "$USER" | grep -qw audio; then
@@ -77,10 +92,17 @@ fi
 echo
 echo "Setup complete. Next steps:"
 echo "  0. Exit and re-enter SSH so uv (and the audio group) take effect"
-echo "  1. Edit .env and config.toml"
+echo "  1. Edit $dir/.env and $dir/config.toml"
 if [ "$eink" -eq 1 ]; then
   echo "     (set [eink] driver to your panel's module; SPI needs a reboot)"
 fi
-echo "  2. Find your audio device name: uv run python -m sounddevice"
-echo "  3. Test in the foreground:      uv run now-spinning --config config.toml -v"
-echo "  4. Install the service:         scripts/pi-install-service"
+# Every command below reads config.toml from the directory it runs in.
+echo "  2. Work from the config directory: cd $dir"
+echo "  3. Find your audio device name:"
+echo "       ~/.local/share/uv/tools/now-spinning/bin/python -m sounddevice"
+echo "  4. Test in the foreground:         now-spinning -v"
+echo "  5. Install the service:"
+echo "       now-spinning service-unit |"
+echo "         sudo tee /etc/systemd/system/now-spinning.service"
+echo "       sudo systemctl daemon-reload"
+echo "       sudo systemctl enable --now now-spinning"

@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
-# Sync this repo to the Pi (run from your computer). Re-run after any change.
+# Sync this checkout to the Pi, for running a change that has not been released
+# (run from your computer). Re-run after any change.
+#
+# It syncs beside the config directory rather than into it, so a release
+# install and a checkout install share one config, one collection cache and one
+# set of journals. Point the command at the checkout once with:
+#
+#   uv tool install --force --editable ~/now-spinning-src
+#
 # Usage: scripts/sync-to-pi [user@host]
 set -euo pipefail
 
@@ -10,7 +18,7 @@ rsync -av --delete \
   --filter=':- .gitignore' \
   --exclude '.git' \
   --exclude '.jj' \
-  "$repo_root/" "$host:~/now-spinning/"
+  "$repo_root/" "$host:~/now-spinning-src/"
 
-echo "Synced to $host:~/now-spinning/"
+echo "Synced to $host:~/now-spinning-src/"
 echo "If the service is already installed, restart it: ssh $host sudo systemctl restart now-spinning"

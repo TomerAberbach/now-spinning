@@ -6,6 +6,16 @@ dynamic = ["version"]
 description = "Your turntable, but it knows what it's spinning."
 readme = "readme.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["license"]
+authors = [{ name = "Tomer Aberbach", email = "tomer@aberba.ch" }]
+keywords = ["vinyl", "turntable", "discogs", "acrcloud", "raspberry-pi"]
+classifiers = [
+  "Environment :: No Input/Output (Daemon)",
+  "Intended Audience :: End Users/Desktop",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio :: Analysis",
+]
 dependencies = [
   "httpx2>=2.9.1",
   "numpy>=1.24",
@@ -14,23 +24,31 @@ dependencies = [
   "sounddevice>=0.4",
 ]
 
+[project.urls]
+Homepage = "https://github.com/TomerAberbach/now-spinning"
+Repository = "https://github.com/TomerAberbach/now-spinning"
+Issues = "https://github.com/TomerAberbach/now-spinning/issues"
+
 [project.optional-dependencies]
 # The e-ink now-playing display, asked for on the Pi alone. Pillow renders the
 # frames; the rest drive the panel. They are imported lazily, so the test suite
 # and a replay run without them.
 #
 # waveshare-epaper is a redistribution of Waveshare's own drivers, which they
-# publish to no index. This is the same code: as of 1.4.0 its epd13in3k.py and
-# epdconfig.py are byte-identical to the commit the display was written
-# against. It is pinned, because it is a snapshot of Waveshare's repo taken by
-# a third party while eink/display.py is written against particular waveforms
-# and registers. Diff those two files when moving the pin.
+# publish to no index. A release can't name their repo, because PyPI rejects
+# metadata whose dependencies point at a URL (PEP 440). This is the same code:
+# as of 1.4.0 its epd13in3k.py and epdconfig.py are byte-identical to the
+# commit the display was written against. It is pinned, because it is a
+# snapshot of Waveshare's repo taken by a third party while eink/display.py is
+# written against particular waveforms and registers. Diff those two files when
+# moving the pin.
 #
 # Its metadata declares RPi.GPIO, which its Raspberry Pi path never imports:
 # epdconfig.py drives the panel through gpiozero and spidev, both listed below.
 # RPi.GPIO publishes wheels for armv6l alone, so a 64-bit Raspberry Pi OS
 # compiles it from source to install a library nothing loads, and the library
-# fails on a Pi 5. The metadata stated below drops it.
+# fails on a Pi 5. The metadata stated below drops it here, and
+# scripts/pi-setup passes uv the same override for an install off the index.
 eink = [
   "gpiozero; sys_platform == 'linux'",
   "lgpio; sys_platform == 'linux'",
@@ -55,7 +73,9 @@ dev = [
 
 [build-system]
 build-backend = "setuptools.build_meta"
-requires = ["setuptools>=68"]
+# 77 is where setuptools accepts the PEP 639 license metadata above: `license`
+# as an SPDX string, and `license-files`.
+requires = ["setuptools>=77"]
 
 [tool.basedpyright]
 include = ["now_spinning", "tests", "scripts"]

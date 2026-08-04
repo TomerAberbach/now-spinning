@@ -1,0 +1,7 @@
+# What the sdist keeps beyond the package itself. Setuptools' defaults include
+# a top-level tests/ directory and the egg-info an editable install leaves
+# behind. The tests arrive as loose files without the helpers or subpackages
+# they import, so they cannot run. The egg-info is build residue. The tests are
+# run from a checkout.
+prune tests
+prune now_spinning.egg-info

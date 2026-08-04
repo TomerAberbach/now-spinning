@@ -51,41 +51,45 @@ turntable RCA → (phono preamp, if needed) → interface line in → USB → Pi
 The preamp is the part that's easy to miss. Most interfaces have no phono preamp
 / RIAA EQ, so the turntable must output line level through a built-in or inline
 one. A bare phono signal is too quiet and bass-light, so it breaks the level
-bounds. [docs/hardware.md](docs/hardware.md) covers the rest: picking a panel,
-and how Now Spinning refreshes and sleeps it to avoid burn-in.
+bounds.
+[docs/hardware.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/hardware.md)
+covers the rest: picking a panel, and how Now Spinning refreshes and sleeps it
+to avoid burn-in.
 
 ## Setup
 
-[docs/setup.md](docs/setup.md) takes a blank SD card to a running service on the
-Pi, e-ink panel included.
+[docs/setup.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/setup.md)
+takes a blank SD card to a running service on the Pi, e-ink panel included.
 
 You can also run it on your own machine, to replay a recorded side through the
-full pipeline. That needs [`uv`](https://docs.astral.sh/uv/), the PortAudio
-runtime `sounddevice` binds to, and the config files:
+full pipeline. That needs the PortAudio runtime `sounddevice` binds to, and a
+config directory:
 
 ```bash
-uv sync
 sudo apt install libportaudio2       # Linux only; macOS needs nothing
-cp config.example.toml config.toml   # non-secret settings
-cp .env.example .env                 # secrets (never commit this)
-uv run now-spinning --config config.toml --file side-a.wav -v
+uv tool install now-spinning         # or: pipx install now-spinning
+now-spinning init                    # writes config.toml and .env here
+now-spinning --file side-a.wav -v
 ```
 
-`config.example.toml` documents every setting; `.env` holds your ACRCloud and
-Discogs credentials.
+`init` writes a `config.toml` documenting every setting, and the `.env` beside
+it that holds your ACRCloud and Discogs credentials. That directory is the whole
+of the install: the caches and the journals are written there too, wherever the
+command is run from.
 
 ## Docs
 
-- [docs/hardware.md](docs/hardware.md) — the parts, the wiring, picking an e-ink
-  panel, and panel care
-- [docs/setup.md](docs/setup.md) — blank SD card to running service, e-ink panel
-  included, plus how to debug a past session
-- [docs/state-machine.md](docs/state-machine.md) — the detection: states,
-  transition rules, and when ACR is called
-- [docs/webhook.md](docs/webhook.md) — the payload, its fields, and what it
-  guarantees about delivery
-- [docs/journal.md](docs/journal.md) — the session journal every process writes:
-  format, entry kinds, message style
+- [docs/hardware.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/hardware.md)
+  — the parts, the wiring, picking an e-ink panel, and panel care
+- [docs/setup.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/setup.md)
+  — blank SD card to running service, e-ink panel included, plus how to debug a
+  past session
+- [docs/state-machine.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/state-machine.md)
+  — the detection: states, transition rules, and when ACR is called
+- [docs/webhook.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/webhook.md)
+  — the payload, its fields, and what it guarantees about delivery
+- [docs/journal.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/journal.md)
+  — the session journal every process writes: format, entry kinds, message style
 
 ## Contributing
 
@@ -93,6 +97,17 @@ Stars are always welcome!
 
 For bugs and feature requests,
 [create an issue](https://github.com/TomerAberbach/now-spinning/issues/new).
+
+From a checkout, [`uv`](https://docs.astral.sh/uv/) does the rest:
+
+```bash
+uv sync                                  # runtime and dev dependencies
+uv run now-spinning init                 # config.toml and .env in the checkout
+scripts/test                             # the same tests CI runs
+```
+
+`scripts/format`, `scripts/lint`, `scripts/typecheck` and `scripts/test` are the
+checks CI gates on, each taking its underlying tool's arguments.
 
 ## License
 

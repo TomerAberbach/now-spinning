@@ -1,8 +1,8 @@
 # Setup: from blank SD card to running service
 
 Have the parts to hand before you start: [hardware.md](hardware.md) covers what
-to buy and how to wire it. A script in `scripts/` does the work of every step
-marked **[script]**.
+to buy and how to wire it. Now Spinning installs from PyPI, so the Pi needs no
+checkout. One script does the work of every step marked **[script]**.
 
 ## 1. Flash the SD card (on your computer)
 
@@ -28,54 +28,37 @@ Plug in the USB audio interface, power the Pi, wait a minute, then:
 ssh pi@now-spinning.local
 ```
 
-## 3. Copy the code to the Pi **[script]**
-
-From your computer, in the repo root:
-
-```bash
-scripts/sync-to-pi                 # defaults to pi@now-spinning.local
-scripts/sync-to-pi pi@other-host   # or specify the target
-```
-
-This rsyncs the repo to `~/now-spinning` on the Pi, applying `.gitignore` as
-exclude rules: `config.toml`, `.env`, `.venv`, and the caches stay on your
-computer, and the Pi's own config and secrets stay untouched. Re-run it after
-any code change.
-
-## 4. Set up the Pi **[script]**
+## 3. Install Now Spinning **[script]**
 
 On the Pi:
 
 ```bash
-cd ~/now-spinning
-scripts/pi-setup
+curl -LsSf https://raw.githubusercontent.com/TomerAberbach/now-spinning/main/scripts/pi-setup | bash
 ```
 
-This installs `libportaudio2` and `uv`, runs `uv sync`, creates `config.toml`
-and `.env` from their examples if missing, ensures your user is in the `audio`
-group, and sets up the e-ink display (see below). Pass `--no-eink` to skip the
-display:
+This installs `libportaudio2` and `uv`, installs Now Spinning as a `uv` tool,
+writes a config directory at `~/now-spinning`, ensures your user is in the
+`audio` group, and sets up the e-ink display (see below). Pass `--no-eink` to
+skip the display, or a path to put the config directory somewhere else:
 
 ```bash
-scripts/pi-setup --no-eink
+curl -LsSf .../scripts/pi-setup | bash -s -- --no-eink /srv/now-spinning
 ```
 
-**Then exit and re-enter SSH.** The `uv` installer puts `uv` on your `PATH` via
-`~/.profile`, which takes effect only on a new login shell. Until then, every
-`uv` command fails with `bash: uv: command not found`:
+The config directory is the whole of the install. Every path in `config.toml` is
+resolved against it, so the caches and the journals are written beside the
+config wherever the service is started from.
+
+**Then exit and re-enter SSH.** The `uv` installer puts `~/.local/bin` on your
+`PATH` via `~/.profile`, and that takes effect only on a new login shell. Until
+then, `now-spinning` fails with `bash: now-spinning: command not found`:
 
 ```bash
 exit
 ssh pi@now-spinning.local
-cd ~/now-spinning
 ```
 
-Run every later `uv` command from `~/now-spinning`. `uv run` finds the project's
-virtualenv through the `pyproject.toml` in the current directory, and from
-anywhere else it falls back to the system Python and fails with
-`No module named ...`.
-
-## 5. Configure
+## 4. Configure
 
 ### ACRCloud project
 
@@ -95,11 +78,12 @@ that go into `.env` below.
 
 ### On the Pi
 
-Edit the files the setup script created:
+Edit the files the setup script wrote into `~/now-spinning`:
 
 - **`.env`** (secrets): `ACR_ACCESS_KEY`, `ACR_ACCESS_SECRET`, `ACR_HOST` (from
   the ACRCloud project above, e.g. `identify-us-west-2.acrcloud.com`) and
-  `DISCOGS_TOKEN` (from `discogs.com/settings/developers`).
+  `DISCOGS_TOKEN` (from `discogs.com/settings/developers`). They are read from
+  this file alone, the one beside `config.toml`.
 
 - **`config.toml`** (non-secrets): at minimum `[audio] device`, and
   `[webhook] url` once you have a receiver. Until then set
@@ -107,15 +91,26 @@ Edit the files the setup script created:
   Find your interface's device name with:
 
   ```bash
-  uv run python -m sounddevice
+  ~/.local/share/uv/tools/now-spinning/bin/python -m sounddevice
   ```
 
-## 6. Test in the foreground
+  `uv tool install` puts the `now-spinning` command on your `PATH` and holds its
+  dependencies in an environment of its own, so anything reached as a module is
+  run through the interpreter in that environment.
+
+## 5. Test in the foreground
+
+Every command below reads `config.toml` from the directory it runs in, so run
+them from the config directory:
+
+```bash
+cd ~/now-spinning
+```
 
 With the turntable playing:
 
 ```bash
-uv run now-spinning --config config.toml -v
+now-spinning -v
 ```
 
 Watch for state transitions and a successful identification. With `-v`, a
@@ -129,7 +124,7 @@ and breaks the level bounds (see [hardware.md](hardware.md)).
 Capture a session to a WAV while running live:
 
 ```bash
-uv run now-spinning --config config.toml -v --record session.wav
+now-spinning -v --record session.wav
 ```
 
 Then copy it to your computer
@@ -137,19 +132,26 @@ Then copy it to your computer
 session through the full pipeline without the hardware:
 
 ```bash
-uv run now-spinning --config config.toml -v --file session.wav
+now-spinning -v --file session.wav
 ```
 
-## 7. Install as a service **[script]**
+## 6. Install as a service
 
-On the Pi:
+`service-unit` prints a systemd unit naming the user, the executable and the
+config directory of the install it is run from. The config path in it is
+absolute, so the service starts from anywhere. From the config directory:
 
 ```bash
-scripts/pi-install-service
+now-spinning service-unit | sudo tee /etc/systemd/system/now-spinning.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now now-spinning
 ```
 
-This installs `systemd/now-spinning.service` (with your user and repo path
-substituted in), enables it at boot, and starts it. Follow logs with:
+Run all three again to update the unit after an upgrade or a move.
+`daemon-reload` is what makes systemd read the rewritten file rather than the
+one it already loaded.
+
+Follow logs with:
 
 ```bash
 journalctl -u now-spinning -f
@@ -158,23 +160,38 @@ journalctl -u now-spinning -f
 ## e-ink now-playing display
 
 `pi-setup` sets up a Waveshare e-ink panel by default: it enables SPI, installs
-the C toolchain `lgpio` compiles against, and syncs the `eink` extra, which
-contains Pillow, the GPIO/SPI packages and Waveshare's `waveshare_epd` driver.
-`config.example.toml` ships `[eink] enabled = true`, so the `config.toml` it
-copies has the display on. Run `scripts/pi-setup --no-eink` to skip all of that
-and leave the display off.
+the C toolchain `lgpio` compiles against, and installs the `eink` extra, which
+contains Pillow, the GPIO/SPI packages and the panel drivers. The starting
+config ships `[eink] enabled = true`, so the `config.toml` it writes has the
+display on. Pass `--no-eink` to skip all of that and leave the display off. To
+add the display to an install made without it, install the extra:
 
-`[tool.uv.sources]` pins the driver to a commit of Waveshare's e-Paper repo,
-since they publish it to no index. It is an ordinary locked dependency even so:
-`uv sync --extra eink` keeps it, and a later `uv sync` without the extra removes
-it.
+```bash
+echo "RPi.GPIO; sys_platform == 'never'" >/tmp/overrides.txt
+uv tool install --overrides /tmp/overrides.txt "now-spinning[eink]"
+```
+
+The override drops `RPi.GPIO`, which `waveshare-epaper` declares and its
+Raspberry Pi path never imports: it drives the panel through `gpiozero` and
+`spidev`, installed beside it. `RPi.GPIO` publishes wheels for armv6l alone, so
+64-bit Raspberry Pi OS compiles it from source to install a library nothing
+loads, and the library fails on a Pi 5.
+
+The drivers come from
+[`waveshare-epaper`](https://pypi.org/project/waveshare-epaper/), a
+redistribution of Waveshare's own, pinned to the release whose files match the
+commit the display was written against. Waveshare publishes them to no index. A
+release can't name their repo, because PyPI rejects a package whose dependencies
+point at a URL. `[eink] driver` names one of those modules and is imported at
+runtime, so a panel whose driver is missing leaves the display off and the rest
+of the app running.
 
 All that's left is matching the panel in `config.toml`:
 
 ```toml
 [eink]
 enabled = true
-driver = "epd13in3k"   # the waveshare_epd module for your exact panel
+driver = "epd13in3k"   # Waveshare's driver module for your exact panel
 rotate = 0             # 0/90/180/270 to match how the panel is mounted
 ```
 
@@ -186,8 +203,9 @@ to come up, or for the warning that explains why it didn't.
 To check the panel directly, draw a test frame:
 
 ```bash
-uv run python -m now_spinning.notify.eink            # uses config.toml's driver
-uv run python -m now_spinning.notify.eink --driver epd13in3k   # try another
+panel=~/.local/share/uv/tools/now-spinning/bin/python
+$panel -m now_spinning.notify.eink                      # uses config.toml's driver
+$panel -m now_spinning.notify.eink --driver epd13in3k   # try another panel
 ```
 
 It prints the panel size and paints the frame, or explains why the panel failed
@@ -221,14 +239,22 @@ timestamps, and `-b` limits to the current boot.
 
 The journal reconstructs everything but the audio. To answer a question about
 the level measurement itself, or about what ACR was given, record the next
-session with `--record` as in step 6. That WAV replays offline through `--file`,
+session with `--record` as in step 5. That WAV replays offline through `--file`,
 and can become a regression example (see `examples/readme.md`).
 
 ## Updating later
 
-From your computer:
+On the Pi:
 
 ```bash
-scripts/sync-to-pi
-ssh pi@now-spinning.local sudo systemctl restart now-spinning
+uv tool upgrade now-spinning
+sudo systemctl restart now-spinning
 ```
+
+An upgrade leaves your config directory untouched, since the package holds no
+part of it.
+
+To run a change you have not released, install from your checkout instead of
+from PyPI. `scripts/sync-to-pi` rsyncs the repo to `~/now-spinning-src`, and
+`uv tool install --force --editable ~/now-spinning-src` points the same command
+at it.

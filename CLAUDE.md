@@ -6,11 +6,13 @@ Everything runs through `uv` (the project's env/dependency manager):
 
 ```bash
 uv sync                                # install runtime + dev deps (incl. dev group)
-uv run now-spinning -c config.toml    # live capture
-uv run now-spinning -c config.toml --file side-a.wav -v   # offline WAV replay
-uv run now-spinning -c config.toml --file side-a.wav --loop  # replay, looping the file
-uv run now-spinning -c config.toml --record side-a.wav    # live capture, also saved to WAV
-uv run now-spinning -c config.toml --durations-report     # observed vs Discogs durations
+uv run now-spinning init               # write config.toml and .env here
+uv run now-spinning                    # live capture (config.toml in this directory)
+uv run now-spinning --file side-a.wav -v      # offline WAV replay
+uv run now-spinning --file side-a.wav --loop  # replay, looping the file
+uv run now-spinning --record side-a.wav       # live capture, also saved to WAV
+uv run now-spinning --durations-report        # observed vs Discogs durations
+uv run now-spinning -c other/config.toml      # an install in another directory
 scripts/test tests/analyze/test_turntable.py  # run a single test file (prefer this)
 UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py  # regenerate e-ink goldens
 scripts/format                         # format Python and Markdown (CI runs it with --check)
@@ -160,8 +162,9 @@ examples/            # real-session examples in journal format (see examples/rea
                      # <album>/eink/ holds golden e-ink renders (image snapshot tests),
                      # screens/ the edge-case screens no session produces
 scripts/             # the CI gates, runnable locally (format, lint, typecheck, test)
-                     # + setup helpers (sync-to-pi, pi-setup, pi-install-service)
-                     # + export_example.py
+                     # + pi-setup (the Pi bootstrap, curl-able and needing no
+                     # checkout) and sync-to-pi (a checkout on the Pi, for a
+                     # change that isn't released) + export_example.py
 .github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
                      # (macOS installs fribidi, or the e-ink goldens don't run)
 docs/                # everything readme.md's "Docs" section links out to:
@@ -185,20 +188,20 @@ docs/                # everything readme.md's "Docs" section links out to:
   `config.toml` holds non-secret settings. Both are gitignored, and
   `now-spinning init` writes them from `templates/`.
 - **The config file's directory is the whole of the install** (`config.py`'s
-  `_root_paths_at`). A relative path in the config (a cache, the journal
-  directory) is resolved against the config file's own directory rather than
-  against whatever directory the service was started from, and the secrets are
-  read from the `.env` beside it rather than from an ambient one. So an install
-  is the directory the config sits in, and a new path setting must be rooted
+  `_root_paths_at`). It is installed from PyPI, so there is no checkout to be
+  run from and no working directory to resolve against: a relative path in the
+  config (a cache, the journal directory) is resolved against the config file's
+  own directory, and the secrets are read from the `.env` beside it rather than
+  from an ambient one. So the service unit needs no `WorkingDirectory`, an
+  upgrade touches nothing the user owns, and a new path setting must be rooted
   there like the others. A path setting that is already absolute is left where
   it points, so rooting every one of them is safe.
-- **A file the user needs a copy of ships in the package** (`templates/`), and
-  `now-spinning init` writes it out. An install from an index has no checkout,
-  so a file left in the repo root is one nobody who installed it can reach.
-- **The panel drivers come from `waveshare-epaper`** (`pyproject.toml`).
-  Waveshare publishes their own to no index, so the `eink` extra takes a
-  redistribution of the same files, pinned because it is a snapshot of
-  Waveshare's repo taken by a third party while `eink/display.py` is written
+- **A published release names no dependency by URL** (`pyproject.toml`). PyPI
+  rejects that metadata, on PEP 440's rule that a public index should not serve
+  direct references, so the panel drivers cannot come from Waveshare's repo, the
+  only place they publish them. The `eink` extra takes `waveshare-epaper`
+  instead, a redistribution of the same files, pinned because it is a snapshot
+  of Waveshare's repo taken by a third party while `eink/display.py` is written
   against particular waveforms and registers. Diff its `epd13in3k.py` and
   `epdconfig.py` against Waveshare's own before moving the pin. `[eink] driver`
   names one of its modules, imported at runtime through `epaper.epaper`, so
@@ -206,8 +209,14 @@ docs/                # everything readme.md's "Docs" section links out to:
   Raspberry Pi path never imports (`epdconfig.py` drives the panel through
   `gpiozero` and `spidev`, both listed beside it in the extra), and which
   publishes wheels for armv6l alone, so 64-bit Raspberry Pi OS compiles it from
-  source to install a library nothing loads. `[[tool.uv.dependency-metadata]]`
-  drops it from the lock.
+  source to install a library nothing loads. Nothing published can drop a
+  dependency of a dependency, so it is dropped in three places that must move
+  together: `[[tool.uv.dependency-metadata]]` for the lock, and a
+  `RPi.GPIO; sys_platform == 'never'` override file in `scripts/pi-setup` and in
+  CI's Package job, for an install off the index.
+- **A file the user needs a copy of ships in the package** (`templates/`), and
+  `now-spinning init` writes it out. An install from an index has no checkout,
+  so a file left in the repo root is one nobody who installed it can reach.
 - **Everything logged is journaled** (`journal/`, and docs/journal.md). Every
   process appends JSONL entries on the audio's own time base, and each terminal
   line is one entry's `message()`. So only `journal/writer.py` emits log lines.

@@ -22,8 +22,8 @@ its anchor to `manual`. Re-exporting is safe: a measurement may overwrite
 anything, but a guess never overwrites a start someone has already reviewed.
 
 To make an example from a session recorded before journals, or from a WAV,
-replay it through the app first — `now-spinning -c config.toml --file
-side-a.wav` writes a journal like any other process.
+replay it through the app first. `now-spinning --file side-a.wav` writes a
+journal like any other process.
 """
 
 from __future__ import annotations
