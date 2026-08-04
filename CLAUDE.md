@@ -147,8 +147,7 @@ scripts/             # the CI gates, runnable locally (format, lint, typecheck, 
                      # + export_example.py
 systemd/             # now-spinning.service unit for the Pi (runs via `uv run`)
 .github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
-                     # (macOS installs fribidi and points DYLD at it, or the
-                     # e-ink goldens don't run)
+                     # (macOS installs fribidi, or the e-ink goldens don't run)
 docs/                # everything readme.md's "Docs" section links out to:
                      # hardware.md (the parts, the wiring, the panel and its
                      # care: what a thing must be, not what to run),
@@ -585,8 +584,16 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   silently, so the layout engine is pinned to `RAQM` rather than left to what
   a machine happens to have. Without fribidi the image snapshot tests error
   out, and a session journals `eink.unshaped_text` rather than drawing
-  something no golden shows. Linux packages it as `libfribidi0`. On macOS dyld
-  finds it only through `DYLD_FALLBACK_LIBRARY_PATH` or `/usr/local/lib`.
+  something no golden shows. Linux packages it as `libfribidi0` and resolves
+  the leaf name through `ld.so`. macOS searches `/usr/local/lib` and
+  `/usr/lib` alone, and strips `DYLD_*` from a script started through a
+  protected interpreter, so a variable exported by the caller never reaches
+  pytest. **Run the goldens through `scripts/test`**, which searches the
+  Homebrew and nix locations and exports the path itself, `uv` being
+  unprotected. `FRIBIDI_LIB_DIR` names the directory where that search comes
+  up empty. Don't restore a `DYLD_*` export in CI or in a wrapper: it is
+  dropped at the next `#!/usr/bin/env` shebang, and looks exactly like fribidi
+  being absent.
 - **An example is a journal.** `examples/*/data.jsonl` holds the same entries
   a live process writes, plus the `truth.*` ones for what was playing. A journal
   can't record that, since it holds what the pipeline concluded.

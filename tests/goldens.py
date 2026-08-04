@@ -31,9 +31,10 @@ def compare(out_dir: Path, screens: Iterable[tuple[str, Image.Image]]) -> list[s
     if not shaping_available():
         raise RuntimeError(
             "Raqm is unavailable, so type is set unkerned and every golden would "
-            "differ. Install fribidi where the process can dlopen it: on macOS "
-            "that means libfribidi.dylib on DYLD_FALLBACK_LIBRARY_PATH or in "
-            "/usr/local/lib, on Linux the libfribidi0 package."
+            "differ. Install fribidi (the libfribidi0 package on Linux) and run "
+            "the tests through scripts/test, which locates it on macOS. Set "
+            "FRIBIDI_LIB_DIR to the directory holding libfribidi.dylib where "
+            "that search comes up empty."
         )
     current: set[str] = set()
     mismatched: list[str] = []

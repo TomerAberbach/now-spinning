@@ -4,4 +4,30 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+# Pillow sets shaped type through Raqm, which asks the dynamic loader for
+# libfribidi by leaf name, and the e-ink goldens were rendered shaped. macOS
+# searches only /usr/local/lib and /usr/lib for that name, and strips DYLD_*
+# from any script started through a protected interpreter, so a variable
+# exported by whoever ran this never arrives. Find the library and export the
+# path here instead: uv is not protected, so what this sets reaches pytest.
+# Set FRIBIDI_LIB_DIR to name the directory directly. Linux resolves the leaf
+# name through ld.so and needs none of this.
+if [[ $OSTYPE == darwin* ]]; then
+  for dir in \
+    "${FRIBIDI_LIB_DIR:-}" \
+    "$(brew --prefix fribidi 2>/dev/null)/lib" \
+    /opt/homebrew/lib \
+    /usr/local/lib \
+    "/etc/profiles/per-user/$USER/lib" \
+    "$HOME/.nix-profile/lib" \
+    /run/current-system/sw/lib \
+    /nix/store/*-fribidi-*/lib; do
+    if [[ -n $dir && -e $dir/libfribidi.dylib ]]; then
+      export DYLD_FALLBACK_LIBRARY_PATH="$dir:/usr/local/lib:/usr/lib"
+      break
+    fi
+  done
+fi
+
 exec uv run pytest "$@"
