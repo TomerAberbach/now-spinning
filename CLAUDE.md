@@ -168,6 +168,10 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
 .env.example         # copy to .env (gitignored); secrets only
 ```
 
+## Glossary
+
+@glossary.md
+
 ## Conventions & constraints
 
 - **Secrets are stored in `.env` only** (`ACR_*`, `DISCOGS_TOKEN`).
