@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-import now_spinning.collection.fetch as fetch
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.discogs import save_cache
 from now_spinning.collection.fetch import FetchingCollection
@@ -222,8 +221,8 @@ def test_a_failed_pass_retries_well_inside_the_ttl(config: DiscogsConfig) -> Non
 
     # A nightly network blip clears in minutes; treating it as "nothing
     # changed today" costs a day of a stale collection for no reason.
-    assert fetcher.next_full_delay(succeeded=False) == fetch._RETRY_AFTER_FAILURE_S
     assert fetcher.next_full_delay(succeeded=True) == 24 * 3600.0
+    assert fetcher.next_full_delay(succeeded=False) <= 3600.0
 
 
 def test_a_ttl_shorter_than_the_retry_is_not_made_less_frequent(

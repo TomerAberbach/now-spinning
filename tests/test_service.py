@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-import now_spinning.service as service
 from now_spinning.service import ServiceNotifier
 
 
@@ -39,12 +38,15 @@ def messages(sock: socket.socket) -> list[str]:
 
 
 def notifier_for(
-    sock: socket.socket, *, watchdog_us: str | None = None
+    sock: socket.socket,
+    *,
+    watchdog_us: str | None = None,
+    start_extension_s: float = 60.0,
 ) -> ServiceNotifier:
     env = {"NOTIFY_SOCKET": str(sock.getsockname())}
     if watchdog_us is not None:
         env["WATCHDOG_USEC"] = watchdog_us
-    return ServiceNotifier(env)
+    return ServiceNotifier(env, start_extension_s=start_extension_s)
 
 
 def test_readiness_reaches_the_manager(manager: socket.socket) -> None:
@@ -58,20 +60,18 @@ def test_readiness_reaches_the_manager(manager: socket.socket) -> None:
 async def test_a_slow_step_holds_the_start_deadline_open(
     manager: socket.socket,
 ) -> None:
-    notifier = notifier_for(manager)
+    notifier = notifier_for(manager, start_extension_s=45.0)
 
     async with notifier.starting_slowly():
         await asyncio.sleep(0)
 
-    extension = int(service._STARTUP_EXTENSION_S * 1_000_000)
-    assert messages(manager) == [f"EXTEND_TIMEOUT_USEC={extension}"]
+    assert messages(manager) == ["EXTEND_TIMEOUT_USEC=45000000"]
 
 
 async def test_a_step_outlasting_one_extension_asks_for_another(
-    manager: socket.socket, monkeypatch: pytest.MonkeyPatch
+    manager: socket.socket,
 ) -> None:
-    monkeypatch.setattr(service, "_STARTUP_EXTENSION_S", 0.04)
-    notifier = notifier_for(manager)
+    notifier = notifier_for(manager, start_extension_s=0.04)
 
     async with notifier.starting_slowly():
         await asyncio.sleep(0.05)
@@ -80,10 +80,9 @@ async def test_a_step_outlasting_one_extension_asks_for_another(
 
 
 async def test_nothing_extends_the_deadline_once_the_step_is_done(
-    manager: socket.socket, monkeypatch: pytest.MonkeyPatch
+    manager: socket.socket,
 ) -> None:
-    monkeypatch.setattr(service, "_STARTUP_EXTENSION_S", 0.04)
-    notifier = notifier_for(manager)
+    notifier = notifier_for(manager, start_extension_s=0.04)
 
     async with notifier.starting_slowly():
         pass

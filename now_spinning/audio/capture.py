@@ -125,6 +125,13 @@ class RingBuffer:
             return out
 
 
+def _open_input_stream(**settings: Any) -> Any:
+    """Open a PortAudio input stream, importing sounddevice where it is used."""
+    import sounddevice as sd
+
+    return sd.InputStream(**settings)
+
+
 class DeviceCapture(AudioSource):
     """Live capture from a ``sounddevice`` input stream into a ring buffer.
 
@@ -141,8 +148,13 @@ class DeviceCapture(AudioSource):
         *,
         on_block: Callable[[Pcm], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        open_stream: Callable[..., Any] | None = None,
     ):
         self._config = config
+        # How the input stream is opened. A parameter because PortAudio is the
+        # one thing here that needs hardware, so a caller with none of it can
+        # still drive the whole lifecycle.
+        self._open_stream = open_stream or _open_input_stream
         # How long since a block arrived is the one thing here that is timed,
         # and there is no caller to take a ``now`` from: the reading is taken
         # on PortAudio's own thread.
@@ -187,15 +199,24 @@ class DeviceCapture(AudioSource):
             )
         return matches[0]
 
-    def _callback(self, indata: Pcm, frames: int, time_info: Any, status: Any) -> None:  # noqa: ARG002
-        if status:
-            # Overflows/underruns are non-fatal; the ring drops history. Only
-            # counted here — the callback thread must not touch the log.
+    def accept_block(self, pcm: Pcm, *, overflowed: bool = False) -> None:
+        """Take one captured block into the ring.
+
+        Runs on PortAudio's own thread, so it must be quick and non-blocking.
+        """
+        if overflowed:
+            # Overflows/underruns are non-fatal, and the ring drops history.
+            # Only counted here, because the callback thread must not touch
+            # the log.
             self._dropped_blocks += 1
         self._last_block_at = self._clock()
-        self._ring.write(indata)
+        self._ring.write(pcm)
         if self._on_block is not None:
-            self._on_block(indata)
+            self._on_block(pcm)
+
+    def _callback(self, indata: Pcm, frames: int, time_info: Any, status: Any) -> None:  # noqa: ARG002
+        """PortAudio's calling convention, onto :meth:`accept_block`."""
+        self.accept_block(indata, overflowed=bool(status))
 
     @property
     def finished(self) -> bool:
@@ -213,10 +234,8 @@ class DeviceCapture(AudioSource):
         return last is not None and self._clock() - last > _STALL_AFTER_S
 
     def start(self) -> None:
-        import sounddevice as sd
-
         device = self.resolve_device(self._config.device)
-        self._stream = sd.InputStream(
+        self._stream = self._open_stream(
             device=device,
             samplerate=self.sample_rate,  # sounddevice's own spelling
             channels=self.channels,

@@ -68,7 +68,7 @@ class Scripted:
     confidences: dict[int, float] = field(default_factory=dict)
 
 
-class _TruthIdentifier(Identifier):
+class TruthIdentifier(Identifier):
     """Answers as the session was answered, about whatever is playing at the
     virtual time.
 
@@ -160,8 +160,8 @@ class _TruthIdentifier(Identifier):
         )
 
 
-class _SlowIdentifier(_TruthIdentifier):
-    """Answers as :class:`_TruthIdentifier` does, but after a network round trip.
+class _SlowIdentifier(TruthIdentifier):
+    """Answers as :class:`TruthIdentifier` does, but after a network round trip.
 
     A recorded example models identification as free — the stub answers in the same
     virtual instant it is asked — so nothing in the suite exercises what the
@@ -217,7 +217,7 @@ async def _settle() -> None:
         await asyncio.sleep(0)
 
 
-class _CapturingSink(EventSink):
+class CapturingSink(EventSink):
     def __init__(self, clock: Clock):
         self._clock = clock
         self.events: list[dict[str, Any]] = []
@@ -241,7 +241,7 @@ async def drive(
     durations: DurationCache | None = None,
     identify_latency_s: float = 0.0,
     scripted: Scripted | None = None,
-) -> tuple[_SinkT, _TruthIdentifier, TurntableState]:
+) -> tuple[_SinkT, TruthIdentifier, TurntableState]:
     """Replay an example a block at a time, into ``make_sink``.
 
     Returns ``(sink, identifier, state)`` once the level trace is exhausted.
@@ -257,7 +257,7 @@ async def drive(
     identifier = (
         _SlowIdentifier(clock, example, identify_latency_s, scripted)
         if identify_latency_s
-        else _TruthIdentifier(clock, example, scripted)
+        else TruthIdentifier(clock, example, scripted)
     )
     sink = make_sink(clock)
 
@@ -345,7 +345,7 @@ async def simulate(
     """Run one example through the pipeline; return its observable output."""
     sink, identifier, state = await drive(
         example,
-        _CapturingSink,
+        CapturingSink,
         durations=durations,
         identify_latency_s=identify_latency_s,
         scripted=scripted,

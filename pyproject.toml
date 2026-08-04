@@ -78,13 +78,9 @@ pythonVersion = "3.12"
 include = ["now_spinning", "tests", "scripts"]
 typeCheckingMode = "strict"
 
-# Tests reach into the internals of what they test, since a private attribute is
-# often the state a test asserts a behaviour through. So the rule that keeps
-# that out of the package doesn't apply to them.
 [[tool.basedpyright.executionEnvironments]]
 root = "tests"
 extraPaths = ["."]
-reportPrivateUsage = "none"
 # pytest collects fixtures by name, so a fixture nothing calls is still used.
 reportUnusedFunction = "none"
 

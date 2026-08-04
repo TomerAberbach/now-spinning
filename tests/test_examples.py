@@ -14,7 +14,7 @@ from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Matched, NoMatch
 from now_spinning.journal.example import Example, TruthIdentification
 from now_spinning.journal.example import load as load_example
-from now_spinning.replay import Scripted, _TruthIdentifier, simulate
+from now_spinning.replay import Scripted, TruthIdentifier, simulate
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 
 EXAMPLES = sorted(path.parent for path in _EXAMPLES_DIR.glob("*/data.jsonl"))
@@ -55,7 +55,7 @@ async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> N
             ),
         ],
     )
-    identifier = _TruthIdentifier({"now": 0.0}, loaded)
+    identifier = TruthIdentifier({"now": 0.0}, loaded)
 
     outcomes = [await identifier.identify(b"") for _ in range(3)]
 
@@ -82,7 +82,7 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
         track_starts=[(0.0, "A1")],
     )
 
-    outcome = await _TruthIdentifier({"now": 12.0}, loaded).identify(b"")
+    outcome = await TruthIdentifier({"now": 12.0}, loaded).identify(b"")
 
     assert isinstance(outcome, Matched)
     answer = outcome.identification

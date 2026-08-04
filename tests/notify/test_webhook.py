@@ -1,5 +1,6 @@
 """Webhook payload contract: event objects with previous-event chaining."""
 
+import json
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -89,15 +90,22 @@ def test_non_playing_payload_has_bare_event_and_chained_previous() -> None:
     }
 
 
-async def test_sink_queues_payloads_in_order() -> None:
-    sink = WebhookSink(ENABLED)
-    playing = playing_event()
+async def test_sink_posts_payloads_in_order() -> None:
+    posted: list[dict[str, Any]] = []
 
-    await sink.handle(playing)
+    def _accept(request: httpx2.Request) -> httpx2.Response:
+        posted.append(json.loads(request.content))
+        return httpx2.Response(200)
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_accept))
+    sink = WebhookSink(ENABLED, client=client)
+
+    await sink.start()
+    await sink.handle(playing_event())
     await sink.handle(stopped_event())
+    await sink.stop()
 
-    first = sink._queue.get_nowait().payload
-    second = sink._queue.get_nowait().payload
+    first, second = posted
     assert first["previous_event"] is None
     assert second["previous_event"] == {
         "type": "track_identified",

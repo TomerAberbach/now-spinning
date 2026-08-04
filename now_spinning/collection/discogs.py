@@ -21,7 +21,7 @@ import time
 import traceback
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -192,19 +192,34 @@ def _normalize_release(release: dict[str, Any]) -> Release:
 
 _BASE_URL = "https://api.discogs.com"
 
-# Discogs allows 60 requests a minute against a token, measured over a sliding
-# window, and answers 429 past it. Spacing requests evenly holds a pass under
-# the cap without ever having to be turned away and wait a minute for the
-# window to clear.
-_MIN_REQUEST_INTERVAL_S = 1.0
 # The status Discogs turns a request away with once the window is full.
 _TOO_MANY_REQUESTS = 429
-# What to wait when a 429 arrives anyway and carries no Retry-After.
-_DEFAULT_RETRY_AFTER_S = 60.0
-# How many times a refused request waits and asks again before the pass gives
-# up. A rate limit clears in under a minute; anything still refusing after two
-# waits is not a rate limit, and the pass runs again on the TTL.
-_MAX_RATE_LIMIT_WAITS = 2
+
+
+@dataclass(frozen=True)
+class RateLimit:
+    """How a pass paces itself against Discogs's cap, and what it does when it
+    is turned away anyway.
+
+    Every one of these is a wait a pass sits out or a count it works against,
+    so a caller driving one has to be able to say something shorter: settings
+    read off an object the pass was handed, rather than module constants
+    resolved wherever they happen to be read.
+    """
+
+    # Discogs allows 60 requests a minute against a token, measured over a
+    # sliding window, and answers 429 past it. Spacing requests evenly holds a
+    # pass under the cap without ever having to be turned away and wait a
+    # minute for the window to clear.
+    min_request_interval_s: float = 1.0
+    # How many times a refused request waits and asks again before the pass
+    # gives up. A rate limit clears in under a minute, so anything still
+    # refusing after two waits is not a rate limit, and the pass runs again on
+    # the TTL.
+    max_waits: int = 2
+    # What to wait when a 429 arrives anyway and carries no Retry-After.
+    default_retry_after_s: float = 60.0
+
 
 # One listing page is 100 items, the most Discogs serves at once.
 _PER_PAGE = 100
@@ -223,7 +238,9 @@ class _Api:
         token: str,
         *,
         client: httpx2.AsyncClient | None = None,
+        rate_limit: RateLimit | None = None,
     ):
+        self._rate_limit = rate_limit or RateLimit()
         # The token goes in a header rather than the query string Discogs also
         # accepts, so nothing logging a URL logs the credential with it.
         self._headers = {
@@ -275,10 +292,10 @@ class _Api:
             )
             if (
                 response.status_code == _TOO_MANY_REQUESTS
-                and waits < _MAX_RATE_LIMIT_WAITS
+                and waits < self._rate_limit.max_waits
             ):
                 waits += 1
-                await asyncio.sleep(_retry_after_s(response))
+                await asyncio.sleep(self._retry_after_s(response))
                 continue
             response.raise_for_status()
             return _fields(response.json())
@@ -287,21 +304,26 @@ class _Api:
         now = time.monotonic()
         if now < self._next_request_at:
             await asyncio.sleep(self._next_request_at - now)
-        self._next_request_at = time.monotonic() + _MIN_REQUEST_INTERVAL_S
+        self._next_request_at = (
+            time.monotonic() + self._rate_limit.min_request_interval_s
+        )
 
-
-def _retry_after_s(response: httpx2.Response) -> float:
-    header = response.headers.get("Retry-After")
-    try:
-        return float(header) if header else _DEFAULT_RETRY_AFTER_S
-    except ValueError:
-        # Retry-After may also be a date, which is worth no parser here.
-        return _DEFAULT_RETRY_AFTER_S
+    def _retry_after_s(self, response: httpx2.Response) -> float:
+        default = self._rate_limit.default_retry_after_s
+        header = response.headers.get("Retry-After")
+        try:
+            return float(header) if header else default
+        except ValueError:
+            # Retry-After may also be a date, which is worth no parser here.
+            return default
 
 
 @asynccontextmanager
 async def _api(
-    config: DiscogsConfig, token: str, client: httpx2.AsyncClient | None
+    config: DiscogsConfig,
+    token: str,
+    client: httpx2.AsyncClient | None,
+    rate_limit: RateLimit | None = None,
 ) -> AsyncGenerator[_Api]:
     """An API open for the length of one pass.
 
@@ -309,7 +331,7 @@ async def _api(
     connection pool held between them would spend nearly all its life idle.
     Within a pass the connection is reused across every request.
     """
-    api = _Api(config, token, client=client)
+    api = _Api(config, token, client=client, rate_limit=rate_limit)
     try:
         yield api
     finally:
@@ -371,9 +393,10 @@ async def fetch_collection(
     token: str,
     *,
     client: httpx2.AsyncClient | None = None,
+    rate_limit: RateLimit | None = None,
 ) -> list[Release]:
     """Page each configured Discogs collection and normalize every release."""
-    async with _api(config, token, client) as api:
+    async with _api(config, token, client, rate_limit) as api:
         releases: list[Release] = []
         seen: set[int] = set()
         for username in await _usernames(api, config):
@@ -390,6 +413,7 @@ async def fetch_new_releases(
     known_ids: set[int],
     *,
     client: httpx2.AsyncClient | None = None,
+    rate_limit: RateLimit | None = None,
 ) -> list[Release]:
     """Normalize the collection's newest additions that aren't already known.
 
@@ -400,7 +424,7 @@ async def fetch_new_releases(
     per genuinely-new record — an answer while the first track is still
     playing.
     """
-    async with _api(config, token, client) as api:
+    async with _api(config, token, client, rate_limit) as api:
         releases: list[Release] = []
         seen = set(known_ids)
         for username in await _usernames(api, config):
@@ -436,17 +460,28 @@ class DiscogsSource(ReleaseSource):
         token: str,
         *,
         client: httpx2.AsyncClient | None = None,
+        rate_limit: RateLimit | None = None,
     ):
         self._config = config
         self._token = token
         self._client = client
+        self._rate_limit = rate_limit
 
     async def fetch_all(self) -> list[Release]:
-        return await fetch_collection(self._config, self._token, client=self._client)
+        return await fetch_collection(
+            self._config,
+            self._token,
+            client=self._client,
+            rate_limit=self._rate_limit,
+        )
 
     async def fetch_added(self, known_ids: set[int]) -> list[Release]:
         return await fetch_new_releases(
-            self._config, self._token, known_ids, client=self._client
+            self._config,
+            self._token,
+            known_ids,
+            client=self._client,
+            rate_limit=self._rate_limit,
         )
 
     def save(self, releases: list[Release]) -> None:
@@ -458,6 +493,7 @@ async def load_or_fetch_collection(
     token: str,
     *,
     client: httpx2.AsyncClient | None = None,
+    rate_limit: RateLimit | None = None,
 ) -> AsPublished:
     """Return the collection's releases, preferring a fresh cache over a fetch.
 
@@ -471,7 +507,9 @@ async def load_or_fetch_collection(
         return AsPublished(cached)
 
     try:
-        releases = await fetch_collection(config, token, client=client)
+        releases = await fetch_collection(
+            config, token, client=client, rate_limit=rate_limit
+        )
     except Exception as error:
         stale = load_cache(config.cache_path, float("inf"), config.usernames)
         if stale is None:

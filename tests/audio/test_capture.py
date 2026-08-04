@@ -27,10 +27,28 @@ def block(frames: int, channels: int = 2) -> Pcm:
     return np.ones((frames, channels), dtype=np.int16)
 
 
+class FakeStream:
+    """Stands in for the PortAudio input stream, the one thing here that needs
+    hardware."""
+
+    def __init__(self, **settings: object) -> None:
+        self.settings = settings
+        self.started = False
+
+    def start(self) -> None:
+        self.started = True
+
+    def stop(self) -> None:
+        self.started = False
+
+    def close(self) -> None:
+        pass
+
+
 def started_capture(clock: FakeClock) -> DeviceCapture:
-    """A capture whose PortAudio stream is up but has delivered nothing yet."""
-    device = DeviceCapture(AudioConfig(), clock=clock)
-    device._last_block_at = clock.now
+    """A capture whose stream is up but has delivered nothing yet."""
+    device = DeviceCapture(AudioConfig(), clock=clock, open_stream=FakeStream)
+    device.start()
     return device
 
 
@@ -63,7 +81,7 @@ def test_capture_delivering_blocks_is_not_stalled(clock: FakeClock) -> None:
     device = started_capture(clock)
 
     clock.now += 4.0
-    device._callback(block(4410), 4410, None, None)
+    device.accept_block(block(4410))
     clock.now += 4.0
 
     assert not device.stalled
@@ -72,7 +90,7 @@ def test_capture_delivering_blocks_is_not_stalled(clock: FakeClock) -> None:
 def test_capture_whose_blocks_stopped_arriving_is_stalled(clock: FakeClock) -> None:
     device = started_capture(clock)
 
-    device._callback(block(4410), 4410, None, None)
+    device.accept_block(block(4410))
     clock.now += 30.0
 
     assert device.stalled
@@ -91,8 +109,8 @@ def test_stream_that_never_delivered_its_first_block_is_stalled(
 def test_dropped_blocks_are_counted_rather_than_logged(clock: FakeClock) -> None:
     device = started_capture(clock)
 
-    device._callback(block(4410), 4410, None, "input overflow")
-    device._callback(block(4410), 4410, None, None)
-    device._callback(block(4410), 4410, None, "input overflow")
+    device.accept_block(block(4410), overflowed=True)
+    device.accept_block(block(4410))
+    device.accept_block(block(4410), overflowed=True)
 
     assert device.dropped_blocks == 2

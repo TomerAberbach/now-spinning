@@ -260,7 +260,7 @@ class AudioSourceSignal(AudioSignal):
         line input left connected to something else) keeps full resolution for
         as long as it lasts.
         """
-        if self._quiet_since is None or now - self._quiet_since < self._coarsen_after():
+        if self._quiet_since is None or now - self._quiet_since < self.coarsen_after_s:
             return 1, self._blocks_per_entry
         stride = max(
             1,
@@ -272,7 +272,14 @@ class AudioSourceSignal(AudioSignal):
         )
         return stride, _COARSE_LEVELS_PER_RECORD
 
-    def _coarsen_after(self) -> float:
+    @property
+    def coarsen_after_s(self) -> float:
+        """How long quiet must hold before the trace collapses to one level per
+        ``idle_level_period_s``.
+
+        Anything reading a trace has to lay each entry out at its own stride,
+        so what decides that stride is part of what the trace is.
+        """
         cfg = self._config.turntable
         return _COARSEN_QUIET_MULTIPLE * max(
             cfg.min_idle_silence_s,

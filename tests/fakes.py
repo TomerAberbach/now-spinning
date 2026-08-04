@@ -8,6 +8,7 @@ than reaching into the album for what it just handed in.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, cast
@@ -16,18 +17,23 @@ import httpx2
 import numpy as np
 
 from now_spinning.analyze.album import Album, collection_resolver
-from now_spinning.analyze.audio import AudioSourceSignal
+from now_spinning.analyze.audio import AudioSignal, AudioSourceSignal
 from now_spinning.analyze.playhead import Playhead
 from now_spinning.analyze.rematch import HeldIdentification
 from now_spinning.analyze.report import PlaybackReporter
 from now_spinning.analyze.spans import DurationObserver
-from now_spinning.analyze.turntable import StateMachine
+from now_spinning.analyze.turntable import (
+    SideExpectation,
+    StateMachine,
+    TurntableState,
+    TurntableTransition,
+)
 from now_spinning.audio import Pcm
 from now_spinning.audio.capture import AudioSource
 from now_spinning.collection.collection import InMemoryCollection, Match
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.release import TrackRef
-from now_spinning.config import Config, IdentifyConfig
+from now_spinning.config import Config, IdentifyConfig, TurntableConfig
 from now_spinning.generation import SessionGeneration
 from now_spinning.identify.acrcloud import AcrClient
 from now_spinning.identify.identification import (
@@ -156,6 +162,32 @@ class SilentSource(AudioSource):
         return np.zeros((10, self.channels), dtype=np.int16)
 
 
+class ScriptedMachine(StateMachine):
+    """A state machine whose transitions the test queues rather than measures.
+
+    What the rules conclude from a signal is covered in test_turntable.py.
+    What an album test needs is a chosen transition at a chosen moment, so
+    the album can be driven through its own :meth:`Album.step`.
+    """
+
+    def __init__(self, config: TurntableConfig, signal: AudioSignal):
+        super().__init__(config, signal)
+        self._queued: deque[TurntableTransition] = deque()
+
+    def emit(self, before: TurntableState, after: TurntableState) -> None:
+        """Queue the transition the next step reports."""
+        self._queued.append(TurntableTransition(before, after))
+
+    def step(
+        self, now: float, *, expect: SideExpectation | None = None
+    ) -> TurntableTransition | None:
+        if not self._queued:
+            return None
+        transition = self._queued.popleft()
+        self.state = transition.next
+        return transition
+
+
 class FakeIdentifier(Identifier):
     """An identifier that answers with the one identification it was given.
 
@@ -164,10 +196,10 @@ class FakeIdentifier(Identifier):
     """
 
     def __init__(self, ident: Identification | None):
-        self._ident = ident
+        self.ident = ident
 
     async def identify(self, wav: bytes, /) -> IdentifyOutcome:
-        return NoMatch() if self._ident is None else Matched(self._ident)
+        return NoMatch() if self.ident is None else Matched(self.ident)
 
     async def aclose(self) -> None:
         pass
@@ -212,7 +244,7 @@ class FakeCollection(InMemoryCollection):
 
     def __init__(self, match: Match | None, durations: DurationCache | None = None):
         super().__init__([])
-        self._match = match
+        self.answer = match
         self._durations = durations
         self.requests = 0
         self._accepts_requests = True
@@ -229,7 +261,7 @@ class FakeCollection(InMemoryCollection):
         *,
         prefer: TrackRef | None = None,
     ) -> Match | None:
-        return self._match
+        return self.answer
 
     def request_additions(self) -> int | None:
         self.requests += 1
@@ -247,9 +279,10 @@ class AlbumUnderTest:
     """An album and the collaborators it was composed from."""
 
     album: Album
-    machine: StateMachine
+    machine: ScriptedMachine
     playhead: Playhead
     identify: IdentifyScheduler[TrackRef, Match]
+    held: HeldIdentification
     generation: SessionGeneration
     collection: FakeCollection
     identifier: FakeIdentifier
@@ -282,7 +315,7 @@ def album(
     collection = collection or FakeCollection(match, durations)
     identifier = identifier or FakeIdentifier(ident)
     source = source or FakeSource()
-    machine = StateMachine(config.turntable, AudioSourceSignal(config, source))
+    machine = ScriptedMachine(config.turntable, AudioSourceSignal(config, source))
     playhead = Playhead()
     generation = SessionGeneration()
     resolve = collection_resolver(collection, config)
@@ -293,12 +326,13 @@ def album(
         resolve=resolve,
         generation=generation,
     )
+    held = HeldIdentification(collection, resolve=resolve, generation=generation)
     album = Album(
         config,
         machine,
         playhead,
         identify,
-        HeldIdentification(collection, resolve=resolve, generation=generation),
+        held,
         DurationObserver(collection),
         PlaybackReporter(events, playhead),
         generation,
@@ -308,6 +342,7 @@ def album(
         machine=machine,
         playhead=playhead,
         identify=identify,
+        held=held,
         generation=generation,
         collection=collection,
         identifier=identifier,

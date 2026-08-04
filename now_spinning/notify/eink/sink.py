@@ -56,10 +56,6 @@ from .typeset import shaping_available
 if TYPE_CHECKING:
     pass
 
-# The manual asks for a refresh at least every 24h so a static image can't burn
-# in. Well under that, re-draw the current screen and sleep again.
-_ANTI_BURN_IN_S = 12 * 3600
-
 # How far the bar must already have run for the shown track to count as over
 # once music returns unidentified. Matches the playhead's own confidence
 # threshold: further back than this, the screen may still name what's playing.
@@ -98,6 +94,70 @@ class RefreshPolicy:
     # to get up and flip the record. Anything that isn't the panel blanking (a
     # flip, a new record) still replaces it at once.
     end_of_side_hold_s: float = 120
+    # The manual asks for a refresh at least every 24h so a static image can't
+    # burn in. Well under that, re-draw the current screen and sleep again.
+    anti_burn_in_s: float = 12 * 3600
+
+
+def bar_advancing(
+    *, config: EinkConfig, showing: Screen | None, painted: Screen | None
+) -> bool:
+    """Whether the bar still has somewhere to advance to, which is what keeps
+    the panel awake for ticks.
+
+    A bar drawn full has nowhere left to go, because elapsed is clamped into
+    the running time, so every later tick renders the identical screen. Ticking
+    on would hold the panel awake, the manual's damaging state, for as long as
+    ``playing`` lasts, redrawing a screen that cannot change.
+    """
+    if config.min_progress_refresh_s <= 0 or showing is None:
+        return False
+    progress = bar(showing)
+    if progress is None:
+        return False
+    drawn = bar(painted) if painted is not None else None
+    return drawn is None or drawn.elapsed_ms < progress.duration_ms
+
+
+def bar_interval_s(
+    *,
+    config: EinkConfig,
+    policy: RefreshPolicy,
+    showing: Screen | None,
+    elapsed_s: float,
+    partials: int,
+) -> float:
+    """How often to advance the bar: the configured cadence, stretched so the
+    rest of the track fits the partial-refresh budget.
+
+    At a fixed cadence a long track exhausts the budget partway through and
+    flashes a full refresh mid-song. Pacing the ticks over what's left of the
+    track spends the budget evenly instead, and re-reading the count each time
+    re-paces around any full refresh that intervenes.
+
+    Stateless and clockless, like the acceptance rules: how far the screen has
+    stood is handed in rather than read, so a cadence depends on nothing but
+    the arguments.
+    """
+    configured = config.min_progress_refresh_s
+    remaining_s = _bar_remaining_s(showing, elapsed_s)
+    if remaining_s is None:
+        return configured
+    # Hold one partial back for the bar's completion at the track's end.
+    budget = max(1, policy.max_partials - partials - 1)
+    return max(configured, remaining_s / budget)
+
+
+def _bar_remaining_s(showing: Screen | None, elapsed_s: float) -> float | None:
+    """Seconds left on the bar after it has stood ``elapsed_s``, or None
+    without one."""
+    if showing is None:
+        return None
+    progress = bar(showing)
+    if progress is None:
+        return None
+    elapsed_ms = progress.elapsed_ms + elapsed_s * 1000
+    return max(0.0, (progress.duration_ms - elapsed_ms) / 1000)
 
 
 @dataclass(frozen=True)
@@ -168,10 +228,22 @@ class EinkSink(EventSink):
 
     @property
     def _frames(self) -> Renderer:
-        """The renderer sized to the open panel, set alongside it."""
+        """The renderer sized to the open panel."""
         if self._renderer is None:
-            raise RuntimeError("the panel is not open")
+            self._renderer = Renderer(
+                self._panel.width, self._panel.height, config=self._config
+            )
         return self._renderer
+
+    @property
+    def showing(self) -> Screen | None:
+        """The screen the panel holds, or None while it is blank.
+
+        Not every screen reaches the panel (a gap is held through, an
+        unidentified track is deferred), so this is what was drawn rather than
+        what last arrived.
+        """
+        return self._painted.screen if self._painted is not None else None
 
     async def start(self) -> None:
         if self._worker is not None:
@@ -187,9 +259,6 @@ class EinkSink(EventSink):
             )
         if not shaping_available():
             journal.write(entries.EinkUnshapedText())
-        self._renderer = Renderer(
-            self._panel.width, self._panel.height, config=self._config
-        )
         self._stopping.clear()
         self._worker = asyncio.create_task(self._run(), name="eink-display")
 
@@ -254,11 +323,16 @@ class EinkSink(EventSink):
             self._wake.clear()
             if self._stopping.is_set():
                 break
-            await self._draw_whatever_is_due()
+            await self.step()
 
-    async def _draw_whatever_is_due(self) -> None:
+    async def step(self) -> None:
         """Draw the queued screen, a timer that has come due, or a progress
-        tick; with nothing to draw, sleep the panel."""
+        tick. With nothing to draw, sleep the panel.
+
+        One turn of the worker. Public so a caller can drive the panel on its
+        own cadence rather than the worker's, as ``Process`` and ``Album`` are
+        driven.
+        """
         job = self._queue.popleft() if self._queue else None
         if job is not None:
             self._current = _Timed(job, self._clock())
@@ -279,9 +353,12 @@ class EinkSink(EventSink):
         elif self._asleep:
             # Anti-burn-in wake: redraw the static screen (a full refresh
             # wakes it), then the grace timer will sleep it again.
-            drew = self._painted is not None and await self._paint(
-                self._painted.screen, force=True
-            )
+            painted = self._painted
+            if painted is None or not self._elapsed_since(
+                painted.at, self._policy.anti_burn_in_s
+            ):
+                return  # asleep with nothing come due; leave the panel alone
+            drew = await self._paint(painted.screen, force=True)
         else:
             # Grace elapsed with nothing to draw — a static screen, or the
             # blank panel at startup before any record plays. Sleep so it
@@ -305,55 +382,28 @@ class EinkSink(EventSink):
         if self._asleep:
             # Wake only to re-draw a held image so it can't burn in; a panel
             # that has drawn nothing yet just waits for the next event.
-            return _ANTI_BURN_IN_S if self._painted is not None else None
+            return self._policy.anti_burn_in_s if self._painted is not None else None
         if self._progressing():
             return self._progress_interval()
         # Awake and static, or blank at startup: sleep once the grace elapses.
         return self._policy.sleep_grace_s
 
     def _progress_interval(self) -> float:
-        """How often to advance the bar: the configured cadence, stretched so
-        the rest of the track fits the partial-refresh budget.
-
-        At a fixed cadence a long track exhausts the budget partway through and
-        flashes a full refresh mid-song. Pacing the ticks over what's left of
-        the track spends the budget evenly instead, and re-reading the count
-        each time re-paces around any full refresh that intervenes.
-        """
-        configured = self._config.min_progress_refresh_s
-        remaining_s = self._progress_remaining_s()
-        if remaining_s is None:
-            return configured
-        # Hold one partial back for the bar's completion at the track's end.
-        budget = max(1, self._policy.max_partials - self._partials - 1)
-        return max(configured, remaining_s / budget)
-
-    def _progress_remaining_s(self) -> float | None:
-        """Seconds left on the bar, or None without one."""
-        if self._current is None:
-            return None
-        progress = bar(self._current.screen)
-        if progress is None:
-            return None
-        elapsed_ms = progress.elapsed_ms + (self._clock() - self._current.at) * 1000
-        return max(0.0, (progress.duration_ms - elapsed_ms) / 1000)
+        current = self._current
+        return bar_interval_s(
+            config=self._config,
+            policy=self._policy,
+            showing=current.screen if current is not None else None,
+            elapsed_s=self._clock() - current.at if current is not None else 0.0,
+            partials=self._partials,
+        )
 
     def _progressing(self) -> bool:
-        """True while the bar still has somewhere to advance to, which is what
-        keeps the panel awake for ticks.
-
-        A bar drawn full has nowhere left to go: elapsed is clamped into the
-        running time, so every later tick renders the identical screen. Ticking
-        on would hold the panel awake — the manual's damaging state — for as
-        long as ``playing`` lasts, redrawing a screen that cannot change.
-        """
-        if self._config.min_progress_refresh_s <= 0 or self._current is None:
-            return False
-        progress = bar(self._current.screen)
-        if progress is None:
-            return False
-        painted = bar(self._painted.screen) if self._painted is not None else None
-        return painted is None or painted.elapsed_ms < progress.duration_ms
+        return bar_advancing(
+            config=self._config,
+            showing=self._current.screen if self._current is not None else None,
+            painted=self.showing,
+        )
 
     def _progress_refresh(self) -> Card | None:
         if self._current is None:

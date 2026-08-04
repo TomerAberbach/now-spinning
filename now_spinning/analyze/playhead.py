@@ -115,6 +115,10 @@ class ResumeVerdict(Enum):
 class Playhead:
     def __init__(self):
         self.now_playing: NowPlaying | None = None
+        # The track a fingerprint last confirmed the playhead was already on.
+        # Further ambiguous resumes on that track are same-track without
+        # asking again.
+        self.verified_same: TrackRef | None = None
 
     # -- seeding from an identification ---------------------------------------
 
@@ -248,6 +252,7 @@ class Playhead:
 
     def reset(self) -> None:
         self.now_playing = None
+        self.verified_same = None
 
     def current_snapshot(self, *, now: float) -> NowPlayingSnapshot | None:
         """A snapshot with the playhead advanced to ``now``."""

@@ -1,4 +1,5 @@
-"""Liveness reporting to the service manager (systemd's sd_notify protocol)."""
+"""What the service manager is told: liveness over systemd's sd_notify
+protocol, and the startup checks whose answer belongs in the journal."""
 
 from __future__ import annotations
 
@@ -8,16 +9,32 @@ import socket
 import time
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
 
 from . import journal
 from .journal import entries
+
+# How long each extension buys. Long enough that a Discogs request timing out
+# and being retried is still one step of a startup that is getting on with it,
+# and short enough that a startup which stops getting on with it is restarted
+# while someone is still standing at the turntable.
+_STARTUP_EXTENSION_S = 60.0
 
 
 class ServiceNotifier:
     """Sends readiness and watchdog pings when running under a manager."""
 
-    def __init__(self, environ: dict[str, str] | None = None):
+    def __init__(
+        self,
+        environ: dict[str, str] | None = None,
+        *,
+        start_extension_s: float = _STARTUP_EXTENSION_S,
+    ):
         env = os.environ if environ is None else environ
+        # How long each extension buys. A parameter so a caller that has to
+        # outlast one need not wait out a minute to do it.
+        self._start_extension_s = start_extension_s
         self._address = _notify_address(env)
         self._interval_s = _ping_interval_s(env, self._address)
         self._last_ping = 0.0
@@ -55,7 +72,7 @@ class ServiceNotifier:
             await asyncio.gather(extending, return_exceptions=True)
 
     def _extend_start_timeout(self) -> None:
-        self._send(f"EXTEND_TIMEOUT_USEC={int(_STARTUP_EXTENSION_S * 1_000_000)}")
+        self._send(f"EXTEND_TIMEOUT_USEC={int(self._start_extension_s * 1_000_000)}")
 
     async def _extend_repeatedly(self) -> None:
         """Ask again well inside each extension, as the pings do.
@@ -64,7 +81,7 @@ class ServiceNotifier:
         that never reaches an await has still reported that it started.
         """
         while True:
-            await asyncio.sleep(_STARTUP_EXTENSION_S / _PINGS_PER_DEADLINE)
+            await asyncio.sleep(self._start_extension_s / _PINGS_PER_DEADLINE)
             self._extend_start_timeout()
 
     def stopping(self) -> None:
@@ -130,14 +147,32 @@ def _ping_interval_s(env: Mapping[str, str], address: str | None) -> float | Non
     return float(timeout_us) / _PINGS_PER_DEADLINE / 1_000_000.0
 
 
-# How long each extension buys. Long enough that a Discogs request timing out
-# and being retried is still one step of a startup that is getting on with it,
-# and short enough that a startup which stops getting on with it is restarted
-# while someone is still standing at the turntable.
-_STARTUP_EXTENSION_S = 60.0
-
 # Pings per watchdog deadline. The protocol calls for half the deadline, which
 # leaves no margin, because the second ping falls due exactly when the deadline
 # expires. The manager then restarts the service after one long step. A quarter
 # of the deadline leaves room for a whole missed step.
 _PINGS_PER_DEADLINE = 4.0
+
+
+def warn_if_clock_is_unset(config_path: str) -> None:
+    """Warn when the wall clock predates a file that already exists.
+
+    Every webhook contains an ``occurred_at`` read from the wall clock, and a
+    Pi has no battery-backed one. Booting without a network leaves the clock at
+    whatever fake-hwclock restored, so the first events of a session can be
+    stamped hours or years off. The config file's own timestamp is a lower
+    bound on the present that needs no hardcoded date. The service unit orders
+    itself after time-sync.target, so this catches the boots where the sync
+    never happened.
+    """
+    try:
+        written_at = datetime.fromtimestamp(Path(config_path).stat().st_mtime, UTC)
+    except OSError:
+        return
+    now = datetime.now(UTC)
+    if now < written_at:
+        journal.write(
+            entries.ClockUnset(
+                now=now.isoformat(), config_written_at=written_at.isoformat()
+            )
+        )

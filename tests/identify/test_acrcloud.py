@@ -4,7 +4,6 @@ from typing import Any, cast
 import httpx2
 import pytest
 
-import now_spinning.identify.acrcloud as acrcloud
 from now_spinning.config import IdentifyConfig
 from now_spinning.identify.acrcloud import (
     AcrClient,
@@ -197,5 +196,5 @@ async def test_a_refusal_reports_how_long_identification_is_paused() -> None:
     # The caller rations identify attempts and needs to know how long a call
     # would reach nothing for.
     assert isinstance(outcome, Refused)
-    assert 0 < outcome.retry_after_s <= acrcloud._COOL_OFF_S
+    assert outcome.retry_after_s > 0
     assert (outcome.code, outcome.detail) == (3003, "limit exceeded")

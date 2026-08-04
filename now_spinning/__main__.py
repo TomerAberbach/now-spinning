@@ -9,7 +9,6 @@ import sys
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import journal
@@ -31,7 +30,7 @@ from .journal import entries
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
 from .process import Process, build_album
-from .service import ServiceNotifier
+from .service import ServiceNotifier, warn_if_clock_is_unset
 
 if TYPE_CHECKING:
     from .audio.recorder import WavRecorder
@@ -47,7 +46,7 @@ async def _main(argv: list[str] | None = None) -> int:
     started_at = datetime.now(UTC)
     config = load_config(args.config)
     _open_journal(config, args, started_at)
-    _warn_if_clock_is_unset(args.config)
+    warn_if_clock_is_unset(args.config)
 
     if args.durations_report:
         print(await _durations_report(config))
@@ -103,30 +102,6 @@ def _version() -> str:
         return version("now-spinning")
     except PackageNotFoundError:
         return "unknown"
-
-
-def _warn_if_clock_is_unset(config_path: str) -> None:
-    """Warn when the wall clock predates a file that already exists.
-
-    Every webhook contains an ``occurred_at`` read from the wall clock, and a
-    Pi has no battery-backed one. Booting without a network leaves the clock at
-    whatever fake-hwclock restored, so the first events of a session can be
-    stamped hours or years off. The config file's own timestamp is a lower
-    bound on the present that needs no hardcoded date. The service unit orders
-    itself after time-sync.target, so this catches the boots where the sync
-    never happened.
-    """
-    try:
-        written_at = datetime.fromtimestamp(Path(config_path).stat().st_mtime, UTC)
-    except OSError:
-        return
-    now = datetime.now(UTC)
-    if now < written_at:
-        journal.write(
-            entries.ClockUnset(
-                now=now.isoformat(), config_written_at=written_at.isoformat()
-            )
-        )
 
 
 async def _durations_report(config: Config) -> str:

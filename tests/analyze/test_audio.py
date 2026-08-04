@@ -146,19 +146,25 @@ def test_signal_that_never_goes_quiet_keeps_full_resolution(journal_file: Path) 
     assert {record["block_ms"] for record in entries} == {100}
 
 
-def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over() -> None:
+def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over(
+    journal_file: Path,
+) -> None:
     """No stretch still under deliberation may be sampled coarsely."""
     cfg = TurntableConfig()
-    signal = AudioSourceSignal(Config(), _Blocks())
-    assert signal._coarsen_after() > max(
+    longest = max(
         cfg.min_idle_silence_s, cfg.max_gap_silence_s, cfg.min_run_out_silence_s
     )
+    still_judged = round(longest * 1000 / Config().audio.block_ms)
+
+    entries = trace(journal_file, [QUIET] * still_judged)
+
+    assert {record["block_ms"] for record in entries} == {100}
 
 
 def _coarsen_blocks() -> int:
     """Blocks of quiet before the trace coarsens, at the default block_ms."""
     config = Config()
-    after = AudioSourceSignal(config, _Blocks())._coarsen_after()
+    after = AudioSourceSignal(config, _Blocks()).coarsen_after_s
     return round(after * 1000 / config.audio.block_ms)
 
 

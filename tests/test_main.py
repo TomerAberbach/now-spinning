@@ -1,4 +1,4 @@
-"""Startup checks in the CLI entry point."""
+"""Startup checks reported to the service manager."""
 
 import logging
 import os
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from now_spinning.__main__ import _warn_if_clock_is_unset
+from now_spinning.service import warn_if_clock_is_unset
 
 A_YEAR_S = 365 * 24 * 3600
 
@@ -25,7 +25,7 @@ def test_a_clock_predating_the_config_is_reported(
     config = config_written_at(tmp_path, time.time() + A_YEAR_S)
 
     with caplog.at_level(logging.WARNING, logger="now_spinning"):
-        _warn_if_clock_is_unset(config)
+        warn_if_clock_is_unset(config)
 
     assert "clock" in caplog.text
 
@@ -36,7 +36,7 @@ def test_a_plausible_clock_says_nothing(
     config = config_written_at(tmp_path, time.time() - A_YEAR_S)
 
     with caplog.at_level(logging.WARNING, logger="now_spinning"):
-        _warn_if_clock_is_unset(config)
+        warn_if_clock_is_unset(config)
 
     assert caplog.text == ""
 
@@ -45,6 +45,6 @@ def test_a_missing_config_is_left_to_the_config_loader(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="now_spinning"):
-        _warn_if_clock_is_unset(str(tmp_path / "absent.toml"))
+        warn_if_clock_is_unset(str(tmp_path / "absent.toml"))
 
     assert caplog.text == ""

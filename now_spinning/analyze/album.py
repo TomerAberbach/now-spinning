@@ -144,10 +144,6 @@ class Album:
         # Context already overrun-checked, so one overrun triggers one
         # re-identify per track (a long outro must not retrigger forever).
         self._overrun_checked: TrackRef | None = None
-        # Context a verify already confirmed: further ambiguous resumes for
-        # the same track are same-track without identifying again (a long
-        # quiet tail must not spend a verify call per false gap).
-        self._verified_same: TrackRef | None = None
         # Bumped whenever the session's conclusion about what is playing is
         # replaced, so anything offloaded under the old one can tell.
         self._generation = generation
@@ -239,7 +235,7 @@ class Album:
                 now, corrects=context_before is not None
             )
         elif context_before is not None:
-            self._verified_same = context_before
+            self._playhead.verified_same = context_before
 
     # -- unrecognized records -------------------------------------------------
 
@@ -434,7 +430,6 @@ class Album:
         self._playhead.reset()
         self._generation.bump()
         self._overrun_checked = None
-        self._verified_same = None
 
     # -- held gaps -------------------------------------------------------------
 
@@ -544,7 +539,7 @@ class Album:
         # silence the rest of the side.
         if result is ResumeVerdict.VERIFY and (
             not self._playhead.duration_known()
-            or self._verified_same != self._playhead.context()
+            or self._playhead.verified_same != self._playhead.context()
         ):
             self._identify.schedule(now, "verify")
         elif interrupted is not None:
@@ -606,7 +601,7 @@ class Album:
         if context_before is not None:
             # The fingerprint just confirmed the new track: further
             # ambiguous resumes on it are same-track without asking again.
-            self._verified_same = self._playhead.context()
+            self._playhead.verified_same = self._playhead.context()
         await self._flush_pending_gap(now)
         return True
 

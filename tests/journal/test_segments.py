@@ -308,12 +308,12 @@ async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     """Side A, idle, side B: one record, so one file — driven by the real
     session over a real example, not by calling the hooks by hand."""
     from now_spinning.journal import example
-    from now_spinning.replay import _CapturingSink, drive
+    from now_spinning.replay import CapturingSink, drive
     from tests.paths import EXAMPLES
 
     example = example.load(EXAMPLES / "ghibli" / "data.jsonl")  # a four-sided set
     a_journal(tmp_path)
-    await drive(example, _CapturingSink)
+    await drive(example, CapturingSink)
     journal.close()
 
     (name,) = journals(tmp_path)

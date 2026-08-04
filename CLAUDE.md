@@ -46,9 +46,11 @@ now_spinning/
                      # source, ACR, the Discogs fetch). In the package rather
                      # than in tests/, because export_example.py runs it too
   config.py          # pydantic-settings: config.toml + .env, validated at startup
-  service.py         # sd_notify readiness, watchdog pings, and holding the
-                     # start deadline open across the cold-cache collection
-                     # fetch (all no-ops outside systemd)
+  service.py         # what the service manager is told: sd_notify readiness,
+                     # watchdog pings, and holding the start deadline open
+                     # across the cold-cache collection fetch (all no-ops
+                     # outside systemd), plus the startup checks whose answer
+                     # belongs in the journal (warn_if_clock_is_unset)
   files.py           # write_json: the crash-safe write every on-disk cache uses
   http.py            # OwnedClient: a client opened here and closed here, or
                      # one borrowed and left alone. Per-phase deadlines
@@ -357,6 +359,24 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   are small enough to sign and page ourselves. The rate limit each service
   imposes is then ours to respect: a Discogs pass spaces its requests, and a
   refused ACR call puts that client on a cool-off.
+- **A test reaches only what a caller outside the package may reach.**
+  `reportPrivateUsage` applies to `tests/` like everywhere else, and there is
+  no suppression left to add back. What a private access asks for has one of
+  four answers. A test that drives an object step by step goes through the
+  public driver its own worker or loop uses (`Process.step`, `Album.step`,
+  `EinkSink.step`), with the collaborator that decides what a step sees handed
+  in (`tests.fakes.ScriptedMachine`). A test that reads state asserts on what
+  the state produced, through the test double that received it, or on a
+  property the thing is entitled to expose (`EinkSink.showing`). A test that
+  cannot wait out a duration is handed a shorter one, as a setting on an
+  object rather than a patched module constant (`RefreshPolicy`,
+  `discogs.RateLimit`, `ServiceNotifier(start_extension_s=...)`); a constant
+  nothing needs to shorten stays private and unasserted, because a value
+  compared against the constant that produced it cannot fail. And a decision
+  worth testing on its own is extracted stateless and public, as
+  `analyze/acceptance.py` was and `eink/sink.py`'s `bar_advancing` /
+  `bar_interval_s` now are. Reaching a private name is none of those, and
+  says the interface is missing something.
 - **An interface is an ABC, and an implementation says which one it
   implements.** Every implementation here is our own class, so a structural
   `Protocol` bought nothing a base class doesn't and cost the declaration: a

@@ -8,8 +8,7 @@ import pytest
 
 import now_spinning.collection.discogs as discogs
 from now_spinning.collection.discogs import (
-    _formats_are_vinyl,
-    _primary_artist,
+    RateLimit,
     fetch_collection,
     fetch_new_releases,
     load_cache,
@@ -19,15 +18,12 @@ from now_spinning.collection.discogs import (
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import DiscogsConfig
 
+NO_THROTTLE = RateLimit(min_request_interval_s=0.0)
+"""Space requests as closely as a test is willing to wait.
 
-@pytest.fixture(autouse=True)
-def no_throttle(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Space requests as closely as the test wants to wait.
-
-    The interval a session runs at is a second, which is Discogs's cap rather
-    than anything these tests are about.
-    """
-    monkeypatch.setattr(discogs, "_MIN_REQUEST_INTERVAL_S", 0.0)
+The interval a session runs at is a second, which is Discogs's cap rather
+than anything these tests are about.
+"""
 
 
 def _release() -> Release:
@@ -43,25 +39,6 @@ def _release() -> Release:
         artist="Pink Floyd",
         tracks=tracks,
     )
-
-
-# -- what Discogs's documents mean ---------------------------------------------
-
-
-def test_primary_artist_strips_discogs_disambiguation_suffix() -> None:
-    assert _primary_artist({"artists": [{"name": "Couch (15)"}]}) == "Couch"
-
-
-def test_primary_artist_keeps_non_numeric_parentheticals() -> None:
-    release = {"artists": [{"name": "Sunny Day (Real Estate)"}]}
-
-    assert _primary_artist(release) == "Sunny Day (Real Estate)"
-
-
-def test_vinyl_is_told_from_cd_by_the_listed_formats() -> None:
-    assert _formats_are_vinyl([{"name": "Vinyl", "descriptions": ["LP", "Album"]}])
-    assert not _formats_are_vinyl([{"name": "CD", "descriptions": ["Album"]}])
-    assert not _formats_are_vinyl(None)
 
 
 # -- a Discogs to fetch from ---------------------------------------------------
@@ -141,6 +118,54 @@ class FakeDiscogs:
         }
 
 
+async def _fetch(fake: FakeDiscogs) -> list[Release]:
+    """Fetch one collection out of the fake, as closely spaced as a test will
+    wait for."""
+    return await fetch_collection(
+        DiscogsConfig(usernames=["tomer"]),
+        "token",
+        client=fake.client(),
+        rate_limit=NO_THROTTLE,
+    )
+
+
+# -- what Discogs's documents mean ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "listed,artist",
+    [
+        # Discogs disambiguates a repeated name with a number, which is its
+        # bookkeeping rather than part of the name.
+        ("Couch (15)", "Couch"),
+        ("Sunny Day (Real Estate)", "Sunny Day (Real Estate)"),
+    ],
+    ids=["numbered", "parenthetical"],
+)
+async def test_the_artist_is_taken_from_the_document_without_its_suffix(
+    listed: str, artist: str
+) -> None:
+    document = _document(1, "Album") | {"artists": [{"name": listed}]}
+    fake = FakeDiscogs(collections={"tomer": [_listed(1)]}, releases={1: document})
+
+    releases = await _fetch(fake)
+
+    assert [release.artist for release in releases] == [artist]
+
+
+async def test_a_cd_pressing_of_the_same_album_is_left_out() -> None:
+    """A CD ties the fuzzy match, and its tracklist is sideless and often
+    duration-less, so the timing model would lack what it depends on."""
+    fake = FakeDiscogs(
+        collections={"tomer": [_listed(1), _listed(2, format_name="CD")]},
+        releases={1: _document(1, "Vinyl one"), 2: _document(2, "The CD")},
+    )
+
+    releases = await _fetch(fake)
+
+    assert [release.title for release in releases] == ["Vinyl one"]
+
+
 async def test_fetch_merges_multiple_collections_and_keeps_shared_releases_once() -> (
     None
 ):
@@ -157,7 +182,10 @@ async def test_fetch_merges_multiple_collections_and_keeps_shared_releases_once(
     )
 
     releases = await fetch_collection(
-        DiscogsConfig(usernames=["tomer", "partner"]), "token", client=fake.client()
+        DiscogsConfig(usernames=["tomer", "partner"]),
+        "token",
+        client=fake.client(),
+        rate_limit=NO_THROTTLE,
     )
 
     assert [r.discogs_id for r in releases] == [1, 2, 3]
@@ -172,7 +200,12 @@ async def test_fetch_pages_through_a_collection_larger_than_one_page() -> None:
         per_page=2,
     )
 
-    releases = await fetch_collection(DiscogsConfig(), "token", client=fake.client())
+    releases = await fetch_collection(
+        DiscogsConfig(),
+        "token",
+        client=fake.client(),
+        rate_limit=NO_THROTTLE,
+    )
 
     assert [r.discogs_id for r in releases] == [1, 2, 3, 4, 5]
 
@@ -180,7 +213,12 @@ async def test_fetch_pages_through_a_collection_larger_than_one_page() -> None:
 async def test_fetch_asks_who_the_token_belongs_to_when_none_is_configured() -> None:
     fake = FakeDiscogs(collections={"tomer": []}, identity="tomer")
 
-    await fetch_collection(DiscogsConfig(), "token", client=fake.client())
+    await fetch_collection(
+        DiscogsConfig(),
+        "token",
+        client=fake.client(),
+        rate_limit=NO_THROTTLE,
+    )
 
     assert fake.paths[0] == "/oauth/identity"
 
@@ -188,7 +226,12 @@ async def test_fetch_asks_who_the_token_belongs_to_when_none_is_configured() -> 
 async def test_fetch_skips_a_cd_without_fetching_it() -> None:
     fake = FakeDiscogs(collections={"tomer": [_listed(2, format_name="CD")]})
 
-    releases = await fetch_collection(DiscogsConfig(), "token", client=fake.client())
+    releases = await fetch_collection(
+        DiscogsConfig(),
+        "token",
+        client=fake.client(),
+        rate_limit=NO_THROTTLE,
+    )
 
     assert releases == []
     assert fake.releases_fetched == []
@@ -197,7 +240,12 @@ async def test_fetch_skips_a_cd_without_fetching_it() -> None:
 async def test_the_token_goes_in_a_header_and_never_in_the_url() -> None:
     fake = FakeDiscogs(collections={"tomer": []})
 
-    await fetch_collection(DiscogsConfig(), "s3cret", client=fake.client())
+    await fetch_collection(
+        DiscogsConfig(),
+        "s3cret",
+        client=fake.client(),
+        rate_limit=NO_THROTTLE,
+    )
 
     assert set(fake.tokens) == {"Discogs token=s3cret"}
     assert not any("s3cret" in path for path in fake.paths)
@@ -214,7 +262,11 @@ async def test_additions_fetch_returns_only_releases_not_already_known() -> None
     )
 
     releases = await fetch_new_releases(
-        DiscogsConfig(), "token", known_ids={1}, client=fake.client()
+        DiscogsConfig(),
+        "token",
+        known_ids={1},
+        client=fake.client(),
+        rate_limit=NO_THROTTLE,
     )
 
     assert [r.discogs_id for r in releases] == [bought_today]
@@ -225,7 +277,11 @@ async def test_additions_fetch_skips_a_newly_added_cd_without_fetching_it() -> N
     fake = FakeDiscogs(collections={"tomer": [_listed(2, format_name="CD")]})
 
     releases = await fetch_new_releases(
-        DiscogsConfig(), "token", known_ids={1}, client=fake.client()
+        DiscogsConfig(),
+        "token",
+        known_ids={1},
+        client=fake.client(),
+        rate_limit=NO_THROTTLE,
     )
 
     assert releases == []
@@ -241,7 +297,11 @@ async def test_additions_fetch_reads_one_page_of_a_long_collection() -> None:
     )
 
     releases = await fetch_new_releases(
-        DiscogsConfig(), "token", known_ids={1, 2, 3, 4}, client=fake.client()
+        DiscogsConfig(),
+        "token",
+        known_ids={1, 2, 3, 4},
+        client=fake.client(),
+        rate_limit=NO_THROTTLE,
     )
 
     # Newest first, so the addition is on the first page and the rest of the
@@ -253,12 +313,9 @@ async def test_additions_fetch_reads_one_page_of_a_long_collection() -> None:
 # -- the rate limit ------------------------------------------------------------
 
 
-async def test_requests_are_spaced_to_stay_inside_the_rate_limit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_requests_are_spaced_to_stay_inside_the_rate_limit() -> None:
     import time
 
-    monkeypatch.setattr(discogs, "_MIN_REQUEST_INTERVAL_S", 0.05)
     fake = FakeDiscogs(
         collections={"tomer": [_listed(1), _listed(2)]},
         releases={1: _document(1, "One"), 2: _document(2, "Two")},
@@ -266,7 +323,10 @@ async def test_requests_are_spaced_to_stay_inside_the_rate_limit(
 
     started = time.monotonic()
     await fetch_collection(
-        DiscogsConfig(usernames=["tomer"]), "token", client=fake.client()
+        DiscogsConfig(usernames=["tomer"]),
+        "token",
+        client=fake.client(),
+        rate_limit=RateLimit(min_request_interval_s=0.05),
     )
 
     # Three requests: the listing and one per release, spaced after the first.
@@ -282,7 +342,10 @@ async def test_a_rate_limited_request_is_made_again_after_the_wait() -> None:
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(_refuse_once))
     releases = await fetch_collection(
-        DiscogsConfig(usernames=["tomer"]), "token", client=client
+        DiscogsConfig(usernames=["tomer"]),
+        "token",
+        client=client,
+        rate_limit=NO_THROTTLE,
     )
 
     assert releases == []
@@ -297,35 +360,39 @@ async def test_a_pass_gives_up_on_a_request_that_keeps_being_refused() -> None:
 
     with pytest.raises(httpx2.HTTPError):
         await fetch_collection(
-            DiscogsConfig(usernames=["tomer"]), "token", client=client
+            DiscogsConfig(usernames=["tomer"]),
+            "token",
+            client=client,
+            rate_limit=NO_THROTTLE,
         )
 
 
-async def test_the_last_refusal_is_raised_instead_of_being_waited_out(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
     """The wait buys a slot for another request, and after the last one there
     is no other request to make."""
-    waits = 0
-
-    def _no_wait(response: httpx2.Response) -> float:
-        nonlocal waits
-        waits += 1
-        return 0.0
-
-    monkeypatch.setattr(discogs, "_retry_after_s", _no_wait)
+    refusals = 0
 
     def _always_refuse(request: httpx2.Request) -> httpx2.Response:
+        nonlocal refusals
+        refusals += 1
+        # No Retry-After, so the wait is the configured default.
         return httpx2.Response(429)
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(_always_refuse))
 
     with pytest.raises(httpx2.HTTPStatusError):
         await fetch_collection(
-            DiscogsConfig(usernames=["tomer"]), "token", client=client
+            DiscogsConfig(usernames=["tomer"]),
+            "token",
+            client=client,
+            rate_limit=RateLimit(
+                min_request_interval_s=0.0, max_waits=2, default_retry_after_s=0.0
+            ),
         )
 
-    assert waits == discogs._MAX_RATE_LIMIT_WAITS
+    # Two waits buy two more requests, and the third refusal is raised rather
+    # than waited out.
+    assert refusals == 3
 
 
 async def test_an_error_from_discogs_reaches_the_caller() -> None:
@@ -336,7 +403,10 @@ async def test_an_error_from_discogs_reaches_the_caller() -> None:
 
     with pytest.raises(httpx2.HTTPStatusError):
         await fetch_collection(
-            DiscogsConfig(usernames=["tomer"]), "token", client=client
+            DiscogsConfig(usernames=["tomer"]),
+            "token",
+            client=client,
+            rate_limit=NO_THROTTLE,
         )
 
 
@@ -364,6 +434,7 @@ async def test_a_page_that_lists_no_releases_at_all_is_an_error() -> None:
             DiscogsConfig(usernames=["tomer"]),
             "token",
             client=_answering({"message": "You are not authorized"}),
+            rate_limit=NO_THROTTLE,
         )
 
 
@@ -375,7 +446,10 @@ async def test_a_listed_release_without_an_id_is_an_error() -> None:
 
     with pytest.raises(discogs.UnexpectedPayload):
         await fetch_collection(
-            DiscogsConfig(usernames=["tomer"]), "token", client=_answering(listing)
+            DiscogsConfig(usernames=["tomer"]),
+            "token",
+            client=_answering(listing),
+            rate_limit=NO_THROTTLE,
         )
 
 
@@ -412,7 +486,9 @@ async def test_expired_cache_is_used_when_discogs_cannot_be_reached(
     attempts = _unreachable_discogs(monkeypatch)
 
     collection = await load_or_fetch_collection(
-        DiscogsConfig(cache_path=path, cache_ttl_hours=0.0), "token"
+        DiscogsConfig(cache_path=path, cache_ttl_hours=0.0),
+        "token",
+        rate_limit=NO_THROTTLE,
     )
 
     assert attempts == ["token"]  # the cache really had expired
@@ -426,7 +502,9 @@ async def test_unreachable_discogs_with_no_cache_at_all_still_raises(
 
     with pytest.raises(ConnectionError):
         await load_or_fetch_collection(
-            DiscogsConfig(cache_path=tmp_path / "missing.json"), "token"
+            DiscogsConfig(cache_path=tmp_path / "missing.json"),
+            "token",
+            rate_limit=NO_THROTTLE,
         )
 
 
@@ -444,7 +522,9 @@ async def test_an_unwritable_cache_does_not_stop_a_fetched_collection(
     monkeypatch.setattr(discogs, "write_json", _die)
 
     collection = await load_or_fetch_collection(
-        DiscogsConfig(cache_path=tmp_path / "cache.json"), "token"
+        DiscogsConfig(cache_path=tmp_path / "cache.json"),
+        "token",
+        rate_limit=NO_THROTTLE,
     )
 
     assert [r.discogs_id for r in collection] == [_release().discogs_id]
