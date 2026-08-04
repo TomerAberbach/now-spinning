@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from record_keeper.notify.eink.typeset import shaping_available
+from now_spinning.notify.eink.typeset import shaping_available
 
 UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
 TOLERANCE = 0.005  # fraction of pixels allowed to differ (font rasterisation)

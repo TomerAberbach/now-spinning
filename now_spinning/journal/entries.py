@@ -81,7 +81,7 @@ class SessionStarted(Entry):
             return "Journal continuing in a new file" + detail(
                 version=self.version, previous=self.previous
             )
-        return "Record Keeper starting" + detail(version=self.version, wav=self.wav)
+        return "Now Spinning starting" + detail(version=self.version, wav=self.wav)
 
 
 @dataclass(frozen=True)
@@ -90,7 +90,7 @@ class SessionRunning(Entry):
     state: str
 
     def message(self) -> str:
-        return "Record Keeper running" + detail(state=self.state)
+        return "Now Spinning running" + detail(state=self.state)
 
 
 @dataclass(frozen=True)
@@ -99,7 +99,7 @@ class SessionStopped(Entry):
     reason: str
 
     def message(self) -> str:
-        return "Record Keeper stopped" + detail(reason=self.reason)
+        return "Now Spinning stopped" + detail(reason=self.reason)
 
 
 @dataclass(frozen=True)

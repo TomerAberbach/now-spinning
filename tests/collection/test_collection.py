@@ -1,6 +1,6 @@
-from record_keeper.collection.collection import InMemoryCollection
-from record_keeper.collection.release import Release, Track, TrackRef
-from record_keeper.identify.identification import Identification
+from now_spinning.collection.collection import InMemoryCollection
+from now_spinning.collection.release import Release, Track, TrackRef
+from now_spinning.identify.identification import Identification
 
 
 def _release() -> Release:

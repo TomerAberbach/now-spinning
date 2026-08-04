@@ -2,10 +2,10 @@
 
 from dataclasses import dataclass
 
-from record_keeper.analyze.playhead import NowPlaying
-from record_keeper.analyze.spans import DurationObserver
-from record_keeper.collection.collection import InMemoryCollection
-from record_keeper.collection.release import Release, Track
+from now_spinning.analyze.playhead import NowPlaying
+from now_spinning.analyze.spans import DurationObserver
+from now_spinning.collection.collection import InMemoryCollection
+from now_spinning.collection.release import Release, Track
 
 RELEASE = Release(
     discogs_id=1,

@@ -1,6 +1,6 @@
 # Hardware
 
-Record Keeper runs on a Raspberry Pi, with a USB audio interface between it and
+Now Spinning runs on a Raspberry Pi, with a USB audio interface between it and
 the turntable and, optionally, a Waveshare e-ink panel on the Pi's GPIO header.
 [setup.md](setup.md) is the install order. This is what the parts have to be
 and why.
@@ -38,7 +38,7 @@ The default is the 13.3" mono HAT (`driver = "epd13in3k"`), but any panel with
 a `waveshare_epd` driver module works. `driver` must name that module for your
 exact panel, and `rotate` (0/90/180/270) matches how you mounted it. A wrong or
 missing driver logs a warning and disables the display rather than crashing.
-Record Keeper also runs with no panel attached.
+Now Spinning also runs with no panel attached.
 
 The panel's driver library isn't on PyPI, so `scripts/pi-setup` installs it
 from Waveshare's e-Paper repo along with the SPI/GPIO deps, unless you pass
@@ -47,8 +47,8 @@ from Waveshare's e-Paper repo along with the SPI/GPIO deps, unless you pass
 ### Panel care
 
 Following the [Waveshare 13.3inch e-Paper HAT (K)
-manual](https://www.waveshare.com/wiki/13.3inch_e-Paper_HAT_(K)_Manual), Record
-Keeper protects the panel automatically:
+manual](https://www.waveshare.com/wiki/13.3inch_e-Paper_HAT_(K)_Manual), Now
+Spinning protects the panel automatically:
 
 - **Sleeps when idle.** A panel held powered sits in a high-voltage state the
   manual warns "will damage the e-Paper and cannot be repaired." So once a
@@ -62,7 +62,7 @@ Keeper protects the panel automatically:
 - **Parks the SPI chip select.** Sleeping cuts the panel's supply, but the Pi's
   SPI driver leaves its chip select (GPIO 8) driven at 3.3 V. That back-feeds
   the powered-down controller through the pin's protection diode, and the
-  screen drifts to a mottled gray over a few minutes. Record Keeper drives the
+  screen drifts to a mottled gray over a few minutes. Now Spinning drives the
   pin low whenever the panel sleeps, using `pinctrl` (or `raspi-gpio` on older
   Pi OS). Both ship with Raspberry Pi OS. Without them the display still works.
   It grays while idle, and the next refresh undoes that.
@@ -84,7 +84,7 @@ A ghosted panel (faint retained image) is recoverable retention rather than
 permanent burn-in, unless sunlight or UV damaged the film. Deep-clean it:
 
 ```bash
-uv run python -m record_keeper.notify.eink --clear
+uv run python -m now_spinning.notify.eink --clear
 ```
 
 Keep the panel indoors at room temperature. Its rated operating range is

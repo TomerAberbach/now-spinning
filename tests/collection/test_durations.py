@@ -6,20 +6,20 @@ from typing import Any
 
 import pytest
 
-from record_keeper.collection.collection import InMemoryCollection
-from record_keeper.collection.discogs import AsPublished
-from record_keeper.collection.durations import (
+from now_spinning.collection.collection import InMemoryCollection
+from now_spinning.collection.discogs import AsPublished
+from now_spinning.collection.durations import (
     DurationCache,
     TimedCollection,
     build_report,
     format_report,
 )
-from record_keeper.collection.fetch import FetchingCollection
-from record_keeper.collection.release import Release, Track
-from record_keeper.config import DiscogsConfig
-from record_keeper.identify.identification import Identification
-from record_keeper.journal import example
-from record_keeper.replay import simulate
+from now_spinning.collection.fetch import FetchingCollection
+from now_spinning.collection.release import Release, Track
+from now_spinning.config import DiscogsConfig
+from now_spinning.identify.identification import Identification
+from now_spinning.journal import example
+from now_spinning.replay import simulate
 from tests.collection.test_fetch import FakeLibrary
 from tests.paths import EXAMPLES
 
@@ -156,7 +156,7 @@ def unwritable(monkeypatch: pytest.MonkeyPatch) -> None:
     def _die(path: Path, payload: Any, **kwargs: Any) -> None:
         raise OSError("read-only file system")
 
-    monkeypatch.setattr("record_keeper.collection.durations.write_json", _die)
+    monkeypatch.setattr("now_spinning.collection.durations.write_json", _die)
 
 
 def test_an_unwritable_cache_does_not_stop_the_session(

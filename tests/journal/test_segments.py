@@ -6,11 +6,11 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from record_keeper import journal
-from record_keeper.collection.release import Release, Track
-from record_keeper.config import Config
-from record_keeper.journal import entries
-from record_keeper.journal.segments import prune, slug
+from now_spinning import journal
+from now_spinning.collection.release import Release, Track
+from now_spinning.config import Config
+from now_spinning.journal import entries
+from now_spinning.journal.segments import prune, slug
 
 MARBLED = Release(
     discogs_id=1,
@@ -307,8 +307,8 @@ def test_a_slug_survives_punctuation_and_length() -> None:
 async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     """Side A, idle, side B: one record, so one file — driven by the real
     session over a real example, not by calling the hooks by hand."""
-    from record_keeper.journal import example
-    from record_keeper.replay import _CapturingSink, drive
+    from now_spinning.journal import example
+    from now_spinning.replay import _CapturingSink, drive
     from tests.paths import EXAMPLES
 
     example = example.load(EXAMPLES / "ghibli" / "data.jsonl")  # a four-sided set

@@ -1,4 +1,4 @@
-"""``python -m record_keeper.notify.eink``: draw one test frame to the panel."""
+"""``python -m now_spinning.notify.eink``: draw one test frame to the panel."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 _SELFTEST_CARD = Card(
     title="If you can read this, the panel works",
-    artist="Record Keeper",
+    artist="Now Spinning",
     album="Display self-test",
     side="A",
     number="1",
@@ -93,7 +93,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     import argparse
 
     parser = argparse.ArgumentParser(
-        prog="python -m record_keeper.notify.eink",
+        prog="python -m now_spinning.notify.eink",
         description="Draw a test frame to the configured e-ink panel.",
     )
     parser.add_argument("-c", "--config", default="config.toml")

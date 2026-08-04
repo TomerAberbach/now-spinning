@@ -96,7 +96,7 @@ def build_clip(
 ) -> bytes:
     """Pull the latest ``seconds`` of audio and return a mono WAV clip.
 
-    ``source`` is any :class:`~record_keeper.audio.capture.AudioSource`.
+    ``source`` is any :class:`~now_spinning.audio.capture.AudioSource`.
     """
     frame = source.read_seconds(seconds)
     mono = downmix_mono(frame)

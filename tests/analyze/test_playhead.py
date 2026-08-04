@@ -1,9 +1,9 @@
 """The local playhead's side/track-position signals for the state machine."""
 
-from record_keeper.analyze.playhead import NowPlaying, Playhead
-from record_keeper.collection.collection import Match
-from record_keeper.collection.release import Release, Track
-from record_keeper.identify.identification import Identification
+from now_spinning.analyze.playhead import NowPlaying, Playhead
+from now_spinning.collection.collection import Match
+from now_spinning.collection.release import Release, Track
+from now_spinning.identify.identification import Identification
 
 RELEASE = Release(
     discogs_id=1,
@@ -113,7 +113,7 @@ def test_seed_keeps_discogs_duration_over_the_identified_one() -> None:
 def test_local_advance_clears_stale_identification_fields() -> None:
     playhead = seeded_playhead(track_index=1)
 
-    from record_keeper.analyze.playhead import ResumeVerdict
+    from now_spinning.analyze.playhead import ResumeVerdict
 
     assert playhead.advance_on_resume(now=199.0) is ResumeVerdict.ADVANCED
     assert playing(playhead).track.position == "A2"
@@ -122,7 +122,7 @@ def test_local_advance_clears_stale_identification_fields() -> None:
 
 
 def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
-    from record_keeper.analyze.playhead import ResumeVerdict
+    from now_spinning.analyze.playhead import ResumeVerdict
 
     # Discogs has no duration; the seed adopts the identified 180s, which may have
     # matched a different edit, so a boundary-looking resume must not

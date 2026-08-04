@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from record_keeper import journal
+from now_spinning import journal
 
 
 @pytest.fixture(autouse=True)

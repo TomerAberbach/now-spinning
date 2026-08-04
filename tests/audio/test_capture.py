@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
-from record_keeper.audio import Pcm
-from record_keeper.audio.capture import DeviceCapture, RingBuffer
-from record_keeper.config import AudioConfig
+from now_spinning.audio import Pcm
+from now_spinning.audio.capture import DeviceCapture, RingBuffer
+from now_spinning.config import AudioConfig
 
 
 class FakeClock:

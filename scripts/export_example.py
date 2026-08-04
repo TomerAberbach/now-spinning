@@ -22,7 +22,7 @@ its anchor to `manual`. Re-exporting is safe: a measurement may overwrite
 anything, but a guess never overwrites a start someone has already reviewed.
 
 To make an example from a session recorded before journals, or from a WAV,
-replay it through the app first — `record-keeper -c config.toml --file
+replay it through the app first — `now-spinning -c config.toml --file
 side-a.wav` writes a journal like any other process.
 """
 
@@ -37,14 +37,14 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from record_keeper.collection.release import (
+from now_spinning.collection.release import (
     Release,  # noqa: E402
     from_entry,  # noqa: E402
 )
-from record_keeper.config import Config  # noqa: E402
-from record_keeper.journal import example  # noqa: E402
-from record_keeper.journal.reader import read  # noqa: E402
-from record_keeper.replay import simulate  # noqa: E402
+from now_spinning.config import Config  # noqa: E402
+from now_spinning.journal import example  # noqa: E402
+from now_spinning.journal.reader import read  # noqa: E402
+from now_spinning.replay import simulate  # noqa: E402
 
 # Two identifications of the same track this far apart are the record being
 # played twice in one session, not two measurements of one playing.

@@ -30,11 +30,11 @@ pytest.importorskip("PIL")
 
 from PIL.Image import Image
 
-from record_keeper.analyze.turntable import TurntableState
-from record_keeper.config import EinkConfig
-from record_keeper.notify.eink.render import Renderer
-from record_keeper.notify.eink.screen import Held, screen_for
-from record_keeper.playback import (
+from now_spinning.analyze.turntable import TurntableState
+from now_spinning.config import EinkConfig
+from now_spinning.notify.eink.render import Renderer
+from now_spinning.notify.eink.screen import Held, screen_for
+from now_spinning.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,

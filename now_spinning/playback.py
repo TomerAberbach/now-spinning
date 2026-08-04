@@ -1,6 +1,6 @@
 """What a sink receives.
 
-The states in :mod:`record_keeper.analyze.turntable` are how the pipeline
+The states in :mod:`now_spinning.analyze.turntable` are how the pipeline
 models playback. These are what a sink receives. A sink handed `silence`
 followed by `playing` at the same instant gets a track boundary in the
 vocabulary of the level detector that found it, and has to derive the track

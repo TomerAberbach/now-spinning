@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
-import record_keeper.collection.fetch as fetch
-from record_keeper.collection.collection import InMemoryCollection
-from record_keeper.collection.discogs import save_cache
-from record_keeper.collection.fetch import FetchingCollection
-from record_keeper.collection.release import Release, Track
-from record_keeper.collection.source import ReleaseSource
-from record_keeper.config import DiscogsConfig
+import now_spinning.collection.fetch as fetch
+from now_spinning.collection.collection import InMemoryCollection
+from now_spinning.collection.discogs import save_cache
+from now_spinning.collection.fetch import FetchingCollection
+from now_spinning.collection.release import Release, Track
+from now_spinning.collection.source import ReleaseSource
+from now_spinning.config import DiscogsConfig
 
 OWNED = Release(
     discogs_id=1,

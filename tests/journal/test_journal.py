@@ -15,11 +15,11 @@ from typing import Any
 
 import pytest
 
-from record_keeper import journal
-from record_keeper.config import Config, Secrets
-from record_keeper.journal import entries
-from record_keeper.journal.example import Example
-from record_keeper.journal.writer import Journal
+from now_spinning import journal
+from now_spinning.config import Config, Secrets
+from now_spinning.journal import entries
+from now_spinning.journal.example import Example
+from now_spinning.journal.writer import Journal
 
 
 def read(path: Path) -> list[dict[str, Any]]:
@@ -130,7 +130,7 @@ def test_the_log_line_is_the_entrys_own_message(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     written = a_journal(tmp_path / "s.jsonl")
-    with caplog.at_level(logging.INFO, logger="record_keeper"):
+    with caplog.at_level(logging.INFO, logger="now_spinning"):
         entry = entries.CollectionLoaded(releases=61)
         written.write(entry)
     assert caplog.messages == [entry.message()]
@@ -142,7 +142,7 @@ def test_the_journal_is_not_filtered_by_log_level(
 ) -> None:
     """``-v`` decides what the terminal shows, never what is journaled."""
     written = a_journal(tmp_path / "s.jsonl")
-    with caplog.at_level(logging.INFO, logger="record_keeper"):
+    with caplog.at_level(logging.INFO, logger="now_spinning"):
         written.write(entries.GapHeld())  # a debug-level entry
     written.close()
 
@@ -154,7 +154,7 @@ def test_an_unconfigured_journal_logs_without_a_file(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     journal.configure()
-    with caplog.at_level(logging.INFO, logger="record_keeper"):
+    with caplog.at_level(logging.INFO, logger="now_spinning"):
         journal.write(entries.SourceExhausted())
     assert caplog.messages == ["Source exhausted; stopping"]
     assert journal.path() is None
@@ -254,7 +254,7 @@ def test_a_journal_with_no_files_holds_nothing(
     swallow the entries that follow it."""
     journal.configure()
     journal.playback_began(0.0)
-    with caplog.at_level(logging.INFO, logger="record_keeper"):
+    with caplog.at_level(logging.INFO, logger="now_spinning"):
         journal.write(entries.SourceExhausted())
     assert caplog.messages == ["Source exhausted; stopping"]
 
@@ -328,8 +328,8 @@ def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
 
 
 def an_example(**overrides: Any) -> Example:
-    from record_keeper.collection.release import Release, Track
-    from record_keeper.journal.example import TruthIdentification
+    from now_spinning.collection.release import Release, Track
+    from now_spinning.journal.example import TruthIdentification
 
     return Example(
         release=Release(
@@ -356,7 +356,7 @@ def an_example(**overrides: Any) -> Example:
 
 
 def test_an_example_round_trips(tmp_path: Path) -> None:
-    from record_keeper.journal import example
+    from now_spinning.journal import example
 
     original = an_example()
     example.write(tmp_path / "data.jsonl", original)
@@ -371,7 +371,7 @@ def test_an_example_round_trips(tmp_path: Path) -> None:
 
 def test_an_example_is_a_journal(tmp_path: Path) -> None:
     """Same reserved keys and entry kinds as a session's own journal."""
-    from record_keeper.journal import example
+    from now_spinning.journal import example
 
     example.write(tmp_path / "data.jsonl", an_example())
     lines = read(tmp_path / "data.jsonl")
@@ -388,7 +388,7 @@ def test_an_example_is_a_journal(tmp_path: Path) -> None:
 
 
 def test_a_header_is_carried_through_verbatim(tmp_path: Path) -> None:
-    from record_keeper.journal import example
+    from now_spinning.journal import example
 
     header = [{"seq": 99, "t": 0.0, "kind": "session.started", "version": "0.1.0"}]
     example.write(tmp_path / "data.jsonl", an_example(), header=header)
@@ -400,7 +400,7 @@ def test_a_header_is_carried_through_verbatim(tmp_path: Path) -> None:
 
 
 def test_loading_an_example_without_a_release_is_an_error(tmp_path: Path) -> None:
-    from record_keeper.journal import example
+    from now_spinning.journal import example
 
     (tmp_path / "data.jsonl").write_text(
         '{"seq": 1, "t": 0.0, "kind": "levels", "block_ms": 100, "dbfs": [-50.0]}\n'
@@ -413,7 +413,7 @@ def test_a_coarse_level_entry_expands_to_the_traces_own_resolution(
     tmp_path: Path,
 ) -> None:
     """Idle is traced at one level a second, playing at one a block."""
-    from record_keeper.journal import example
+    from now_spinning.journal import example
 
     (tmp_path / "data.jsonl").write_text(
         "\n".join(
@@ -467,7 +467,7 @@ def test_a_coarse_level_entry_expands_to_the_traces_own_resolution(
 
 def test_a_truncated_final_line_is_skipped(tmp_path: Path) -> None:
     """A session killed mid-write still has a journal worth reading."""
-    from record_keeper.journal import example
+    from now_spinning.journal import example
 
     example.write(tmp_path / "data.jsonl", an_example())
     body = (tmp_path / "data.jsonl").read_text()

@@ -1,6 +1,6 @@
 import numpy as np
 
-from record_keeper.audio.levels import (
+from now_spinning.audio.levels import (
     SILENCE_FLOOR_DBFS,
     NoiseFloorTracker,
     band_rms_dbfs,

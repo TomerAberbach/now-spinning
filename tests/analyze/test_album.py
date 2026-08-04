@@ -4,18 +4,18 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from record_keeper import journal
-from record_keeper.analyze.playhead import NowPlaying
-from record_keeper.analyze.turntable import TurntableState, TurntableTransition
-from record_keeper.collection.collection import Match
-from record_keeper.collection.durations import DurationCache
-from record_keeper.collection.release import Release, Track
-from record_keeper.identify.identification import (
+from now_spinning import journal
+from now_spinning.analyze.playhead import NowPlaying
+from now_spinning.analyze.turntable import TurntableState, TurntableTransition
+from now_spinning.collection.collection import Match
+from now_spinning.collection.durations import DurationCache
+from now_spinning.collection.release import Release, Track
+from now_spinning.identify.identification import (
     Identification,
     IdentifyOutcome,
     Refused,
 )
-from record_keeper.identify.scheduler import PendingIdentify
+from now_spinning.identify.scheduler import PendingIdentify
 from tests import fakes
 from tests.fakes import (
     AlbumUnderTest,

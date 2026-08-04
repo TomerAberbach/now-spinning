@@ -13,10 +13,10 @@ from PIL import Image as ImageModule
 from PIL.Image import Image
 from PIL.ImageDraw import ImageDraw
 
-from record_keeper.analyze.turntable import TurntableState
-from record_keeper.config import EinkConfig
-from record_keeper.notify.eink import playing, status
-from record_keeper.notify.eink.display import (
+from now_spinning.analyze.turntable import TurntableState
+from now_spinning.config import EinkConfig
+from now_spinning.notify.eink import playing, status
+from now_spinning.notify.eink.display import (
     _BORDER_WHITE,
     _CLEAR_CYCLES,
     _LUT_HELD_ROWS,
@@ -28,8 +28,8 @@ from record_keeper.notify.eink.display import (
     _levels,
     _pack_mono,
 )
-from record_keeper.notify.eink.render import Frame, Renderer
-from record_keeper.notify.eink.screen import (
+from now_spinning.notify.eink.render import Frame, Renderer
+from now_spinning.notify.eink.screen import (
     Blank,
     Card,
     Held,
@@ -40,12 +40,12 @@ from record_keeper.notify.eink.screen import (
     bar,
     screen_for,
 )
-from record_keeper.notify.eink.sink import EinkSink, RefreshPolicy, _Timed
-from record_keeper.notify.eink.status import (
+from now_spinning.notify.eink.sink import EinkSink, RefreshPolicy, _Timed
+from now_spinning.notify.eink.status import (
     NEEDLE_DOWN_VERBS,
     STATUS_LABELS,
 )
-from record_keeper.notify.eink.typeset import (
+from now_spinning.notify.eink.typeset import (
     ALBUM_SIZES,
     ARTIST_SIZES,
     ARTIST_TRACKING,
@@ -59,7 +59,7 @@ from record_keeper.notify.eink.typeset import (
     TITLE_SIZES,
     Typesetter,
 )
-from record_keeper.playback import (
+from now_spinning.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
@@ -1433,7 +1433,7 @@ def driven_pins(
         settings.append((pin, options))
         return True
 
-    monkeypatch.setattr("record_keeper.notify.eink.display._set_pin", fake_set)
+    monkeypatch.setattr("now_spinning.notify.eink.display._set_pin", fake_set)
     return settings
 
 
@@ -1493,7 +1493,7 @@ def test_parking_is_skipped_when_no_pin_tool_is_available(
     def no_tool(pin: int, *options: str) -> bool:
         return False
 
-    monkeypatch.setattr("record_keeper.notify.eink.display._set_pin", no_tool)
+    monkeypatch.setattr("now_spinning.notify.eink.display._set_pin", no_tool)
     display = waveshare(epd := FakeEpd())
 
     display.sleep()

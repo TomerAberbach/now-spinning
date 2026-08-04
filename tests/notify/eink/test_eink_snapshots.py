@@ -29,14 +29,14 @@ pytest.importorskip("PIL")
 
 from PIL.Image import Image
 
-from record_keeper.config import EinkConfig
-from record_keeper.journal.example import Example
-from record_keeper.journal.example import load as load_example
-from record_keeper.notify.eink.render import Renderer
-from record_keeper.notify.eink.screen import Card, Held, bar, screen_for
-from record_keeper.notify.sinks import EventSink
-from record_keeper.playback import PlaybackEnded, PlaybackEvent, TrackIdentified
-from record_keeper.replay import Clock, drive
+from now_spinning.config import EinkConfig
+from now_spinning.journal.example import Example
+from now_spinning.journal.example import load as load_example
+from now_spinning.notify.eink.render import Renderer
+from now_spinning.notify.eink.screen import Card, Held, bar, screen_for
+from now_spinning.notify.sinks import EventSink
+from now_spinning.playback import PlaybackEnded, PlaybackEvent, TrackIdentified
+from now_spinning.replay import Clock, drive
 from tests import goldens
 from tests.fakes import last_played_of
 from tests.paths import EXAMPLES as _EXAMPLES_DIR

@@ -5,7 +5,7 @@ import wave
 
 import numpy as np
 
-from record_keeper.audio.clips import (
+from now_spinning.audio.clips import (
     downmix_mono,
     pcm_to_wav_bytes,
     resample_int16,

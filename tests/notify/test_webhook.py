@@ -6,9 +6,9 @@ from typing import Any, cast
 import httpx2
 from pydantic import HttpUrl
 
-from record_keeper.config import WebhookConfig
-from record_keeper.notify.webhook import WebhookSink, build_payload
-from record_keeper.playback import (
+from now_spinning.config import WebhookConfig
+from now_spinning.notify.webhook import WebhookSink, build_payload
+from now_spinning.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     TrackIdentified,

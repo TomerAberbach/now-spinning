@@ -1,10 +1,10 @@
 <h1 align="center">
-  Record Keeper
+  Now Spinning
 </h1>
 
 <div align="center">
-  <a href="https://github.com/TomerAberbach/record-keeper/actions/workflows/ci.yml">
-    <img src="https://github.com/TomerAberbach/record-keeper/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" />
+  <a href="https://github.com/TomerAberbach/now-spinning/actions/workflows/ci.yml">
+    <img src="https://github.com/TomerAberbach/now-spinning/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" />
   </a>
   <a href="https://github.com/sponsors/TomerAberbach">
     <img src="https://img.shields.io/static/v1?label=Sponsor&message=%E2%9D%A4&logo=GitHub&color=%23fe8e86" alt="Sponsor" />
@@ -12,7 +12,7 @@
 </div>
 
 <div align="center">
-  Your turntable, but it knows what it's playing.
+  Your turntable, but it knows what it's spinning.
 </div>
 
 ## Features
@@ -52,7 +52,7 @@ The preamp is the part that's easy to miss. Most interfaces have no phono preamp
 / RIAA EQ, so the turntable must output line level through a built-in or inline
 one. A bare phono signal is too quiet and bass-light, so it breaks the level
 bounds. [docs/hardware.md](docs/hardware.md) covers the rest: picking a
-panel, and how Record Keeper refreshes and sleeps it to avoid burn-in.
+panel, and how Now Spinning refreshes and sleeps it to avoid burn-in.
 
 ## Setup
 
@@ -68,7 +68,7 @@ uv sync
 sudo apt install libportaudio2       # Linux only; macOS needs nothing
 cp config.example.toml config.toml   # non-secret settings
 cp .env.example .env                 # secrets (never commit this)
-uv run record-keeper --config config.toml --file side-a.wav -v
+uv run now-spinning --config config.toml --file side-a.wav -v
 ```
 
 `config.example.toml` documents every setting; `.env` holds your ACRCloud and
@@ -92,9 +92,9 @@ Discogs credentials.
 Stars are always welcome!
 
 For bugs and feature requests,
-[create an issue](https://github.com/TomerAberbach/record-keeper/issues/new).
+[create an issue](https://github.com/TomerAberbach/now-spinning/issues/new).
 
 ## License
 
-[MIT](https://github.com/TomerAberbach/record-keeper/blob/main/license) ©
+[MIT](https://github.com/TomerAberbach/now-spinning/blob/main/license) ©
 [Tomer Aberbach](https://github.com/TomerAberbach)

@@ -1,72 +1,71 @@
 [project]
-name = "record-keeper"
+name = "now-spinning"
 version = "0.1.0"
-description = "Turn a vinyl listening session into structured now-playing webhook events"
+description = "Your turntable, but it knows what it's spinning."
 readme = "readme.md"
 requires-python = ">=3.11"
 dependencies = [
-    "sounddevice>=0.4",
-    "numpy>=1.24",
-    # Pinned rather than floored: httpx2 is young and releasing fast, and an
-    # appliance that identifies records unattended for months is the wrong
-    # place to find out what changed.
-    "httpx2==2.9.1",
-    # Not ours: discogs-client posts with it. Nothing here imports it.
-    "requests>=2.31",
-    "python3-discogs-client>=2.6",
-    "pydantic>=2.5",
-    "pydantic-settings>=2.1",
-    "python-dotenv>=1.0",
+  "sounddevice>=0.4",
+  "numpy>=1.24",
+  # Pinned rather than floored: httpx2 is young and releasing fast, so a new
+  # release must not reach an appliance that runs unattended for months.
+  "httpx2==2.9.1",
+  # discogs-client posts with it. Nothing here imports it.
+  "requests>=2.31",
+  "python3-discogs-client>=2.6",
+  "pydantic>=2.5",
+  "pydantic-settings>=2.1",
+  "python-dotenv>=1.0",
 ]
 
 [project.optional-dependencies]
-# The e-ink now-playing display. Pillow renders the frames; the panel driver
+# The e-ink now-playing display. Pillow renders the frames. The panel driver
 # (waveshare_epd) is installed on the Pi separately and imported lazily.
 eink = ["Pillow>=10"]
 
 [dependency-groups]
 dev = [
-    "pytest>=8.0",
-    "ruff>=0.6",
-    "Pillow>=10",
-    "pytest-asyncio>=1.4.0",
-    "basedpyright>=1.39.9",
+  "pytest>=8.0",
+  "ruff>=0.6",
+  "Pillow>=10",
+  "pytest-asyncio>=1.4.0",
+  "basedpyright>=1.39.9",
 ]
 
 [project.scripts]
-record-keeper = "record_keeper.__main__:main"
+now-spinning = "now_spinning.__main__:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["record_keeper*"]
+include = ["now_spinning*"]
 
 [tool.setuptools.package-data]
-"record_keeper.notify.eink" = ["fonts/*.ttf", "fonts/*.txt", "images/*.png"]
+"now_spinning.notify.eink" = ["fonts/*.ttf", "fonts/*.txt", "images/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# The program is one asyncio loop, so most of what a test drives is a
-# coroutine; auto mode saves marking every one of them.
+# The program is one asyncio loop, so most of what a test drives is a coroutine.
+# Auto mode saves marking every one of them.
 asyncio_mode = "auto"
 
 [tool.basedpyright]
 # Ahead of requires-python: numpy's own stubs import collections.abc.Buffer,
-# which typeshed only exposes from 3.12, and every array call reached through
-# one comes back Unknown when checked against 3.11. Ruff's target-version and
-# the 3.11 leg of CI are what hold the runtime floor.
+# which typeshed exposes only from 3.12. Every array call reached through one
+# comes back Unknown when checked against 3.11. Ruff's target-version and CI's
+# 3.11 job enforce the runtime floor.
 pythonVersion = "3.12"
-include = ["record_keeper", "tests", "scripts"]
+include = ["now_spinning", "tests", "scripts"]
 typeCheckingMode = "strict"
 # sounddevice and discogs_client ship neither inline types nor stubs, and the
-# code that reaches them is deliberately thin; the calls themselves are typed
-# where they cross back into ours.
+# code that reaches them is thin. The calls are typed where they cross back into
+# ours.
 reportMissingTypeStubs = "none"
 
-# Tests reach into the internals of what they test — a private attribute is
-# often the state a behaviour is asserted through — so the rule that keeps
+# Tests reach into the internals of what they test, since a private attribute is
+# often the state a test asserts a behaviour through. So the rule that keeps
 # that out of the package doesn't apply to them.
 [[tool.basedpyright.executionEnvironments]]
 root = "tests"
@@ -83,4 +82,4 @@ line-length = 88
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["record_keeper", "tests"]
+known-first-party = ["now_spinning", "tests"]

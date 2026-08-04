@@ -14,7 +14,7 @@ Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/)
    Lite (64-bit)**.
 2. **Storage:** your SD card.
 3. When prompted to apply OS customisation, say yes and set:
-   - hostname: `record-keeper`
+   - hostname: `now-spinning`
    - username `pi` + a password
    - your Wi-Fi credentials (skip if using Ethernet)
    - **enable SSH** (Services tab)
@@ -25,7 +25,7 @@ Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/)
 Plug in the USB audio interface, power the Pi, wait a minute, then:
 
 ```bash
-ssh pi@record-keeper.local
+ssh pi@now-spinning.local
 ```
 
 ## 3. Copy the code to the Pi **[script]**
@@ -33,11 +33,11 @@ ssh pi@record-keeper.local
 From your computer, in the repo root:
 
 ```bash
-scripts/sync-to-pi                 # defaults to pi@record-keeper.local
+scripts/sync-to-pi                 # defaults to pi@now-spinning.local
 scripts/sync-to-pi pi@other-host   # or specify the target
 ```
 
-This rsyncs the repo to `~/record-keeper` on the Pi, applying `.gitignore` as
+This rsyncs the repo to `~/now-spinning` on the Pi, applying `.gitignore` as
 exclude rules: `config.toml`, `.env`, `.venv`, and the caches stay on your
 computer, and the Pi's own config and secrets stay untouched. Re-run it after
 any code change.
@@ -47,7 +47,7 @@ any code change.
 On the Pi:
 
 ```bash
-cd ~/record-keeper
+cd ~/now-spinning
 scripts/pi-setup
 ```
 
@@ -66,11 +66,11 @@ scripts/pi-setup --no-eink
 
 ```bash
 exit
-ssh pi@record-keeper.local
-cd ~/record-keeper
+ssh pi@now-spinning.local
+cd ~/now-spinning
 ```
 
-Run every later `uv` command from `~/record-keeper`. `uv run` finds the
+Run every later `uv` command from `~/now-spinning`. `uv run` finds the
 project's virtualenv through the `pyproject.toml` in the current directory, and
 from anywhere else it falls back to the system Python and fails with
 `No module named ...`.
@@ -114,7 +114,7 @@ Edit the files the setup script created:
 With the turntable playing:
 
 ```bash
-uv run record-keeper --config config.toml -v
+uv run now-spinning --config config.toml -v
 ```
 
 Watch for state transitions and a successful identification. With `-v`, a
@@ -128,14 +128,14 @@ quiet and breaks the level bounds (see [hardware.md](hardware.md)).
 Capture a session to a WAV while running live:
 
 ```bash
-uv run record-keeper --config config.toml -v --record session.wav
+uv run now-spinning --config config.toml -v --record session.wav
 ```
 
-Then copy it to your computer (`scp pi@record-keeper.local:record-keeper/session.wav .`)
+Then copy it to your computer (`scp pi@now-spinning.local:now-spinning/session.wav .`)
 and replay the same session through the full pipeline without the hardware:
 
 ```bash
-uv run record-keeper --config config.toml -v --file session.wav
+uv run now-spinning --config config.toml -v --file session.wav
 ```
 
 ## 7. Install as a service **[script]**
@@ -146,11 +146,11 @@ On the Pi:
 scripts/pi-install-service
 ```
 
-This installs `systemd/record-keeper.service` (with your user and repo path
+This installs `systemd/now-spinning.service` (with your user and repo path
 substituted in), enables it at boot, and starts it. Follow logs with:
 
 ```bash
-journalctl -u record-keeper -f
+journalctl -u now-spinning -f
 ```
 
 ## e-ink now-playing display
@@ -175,15 +175,15 @@ rotate = 0             # 0/90/180/270 to match how the panel is mounted
 ```
 
 See [hardware.md](hardware.md#e-ink-panel) for picking `driver` and `rotate`,
-and for how Record Keeper protects the panel while it runs. Reboot to apply
-SPI, then restart the service and watch `journalctl -u record-keeper -f` for
+and for how Now Spinning protects the panel while it runs. Reboot to apply
+SPI, then restart the service and watch `journalctl -u now-spinning -f` for
 the panel to come up, or for the warning that explains why it didn't.
 
 To check the panel directly, draw a test frame:
 
 ```bash
-uv run python -m record_keeper.notify.eink            # uses config.toml's driver
-uv run python -m record_keeper.notify.eink --driver epd13in3k   # try another
+uv run python -m now_spinning.notify.eink            # uses config.toml's driver
+uv run python -m now_spinning.notify.eink --driver epd13in3k   # try another
 ```
 
 It prints the panel size and paints the frame, or explains why the panel failed
@@ -198,8 +198,8 @@ session that misbehaved can be diagnosed after the fact. Pull the newest one
 off the Pi:
 
 ```bash
-scp "pi@record-keeper.local:record-keeper/journals/$(
-  ssh pi@record-keeper.local ls -t record-keeper/journals | head -1)" .
+scp "pi@now-spinning.local:now-spinning/journals/$(
+  ssh pi@now-spinning.local ls -t now-spinning/journals | head -1)" .
 ```
 
 See [journal.md](journal.md) for the entry kinds. `jq -r 'select(.kind != "levels")'` gives
@@ -210,7 +210,7 @@ after a reboot as well. If you set your Pi up before that existed, re-run it
 once. Those logs render the same records:
 
 ```bash
-ssh pi@record-keeper.local journalctl -u record-keeper --since "-2h" > session.log
+ssh pi@now-spinning.local journalctl -u now-spinning --since "-2h" > session.log
 ```
 
 `--since`/`--until` take `"-2h"`-style offsets or `"2026-07-10 13:00"`
@@ -227,5 +227,5 @@ From your computer:
 
 ```bash
 scripts/sync-to-pi
-ssh pi@record-keeper.local sudo systemctl restart record-keeper
+ssh pi@now-spinning.local sudo systemctl restart now-spinning
 ```

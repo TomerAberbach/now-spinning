@@ -9,18 +9,18 @@ session still believes in the record it was asked about.
 
 from __future__ import annotations
 
-from record_keeper.collection.collection import Match
-from record_keeper.collection.release import TrackRef
-from record_keeper.config import Config
-from record_keeper.generation import SessionGeneration
-from record_keeper.identify.identification import (
+from now_spinning.collection.collection import Match
+from now_spinning.collection.release import TrackRef
+from now_spinning.config import Config
+from now_spinning.generation import SessionGeneration
+from now_spinning.identify.identification import (
     Identification,
     Identifier,
     IdentifyOutcome,
     Matched,
     NoMatch,
 )
-from record_keeper.identify.scheduler import (
+from now_spinning.identify.scheduler import (
     GaveUp,
     IdentifyAnswer,
     IdentifyScheduler,

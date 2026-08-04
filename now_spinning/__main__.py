@@ -102,7 +102,7 @@ def _open_journal(config: Config, args: Args, started_at: datetime) -> None:
 
 def _version() -> str:
     try:
-        return version("record-keeper")
+        return version("now-spinning")
     except PackageNotFoundError:
         return "unknown"
 

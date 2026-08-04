@@ -3,14 +3,14 @@
 # Usage: scripts/sync-to-pi [user@host]
 set -euo pipefail
 
-host="${1:-pi@record-keeper.local}"
+host="${1:-pi@now-spinning.local}"
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 
 rsync -av --delete \
   --filter=':- .gitignore' \
   --exclude '.git' \
   --exclude '.jj' \
-  "$repo_root/" "$host:~/record-keeper/"
+  "$repo_root/" "$host:~/now-spinning/"
 
-echo "Synced to $host:~/record-keeper/"
-echo "If the service is already installed, restart it: ssh $host sudo systemctl restart record-keeper"
+echo "Synced to $host:~/now-spinning/"
+echo "If the service is already installed, restart it: ssh $host sudo systemctl restart now-spinning"

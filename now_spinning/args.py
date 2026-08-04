@@ -15,7 +15,7 @@ class Args:
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
-    parser = argparse.ArgumentParser(prog="record_keeper")
+    parser = argparse.ArgumentParser(prog="now_spinning")
     parser.add_argument("-c", "--config", help="Path to config.toml")
     parser.add_argument(
         "--file", help="Replay a recorded WAV instead of capturing from the device"

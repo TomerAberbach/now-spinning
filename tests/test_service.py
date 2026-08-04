@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from record_keeper.service import ServiceNotifier
+from now_spinning.service import ServiceNotifier
 
 
 @pytest.fixture

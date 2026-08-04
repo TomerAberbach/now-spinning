@@ -4,15 +4,15 @@ from typing import Any, cast
 import httpx2
 import pytest
 
-import record_keeper.identify.acrcloud as acrcloud
-from record_keeper.config import IdentifyConfig
-from record_keeper.identify.acrcloud import (
+import now_spinning.identify.acrcloud as acrcloud
+from now_spinning.config import IdentifyConfig
+from now_spinning.identify.acrcloud import (
     AcrClient,
     build_signature,
     parse_response,
     refused,
 )
-from record_keeper.identify.identification import (
+from now_spinning.identify.identification import (
     ClipUnusable,
     NoMatch,
     Refused,

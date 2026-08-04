@@ -31,7 +31,7 @@ from typing import Any, cast
 
 from .entries import Entry
 
-log = logging.getLogger("record_keeper")
+log = logging.getLogger("now_spinning")
 
 
 @dataclass(frozen=True)

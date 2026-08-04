@@ -14,7 +14,7 @@ ever read and compare.
 A generation is always named by its owner: this one is the session's, and the
 collection keeps its own for its membership. Offloaded work must stamp or wait
 on the right one. Shared rather than owned by either side, for the same reason
-:mod:`record_keeper.playback` is: identification is one offloaded thing today
+:mod:`now_spinning.playback` is: identification is one offloaded thing today
 and the fuzzy match behind an unrecognized record wants to be a second, and a
 counter each would drift.
 """

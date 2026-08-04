@@ -15,32 +15,32 @@ from typing import Any, cast
 import httpx2
 import numpy as np
 
-from record_keeper.analyze.album import Album, collection_resolver
-from record_keeper.analyze.audio import AudioSourceSignal
-from record_keeper.analyze.playhead import Playhead
-from record_keeper.analyze.rematch import HeldIdentification
-from record_keeper.analyze.report import PlaybackReporter
-from record_keeper.analyze.spans import DurationObserver
-from record_keeper.analyze.turntable import StateMachine
-from record_keeper.audio import Pcm
-from record_keeper.audio.capture import AudioSource
-from record_keeper.collection.collection import InMemoryCollection, Match
-from record_keeper.collection.durations import DurationCache
-from record_keeper.collection.release import TrackRef
-from record_keeper.config import Config, IdentifyConfig
-from record_keeper.generation import SessionGeneration
-from record_keeper.identify.acrcloud import AcrClient
-from record_keeper.identify.identification import (
+from now_spinning.analyze.album import Album, collection_resolver
+from now_spinning.analyze.audio import AudioSourceSignal
+from now_spinning.analyze.playhead import Playhead
+from now_spinning.analyze.rematch import HeldIdentification
+from now_spinning.analyze.report import PlaybackReporter
+from now_spinning.analyze.spans import DurationObserver
+from now_spinning.analyze.turntable import StateMachine
+from now_spinning.audio import Pcm
+from now_spinning.audio.capture import AudioSource
+from now_spinning.collection.collection import InMemoryCollection, Match
+from now_spinning.collection.durations import DurationCache
+from now_spinning.collection.release import TrackRef
+from now_spinning.config import Config, IdentifyConfig
+from now_spinning.generation import SessionGeneration
+from now_spinning.identify.acrcloud import AcrClient
+from now_spinning.identify.identification import (
     Identification,
     Identifier,
     IdentifyOutcome,
     Matched,
     NoMatch,
 )
-from record_keeper.identify.scheduler import IdentifyScheduler
-from record_keeper.notify.eink.screen import LastPlayed, last_played
-from record_keeper.notify.sinks import EventDispatcher, EventSink
-from record_keeper.playback import (
+from now_spinning.identify.scheduler import IdentifyScheduler
+from now_spinning.notify.eink.screen import LastPlayed, last_played
+from now_spinning.notify.sinks import EventDispatcher, EventSink
+from now_spinning.playback import (
     NowPlayingSnapshot,
     PlaybackEvent,
     TrackIdentified,

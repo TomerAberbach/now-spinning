@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Type check record_keeper, tests and scripts.
+# Type check now_spinning, tests and scripts.
 # Usage: scripts/typecheck [basedpyright args...]
 set -euo pipefail
 

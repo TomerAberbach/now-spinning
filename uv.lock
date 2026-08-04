@@ -290,6 +290,59 @@ wheels = [
 ]
 
 [[package]]
+name = "now-spinning"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "httpx2" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "python-dotenv" },
+    { name = "python3-discogs-client" },
+    { name = "requests" },
+    { name = "sounddevice" },
+]
+
+[package.optional-dependencies]
+eink = [
+    { name = "pillow" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "basedpyright" },
+    { name = "pillow" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx2", specifier = "==2.9.1" },
+    { name = "numpy", specifier = ">=1.24" },
+    { name = "pillow", marker = "extra == 'eink'", specifier = ">=10" },
+    { name = "pydantic", specifier = ">=2.5" },
+    { name = "pydantic-settings", specifier = ">=2.1" },
+    { name = "python-dotenv", specifier = ">=1.0" },
+    { name = "python3-discogs-client", specifier = ">=2.6" },
+    { name = "requests", specifier = ">=2.31" },
+    { name = "sounddevice", specifier = ">=0.4" },
+]
+provides-extras = ["eink"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "basedpyright", specifier = ">=1.39.9" },
+    { name = "pillow", specifier = ">=10" },
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "pytest-asyncio", specifier = ">=1.4.0" },
+    { name = "ruff", specifier = ">=0.6" },
+]
+
+[[package]]
 name = "numpy"
 version = "2.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -748,59 +801,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a2/96/0e8a07701eac34f7de31691ad586ac1ce7299426c67accf79adcabda45de/python3_discogs_client-2.8.tar.gz", hash = "sha256:0f2c77f4ff491a6ef60fe892032028df899808e65efcd48249b4ecf21146b33b", size = 37416, upload-time = "2025-02-17T11:31:41.335Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fa/6d/bb7100ca68b91eb15efe3a7c8309dde2702ea51fedffbb1fef422dda0799/python3_discogs_client-2.8-py3-none-any.whl", hash = "sha256:60d63a613da73afeb818015e680fa5f007ffaa94d97578070e7ee4f11dc1b1b3", size = 17327, upload-time = "2025-02-17T11:31:39.323Z" },
-]
-
-[[package]]
-name = "record-keeper"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "httpx2" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "pydantic" },
-    { name = "pydantic-settings" },
-    { name = "python-dotenv" },
-    { name = "python3-discogs-client" },
-    { name = "requests" },
-    { name = "sounddevice" },
-]
-
-[package.optional-dependencies]
-eink = [
-    { name = "pillow" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "basedpyright" },
-    { name = "pillow" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "httpx2", specifier = "==2.9.1" },
-    { name = "numpy", specifier = ">=1.24" },
-    { name = "pillow", marker = "extra == 'eink'", specifier = ">=10" },
-    { name = "pydantic", specifier = ">=2.5" },
-    { name = "pydantic-settings", specifier = ">=2.1" },
-    { name = "python-dotenv", specifier = ">=1.0" },
-    { name = "python3-discogs-client", specifier = ">=2.6" },
-    { name = "requests", specifier = ">=2.31" },
-    { name = "sounddevice", specifier = ">=0.4" },
-]
-provides-extras = ["eink"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "basedpyright", specifier = ">=1.39.9" },
-    { name = "pillow", specifier = ">=10" },
-    { name = "pytest", specifier = ">=8.0" },
-    { name = "pytest-asyncio", specifier = ">=1.4.0" },
-    { name = "ruff", specifier = ">=0.6" },
 ]
 
 [[package]]

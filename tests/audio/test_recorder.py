@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from record_keeper.audio.recorder import WavRecorder
+from now_spinning.audio.recorder import WavRecorder
 
 
 async def test_records_blocks_to_wav(tmp_path: Path) -> None:

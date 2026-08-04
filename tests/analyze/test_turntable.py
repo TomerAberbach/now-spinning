@@ -1,13 +1,13 @@
 from collections.abc import Sequence
 
-from record_keeper.analyze.audio import AudioSignal, Classification, classify
-from record_keeper.analyze.turntable import (
+from now_spinning.analyze.audio import AudioSignal, Classification, classify
+from now_spinning.analyze.turntable import (
     SideExpectation,
     StateMachine,
     TurntableState,
     TurntableTransition,
 )
-from record_keeper.config import TurntableConfig
+from now_spinning.config import TurntableConfig
 
 # Fixed floor for deterministic classification. Levels are in-band (see
 # audio/levels.py), so these sit well below broadband readings. With the

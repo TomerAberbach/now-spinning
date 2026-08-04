@@ -90,5 +90,5 @@ if [ "$eink" -eq 1 ]; then
   echo "     (set [eink] driver to your panel's module; SPI needs a reboot)"
 fi
 echo "  2. Find your audio device name: uv run python -m sounddevice"
-echo "  3. Test in the foreground:      uv run record-keeper --config config.toml -v"
+echo "  3. Test in the foreground:      uv run now-spinning --config config.toml -v"
 echo "  4. Install the service:         scripts/pi-install-service"

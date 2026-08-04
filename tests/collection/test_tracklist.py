@@ -1,5 +1,5 @@
-from record_keeper.collection.release import parse_side
-from record_keeper.collection.tracklist import build_tracks, parse_duration_ms
+from now_spinning.collection.release import parse_side
+from now_spinning.collection.tracklist import build_tracks, parse_duration_ms
 
 
 def test_parse_side_letter_positions() -> None:

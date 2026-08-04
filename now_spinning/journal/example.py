@@ -9,7 +9,7 @@ What a journal cannot hold is ground truth. It records what the pipeline
 *believed*, and a example has to say what was actually playing, which is a
 human judgment: a track the pipeline missed entirely leaves no trace to
 recover it from. That is the ``truth.*`` namespace — the only divergence,
-and it subclasses :class:`~record_keeper.journal.entries.Entry` so the
+and it subclasses :class:`~now_spinning.journal.entries.Entry` so the
 format itself never diverges.
 """
 

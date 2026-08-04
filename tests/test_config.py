@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from record_keeper.config import (
+from now_spinning.config import (
     AudioConfig,
     DiscogsConfig,
     EinkConfig,

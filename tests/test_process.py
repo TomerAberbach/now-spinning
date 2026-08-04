@@ -2,9 +2,9 @@
 
 import pytest
 
-from record_keeper.audio.capture import AudioStalledError
-from record_keeper.config import Config
-from record_keeper.process import Process
+from now_spinning.audio.capture import AudioStalledError
+from now_spinning.config import Config
+from now_spinning.process import Process
 from tests import fakes
 
 

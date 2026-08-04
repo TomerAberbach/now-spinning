@@ -1,6 +1,6 @@
 """Webhook delivery: build the payload and POST it away from the analysis loop.
 
-An :class:`~record_keeper.notify.sinks.EventSink` whose background task
+An :class:`~now_spinning.notify.sinks.EventSink` whose background task
 delivers events with exponential backoff, so a flaky network or slow
 webhook never stalls the audio/analysis loop. Payload shape: an ``event``
 object (``type`` plus, for ``track_identified``, the track context spread

@@ -2,8 +2,8 @@
 
 from datetime import UTC, datetime
 
-from record_keeper.notify.sinks import EventDispatcher, EventSink
-from record_keeper.playback import PlaybackEvent, PlaybackStarted, TrackStarted
+from now_spinning.notify.sinks import EventDispatcher, EventSink
+from now_spinning.playback import PlaybackEvent, PlaybackStarted, TrackStarted
 
 
 def needle_down() -> PlaybackStarted:

@@ -2,13 +2,13 @@
 
 import pytest
 
-from record_keeper.analyze.playhead import Playhead
-from record_keeper.analyze.report import PlaybackReporter
-from record_keeper.analyze.turntable import TurntableState, TurntableTransition
-from record_keeper.collection.collection import Match
-from record_keeper.collection.release import Release, Track
-from record_keeper.identify.identification import Identification
-from record_keeper.playback import TrackEnded
+from now_spinning.analyze.playhead import Playhead
+from now_spinning.analyze.report import PlaybackReporter
+from now_spinning.analyze.turntable import TurntableState, TurntableTransition
+from now_spinning.collection.collection import Match
+from now_spinning.collection.release import Release, Track
+from now_spinning.identify.identification import Identification
+from now_spinning.playback import TrackEnded
 from tests import fakes
 
 TRACK_MS = 200_000

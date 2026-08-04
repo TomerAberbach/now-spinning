@@ -10,11 +10,11 @@ from typing import Any
 
 import pytest
 
-from record_keeper.collection.release import Release, Track
-from record_keeper.identify.identification import Matched, NoMatch
-from record_keeper.journal.example import Example, TruthIdentification
-from record_keeper.journal.example import load as load_example
-from record_keeper.replay import Scripted, _TruthIdentifier, simulate
+from now_spinning.collection.release import Release, Track
+from now_spinning.identify.identification import Matched, NoMatch
+from now_spinning.journal.example import Example, TruthIdentification
+from now_spinning.journal.example import load as load_example
+from now_spinning.replay import Scripted, _TruthIdentifier, simulate
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 
 EXAMPLES = sorted(path.parent for path in _EXAMPLES_DIR.glob("*/data.jsonl"))

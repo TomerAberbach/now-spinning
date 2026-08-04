@@ -9,11 +9,11 @@ from typing import Any
 
 import numpy as np
 
-from record_keeper import journal
-from record_keeper.analyze.audio import AudioSourceSignal, classify
-from record_keeper.audio import Pcm
-from record_keeper.audio.capture import AudioSource
-from record_keeper.config import Config, TurntableConfig
+from now_spinning import journal
+from now_spinning.analyze.audio import AudioSourceSignal, classify
+from now_spinning.audio import Pcm
+from now_spinning.audio.capture import AudioSource
+from now_spinning.config import Config, TurntableConfig
 
 DT = 0.1  # 100 ms analysis frames
 

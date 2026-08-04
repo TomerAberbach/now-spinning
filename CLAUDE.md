@@ -1,8 +1,4 @@
-# Record Keeper
-
-Turns a vinyl listening session into structured now-playing webhook events:
-capture audio (line-level USB interface) → detect playback state → identify via ACRCloud →
-resolve against the Discogs collection → POST JSON on every playback event.
+# Now Spinning
 
 ## Commands
 
@@ -10,11 +6,11 @@ Everything runs through `uv` (the project's env/dependency manager):
 
 ```bash
 uv sync                                # install runtime + dev deps (incl. dev group)
-uv run record-keeper -c config.toml    # live capture
-uv run record-keeper -c config.toml --file side-a.wav -v   # offline WAV replay
-uv run record-keeper -c config.toml --file side-a.wav --loop  # replay, looping the file
-uv run record-keeper -c config.toml --record side-a.wav    # live capture, also saved to WAV
-uv run record-keeper -c config.toml --durations-report     # observed vs Discogs durations
+uv run now-spinning -c config.toml    # live capture
+uv run now-spinning -c config.toml --file side-a.wav -v   # offline WAV replay
+uv run now-spinning -c config.toml --file side-a.wav --loop  # replay, looping the file
+uv run now-spinning -c config.toml --record side-a.wav    # live capture, also saved to WAV
+uv run now-spinning -c config.toml --durations-report     # observed vs Discogs durations
 scripts/test tests/analyze/test_turntable.py  # run a single test file (prefer this)
 UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py  # regenerate e-ink goldens
 scripts/format                         # format (CI runs it with --check)
@@ -25,14 +21,14 @@ scripts/typecheck                      # type check (CI gate)
 The four checks CI gates on are `scripts/format`, `lint`, `typecheck` and
 `test`, each taking the underlying tool's arguments; CI runs those same scripts,
 so a local pass is the CI pass. `ruff` does formatting and linting. No
-black/flake8/isort. `basedpyright` type checks `record_keeper`, `tests` and
+black/flake8/isort. `basedpyright` type checks `now_spinning`, `tests` and
 `scripts` in strict mode; `typings/` holds the stubs for the one dependency
 worth typing by hand (`sounddevice`).
 
 ## Layout
 
 ```
-record_keeper/
+now_spinning/
   __main__.py        # CLI entry: load config, wire components, signals
   args.py            # Args and parse_args: the command line alone, including
                      # which flags exclude each other (--record is live-only,
@@ -131,7 +127,7 @@ record_keeper/
                      # playing.py + status.py (the two kinds of screen),
                      # typeset.py (type/spacing scale, measuring, wrapping, fitting),
                      # icons.py, display.py (the panel), selftest.py (python -m ...)
-tests/               # a package mirroring record_keeper's layout, one test_*.py
+tests/               # a package mirroring now_spinning's layout, one test_*.py
                      # per module; no hardware or network needed. Shared helpers
                      # sit at the root and import as `tests.<name>`:
                      # conftest.py restores the process journal after every
@@ -149,7 +145,7 @@ examples/            # real-session examples in journal format (see examples/rea
 scripts/             # the CI gates, runnable locally (format, lint, typecheck, test)
                      # + setup helpers (sync-to-pi, pi-setup, pi-install-service)
                      # + export_example.py
-systemd/             # record-keeper.service unit for the Pi (runs via `uv run`)
+systemd/             # now-spinning.service unit for the Pi (runs via `uv run`)
 .github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
                      # (macOS installs fribidi and points DYLD at it, or the
                      # e-ink goldens don't run)
@@ -400,7 +396,7 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
   density of frames above `max_groove_noise_dbfs`. The album layer holds a
   run-out event until it persists ~12 s, because a quiet fade can blip into
   run-out and back.
-- **Identify once per track, then track locally:** Record Keeper calls ACRCloud
+- **Identify once per track, then track locally:** Now Spinning calls ACRCloud
   once `playing` is confirmed, deferred `clip_s` so the ring buffer holds
   music rather than the needle drop, retried up to `max_attempts`,
   then re-emits the `playing` webhook with the track context. The call is

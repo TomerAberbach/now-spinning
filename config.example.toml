@@ -1,7 +1,7 @@
-# Record Keeper configuration. Copy to config.toml and edit.
+# Now Spinning configuration. Copy to config.toml and edit.
 # Secrets go in .env (see .env.example), not here.
 #
-# Every optional feature is switched by its section's `enabled`, and all of them
+# Every optional feature is turned on by its section's `enabled`, and they
 # default off, so this file is the recommendation of what to turn on rather than
 # a copy of the defaults.
 #
@@ -20,12 +20,12 @@ clip_s = 12.0     # Length of the clip sent to ACRCloud (fingerprint window)
 ring_s = 20.0     # Ring buffer capacity, which must be >= clip_s
 
 [turntable]
-# Every setting here is a bound: a `min_` is the least it takes to believe
-# something, a `max_` the most of it that changes nothing.
+# Every setting here is a bound: a `min_` is the least it takes to conclude
+# something, a `max_` the most that changes nothing.
 #
-# Levels are in dBFS (negative; closer to 0 is louder), measured over the music
-# band (300 Hz - 5 kHz), not broadband, so rumble and warp can't hold the level
-# up through a gap. They sit 20-30 dB below what a broadband meter would show.
+# Levels are in dBFS (negative, where closer to 0 is louder), measured over the
+# music band (300 Hz - 5 kHz), not broadband, so rumble and warp can't hold the
+# level up through a gap. They are 20-30 dB below what a broadband meter shows.
 max_quiet_dbfs = -80.0           # At most this loud is "quiet"
 min_music_dbfs = -44.0           # At least this loud is "music"
 max_groove_noise_dbfs = -66.0    # Between this and `min_music_dbfs` is quiet playing
@@ -46,7 +46,7 @@ min_idle_silence_s = 8.0         # Quiet this long with no surface noise is the 
 # Credentials and the service host are stored in .env.
 timeout_s = 10.0
 min_confidence = 50.0                # At least this match confidence (0-100)
-                                     # settles the track; below it, identify again
+                                     # settles the track. Below it, identify again
 min_confidence_in_collection = 25.0  # Lower bar when the match is in the collection
 max_attempts = 6                # Identify attempts per entry into "playing"
                                 # (~12s, 30s, 54s, 84s, 120s, 162s in: a whole track)
@@ -54,7 +54,7 @@ max_overrun_s = 10.0            # Playhead this far past a track's end with no g
                                 # seen is a missed segue: identify again
 
 [discogs]
-user_agent = "RecordKeeper/0.1 +https://github.com/TomerAberbach/record-keeper"
+user_agent = "NowSpinning/0.1 +https://github.com/TomerAberbach/now-spinning"
 # Collections to merge (e.g. yours and your partner's). Omit to use the token
 # owner's collection. Any other listed collection must be public on Discogs.
 # usernames = ["your-discogs-username", "partners-discogs-username"]
@@ -68,10 +68,10 @@ durations_cache_path = "durations_cache.json"  # observed track durations
 min_match_ratio = 0.7   # difflib ratio floor for accepting a track match
 
 [webhook]
-# POST every playback event to `url`. Off, no webhook runs and nothing is
-# journaled about one. The transitions are journaled regardless, so the
+# POST every playback event to `url`. With it off, no webhook runs and nothing
+# is journaled about one. The transitions are journaled regardless, so the
 # journal shows the pipeline before a receiver exists. An enabled webhook
-# needs a url.
+# needs a `url`.
 enabled = false
 url = "https://example.com/now-playing"
 timeout_s = 5.0
@@ -79,9 +79,9 @@ max_retries = 5
 backoff_base_s = 1.0
 
 [eink]
-# Now-playing display on a Waveshare e-ink panel. When enabled, a panel that
-# isn't wired up (or a missing driver) disables it again, and the rest of the
-# app runs unaffected. `pi-setup` installs the render dep and driver. Set
+# Now-playing display on a Waveshare e-ink panel. When enabled, an unwired
+# panel or a missing driver leaves the display off, and the rest of the app
+# runs unaffected. `pi-setup` installs the render dep and driver. Set
 # enabled = false here (or run it with --no-eink) to leave the display off.
 enabled = true
 driver = "epd13in3k"   # waveshare_epd module for the panel (13.3" mono HAT)
@@ -92,11 +92,11 @@ rotate = 0             # 0/90/180/270 to match how the panel is mounted
 # more visible 4-gray waveform. The progress bar keeps its flash-free partials.
 grayscale = true
 # font_path = "/path/to/Title.ttf"   # override the title font (bundled serif by default)
-# Least time between flash-free advances of the progress bar. 0 = off. A long
-# track ticks more slowly than this, so its ticks fit between clean-up flashes.
-# Every refresh counts toward the panel's ~1M-refresh life, so keep this at
-# 15-30s and avoid low values (e.g. 3s) on an always-on build. See
-# docs/hardware.md "Panel care".
+# Least time between flash-free advances of the progress bar. 0 = off. The bar
+# on a long track ticks more slowly than this, so its ticks fit between
+# clean-up flashes. Because every refresh counts toward the panel's ~1M-refresh
+# life, keep this at 15-30s and avoid low values (e.g. 3s) on an always-on
+# build. See docs/hardware.md "Panel care".
 min_progress_refresh_s = 30.0
 
 [journal]
@@ -106,18 +106,19 @@ min_progress_refresh_s = 30.0
 #
 # `enabled` is about the files alone. The terminal shows the same entries
 # either way, and `-v` selects which of them. Leave it on, because a record's
-# journal is ~500 KB against the ~400 MB of a recorded WAV, and the session
-# nobody planned to debug is the one that needs it.
+# journal is ~500 KB against the ~400 MB of a recorded WAV, and only the
+# session nobody planned to debug needs one.
 enabled = true
 dir = "journals"
-max_sessions = 50     # Journals kept; oldest are deleted at startup and at
+max_sessions = 50     # Journals kept. The oldest are deleted at startup and at
                       # each new file, unnamed ones first
 levels = true         # The per-block level trace: most of the size, and what
-                      # a journal alone needs to reconstruct a session's shape
+                      # lets a journal alone reconstruct a session's shape
 idle_level_period_s = 1.0
                       # Seconds of idle covered by each journaled level, once
-                      # quiet has outlasted every rule that judges it. The deck
-                      # is idle except while a record plays, and tracing that
-                      # per block costs ~12 MB a day to record that the room
-                      # was quiet. Each level is the loudest block in its span,
-                      # not the mean, so a needle drop still shows
+                      # quiet has outlasted every rule that judges it. The
+                      # turntable is idle except while a record plays, and
+                      # tracing that per block costs ~12 MB a day to record
+                      # that the room was quiet. Each level is the loudest
+                      # block in its span, not the mean, so a needle drop
+                      # still shows

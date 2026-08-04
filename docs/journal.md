@@ -353,7 +353,7 @@ rather than scrolling past.
 
 ## Implementation
 
-`record_keeper/journal/entries.py` defines one frozen dataclass per kind,
+`now_spinning/journal/entries.py` defines one frozen dataclass per kind,
 each declaring its `kind`, its log `level`, and a `message()`. All of them, in
 one file, on purpose: the whole schema is then surveyable at once, and the
 house-style tests can find every entry by walking the module. The cost is
@@ -361,7 +361,7 @@ that adding a feature usually edits this package too, which is accepted — what
 is not accepted is the package knowing anything about the features. It imports
 nothing of ours but itself, and a boundary that would need a `Release` takes
 scalars instead.
-`record_keeper/journal/writer.py` holds the `Journal`, which serializes the
+`now_spinning/journal/writer.py` holds the `Journal`, which serializes the
 entry to the file and hands `message()` to the logger, so the two can never
 disagree.
 
@@ -370,14 +370,14 @@ buffered, several threads produce them (sink workers, the collection's fetch
 worker), and a lock keeps `seq` in emission order where a
 queue would not.
 
-`record_keeper/journal/segments.py` decides which file each entry belongs
+`now_spinning/journal/segments.py` decides which file each entry belongs
 in, and drives the `hold`/`commit`/`rotate`/`rename` of a `Journal` it is
 handed to put it there. It owns the names and the pruning too, so a `Journal`
 is only ever told which file to write. Holding is what the split rule costs.
 The alternative is journaling to a file a later record may prove to be the
 wrong one, and that cannot be taken back.
 
-`record_keeper/journal/__init__.py` composes the two and is the whole of what
+`now_spinning/journal/__init__.py` composes the two and is the whole of what
 a caller sees. Entries go through `journal.write`, and the three moments the
 boundaries are drawn from arrive the same way: `journal.playback_began` at a
 needle leaving idle, `journal.identified` at an identification landing (as a

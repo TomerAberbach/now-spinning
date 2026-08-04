@@ -1,6 +1,6 @@
 import pytest
 
-from record_keeper.args import parse_args
+from now_spinning.args import parse_args
 
 
 def test_defaults_come_from_the_dataclass() -> None:

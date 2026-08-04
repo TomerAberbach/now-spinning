@@ -12,12 +12,12 @@ the next one waits out however long the service asked for.
 
 from __future__ import annotations
 
-from record_keeper.collection.collection import Match
-from record_keeper.collection.release import TrackRef
-from record_keeper.config import Config
-from record_keeper.generation import SessionGeneration
-from record_keeper.identify.identification import Identification
-from record_keeper.identify.scheduler import IdentifyScheduler
+from now_spinning.collection.collection import Match
+from now_spinning.collection.release import TrackRef
+from now_spinning.config import Config
+from now_spinning.generation import SessionGeneration
+from now_spinning.identify.identification import Identification
+from now_spinning.identify.scheduler import IdentifyScheduler
 from tests.fakes import FakeAcrEndpoint, acr_client_against
 
 _QUOTA_EXCEEDED = {"status": {"code": 3003, "msg": "limit exceeded"}}

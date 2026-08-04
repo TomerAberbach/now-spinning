@@ -4,9 +4,9 @@ from typing import Any
 
 import pytest
 
-from record_keeper.collection.discogs import _primary_artist
-from record_keeper.collection.release import Release, Track
-from record_keeper.config import DiscogsConfig
+from now_spinning.collection.discogs import _primary_artist
+from now_spinning.collection.release import Release, Track
+from now_spinning.config import DiscogsConfig
 
 
 def _release() -> Release:
@@ -37,7 +37,7 @@ def test_primary_artist_keeps_non_numeric_parentheticals() -> None:
 
 
 def test_is_vinyl_accepts_lp_and_rejects_cd() -> None:
-    from record_keeper.collection.discogs import _is_vinyl
+    from now_spinning.collection.discogs import _is_vinyl
 
     lp = SimpleNamespace(formats=[{"name": "Vinyl", "descriptions": ["LP", "Album"]}])
     cd = SimpleNamespace(formats=[{"name": "CD", "descriptions": ["Album"]}])
@@ -68,8 +68,8 @@ def test_fetch_merges_multiple_collections_and_keeps_shared_releases_once(
 ) -> None:
     import sys
 
-    from record_keeper.collection.discogs import fetch_collection
-    from record_keeper.config import DiscogsConfig
+    from now_spinning.collection.discogs import fetch_collection
+    from now_spinning.config import DiscogsConfig
 
     shared = _fake_discogs_release(1, "Shared Album")
     users = {
@@ -130,8 +130,8 @@ def _listed(release_id: int, *, format_name: str = "Vinyl") -> dict[str, Any]:
 def test_additions_fetch_returns_only_releases_not_already_known(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from record_keeper.collection.discogs import fetch_new_releases
-    from record_keeper.config import DiscogsConfig
+    from now_spinning.collection.discogs import fetch_new_releases
+    from now_spinning.config import DiscogsConfig
 
     bought_today = 2
     fetched = _fake_additions_client(
@@ -149,8 +149,8 @@ def test_additions_fetch_returns_only_releases_not_already_known(
 def test_additions_fetch_skips_a_newly_added_cd_without_fetching_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from record_keeper.collection.discogs import fetch_new_releases
-    from record_keeper.config import DiscogsConfig
+    from now_spinning.collection.discogs import fetch_new_releases
+    from now_spinning.config import DiscogsConfig
 
     fetched = _fake_additions_client(
         monkeypatch, listing=[_listed(2, format_name="CD")], releases={}
@@ -165,7 +165,7 @@ def test_additions_fetch_skips_a_newly_added_cd_without_fetching_it(
 def test_cache_is_ignored_when_the_configured_collections_change(
     tmp_path: Path,
 ) -> None:
-    from record_keeper.collection.discogs import load_cache, save_cache
+    from now_spinning.collection.discogs import load_cache, save_cache
 
     path = tmp_path / "cache.json"
     save_cache(path, [_release()], usernames=["tomer"])
@@ -176,7 +176,7 @@ def test_cache_is_ignored_when_the_configured_collections_change(
 
 def _unreachable_discogs(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Stub the live fetch as unreachable; returns the list of attempts made."""
-    import record_keeper.collection.discogs as discogs
+    import now_spinning.collection.discogs as discogs
 
     attempts: list[str] = []
 
@@ -191,8 +191,8 @@ def _unreachable_discogs(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_expired_cache_is_used_when_discogs_cannot_be_reached(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from record_keeper.collection.discogs import load_or_fetch_collection, save_cache
-    from record_keeper.config import DiscogsConfig
+    from now_spinning.collection.discogs import load_or_fetch_collection, save_cache
+    from now_spinning.config import DiscogsConfig
 
     path = tmp_path / "cache.json"
     save_cache(path, [_release()], usernames=[])
@@ -209,8 +209,8 @@ def test_expired_cache_is_used_when_discogs_cannot_be_reached(
 def test_unreachable_discogs_with_no_cache_at_all_still_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from record_keeper.collection.discogs import load_or_fetch_collection
-    from record_keeper.config import DiscogsConfig
+    from now_spinning.collection.discogs import load_or_fetch_collection
+    from now_spinning.config import DiscogsConfig
 
     _unreachable_discogs(monkeypatch)
 
@@ -223,9 +223,9 @@ def test_unreachable_discogs_with_no_cache_at_all_still_raises(
 def test_an_unwritable_cache_does_not_stop_a_fetched_collection(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import record_keeper.collection.discogs as discogs
-    from record_keeper.collection.discogs import load_or_fetch_collection
-    from record_keeper.config import DiscogsConfig
+    import now_spinning.collection.discogs as discogs
+    from now_spinning.collection.discogs import load_or_fetch_collection
+    from now_spinning.config import DiscogsConfig
 
     def _fetch(config: DiscogsConfig, token: str) -> list[Release]:
         return [_release()]

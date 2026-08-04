@@ -180,7 +180,7 @@ class IdentifyConfig(BaseModel):
 
 
 class DiscogsConfig(BaseModel):
-    user_agent: str = "RecordKeeper/0.1 +https://github.com/you/record-keeper"
+    user_agent: str = "NowSpinning/0.1 +https://github.com/you/now-spinning"
     # Collections to merge; empty means just the token's own identity. Every
     # listed collection other than the token owner's must be public on Discogs.
     usernames: list[str] = []

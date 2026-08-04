@@ -12,6 +12,6 @@ timed), ``rematch`` (an identification waiting on the collection) and
 ``report`` (what the sinks have been told). ``album`` composes them and
 keeps the deciding.
 
-What a sink finally receives is :mod:`record_keeper.playback`, which sits
+What a sink finally receives is :mod:`now_spinning.playback`, which sits
 above this package because ``notify`` speaks it too.
 """

@@ -2,13 +2,13 @@
 
 from dataclasses import replace
 
-from record_keeper.analyze.acceptance import Accepted, NotInCollection, verdict_for
-from record_keeper.analyze.playhead import NowPlaying
-from record_keeper.collection.collection import Match
-from record_keeper.collection.release import Release, Track
-from record_keeper.config import Config
-from record_keeper.identify.identification import Identification
-from record_keeper.identify.scheduler import IdentifyAnswer
+from now_spinning.analyze.acceptance import Accepted, NotInCollection, verdict_for
+from now_spinning.analyze.playhead import NowPlaying
+from now_spinning.collection.collection import Match
+from now_spinning.collection.release import Release, Track
+from now_spinning.config import Config
+from now_spinning.identify.identification import Identification
+from now_spinning.identify.scheduler import IdentifyAnswer
 
 RELEASE = Release(
     discogs_id=1,

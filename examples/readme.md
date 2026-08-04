@@ -81,7 +81,7 @@ visible.
 
 1. Play the record. Every run journals itself, so there is nothing to enable;
    the journal lands in `journals/`. (A session you only have audio for still
-   works — `record-keeper -c config.toml --file side-a.wav` replays it and
+   works — `now-spinning -c config.toml --file side-a.wav` replays it and
    writes a journal like any other run.)
 2. Copy the journal off the Pi and run:
 
