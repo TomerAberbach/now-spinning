@@ -5,9 +5,9 @@ change to an e-paper HAT in a record-sleeve style: the track, album, artist,
 side/position, the next track, and a progress bar when the duration is known;
 a status screen with an icon for every other state.
 
-The panel is optional. Its driver (``waveshare_epd``) and Pillow are imported
-lazily, and a missing driver or a panel that fails to initialize disables the
-display instead of crashing the process.
+The panel is optional. Its driver (``waveshare-epaper``) and Pillow are
+imported lazily, and a missing driver or a panel that fails to initialize
+disables the display instead of crashing the process.
 
 The work is split by concern: :mod:`.screen` parses an event into the screen it
 puts on the panel, :mod:`.typeset` measures and fits text to the panel,

@@ -178,6 +178,19 @@ config.example.toml  # copy to config.toml (gitignored); non-secret settings.
 - **Secrets are stored in `.env` only** (`ACR_*`, `DISCOGS_TOKEN`).
   `config.toml` holds non-secret settings. Both are gitignored. Copy from the
   `*.example` files.
+- **The panel drivers come from `waveshare-epaper`** (`pyproject.toml`).
+  Waveshare publishes their own to no index, so the `eink` extra takes a
+  redistribution of the same files, pinned because it is a snapshot of
+  Waveshare's repo taken by a third party while `eink/display.py` is written
+  against particular waveforms and registers. Diff its `epd13in3k.py` and
+  `epdconfig.py` against Waveshare's own before moving the pin. `[eink] driver`
+  names one of its modules, imported at runtime through `epaper.epaper`, so
+  nothing builds against it. Its metadata declares `RPi.GPIO`, which its
+  Raspberry Pi path never imports (`epdconfig.py` drives the panel through
+  `gpiozero` and `spidev`, both listed beside it in the extra), and which
+  publishes wheels for armv6l alone, so 64-bit Raspberry Pi OS compiles it from
+  source to install a library nothing loads. `[[tool.uv.dependency-metadata]]`
+  drops it from the lock.
 - **Everything logged is journaled** (`journal/`, and docs/journal.md). Every
   process appends JSONL entries on the audio's own time base, and each terminal
   line is one entry's `message()`. So only `journal/writer.py` emits log lines.

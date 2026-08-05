@@ -16,14 +16,26 @@ dependencies = [
 [project.optional-dependencies]
 # The e-ink now-playing display, asked for on the Pi alone. Pillow renders the
 # frames; the rest drive the panel. They are imported lazily, so the test suite
-# and a replay run without them. Waveshare publishes waveshare-epd to no index,
-# so it comes from a pinned commit of their e-Paper repo.
+# and a replay run without them.
+#
+# waveshare-epaper is a redistribution of Waveshare's own drivers, which they
+# publish to no index. This is the same code: as of 1.4.0 its epd13in3k.py and
+# epdconfig.py are byte-identical to the commit the display was written
+# against. It is pinned, because it is a snapshot of Waveshare's repo taken by
+# a third party while eink/display.py is written against particular waveforms
+# and registers. Diff those two files when moving the pin.
+#
+# Its metadata declares RPi.GPIO, which its Raspberry Pi path never imports:
+# epdconfig.py drives the panel through gpiozero and spidev, both listed below.
+# RPi.GPIO publishes wheels for armv6l alone, so a 64-bit Raspberry Pi OS
+# compiles it from source to install a library nothing loads, and the library
+# fails on a Pi 5. The metadata stated below drops it.
 eink = [
   "gpiozero; sys_platform == 'linux'",
   "lgpio; sys_platform == 'linux'",
   "Pillow>=10",
   "spidev; sys_platform == 'linux'",
-  "waveshare-epd; sys_platform == 'linux'",
+  "waveshare-epaper==1.4.0; sys_platform == 'linux'",
 ]
 
 [project.scripts]
@@ -81,17 +93,11 @@ known-first-party = ["now_spinning", "tests"]
 [tool.setuptools.packages.find]
 include = ["now_spinning*"]
 
-[tool.uv.sources]
-waveshare-epd = { git = "https://github.com/waveshareteam/e-Paper", subdirectory = "RaspberryPi_JetsonNano/python", rev = "06e834491bf62023a1b86a481b4530978883d2c4" }
-
-# waveshare-epd computes its dependencies in setup.py from which /sys paths
-# exist, so a lock resolved anywhere but a Pi records the wrong ones: on macOS
-# it falls through to Jetson.GPIO and omits spidev. The resolver uses the
-# metadata stated here instead of building the package. The real dependencies
-# are the ones listed beside it in the eink extra. The version is the 0.0.0
-# setuptools emits for a setup.py that declares none. Re-check both when the
-# rev moves.
+# waveshare-epaper declares RPi.GPIO, which nothing imports (see the eink extra
+# above). The resolver uses the metadata here in place of the package's own, so
+# a lock resolved for the Pi omits it. The real dependencies are the ones listed
+# beside it in the extra. Re-check this when moving the pin.
 [[tool.uv.dependency-metadata]]
-name = "waveshare-epd"
-version = "0.0.0"
+name = "waveshare-epaper"
+version = "1.4.0"
 requires-dist = []

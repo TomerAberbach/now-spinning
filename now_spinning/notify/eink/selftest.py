@@ -33,7 +33,7 @@ def selftest(argv: list[str] | None = None) -> int:
     display = WaveshareDisplay.open(config.driver)
     if display is None:
         print(
-            f"Could not open the panel (driver waveshare_epd.{config.driver}). "
+            f"Could not open the panel (driver {config.driver}). "
             "Check the driver name, the wiring, and that SPI is enabled."
         )
         return 1

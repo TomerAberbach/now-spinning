@@ -9,8 +9,8 @@ resolution-markers = [
 [manifest]
 
 [[manifest.dependency-metadata]]
-name = "waveshare-epd"
-version = "0.0.0"
+name = "waveshare-epaper"
+version = "1.4.0"
 
 [[package]]
 name = "annotated-types"
@@ -315,7 +315,7 @@ eink = [
     { name = "lgpio", marker = "sys_platform == 'linux'" },
     { name = "pillow" },
     { name = "spidev", marker = "sys_platform == 'linux'" },
-    { name = "waveshare-epd", marker = "sys_platform == 'linux'" },
+    { name = "waveshare-epaper", marker = "sys_platform == 'linux'" },
 ]
 
 [package.dev-dependencies]
@@ -341,7 +341,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.0" },
     { name = "sounddevice", specifier = ">=0.4" },
     { name = "spidev", marker = "sys_platform == 'linux' and extra == 'eink'" },
-    { name = "waveshare-epd", marker = "sys_platform == 'linux' and extra == 'eink'", git = "https://github.com/waveshareteam/e-Paper?subdirectory=RaspberryPi_JetsonNano%2Fpython&rev=06e834491bf62023a1b86a481b4530978883d2c4" },
+    { name = "waveshare-epaper", marker = "sys_platform == 'linux' and extra == 'eink'", specifier = "==1.4.0" },
 ]
 provides-extras = ["eink"]
 
@@ -869,9 +869,13 @@ wheels = [
 ]
 
 [[package]]
-name = "waveshare-epd"
-version = "0.0.0"
-source = { git = "https://github.com/waveshareteam/e-Paper?subdirectory=RaspberryPi_JetsonNano%2Fpython&rev=06e834491bf62023a1b86a481b4530978883d2c4#06e834491bf62023a1b86a481b4530978883d2c4" }
+name = "waveshare-epaper"
+version = "1.4.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/53/5c/71900a7901ca8fbdd59402e675585bdd2e94e28296729c06a883b5af51a3/waveshare_epaper-1.4.0.tar.gz", hash = "sha256:80e73bfdd51ce2fa644469503262e38cfffd385c102bf6716c183f309eb2679c", size = 73229, upload-time = "2026-02-21T07:34:16.378Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d7/ea/2b8de292b908e06e0d12a0b4ace188b3e60584229c66ffcdf99261325148/waveshare_epaper-1.4.0-py2.py3-none-any.whl", hash = "sha256:e04fc8617cc03b3d8a258cc4c1f187fe1ced993e8a9f220aa9a150488d50dd40", size = 197788, upload-time = "2026-02-21T07:34:18.223Z" },
+]
 
 [[package]]
 name = "wcwidth"

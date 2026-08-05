@@ -223,9 +223,9 @@ class WebhookConfig(BaseModel):
 
 class EinkConfig(BaseModel):
     enabled: bool = False  # once on, a missing/failed panel disables itself again
-    # waveshare_epd driver module to import on the Pi, e.g. "epd13in3k" for the
-    # 13.3" mono HAT. Imported lazily; a missing driver disables the display
-    # rather than crashing.
+    # Waveshare's driver module for the panel, e.g. "epd13in3k" for the 13.3"
+    # mono HAT. Imported lazily; a missing driver disables the display rather
+    # than crashing.
     driver: str = "epd13in3k"
     rotate: int = 0  # quarter turn applied to the rendered frame
     # Render text antialiased into the panel's four gray levels rather than

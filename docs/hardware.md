@@ -36,14 +36,14 @@ Optional. A Waveshare e-ink panel shows the current track: title, album, artist,
 side/track, next track, and a progress bar.
 
 The default is the 13.3" mono HAT (`driver = "epd13in3k"`), but any panel with a
-`waveshare_epd` driver module works. `driver` must name that module for your
-exact panel, and `rotate` (0/90/180/270) matches how you mounted it. A wrong or
+Waveshare driver module works. `driver` must name that module for your exact
+panel, and `rotate` (0/90/180/270) matches how you mounted it. A wrong or
 missing driver logs a warning and disables the display rather than crashing. Now
 Spinning also runs with no panel attached.
 
 Waveshare publishes the driver library to no index, so the `eink` extra depends
-on a pinned commit of their e-Paper repo, along with the SPI/GPIO packages.
-`scripts/pi-setup` installs that extra unless you pass `--no-eink`.
+on `waveshare-epaper`, a pinned redistribution of it, along with the SPI/GPIO
+packages. `scripts/pi-setup` installs that extra unless you pass `--no-eink`.
 
 ### Panel care
 

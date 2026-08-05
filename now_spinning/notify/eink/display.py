@@ -10,7 +10,6 @@ select is parked low so nothing back-feeds the powered-down panel.
 
 from __future__ import annotations
 
-import importlib
 import subprocess
 import traceback
 from abc import ABC, abstractmethod
@@ -243,7 +242,12 @@ class RotatedDisplay(Display):
 
 
 class WaveshareDisplay(Display):
-    """A Waveshare e-paper panel driven through its ``waveshare_epd`` module."""
+    """A Waveshare e-paper panel driven through its own driver module.
+
+    The drivers are Waveshare's, installed through ``waveshare-epaper``, a
+    redistribution of them that an index can serve (see the ``eink`` extra).
+    ``epaper.epaper`` imports one by the panel's name.
+    """
 
     def __init__(self, epd: Any, epdconfig: Any):
         self._epd = epd
@@ -261,7 +265,12 @@ class WaveshareDisplay(Display):
     def open(cls, driver: str) -> WaveshareDisplay | None:
         """Import the driver, wake the panel, and clear it; None on failure."""
         try:
-            module = importlib.import_module(f"waveshare_epd.{driver}")
+            # typings/epaper.pyi describes a package installed on the Pi alone,
+            # so the machine checking the types has the stub and never the
+            # source.
+            import epaper  # pyright: ignore[reportMissingModuleSource]
+
+            module = epaper.epaper(driver)
             epd = module.EPD()
             epd.init()
             _white_border(epd)

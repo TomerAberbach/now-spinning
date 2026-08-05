@@ -87,7 +87,7 @@ backoff_base_s = 1.0
 # runs unaffected. `pi-setup` installs the render dep and driver. Set
 # enabled = false here (or run it with --no-eink) to leave the display off.
 enabled = true
-driver = "epd13in3k"   # waveshare_epd module for the panel (13.3" mono HAT)
+driver = "epd13in3k"   # Waveshare's driver module for the panel (13.3" mono HAT)
 rotate = 0             # 0/90/180/270 to match how the panel is mounted
 # Antialias text into the panel's four gray levels instead of pure black and
 # white. At 88 PPI a bilevel grid rounds a serif's hairlines to one pixel or
