@@ -163,8 +163,10 @@ examples/            # real-session examples in journal format (see examples/rea
                      # screens/ the edge-case screens no session produces
 scripts/             # the CI gates, runnable locally (format, lint, typecheck, test)
                      # + pi-setup (the Pi bootstrap, curl-able and needing no
-                     # checkout) and sync-to-pi (a checkout on the Pi, for a
-                     # change that isn't released) + export_example.py
+                     # checkout), sync-to-pi (a checkout on the Pi, for a
+                     # change that isn't released) and deploy-to-pi (sync,
+                     # restart and verify it took, refusing mid-record)
+                     # + export_example.py
 .github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
                      # (macOS installs fribidi, or the e-ink goldens don't run)
 docs/                # everything readme.md's "Docs" section links out to:
@@ -250,6 +252,11 @@ docs/                # everything readme.md's "Docs" section links out to:
   still comes up with the journal, webhook, and display on. Options within a
   section use a different idiom: a bool (`grayscale`, `levels`) or a zero that
   means off (`min_progress_refresh_s`).
+- **`scripts/deploy-to-pi` is what puts a change on the Pi.** It verifies the
+  service actually runs from the synced checkout, since it runs from a `uv tool`
+  install that picks a sync up only while it is editable, and it refuses while a
+  record is playing, because a restart cuts the session's journal short and
+  resets the playhead.
 - **Leave `[journal] enabled` on for every session, and pass `--record` per
   process.** A record's journal is ~500 KB against the ~400 MB of its audio, and
   `max_sessions` bounds the journal directory. Audio is needed only to change

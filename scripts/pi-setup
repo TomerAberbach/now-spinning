@@ -10,6 +10,9 @@
 #               and the display stays off in a freshly created config.toml.
 #   DIRECTORY   Where the config, caches and journals go (default:
 #               ~/now-spinning).
+#
+# With a checkout at ~/now-spinning-src (scripts/sync-to-pi puts one there), it
+# installs from that instead of from the index.
 set -euo pipefail
 
 eink=1
@@ -44,7 +47,19 @@ if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
 fi
 export PATH="$HOME/.local/bin:$PATH"
 
-echo "==> Installing Now Spinning"
+# A checkout synced by scripts/sync-to-pi is installed from instead of the
+# index, so re-running setup on a Pi under test keeps it on the checkout.
+src="$HOME/now-spinning-src"
+if [ -f "$src/pyproject.toml" ]; then
+  echo "==> Installing Now Spinning from the checkout at $src"
+  spec="$src"
+  editable=(--editable)
+else
+  echo "==> Installing Now Spinning"
+  spec="now-spinning"
+  editable=()
+fi
+
 if [ "$eink" -eq 1 ]; then
   # waveshare-epaper's metadata declares RPi.GPIO, which its Raspberry Pi path
   # never imports: it drives the panel through gpiozero and spidev, installed
@@ -55,9 +70,9 @@ if [ "$eink" -eq 1 ]; then
   overrides="$(mktemp)"
   trap 'rm -f "$overrides"' EXIT
   echo "RPi.GPIO; sys_platform == 'never'" >"$overrides"
-  uv tool install --force --overrides "$overrides" "now-spinning[eink]"
+  uv tool install --force --overrides "$overrides" "${editable[@]}" "$spec[eink]"
 else
-  uv tool install --force now-spinning
+  uv tool install --force "${editable[@]}" "$spec"
 fi
 
 echo "==> Writing the config directory at $dir"
