@@ -287,7 +287,9 @@ without reaching Discogs.
 | `webhook.posted`                           | debug   | `event`, `attempt`                                           |
 | `webhook.dropped`                          | warning | `event`, `attempts`                                          |
 | `eink.unavailable`                         | warning | `driver`                                                     |
+| `eink.painted`                             | debug   | `screen`, `refresh`                                          |
 | `eink.render_failed` / `eink.panel_failed` | error   | `error`                                                      |
+| `eink.unshaped_text`                       | warning | —                                                            |
 | `eink.cs_unparkable`                       | debug   | —                                                            |
 | `eink.close_skipped`                       | warning | `waited_s`                                                   |
 | `service.notify_failed`                    | debug   | `error`                                                      |

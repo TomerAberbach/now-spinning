@@ -979,6 +979,24 @@ class EinkUnshapedText(Entry):
 
 
 @dataclass(frozen=True)
+class EinkPainted(Entry):
+    """What reached the panel, and how it was drawn.
+
+    A session otherwise records what the sinks were told and nothing about
+    what any of them did with it, so a panel showing the wrong thing can only
+    be diagnosed from what someone watching it reports.
+    """
+
+    kind = "eink.painted"
+    level = logging.DEBUG
+    screen: str  # card | status | blank, and a status's kind
+    refresh: str  # full | partial
+
+    def message(self) -> str:
+        return "Drew the display" + detail(screen=self.screen, refresh=self.refresh)
+
+
+@dataclass(frozen=True)
 class EinkRenderFailed(Entry):
     kind = "eink.render_failed"
     level = logging.ERROR

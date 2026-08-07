@@ -522,9 +522,22 @@ class EinkSink(EventSink):
         ):
             await to_thread(self._panel.render_partial, image, strip)
             self._partials += 1
+            journal.write(
+                entries.EinkPainted(screen=_screen_name(screen), refresh="partial")
+            )
         else:
             await to_thread(self._panel.render_full, image)
             self._partials = 0
+            journal.write(
+                entries.EinkPainted(screen=_screen_name(screen), refresh="full")
+            )
+
+
+def _screen_name(screen: Drawable) -> str:
+    """What a screen is, in a word, for the journal."""
+    if isinstance(screen, Status):
+        return f"status:{screen.kind.value}"
+    return "card" if isinstance(screen, Card) else "blank"
 
 
 def _is_end_of_side(screen: Screen) -> bool:
