@@ -1,8 +1,11 @@
 """Committed-PNG comparison shared by the e-ink image snapshot tests.
 
-A golden is stale two ways: a rendered screen no longer matches its PNG, or a
-committed PNG is no longer rendered at all. Both fail; ``UPDATE_SNAPSHOTS=1``
-rewrites the first and prunes the second.
+A golden is stale three ways: a rendered screen no longer matches its PNG, a
+committed PNG is no longer rendered at all, and a screen has no PNG. All three
+fail, and ``UPDATE_SNAPSHOTS=1`` is what writes, prunes, or adds one. Nothing
+is written by a run that was only asked to check, so a change that renames
+screens reports what it broke rather than quietly committing a new set beside
+the old.
 """
 
 from __future__ import annotations
@@ -42,9 +45,16 @@ def compare(out_dir: Path, screens: Iterable[tuple[str, Image.Image]]) -> list[s
         name = f"{label}.png"
         current.add(name)
         path = out_dir / name
-        if UPDATE or not path.exists():
+        if UPDATE:
             out_dir.mkdir(parents=True, exist_ok=True)
             image.save(path)
+            continue
+        if not path.exists():
+            # Written only on request. A run that saved one it had not seen
+            # would leave a screen nobody reviewed looking like a committed
+            # golden, and a change that renames screens writes a whole set of
+            # them while the failure it reports names the old ones.
+            mismatched.append(f"{name} (no golden; none was written)")
             continue
         fraction = _diff_fraction(image, Image.open(path))
         if fraction > TOLERANCE:
