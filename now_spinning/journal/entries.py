@@ -885,6 +885,10 @@ class EventDispatched(Entry):
     at: str
     track_position: str | None = None
     track_title: str | None = None
+    # Whether a track ending also ended the side. None on every other event,
+    # so a journal says what the sinks were told rather than only that they
+    # were told something.
+    side_ended: bool | None = None
 
     def message(self) -> str:
         line = f"Event {self.event}"

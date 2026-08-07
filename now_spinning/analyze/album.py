@@ -20,6 +20,7 @@ result is allowed to land.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from types import TracebackType
 from typing import Self
 
@@ -103,6 +104,16 @@ class _HeldGap:
 
     transition: TurntableTransition
     since: float  # monotonic gap onset
+    # When the quiet began, for the sinks. A gap is reported once a resume
+    # settles it, which is seconds to half a minute later, and a timeline
+    # built from the moment it was reported puts the track's end there.
+    occurred_at: datetime
+    # Whether the side had run out when the quiet began. Read here rather
+    # than where the gap is finally reported, because a resume advances the
+    # playhead before that: a gap between two tracks would otherwise be
+    # answered about the track after it, and a resume onto a side's last
+    # track would end the side the moment it began.
+    side_ended: bool
     # The resume held with the gap when local tracking can't judge it. The
     # identification arbitrates.
     resume: TurntableTransition | None = None
@@ -118,6 +129,7 @@ class _HeldRunOut:
 
     transition: TurntableTransition
     since: float
+    occurred_at: datetime  # when the run-out began, not when it confirmed
 
 
 class Album:
@@ -384,7 +396,9 @@ class Album:
         if target is TurntableState.RUN_OUT_GROOVE:
             # Hold the run-out until it survives its confirmation window: a
             # last track's quiet fade can blip into run-out and right back.
-            self._pending_run_out = _HeldRunOut(transition=transition, since=now)
+            self._pending_run_out = _HeldRunOut(
+                transition=transition, since=now, occurred_at=self._reporter.now_wall()
+            )
             journal.write(entries.RunOutHeld())
             return
 
@@ -454,6 +468,8 @@ class Album:
         self._pending_gap = _HeldGap(
             transition=transition,
             since=now,
+            side_ended=self._playhead.at_end_of_side(now=now),
+            occurred_at=self._reporter.now_wall(),
             interrupted=self._identify.interrupt("gap"),
         )
         journal.write(entries.GapHeld())
@@ -569,7 +585,9 @@ class Album:
             return
         self._pending_gap = None
         journal.write(entries.GapFlushed(with_resume=gap.resume is not None))
-        await self._reporter.report(gap.transition, now)
+        await self._reporter.report(
+            gap.transition, now, side_ended=gap.side_ended, occurred_at=gap.occurred_at
+        )
         if gap.resume is not None:
             await self._reporter.report(gap.resume, now)
 
@@ -625,7 +643,9 @@ class Album:
         journal.write(entries.RunOutConfirmed())
         # The gap that led into the run-out was real, so it goes first.
         await self._flush_pending_gap(now)
-        await self._reporter.report(run_out.transition, now)
+        await self._reporter.report(
+            run_out.transition, now, occurred_at=run_out.occurred_at
+        )
         # The side is over, and its last track gets no observed duration:
         # run-out anchors under-measure deep fades.
         self._durations.discard()

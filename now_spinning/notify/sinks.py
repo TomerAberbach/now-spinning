@@ -25,7 +25,7 @@ from typing import Self
 
 from .. import journal
 from ..journal import entries
-from ..playback import PlaybackEvent, TrackIdentified
+from ..playback import PlaybackEvent, TrackEnded, TrackIdentified
 
 
 class EventSink(ABC):
@@ -101,6 +101,7 @@ class EventDispatcher:
                 at=event.occurred_at.isoformat(),
                 track_position=now_playing.track_position if now_playing else None,
                 track_title=now_playing.track_title if now_playing else None,
+                side_ended=event.side_ended if isinstance(event, TrackEnded) else None,
             )
         )
         for sink in self._sinks:

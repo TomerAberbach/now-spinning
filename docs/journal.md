@@ -279,17 +279,17 @@ without reaching Discogs.
 
 ### Output
 
-| kind                                       | level   | payload                                        |
-| ------------------------------------------ | ------- | ---------------------------------------------- |
-| `event.dispatched`                         | info    | `event`, `at`, `track_position`, `track_title` |
-| `sink.failed`                              | error   | `sink`, `phase`, `error`                       |
-| `webhook.posted`                           | debug   | `event`, `attempt`                             |
-| `webhook.dropped`                          | warning | `event`, `attempts`                            |
-| `eink.unavailable`                         | warning | `driver`                                       |
-| `eink.render_failed` / `eink.panel_failed` | error   | `error`                                        |
-| `eink.cs_unparkable`                       | debug   | —                                              |
-| `eink.close_skipped`                       | warning | `waited_s`                                     |
-| `service.notify_failed`                    | debug   | `error`                                        |
+| kind                                       | level   | payload                                                      |
+| ------------------------------------------ | ------- | ------------------------------------------------------------ |
+| `event.dispatched`                         | info    | `event`, `at`, `track_position`, `track_title`, `side_ended` |
+| `sink.failed`                              | error   | `sink`, `phase`, `error`                                     |
+| `webhook.posted`                           | debug   | `event`, `attempt`                                           |
+| `webhook.dropped`                          | warning | `event`, `attempts`                                          |
+| `eink.unavailable`                         | warning | `driver`                                                     |
+| `eink.render_failed` / `eink.panel_failed` | error   | `error`                                                      |
+| `eink.cs_unparkable`                       | debug   | —                                                            |
+| `eink.close_skipped`                       | warning | `waited_s`                                                   |
+| `service.notify_failed`                    | debug   | `error`                                                      |
 
 `event.dispatched` is what the sinks received; `state.transition` is what the
 machine produced. They differ whenever a gap or run-out is held, so both are

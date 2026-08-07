@@ -71,9 +71,27 @@ class PlaybackReporter:
         """Close them, and finish what they had in flight."""
         await self._events.__aexit__(exc_type, exc_value, traceback)
 
-    async def report(self, transition: TurntableTransition, now: float) -> None:
-        """Report what a transition means, in the vocabulary the sinks use."""
-        target, at = transition.next, self._wall_clock()
+    async def report(
+        self,
+        transition: TurntableTransition,
+        now: float,
+        *,
+        side_ended: bool | None = None,
+        occurred_at: datetime | None = None,
+    ) -> None:
+        """Report what a transition means, in the vocabulary the sinks use.
+
+        Both keyword arguments are for a caller that held the transition
+        back, because the session moves while it waits. ``side_ended`` is
+        what the playhead said when the track ended, which it has moved on
+        from by the time the gap is reported. ``occurred_at`` is when the
+        transition happened, which is what a sink builds a timeline from: a
+        gap held until a resume proves it real was measured up to half a
+        minute before it goes out. Left out, both are read here, which is
+        right for a transition reported as it happens.
+        """
+        target = transition.next
+        at = occurred_at or self._wall_clock()
         if target is TurntableState.NEEDLE_DOWN:
             self._playing = True
             await self._events.dispatch(PlaybackStarted(occurred_at=at))
@@ -82,16 +100,29 @@ class PlaybackReporter:
             await self._events.dispatch(TrackStarted(occurred_at=at))
             await self._now_playing_at(at, now)
         elif target is TurntableState.SILENCE:
-            await self._report_track_ended(at, side_ended=self._side_ended(now))
+            await self._report_track_ended(
+                at, side_ended=self._ended_side(side_ended, now)
+            )
         elif target is TurntableState.RUN_OUT_GROOVE:
             # The run-out groove is the end of the side by definition: it is
             # the one state the needle reaches by playing off the last track.
             await self._report_track_ended(at, side_ended=True)
         else:  # stopped, idle: the needle is off the record
-            await self._report_track_ended(at, side_ended=self._side_ended(now))
+            await self._report_track_ended(
+                at, side_ended=self._ended_side(side_ended, now)
+            )
             if self._playing:
                 self._playing = False
                 await self._events.dispatch(PlaybackEnded(occurred_at=at))
+
+    def now_wall(self) -> datetime:
+        """The calendar instant now, for a caller about to hold something back.
+
+        The wall clock lives here, so a caller that must stamp a moment it
+        will report later asks for it rather than reaching for a clock of
+        its own.
+        """
+        return self._wall_clock()
 
     async def report_now_playing(self, now: float, *, corrects: bool = False) -> None:
         """Report what is playing, if it has been determined yet.
@@ -111,6 +142,10 @@ class PlaybackReporter:
             TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
         )
 
+    def _ended_side(self, held: bool | None, now: float) -> bool:
+        """What a caller held back, or the playhead where nothing did."""
+        return self._side_ended(now) if held is None else held
+
     def _side_ended(self, now: float) -> bool:
         """Whether the track that just ended was the side's last, played out.
 
@@ -122,7 +157,9 @@ class PlaybackReporter:
 
         Taken as the track ends rather than when a run-out later confirms it,
         because a gap that turns out to be the end of the side is still the
-        end of the side, and the events go out in that order.
+        end of the side, and the events go out in that order. A caller that
+        holds a gap back must answer it at that moment and hand the answer
+        in, since the playhead has moved by the time the gap is reported.
         """
         return self._playhead.at_end_of_side(now=now)
 

@@ -2,7 +2,9 @@
 
 import json
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 from now_spinning import journal
 from now_spinning.analyze.playhead import NowPlaying
@@ -16,6 +18,7 @@ from now_spinning.identify.identification import (
     Refused,
 )
 from now_spinning.identify.scheduler import PendingIdentify
+from now_spinning.playback import TrackEnded
 from tests import fakes
 from tests.fakes import (
     AlbumUnderTest,
@@ -780,3 +783,81 @@ async def test_identification_resumes_once_the_service_answers_again() -> None:
     # Two calls made, but only the one that reached a fingerprint is charged.
     assert identifier.calls == 2
     assert pending(t).attempts == 1
+
+
+# A side whose last track carries no duration, which is the record the
+# playhead cannot time: it counts as end of side from its first second, so
+# that a run-out is detectable at all.
+_UNTIMED_LAST = Release(
+    discogs_id=2,
+    title="EP",
+    artist="Artist",
+    tracks=(
+        Track(position="A1", index=1, title="One", duration_ms=200_000),
+        Track(position="A2", index=2, title="Two", duration_ms=None),
+    ),
+)
+
+
+async def test_advancing_onto_the_last_track_does_not_end_the_side() -> None:
+    # A real session: the gap between A6 and A7 was held, the resume advanced
+    # the playhead onto A7 — the side's last track, and duration-less — and
+    # the held gap was then reported against a playhead that had already
+    # moved. The panel showed "end of side" until the next track drew over it.
+    t = fakes.album(
+        match=Match(
+            release=_UNTIMED_LAST, track=_UNTIMED_LAST.tracks[0], similarity=0.9
+        )
+    )
+    async with t.album:
+        await transition_at(t, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=0.0)
+        await transition_at(
+            t, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=0.0
+        )
+        t.playhead.seed(
+            Match(release=_UNTIMED_LAST, track=_UNTIMED_LAST.tracks[0], similarity=0.9),
+            IDENT,
+            now=0.0,
+        )
+        t.sink.sent.clear()
+        t.sink.received.clear()
+
+        # The first track plays out, and the resume steps onto the last one.
+        await gap_at(t, now=199.0)
+        await resume_at(t, now=203.0)
+
+        endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
+        assert endings
+        assert [e.side_ended for e in endings] == [False]
+
+
+async def test_a_held_gap_is_reported_as_of_when_the_track_ended() -> None:
+    # A gap is held until a resume proves it real, which took up to 24 s in a
+    # real session. A sink builds its timeline from occurred_at, so the track
+    # has to end when the quiet began rather than when the hold settled.
+    ended_at = datetime(2026, 8, 8, 1, 0, 0, tzinfo=UTC)
+    settled_at = datetime(2026, 8, 8, 1, 0, 24, tzinfo=UTC)
+    clock = SimpleNamespace(now=ended_at)
+    t = fakes.album(
+        match=Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
+        wall_clock=lambda: clock.now,
+    )
+    async with t.album:
+        await transition_at(t, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=0.0)
+        await transition_at(
+            t, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=0.0
+        )
+        t.playhead.seed(
+            Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
+            IDENT,
+            now=0.0,
+        )
+        t.sink.received.clear()
+
+        await gap_at(t, now=199.0)  # the track ends here
+        clock.now = settled_at
+        await resume_at(t, now=203.0)  # and only here is the gap proven real
+
+        endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
+        assert endings
+        assert endings[0].occurred_at == ended_at

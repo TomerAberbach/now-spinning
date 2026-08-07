@@ -9,7 +9,9 @@ than reaching into the album for what it just handed in.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -302,6 +304,7 @@ def album(
     durations: DurationCache | None = None,
     events: EventDispatcher | None = None,
     sink: FakeSink | None = None,
+    wall_clock: Callable[[], datetime] | None = None,
 ) -> AlbumUnderTest:
     """Compose an album from stubs, keeping every piece.
 
@@ -334,7 +337,9 @@ def album(
         identify,
         held,
         DurationObserver(collection),
-        PlaybackReporter(events, playhead),
+        PlaybackReporter(events, playhead, wall_clock=wall_clock)
+        if wall_clock is not None
+        else PlaybackReporter(events, playhead),
         generation,
     )
     return AlbumUnderTest(
