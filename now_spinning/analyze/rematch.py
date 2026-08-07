@@ -30,7 +30,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .. import journal
-from ..collection.collection import Collection, Match
+from ..collection.collection import Collection, Matches
 from ..collection.release import TrackRef
 from ..generation import SessionGeneration
 from ..identify.identification import Identification
@@ -57,7 +57,7 @@ class _Unmatched:
 class _Rematching:
     """A second look out on a thread, and what the session believed when it left."""
 
-    task: asyncio.Task[Resolution[Match] | None]
+    task: asyncio.Task[Resolution[Matches] | None]
     session_generation: int
 
 
@@ -68,7 +68,7 @@ class HeldIdentification:
         self,
         collection: Collection,
         *,
-        resolve: Resolve[TrackRef, Match],
+        resolve: Resolve[TrackRef, Matches],
         generation: SessionGeneration,
     ):
         self._collection = collection
@@ -122,7 +122,7 @@ class HeldIdentification:
             session_generation=self._session_generation.value,
         )
 
-    def take(self) -> tuple[Identification, Match] | None:
+    def take(self) -> tuple[Identification, Matches] | None:
         """What the grown collection made of it, once that has come back."""
         looking = self._looking
         if looking is None or not looking.task.done():

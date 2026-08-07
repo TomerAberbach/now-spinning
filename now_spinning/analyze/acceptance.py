@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .. import journal
-from ..collection.collection import Match
+from ..collection.collection import Match, Matches
 from ..config import IdentifyConfig
 from ..identify.identification import Identification
 from ..identify.scheduler import IdentifyAnswer
@@ -28,12 +28,14 @@ from .playhead import NowPlaying
 class Accepted:
     """The answer stands: seed the playhead from this match.
 
-    Both fields are the answer's own, narrowed: an accepted verdict is what
-    establishes that neither is None. ``captured_at`` is not repeated here,
-    because the answer always carries one.
+    ``matches`` is every release/track the answer could still be, likeliest
+    first: an accepted verdict is what establishes it is not empty. More than
+    one means the collection cannot tell them apart, and what plays next is
+    what will. ``captured_at`` is not repeated here, because the answer
+    always carries one.
     """
 
-    match: Match
+    matches: Matches
     ident: Identification
 
 
@@ -60,42 +62,55 @@ Verdict = Accepted | NotInCollection | Rejected
 
 
 def verdict_for(
-    answer: IdentifyAnswer[Match],
+    answer: IdentifyAnswer[Matches],
     *,
     config: IdentifyConfig,
     playhead: NowPlaying | None,
 ) -> Verdict:
     """What an identification amounts to, given where the needle is."""
-    ident, match = answer.ident, answer.resolved
+    ident, matches = answer.ident, answer.resolved or ()
     if ident is None:
         journal.write(entries.IdentifyNoMatch(attempt=answer.attempt + 1))
         return Rejected()
-    if not _meets_min_confidence(ident, match, config):
+    if not _meets_min_confidence(ident, matches, config):
         return Rejected()
-    if match is None:
+    if not matches:
         journal.write(
             entries.IdentifyNoCollectionMatch(
                 artist=ident.artist, title=ident.title, confidence=ident.confidence
             )
         )
         return NotInCollection(candidates=answer.candidates)
-    if not _allowed_by_playhead(ident, match, config, playhead):
+    if not _credit_agrees(ident, matches, config):
         return Rejected()
-    return Accepted(match=match, ident=ident)
+    allowed = _allowed_by_playhead(ident, matches, config, playhead)
+    if not allowed:
+        return Rejected()
+    return Accepted(matches=allowed, ident=ident)
 
 
 def _meets_min_confidence(
-    ident: Identification, match: Match | None, config: IdentifyConfig
+    ident: Identification, matches: Matches, config: IdentifyConfig
 ) -> bool:
     """Whether the identification is confident enough to act on.
 
     Owning the record is a strong prior: an identification that also matches
-    the collection clears a lower confidence bar.
+    the collection clears a lower confidence bar. Not where the match needed
+    the identification's trailing qualifier thrown away, though. Dropping it
+    is what lets a tracklist that omits or truncates a qualifier still match,
+    and it also turns any recording whose title *ends* in one into a match
+    for the plain title: a live Doors track matched a record's "Money" at
+    the in-collection floor, on a title the identification had not claimed.
+    A match resting on that must clear the full bar on its own.
     """
+    in_collection = bool(matches)
+    # A match made only by throwing the identification's qualifier away is
+    # held to the full bar even though the release is on the shelf.
+    dropped_qualifier = in_collection and matches[0].dropped_qualifier
     min_confidence = (
-        config.min_confidence_in_collection
-        if match is not None
-        else config.min_confidence
+        config.min_confidence
+        if dropped_qualifier or not in_collection
+        else config.min_confidence_in_collection
     )
     if ident.confidence is None or ident.confidence >= min_confidence:
         return True
@@ -105,7 +120,42 @@ def _meets_min_confidence(
             title=ident.title,
             confidence=ident.confidence,
             min_confidence=min_confidence,
-            in_collection=match is not None,
+            in_collection=in_collection,
+            dropped_qualifier=dropped_qualifier,
+        )
+    )
+    return False
+
+
+# How closely the credits must agree for a match riding the in-collection
+# floor. Every genuine credit measured across real sessions scores 1.0, and
+# the worst wrong one 0.42, so the bar sits in the gap rather than near
+# either side of it.
+_MIN_CREDIT_AGREEMENT = 0.6
+
+
+def _credit_agrees(
+    ident: Identification, matches: Matches, config: IdentifyConfig
+) -> bool:
+    """Whether a weak match is corroborated by who the track is credited to.
+
+    Owning the record is what lets a match below the full bar through, so the
+    record has to be the one the identification named. Discogs credits a
+    track to its own performers wherever the release credit would mislead, so
+    this can be asked of a soundtrack as much as of an album. A match
+    clearing the full bar is not asked: a confident fingerprint outweighs a
+    credit either catalogue may have entered differently.
+    """
+    if ident.confidence is None or ident.confidence >= config.min_confidence:
+        return True
+    if matches[0].artist_similarity >= _MIN_CREDIT_AGREEMENT:
+        return True
+    credited = matches[0].track.artists or (matches[0].release.artist,)
+    journal.write(
+        entries.IdentifyRejectedCredit(
+            confidence=ident.confidence,
+            identified=ident.artist,
+            credited=", ".join(credited),
         )
     )
     return False
@@ -113,33 +163,37 @@ def _meets_min_confidence(
 
 def _allowed_by_playhead(
     ident: Identification,
-    match: Match,
+    matches: Matches,
     config: IdentifyConfig,
     playhead: NowPlaying | None,
-) -> bool:
-    """Whether a match let through on the collection's strength may land.
+) -> Matches:
+    """The matches let through on the collection's strength, if any.
 
     An identification clearing the full confidence bar is unconstrained; a weak
     acceptance — one clearing only the in-collection bar — must land where the
-    needle could have got to.
+    needle could have got to. Judged on the likeliest match, and the whole
+    answer stands or falls with it: keeping a lower-ranked sibling because it
+    happens to sit beside the playhead would let a weak fingerprint through on
+    a coincidence of position. Where it stands, the ties travel with it, and
+    the playhead drops the ones its own readings cannot reach.
     """
     if ident.confidence is None or ident.confidence >= config.min_confidence:
-        return True
-    if not _reachable_from_playhead(match, playhead):
+        return matches
+    if not _reachable_from_playhead(matches[0], playhead):
         journal.write(
             entries.IdentifyRejectedUnreachable(
                 confidence=ident.confidence,
-                matched=match.track.position,
+                matched=matches[0].track.position,
                 playhead=playhead.track.position if playhead else "",
             )
         )
-        return False
+        return ()
     journal.write(
         entries.IdentifyAcceptedLowConfidence(
-            confidence=ident.confidence, position=match.track.position
+            confidence=ident.confidence, position=matches[0].track.position
         )
     )
-    return True
+    return matches
 
 
 def _reachable_from_playhead(match: Match, playhead: NowPlaying | None) -> bool:

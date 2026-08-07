@@ -237,8 +237,28 @@ Identification itself ("identify once per track, then track locally"):
   `min_confidence_in_collection` when it fuzzy-matches a release in the Discogs
   collection (owning the record is a strong prior). Featured-artist credit lists
   match the primary credit, and a trailing title qualifier ("Song (Intro)") ties
-  its base title, resolved by ACR-vs-Discogs duration closeness, then agreement
-  with the current tracking context, then the earliest tracklist position.
+  its base title, resolved by artist agreement, then ACR-vs-Discogs duration
+  closeness where every candidate publishes one and the closest agrees within 20
+  s, then agreement with the current tracking context, then the earliest
+  position across the whole collection. A duration ranks only what was measured,
+  so a track Discogs left blank never loses a tie to one it filled in; and a
+  side is played from its top, so the earlier track wins.
+
+- The fuzzy match is on the title alone against `min_match_ratio`; the artist
+  only ranks the titles that clear it. A record's two credits disagree
+  constantly: Discogs credits a soundtrack to its composer and ACR credits each
+  cue to the singers on it, so an average of the two both admitted a title
+  naming no track on the tracklist and rejected an exact title whose performers
+  the release does not name.
+
+- Where two records on the shelf both contain the identified recording, both
+  readings are kept and the likeliest is what the sinks are told. Each
+  identification narrows them: a reading that cannot explain the new track is
+  dropped. While more than one survives, a resume asks for an identification
+  rather than advancing along a tracklist, since which tracklist to read is the
+  question; after three such boundaries the likeliest is taken as right. Two
+  tracks of *one* record are always one reading, because a title variant ties
+  its base title by design.
 
 - ACR answers with every recording a clip fingerprints as, and each is matched
   against the collection. Its score measures the audio and knows nothing about

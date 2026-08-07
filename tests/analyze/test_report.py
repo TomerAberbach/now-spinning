@@ -2,7 +2,7 @@
 
 import pytest
 
-from now_spinning.analyze.playhead import Playhead
+from now_spinning.analyze.playhead import ReleasePlayhead
 from now_spinning.analyze.report import PlaybackReporter
 from now_spinning.analyze.turntable import TurntableState, TurntableTransition
 from now_spinning.collection.collection import Match
@@ -44,10 +44,10 @@ async def reporting_from(
     identified, which leaves the playhead empty as a live session would.
     """
     events, sink = fakes.dispatcher_with_sink()
-    playhead = Playhead()
+    playhead = ReleasePlayhead()
     if track is not None:
         playhead.seed(
-            Match(release=RELEASE, track=track, similarity=0.9), IDENT, now=0.0
+            (Match(release=RELEASE, track=track, similarity=0.9),), IDENT, now=0.0
         )
     reporter = PlaybackReporter(events, playhead)
     await reporter.report(

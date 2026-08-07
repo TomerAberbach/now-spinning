@@ -520,7 +520,13 @@ class IdentifyBelowMinConfidence(Entry):
     title: str
     confidence: float
     min_confidence: float
+    # Whether a release answered to it at all, which is the plain fact a
+    # reader needs. What bar that bought is a separate question:
+    # ``dropped_qualifier`` is why a match in the collection can still be
+    # held to the full bar, and folding the two together would have this say
+    # nothing matched when something did.
     in_collection: bool
+    dropped_qualifier: bool = False
 
     def message(self) -> str:
         return (
@@ -530,6 +536,9 @@ class IdentifyBelowMinConfidence(Entry):
                 confidence=self.confidence,
                 min_confidence=self.min_confidence,
                 in_collection=_flag(self.in_collection),
+                dropped_qualifier=_flag(self.dropped_qualifier)
+                if self.dropped_qualifier
+                else None,
             )
         )
 
@@ -565,6 +574,28 @@ class IdentifyRejectedUnreachable(Entry):
                 matched=self.matched,
                 playhead=self.playhead,
             )
+        )
+
+
+@dataclass(frozen=True)
+class IdentifyRejectedCredit(Entry):
+    """A match on the in-collection floor whose credit does not agree.
+
+    Owning the record is what lets a weak identification through, and a
+    record credited to someone else is not the record it named.
+    """
+
+    kind = "identify.rejected_credit"
+    level = logging.DEBUG
+    confidence: float
+    identified: str  # who the identifier credits the recording to
+    credited: str  # who the tracklist credits the track to
+
+    def message(self) -> str:
+        return "Dropped a weak match; the credit disagrees" + detail(
+            confidence=self.confidence,
+            identified=self.identified,
+            credited=self.credited,
         )
 
 
@@ -623,6 +654,40 @@ class IdentifyRefused(Entry):
 
 
 # -- playhead and durations ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PlayheadUnsettled(Entry):
+    """More than one record on the shelf answers to what was identified.
+
+    The likeliest is what the sinks are told; the rest are kept until a track
+    only one of them has settles it. Every boundary until then asks for an
+    identification, because reading a tracklist is what is in question.
+    """
+
+    kind = "playhead.unsettled"
+    level = logging.DEBUG
+    readings: int
+    boundaries: int  # resumes spent so far waiting for one to be ruled out
+
+    def message(self) -> str:
+        return "Several records answer to this track; holding them" + detail(
+            readings=self.readings, boundaries=self.boundaries
+        )
+
+
+@dataclass(frozen=True)
+class PlayheadSettled(Entry):
+    """The readings came down to one, or were given up on."""
+
+    kind = "playhead.settled"
+    level = logging.DEBUG
+    reason: str  # unnarrowed
+
+    def message(self) -> str:
+        return "Took the likeliest record; nothing told them apart" + detail(
+            reason=self.reason
+        )
 
 
 @dataclass(frozen=True)

@@ -23,6 +23,7 @@ from now_spinning.analyze.audio import AudioSignal, AudioSourceSignal
 from now_spinning.analyze.playhead import Playhead
 from now_spinning.analyze.rematch import HeldIdentification
 from now_spinning.analyze.report import PlaybackReporter
+from now_spinning.analyze.settling import SettlingPlayhead
 from now_spinning.analyze.spans import DurationObserver
 from now_spinning.analyze.turntable import (
     SideExpectation,
@@ -32,7 +33,7 @@ from now_spinning.analyze.turntable import (
 )
 from now_spinning.audio import Pcm
 from now_spinning.audio.capture import AudioSource
-from now_spinning.collection.collection import InMemoryCollection, Match
+from now_spinning.collection.collection import InMemoryCollection, Match, Matches
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config, IdentifyConfig, TurntableConfig
@@ -246,7 +247,7 @@ class FakeCollection(InMemoryCollection):
 
     def __init__(self, match: Match | None, durations: DurationCache | None = None):
         super().__init__([])
-        self.answer = match
+        self.answer: Matches = () if match is None else (match,)
         self._durations = durations
         self.requests = 0
         self._accepts_requests = True
@@ -262,7 +263,7 @@ class FakeCollection(InMemoryCollection):
         threshold: float,
         *,
         prefer: TrackRef | None = None,
-    ) -> Match | None:
+    ) -> Matches:
         return self.answer
 
     def request_additions(self) -> int | None:
@@ -283,7 +284,7 @@ class AlbumUnderTest:
     album: Album
     machine: ScriptedMachine
     playhead: Playhead
-    identify: IdentifyScheduler[TrackRef, Match]
+    identify: IdentifyScheduler[TrackRef, Matches]
     held: HeldIdentification
     generation: SessionGeneration
     collection: FakeCollection
@@ -319,10 +320,10 @@ def album(
     identifier = identifier or FakeIdentifier(ident)
     source = source or FakeSource()
     machine = ScriptedMachine(config.turntable, AudioSourceSignal(config, source))
-    playhead = Playhead()
+    playhead = SettlingPlayhead()
     generation = SessionGeneration()
     resolve = collection_resolver(collection, config)
-    identify = IdentifyScheduler[TrackRef, Match](
+    identify = IdentifyScheduler[TrackRef, Matches](
         config,
         identifier,
         clip=machine.clip,

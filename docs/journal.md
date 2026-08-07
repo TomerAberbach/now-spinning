@@ -221,20 +221,21 @@ later still.
 
 ### Identification
 
-| kind                               | level   | payload                                                                     |
-| ---------------------------------- | ------- | --------------------------------------------------------------------------- |
-| `identify.scheduled`               | debug   | `reason`, `delay_s`                                                         |
-| `identify.deferred`                | debug   | `deferrals`, `delay_s`                                                      |
-| `identify.request`                 | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`                 |
-| `identify.response`                | debug   | `matched`, `latency_ms`, `raw`                                              |
-| `identify.no_match`                | info    | `attempt`                                                                   |
-| `identify.below_min_confidence`    | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`          |
-| `identify.no_collection_match`     | info    | `artist`, `title`, `confidence`                                             |
-| `identify.rejected_unreachable`    | info    | `confidence`, `matched`, `playhead`                                         |
-| `identify.accepted_low_confidence` | info    | `confidence`, `position`                                                    |
-| `identify.accepted`                | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms` |
-| `identify.gave_up`                 | warning | `attempts`                                                                  |
-| `identify.refused`                 | warning | `code`, `detail`, `cool_off_s`                                              |
+| kind                               | level   | payload                                                                                 |
+| ---------------------------------- | ------- | --------------------------------------------------------------------------------------- |
+| `identify.scheduled`               | debug   | `reason`, `delay_s`                                                                     |
+| `identify.deferred`                | debug   | `deferrals`, `delay_s`                                                                  |
+| `identify.request`                 | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`                             |
+| `identify.response`                | debug   | `matched`, `latency_ms`, `raw`                                                          |
+| `identify.no_match`                | info    | `attempt`                                                                               |
+| `identify.below_min_confidence`    | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `dropped_qualifier` |
+| `identify.no_collection_match`     | info    | `artist`, `title`, `confidence`                                                         |
+| `identify.rejected_credit`         | debug   | `confidence`, `identified`, `credited`                                                  |
+| `identify.rejected_unreachable`    | info    | `confidence`, `matched`, `playhead`                                                     |
+| `identify.accepted_low_confidence` | info    | `confidence`, `position`                                                                |
+| `identify.accepted`                | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`             |
+| `identify.gave_up`                 | warning | `attempts`                                                                              |
+| `identify.refused`                 | warning | `code`, `detail`, `cool_off_s`                                                          |
 
 `identify.request` records the clip's start and end as `t`, so the exact audio
 ACR was given can be cut out of the WAV. `identify.response` keeps the raw body:
@@ -247,6 +248,8 @@ it is small, and it contains fields the parser ignores today.
 | `playhead.seeded`                                       | debug          | `release_id`, `position`, `title`, `started_at`, `duration_ms`, `duration_source` |
 | `playhead.resume`                                       | debug          | `result`, `playhead_ms`, `duration_ms`                                            |
 | `playhead.overrun`                                      | info           | `position`, `title`, `playhead_ms`, `duration_ms`, `overrun_s`                    |
+| `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                          |
+| `playhead.settled`                                      | debug          | `reason`                                                                          |
 | `playhead.reset`                                        | debug          | —                                                                                 |
 | `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                               |
 | `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                           |

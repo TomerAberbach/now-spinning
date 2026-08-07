@@ -1,6 +1,6 @@
 """The local playhead's side/track-position signals for the state machine."""
 
-from now_spinning.analyze.playhead import NowPlaying, Playhead
+from now_spinning.analyze.playhead import NowPlaying, ReleasePlayhead
 from now_spinning.collection.collection import Match
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
@@ -25,15 +25,17 @@ IDENT = Identification(
 )
 
 
-def playing(playhead: Playhead) -> NowPlaying:
+def playing(playhead: ReleasePlayhead) -> NowPlaying:
     """Where the playhead's playhead is."""
     now_playing = playhead.now_playing
     assert now_playing is not None
     return now_playing
 
 
-def seeded_playhead(track_index: int, duration_ms: int | None = 200_000) -> Playhead:
-    playhead = Playhead()
+def seeded_playhead(
+    track_index: int, duration_ms: int | None = 200_000
+) -> ReleasePlayhead:
+    playhead = ReleasePlayhead()
     release = RELEASE
     if duration_ms != 200_000:
         tracks = tuple(
@@ -53,7 +55,9 @@ def seeded_playhead(track_index: int, duration_ms: int | None = 200_000) -> Play
     from dataclasses import replace
 
     ident = replace(IDENT, duration_ms=duration_ms)
-    playhead.seed(Match(release=release, track=track, similarity=0.9), ident, now=0.0)
+    playhead.seed(
+        (Match(release=release, track=track, similarity=0.9),), ident, now=0.0
+    )
     return playhead
 
 
@@ -96,7 +100,9 @@ def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
     )
     release = playing(playhead).release
     playhead.seed(
-        Match(release=release, track=release.tracks[1], similarity=0.9), ident, now=0.0
+        (Match(release=release, track=release.tracks[1], similarity=0.9),),
+        ident,
+        now=0.0,
     )
 
     assert playing(playhead).track.duration_ms == 180_000
@@ -139,7 +145,9 @@ def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
     )
     release = playing(playhead).release
     playhead.seed(
-        Match(release=release, track=release.tracks[0], similarity=0.9), ident, now=0.0
+        (Match(release=release, track=release.tracks[0], similarity=0.9),),
+        ident,
+        now=0.0,
     )
 
     assert playhead.advance_on_resume(now=175.0) is ResumeVerdict.VERIFY_BOUNDARY

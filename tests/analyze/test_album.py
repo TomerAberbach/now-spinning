@@ -7,11 +7,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from now_spinning import journal
-from now_spinning.analyze.playhead import NowPlaying
+from now_spinning.analyze.album import collection_resolver
+from now_spinning.analyze.playhead import NowPlaying, Playhead
 from now_spinning.analyze.turntable import TurntableState
-from now_spinning.collection.collection import Match
+from now_spinning.collection.collection import InMemoryCollection, Match
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.release import Release, Track
+from now_spinning.config import Config
 from now_spinning.identify.identification import (
     Identification,
     IdentifyOutcome,
@@ -63,7 +65,9 @@ def pending(t: AlbumUnderTest) -> PendingIdentify:
 async def seeded_album() -> AlbumUnderTest:
     t = fakes.album()
     t.playhead.seed(
-        Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9), IDENT, now=0.0
+        (Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),),
+        IDENT,
+        now=0.0,
     )
     await _already_playing(t)
     return t
@@ -229,7 +233,7 @@ async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:
         return Match(release=_SUITE, track=_SUITE.tracks[i - 1], similarity=0.9)
 
     t = fakes.album(match=_match(2), ident=replace(IDENT, confidence=_WEAK))
-    t.playhead.seed(_match(4), IDENT, now=0.0)
+    t.playhead.seed((_match(4),), IDENT, now=0.0)
 
     assert not await identify_once(t, 0.0)
     assert tracked(t).track.position == "A4"
@@ -240,7 +244,7 @@ def _strip_durations(t: AlbumUnderTest) -> None:
         RELEASE, tracks=tuple(replace(x, duration_ms=None) for x in RELEASE.tracks)
     )
     t.playhead.seed(
-        Match(release=release, track=release.tracks[0], similarity=0.9),
+        (Match(release=release, track=release.tracks[0], similarity=0.9),),
         replace(IDENT, duration_ms=None),
         now=0.0,
     )
@@ -251,7 +255,7 @@ async def test_verified_same_guard_skipped_without_a_timing_model() -> None:
     # not suppress identification forever (it swallowed half a side on Marbled).
     t = await seeded_album()
     _strip_durations(t)
-    t.playhead.verified_same = t.playhead.context()
+    t.playhead.mark_verified(t.playhead.context())
 
     await gap_at(t, now=100.0)
     await resume_at(t, now=104.0)
@@ -269,7 +273,9 @@ async def test_advance_into_durationless_track_spends_its_identify() -> None:
     )
     t = await seeded_album()
     t.playhead.seed(
-        Match(release=release, track=release.tracks[0], similarity=0.9), IDENT, now=0.0
+        (Match(release=release, track=release.tracks[0], similarity=0.9),),
+        IDENT,
+        now=0.0,
     )
 
     await gap_at(t, now=199.0)
@@ -325,7 +331,9 @@ async def test_retry_spacing_stops_growing_at_the_cap() -> None:
 async def test_resume_defers_an_identification_that_came_due_during_the_gap() -> None:
     t = failing_album()
     t.playhead.seed(
-        Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9), IDENT, now=0.0
+        (Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),),
+        IDENT,
+        now=0.0,
     )
     t.identify.schedule(0.0, "needle_down")  # due at 12
 
@@ -339,7 +347,9 @@ async def test_resume_defers_an_identification_that_came_due_during_the_gap() ->
 async def test_flapping_quiet_cannot_keep_re_spending_identify_attempts() -> None:
     t = failing_album()
     t.playhead.seed(
-        Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9), IDENT, now=0.0
+        (Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),),
+        IDENT,
+        now=0.0,
     )
     t.machine.state = TurntableState.PLAYING
     t.identify.schedule(0.0, "needle_down")
@@ -484,17 +494,32 @@ async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience() -
     assert t.identify.pending is not None
 
 
+# A tracklist Discogs left blank, so a seed adopts the identification's own
+# duration: the band where the timing model is armed but must not advance the
+# playhead locally, because the identification may have matched another edit.
+_UNTIMED = replace(
+    RELEASE, tracks=tuple(replace(track, duration_ms=None) for track in RELEASE.tracks)
+)
+
+
+def _seeded_from_the_fingerprint(playhead: Playhead, index: int = 1) -> None:
+    """Seed a track whose only duration came from the identification."""
+    track = _UNTIMED.tracks[index - 1]
+    playhead.seed(
+        (Match(release=_UNTIMED, track=track, similarity=0.9),),
+        replace(IDENT, duration_ms=200_000),
+        now=0.0,
+    )
+
+
 async def test_seeded_boundary_gap_dropped_when_the_same_track_is_confirmed() -> None:
     # The identification seeded the duration, so a resume past its expected end can't be
     # trusted to advance locally, even after a prior same-track verify.
     # The fingerprint confirms the same track: a wrong-edit duration, not
     # a boundary, so nothing goes out.
     t = await unseeded_album(IDENT)
-    t.playhead.seed(
-        Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9), IDENT, now=0.0
-    )
-    t.playhead.now_playing = replace(tracked(t), duration_seeded=True)
-    t.playhead.verified_same = t.playhead.context()
+    _seeded_from_the_fingerprint(t.playhead)
+    t.playhead.mark_verified(t.playhead.context())
 
     await gap_at(t, now=201.0)
     await resume_at(t, now=205.0)
@@ -506,10 +531,7 @@ async def test_seeded_boundary_gap_dropped_when_the_same_track_is_confirmed() ->
 
 async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found() -> None:
     t = await unseeded_album(IDENT, match_track=RELEASE.tracks[1])
-    t.playhead.seed(
-        Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9), IDENT, now=0.0
-    )
-    t.playhead.now_playing = replace(tracked(t), duration_seeded=True)
+    _seeded_from_the_fingerprint(t.playhead)
 
     await gap_at(t, now=201.0)
     await resume_at(t, now=205.0)
@@ -547,8 +569,8 @@ async def test_boundary_identification_records_observed_duration(
     # The next identification lands on track Two: One's span closes at the
     # boundary the identification anchors for Two.
     t.identifier.ident = replace(IDENT, title="Two", play_offset_ms=0)
-    t.collection.answer = Match(
-        release=RELEASE, track=RELEASE.tracks[1], similarity=0.9
+    t.collection.answer = (
+        Match(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
     )
     t.identify.schedule(205.0, "overrun", delay=0.0)
     await poll_identify(t, 205.0)
@@ -569,8 +591,8 @@ async def test_drifted_reseed_disqualifies_the_observation(tmp_path: Path) -> No
     await poll_identify(t, 100.0)  # anchor would move to 90
 
     t.identifier.ident = replace(IDENT, title="Two", play_offset_ms=0)
-    t.collection.answer = Match(
-        release=RELEASE, track=RELEASE.tracks[1], similarity=0.9
+    t.collection.answer = (
+        Match(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
     )
     t.identify.schedule(205.0, "overrun", delay=0.0)
     await poll_identify(t, 205.0)
@@ -629,7 +651,7 @@ class _GrowingCollection(FakeCollection):
 
     def add(self, match: Match) -> None:
         """The record arrives, with nothing announcing it."""
-        self.answer = match
+        self.answer = (match,)
 
     def finds_the_record(self, match: Match) -> None:
         """A fetch pass turns the record up and says so."""
@@ -785,6 +807,68 @@ async def test_identification_resumes_once_the_service_answers_again() -> None:
     assert pending(t).attempts == 1
 
 
+# -- which of the identifier's candidates the shelf takes ---------------------
+
+
+def _candidate(title: str, artist: str, confidence: float) -> Identification:
+    return Identification(
+        title=title,
+        artist=artist,
+        album=None,
+        fingerprint_id="x",
+        duration_ms=None,
+        play_offset_ms=0,
+        confidence=confidence,
+    )
+
+
+_LA_LA_LAND = Release(
+    discogs_id=9713132,
+    title="La La Land (Original Motion Picture Soundtrack)",
+    artist="Justin Hurwitz",
+    tracks=(
+        Track("A1", 1, "Another Day Of Sun", None),
+        Track("A6", 6, "City Of Stars", None),
+    ),
+)
+
+
+async def test_a_lower_ranked_candidate_wins_when_it_is_the_record_owned() -> None:
+    # A real response: a cue from a deluxe edition of the same score outranked
+    # the pressing on the shelf by three points.
+    resolve = collection_resolver(InMemoryCollection([_LA_LA_LAND]), Config())
+
+    resolution = await resolve(
+        (
+            _candidate("Credits", "Justin Hurwitz", 52),
+            _candidate("Another Day Of Sun", "La La Land Cast", 49),
+        ),
+        None,
+    )
+
+    assert resolution is not None
+    assert resolution.resolved[0].track.position == "A1"
+    # The taken candidate's own timing, not the one ranked above it.
+    assert resolution.identification.confidence == 49
+
+
+async def test_candidates_matching_alike_are_separated_by_confidence() -> None:
+    # Two pressings of one track: the identifier's score is what says which
+    # edit is playing, and so where in the track the needle is.
+    resolve = collection_resolver(InMemoryCollection([_LA_LA_LAND]), Config())
+
+    resolution = await resolve(
+        (
+            _candidate("Another Day Of Sun", "La La Land Cast", 46),
+            _candidate("Another Day Of Sun", "La La Land Cast", 49),
+        ),
+        None,
+    )
+
+    assert resolution is not None
+    assert resolution.identification.confidence == 49
+
+
 # A side whose last track carries no duration, which is the record the
 # playhead cannot time: it counts as end of side from its first second, so
 # that a run-out is detectable at all.
@@ -815,7 +899,11 @@ async def test_advancing_onto_the_last_track_does_not_end_the_side() -> None:
             t, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=0.0
         )
         t.playhead.seed(
-            Match(release=_UNTIMED_LAST, track=_UNTIMED_LAST.tracks[0], similarity=0.9),
+            (
+                Match(
+                    release=_UNTIMED_LAST, track=_UNTIMED_LAST.tracks[0], similarity=0.9
+                ),
+            ),
             IDENT,
             now=0.0,
         )
@@ -848,7 +936,7 @@ async def test_a_held_gap_is_reported_as_of_when_the_track_ended() -> None:
             t, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=0.0
         )
         t.playhead.seed(
-            Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
+            (Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),),
             IDENT,
             now=0.0,
         )

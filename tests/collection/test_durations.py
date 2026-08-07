@@ -221,10 +221,10 @@ def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
     cache = DurationCache(tmp_path / "durations.json")
     cache.record(two_takes.discogs_id, "A2", 190_000)
 
-    match = timed(cache, two_takes).match(QUERY, threshold=0.7)
+    matches = timed(cache, two_takes).match(QUERY, threshold=0.7)
 
-    assert match is not None
-    assert match.track.position == "A2"
+    assert matches
+    assert matches[0].track.position == "A2"
 
 
 def test_an_observation_reaches_the_tracklist_only_once_the_collection_swaps(

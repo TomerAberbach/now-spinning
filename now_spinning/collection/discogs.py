@@ -44,6 +44,7 @@ def _release_from_dict(data: dict[str, Any]) -> Release:
             index=t["index"],
             title=t["title"],
             duration_ms=t["duration_ms"],
+            artists=tuple(t.get("artists") or ()),
         )
         for t in data["tracks"]
     )
@@ -156,13 +157,25 @@ def _cover_image(release: dict[str, Any]) -> str | None:
     return None
 
 
+def _track_artists(track: dict[str, Any]) -> list[str]:
+    """Who Discogs credits a track to, where it credits the track at all.
+
+    Present on the records whose release credit misleads — a soundtrack, a
+    compilation — and absent on a record by one artist, where the release
+    credit is already right.
+    """
+    names = (_fields(a).get("name") or "" for a in _listed(track.get("artists")))
+    return [_normalize_artist(name) for name in names if name]
+
+
 def _raw_tracklist(release: dict[str, Any]) -> list[dict[str, Any]]:
-    """Pull the position/title/duration fields ``build_tracks`` consumes."""
+    """Pull the fields ``build_tracks`` consumes."""
     return [
         {
             "position": _fields(t).get("position", ""),
             "title": _fields(t).get("title", ""),
             "duration": _fields(t).get("duration", ""),
+            "artists": _track_artists(_fields(t)),
         }
         for t in _listed(release.get("tracklist"))
     ]

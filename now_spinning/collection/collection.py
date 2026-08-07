@@ -11,9 +11,9 @@ import re
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Self, TypeAlias
 
 from ..identify.identification import Identification
 from .release import Release, Track, TrackRef
@@ -24,9 +24,33 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Match:
+    """An identification paired with the track it names.
+
+    ``similarity`` is how well the titles agree, which is what admits a
+    match at all. Artist agreement only ranks matches that already clear
+    that bar, so it stays inside the matching.
+
+    ``artist_similarity`` is how well the credit agrees, against the track's
+    own where Discogs gives it one and the release's otherwise. It ranks
+    matches rather than admitting them, but a match riding the in-collection
+    confidence floor is held to it, so it travels with the match.
+
+    ``dropped_qualifier`` marks a match that answered only once the
+    identification's trailing qualifier was thrown away. That qualifier is
+    what tells one recording of a song from another, so a match made without
+    it rests on less than the identification offered.
+    """
+
     release: Release
     track: Track
     similarity: float
+    artist_similarity: float = 0.0
+    dropped_qualifier: bool = False
+
+
+# What an identification could be, likeliest first. Empty when nothing
+# matched; longer than one when the collection cannot yet tell which.
+Matches: TypeAlias = tuple[Match, ...]
 
 
 class Collection(AbstractAsyncContextManager["Collection"], ABC):
@@ -68,11 +92,15 @@ class Collection(AbstractAsyncContextManager["Collection"], ABC):
         threshold: float,
         *,
         prefer: TrackRef | None = None,
-    ) -> Match | None:
-        """The best release/track for an identification.
+    ) -> Matches:
+        """Every release/track an identification could be, likeliest first.
 
-        ``None`` when nothing clears ``threshold``. ``prefer`` is where local
-        tracking has the needle, which an ambiguous fingerprint defers to.
+        Empty when nothing clears ``threshold``. More than one when the
+        collection cannot tell them apart: a song pressed on two records that
+        are both on the shelf, or twice on one record. What separates them is
+        what plays next, so they are all returned rather than guessed
+        between. ``prefer`` is where local tracking has the needle, which an
+        ambiguous fingerprint defers to.
         """
         ...
 
@@ -128,8 +156,24 @@ class Collection(AbstractAsyncContextManager["Collection"], ABC):
 # -- fuzzy matching ------------------------------------------------------
 
 
+# Typographic quotes and their ASCII equivalents. A title is written with
+# whichever its source preferred — "Herman's Habit" against "Herman’s
+# Habit" — and the difference is worth 0.07 of similarity on a short title,
+# for a character nobody hears.
+_QUOTE_FORMS = str.maketrans(
+    {
+        "‘": "'",
+        "’": "'",
+        "ʼ": "'",
+        "´": "'",
+        "“": '"',
+        "”": '"',
+    }
+)
+
+
 def _normalize(text: str) -> str:
-    return " ".join(text.lower().split())
+    return " ".join(text.lower().translate(_QUOTE_FORMS).split())
 
 
 def _ratio(na: str, nb: str) -> float:
@@ -161,9 +205,42 @@ def _artist_similarity(na: str, nb: str) -> float:
     return _ratio(na, nb)
 
 
+def _credit_similarity(artist_q: str, track: Track, release_sim: float) -> float:
+    """How well a query's artist agrees with who a track is credited to.
+
+    The better of the track's own credit and the release's. Discogs gives a
+    track its own credit exactly where the release credit misleads — a
+    soundtrack credited to its composer, each cue to the singers on it — and
+    the identifier names the performers. Taking the better of the two also
+    covers the reverse, where a track names a guest and the identifier names
+    the act.
+    """
+    if not track.artists:
+        return release_sim
+    credited = _artist_similarity(artist_q, _normalize(", ".join(track.artists)))
+    return max(credited, release_sim)
+
+
 # A trailing qualifier like "(Intro)" / "(Reprise)" / "(Live)"; never a
 # leading one ("(Don't Fear) The Reaper" must stay intact).
 _TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
+
+
+# How far a track's published duration may sit from the identified
+# recording's and still be the same recording. Pressings and masters differ
+# by a few seconds; a different edit differs by far more, and a duration that
+# far off is not evidence of anything.
+_DURATION_AGREEMENT_MS = 20_000
+
+
+# A medley joins its parts with a spaced slash, on both Discogs ("Epilogue /
+# The End") and the identifier ("It's Over / Engagement Party"). The spaces
+# are what make it a join rather than part of a word, so "AC/DC" and "9/11"
+# stay whole.
+_MEDLEY_SEPARATOR_RE = re.compile(r"\s+/\s+")
+# Below this a part is too generic to match on: an "I" or a "Pt" from a title
+# split somewhere it shouldn't have been.
+_MEDLEY_PART_MIN = 3
 
 
 _PARENTHETICAL_RE = re.compile(r"\(([^)]*)\)")
@@ -173,6 +250,20 @@ _SOURCE_WORK_RE = re.compile(
 _QUOTES = "\"'“”‘’«»"
 
 
+def _medley_parts(title: str) -> list[str]:
+    """The parts of a medley title, or nothing if it names one piece.
+
+    Either side may name a medley by one of its parts alone: Discogs lists
+    "Epilogue / The End" where the identifier answers "Epilogue", and answers
+    "It's Over / Engagement Party" where Discogs lists "Engagement Party".
+    Scored whole, the two miss each other by more than the threshold allows.
+    """
+    parts = _MEDLEY_SEPARATOR_RE.split(title)
+    if len(parts) < 2:
+        return []
+    return [part for part in parts if len(part) >= _MEDLEY_PART_MIN]
+
+
 def _title_queries(nq: str) -> tuple[str, ...]:
     """A normalized query title, plus any work it credits as its source.
 
@@ -180,8 +271,9 @@ def _title_queries(nq: str) -> tuple[str, ...]:
     (Japanese Version / from 'Spirited Away')"), while a soundtrack
     compilation lists the work itself as the track. Only a credit inside a
     qualifier counts, so an ordinary "from" in a title stays part of it.
+
     """
-    queries = [nq]
+    queries = [nq, *_medley_parts(nq)]
     for qualifier in _PARENTHETICAL_RE.findall(nq):
         for part in re.split(r"[/;,]", qualifier):
             credit = _SOURCE_WORK_RE.match(part.strip())
@@ -192,15 +284,31 @@ def _title_queries(nq: str) -> tuple[str, ...]:
     return tuple(queries)
 
 
+def _unqualified(nq: str) -> str | None:
+    """A normalized query title without its trailing qualifier, if it has one.
+
+    Never scored beside the qualified form, only after it has failed to match
+    anything. A qualifier the identification carries is what tells one
+    recording of a song from another, so a record with the studio take on one
+    side and the live take on the other matches both at once without it. But
+    a tracklist may be the side that omits it, and then nothing matches at
+    all: "The Faster the Treadmill (EP Version)" scores 0.75 against a
+    tracklist's "The Faster The Treadmill...".
+    """
+    unqualified = _TRAILING_PARENTHETICAL_RE.sub("", nq).strip()
+    return unqualified if unqualified and unqualified != nq else None
+
+
 def _title_similarity(queries: tuple[str, ...], title: str) -> float:
     """Similarity of a query's title candidates to a track title.
 
     A trailing parenthetical variant ("Song (Intro)") also scores against its
     base title; identified metadata often omits the qualifier even when it matched
-    the variant recording.
+    the variant recording. A medley scores against each of its parts, since
+    either side may name it by one part alone.
     """
     title_n = _normalize(title)
-    candidates = [title_n]
+    candidates = [title_n, *_medley_parts(title_n)]
     stripped = _normalize(_TRAILING_PARENTHETICAL_RE.sub("", title))
     if stripped and stripped != title_n:
         candidates.append(stripped)
@@ -254,60 +362,169 @@ class InMemoryCollection(Collection):
         threshold: float,
         *,
         prefer: TrackRef | None = None,
-    ) -> Match | None:
-        """Find the best release/track for an identification.
+    ) -> Matches:
+        """Find every release/track an identification could be.
 
-        Scores each track by the mean of artist similarity and title
-        similarity, and returns the best one whose score clears ``threshold``.
+        Scores each track by title similarity alone, and returns the best one
+        clearing ``threshold``. The title is what names a track; the artist
+        chooses between releases that share one.
+
+        Artist agreement is a tie-break rather than half the score because a
+        record's two credits disagree constantly. A soundtrack is credited to
+        its composer on Discogs and to the singers of each cue by the
+        identifier, and a compilation to neither. Averaging the two let an
+        exact artist carry a title that matched nothing on the tracklist,
+        and sank an exact title whose performers the release doesn't name —
+        both observed on one side of one record.
 
         A trailing parenthetical variant ("Song (Intro)") ties its base
         title; identified metadata often omits the qualifier even when it matched
         the variant recording. A work the query credits as its source ("…
         (from 'Spirited Away')") scores as a title of its own, for the
         soundtrack compilation that lists the work as the track. Ties break
-        by how close each track's Discogs duration is to the identified
-        recording's duration; then agreement with ``prefer``, where local
-        tracking has the needle (an ambiguous fingerprint defers to where the
-        playhead says we are); then the earliest tracklist position (short variants
-        precede their full siblings, and sessions usually start at a side's
-        top). The next identification self-corrects a wrong tie-break.
+        by artist agreement, which is what separates two releases sharing a
+        title; then by how close each track's Discogs duration is to the
+        identified recording's duration; then agreement with ``prefer``, where
+        local tracking has the needle (an ambiguous fingerprint defers to where
+        the playhead says we are); then the earliest tracklist position (short
+        variants precede their full siblings, and sessions usually start at a
+        side's top), across every release in the collection and not only
+        within one. The next identification self-corrects a wrong tie-break.
         """
         # The query is constant across the scan; normalize it once.
         artist_q = _normalize(ident.artist)
-        title_qs = _title_queries(_normalize(ident.title))
-        scored: list[Match] = []  # tracklist order, the tie fallback
+        title_n = _normalize(ident.title)
+        best = self._best(_title_queries(title_n), artist_q, ident, threshold, prefer)
+        if best:
+            return best
+        # Nothing answers to the qualifier the identification carries, so try
+        # again without it, for the tracklist that omits or truncates it.
+        unqualified = _unqualified(title_n)
+        if unqualified is None:
+            return ()
+        relaxed = self._best(
+            _title_queries(unqualified), artist_q, ident, threshold, prefer
+        )
+        return tuple(replace(match, dropped_qualifier=True) for match in relaxed)
+
+    def _best(
+        self,
+        title_qs: tuple[str, ...],
+        artist_q: str,
+        ident: Identification,
+        threshold: float,
+        prefer: TrackRef | None,
+    ) -> Matches:
+        """Every track one set of title candidates could name."""
+        # Each candidate track, with the artist agreement that ranks it.
+        scored: list[_Scored] = []  # tracklist order, the tie fallback
         for release in self._releases:
-            artist_sim = _artist_similarity(artist_q, _normalize(release.artist))
+            release_sim = _artist_similarity(artist_q, _normalize(release.artist))
             for track in release.tracks:
-                score = (artist_sim + _title_similarity(title_qs, track.title)) / 2.0
-                scored.append(Match(release=release, track=track, similarity=score))
+                artist_sim = _credit_similarity(artist_q, track, release_sim)
+                scored.append(
+                    _Scored(
+                        match=Match(
+                            release=release,
+                            track=track,
+                            similarity=_title_similarity(title_qs, track.title),
+                            artist_similarity=artist_sim,
+                        ),
+                        artist_similarity=artist_sim,
+                    )
+                )
         if not scored:
-            return None
-        best_score = max(m.similarity for m in scored)
+            return ()
+        best_score = max(s.match.similarity for s in scored)
         if best_score < threshold:
-            return None
-        contenders = [m for m in scored if m.similarity >= best_score - 1e-6]
+            return ()
+        contenders = [s for s in scored if s.match.similarity >= best_score - 1e-6]
         return _break_tie(contenders, ident, prefer)
 
 
+@dataclass(frozen=True)
+class _Scored:
+    """A candidate track, and how well its release's artist agrees."""
+
+    match: Match
+    artist_similarity: float
+
+
 def _break_tie(
+    contenders: list[_Scored],
+    ident: Identification,
+    prefer: TrackRef | None,
+) -> Matches:
+    """Narrow and rank equal-titled matches.
+
+    Artist agreement and duration rule matches out, because they are evidence
+    about the recording. The tracking context and the tracklist position only
+    order what is left, because they are priors about where a needle tends to
+    be, and a prior that is wrong this once must not remove the right answer
+    from what the next identification can settle on.
+    """
+    best_artist = max(s.artist_similarity for s in contenders)
+    matches = [s.match for s in contenders if s.artist_similarity >= best_artist - 1e-6]
+    return _ranked(matches, ident, prefer)
+
+
+def _position_key(match: Match) -> tuple[str, int]:
+    """Order two matches by how early on a record they sit."""
+    return (match.track.side, match.track.index)
+
+
+def _ranked(
     contenders: list[Match],
     ident: Identification,
     prefer: TrackRef | None,
-) -> Match:
-    """Pick among equal-scored matches: duration proximity, then the caller's
-    tracking context, then the earliest tracklist position."""
+) -> Matches:
+    """Rank matches an artist could not separate, likeliest first.
+
+    A duration decides only where every contender published one and the
+    closest of them agrees. A measurement ranks only what was measured: a
+    track Discogs left blank is unmeasured rather than distant, so ranking by
+    duration would hand every tie to whichever release happens to publish
+    them — and a record owned twice, on an album and on an EP, has the same
+    recording under both, where the album's duration agrees no matter which
+    sleeve is on the platter.
+
+    Failing that, where local tracking has the needle. Failing that, the
+    earliest position on the record: a side is played from its top, so the
+    earlier of two tracks is the more likely one to be under the needle.
+    """
     duration_ms = ident.duration_ms
-    if duration_ms:
-        timed = [
-            (m, m.track.duration_ms)
-            for m in contenders
-            if m.track.duration_ms is not None
+    timed = [(m, d) for m in contenders if (d := m.track.duration_ms) is not None]
+    if duration_ms and len(timed) == len(contenders):
+        close = [
+            (m, d) for m, d in timed if abs(d - duration_ms) <= _DURATION_AGREEMENT_MS
         ]
-        if timed:
-            return min(timed, key=lambda pair: abs(pair[1] - duration_ms))[0]
+        if close:
+            by_duration = sorted(close, key=lambda pair: abs(pair[1] - duration_ms))
+            return tuple(match for match, _ in by_duration)
+    ordered = sorted(contenders, key=_position_key)
     if prefer is not None:
-        for m in contenders:
-            if m.release.ref(m.track) == prefer:
-                return m
-    return contenders[0]
+        # Stable, so the position order stands within each group.
+        ordered.sort(key=lambda match: match.release.ref(match.track) != prefer)
+    return _one_per_release(ordered)
+
+
+def _one_per_release(ordered: list[Match]) -> Matches:
+    """The best track on each release the identification could be from.
+
+    A reading answers which record is on the platter, so two tracks of one
+    record are one reading and the ranking above has already said which. Two
+    tracks of one record tie constantly, because a title variant is scored
+    against its base title on purpose: a record with the studio takes on one
+    side and the live takes on the other ties every track with its twin, and
+    a record listing a cue twice ties those. Holding those apart would leave
+    every such record permanently undecided, and undecidable, since no track
+    that plays next tells them apart either.
+    """
+    seen: set[int] = set()
+    readings: list[Match] = []
+    for match in ordered:
+        if match.release.discogs_id in seen:
+            continue
+        seen.add(match.release.discogs_id)
+        readings.append(match)
+    return tuple(readings)

@@ -26,7 +26,7 @@ from types import TracebackType
 from typing import Self
 
 from .. import journal
-from ..collection.collection import Collection, Match
+from ..collection.collection import Collection, Matches
 from ..collection.release import TrackRef, as_entry
 from ..config import Config
 from ..generation import SessionGeneration
@@ -70,7 +70,7 @@ _ARBITRATION_MAX_ATTEMPTS = 3
 
 def collection_resolver(
     collection: Collection, config: Config
-) -> Resolve[TrackRef, Match]:
+) -> Resolve[TrackRef, Matches]:
     """How the identify task turns a fingerprint into a release and a track.
 
     Runs inside that task rather than on the loop, because the fuzzy match is
@@ -87,7 +87,7 @@ def collection_resolver(
 
     async def resolve(
         idents: Sequence[Identification], prefer: TrackRef | None
-    ) -> Resolution[Match] | None:
+    ) -> Resolution[Matches] | None:
         return await to_thread(
             _best_resolution,
             collection,
@@ -104,7 +104,7 @@ def _best_resolution(
     idents: Sequence[Identification],
     threshold: float,
     prefer: TrackRef | None,
-) -> Resolution[Match] | None:
+) -> Resolution[Matches] | None:
     """The candidate that best matches a release on the shelf.
 
     Ranked by how well it matches, then by the identifier's own confidence.
@@ -120,15 +120,15 @@ def _best_resolution(
     the identify task and each match is a pass over the whole collection.
     """
     resolutions = [
-        Resolution(identification=ident, resolved=match)
+        Resolution(identification=ident, resolved=matches)
         for ident in idents
-        if (match := collection.match(ident, threshold, prefer=prefer)) is not None
+        if (matches := collection.match(ident, threshold, prefer=prefer))
     ]
     if not resolutions:
         return None
     return max(
         resolutions,
-        key=lambda r: (r.resolved.similarity, r.identification.confidence or 0.0),
+        key=lambda r: (r.resolved[0].similarity, r.identification.confidence or 0.0),
     )
 
 
@@ -176,7 +176,7 @@ class Album:
         config: Config,
         machine: StateMachine,
         playhead: Playhead,
-        identify: IdentifyScheduler[TrackRef, Match],
+        identify: IdentifyScheduler[TrackRef, Matches],
         held_identification: HeldIdentification,
         durations: DurationObserver,
         reporter: PlaybackReporter,
@@ -205,7 +205,7 @@ class Album:
 
     # -- identification -------------------------------------------------------
 
-    async def _accept_identification(self, answer: IdentifyAnswer[Match]) -> bool:
+    async def _accept_identification(self, answer: IdentifyAnswer[Matches]) -> bool:
         """Weigh the answer and seed the playhead. Returns success.
 
         Runs on the loop, so everything it consults (the playhead, the held
@@ -218,7 +218,7 @@ class Album:
             playhead=self._playhead.now_playing,
         )
         match verdict:
-            case Accepted(match=matched, ident=ident):
+            case Accepted(matches=matched, ident=ident):
                 # Anchored to when the clip was taken, never to when the answer
                 # came back: the play offset is measured against the clip, so
                 # seeding from the return would push the track's start later by
@@ -236,7 +236,14 @@ class Album:
             case Rejected():
                 return False
 
-    def _accept(self, match: Match, ident: Identification, now: float) -> None:
+    def _accept(self, matches: Matches, ident: Identification, now: float) -> None:
+        """Take the answer, and every record on the shelf it could still be.
+
+        The likeliest is what names the journal and what the sinks are told.
+        Every candidate's tracklist is journaled, though, because the playhead
+        is reasoning with all of them until one is left.
+        """
+        match = matches[0]
         # A new conclusion about what is playing. Anything still out on the
         # network was asked about the old one.
         self._generation.bump()
@@ -254,11 +261,12 @@ class Album:
         )
         # Once per release per journal: the tracklist in force is what the
         # whole timing model rests on, and it is all a replay needs.
-        journal.write_once(
-            match.release.discogs_id,
-            entries.CollectionRelease(**as_entry(match.release)),
-        )
-        self._playhead.seed(match, ident, now=now)
+        for candidate in matches:
+            journal.write_once(
+                candidate.release.discogs_id,
+                entries.CollectionRelease(**as_entry(candidate.release)),
+            )
+        self._playhead.seed(matches, ident, now=now)
         journal.write(
             entries.IdentifyAccepted(
                 release_id=match.release.discogs_id,
@@ -286,7 +294,7 @@ class Album:
                 now, corrects=context_before is not None
             )
         elif context_before is not None:
-            self._playhead.verified_same = context_before
+            self._playhead.mark_verified(context_before)
 
     # -- unrecognized records -------------------------------------------------
 
@@ -592,8 +600,7 @@ class Album:
         # With no timing model every resume is VERIFY, so honouring it would
         # silence the rest of the side.
         if result is ResumeVerdict.VERIFY and (
-            not self._playhead.duration_known()
-            or self._playhead.verified_same != self._playhead.context()
+            not self._playhead.duration_known() or not self._playhead.verified_here()
         ):
             self._identify.schedule(now, "verify")
         elif interrupted is not None:
@@ -657,7 +664,7 @@ class Album:
         if context_before is not None:
             # The fingerprint just confirmed the new track: further
             # ambiguous resumes on it are same-track without asking again.
-            self._playhead.verified_same = self._playhead.context()
+            self._playhead.mark_verified(self._playhead.context())
         await self._flush_pending_gap(now)
         return True
 

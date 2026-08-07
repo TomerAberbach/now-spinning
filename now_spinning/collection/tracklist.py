@@ -34,9 +34,10 @@ def parse_duration_ms(duration: str | None) -> int | None:
 def build_tracks(raw_tracklist: list[dict[str, Any]]) -> tuple[Track, ...]:
     """Convert raw Discogs tracklist entries into :class:`Track` objects.
 
-    Each ``entry`` exposes ``position``, ``title``, and an optional ``duration``
-    (the shape Discogs serves, also easy to build in examples). Headings and
-    index tracks (blank position) are skipped.
+    Each ``entry`` exposes ``position``, ``title``, an optional ``duration``
+    and any ``artists`` credited to the track itself (the shape Discogs
+    serves, also easy to build in examples). Headings and index tracks (blank
+    position) are skipped.
     """
     tracks: list[Track] = []
     index = 0
@@ -52,6 +53,7 @@ def build_tracks(raw_tracklist: list[dict[str, Any]]) -> tuple[Track, ...]:
                 index=index,
                 title=title,
                 duration_ms=parse_duration_ms(entry.get("duration")),
+                artists=tuple(entry.get("artists") or ()),
             )
         )
     return tuple(tracks)

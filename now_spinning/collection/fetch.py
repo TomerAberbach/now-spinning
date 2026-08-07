@@ -33,7 +33,7 @@ from ..config import DiscogsConfig
 from ..identify.identification import Identification
 from ..journal import entries
 from ..thread import to_thread
-from .collection import Collection, InMemoryCollection, Match
+from .collection import Collection, InMemoryCollection, Matches
 from .release import Release, TrackRef
 from .source import ReleaseSource
 
@@ -94,7 +94,7 @@ class FetchingCollection(Collection):
         threshold: float,
         *,
         prefer: TrackRef | None = None,
-    ) -> Match | None:
+    ) -> Matches:
         return self._current.match(ident, threshold, prefer=prefer)
 
     def observe_duration(

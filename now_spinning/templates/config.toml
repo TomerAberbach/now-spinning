@@ -72,7 +72,7 @@ timeout_s = 15.0
 # re-fetch (e.g. after editing durations on Discogs).
 min_additions_interval_s = 3600.0
 durations_cache_path = "durations_cache.json"  # observed track durations
-min_match_ratio = 0.7   # difflib ratio floor for accepting a track match
+min_match_ratio = 0.8   # difflib ratio floor for a track title match
 
 [webhook]
 # POST every playback event to `url`. With it off, no webhook runs and nothing

@@ -48,6 +48,12 @@ class Track:
     index: int  # 1-based index within the whole tracklist
     title: str
     duration_ms: int | None = None  # None when Discogs leaves it blank
+    # Who Discogs credits this track to, where that is not the release's own
+    # credit. Empty on a record by one artist, and filled in on exactly the
+    # records where the release credit misleads: a soundtrack is credited to
+    # its composer while each cue is credited to the singers on it, which is
+    # who the identifier names.
+    artists: tuple[str, ...] = ()
     # Read off the position rather than stored beside it: two copies of the
     # same fact drift, and a hand-built example drifts them silently.
     side: str = field(init=False)
@@ -101,6 +107,7 @@ def as_entry(release: Release) -> dict[str, Any]:
                 "index": track.index,
                 "title": track.title,
                 "duration_ms": track.duration_ms,
+                "artists": list(track.artists),
             }
             for track in release.tracks
         ),
@@ -126,6 +133,7 @@ def from_entry(entry: dict[str, Any]) -> Release:
                 index=track["index"],
                 title=track["title"],
                 duration_ms=track["duration_ms"],
+                artists=tuple(track.get("artists") or ()),
             )
             for track in tracklist
         ),

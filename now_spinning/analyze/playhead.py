@@ -9,11 +9,12 @@ drop), it flags a re-identify for a fresh call.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 
 from .. import journal
-from ..collection.collection import Match
+from ..collection.collection import Matches
 from ..collection.release import Release, Track, TrackRef
 from ..identify.identification import Identification
 from ..journal import entries
@@ -112,18 +113,128 @@ class ResumeVerdict(Enum):
     REIDENTIFY = auto()  # no/diverged context; an identification is required
 
 
-class Playhead:
+class Playhead(ABC):
+    """Where the needle is, as everything above the tracklist asks it.
+
+    One interface over two implementations: one release's tracklist, and
+    several of them held together until what plays next settles which was
+    right. A caller depends on this and never on which of them it was handed,
+    so nothing above carries a branch for a record the collection could not
+    tell apart.
+    """
+
+    @property
+    @abstractmethod
+    def now_playing(self) -> NowPlaying | None:
+        """The track being played, as the likeliest reading has it."""
+        ...
+
+    @property
+    @abstractmethod
+    def settled(self) -> bool:
+        """Whether one reading is left, so what it says can be relied on.
+
+        False while several readings survive: the snapshot is still the
+        likeliest of them, but nothing may be written down against it.
+        """
+        ...
+
+    @abstractmethod
+    def seed(self, matches: Matches, ident: Identification, *, now: float) -> None:
+        """Take an identification as the anchor, from what it could be.
+
+        ``matches`` is likeliest first. An implementation that follows one
+        release takes the first and drops the rest.
+        """
+        ...
+
+    @abstractmethod
+    def playhead_ms(self, *, now: float) -> int:
+        """How far into the current track the needle is."""
+        ...
+
+    @abstractmethod
+    def near_track_end(self, *, now: float) -> bool:
+        """Whether the needle is near enough the track's end to arm the
+        looser gap rule."""
+        ...
+
+    @abstractmethod
+    def at_end_of_side(self, *, now: float) -> bool:
+        """Whether the side's last track has played out."""
+        ...
+
+    @abstractmethod
+    def context(self) -> TrackRef | None:
+        """Which track the needle is on."""
+        ...
+
+    @abstractmethod
+    def next_context(self) -> TrackRef | None:
+        """Which track follows it."""
+        ...
+
+    @abstractmethod
+    def duration_known(self) -> bool:
+        """Whether the current track has a duration to time against."""
+        ...
+
+    @abstractmethod
+    def advance_on_resume(self, *, now: float) -> ResumeVerdict:
+        """What music returning after a gap means for the playhead."""
+        ...
+
+    @abstractmethod
+    def mark_verified(self, ref: TrackRef | None) -> None:
+        """Record that a fingerprint confirmed the needle is on ``ref``."""
+        ...
+
+    @abstractmethod
+    def verified_here(self) -> bool:
+        """Whether a fingerprint confirmed the track the needle is on now."""
+        ...
+
+    @abstractmethod
+    def reset(self) -> None:
+        """Forget where the needle was; nothing is playing."""
+        ...
+
+    @abstractmethod
+    def current_snapshot(self, *, now: float) -> NowPlayingSnapshot | None:
+        """What the sinks are told is playing, advanced to ``now``."""
+        ...
+
+
+class ReleasePlayhead(Playhead):
+    """The needle's position in one release's tracklist."""
+
     def __init__(self):
-        self.now_playing: NowPlaying | None = None
+        self._now_playing: NowPlaying | None = None
         # The track a fingerprint last confirmed the playhead was already on.
         # Further ambiguous resumes on that track are same-track without
         # asking again.
-        self.verified_same: TrackRef | None = None
+        self._verified_same: TrackRef | None = None
+
+    @property
+    def now_playing(self) -> NowPlaying | None:
+        return self._now_playing
+
+    @property
+    def settled(self) -> bool:
+        """One release's tracklist is one reading, so always."""
+        return True
+
+    def mark_verified(self, ref: TrackRef | None) -> None:
+        self._verified_same = ref
+
+    def verified_here(self) -> bool:
+        return self._verified_same is not None and self._verified_same == self.context()
 
     # -- seeding from an identification ---------------------------------------
 
-    def seed(self, match: Match, ident: Identification, *, now: float) -> NowPlaying:
+    def seed(self, matches: Matches, ident: Identification, *, now: float) -> None:
         """Establish the current track from a match, seeding the playhead."""
+        match = matches[0]
         offset = ident.play_offset_ms or 0
         track = match.track
         duration_seeded = False
@@ -135,7 +246,7 @@ class Playhead:
             # release's own tracklist stays as Discogs published it.
             track = replace(track, duration_ms=ident.duration_ms)
             duration_seeded = True
-        self.now_playing = NowPlaying(
+        self._now_playing = NowPlaying(
             release=match.release,
             track=track,
             # Treat the start of the track as "now minus how far in the
@@ -150,25 +261,24 @@ class Playhead:
                 release_id=match.release.discogs_id,
                 position=track.position,
                 title=track.title,
-                started_at=round(self.now_playing.started_at, 3),
+                started_at=round(self._now_playing.started_at, 3),
                 duration_ms=track.duration_ms,
                 duration_source=_duration_source(track.duration_ms, duration_seeded),
             )
         )
-        return self.now_playing
 
     # -- queries --------------------------------------------------------------
 
     def playhead_ms(self, *, now: float) -> int:
-        if self.now_playing is None:
+        if self._now_playing is None:
             return 0
-        return max(0, int((now - self.now_playing.started_at) * 1000))
+        return max(0, int((now - self._now_playing.started_at) * 1000))
 
     def near_track_end(self, *, now: float) -> bool:
         """True once the playhead is close to the track's expected end."""
-        if self.now_playing is None:
+        if self._now_playing is None:
             return False
-        duration = self.now_playing.track.duration_ms
+        duration = self._now_playing.track.duration_ms
         if duration is None:
             return False
         return self.playhead_ms(now=now) >= duration * _NEAR_END_FRACTION
@@ -182,21 +292,21 @@ class Playhead:
         the track's end, unless the duration is unknown, when the whole track
         counts.
         """
-        if self.now_playing is None:
+        if self._now_playing is None:
             return False
-        release = self.now_playing.release
-        side_tracks = release.tracks_on_side(self.now_playing.track.side)
-        if not side_tracks or self.now_playing.track.index != side_tracks[-1].index:
+        release = self._now_playing.release
+        side_tracks = release.tracks_on_side(self._now_playing.track.side)
+        if not side_tracks or self._now_playing.track.index != side_tracks[-1].index:
             return False
-        if self.now_playing.track.duration_ms is None:
+        if self._now_playing.track.duration_ms is None:
             return True
         return self.near_track_end(now=now)
 
     def context(self) -> TrackRef | None:
         """Where the playhead has the needle, if anywhere."""
-        if self.now_playing is None:
+        if self._now_playing is None:
             return None
-        return self.now_playing.release.ref(self.now_playing.track)
+        return self._now_playing.release.ref(self._now_playing.track)
 
     def next_context(self) -> TrackRef | None:
         """Where the needle would be one track on: what an ambiguous
@@ -211,37 +321,37 @@ class Playhead:
         check are all disarmed, which is a question about the playhead rather
         than about a track someone went and fetched.
         """
-        return self.now_playing is not None and (
-            self.now_playing.track.duration_ms is not None
+        return self._now_playing is not None and (
+            self._now_playing.track.duration_ms is not None
         )
 
     # -- advancing ------------------------------------------------------------
 
     def advance_on_resume(self, *, now: float) -> ResumeVerdict:
         """Judge a resume after a gap; advance when confident."""
-        if self.now_playing is None:
+        if self._now_playing is None:
             return ResumeVerdict.REIDENTIFY
-        track = self.now_playing.track
+        track = self._now_playing.track
         if track.duration_ms is None:
             # No timing model to judge against: let an identification arbitrate.
             return ResumeVerdict.VERIFY
-        elapsed_ms = (now - self.now_playing.started_at) * 1000.0
+        elapsed_ms = (now - self._now_playing.started_at) * 1000.0
         if elapsed_ms < track.duration_ms * _RESUME_MIN_PLAYED_FRACTION:
             # Well before the track's expected end: a quiet bridge.
             return ResumeVerdict.SAME_TRACK
         if elapsed_ms < track.duration_ms * _RESUME_CONFIDENT_FRACTION:
             return ResumeVerdict.VERIFY
-        if self.now_playing.duration_seeded:
+        if self._now_playing.duration_seeded:
             return ResumeVerdict.VERIFY_BOUNDARY
-        nxt = self.now_playing.release.track_after(self.now_playing.track)
+        nxt = self._now_playing.release.track_after(self._now_playing.track)
         if nxt is None:
             # Past the last track: the playhead has left the side; re-identify.
             return ResumeVerdict.REIDENTIFY
         # A local advance is not an identification: the previous track's
         # fingerprint_id/match_similarity would be stale in the payload. Null until
         # an identification confirms this track.
-        self.now_playing = replace(
-            self.now_playing,
+        self._now_playing = replace(
+            self._now_playing,
             track=nxt,
             started_at=now,
             fingerprint_id=None,
@@ -251,17 +361,17 @@ class Playhead:
         return ResumeVerdict.ADVANCED
 
     def reset(self) -> None:
-        self.now_playing = None
-        self.verified_same = None
+        self._now_playing = None
+        self._verified_same = None
 
     def current_snapshot(self, *, now: float) -> NowPlayingSnapshot | None:
         """A snapshot with the playhead advanced to ``now``."""
-        if self.now_playing is None:
+        if self._now_playing is None:
             return None
         offset = self.playhead_ms(now=now)
-        duration = self.now_playing.track.duration_ms
+        duration = self._now_playing.track.duration_ms
         if duration is not None:
             # The local playhead keeps advancing after playback halts (run-out,
             # stopped); never report past the track's end.
             offset = min(offset, duration)
-        return self.now_playing.snapshot(play_offset_ms=offset)
+        return self._now_playing.snapshot(play_offset_ms=offset)

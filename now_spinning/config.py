@@ -213,7 +213,7 @@ class DiscogsConfig(BaseModel):
     # Observed track durations measured from played sessions; fills
     # duration-less tracklists and feeds the mismatch report.
     durations_cache_path: Path = Path("durations_cache.json")
-    min_match_ratio: float = 0.7  # difflib ratio floor for a track match
+    min_match_ratio: float = 0.8  # difflib ratio floor for a track title match
 
     @model_validator(mode="after")
     def fold_legacy_username(self) -> DiscogsConfig:

@@ -499,6 +499,30 @@ docs/                # everything readme.md's "Docs" section links out to:
   short or noisy gaps the strict rules miss. A playhead overrunning the track's
   duration with no gap detected (a segue) triggers one re-identify per track
   (`max_overrun_s`). Don't add per-frame or periodic re-identification.
+- **The fuzzy match is on the title; the artist only ranks the titles that clear
+  it** (`collection/collection.py`). A record's two credits disagree constantly:
+  Discogs credits a soundtrack to its composer and the identifier credits each
+  cue to the singers on it. Averaging the two both admitted a title naming no
+  track on the tracklist, on the strength of an exact composer credit, and
+  rejected an exact title at confidence 100 whose performers the release does
+  not name — the same side of the same record, both ways.
+- **A match is every reading it could be, and the playhead narrows them**
+  (`collection/collection.py`'s `Matches`, `analyze/settling.py`). One recording
+  pressed on two records that are both on the shelf gives the collection nothing
+  to choose with, and the identifier cannot help: it names recordings, not
+  pressings. So `match` answers with one reading per release, likeliest first,
+  and `SettlingPlayhead` holds them until a track only one of them has settles
+  it. **One reading per release, never two of one record**: a title variant is
+  scored against its base title on purpose, so a record with the studio takes on
+  one side and the live takes on the other ties every track with its twin, and
+  holding those apart leaves it permanently undecided with nothing able to
+  decide it. Above the playhead nothing learns a record was ever in doubt: the
+  ABC answers as the likeliest reading. Two rules follow. An unsettled resume is
+  never advanced locally — it returns `REIDENTIFY`, because advancing reads a
+  tracklist and which one is the question — and it gives up after
+  `_MAX_UNSETTLED_BOUNDARIES`, or two releases sharing several titles would
+  spend an identify call at every boundary left in the side. And `settled` is
+  what says whether anything may be written down against the reading.
 - **Weak acceptance must be reachable from the playhead**
   (`analyze/acceptance.py`): `min_confidence_in_collection` lets a match below
   the full bar through on the strength of owning the record, but that only
