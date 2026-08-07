@@ -14,6 +14,11 @@ identification settles where the held entries land: the same file when the
 side follows the one before it on the same record, a new one for anything
 else — a different record, a side out of order, or nothing identified at all.
 
+A side put on again is told from one resumed by where in it the needle
+landed. Coming back to the track the file had reached, or a later one, is a
+lift and a re-drop. Landing earlier is the side being played again, which is
+the next playthrough and so the next file.
+
 Files are named ``<timestamp>-<artist>-<title>.jsonl``. The timestamp leads so
 that lexical order stays chronological for :func:`prune`, and a file whose
 record is not yet known carries the timestamp alone until the first
@@ -54,16 +59,17 @@ _PLACEMENT_TIMEOUT_S = 240.0
 class NamedRecord:
     """What a journal is told is playing.
 
-    Not a release: a journal names a file and tells one record's sides apart,
-    and needs exactly this much to do it. Taking a release instead would have
-    the package everything imports depend on the one that fetches from
-    Discogs, for four scalars.
+    Not a release: a journal names a file and tells one record's sides apart
+    and one playthrough of a side from the next, and needs exactly this much
+    to do it. Taking a release instead would have the package everything
+    imports depend on the one that fetches from Discogs, for five scalars.
     """
 
     release_id: int
     artist: str
     title: str
     side: str
+    track_index: int
 
 
 def slug(record: NamedRecord) -> str:
@@ -117,6 +123,24 @@ def _side_step(previous: str, side: str) -> int | None:
     return ord(side) - ord(previous)
 
 
+@dataclass(frozen=True)
+class _Continue:
+    """The held entries belong in the file already open."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class _Split:
+    """They belong in a new one."""
+
+    reason: str
+
+
+# Where a needle drop's entries land, and what to record as the cause.
+_Placement = _Continue | _Split
+
+
 class JournalSegmenter:
     """Which journal file each entry belongs in."""
 
@@ -141,6 +165,9 @@ class JournalSegmenter:
         # The record the open file holds, and the last side of it played.
         self._release_id: int | None = None
         self._side: str | None = None
+        # How far into the side this file has got, so a re-drop is told from
+        # the side being played again.
+        self._track_index: int | None = None
         self._named = False
         # A side played into the open file without ever being identified, so
         # the file is spoken for even though no release claims it.
@@ -170,17 +197,20 @@ class JournalSegmenter:
         """Settle a hold now that what is playing has been named."""
         if self._held_since is not None:
             self._held_since = None
-            reason = self._verdict(playing)
-            if reason is None:
-                self._split(playing, reason="different_record")
-            else:
-                # After the held entries: the decision follows its evidence.
-                self._journal.commit()
-                self._journal.write(
-                    entries.JournalContinued(reason=reason, side=playing.side or None)
-                )
+            match self._verdict(playing):
+                case _Split(reason=reason):
+                    self._split(playing, reason=reason)
+                case _Continue(reason=reason):
+                    # After the held entries: the decision follows its evidence.
+                    self._journal.commit()
+                    self._journal.write(
+                        entries.JournalContinued(
+                            reason=reason, side=playing.side or None
+                        )
+                    )
         self._release_id = playing.release_id
         self._side = playing.side
+        self._track_index = playing.track_index
         self._holds_unnamed = False
         if not self._named:
             self._name_for(playing)
@@ -224,20 +254,29 @@ class JournalSegmenter:
 
     # -- internals ------------------------------------------------------------
 
-    def _verdict(self, playing: NamedRecord) -> str | None:
-        """Why the held entries belong in the open file, or None if they don't."""
+    def _verdict(self, playing: NamedRecord) -> _Placement:
+        """Where a needle drop's held entries belong, and why."""
         if self._release_id is None:
             # Nothing has been identified into this file yet, so it is this
             # record's file — unless a side nobody could name already has it.
-            return None if self._holds_unnamed else "first_record"
+            if self._holds_unnamed:
+                return _Split("different_record")
+            return _Continue("first_record")
         if self._release_id != playing.release_id:
-            return None
+            return _Split("different_record")
         step = _side_step(self._side or "", playing.side)
         if step == 0:
-            # The needle came back to the side it left: a lift long enough to
-            # settle to idle, not a new record.
-            return "same_side"
-        return "next_side" if step == 1 else None
+            if (
+                self._track_index is not None
+                and playing.track_index < self._track_index
+            ):
+                # Behind where this file's side had got to: the side is being
+                # played again, and a playthrough is what a file holds.
+                return _Split("restarted")
+            # The needle came back to the side it left, at or past where it
+            # left off: a lift long enough to settle to idle, not a new record.
+            return _Continue("same_side")
+        return _Continue("next_side") if step == 1 else _Split("different_record")
 
     def _split(self, playing: NamedRecord | None = None, *, reason: str) -> None:
         prune(self._directory, self._keep - 1)
@@ -251,6 +290,7 @@ class JournalSegmenter:
         )
         self._release_id = None
         self._side = None
+        self._track_index = None
         self._named = playing is not None
         self._holds_unnamed = playing is None
 

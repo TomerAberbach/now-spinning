@@ -91,15 +91,16 @@ crosses idle exactly like putting a different record on, and telling the two
 apart takes an identification of what plays next. So a needle drop holds the
 journal, and the identification settles where the held entries land:
 
-| what plays next                                                          | where its entries go            |
-| ------------------------------------------------------------------------ | ------------------------------- |
-| the next side of the same record                                         | the open file (`next_side`)     |
-| the same side again, after a needle lifted long enough to settle to idle | the open file (`same_side`)     |
-| the first record identified into the file                                | the open file (`first_record`)  |
-| an onset that never became music                                         | the open file (`false_start`)   |
-| a different record                                                       | a new file (`different_record`) |
-| a side out of order, side A after side B                                 | a new file (`different_record`) |
-| a side nothing could identify                                            | a new file (`unidentified`)     |
+| what plays next                                                  | where its entries go            |
+| ---------------------------------------------------------------- | ------------------------------- |
+| the next side of the same record                                 | the open file (`next_side`)     |
+| the same side again, at or past where the file's side had got to | the open file (`same_side`)     |
+| the first record identified into the file                        | the open file (`first_record`)  |
+| an onset that never became music                                 | the open file (`false_start`)   |
+| a different record                                               | a new file (`different_record`) |
+| a side out of order, side A after side B                         | a new file (`different_record`) |
+| the same side again, behind where the file's side had got to     | a new file (`restarted`)        |
+| a side nothing could identify                                    | a new file (`unidentified`)     |
 
 The reason appears on `journal.continued` or `journal.split`. Identification
 says when it has given up, and that is what settles a hold as `unidentified`. A

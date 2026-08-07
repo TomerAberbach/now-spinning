@@ -199,6 +199,7 @@ class Album:
                 artist=match.release.artist,
                 title=match.release.title,
                 side=match.track.side,
+                track_index=match.track.index,
             )
         )
         # Once per release per journal: the tracklist in force is what the

@@ -270,10 +270,12 @@ docs/                # everything readme.md's "Docs" section links out to:
   side A crosses idle like a different record going on, and only what plays next
   distinguishes them. So a needle drop **holds** the journal, and the
   identification settles where the held entries land. The open file takes the
-  next side, the same side again, or an onset that never became music. A new one
-  takes a different record, a side out of order, or a side nothing could
-  identify. A hold outlasting the identify attempts settles as unidentified, so
-  a crash loses at most that. `t` keeps one origin across every file of a
+  next side, a re-drop at or past where the side had got to, or an onset that
+  never became music. A new one takes a different record, a side out of order, a
+  side nothing could identify, or a re-drop behind where the side had got to,
+  since a side put on again is the next playthrough and a playthrough is what a
+  file holds. A hold outlasting the identify attempts settles as unidentified,
+  so a crash loses at most that. `t` keeps one origin across every file of a
   process, because an entry's own `clip_start_t` must stay comparable with the
   `t` beside it, while `seq` restarts per file. Files lead with their timestamp
   so `prune` can sort them chronologically. `prune` deletes unnamed journals

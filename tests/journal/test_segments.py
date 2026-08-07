@@ -28,6 +28,18 @@ UNTOLD = Release(
     artist="Sault",
     tracks=(Track("A1", 1, "Wildfires", 180_000),),
 )
+# Several tracks to a side, so a re-drop can land ahead of or behind where
+# the needle left off.
+LONG_SIDE = Release(
+    discogs_id=4,
+    title="Long Side",
+    artist="A Band",
+    tracks=(
+        Track("A1", 1, "One", 200_000),
+        Track("A2", 2, "Two", 200_000),
+        Track("A3", 3, "Three", 200_000),
+    ),
+)
 # A CD-style tracklist: bare numbers, so no side letters to compare.
 SIDELESS = Release(
     discogs_id=3,
@@ -69,6 +81,7 @@ def playing(release: Release, position: str) -> journal.NamedRecord:
         artist=release.artist,
         title=release.title,
         side=track(release, position).side,
+        track_index=track(release, position).index,
     )
 
 
@@ -112,6 +125,36 @@ def test_the_same_side_again_continues_the_same_file(tmp_path: Path) -> None:
 
     plays(MARBLED, "A1")
     assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
+
+
+def test_a_side_played_again_starts_a_new_file(tmp_path: Path) -> None:
+    """A journal holds one playthrough, and the top of the side starts one."""
+    a_journal(tmp_path)
+    plays(LONG_SIDE, "A1")
+    journal.playback_ended(played=True)
+    plays(LONG_SIDE, "A3")  # the side runs on
+    journal.playback_ended(played=True)
+
+    plays(LONG_SIDE, "A1")  # and is put on again
+
+    assert journals(tmp_path) == [
+        "20260728-210000-a-band-long-side.jsonl",
+        "20260728-210100-a-band-long-side.jsonl",
+    ]
+
+
+def test_a_re_drop_further_into_the_side_continues_the_same_file(
+    tmp_path: Path,
+) -> None:
+    # A lift and a re-drop where the needle left off, or past it: the same
+    # playthrough, however long the lift lasted.
+    a_journal(tmp_path)
+    plays(LONG_SIDE, "A1")
+    journal.playback_ended(played=True)
+
+    plays(LONG_SIDE, "A3")
+
+    assert journals(tmp_path) == ["20260728-210000-a-band-long-side.jsonl"]
 
 
 def test_a_different_record_starts_a_new_file(tmp_path: Path) -> None:
@@ -294,6 +337,7 @@ def test_a_slug_survives_punctuation_and_length() -> None:
             artist=release.artist,
             title=release.title,
             side="A",
+            track_index=1,
         )
     )
     assert name.startswith("sun-ra-his-solar-myth-arkestra-ho-deluxe")
