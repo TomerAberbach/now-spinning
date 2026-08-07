@@ -45,13 +45,17 @@ def service_unit(config_path: Path) -> str:
     ``PATH`` alone, and systemd starts with a ``PATH`` of its own.
 
     The paths in ``ExecStart`` are quoted, because systemd splits that line on
-    whitespace and an install directory may contain a space.
+    whitespace and an install directory may contain a space. ``WorkingDirectory``
+    is not, because systemd takes the rest of that line as one path and would
+    read the quotes as part of it.
     """
     template = (_TEMPLATE_DIR / "now-spinning.service").read_text(encoding="utf-8")
+    resolved = config_path.resolve()
     return (
         template.replace("@USER@", getpass.getuser())
         .replace("@EXECUTABLE@", _console_script())
-        .replace("@CONFIG@", shlex.quote(str(config_path.resolve())))
+        .replace("@WORKDIR@", str(resolved.parent))
+        .replace("@CONFIG@", shlex.quote(str(resolved)))
     )
 
 

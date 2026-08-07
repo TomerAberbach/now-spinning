@@ -58,7 +58,26 @@ def test_a_config_path_with_a_space_stays_one_argument(tmp_path: Path) -> None:
     assert _exec_start(unit)[-1] == str(config)
 
 
+def test_the_unit_runs_from_the_install_directory(tmp_path: Path) -> None:
+    unit = service_unit(tmp_path / "config.toml")
+
+    assert _setting(unit, "WorkingDirectory") == str(tmp_path)
+
+
+def test_an_install_directory_with_a_space_is_left_unquoted(tmp_path: Path) -> None:
+    install = tmp_path / "my configs"
+
+    unit = service_unit(install / "config.toml")
+
+    assert _setting(unit, "WorkingDirectory") == str(install)
+
+
 def _exec_start(unit: str) -> list[str]:
     """The unit's ExecStart, split the way systemd splits it."""
-    [line] = [line for line in unit.splitlines() if line.startswith("ExecStart=")]
-    return shlex.split(line.removeprefix("ExecStart="))
+    return shlex.split(_setting(unit, "ExecStart"))
+
+
+def _setting(unit: str, name: str) -> str:
+    """The unit's ``name=`` value, taken the way systemd takes a whole line."""
+    [line] = [line for line in unit.splitlines() if line.startswith(f"{name}=")]
+    return line.removeprefix(f"{name}=")

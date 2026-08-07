@@ -192,10 +192,14 @@ docs/                # everything readme.md's "Docs" section links out to:
   run from and no working directory to resolve against: a relative path in the
   config (a cache, the journal directory) is resolved against the config file's
   own directory, and the secrets are read from the `.env` beside it rather than
-  from an ambient one. So the service unit needs no `WorkingDirectory`, an
-  upgrade touches nothing the user owns, and a new path setting must be rooted
-  there like the others. A path setting that is already absolute is left where
-  it points, so rooting every one of them is safe.
+  from an ambient one. So nothing of ours reads a working directory, an upgrade
+  touches nothing the user owns, and a new path setting must be rooted there
+  like the others. A path setting that is already absolute is left where it
+  points, so rooting every one of them is safe. The unit still sets
+  `WorkingDirectory` to that directory, for `lgpio`: it creates its notification
+  FIFO under a relative name, and a service started in `/` cannot write there,
+  so every `gpiozero` pin factory fails in turn and the display comes up
+  disabled.
 - **A published release names no dependency by URL** (`pyproject.toml`). PyPI
   rejects that metadata, on PEP 440's rule that a public index should not serve
   direct references, so the panel drivers cannot come from Waveshare's repo, the

@@ -19,11 +19,18 @@ WatchdogSec=60
 TimeoutStartSec=60
 # A backstop, not a working limit: the ring buffer and caches are all bounded.
 MemoryMax=512M
-# `now-spinning service-unit` fills in the user, the executable and the config
-# path from the install it was run from. The user must be in the "audio" group.
+# `now-spinning service-unit` fills in the user, the executable, the install
+# directory and the config path from the install it was run from. The user must
+# be in the "audio" group.
 User=@USER@
-# The caches and the journals are resolved against the config file, so the
-# service needs no working directory of its own.
+# The caches and the journals are resolved against the config file, so nothing
+# of ours reads this. lgpio does: it creates its notification FIFO under a
+# relative name, so without this the service starts in "/", where the user
+# cannot write, and every gpiozero pin factory fails in turn until the e-ink
+# display comes up disabled. The install directory is owned by the user the
+# service runs as. systemd takes the rest of the line as the path, so a
+# directory containing a space needs no quoting here, unlike in ExecStart.
+WorkingDirectory=@WORKDIR@
 ExecStart=@EXECUTABLE@ --config @CONFIG@
 Restart=always
 RestartSec=5

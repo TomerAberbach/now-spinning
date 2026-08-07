@@ -139,7 +139,11 @@ now-spinning -v --file session.wav
 
 `service-unit` prints a systemd unit naming the user, the executable and the
 config directory of the install it is run from. The config path in it is
-absolute, so the service starts from anywhere. From the config directory:
+absolute, so the service starts from anywhere. It runs from the install
+directory even so, because `lgpio` creates its notification FIFO under a
+relative name, and a service started in `/` cannot write there. Without it every
+`gpiozero` pin factory fails in turn and the panel comes up disabled. From the
+config directory:
 
 ```bash
 now-spinning service-unit | sudo tee /etc/systemd/system/now-spinning.service
