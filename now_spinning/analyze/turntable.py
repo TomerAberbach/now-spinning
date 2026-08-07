@@ -412,6 +412,11 @@ class StateMachine:
             # Both read as "not music", including deadband-level groove noise
             # that never crosses the silence threshold, so accumulate from the
             # first such classification and confirm here.
+            #
+            # Both are held to the musicish density too. A long decrescendo
+            # sits in the deadband for its whole length, which the quiet timer
+            # counts as if it were groove noise, and one dip below the floor
+            # then ends the side while the orchestra is still playing.
             quiet_elapsed = self._quiet.elapsed(now)
             if (
                 quiet_elapsed >= cfg.min_run_out_silence_s
@@ -422,6 +427,7 @@ class StateMachine:
             if (
                 quiet_elapsed >= cfg.min_idle_silence_s
                 and not classification.above_floor
+                and self._quiet_music.fraction() <= _QUIET_MUSIC_MAX_FRACTION
             ):
                 return self._to(TurntableState.STOPPED, now)
             return None

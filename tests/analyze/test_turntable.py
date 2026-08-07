@@ -502,3 +502,36 @@ def test_an_ordinary_gap_restarts_the_patience_for_a_side() -> None:
         TurntableState.SILENCE,
         TurntableState.PLAYING,
     ]
+
+
+def test_a_decrescendo_at_end_of_side_does_not_stop_the_side() -> None:
+    # A real session: the last track's long diminuendo sat in the deadband for
+    # eight seconds, which the quiet timer counts as if it were groove noise,
+    # and one dip below the floor ended the side while the orchestra was still
+    # playing and about to swell back to -25 dBFS.
+    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    order = drive(
+        machine,
+        [
+            (MUSIC, 2.0, True),
+            (QUIET_MUSIC, 8.0, True),  # the diminuendo, still playing
+            (SILENCE, 0.2, True),  # one dip to the floor
+            (MUSIC, 4.0, True),  # and the music comes back
+        ],
+    )
+
+    assert order == []
+
+
+def test_a_decrescendo_that_really_ends_still_stops_the_side() -> None:
+    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    order = drive(
+        machine,
+        [
+            (MUSIC, 2.0, True),
+            (QUIET_MUSIC, 8.0, True),
+            (SILENCE, 10.0, True),  # the needle really did lift
+        ],
+    )
+
+    assert TurntableState.STOPPED in order

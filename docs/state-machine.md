@@ -73,7 +73,7 @@ stateDiagram-v2
     playing --> idle: no gap within max_playing_s (3)
     playing --> silence: gap detected (2)
     playing --> run_out_groove: end of side + no music ≥ min_run_out_silence_s + surface noise
-    playing --> stopped: end of side + true silence ≥ min_idle_silence_s
+    playing --> stopped: end of side + true silence ≥ min_idle_silence_s + musicish ≤ 20%
     silence --> playing: sustained music (1) — next track or quiet passage over
     silence --> run_out_groove: end of side + quiet ≥ min_run_out_silence_s + noisy ≥ 50%
     silence --> stopped: quiet ≥ min_idle_silence_s + true silence
@@ -95,8 +95,11 @@ or a lone crackle never reads as playback.
 | deadband gap     | no music frame for `max_gap_silence_s` **and** trailing musicish fraction ≤ 20%                                                                            | gaps whose groove noise never reaches true quiet, without misreading quiet passages  |
 | near-end density | armed at ≥ 80% of the track's expected duration (not on the side's last track): trailing 2.5 s window with ≤ 8% music frames **and** ≤ 20% musicish frames | short/noisy gaps between tight tracks, including ones too loud for the deadband rule |
 
-The end-of-side run-out rule uses the same musicish-fraction gate, so a last
-track's quiet ending doesn't read as the run-out groove.
+Both end-of-side rules use the same musicish-fraction gate, so a last track's
+quiet ending reads as neither the run-out groove nor a stop. A long decrescendo
+sits in the deadband for its whole length, which the quiet timer counts as
+though it were groove noise, so without the gate one dip below the floor ends
+the side while the orchestra is still playing.
 
 **(3) Giving up on an input that never ends**: the states below are entered on a
 level and left only when that level changes, so an unchanging input holds them
