@@ -264,6 +264,7 @@ it and are trusted the same way, so they read as `tracklist`.
 | ----------------------------- | ------- | ------------------------------------------------------------- |
 | `collection.release`          | debug   | `discogs_id`, `artist`, `title`, `tracklist[]`, `cover_image` |
 | `collection.fetched`          | info    | `releases`                                                    |
+| `collection.fetch_requested`  | info    | `signum`                                                      |
 | `collection.fetch_failed`     | warning | `error`                                                       |
 | `collection.additions`        | info    | `added`, `releases[]`                                         |
 | `collection.no_additions`     | info    | —                                                             |

@@ -450,6 +450,11 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
             # no fingerprint leaves the track unidentified once the refusal
             # lifts.
             self._pending = replace(pending, due=now + refusal.retry_after_s)
+            journal.write(
+                entries.IdentifyScheduled(
+                    reason="refused", delay_s=refusal.retry_after_s
+                )
+            )
             return Waiting(until=self._pending.due)
         attempts = pending.attempts + 1
         if attempts >= self._config.identify.max_attempts:
@@ -464,6 +469,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
             _RETRY_MAX_S,
         )
         self._pending = replace(pending, attempts=attempts, due=due)
+        journal.write(entries.IdentifyScheduled(reason="retry", delay_s=due - now))
         return Retrying(attempts=attempts, due=due)
 
     @staticmethod
