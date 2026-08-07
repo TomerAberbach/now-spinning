@@ -287,7 +287,7 @@ class Album:
             # Boundary-to-boundary matches how published durations are cut,
             # and unlike the held gap's onset it can't be dragged early by
             # a quiet tail's false gaps folding into the real one.
-            self._durations.finish_at(now_playing.started_at)
+            self._durations.finish_at(now_playing.started_at, self._playhead.context())
         self._durations.start(now_playing)
 
     async def _poll_identify(self, now: float) -> None:
@@ -492,7 +492,7 @@ class Album:
         if result is ResumeVerdict.ADVANCED:
             # The advance anchors the next track at this resume, and the
             # previous track's span ends at the same boundary.
-            self._durations.finish_at(now)
+            self._durations.finish_at(now, self._playhead.context())
             self._durations.start(self._playhead.now_playing)
         await self._flush_pending_gap(now)
         self._schedule_identify_after_resume(result, now)

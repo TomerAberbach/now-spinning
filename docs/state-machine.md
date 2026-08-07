@@ -257,11 +257,14 @@ Identification itself ("identify once per track, then track locally"):
 
 - Confirmed boundaries also measure durations: fingerprint-anchored track start
   to the next track's anchored start, cached per release/position
-  (`durations_cache.json`). Cached medians fill duration-less tracklists on the
-  next play as trusted durations (sides' last tracks are never measured: run-out
-  anchors under-measure fades; a same-track re-seed that moves the start anchor
-  \> 10 s distrusts the whole span). `--durations-report` lists observations
-  missing from or contradicting Discogs.
+  (`durations_cache.json`). A span the playhead closes on any track but the
+  following one is discarded, because whatever played in between went
+  unidentified inside it and the span timed those tracks too. Cached medians
+  fill duration-less tracklists on the next play as trusted durations (sides'
+  last tracks are never measured: run-out anchors under-measure fades; a
+  same-track re-seed that moves the start anchor > 10 s distrusts the whole
+  span). `--durations-report` lists observations missing from or contradicting
+  Discogs.
 
 - A playhead running `max_overrun_s` past the track's expected end with no gap
   seen means a missed segue: one re-identify per track.

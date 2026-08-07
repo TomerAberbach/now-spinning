@@ -697,6 +697,27 @@ class PlayheadReset(Entry):
 
 
 @dataclass(frozen=True)
+class DurationDiscarded(Entry):
+    """A track's playing time was measured and then thrown away.
+
+    Journaled beside the observations that survive, because a duration that
+    never arrives is otherwise indistinguishable from one nobody measured,
+    and the reasons are what say whether the timing model is working.
+    """
+
+    kind = "duration.discarded"
+    level = logging.DEBUG
+    position: str
+    reason: str  # unanchored | no_boundary | not_the_next_track | implausible
+    observed_ms: int | None = None
+
+    def message(self) -> str:
+        return f"Discarded the time measured for {self.position}" + detail(
+            reason=self.reason, observed_ms=self.observed_ms
+        )
+
+
+@dataclass(frozen=True)
 class DurationObserved(Entry):
     kind = "duration.observed"
     level = logging.DEBUG

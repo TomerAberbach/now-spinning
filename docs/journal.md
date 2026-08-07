@@ -248,6 +248,7 @@ it is small, and it contains fields the parser ignores today.
 | `playhead.resume`                                       | debug          | `result`, `playhead_ms`, `duration_ms`                                            |
 | `playhead.overrun`                                      | info           | `position`, `title`, `playhead_ms`, `duration_ms`, `overrun_s`                    |
 | `playhead.reset`                                        | debug          | —                                                                                 |
+| `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                               |
 | `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                           |
 | `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path`                                                                            |
 

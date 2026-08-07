@@ -518,11 +518,13 @@ docs/                # everything readme.md's "Docs" section links out to:
   its expected end holds both events and lets ACR arbitrate.
 - **Observed durations are measured and cached** (`collection/durations.py`,
   `durations_cache.json`): a fingerprint-anchored track start to the next
-  track's anchored start, handed to the collection when a boundary confirms.
-  Sides' last tracks are excluded, because run-out anchors under-measure fades.
-  Cached medians fill duration-less tracklists on the next play as trusted
-  durations. Where Discogs lists a duration it stays authoritative, and
-  `--durations-report` prints what to fix on Discogs.
+  track's anchored start, handed to the collection when a boundary confirms. A
+  span closing on any track but the following one is discarded, since the tracks
+  skipped over played unmeasured inside it. Sides' last tracks are excluded,
+  because run-out anchors under-measure fades. Cached medians fill duration-less
+  tracklists on the next play as trusted durations. Where Discogs lists a
+  duration it stays authoritative, and `--durations-report` prints what to fix
+  on Discogs.
 - **There is one collection interface, and everything upstream depends only on
   it** (`collection/collection.py`). `Collection` is an ABC; the three
   implementations compose as wrappers,
