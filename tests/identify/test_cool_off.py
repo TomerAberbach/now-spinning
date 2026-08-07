@@ -12,12 +12,14 @@ the next one waits out however long the service asked for.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from now_spinning.collection.collection import Match
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config
 from now_spinning.generation import SessionGeneration
 from now_spinning.identify.identification import Identification
-from now_spinning.identify.scheduler import IdentifyScheduler
+from now_spinning.identify.scheduler import IdentifyScheduler, Resolution
 from tests.fakes import FakeAcrEndpoint, acr_client_against
 
 _QUOTA_EXCEEDED = {"status": {"code": 3003, "msg": "limit exceeded"}}
@@ -25,7 +27,9 @@ _NO_RESULT = {"status": {"code": 1001, "msg": "No result"}}
 
 
 def _scheduler_over(client: object) -> IdentifyScheduler[TrackRef, Match]:
-    async def resolve(ident: Identification, prefer: TrackRef | None) -> Match | None:
+    async def resolve(
+        idents: Sequence[Identification], prefer: TrackRef | None
+    ) -> Resolution[Match] | None:
         return None
 
     def clip(seconds: float) -> bytes:

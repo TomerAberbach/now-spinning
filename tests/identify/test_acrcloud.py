@@ -50,8 +50,9 @@ def test_parse_response_success() -> None:
             ]
         },
     }
-    ident = parse_response(payload)
-    assert ident is not None
+    candidates = parse_response(payload)
+    assert len(candidates) == 1
+    ident = candidates[0]
     assert ident.title == "Test Track"
     assert ident.artist == "Test Artist"
     assert ident.fingerprint_id == "abc123"
@@ -60,12 +61,12 @@ def test_parse_response_success() -> None:
 
 
 def test_parse_response_no_result() -> None:
-    assert parse_response({"status": {"code": 1001, "msg": "No result"}}) is None
+    assert parse_response({"status": {"code": 1001, "msg": "No result"}}) == ()
 
 
 def test_parse_response_empty_music() -> None:
     payload: dict[str, Any] = {"status": {"code": 0}, "metadata": {"music": []}}
-    assert parse_response(payload) is None
+    assert parse_response(payload) == ()
 
 
 @pytest.mark.parametrize(

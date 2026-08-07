@@ -40,9 +40,29 @@ class Identification:
 
 @dataclass(frozen=True)
 class Matched:
-    """The clip was recognized."""
+    """The clip was recognized, as one or more recordings.
 
-    identification: Identification
+    A fingerprint of a dozen seconds of vinyl often names several recordings
+    of the same music: an original pressing, a compilation, and a cue titled
+    something else on a deluxe edition. The service ranks them by its own
+    confidence, which measures the audio and knows nothing about which
+    records are on the shelf, so the ranking is kept rather than resolved
+    here. Whoever owns a collection is what decides between them.
+
+    ``identifications`` is never empty, and is in the order the service
+    ranked them.
+    """
+
+    identifications: tuple[Identification, ...]
+
+    def __post_init__(self) -> None:
+        if not self.identifications:
+            raise ValueError("a match names at least one recording")
+
+    @property
+    def best(self) -> Identification:
+        """The recording the service was most confident of."""
+        return self.identifications[0]
 
 
 @dataclass(frozen=True)

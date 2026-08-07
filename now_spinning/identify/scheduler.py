@@ -23,9 +23,9 @@ from __future__ import annotations
 
 import asyncio
 import traceback
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Generic, TypeAlias, TypeVar, cast
+from typing import Any, Generic, TypeAlias, TypeVar, cast
 
 from .. import journal
 from ..config import Config
@@ -70,9 +70,24 @@ _TASK_BACKSTOP_S = 120.0
 # is running or where it thinks the needle is.
 _Context = TypeVar("_Context")
 _Resolved = TypeVar("_Resolved")
-Resolve: TypeAlias = (
-    "Callable[[Identification, _Context | None], Awaitable[_Resolved | None]]"
-)
+
+
+@dataclass(frozen=True)
+class Resolution(Generic[_Resolved]):
+    """What a lookup made of a clip's candidates, and which one it took.
+
+    The identifier ranks candidates on the audio, and the lookup may take
+    one it ranked lower. Everything the answer is anchored by — the play
+    offset, the duration, the confidence — is the taken candidate's, so it
+    travels beside what the lookup produced rather than being re-derived
+    from the ranking.
+    """
+
+    identification: Identification
+    resolved: _Resolved
+
+
+Resolve: TypeAlias = "Callable[[Sequence[Identification], _Context | None], Awaitable[Resolution[_Resolved] | None]]"  # noqa: E501
 
 
 @dataclass(frozen=True)
@@ -94,7 +109,7 @@ class PendingIdentify:
 class _InFlight:
     """An identification out on the network, and what it was asked about."""
 
-    task: asyncio.Task[tuple[IdentifyOutcome, object | None]]
+    task: asyncio.Task[tuple[IdentifyOutcome, Resolution[Any] | None]]
     attempt: int
     captured_at: float
     generation: int
@@ -131,16 +146,30 @@ Rejection = Retrying | GaveUp | Waiting
 class IdentifyAnswer(Generic[_Resolved]):
     """What came back, and what it was asked about.
 
-    ``resolved`` is whatever the caller's own lookup made of the fingerprint;
-    the schedule carries it without reading it. ``captured_at`` is the only
-    correct anchor for anything the answer places in time — the moment it
-    arrived is a round trip too late.
+    ``ident`` is the recording the answer is about: the one the lookup took,
+    or the identifier's own first where it took none. ``resolved`` is
+    whatever the lookup made of it; the schedule carries it without reading
+    it. ``candidates`` is every recording the clip was recognized as, for a
+    caller that keeps the answer for a second look against a collection that
+    has since grown. ``captured_at`` is the only correct anchor for anything
+    the answer places in time — the moment it arrived is a round trip too
+    late.
     """
 
     ident: Identification | None
     resolved: _Resolved | None
+    candidates: tuple[Identification, ...]
     attempt: int
     captured_at: float
+
+
+def _candidate(
+    outcome: IdentifyOutcome, resolution: Resolution[Any] | None
+) -> Identification | None:
+    """Which recording an answer is about, if it is about one at all."""
+    if resolution is not None:
+        return resolution.identification
+    return outcome.best if isinstance(outcome, Matched) else None
 
 
 class IdentifyScheduler(Generic[_Context, _Resolved]):
@@ -348,18 +377,20 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
 
     async def _ask(
         self, wav: bytes, prefer: _Context | None
-    ) -> tuple[IdentifyOutcome, _Resolved | None]:
+    ) -> tuple[IdentifyOutcome, Resolution[_Resolved] | None]:
         """The whole round trip: fingerprint the clip, then resolve it.
 
         Both halves are slow, one on the network and one a fuzzy match over
         the collection, and neither touches anything the loop owns. Only a
-        clip that was recognized is worth resolving.
+        clip that was recognized is worth resolving, and every candidate it
+        was recognized as goes to the lookup: which of them is the record on
+        the platter is a question about the shelf, not about the audio.
         """
         outcome = await asyncio.wait_for(
             self._identifier.identify(wav), _TASK_BACKSTOP_S
         )
         if isinstance(outcome, Matched):
-            return outcome, await self._resolve(outcome.identification, prefer)
+            return outcome, await self._resolve(outcome.identifications, prefer)
         return outcome, None
 
     # -- coming back -----------------------------------------------------------
@@ -415,9 +446,17 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
             # and what it means for the caller's held events are both settled
             # when the answer is book-kept.
             self._refusal = outcome
+        resolution = cast("Resolution[_Resolved] | None", resolved)
         return IdentifyAnswer(
-            ident=outcome.identification if isinstance(outcome, Matched) else None,
-            resolved=cast("_Resolved | None", resolved),
+            # The candidate the lookup took, or the identifier's own first
+            # where it took none: an answer nothing resolved is still an
+            # answer about a recording, and the caller holds it for a
+            # collection that may yet grow into it.
+            ident=_candidate(outcome, resolution),
+            resolved=resolution.resolved if resolution is not None else None,
+            candidates=(
+                outcome.identifications if isinstance(outcome, Matched) else ()
+            ),
             attempt=flight.attempt,
             captured_at=flight.captured_at,
         )

@@ -19,6 +19,7 @@ result is allowed to land.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from types import TracebackType
@@ -35,6 +36,7 @@ from ..identify.scheduler import (
     IdentifyAnswer,
     IdentifyScheduler,
     PendingIdentify,
+    Resolution,
     Resolve,
     Retrying,
     Waiting,
@@ -83,15 +85,51 @@ def collection_resolver(
     the collection knows nothing about being asked from a thread.
     """
 
-    async def resolve(ident: Identification, prefer: TrackRef | None) -> Match | None:
+    async def resolve(
+        idents: Sequence[Identification], prefer: TrackRef | None
+    ) -> Resolution[Match] | None:
         return await to_thread(
-            collection.match,
-            ident,
+            _best_resolution,
+            collection,
+            idents,
             config.discogs.min_match_ratio,
-            prefer=prefer,
+            prefer,
         )
 
     return resolve
+
+
+def _best_resolution(
+    collection: Collection,
+    idents: Sequence[Identification],
+    threshold: float,
+    prefer: TrackRef | None,
+) -> Resolution[Match] | None:
+    """The candidate that best matches a release on the shelf.
+
+    Ranked by how well it matches, then by the identifier's own confidence.
+    Matching first is what lets a record that is owned outrank a better-
+    fingerprinted recording of the same music that is not: the identifier
+    scores audio against everything ever pressed, while a candidate naming a
+    track of a release on the shelf is the far stronger claim about what is
+    on the platter. Confidence still separates candidates that match the
+    same release, where it distinguishes two edits of one track and so
+    decides where the needle is within it.
+
+    One thread hop for every candidate together, because this runs inside
+    the identify task and each match is a pass over the whole collection.
+    """
+    resolutions = [
+        Resolution(identification=ident, resolved=match)
+        for ident in idents
+        if (match := collection.match(ident, threshold, prefer=prefer)) is not None
+    ]
+    if not resolutions:
+        return None
+    return max(
+        resolutions,
+        key=lambda r: (r.resolved.similarity, r.identification.confidence or 0.0),
+    )
 
 
 @dataclass
@@ -188,12 +226,12 @@ class Album:
                 # signal and every observed duration along with it.
                 self._accept(matched, ident, answer.captured_at)
                 return True
-            case NotInCollection(ident=ident):
+            case NotInCollection(candidates=candidates):
                 # A record bought since startup looks like this. Ask for the
                 # collection's new additions and keep the identification: if
                 # the record turns up, it can be matched without spending
                 # another identify call, while this side is still playing.
-                self._held_identification.hold(ident)
+                self._held_identification.hold(candidates, self._preferred_context())
                 return False
             case Rejected():
                 return False
@@ -255,8 +293,7 @@ class Album:
     async def _poll_new_releases(self) -> None:
         """Ask a grown collection about an identification it didn't recognize."""
         await self._held_identification.poll(
-            playing=self._machine.state is TurntableState.PLAYING,
-            prefer=self._preferred_context(),
+            playing=self._machine.state is TurntableState.PLAYING
         )
 
     async def _apply_new_releases(self, now: float) -> None:

@@ -240,6 +240,14 @@ Identification itself ("identify once per track, then track locally"):
   its base title, resolved by ACR-vs-Discogs duration closeness, then agreement
   with the current tracking context, then the earliest tracklist position.
 
+- ACR answers with every recording a clip fingerprints as, and each is matched
+  against the collection. Its score measures the audio and knows nothing about
+  which records are on the shelf, so a cue from a deluxe edition can outrank the
+  pressing being played. A candidate that matches a release wins over one that
+  does not, and confidence separates candidates matching the same release, where
+  it distinguishes two edits of a track and so where in it the needle is. The
+  candidate taken carries its own play offset and duration forward.
+
 - A match accepted on that lower in-collection bar must also land where the
   needle could have reached: the tracked track or the one after it. The lower
   bar confirms the release, and a match below the full bar still picks the wrong

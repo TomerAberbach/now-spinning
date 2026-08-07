@@ -201,7 +201,7 @@ class FakeIdentifier(Identifier):
         self.ident = ident
 
     async def identify(self, wav: bytes, /) -> IdentifyOutcome:
-        return NoMatch() if self.ident is None else Matched(self.ident)
+        return NoMatch() if self.ident is None else Matched((self.ident,))
 
     async def aclose(self) -> None:
         pass

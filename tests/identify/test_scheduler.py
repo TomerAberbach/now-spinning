@@ -9,6 +9,8 @@ session still believes in the record it was asked about.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from now_spinning.collection.collection import Match
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config
@@ -25,6 +27,7 @@ from now_spinning.identify.scheduler import (
     IdentifyAnswer,
     IdentifyScheduler,
     PendingIdentify,
+    Resolution,
     Retrying,
 )
 
@@ -46,7 +49,7 @@ class _Identifier(Identifier):
 
     async def identify(self, wav: bytes, /) -> IdentifyOutcome:
         self.calls += 1
-        return NoMatch() if self._ident is None else Matched(self._ident)
+        return NoMatch() if self._ident is None else Matched((self._ident,))
 
     async def aclose(self) -> None:
         pass
@@ -58,8 +61,12 @@ def scheduler(
     match: Match | None = None,
     generation: SessionGeneration | None = None,
 ) -> IdentifyScheduler[TrackRef, Match]:
-    async def resolve(ident: Identification, prefer: TrackRef | None) -> Match | None:
-        return match
+    async def resolve(
+        idents: Sequence[Identification], prefer: TrackRef | None
+    ) -> Resolution[Match] | None:
+        if match is None:
+            return None
+        return Resolution(identification=idents[0], resolved=match)
 
     def clip(seconds: float) -> bytes:
         return b"wav"

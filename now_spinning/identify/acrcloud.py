@@ -127,22 +127,8 @@ def _audio_rejection(payload: dict[str, Any]) -> int | None:
     return code if code in _AUDIO_REJECTED else None
 
 
-def parse_response(payload: dict[str, Any]) -> Identification | None:
-    """Parse an ACR identify JSON response into an :class:`Identification`.
-
-    Return ``None`` for "no result" (status code 1001) or any non-success
-    status.
-    """
-    status: dict[str, Any] = payload.get("status") or {}
-    if status.get("code") != _SUCCESS:
-        return None
-
-    metadata: dict[str, Any] = payload.get("metadata") or {}
-    music_list: list[dict[str, Any]] = metadata.get("music") or []
-    if not music_list:
-        return None
-
-    music = music_list[0]
+def _recording(music: dict[str, Any]) -> Identification:
+    """One entry of ACR's music list as an :class:`Identification`."""
     artists: list[dict[str, Any]] = music.get("artists") or []
     artist = ", ".join(a.get("name", "") for a in artists if a.get("name")).strip()
 
@@ -155,6 +141,27 @@ def parse_response(payload: dict[str, Any]) -> Identification | None:
         play_offset_ms=music.get("play_offset_ms"),
         confidence=music.get("score"),  # "score" is ACR's name on the wire
     )
+
+
+def parse_response(payload: dict[str, Any]) -> tuple[Identification, ...]:
+    """Parse an ACR identify JSON response into its ranked candidates.
+
+    Empty for "no result" (status code 1001) or any non-success status.
+
+    Every candidate, in ACR's own order, rather than the one it ranked
+    first: its score measures the audio alone, so a cue from a deluxe
+    edition can outrank the pressing on the shelf by a point or two. Each
+    candidate carries its own play offset and duration, which is why the
+    one that resolves to a release must be carried forward whole rather
+    than folded into the top-ranked one's timing.
+    """
+    status: dict[str, Any] = payload.get("status") or {}
+    if status.get("code") != _SUCCESS:
+        return ()
+
+    metadata: dict[str, Any] = payload.get("metadata") or {}
+    music_list: list[dict[str, Any]] = metadata.get("music") or []
+    return tuple(_recording(music) for music in music_list)
 
 
 class AcrClient(Identifier):
@@ -255,12 +262,12 @@ class AcrClient(Identifier):
         if rejection is not None:
             self._journal_response(started, matched=False, raw=payload)
             return self._begin_cool_off(*rejection)
-        ident = parse_response(payload)
+        candidates = parse_response(payload)
         # The whole body, not just the parsed subset: it is small, and it
         # carries the fields the parser ignores today.
-        self._journal_response(started, matched=ident is not None, raw=payload)
-        if ident is not None:
-            return Matched(identification=ident)
+        self._journal_response(started, matched=bool(candidates), raw=payload)
+        if candidates:
+            return Matched(identifications=candidates)
         unusable = _audio_rejection(payload)
         return NoMatch() if unusable is None else ClipUnusable(code=unusable)
 

@@ -43,9 +43,12 @@ class NotInCollection:
 
     Which is what a record bought since startup looks like, so the caller is
     expected to hold it rather than drop it.
+
+    Every candidate the identifier named, because a collection that grows
+    into the record may match one it ranked below the first.
     """
 
-    ident: Identification
+    candidates: tuple[Identification, ...]
 
 
 @dataclass(frozen=True)
@@ -75,7 +78,7 @@ def verdict_for(
                 artist=ident.artist, title=ident.title, confidence=ident.confidence
             )
         )
-        return NotInCollection(ident=ident)
+        return NotInCollection(candidates=answer.candidates)
     if not _allowed_by_playhead(ident, match, config, playhead):
         return Rejected()
     return Accepted(match=match, ident=ident)

@@ -5,6 +5,11 @@ since startup looks like. Rather than spend another identify call once the
 collection catches up, the answer is kept here and offered back when the
 membership it failed against has moved on.
 
+Every candidate the identifier named is kept, not the one it ranked first.
+A collection that has since grown may contain the record under a candidate
+ranked below it, and holding one candidate would fail the second look for the
+same reason the first one failed.
+
 The hold is only ever as good as the promise behind it: a collection that says
 it will fetch nothing new is not worth waiting on, so a refused request holds
 nothing at all.
@@ -21,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import traceback
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .. import journal
@@ -28,7 +34,7 @@ from ..collection.collection import Collection, Match
 from ..collection.release import TrackRef
 from ..generation import SessionGeneration
 from ..identify.identification import Identification
-from ..identify.scheduler import Resolve
+from ..identify.scheduler import Resolution, Resolve
 from ..journal import entries
 
 
@@ -36,18 +42,22 @@ from ..journal import entries
 class _Unmatched:
     """An identification awaiting a collection that might yet contain it."""
 
-    ident: Identification
+    idents: tuple[Identification, ...]
     # The collection generation it failed against. A later one is worth
     # re-matching against.
     collection_generation: int
+    # Where local tracking had the needle when the identification was taken.
+    # Read here rather than when the second look goes out, because an
+    # ambiguous fingerprint defers to where the needle was for the clip that
+    # produced it, not to where the playhead has since got to.
+    prefer: TrackRef | None
 
 
 @dataclass
 class _Rematching:
     """A second look out on a thread, and what the session believed when it left."""
 
-    task: asyncio.Task[Match | None]
-    ident: Identification
+    task: asyncio.Task[Resolution[Match] | None]
     session_generation: int
 
 
@@ -67,21 +77,26 @@ class HeldIdentification:
         self._held: _Unmatched | None = None
         self._looking: _Rematching | None = None
 
-    def hold(self, ident: Identification) -> None:
+    def hold(
+        self, idents: Sequence[Identification], prefer: TrackRef | None = None
+    ) -> None:
         """Keep an identification, and ask for the collection's new additions."""
         collection_generation = self._collection.request_additions()
         if collection_generation is None:
             # Nothing will come of the request. Holding an identification for
             # an answer that is not coming would hold it forever.
             return
+        best = idents[0]
         journal.write(
-            entries.CollectionAwaitingNew(artist=ident.artist, title=ident.title)
+            entries.CollectionAwaitingNew(artist=best.artist, title=best.title)
         )
         self._held = _Unmatched(
-            ident=ident, collection_generation=collection_generation
+            idents=tuple(idents),
+            collection_generation=collection_generation,
+            prefer=prefer,
         )
 
-    async def poll(self, *, playing: bool, prefer: TrackRef | None) -> None:
+    async def poll(self, *, playing: bool) -> None:
         """Look again, once the collection has moved and nothing is already out.
 
         Taking the hold clears it either way: a collection that grew has had
@@ -98,11 +113,10 @@ class HeldIdentification:
         if self._collection.generation == held.collection_generation:
             return
         self._held = None
-        task = asyncio.ensure_future(self._resolve(held.ident, prefer))
+        task = asyncio.ensure_future(self._resolve(held.idents, held.prefer))
         task.set_name("rematch-held")
         self._looking = _Rematching(
             task=task,
-            ident=held.ident,
             # The value, not the counter: a copy of what the session believed
             # when the second look went out.
             session_generation=self._session_generation.value,
@@ -120,7 +134,7 @@ class HeldIdentification:
             journal.write(entries.WorkStale(work="rematch", reason="generation"))
             return None
         try:
-            match = looking.task.result()
+            resolution = looking.task.result()
         except asyncio.CancelledError:
             return None
         except Exception as error:
@@ -134,7 +148,9 @@ class HeldIdentification:
                 )
             )
             return None
-        return None if match is None else (looking.ident, match)
+        if resolution is None:
+            return None
+        return (resolution.identification, resolution.resolved)
 
     async def wait_for_answer(self) -> None:
         """Wait for the second look that is out, if there is one.

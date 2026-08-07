@@ -60,13 +60,13 @@ async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> N
     outcomes = [await identifier.identify(b"") for _ in range(3)]
 
     assert isinstance(outcomes[0], NoMatch)  # nothing matched that time
-    named = [o.identification for o in outcomes[1:] if isinstance(o, Matched)]
+    named = [o.best for o in outcomes[1:] if isinstance(o, Matched)]
     assert [a.confidence for a in named] == [31, 88]
     assert named[1].album == "Marbled Remixes"
     # Asked once more than the session was, the last answer stands.
     again = await identifier.identify(b"")
     assert isinstance(again, Matched)
-    assert again.identification.confidence == 88
+    assert again.best.confidence == 88
 
 
 async def test_a_track_the_session_never_asked_about_answers_confidently() -> None:
@@ -85,7 +85,7 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
     outcome = await TruthIdentifier({"now": 12.0}, loaded).identify(b"")
 
     assert isinstance(outcome, Matched)
-    answer = outcome.identification
+    answer = outcome.best
     assert (answer.title, answer.album) == ("Mama Bling", "Marbled")
     assert answer.confidence == 95
     assert answer.play_offset_ms == 12_000

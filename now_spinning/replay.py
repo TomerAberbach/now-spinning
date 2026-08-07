@@ -195,7 +195,7 @@ class _SlowIdentifier(TruthIdentifier):
 
 def _outcome(ident: Identification | None) -> IdentifyOutcome:
     """What the stub answered, in the vocabulary an identifier answers in."""
-    return NoMatch() if ident is None else Matched(ident)
+    return NoMatch() if ident is None else Matched((ident,))
 
 
 # How many turns of the loop each block is given before the next one starts.
