@@ -11,9 +11,12 @@ status=0
 uv run ruff format "$@" . || status=$?
 
 # mdformat takes paths rather than a tree to walk, and reads no ignore file, so
-# find lists the sources.
+# find lists the sources. .claude is pruned because a skill's YAML frontmatter
+# is delimited by `---`, which mdformat reads as a thematic break and rewrites
+# to `___`, leaving the skill with no name, description or allowed-tools.
 find . \
-  \( -path ./.git -o -path ./.jj -o -path ./.venv -o -name '.*_cache' \) -prune \
+  \( -path ./.git -o -path ./.jj -o -path ./.venv -o -path ./.claude \
+    -o -name '.*_cache' \) -prune \
   -o -name '*.md' -print0 |
   xargs -0 uv run mdformat "$@" || status=$?
 
