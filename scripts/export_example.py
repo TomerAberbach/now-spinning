@@ -423,12 +423,19 @@ def main() -> int:
             f"{journal_path}: no collection.release entry — nothing was "
             "identified in this session, so there is no example to make"
         )
-    if len({e["discogs_id"] for e in releases}) > 1:
+    # Which record played, from what the session accepted rather than from
+    # how many tracklists it journaled. A song pressed on two records that
+    # are both on the shelf leaves the playhead holding a reading of each,
+    # and both tracklists are written down, because a replay needs them to
+    # narrow the same way. Only one of them is the record on the platter.
+    played = {e["release_id"] for e in entries if e["kind"] == "identify.accepted"}
+    if len(played) > 1:
         raise SystemExit(
-            f"{journal_path}: {len(releases)} releases played; an example is "
+            f"{journal_path}: {len(played)} records played; an example is "
             "one record, so split the journal first"
         )
-    release = from_entry(releases[0])
+    by_id = {e["discogs_id"]: e for e in releases}
+    release = from_entry(by_id[next(iter(played))] if played else releases[0])
     name = sys.argv[2] if len(sys.argv) > 2 else slugify(release.title)
     out_dir = Path("examples") / name
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,185 @@
+{
+  "events": [
+    {
+      "t": 199.8,
+      "event": "playback_started"
+    },
+    {
+      "t": 201.6,
+      "event": "track_started"
+    },
+    {
+      "t": 255.9,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "Don't You?"
+    },
+    {
+      "t": 434.1,
+      "event": "track_ended"
+    },
+    {
+      "t": 434.1,
+      "event": "track_started"
+    },
+    {
+      "t": 434.1,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "The Faster The Treadmill..."
+    },
+    {
+      "t": 667.4,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Money",
+      "corrects": true
+    },
+    {
+      "t": 864.4,
+      "event": "track_identified",
+      "track": "A5",
+      "title": "Heads Up, Hearts Down",
+      "corrects": true
+    },
+    {
+      "t": 1060.2,
+      "event": "track_ended"
+    },
+    {
+      "t": 1060.2,
+      "event": "track_started"
+    },
+    {
+      "t": 1060.2,
+      "event": "track_identified",
+      "track": "A6",
+      "title": "No One Likes Superman Anymore"
+    },
+    {
+      "t": 1276.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 1276.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1276.4,
+      "event": "track_identified",
+      "track": "A7",
+      "title": "With You"
+    },
+    {
+      "t": 1517.4,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1521.4,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1624.4,
+      "event": "playback_started"
+    },
+    {
+      "t": 1628.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1658.6,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Welcome To The Breakdown"
+    },
+    {
+      "t": 1821.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 1821.7,
+      "event": "track_started"
+    },
+    {
+      "t": 1821.7,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "No Kontrol"
+    },
+    {
+      "t": 1967.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 1967.9,
+      "event": "track_started"
+    },
+    {
+      "t": 1967.9,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "The Power Of Love"
+    },
+    {
+      "t": 2212.3,
+      "event": "track_ended"
+    },
+    {
+      "t": 2212.3,
+      "event": "track_started"
+    },
+    {
+      "t": 2212.3,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Proxima Centauri"
+    },
+    {
+      "t": 2258.2,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "Give It Up",
+      "corrects": true
+    },
+    {
+      "t": 2487.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 2487.9,
+      "event": "track_started"
+    },
+    {
+      "t": 2487.9,
+      "event": "track_identified",
+      "track": "B6",
+      "title": "Not I"
+    },
+    {
+      "t": 2717.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 2717.8,
+      "event": "track_started"
+    },
+    {
+      "t": 2717.8,
+      "event": "track_identified",
+      "track": "B7",
+      "title": "Just Decide"
+    },
+    {
+      "t": 2944.1,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2948.1,
+      "event": "playback_ended"
+    }
+  ],
+  "identify_calls": 15,
+  "final_state": "idle"
+}
