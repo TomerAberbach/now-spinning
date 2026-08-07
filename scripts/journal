@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Print a session journal as a readable timeline, from the Pi or from a file.
+#
+# Usage:
+#   scripts/journal                       the newest journal on the Pi
+#   scripts/journal <name|path>           one named journal, or a local file
+#   scripts/journal --list                what journals the Pi has
+#   scripts/journal --save out.jsonl      keep the fetched copy, and print it
+#   scripts/journal --host user@host ...  a Pi other than the default
+#
+# Rendering flags are passed through: --levels keeps the level trace,
+# --from/--to window the time base, --raw prints whole entries.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+host="pi@now-spinning.local"
+dir="now-spinning/journals"
+args=()
+target=""
+save=""
+
+while (($#)); do
+  case "$1" in
+    --host)
+      host="$2"
+      shift 2
+      ;;
+    --list)
+      # shellcheck disable=SC2029  # the directory is ours, expanded there
+      exec ssh "$host" "ls -lt $dir"
+      ;;
+    --save)
+      save="$2"
+      shift 2
+      ;;
+    --from | --to)
+      args+=("$1" "$2")
+      shift 2
+      ;;
+    --*)
+      args+=("$1")
+      shift
+      ;;
+    *)
+      target="$1"
+      shift
+      ;;
+  esac
+done
+
+if [[ -f $target ]]; then
+  exec uv run python scripts/read_journal.py "$target" "${args[@]+"${args[@]}"}"
+fi
+
+# Not a local file, so fetch it. The journal is still being written, so take a
+# copy rather than reading it twice and seeing two different files. --save
+# keeps that copy, for the tools that take a journal of their own.
+if [[ -n $save ]]; then
+  scratch="$save"
+else
+  scratch="$(mktemp -t now-spinning-journal.XXXXXX)"
+  trap 'rm -f "$scratch"' EXIT
+fi
+
+if [[ -z $target ]]; then
+  # shellcheck disable=SC2029
+  target="$(ssh "$host" "ls -t $dir/*.jsonl | head -1")"
+  echo "journal: $(basename "$target")" >&2
+else
+  case "$target" in
+    /*) ;;
+    *) target="$dir/$target" ;;
+  esac
+fi
+
+# shellcheck disable=SC2029
+ssh "$host" "cat '$target'" >"$scratch"
+exec uv run python scripts/read_journal.py "$scratch" "${args[@]+"${args[@]}"}"

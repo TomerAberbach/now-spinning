@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Print what Discogs actually serves for a release, tracklist and credits.
+#
+# Usage:
+#   scripts/discogs <release-id>          the tracklist, as we would parse it
+#   scripts/discogs <release-id> --raw    the whole JSON body
+#
+# The token comes from the .env beside the config, and from the Pi's when there
+# is none here, so this works from a checkout that was never `init`ed.
+#
+# What a release *has* is the question behind more than one design decision
+# here: track-level artists turned out to be present on exactly the records
+# whose release credit misleads, which is not something to guess at.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+id="${1:?usage: scripts/discogs <release-id> [--raw]}"
+raw="${2:-}"
+host="${DISCOGS_PI_HOST:-pi@now-spinning.local}"
+
+token="${DISCOGS_TOKEN:-}"
+if [[ -z $token && -f .env ]]; then
+  token="$(grep -m1 '^DISCOGS_TOKEN=' .env | cut -d= -f2- | tr -d '"'"'"' ')"
+fi
+if [[ -z $token ]]; then
+  token="$(ssh "$host" "grep -m1 '^DISCOGS_TOKEN=' ~/now-spinning/.env | cut -d= -f2-" 2>/dev/null | tr -d '"'"'"' ' || true)"
+fi
+if [[ -z $token ]]; then
+  echo "No DISCOGS_TOKEN: set it in the environment, in .env, or on $host." >&2
+  exit 1
+fi
+
+body="$(curl -fsS \
+  -H "Authorization: Discogs token=$token" \
+  -H "User-Agent: NowSpinning/dev +https://github.com/TomerAberbach/now-spinning" \
+  "https://api.discogs.com/releases/$id")"
+
+if [[ $raw == "--raw" ]]; then
+  printf '%s' "$body" | uv run python -m json.tool
+  exit 0
+fi
+
+printf '%s' "$body" | uv run python -c '
+import json, sys
+
+release = json.load(sys.stdin)
+credit = ", ".join(a["name"] for a in release.get("artists", []))
+title = release.get("title")
+formats = ", ".join(f.get("name", "") for f in release.get("formats", []))
+print(credit + " - " + str(title) + "  [" + str(release.get("id")) + "]")
+print("format: " + formats)
+print()
+for track in release.get("tracklist", []):
+    position = track.get("position") or "-"
+    artists = ", ".join(a["name"] for a in track.get("artists") or [])
+    duration = track.get("duration") or "-"
+    name = str(track.get("title"))[:44]
+    line = "  %-5s %-46s %7s" % (position, name, duration)
+    print(line + ("  [" + artists + "]" if artists else ""))
+'

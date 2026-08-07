@@ -12,6 +12,11 @@ uv run now-spinning --file side-a.wav -v      # offline WAV replay
 uv run now-spinning --file side-a.wav --loop  # replay, looping the file
 uv run now-spinning --record side-a.wav       # live capture, also saved to WAV
 uv run now-spinning --durations-report        # observed vs Discogs durations
+scripts/journal                               # the newest session on the Pi, as a timeline
+scripts/journal --list                        # what journals the Pi has
+scripts/rematch.py <journal.jsonl>            # re-run matching over its recorded answers
+scripts/discogs <release-id>                  # the tracklist and credits Discogs serves
+scripts/deploy-to-pi                          # sync + restart + verify (refuses mid-record)
 uv run now-spinning -c other/config.toml      # an install in another directory
 scripts/test tests/analyze/test_turntable.py  # run a single test file (prefer this)
 UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py  # regenerate e-ink goldens
@@ -166,7 +171,10 @@ scripts/             # the CI gates, runnable locally (format, lint, typecheck, 
                      # checkout), sync-to-pi (a checkout on the Pi, for a
                      # change that isn't released) and deploy-to-pi (sync,
                      # restart and verify it took, refusing mid-record)
-                     # + export_example.py
+                     # + journal/read_journal.py (a session as a timeline),
+                     # rematch.py (what matching would make of a journal's
+                     # recorded answers today) and discogs (what the API
+                     # actually serves for a release) + export_example.py
 .github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
                      # (macOS installs fribidi, or the e-ink goldens don't run)
 docs/                # everything readme.md's "Docs" section links out to:
@@ -252,11 +260,17 @@ docs/                # everything readme.md's "Docs" section links out to:
   still comes up with the journal, webhook, and display on. Options within a
   section use a different idiom: a bool (`grayscale`, `levels`) or a zero that
   means off (`min_progress_refresh_s`).
-- **`scripts/deploy-to-pi` is what puts a change on the Pi.** It verifies the
-  service actually runs from the synced checkout, since it runs from a `uv tool`
-  install that picks a sync up only while it is editable, and it refuses while a
-  record is playing, because a restart cuts the session's journal short and
-  resets the playhead.
+- **A journal is read with `scripts/journal`, and a matching change is checked
+  with `scripts/rematch.py`.** The first pulls the newest session off the Pi and
+  prints it as a timeline with the level trace dropped and the identify
+  candidates expanded; the second re-runs matching and acceptance over a
+  journal's recorded answers, so "does this fix that session, and do the ones
+  that worked still work" is one command rather than a scratch harness. Neither
+  needs a turntable. `scripts/deploy-to-pi` is what puts a change on the Pi: it
+  verifies the service actually runs from the synced checkout, since it runs
+  from a `uv tool` install that picks a sync up only while it is editable, and
+  it refuses while a record is playing, because a restart cuts the session's
+  journal short and resets the playhead.
 - **Leave `[journal] enabled` on for every session, and pass `--record` per
   process.** A record's journal is ~500 KB against the ~400 MB of its audio, and
   `max_sessions` bounds the journal directory. Audio is needed only to change
