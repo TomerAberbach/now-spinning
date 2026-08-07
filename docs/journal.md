@@ -208,16 +208,16 @@ later still.
 
 ### Levels and state
 
-| kind                                                     | level | payload                          |
-| -------------------------------------------------------- | ----- | -------------------------------- |
-| `levels`                                                 | debug | `block_ms`, `dbfs[]`, `floor`    |
-| `state.transition`                                       | debug | `prev`, `next`, `level`, `floor` |
-| `gap.held`                                               | debug | —                                |
-| `gap.continued`                                          | debug | —                                |
-| `gap.arbitrating`                                        | debug | `resume`                         |
-| `gap.suppressed`                                         | debug | `resume`, `held`                 |
-| `gap.flushed`                                            | debug | `with_resume`                    |
-| `runout.held` / `runout.suppressed` / `runout.confirmed` | debug | —                                |
+| kind                                                     | level | payload                                       |
+| -------------------------------------------------------- | ----- | --------------------------------------------- |
+| `levels`                                                 | debug | `block_ms`, `dbfs[]`, `floor`                 |
+| `state.transition`                                       | debug | `prev`, `next`, `level_dbfs`, `floor`, `rule` |
+| `gap.held`                                               | debug | —                                             |
+| `gap.continued`                                          | debug | —                                             |
+| `gap.arbitrating`                                        | debug | `resume`                                      |
+| `gap.suppressed`                                         | debug | `resume`, `held`                              |
+| `gap.flushed`                                            | debug | `with_resume`                                 |
+| `runout.held` / `runout.suppressed` / `runout.confirmed` | debug | —                                             |
 
 ### Identification
 

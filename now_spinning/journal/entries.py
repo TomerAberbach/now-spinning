@@ -340,10 +340,15 @@ class StateTransition(Entry):
     next: str
     level_dbfs: float
     floor: float | None
+    # Which rule concluded it. Three rules find a gap and two end a side, so
+    # the states alone don't say what the machine read the signal as.
+    rule: str = ""
 
     def message(self) -> str:
         return f"State {self.prev} -> {self.next}" + detail(
-            level=_dbfs(self.level_dbfs), floor=_dbfs(self.floor)
+            rule=self.rule or None,
+            level=_dbfs(self.level_dbfs),
+            floor=_dbfs(self.floor),
         )
 
 
