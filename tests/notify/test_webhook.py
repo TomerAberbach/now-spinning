@@ -10,6 +10,7 @@ from pydantic import HttpUrl
 from now_spinning.config import WebhookConfig
 from now_spinning.notify.webhook import WebhookSink, build_payload
 from now_spinning.playback import (
+    Fact,
     NowPlayingSnapshot,
     PlaybackEnded,
     Suggested,
@@ -168,3 +169,30 @@ def test_a_side_ending_carries_neither() -> None:
     )
 
     assert payload["event"] == {"type": "playback_ended"}
+
+
+def test_a_side_ending_carries_its_fact_in_the_payload() -> None:
+    fact = Fact(
+        text="Side B holds the longest track on the record, at 17:29",
+        shape="long_track_ahead",
+        group="ahead",
+    )
+
+    payload = build_payload(
+        PlaybackEnded(occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC), fact=fact),
+        None,
+    )
+
+    assert payload["event"]["fact"] == {
+        "text": "Side B holds the longest track on the record, at 17:29",
+        "shape": "long_track_ahead",
+        "group": "ahead",
+    }
+
+
+def test_an_ending_with_no_fact_carries_no_fact_field() -> None:
+    payload = build_payload(
+        PlaybackEnded(occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC)), None
+    )
+
+    assert "fact" not in payload["event"]

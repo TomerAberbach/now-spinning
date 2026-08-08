@@ -87,10 +87,29 @@ them apart, so a record nothing identified never ends one. `shared` is what the
 suggestion has in common with the record that just played, and is empty for one
 suggested on the history alone. See [recommend.md](./recommend.md).
 
+Any `playback_ended` may contain a `fact`, where offering one is turned on:
+
+```json
+{
+  "type": "playback_ended",
+  "fact": {
+    "text": "Side B holds the longest track on the record, at 17:29",
+    "shape": "long_track_ahead",
+    "group": "ahead"
+  }
+}
+```
+
+`text` is the sentence itself, `shape` names the rule that wrote it, and `group`
+what it is about, so a receiver can tell one kind from another without parsing
+the sentence. Unlike `play_next` this rides on every ending rather than on the
+record's last, because the side ahead is most of what there is to say and only a
+side that will be flipped has one. See [facts.md](./facts.md).
+
 ## Fields
 
 Only `track_identified` contains track context. Every other event is its `type`
-alone, plus `side_ended`, `corrects` or `record_ended` where they apply.
+alone, plus `side_ended`, `corrects`, `record_ended` or `fact` where they apply.
 
 `next_track` is what the tracklist says follows the current track, or `null`
 when nothing does. It may sit on the other side of the record; `side` says so.
