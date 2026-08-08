@@ -33,7 +33,9 @@ narrow it.
   that the next identification fixes is a finding about latency rather than
   about correctness. Say so in the report
 - Absence is a finding. An entry the journal should contain and lacks is worth
-  as much as a wrong one
+  as much as a wrong one, and so is a question the journal has no entry for at
+  all: what the pipeline never writes down is what the next audit will be blind
+  to too
 
 # Workflow
 
@@ -172,8 +174,17 @@ Then the findings, worst first, each with:
 - What would fix it, in a sentence, without fixing it
 
 Close with what you checked and found correct, so the report covers the whole
-session rather than the parts that failed. Note anything the journal could not
-answer, and which entry would have answered it.
+session rather than the parts that failed.
+
+Then close with what the journal could not answer, and propose the entry that
+would answer it next time, in a sentence, without adding it. Name what it would
+carry and where it goes: a new kind in `journal/entries.py`, a field on a kind
+that already exists, or an entry some layer concludes and never writes. A
+finding the report could only call suggested is where to look, because what
+made it unprovable is a measurement nobody wrote down. Every process journals
+what it decides, so an audit that had to infer a decision found a gap in that.
+Propose it like a fix, and leave it there unless the arguments or a follow-up
+ask for it.
 
 # Worth keeping as an example
 
