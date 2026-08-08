@@ -20,6 +20,7 @@ needle up.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .. import facts, journal, thread
@@ -30,6 +31,7 @@ from ..journal import entries
 from ..playback import Fact
 from . import history
 from .history import History
+from .history import facts as told_facts
 
 # The roles worth an address. Every other company a release names had no
 # hand in where it was made.
@@ -40,12 +42,17 @@ class FactFinder(ABC):
     """Whatever answers "what is worth saying" when a side ends."""
 
     @abstractmethod
-    async def find(self, release_id: int | None, side: str) -> Fact | None:
+    async def find(
+        self, release_id: int | None, side: str, at: datetime | None = None
+    ) -> Fact | None:
         """A sentence for this side ending, or None where there is none.
 
         ``release_id`` is the record that just played, or None where
         nothing identified it, which is a record there is nothing to say
         about rather than a reason to say nothing about the next one.
+
+        ``at`` is when the side ended, which is what "said lately" is
+        measured against.
         """
         ...
 
@@ -66,7 +73,9 @@ class CollectionFactFinder(FactFinder):
         self._home = home
         self._dir = history_dir
 
-    async def find(self, release_id: int | None, side: str) -> Fact | None:
+    async def find(
+        self, release_id: int | None, side: str, at: datetime | None = None
+    ) -> Fact | None:
         if release_id is None:
             return None
         shelf = list(self._collection.releases)
@@ -74,7 +83,9 @@ class CollectionFactFinder(FactFinder):
         if release is None:
             return None
         located = await self._locate(release)
-        fact = await thread.to_thread(self._rank, release, side, shelf, located)
+        fact = await thread.to_thread(
+            self._rank, release, side, shelf, located, at or datetime.now(UTC)
+        )
         if fact is None:
             journal.write(entries.NoSideFact())
         return fact
@@ -112,6 +123,7 @@ class CollectionFactFinder(FactFinder):
         side: str,
         shelf: list[Release],
         places: dict[int, Place],
+        at: datetime,
     ) -> Fact | None:
         """Rank the catalog over the shelf, and write down what it chose.
 
@@ -127,6 +139,12 @@ class CollectionFactFinder(FactFinder):
                 places=places,
                 home=self._home,
                 history=History() if self._dir is None else history.read(self._dir),
+                told=(
+                    told_facts.Told({}, {})
+                    if self._dir is None
+                    else told_facts.read_told(self._dir)
+                ),
+                now=at,
             )
         )
         if not ranked:
@@ -140,4 +158,13 @@ class CollectionFactFinder(FactFinder):
                 candidates=len(ranked),
             )
         )
+        if self._dir is not None:
+            told_facts.write(
+                self._dir,
+                release_id=release.discogs_id,
+                text=chosen.text,
+                shape=chosen.shape,
+                group=str(chosen.group),
+                at=at,
+            )
         return Fact(text=chosen.text, shape=chosen.shape, group=str(chosen.group))

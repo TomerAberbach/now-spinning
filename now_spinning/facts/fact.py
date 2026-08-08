@@ -16,12 +16,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from ..collection.places import Home, Place, miles_between
 from ..collection.release import Company, Release, Track
 from ..notify.history import History
+from ..notify.history.facts import Told
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -97,6 +99,11 @@ class Context:
     # off, which is a group of shapes with nothing to say rather than an
     # error: everything here is bounded by when the history began anyway.
     history: History = field(default_factory=History)
+    # What has already been said, and when now is. Both are needed together:
+    # "said lately" is a question about a moment, and an install with
+    # neither ranks on rarity alone and repeats itself.
+    told: Told = field(default_factory=lambda: Told({}, {}))
+    now: datetime | None = None
 
     def miles_to(self, company: Company) -> int | None:
         """How far a company is from the turntable, where both are known."""

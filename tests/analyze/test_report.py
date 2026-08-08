@@ -218,7 +218,9 @@ class ScriptedFactFinder(FactFinder):
         self.answer = answer
         self.asked: list[tuple[int | None, str]] = []
 
-    async def find(self, release_id: int | None, side: str) -> Fact | None:
+    async def find(
+        self, release_id: int | None, side: str, at: datetime | None = None
+    ) -> Fact | None:
         self.asked.append((release_id, side))
         return self.answer
 

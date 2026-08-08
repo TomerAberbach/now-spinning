@@ -211,7 +211,7 @@ class PlaybackReporter:
             play_next = await self._recommender.suggest(self._release_id, at)
         fact = None
         if self._fact_finder is not None:
-            fact = await self._fact_finder.find(self._release_id, self._side)
+            fact = await self._fact_finder.find(self._release_id, self._side, at)
         self._release_id = None
         self._side = ""
         await self._events.dispatch(
