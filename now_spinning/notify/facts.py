@@ -20,6 +20,7 @@ needle up.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from pathlib import Path
 
 from .. import facts, journal, thread
 from ..collection.collection import Collection
@@ -27,6 +28,8 @@ from ..collection.places import Home, Place, PlaceBook, locate
 from ..collection.release import Company, Release
 from ..journal import entries
 from ..playback import Fact
+from . import history
+from .history import History
 
 # The roles worth an address. Every other company a release names had no
 # hand in where it was made.
@@ -56,10 +59,12 @@ class CollectionFactFinder(FactFinder):
         *,
         places: PlaceBook | None = None,
         home: Home | None = None,
+        history_dir: Path | None = None,
     ):
         self._collection = collection
         self._places = places
         self._home = home
+        self._dir = history_dir
 
     async def find(self, release_id: int | None, side: str) -> Fact | None:
         if release_id is None:
@@ -108,7 +113,12 @@ class CollectionFactFinder(FactFinder):
         shelf: list[Release],
         places: dict[int, Place],
     ) -> Fact | None:
-        """Rank the catalog over the shelf, and write down what it chose."""
+        """Rank the catalog over the shelf, and write down what it chose.
+
+        The history is read here rather than on the loop because it is a
+        directory of files, and this is already the hop that keeps the
+        shelf comparisons off it.
+        """
         ranked = facts.rank(
             facts.Context(
                 release=release,
@@ -116,6 +126,7 @@ class CollectionFactFinder(FactFinder):
                 shelf=shelf,
                 places=places,
                 home=self._home,
+                history=History() if self._dir is None else history.read(self._dir),
             )
         )
         if not ranked:

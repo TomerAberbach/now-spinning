@@ -26,9 +26,16 @@ class Played:
 
     The moments themselves rather than a count and a latest, because when
     in the day a record gets played is a question about all of them.
+
+    ``sides`` splits the same moments by which side they were on, for the
+    questions about one face of a record rather than the record: which side
+    goes on more often, and how long it has been since the other one did.
+    A listen the history could not place on a side is in ``at`` and in no
+    side.
     """
 
     at: tuple[datetime, ...]
+    sides: Mapping[str, tuple[datetime, ...]] = field(default_factory=lambda: {})
 
     @property
     def listens(self) -> int:
@@ -37,6 +44,10 @@ class Played:
     @property
     def last_at(self) -> datetime:
         return self.at[-1]
+
+    def on_side(self, side: str) -> tuple[datetime, ...]:
+        """Every time the history saw that side play, oldest first."""
+        return self.sides.get(side, ())
 
 
 @dataclass(frozen=True)
@@ -80,6 +91,7 @@ def read(directory: Path) -> History:
     """
     began_at: datetime | None = None
     played: dict[int, list[datetime]] = {}
+    on_side: dict[int, dict[str, list[datetime]]] = {}
     suggested: dict[int, datetime] = {}
     for line in _lines(directory):
         started_at = _moment(line.get("started_at"))
@@ -97,10 +109,21 @@ def read(directory: Path) -> History:
             )
         elif kind == "listen":
             played.setdefault(release_id, []).append(started_at)
+            side = _side(line)
+            if side:
+                on_side.setdefault(release_id, {}).setdefault(side, []).append(
+                    started_at
+                )
     return History(
         began_at=began_at,
         records={
-            release_id: Played(at=tuple(sorted(moments)))
+            release_id: Played(
+                at=tuple(sorted(moments)),
+                sides={
+                    side: tuple(sorted(at))
+                    for side, at in on_side.get(release_id, {}).items()
+                },
+            )
             for release_id, moments in played.items()
         },
         suggested=suggested,
@@ -133,6 +156,15 @@ def _release_id(line: dict[str, Any]) -> int | None:
         return None
     release_id = cast("dict[str, Any]", release).get("discogs_id")
     return release_id if isinstance(release_id, int) else None
+
+
+def _side(line: dict[str, Any]) -> str | None:
+    """Which side a listen was on, where the line places it on one."""
+    track = line.get("track")
+    if not isinstance(track, dict):
+        return None
+    side = cast("dict[str, Any]", track).get("side")
+    return side if isinstance(side, str) and side else None
 
 
 def _moment(value: Any) -> datetime | None:

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from ..collection.places import Home, Place, miles_between
 from ..collection.release import Company, Release, Track
+from ..notify.history import History
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -92,6 +93,10 @@ class Context:
     # nobody wants: the shapes that would name one name the place instead.
     places: Mapping[int, Place] = field(default_factory=lambda: {})
     home: Home | None = None
+    # What the archive has watched. Empty on an install whose history is
+    # off, which is a group of shapes with nothing to say rather than an
+    # error: everything here is bounded by when the history began anyway.
+    history: History = field(default_factory=History)
 
     def miles_to(self, company: Company) -> int | None:
         """How far a company is from the turntable, where both are known."""

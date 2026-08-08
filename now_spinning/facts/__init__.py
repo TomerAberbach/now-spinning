@@ -22,7 +22,7 @@ the side ahead. Both wait on the listening history.
 
 from __future__ import annotations
 
-from . import ahead, played, record, shelf
+from . import ahead, archive, played, record, shelf
 from .fact import Context, Fact, Group, Shape
 
 # Every shape, in no significant order: the ranking is what orders them.
@@ -31,6 +31,7 @@ CATALOG: tuple[Shape, ...] = (
     *ahead.SHAPES,
     *record.SHAPES,
     *shelf.SHAPES,
+    *archive.SHAPES,
 )
 
 

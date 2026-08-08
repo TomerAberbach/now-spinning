@@ -282,6 +282,7 @@ def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | N
         collection,
         places=PlaceBook.read(config.facts.places_cache),
         home=home,
+        history_dir=config.history.dir if config.history.enabled else None,
     )
 
 

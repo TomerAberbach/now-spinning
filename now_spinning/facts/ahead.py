@@ -9,6 +9,8 @@ one record and B and C on the other.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from .fact import Context, Group, Shape, clock, length
 from .titles import elsewhere, repeats_within, same
 
@@ -16,6 +18,65 @@ from .titles import elsewhere, repeats_within, same
 _LONG_TRACK_MS = 6 * 60 * 1000
 # Below this two sides are near enough the same length to say nothing.
 _SIDE_DIFFERENCE_MS = 3 * 60 * 1000
+
+
+# How long the side ahead has to have sat before its absence is the news.
+_COLD_MONTHS = 3
+_DAYS_PER_MONTH = 30.44
+# How lopsided two sides' play counts have to be to be worth naming, and
+# how many plays the favoured side needs before the ratio means anything.
+# Two against one clears the ratio and is a coin landing the same way twice.
+_LOPSIDED = 2
+_MIN_SIDE_LISTENS = 3
+
+
+def _side_history(
+    context: Context,
+) -> tuple[tuple[datetime, ...], tuple[datetime, ...]] | None:
+    """When this side and the one ahead were each last seen playing."""
+    played = context.history.records.get(context.release.discogs_id)
+    after = context.next_side
+    if played is None or after is None:
+        return None
+    return played.on_side(context.side), played.on_side(after)
+
+
+def side_gone_cold(context: Context) -> str | None:
+    """B1. The side ahead has not come round in a long time.
+
+    Never "you have never played it": the archive cannot tell a side it has
+    not watched from one that has not played, so this says when it last saw
+    the side and nothing about before that.
+    """
+    seen = _side_history(context)
+    if seen is None:
+        return None
+    here, ahead = seen
+    if not here or not ahead:
+        return None
+    months = (here[-1] - ahead[-1]).days / _DAYS_PER_MONTH
+    if months < _COLD_MONTHS:
+        return None
+    return f"Side {context.next_side} has not come round since " + ahead[-1].strftime(
+        "%B %Y"
+    )
+
+
+def side_imbalance(context: Context) -> str | None:
+    """B2. One side of this record goes on far more than the other."""
+    seen = _side_history(context)
+    window = context.history.began_at
+    if seen is None or window is None:
+        return None
+    here, ahead = seen
+    if not here or not ahead or len(here) < _MIN_SIDE_LISTENS:
+        return None
+    if len(here) < _LOPSIDED * len(ahead):
+        return None
+    return (
+        f"Side {context.side} has gone on {len(here)} times to side "
+        f"{context.next_side}'s {len(ahead)} since {window.strftime('%B %Y')}"
+    )
 
 
 def reprise_ahead(context: Context) -> str | None:
@@ -90,6 +151,8 @@ def shared_title_ahead(context: Context) -> str | None:
 
 
 SHAPES = (
+    Shape("side_gone_cold", Group.AHEAD, rarity=0.9, find=side_gone_cold),
+    Shape("side_imbalance", Group.AHEAD, rarity=0.85, find=side_imbalance),
     Shape("reprise_ahead", Group.AHEAD, rarity=0.94, find=reprise_ahead),
     Shape("guest_ahead", Group.AHEAD, rarity=0.98, find=guest_ahead),
     Shape("long_track_ahead", Group.AHEAD, rarity=0.91, find=long_track_ahead),
