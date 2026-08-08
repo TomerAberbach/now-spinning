@@ -61,6 +61,7 @@ def _rows(suggestions: list[Suggestion]) -> list[list[str]]:
             _last_played(s),
             f"{s.affinity:.2f}",
             "-" if s.release.rating is None else "*" * s.release.rating,
+            "-" if not s.fits_hour else f"{s.fits_hour:.0%}",
             ", ".join(s.shared[:3]) or "-",
             "suggested lately" if s.held_back else "",
         ]
@@ -130,7 +131,7 @@ def main() -> int:
     )
     _print(
         _rows(suggestions[: args.top]),
-        ["", "record", "last played", "affinity", "rated", "shares", ""],
+        ["", "record", "last played", "affinity", "rated", "hour", "shares", ""],
     )
     return 0
 

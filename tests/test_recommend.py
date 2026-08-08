@@ -1,7 +1,7 @@
 """What to put on next: what decides it, and what breaks a tie."""
 
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 from now_spinning.collection.release import Release
 from now_spinning.notify.history import History, Played
@@ -38,9 +38,7 @@ def history(*, began: datetime | None = BEGAN, **played: str) -> History:
     return History(
         began_at=began,
         records={
-            int(release_id.lstrip("r")): Played(
-                listens=1, last_at=datetime.fromisoformat(at)
-            )
+            int(release_id.lstrip("r")): Played(at=(datetime.fromisoformat(at),))
             for release_id, at in played.items()
         },
     )
@@ -275,3 +273,71 @@ def test_nothing_is_held_back_without_a_window() -> None:
     ranked = rank(shelf, seen, now=NOW)
 
     assert not any(s.held_back for s in ranked)
+
+
+# -- what plays at this hour ---------------------------------------------------
+
+
+def at(*moments: str) -> Played:
+    return Played(at=tuple(datetime.fromisoformat(m) for m in moments))
+
+
+EVENING = datetime(2026, 8, 8, 21, 0, tzinfo=UTC)
+
+
+def test_what_usually_plays_at_this_hour_breaks_a_tie() -> None:
+    """Two records equally overdue and alike in nothing else: the one whose
+    kind turns up in the evenings goes first."""
+    shelf = [
+        release(1, genres=("Jazz",)),
+        release(2, genres=("Rock",)),
+        # Played two evenings running, which is what makes the evenings jazz.
+        release(3, genres=("Jazz",)),
+    ]
+    evenings = History(
+        began_at=BEGAN,
+        records={3: at("2026-07-01T21:00:00Z", "2026-07-08T22:00:00Z")},
+    )
+
+    ranked = rank(shelf, evenings, now=EVENING)
+
+    assert order(ranked) == [1, 2, 3]
+    assert ranked[0].fits_hour == 1.0
+
+
+def test_a_morning_habit_says_nothing_about_the_evening() -> None:
+    jazz, rock = release(1, genres=("Jazz",)), release(2, genres=("Rock",))
+    mornings = History(began_at=BEGAN, records={3: at("2026-07-01T08:00:00Z")})
+
+    ranked = rank([jazz, rock], mornings, now=EVENING, seed="x")
+
+    assert all(s.fits_hour == 0 for s in ranked)
+
+
+def test_the_hour_wraps_around_midnight() -> None:
+    """Half past eleven is an hour before half past midnight, not
+    twenty-three of them."""
+    shelf = [release(1, genres=("Jazz",)), release(2, genres=("Jazz",))]
+    late = History(began_at=BEGAN, records={2: at("2026-07-01T23:30:00Z")})
+
+    ranked = rank(shelf, late, now=datetime(2026, 8, 9, 0, 30, tzinfo=UTC))
+
+    assert ranked[0].fits_hour == 1.0
+
+
+def test_the_hour_is_read_in_the_zone_the_caller_carries() -> None:
+    """A record played at nine in the evening local time is an evening
+    record, whatever hour that is in UTC."""
+    pacific = timezone(timedelta(hours=-8))
+    evenings = History(began_at=BEGAN, records={2: at("2026-07-02T05:00:00Z")})
+    shelf = [release(1, genres=("Jazz",)), release(2, genres=("Jazz",))]
+
+    ranked = rank(shelf, evenings, now=datetime(2026, 8, 8, 21, tzinfo=pacific))
+
+    assert ranked[0].fits_hour == 1.0
+
+
+def test_nothing_fits_an_hour_without_a_moment_to_read() -> None:
+    shelf = [release(1), release(2)]
+
+    assert all(s.fits_hour == 0 for s in rank(shelf, history()))

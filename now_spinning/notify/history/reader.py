@@ -22,10 +22,21 @@ from typing import Any, cast
 
 @dataclass(frozen=True)
 class Played:
-    """What the history has to say about one record."""
+    """Every time the history saw one record play, oldest first.
 
-    listens: int
-    last_at: datetime
+    The moments themselves rather than a count and a latest, because when
+    in the day a record gets played is a question about all of them.
+    """
+
+    at: tuple[datetime, ...]
+
+    @property
+    def listens(self) -> int:
+        return len(self.at)
+
+    @property
+    def last_at(self) -> datetime:
+        return self.at[-1]
 
 
 @dataclass(frozen=True)
@@ -49,6 +60,12 @@ class History:
         played = self.records.get(release_id)
         return played.last_at if played else None
 
+    def listens(self) -> Iterator[tuple[int, datetime]]:
+        """Every listen the history holds, as the record and when it played."""
+        for release_id, played in self.records.items():
+            for at in played.at:
+                yield release_id, at
+
     def last_suggested(self, release_id: int) -> datetime | None:
         """When a record was last suggested, where it was."""
         return self.suggested.get(release_id)
@@ -62,8 +79,7 @@ def read(directory: Path) -> History:
     case on a fresh install.
     """
     began_at: datetime | None = None
-    listens: dict[int, int] = {}
-    last: dict[int, datetime] = {}
+    played: dict[int, list[datetime]] = {}
     suggested: dict[int, datetime] = {}
     for line in _lines(directory):
         started_at = _moment(line.get("started_at"))
@@ -80,13 +96,12 @@ def read(directory: Path) -> History:
                 started_at, suggested.get(release_id, started_at)
             )
         elif kind == "listen":
-            listens[release_id] = listens.get(release_id, 0) + 1
-            last[release_id] = max(started_at, last.get(release_id, started_at))
+            played.setdefault(release_id, []).append(started_at)
     return History(
         began_at=began_at,
         records={
-            release_id: Played(listens=count, last_at=last[release_id])
-            for release_id, count in listens.items()
+            release_id: Played(at=tuple(sorted(moments)))
+            for release_id, moments in played.items()
         },
         suggested=suggested,
     )

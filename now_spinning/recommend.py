@@ -17,6 +17,12 @@ median of 2 each, and 15 of those styles are on one record alone. A filter
 leaves such a record with no candidates at all, where a score leaves it with
 a worse suggestion, which is the better failure.
 
+**What plays at this hour is the last word.** Two records equally overdue
+and equally like what just finished are separated by which of them suits
+the time of day, measured from the history itself: the tags that turn up in
+what has been played around this hour before. It decides nothing until the
+history has months in it, which is why it sits below everything else.
+
 **Rarity is what makes a shared tag mean anything.** Sharing Rock, which 28
 of those 49 records carry, says almost nothing; sharing Neo Soul, which 3
 carry, says a great deal. So a tag is weighted by how rare it is in the
@@ -30,12 +36,18 @@ from __future__ import annotations
 import hashlib
 import math
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from .collection.release import Release
 from .notify.history import History
+
+# How far either side of the current hour still counts as "this time of
+# day". Wide enough that an evening record played at nine speaks for one
+# suggested at seven, narrow enough that it says nothing about a Sunday
+# morning.
+_HOUR_WINDOW = 3
 
 # What an unrated record is worth beside a rated one. Discogs ratings run 1
 # to 5 and about half this collection carries one, so ranking the unrated
@@ -61,6 +73,10 @@ class Suggestion:
     # share. Zero for a record sharing nothing with it.
     affinity: float
     shared: tuple[str, ...]
+    # How much of what usually plays at this hour this record is like, from
+    # 0 to 1. Zero where the history holds nothing from this time of day,
+    # which is most of it until the history has months in it.
+    fits_hour: float = 0.0
     # Suggested recently enough that suggesting it again would be nagging.
     # Held behind everything else rather than dropped, so a shelf where every
     # record has been put forward lately still answers.
@@ -92,14 +108,20 @@ def rank(
     which is what stops a record nobody wants from being suggested forever:
     declining a suggestion changes nothing about when the record last
     played, so nothing else about it moves. Zero holds back nothing.
+
+    ``now`` also decides what time of day it is, in whatever zone it
+    carries. What has been played around this hour before is the last thing
+    to separate two records, and the only signal here that is about the
+    listener rather than the records.
     """
     weights = _weights(releases)
+    hour = _this_hour(releases, history, now)
     tags: frozenset[str] = (
         _tags(just_played) if just_played is not None else frozenset()
     )
     stale = None if now is None else now - repeat_after
     suggestions = [
-        _suggestion(release, history, tags, weights, stale)
+        _suggestion(release, history, tags, weights, stale, hour)
         for release in releases
         if just_played is None or release.discogs_id != just_played.discogs_id
     ]
@@ -112,8 +134,10 @@ def _suggestion(
     against: frozenset[str],
     weights: dict[str, float],
     stale: datetime | None,
+    hour: Mapping[str, float],
 ) -> Suggestion:
-    shared = tuple(sorted(_tags(release) & against))
+    tags = _tags(release)
+    shared = tuple(sorted(tags & against))
     observed = history.last_played(release.discogs_id)
     estimated = _unwatched(release, history) if observed is None else observed
     suggested = history.last_suggested(release.discogs_id)
@@ -124,6 +148,7 @@ def _suggestion(
         affinity=sum(weights[tag] for tag in shared),
         shared=shared,
         held_back=stale is not None and suggested is not None and suggested > stale,
+        fits_hour=max((hour.get(tag, 0.0) for tag in tags), default=0.0),
     )
 
 
@@ -148,9 +173,47 @@ def _order(suggestion: Suggestion, seed: str) -> tuple[object, ...]:
         last_played is not None,
         last_played.date() if last_played else date.min,
         -suggestion.affinity,
+        -suggestion.fits_hour,
         -(_UNRATED if rating is None else rating),
         _shuffle(suggestion.release, seed),
     )
+
+
+def _this_hour(
+    releases: Sequence[Release], history: History, now: datetime | None
+) -> dict[str, float]:
+    """How often each tag turns up in what plays around this hour.
+
+    Every listen within a few hours of ``now``, on any day, counted by the
+    tags of the record it was: the fraction of them carrying each tag. So a
+    shelf played at random scores every tag alike and separates nothing,
+    while a jazz-at-breakfast habit scores Jazz near 1 at breakfast.
+
+    Read in whatever zone ``now`` carries, because the question is about
+    someone's evening rather than about UTC.
+    """
+    if now is None:
+        return {}
+    tags = {release.discogs_id: _tags(release) for release in releases}
+    counted = Counter(
+        tag
+        for release_id, at in history.listens()
+        if _near(at.astimezone(now.tzinfo).hour, now.hour)
+        for tag in tags.get(release_id, frozenset())
+    )
+    listens = sum(
+        1
+        for _, at in history.listens()
+        if _near(at.astimezone(now.tzinfo).hour, now.hour)
+    )
+    return {tag: count / listens for tag, count in counted.items()} if listens else {}
+
+
+def _near(hour: int, of: int) -> bool:
+    """Whether two hours of the day are within the window, around midnight
+    as much as around noon."""
+    apart = abs(hour - of)
+    return min(apart, 24 - apart) <= _HOUR_WINDOW
 
 
 def _unwatched(release: Release, history: History) -> datetime | None:
