@@ -33,6 +33,7 @@ from .generation import SessionGeneration
 from .identify.identification import Identifier
 from .identify.scheduler import IdentifyScheduler
 from .journal import entries
+from .notify.facts import FactFinder
 from .notify.recommend import Recommender
 from .notify.sinks import EventDispatcher
 
@@ -48,6 +49,7 @@ def build_album(
     wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     noise_floor_dbfs: float | None = None,
     recommender: Recommender | None = None,
+    fact_finder: FactFinder | None = None,
 ) -> Album:
     """Compose the analysis stack, bottom up.
 
@@ -90,7 +92,11 @@ def build_album(
         HeldIdentification(collection, resolve=resolve, generation=generation),
         DurationObserver(collection),
         PlaybackReporter(
-            events, playhead, wall_clock=wall_clock, recommender=recommender
+            events,
+            playhead,
+            wall_clock=wall_clock,
+            recommender=recommender,
+            fact_finder=fact_finder,
         ),
         generation,
     )

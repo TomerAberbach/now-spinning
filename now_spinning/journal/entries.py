@@ -1112,6 +1112,29 @@ class NothingToSuggest(Entry):
 
 
 @dataclass(frozen=True)
+class SideFact(Entry):
+    kind = "facts.told"
+    text: str
+    shape: str
+    group: str
+    candidates: int = 1
+
+    def message(self) -> str:
+        return f"Side ends with {self.text}" + detail(
+            shape=self.shape, group=self.group, candidates=self.candidates
+        )
+
+
+@dataclass(frozen=True)
+class NoSideFact(Entry):
+    kind = "facts.nothing"
+    level = logging.DEBUG
+
+    def message(self) -> str:
+        return "Nothing to say about the side that ended"
+
+
+@dataclass(frozen=True)
 class EinkUnavailable(Entry):
     kind = "eink.unavailable"
     level = logging.WARNING

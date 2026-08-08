@@ -295,6 +295,17 @@ class RecommendConfig(BaseModel):
     min_repeat_interval_days: float = Field(default=14.0, ge=0)
 
 
+class FactsConfig(BaseModel):
+    """One sentence about the record, offered when a side ends.
+
+    Ranked against the collection, so it needs one: the shapes that compare
+    a record against the rest of the shelf are most of the catalog, and a
+    session with no collection cache has nothing to compare against.
+    """
+
+    enabled: bool = False
+
+
 class JournalConfig(BaseModel):
     """The session journal's files (see docs/journal.md).
 
@@ -359,6 +370,7 @@ class Config(BaseModel):
     journal: JournalConfig = JournalConfig()
     history: HistoryConfig = HistoryConfig()
     recommend: RecommendConfig = RecommendConfig()
+    facts: FactsConfig = FactsConfig()
     # Empty unless a caller says otherwise. A default that read the ambient
     # ``.env`` would put whatever is on the developer's machine into every
     # ``Config()`` — including a replay's, whose whole claim is that it runs

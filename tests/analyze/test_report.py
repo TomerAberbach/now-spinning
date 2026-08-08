@@ -10,8 +10,9 @@ from now_spinning.analyze.turntable import TurntableState, TurntableTransition
 from now_spinning.collection.collection import Match
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
+from now_spinning.notify.facts import FactFinder
 from now_spinning.notify.recommend import Recommender
-from now_spinning.playback import PlaybackEnded, Suggested, TrackEnded
+from now_spinning.playback import Fact, PlaybackEnded, Suggested, TrackEnded
 from tests import fakes
 
 TRACK_MS = 200_000
@@ -210,15 +211,38 @@ PLAY_NEXT = Suggested(
 )
 
 
+class ScriptedFactFinder(FactFinder):
+    """Answers with one fact, and records the side it was asked about."""
+
+    def __init__(self, answer: Fact | None = None) -> None:
+        self.answer = answer
+        self.asked: list[tuple[int | None, str]] = []
+
+    async def find(self, release_id: int | None, side: str) -> Fact | None:
+        self.asked.append((release_id, side))
+        return self.answer
+
+
+SIDE_FACT = Fact(
+    text="Side B holds the longest track on the record, at 17:29",
+    shape="long_track_ahead",
+    group="ahead",
+)
+
+
 async def ending_a_record(
-    track: Track, recommender: Recommender
+    track: Track,
+    recommender: Recommender,
+    fact_finder: FactFinder | None = None,
 ) -> tuple[PlaybackReporter, fakes.FakeSink]:
     events, sink = fakes.dispatcher_with_sink()
     playhead = ReleasePlayhead()
     playhead.seed(
         (Match(release=RELEASE, track=track, similarity=0.9),), IDENT, now=0.0
     )
-    reporter = PlaybackReporter(events, playhead, recommender=recommender)
+    reporter = PlaybackReporter(
+        events, playhead, recommender=recommender, fact_finder=fact_finder
+    )
     await reporter.report(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
@@ -266,3 +290,37 @@ async def test_a_side_ending_asks_for_nothing() -> None:
 
     assert recommender.asked == []
     assert ended(sink).play_next is None
+
+
+async def test_a_side_ending_is_reported_with_a_fact_about_the_record() -> None:
+    """It rides on the ending for the same reason a suggestion does."""
+    finder = ScriptedFactFinder(SIDE_FACT)
+
+    _, sink = await ending_a_record(LAST_TRACK_OF_SIDE, ScriptedRecommender(), finder)
+
+    assert ended(sink).fact == SIDE_FACT
+
+
+async def test_a_side_that_will_be_flipped_is_still_worth_a_fact() -> None:
+    """Unlike a suggestion, which only a finished record earns."""
+    finder = ScriptedFactFinder(SIDE_FACT)
+
+    await ending_a_record(LAST_TRACK_OF_SIDE, ScriptedRecommender(), finder)
+
+    assert finder.asked == [(RELEASE.discogs_id, LAST_TRACK_OF_SIDE.side)]
+
+
+async def test_a_finished_record_is_worth_a_fact_too() -> None:
+    finder = ScriptedFactFinder(SIDE_FACT)
+
+    _, sink = await ending_a_record(
+        LAST_TRACK_OF_RECORD, ScriptedRecommender(PLAY_NEXT), finder
+    )
+
+    assert ended(sink).fact == SIDE_FACT
+
+
+async def test_a_session_with_no_fact_finder_reports_no_fact() -> None:
+    _, sink = await ending_a_record(LAST_TRACK_OF_SIDE, ScriptedRecommender())
+
+    assert ended(sink).fact is None

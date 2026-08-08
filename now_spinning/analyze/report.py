@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self
 
+from ..notify.facts import FactFinder
 from ..notify.recommend import Recommender
 from ..notify.sinks import EventDispatcher
 from ..playback import (
@@ -49,20 +50,24 @@ class PlaybackReporter:
         *,
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         recommender: Recommender | None = None,
+        fact_finder: FactFinder | None = None,
     ):
         self._events = events
         self._playhead = playhead
         self._wall_clock = wall_clock
         self._recommender = recommender
+        self._fact_finder = fact_finder
         # Whether a track and a side are currently open, so an ending is
         # announced once however many states the machine passes through to
         # get there.
         self._track_open = False
         self._playing = False
-        # The record the sinks were last told about. The playhead is reset
-        # before the ending is reported, so what a suggestion is measured
-        # against is remembered here rather than asked for then.
+        # The record and side the sinks were last told about. The playhead
+        # is reset before the ending is reported, so what a suggestion and a
+        # fact are measured against are remembered here rather than asked
+        # for then.
         self._release_id: int | None = None
+        self._side = ""
 
     async def __aenter__(self) -> Self:
         """Open the sinks, ready to be told things."""
@@ -151,6 +156,7 @@ class PlaybackReporter:
         if snapshot is None:
             return
         self._release_id = snapshot.discogs_release_id
+        self._side = snapshot.side
         await self._events.dispatch(
             TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
         )
@@ -188,20 +194,32 @@ class PlaybackReporter:
         return self._playhead.at_end_of_side(now=now)
 
     async def _report_playback_ended(self, at: datetime, *, record_ended: bool) -> None:
-        """End the playback, asking what to put on next where a record ended.
+        """End the playback, asking what to put on next and what to say.
 
-        The question is asked here rather than by a sink because the answer
-        belongs to every sink, and a sink cannot produce an event for the
-        others. Asking costs a file read on a thread, at the one moment
+        Both questions are asked here rather than by a sink because the
+        answers belong to every sink, and a sink cannot produce an event for
+        the others. Asking costs a file read on a thread, at the one moment
         nothing is playing.
+
+        What to put on next is asked only where a record ended, since a side
+        A about to be flipped is not a record finishing. A fact is asked on
+        every ending, because the side ahead is most of what there is to say
+        and only a side that will be flipped has one.
         """
         play_next = None
         if record_ended and self._recommender is not None:
             play_next = await self._recommender.suggest(self._release_id, at)
+        fact = None
+        if self._fact_finder is not None:
+            fact = await self._fact_finder.find(self._release_id, self._side)
         self._release_id = None
+        self._side = ""
         await self._events.dispatch(
             PlaybackEnded(
-                occurred_at=at, record_ended=record_ended, play_next=play_next
+                occurred_at=at,
+                record_ended=record_ended,
+                play_next=play_next,
+                fact=fact,
             )
         )
 

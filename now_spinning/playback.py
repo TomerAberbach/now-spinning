@@ -136,6 +136,19 @@ class Suggested:
 
 
 @dataclass(frozen=True)
+class Fact:
+    """One sentence about the record, for the side that just ended.
+
+    ``shape`` names the rule that wrote it and ``group`` what it is about,
+    so a sink can tell one kind from another without parsing the sentence.
+    """
+
+    text: str
+    shape: str
+    group: str
+
+
+@dataclass(frozen=True)
 class PlaybackEnded(PlaybackEvent):
     """The needle lifted, or the side ran out and nothing followed.
 
@@ -151,9 +164,15 @@ class PlaybackEnded(PlaybackEvent):
     its own, because it is part of what happened when the record finished
     and because every sink then has it without a sink having to produce
     events for the others.
+
+    ``fact`` is the sentence this side ending is worth, and rides here for
+    the same reason. Unlike ``play_next`` it is offered on every ending
+    rather than on the record's last, since a side that will be flipped is
+    the one with a side still to come to say something about.
     """
 
     type: ClassVar[str] = "playback_ended"
 
     record_ended: bool = False
     play_next: Suggested | None = None
+    fact: Fact | None = None

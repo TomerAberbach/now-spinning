@@ -28,6 +28,7 @@ from .identify.acrcloud import AcrClient
 from .identify.identification import Identifier
 from .install import service_unit, write_starting_files
 from .journal import entries
+from .notify.facts import CollectionFactFinder, FactFinder
 from .notify.history import HistorySink
 from .notify.recommend import HistoryRecommender, Recommender
 from .notify.sinks import EventDispatcher, EventSink
@@ -132,6 +133,7 @@ async def _main(args: Args) -> int:
             identifier,
             event_dispatcher,
             recommender=_build_recommender(config, collection),
+            fact_finder=_build_fact_finder(config, collection),
         ),
     )
 
@@ -257,6 +259,18 @@ def _build_recommender(config: Config, collection: Collection) -> Recommender | 
     return HistoryRecommender(
         config.recommend, collection, history_dir=config.history.dir
     )
+
+
+def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | None:
+    """What answers "what is worth saying" when a side ends, where it is on.
+
+    Not a sink, for the same reason the recommender is not: what it produces
+    rides on the ending itself. Absent rather than present and silent when
+    it is off.
+    """
+    if not config.facts.enabled:
+        return None
+    return CollectionFactFinder(collection)
 
 
 def _build_audio_source(

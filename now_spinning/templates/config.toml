@@ -126,6 +126,13 @@ enabled = true
 # this the same one is put forward every night. 0 repeats whatever ranks first.
 min_repeat_interval_days = 14
 
+[facts]
+# When a side ends, say one thing about the record that a sleeve and twenty
+# minutes of listening could not have told you: where a song turns up again,
+# how the side ahead compares, where the record stands against the shelf. It
+# ranks against the collection, so it needs one. See docs/facts.md.
+enabled = true
+
 [journal]
 # The session journal: one JSONL entry per thing that happens, on the audio's
 # own time base, and the source of every line the terminal shows. One file per
