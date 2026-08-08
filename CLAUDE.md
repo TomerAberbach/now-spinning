@@ -15,6 +15,7 @@ uv run now-spinning --durations-report        # observed vs Discogs durations
 scripts/journal                               # the newest session on the Pi, as a timeline
 scripts/journal --list                        # what journals the Pi has
 scripts/rematch.py <journal.jsonl>            # re-run matching over its recorded answers
+uv run python scripts/recommend.py --after <release-id>  # what it would suggest next
 scripts/discogs <release-id>                  # the tracklist and credits Discogs serves
 scripts/deploy-to-pi                          # sync + restart + verify (refuses mid-record)
 uv run now-spinning -c other/config.toml      # an install in another directory
@@ -181,8 +182,10 @@ scripts/             # the CI gates, runnable locally (format, lint, typecheck, 
                      # restart and verify it took, refusing mid-record)
                      # + journal/read_journal.py (a session as a timeline),
                      # rematch.py (what matching would make of a journal's
-                     # recorded answers today) and discogs (what the API
-                     # actually serves for a release) + export_example.py
+                     # recorded answers today), recommend.py (what would be
+                     # suggested next, from a collection cache and a history)
+                     # and discogs (what the API actually serves for a
+                     # release) + export_example.py
 .github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
                      # (macOS installs fribidi, or the e-ink goldens don't run)
 docs/                # everything readme.md's "Docs" section links out to:
