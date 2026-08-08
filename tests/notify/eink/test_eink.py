@@ -1,11 +1,13 @@
 """The e-ink sink: rendering, refresh policy (partial vs full), teardown."""
 
 import asyncio
+import json
 import random
 import threading
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
@@ -14,6 +16,7 @@ from PIL import Image as ImageModule
 from PIL.Image import Image
 from PIL.ImageDraw import ImageDraw
 
+from now_spinning import journal
 from now_spinning.analyze.turntable import TurntableState
 from now_spinning.config import EinkConfig
 from now_spinning.notify.eink import playing, status
@@ -216,6 +219,16 @@ def sink_with(
         policy=policy,
         clock=clock or Clock(),
     )
+
+
+def journaled(path: Path) -> list[dict[str, Any]]:
+    """The panel's own entries, in the order the sink wrote them."""
+    journal.close()
+    return [
+        entry
+        for entry in (json.loads(line) for line in path.read_text().splitlines())
+        if entry["kind"].startswith("eink.")
+    ]
 
 
 async def show(sink: EinkSink, *events: PlaybackEvent) -> None:
@@ -738,6 +751,23 @@ async def test_first_paint_is_full_then_progress_ticks_are_partial() -> None:
     assert len(display.partial) == 1
 
 
+async def test_a_refresh_on_a_sleeping_panel_asks_for_the_full_one_it_will_get() -> (
+    None
+):
+    # Sleeping loses the base image a partial builds on, so the panel draws
+    # this in full whatever it is asked for. Asking for a partial anyway
+    # journals a refresh that never happened.
+    display = FakeDisplay()
+    sink = sink_with(display, config=EinkConfig(min_progress_refresh_s=0))
+
+    await show(sink, playing_event(play_offset_ms=0))
+    await sink.step()  # no bar to tick and nothing due: the panel sleeps
+    await show(sink, playing_event(play_offset_ms=90_000))  # same track, later
+
+    assert display.partial == []
+    assert len(display.full) == 2
+
+
 async def test_a_repaint_that_changes_nothing_visible_is_skipped() -> None:
     display = FakeDisplay()
     sink = sink_with(display)
@@ -1087,6 +1117,26 @@ async def _wait(pred: Callable[[], bool], timeout: float = 5.0) -> bool:
     while not pred() and time.monotonic() < deadline:
         await asyncio.sleep(0.02)
     return pred()
+
+
+async def test_the_journal_says_the_panel_slept_and_which_frame_woke_it(
+    journal_file: Path,
+) -> None:
+    # A full refresh onto a woken panel clears the screen to white first, so
+    # someone watching sees a blank where an ordinary frame flashes. Without
+    # these two entries the journal shows the same run of paints either way.
+    display = FakeDisplay()
+    clock = Clock()
+    sink = sink_with(display, clock=clock)
+
+    await show(sink, playing_event(), status_event(TurntableState.SILENCE))
+    await sink.step()  # nothing due: the panel sleeps
+    clock.advance(RefreshPolicy().anti_burn_in_s)
+    await sink.step()  # the anti-burn-in redraw wakes it
+
+    assert [
+        (entry["kind"], entry.get("woke")) for entry in journaled(journal_file)
+    ] == [("eink.painted", False), ("eink.slept", None), ("eink.painted", True)]
 
 
 async def test_a_static_screen_sleeps_after_the_grace_period() -> None:

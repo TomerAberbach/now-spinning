@@ -291,7 +291,8 @@ without reaching Discogs.
 | `webhook.posted`                           | debug   | `event`, `attempt`                                           |
 | `webhook.dropped`                          | warning | `event`, `attempts`                                          |
 | `eink.unavailable`                         | warning | `driver`                                                     |
-| `eink.painted`                             | debug   | `screen`, `refresh`                                          |
+| `eink.painted`                             | debug   | `screen`, `refresh`, `woke`                                  |
+| `eink.slept`                               | debug   | —                                                            |
 | `eink.render_failed` / `eink.panel_failed` | error   | `error`                                                      |
 | `eink.unshaped_text`                       | warning | —                                                            |
 | `eink.cs_unparkable`                       | debug   | —                                                            |
@@ -301,6 +302,13 @@ without reaching Discogs.
 `event.dispatched` is what the sinks received; `state.transition` is what the
 machine produced. They differ whenever a gap or run-out is held, so both are
 recorded.
+
+`eink.slept` and `eink.painted`'s `woke` say what the panel was doing between
+frames. A display sleeps after a screen has stood untouched, and the manual asks
+for a clear on the first refresh after that, so a full refresh onto a woken
+panel blanks the screen to white before it draws. Someone watching sees a blank
+where an ordinary frame flashes, and without these two the journal shows the
+same run of `eink.painted` either way.
 
 ## Secrets
 

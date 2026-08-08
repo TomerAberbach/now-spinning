@@ -366,6 +366,7 @@ class EinkSink(EventSink):
             # retained image (if any) stays visible.
             await to_thread(self._panel.sleep)
             self._asleep = True
+            journal.write(entries.EinkSlept())
             return
         if drew:
             self._asleep = False  # a refresh wakes the panel
@@ -512,8 +513,14 @@ class EinkSink(EventSink):
         image = frame.image
         strip = frame.progress
         shown = self._painted.screen if self._painted is not None else None
+        # Read before the panel is driven, because driving it is what wakes it.
+        woke = self._asleep
         if (
             not force
+            # Sleeping loses the base image a partial builds on, so the panel
+            # would draw this in full anyway. Asking for what it will do keeps
+            # the journal's account of the refresh the refresh it made.
+            and not woke
             and strip is not None
             and shown is not None
             and content_key(screen) == content_key(shown)
@@ -523,13 +530,17 @@ class EinkSink(EventSink):
             await to_thread(self._panel.render_partial, image, strip)
             self._partials += 1
             journal.write(
-                entries.EinkPainted(screen=_screen_name(screen), refresh="partial")
+                entries.EinkPainted(
+                    screen=_screen_name(screen), refresh="partial", woke=woke
+                )
             )
         else:
             await to_thread(self._panel.render_full, image)
             self._partials = 0
             journal.write(
-                entries.EinkPainted(screen=_screen_name(screen), refresh="full")
+                entries.EinkPainted(
+                    screen=_screen_name(screen), refresh="full", woke=woke
+                )
             )
 
 

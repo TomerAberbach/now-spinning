@@ -1056,9 +1056,29 @@ class EinkPainted(Entry):
     level = logging.DEBUG
     screen: str  # card | status | blank, and a status's kind
     refresh: str  # full | partial
+    # Whether the panel was asleep until this refresh, which is what makes a
+    # full one clear the screen to white before it draws.
+    woke: bool = False
 
     def message(self) -> str:
-        return "Drew the display" + detail(screen=self.screen, refresh=self.refresh)
+        return "Drew the display" + detail(
+            screen=self.screen, refresh=self.refresh, woke=self.woke or None
+        )
+
+
+@dataclass(frozen=True)
+class EinkSlept(Entry):
+    """The panel powered down after a screen stood untouched.
+
+    A journal otherwise shows a stretch of nothing, which reads the same as a
+    display with nothing to draw and a display that stopped drawing.
+    """
+
+    kind = "eink.slept"
+    level = logging.DEBUG
+
+    def message(self) -> str:
+        return "Slept the display; waking it clears the panel before it draws"
 
 
 @dataclass(frozen=True)
