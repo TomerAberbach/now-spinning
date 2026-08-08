@@ -1,0 +1,253 @@
+{
+  "events": [
+    {
+      "t": 169.1,
+      "event": "playback_started"
+    },
+    {
+      "t": 180.5,
+      "event": "track_started"
+    },
+    {
+      "t": 192.6,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Mexican Wine"
+    },
+    {
+      "t": 390.6,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "Bright Future In Sales",
+      "corrects": true
+    },
+    {
+      "t": 567.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 567.7,
+      "event": "track_started"
+    },
+    {
+      "t": 567.7,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Stacy's Mom"
+    },
+    {
+      "t": 765.3,
+      "event": "track_ended"
+    },
+    {
+      "t": 765.3,
+      "event": "track_started"
+    },
+    {
+      "t": 765.3,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Hackensack"
+    },
+    {
+      "t": 944.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 944.9,
+      "event": "track_started"
+    },
+    {
+      "t": 944.9,
+      "event": "track_identified",
+      "track": "A5",
+      "title": "No Better Place"
+    },
+    {
+      "t": 1199.7,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1203.7,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1317.1,
+      "event": "playback_started"
+    },
+    {
+      "t": 1327.9,
+      "event": "track_started"
+    },
+    {
+      "t": 1340.0,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Valley Winter Song"
+    },
+    {
+      "t": 1541.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 1541.9,
+      "event": "track_started"
+    },
+    {
+      "t": 1541.9,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "All Kinds Of Time"
+    },
+    {
+      "t": 1803.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 1803.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1803.4,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "Little Red Light"
+    },
+    {
+      "t": 2029.7,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Hey Julie",
+      "corrects": true
+    },
+    {
+      "t": 2185.3,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2189.3,
+      "event": "playback_ended"
+    },
+    {
+      "t": 2240.1,
+      "event": "playback_started"
+    },
+    {
+      "t": 2249.1,
+      "event": "track_started"
+    },
+    {
+      "t": 2261.2,
+      "event": "track_identified",
+      "track": "C1",
+      "title": "Halley's Waitress"
+    },
+    {
+      "t": 2464.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 2464.9,
+      "event": "track_started"
+    },
+    {
+      "t": 2464.9,
+      "event": "track_identified",
+      "track": "C2",
+      "title": "Hung Up On You"
+    },
+    {
+      "t": 2703.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 2703.0,
+      "event": "track_started"
+    },
+    {
+      "t": 2703.0,
+      "event": "track_identified",
+      "track": "C3",
+      "title": "Fire Island"
+    },
+    {
+      "t": 2879.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 2879.9,
+      "event": "track_started"
+    },
+    {
+      "t": 2879.9,
+      "event": "track_identified",
+      "track": "C4",
+      "title": "Peace And Love"
+    },
+    {
+      "t": 3101.7,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 3105.7,
+      "event": "playback_ended"
+    },
+    {
+      "t": 3140.5,
+      "event": "playback_started"
+    },
+    {
+      "t": 3142.2,
+      "event": "track_started"
+    },
+    {
+      "t": 3154.3,
+      "event": "track_identified",
+      "track": "D1",
+      "title": "Bought For A Song"
+    },
+    {
+      "t": 3390.9,
+      "event": "track_identified",
+      "track": "D2",
+      "title": "Supercollider",
+      "corrects": true
+    },
+    {
+      "t": 3701.1,
+      "event": "track_identified",
+      "track": "D3",
+      "title": "Yours And Mine",
+      "corrects": true
+    },
+    {
+      "t": 3751.2,
+      "event": "track_ended"
+    },
+    {
+      "t": 3751.2,
+      "event": "track_started"
+    },
+    {
+      "t": 3751.2,
+      "event": "track_identified",
+      "track": "D4",
+      "title": "Elevator Up (Bonus Track)"
+    },
+    {
+      "t": 4006.6,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 4006.6,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 8,
+  "final_state": "idle"
+}
