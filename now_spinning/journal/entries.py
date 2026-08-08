@@ -621,11 +621,20 @@ class IdentifyAccepted(Entry):
     title: str
     confidence: float | None = None
     play_offset_ms: int | None = None
+    # How far into the clip the matched region ended, which the play offset is
+    # measured against. Without it the anchor behind every start this seeds
+    # cannot be checked against the audio, only re-derived from an assumption
+    # about which end of the clip the offset refers to.
+    sample_end_ms: int | None = None
 
     def message(self) -> str:
         return (
             f"Identified {self.artist} — {track_label(self.position, self.title)}"
-            + detail(confidence=self.confidence, play_offset_ms=self.play_offset_ms)
+            + detail(
+                confidence=self.confidence,
+                play_offset_ms=self.play_offset_ms,
+                sample_end_ms=self.sample_end_ms,
+            )
         )
 
 

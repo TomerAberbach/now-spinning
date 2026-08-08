@@ -292,6 +292,7 @@ class Album:
                 title=match.track.title,
                 confidence=ident.confidence,
                 play_offset_ms=ident.play_offset_ms,
+                sample_end_ms=ident.sample_end_ms,
             )
         )
 
