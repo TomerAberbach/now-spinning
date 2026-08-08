@@ -122,6 +122,16 @@ class TrackEnded(PlaybackEvent):
 
 @dataclass(frozen=True)
 class PlaybackEnded(PlaybackEvent):
-    """The needle lifted, or the side ran out and nothing followed."""
+    """The needle lifted, or the side ran out and nothing followed.
+
+    ``record_ended`` marks the ending that was the whole record's: the side
+    that played out was its last. Only the tracklist tells that from a side
+    A that will be flipped, and a sink that suggests what to put on next
+    wants the one and not the other. False for a record nothing identified,
+    like ``TrackEnded.side_ended``, since neither can be concluded without a
+    tracklist.
+    """
 
     type: ClassVar[str] = "playback_ended"
+
+    record_ended: bool = False

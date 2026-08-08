@@ -231,6 +231,8 @@ class CapturingSink(EventSink):
             entry["corrects"] = True
         if getattr(event, "side_ended", False):
             entry["side_ended"] = True
+        if getattr(event, "record_ended", False):
+            entry["record_ended"] = True
         self.events.append(entry)
 
 

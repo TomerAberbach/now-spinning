@@ -87,6 +87,53 @@ def test_last_track_without_a_duration_counts_whole() -> None:
     assert playhead.at_end_of_side(now=10.0)
 
 
+TWO_SIDED = Release(
+    discogs_id=2,
+    title="Two Sider",
+    artist="Artist",
+    tracks=(
+        Track(position="A1", index=1, title="One", duration_ms=200_000),
+        Track(position="A2", index=2, title="Two", duration_ms=200_000),
+        Track(position="B1", index=3, title="Three", duration_ms=200_000),
+    ),
+)
+
+
+def playhead_on(release: Release, track_index: int) -> ReleasePlayhead:
+    playhead = ReleasePlayhead()
+    track = release.tracks[track_index - 1]
+    playhead.seed(
+        (Match(release=release, track=track, similarity=0.9),), IDENT, now=0.0
+    )
+    return playhead
+
+
+def test_the_end_of_a_first_side_is_not_the_end_of_the_record() -> None:
+    """The side is over and the record is not, which is the flip."""
+    playhead = playhead_on(TWO_SIDED, track_index=2)
+
+    assert playhead.at_end_of_side(now=170.0)
+    assert not playhead.at_end_of_record(now=170.0)
+
+
+def test_the_end_of_the_last_side_is_the_end_of_the_record() -> None:
+    playhead = playhead_on(TWO_SIDED, track_index=3)
+
+    assert playhead.at_end_of_record(now=170.0)
+
+
+def test_a_record_with_one_side_ends_when_that_side_does() -> None:
+    playhead = playhead_on(RELEASE, track_index=2)
+
+    assert playhead.at_end_of_record(now=170.0)
+
+
+def test_mid_side_is_the_end_of_neither() -> None:
+    playhead = playhead_on(TWO_SIDED, track_index=3)
+
+    assert not playhead.at_end_of_record(now=60.0)
+
+
 def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
     playhead = seeded_playhead(track_index=2, duration_ms=None)
     ident = Identification(

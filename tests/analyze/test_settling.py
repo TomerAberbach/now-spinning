@@ -71,6 +71,39 @@ def test_two_readings_are_unsettled_and_answer_as_the_likeliest() -> None:
     assert snapshot.discogs_release_id == EP.discogs_id
 
 
+# The same album pressed across another side, which is what makes the two
+# readings agree that a side is over and disagree about the record.
+DELUXE = Release(
+    discogs_id=25144505,
+    title="KABOOM! (Deluxe)",
+    artist="I Fight Dragons",
+    tracks=(
+        Track("B3", 11, "Don't You?", 225_000),
+        Track("B4", 12, "The Faster The Treadmill...", 223_000),
+        Track("C1", 13, "Working", 180_000),
+    ),
+)
+
+
+def test_the_record_is_over_only_where_every_reading_says_so() -> None:
+    """Two readings can be pressed across a different number of sides, so
+    agreeing that a side is over is no agreement that the record is."""
+    playhead = SettlingPlayhead()
+    # Both readings are on the last track of a side, and only the EP has run
+    # out of record: the deluxe pressing has another side to go.
+    playhead.seed((_at(EP, "A3"), _at(DELUXE, "B4")), _ident("Treadmill"), now=0.0)
+
+    assert playhead.at_end_of_side(now=215.0)
+    assert not playhead.at_end_of_record(now=215.0)
+
+
+def test_the_record_is_over_where_both_readings_have_run_out() -> None:
+    playhead = SettlingPlayhead()
+    playhead.seed((_at(EP, "A3"), _at(ALBUM, "B4")), _ident("Treadmill"), now=0.0)
+
+    assert playhead.at_end_of_record(now=215.0)
+
+
 def test_an_unsettled_resume_asks_for_an_identification() -> None:
     # Advancing locally would step along a tracklist, and which tracklist is
     # the question the resume cannot answer.

@@ -100,7 +100,8 @@
     },
     {
       "t": 1202.2,
-      "event": "playback_ended"
+      "event": "playback_ended",
+      "record_ended": true
     }
   ],
   "identify_calls": 6,

@@ -109,6 +109,18 @@ class SettlingPlayhead(Playhead):
             reading.at_end_of_side(now=now) for reading in self._readings
         )
 
+    def at_end_of_record(self, *, now: float) -> bool:
+        """Only where every reading has run out of record.
+
+        Two readings of one record can be pressed across a different number
+        of sides, so agreeing on the end of a side is no agreement about the
+        end of the record. What follows a wrong answer is a recommendation
+        for a record still playing.
+        """
+        return bool(self._readings) and all(
+            reading.at_end_of_record(now=now) for reading in self._readings
+        )
+
     def near_track_end(self, *, now: float) -> bool:
         """Where any reading has the needle near a track's end.
 

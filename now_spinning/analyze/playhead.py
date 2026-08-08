@@ -165,6 +165,11 @@ class Playhead(ABC):
         ...
 
     @abstractmethod
+    def at_end_of_record(self, *, now: float) -> bool:
+        """Whether the side that has played out is the record's last."""
+        ...
+
+    @abstractmethod
     def context(self) -> TrackRef | None:
         """Which track the needle is on."""
         ...
@@ -301,6 +306,20 @@ class ReleasePlayhead(Playhead):
         if self._now_playing.track.duration_ms is None:
             return True
         return self.near_track_end(now=now)
+
+    def at_end_of_record(self, *, now: float) -> bool:
+        """True where the side playing out is the last one on the record.
+
+        A side letter orders the sides, so the last is the highest of them.
+        A tracklist with no side letters at all (a CD-style one, which the
+        vinyl filter mostly keeps out) is one side, and its end is the
+        record's end.
+        """
+        if self._now_playing is None or not self.at_end_of_side(now=now):
+            return False
+        release = self._now_playing.release
+        sides = {track.side for track in release.tracks}
+        return self._now_playing.track.side == max(sides)
 
     def context(self) -> TrackRef | None:
         """Where the playhead has the needle, if anywhere."""

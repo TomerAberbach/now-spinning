@@ -8,7 +8,7 @@ from now_spinning.analyze.turntable import TurntableState, TurntableTransition
 from now_spinning.collection.collection import Match
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
-from now_spinning.playback import TrackEnded
+from now_spinning.playback import PlaybackEnded, TrackEnded
 from tests import fakes
 
 TRACK_MS = 200_000
@@ -125,6 +125,51 @@ async def test_a_gap_that_was_the_end_of_the_side_says_so_without_the_run_out() 
     )
 
     assert side_ended(sink) is True
+
+
+def record_ended(sink: fakes.FakeSink) -> bool:
+    """Whether the one playback ending the sink saw called the record over."""
+    endings = [e for e in sink.received if isinstance(e, PlaybackEnded)]
+    assert len(endings) == 1, endings
+    return endings[0].record_ended
+
+
+LAST_TRACK_OF_RECORD = RELEASE.tracks[2]
+
+
+@pytest.mark.parametrize(
+    "track,expected",
+    [(LAST_TRACK_OF_SIDE, False), (LAST_TRACK_OF_RECORD, True), (None, False)],
+    ids=["side-a-out", "side-b-out", "unknown"],
+)
+async def test_a_record_is_over_only_where_its_last_side_ran_out(
+    track: Track | None, expected: bool
+) -> None:
+    """The needle lifting after side A is a flip, and after side B is the end
+    of the record. Only the tracklist tells the two apart."""
+    reporter, sink = await reporting_from(track)
+
+    await reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
+        TRACK_ALL_BUT_OVER_S,
+    )
+
+    assert record_ended(sink) is expected
+
+
+async def test_a_caller_that_forgot_the_record_is_believed_about_it() -> None:
+    """The album reads the answer before it resets the playhead, so what it
+    hands in stands where asking again would answer no."""
+    # Nothing playing, so the playhead itself would answer no.
+    reporter, sink = await reporting_from(None)
+
+    await reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
+        TRACK_ALL_BUT_OVER_S,
+        record_ended=True,
+    )
+
+    assert record_ended(sink) is True
 
 
 async def test_the_needle_lifting_ends_playback_once_however_it_got_there() -> None:

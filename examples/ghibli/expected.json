@@ -174,7 +174,8 @@
     },
     {
       "t": 5026.0,
-      "event": "playback_ended"
+      "event": "playback_ended",
+      "record_ended": true
     }
   ],
   "identify_calls": 8,

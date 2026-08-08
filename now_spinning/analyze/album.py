@@ -498,6 +498,10 @@ class Album:
             self._identify.abandon("playback_ended")
             self._durations.discard()
 
+        # Read before the playhead is forgotten below, since what was playing
+        # is the only thing that knows the record is over.
+        record_ended = self._playhead.at_end_of_record(now=now)
+
         if target is TurntableState.IDLE:
             self._forget_current_record()
             # Only needle_down returns to idle without music: the onset was a
@@ -506,7 +510,7 @@ class Album:
                 played=transition.prev is not TurntableState.NEEDLE_DOWN
             )
 
-        await self._reporter.report(transition, now)
+        await self._reporter.report(transition, now, record_ended=record_ended)
 
     def _forget_current_record(self) -> None:
         """Forget the record that was on. The same one played again gets fresh

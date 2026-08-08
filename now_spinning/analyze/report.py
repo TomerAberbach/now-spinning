@@ -77,18 +77,21 @@ class PlaybackReporter:
         now: float,
         *,
         side_ended: bool | None = None,
+        record_ended: bool | None = None,
         occurred_at: datetime | None = None,
     ) -> None:
         """Report what a transition means, in the vocabulary the sinks use.
 
-        Both keyword arguments are for a caller that held the transition
-        back, because the session moves while it waits. ``side_ended`` is
-        what the playhead said when the track ended, which it has moved on
-        from by the time the gap is reported. ``occurred_at`` is when the
-        transition happened, which is what a sink builds a timeline from: a
-        gap held until a resume proves it real was measured up to half a
-        minute before it goes out. Left out, both are read here, which is
-        right for a transition reported as it happens.
+        Every keyword argument is for a caller that held the answer back,
+        because the session moves while it waits. ``side_ended`` is what the
+        playhead said when the track ended, which it has moved on from by
+        the time the gap is reported. ``record_ended`` is the same answer
+        about the record, which the caller reads before it forgets what was
+        playing. ``occurred_at`` is when the transition happened, which is
+        what a sink builds a timeline from: a gap held until a resume proves
+        it real was measured up to half a minute before it goes out. Left
+        out, each is read here, which is right for a transition reported as
+        it happens.
         """
         target = transition.next
         at = occurred_at or self._wall_clock()
@@ -113,7 +116,12 @@ class PlaybackReporter:
             )
             if self._playing:
                 self._playing = False
-                await self._events.dispatch(PlaybackEnded(occurred_at=at))
+                await self._events.dispatch(
+                    PlaybackEnded(
+                        occurred_at=at,
+                        record_ended=self._ended_record(record_ended, now),
+                    )
+                )
 
     def now_wall(self) -> datetime:
         """The calendar instant now, for a caller about to hold something back.
@@ -145,6 +153,17 @@ class PlaybackReporter:
     def _ended_side(self, held: bool | None, now: float) -> bool:
         """What a caller held back, or the playhead where nothing did."""
         return self._side_ended(now) if held is None else held
+
+    def _ended_record(self, held: bool | None, now: float) -> bool:
+        """The same, for whether the record itself is over.
+
+        A caller that forgets the record before it reports the ending has to
+        answer this before it forgets, because the playhead reset that
+        follows leaves nothing to ask.
+        """
+        if held is not None:
+            return held
+        return self._playhead.at_end_of_record(now=now)
 
     def _side_ended(self, now: float) -> bool:
         """Whether the track that just ended was the side's last, played out.

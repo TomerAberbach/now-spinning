@@ -117,12 +117,15 @@ the longest LP side by a wide margin, since giving up early means dropping a
 record that is playing. Nothing else produces `playing → idle`, so the
 `state.transition` entry identifies it without a reason field.
 
-"End of side" and "near track end" come from the playhead. **End of side** means
-the playhead is in the tail (≥ 80%) of the side's last track, or anywhere in
-that track when its duration is unknown; **near track end** is the same 80%
-signal for any track. Which of run-out and stopped applies depends on the quiet:
-a stylus looping the run-out groove keeps surface noise above the floor, while a
-lifted needle reads as true silence.
+"End of side", "end of record" and "near track end" come from the playhead.
+**End of side** means the playhead is in the tail (≥ 80%) of the side's last
+track, or anywhere in that track when its duration is unknown; **near track
+end** is the same 80% signal for any track. **End of record** is an end of side
+on the record's last side, which is the highest side letter its tracklist uses,
+so a side A that will be flipped is told from a side B that finishes the record.
+Which of run-out and stopped applies depends on the quiet: a stylus looping the
+run-out groove keeps surface noise above the floor, while a lifted needle reads
+as true silence.
 
 ## What transitions mean (album layer + playhead)
 
@@ -154,6 +157,12 @@ and a needle lifted mid-side ends a track and nothing more. A `run_out_groove`
 is the exception that answers for itself: the needle reaches one only by playing
 off the last track. A record nothing identified has no playhead, so neither its
 run-out nor its side end is ever detected.
+
+Whether playback ending also ends the record is the **end of record** signal,
+read before the playhead is reset rather than after, since the reset is what
+forgets which record it was. So `playback_ended` says which endings are a flip
+and which are a record finished, and a sink suggesting what to put on next has
+what it needs to tell them apart.
 
 A `→ run_out_groove` is likewise held ~12 s before announcing: a last track's
 quiet fade can blip into run-out and right back (real blips revert within ~6 s),

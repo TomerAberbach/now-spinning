@@ -183,7 +183,8 @@
     },
     {
       "t": 2948.1,
-      "event": "playback_ended"
+      "event": "playback_ended",
+      "record_ended": true
     }
   ],
   "identify_calls": 15,
