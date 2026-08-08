@@ -287,6 +287,12 @@ class RecommendConfig(BaseModel):
     """
 
     enabled: bool = False
+    # How long a record that was suggested waits before being suggested
+    # again. Declining a suggestion changes nothing about when the record
+    # last played, so without this the same one is put forward every night
+    # until someone gives in and plays it. 0 suggests whatever ranks first,
+    # however lately it was last put forward.
+    min_repeat_interval_days: float = Field(default=14.0, ge=0)
 
 
 class JournalConfig(BaseModel):

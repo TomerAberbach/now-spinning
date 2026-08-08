@@ -1,7 +1,7 @@
 """What to put on next: what decides it, and what breaks a tie."""
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from now_spinning.collection.release import Release
 from now_spinning.notify.history import History, Played
@@ -217,3 +217,61 @@ def test_the_same_seed_answers_the_same_way_twice() -> None:
 
 def test_an_empty_shelf_suggests_nothing() -> None:
     assert rank([], history()) == []
+
+
+# -- suggesting the same record forever ---------------------------------------
+
+
+NOW = datetime(2026, 8, 8, 21, tzinfo=UTC)
+FORTNIGHT = timedelta(days=14)
+
+
+def suggested(**at: str) -> dict[int, datetime]:
+    return {
+        int(release_id.lstrip("r")): datetime.fromisoformat(moment)
+        for release_id, moment in at.items()
+    }
+
+
+def test_a_record_suggested_lately_waits_its_turn() -> None:
+    """Declining a suggestion changes nothing about when the record last
+    played, so without this it is put forward every night."""
+    shelf = [release(1), release(2)]
+    seen = History(began_at=BEGAN, suggested=suggested(r1="2026-08-06T21:00:00Z"))
+
+    ranked = rank(shelf, seen, now=NOW, repeat_after=FORTNIGHT)
+
+    assert order(ranked) == [2, 1]
+
+
+def test_a_record_suggested_long_ago_is_suggested_again() -> None:
+    shelf = [release(1), release(2)]
+    seen = History(began_at=BEGAN, suggested=suggested(r1="2026-06-01T21:00:00Z"))
+
+    ranked = rank(shelf, seen, now=NOW, repeat_after=FORTNIGHT, seed="x")
+
+    assert not ranked[0].held_back
+
+
+def test_a_shelf_suggested_end_to_end_still_answers() -> None:
+    """Held back rather than dropped, so a suppression window longer than the
+    shelf does not leave nothing to say."""
+    shelf = [release(1), release(2)]
+    seen = History(
+        began_at=BEGAN,
+        suggested=suggested(r1="2026-08-06T21:00:00Z", r2="2026-08-07T21:00:00Z"),
+    )
+
+    ranked = rank(shelf, seen, now=NOW, repeat_after=FORTNIGHT)
+
+    assert len(ranked) == 2
+    assert all(s.held_back for s in ranked)
+
+
+def test_nothing_is_held_back_without_a_window() -> None:
+    shelf = [release(1), release(2)]
+    seen = History(began_at=BEGAN, suggested=suggested(r1="2026-08-06T21:00:00Z"))
+
+    ranked = rank(shelf, seen, now=NOW)
+
+    assert not any(s.held_back for s in ranked)

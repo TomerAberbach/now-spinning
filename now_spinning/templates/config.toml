@@ -121,6 +121,10 @@ dir = "history"
 # ranks on the history, so it needs `[history] enabled`. Nothing is filtered
 # out, so it always has an answer. See docs/recommend.md.
 enabled = true
+# How long a record waits after being suggested before it can be suggested
+# again. Declining a suggestion changes nothing about the record, so without
+# this the same one is put forward every night. 0 repeats whatever ranks first.
+min_repeat_interval_days = 14
 
 [journal]
 # The session journal: one JSONL entry per thing that happens, on the audio's

@@ -40,11 +40,18 @@ class History:
 
     began_at: datetime | None = None
     records: Mapping[int, Played] = field(default_factory=lambda: {})
+    # When each record was last put forward as the one to play next, whether
+    # or not anyone took the suggestion.
+    suggested: Mapping[int, datetime] = field(default_factory=lambda: {})
 
     def last_played(self, release_id: int) -> datetime | None:
         """When a record was last played, where the history saw it."""
         played = self.records.get(release_id)
         return played.last_at if played else None
+
+    def last_suggested(self, release_id: int) -> datetime | None:
+        """When a record was last suggested, where it was."""
+        return self.suggested.get(release_id)
 
 
 def read(directory: Path) -> History:
@@ -57,6 +64,7 @@ def read(directory: Path) -> History:
     began_at: datetime | None = None
     listens: dict[int, int] = {}
     last: dict[int, datetime] = {}
+    suggested: dict[int, datetime] = {}
     for line in _lines(directory):
         started_at = _moment(line.get("started_at"))
         if started_at is None:
@@ -64,17 +72,23 @@ def read(directory: Path) -> History:
         if began_at is None or started_at < began_at:
             began_at = started_at
         release_id = _release_id(line)
-        if line.get("kind") != "listen" or release_id is None:
+        if release_id is None:
             continue
-        listens[release_id] = listens.get(release_id, 0) + 1
-        if release_id not in last or started_at > last[release_id]:
-            last[release_id] = started_at
+        kind = line.get("kind")
+        if kind == "suggestion":
+            suggested[release_id] = max(
+                started_at, suggested.get(release_id, started_at)
+            )
+        elif kind == "listen":
+            listens[release_id] = listens.get(release_id, 0) + 1
+            last[release_id] = max(started_at, last.get(release_id, started_at))
     return History(
         began_at=began_at,
         records={
             release_id: Played(listens=count, last_at=last[release_id])
             for release_id, count in listens.items()
         },
+        suggested=suggested,
     )
 
 

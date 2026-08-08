@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -61,6 +62,7 @@ def _rows(suggestions: list[Suggestion]) -> list[list[str]]:
             f"{s.affinity:.2f}",
             "-" if s.release.rating is None else "*" * s.release.rating,
             ", ".join(s.shared[:3]) or "-",
+            "suggested lately" if s.held_back else "",
         ]
         for n, s in enumerate(suggestions, start=1)
     ]
@@ -118,10 +120,17 @@ def main() -> int:
         print(f"after: {just_played.artist} — {just_played.title}")
     print()
 
-    suggestions = rank(releases, history, just_played=just_played, seed=args.seed)
+    suggestions = rank(
+        releases,
+        history,
+        just_played=just_played,
+        seed=args.seed,
+        now=datetime.now(UTC),
+        repeat_after=timedelta(days=config.recommend.min_repeat_interval_days),
+    )
     _print(
         _rows(suggestions[: args.top]),
-        ["", "record", "last played", "affinity", "rated", "shares"],
+        ["", "record", "last played", "affinity", "rated", "shares", ""],
     )
     return 0
 

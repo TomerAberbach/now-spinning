@@ -19,7 +19,7 @@ after a record finished and nothing is playing.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .. import journal, recommend, thread
@@ -80,6 +80,7 @@ class HistoryRecommender(Recommender):
                     else suggestion.last_played.date().isoformat()
                 ),
                 observed=suggestion.observed,
+                held_back=suggestion.held_back,
             )
         )
         return Suggested(
@@ -104,6 +105,8 @@ class HistoryRecommender(Recommender):
             history.read(self._dir),
             just_played=played,
             seed=at.date().isoformat(),
+            now=at,
+            repeat_after=timedelta(days=self._config.min_repeat_interval_days),
         )
         if not ranked:
             return None

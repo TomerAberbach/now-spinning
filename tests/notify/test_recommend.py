@@ -111,3 +111,18 @@ async def test_what_was_suggested_is_written_down_beside_what_was_played(
     assert suggestion["started_at"] == "2026-08-08T21:30:00Z"
     assert suggestion["release"]["artist"] == "Chet Baker"
     assert suggestion["after"]["title"] == "Kind Of Blue"
+
+
+async def test_a_record_suggested_and_declined_is_not_suggested_again(
+    tmp_path: Path,
+) -> None:
+    """Nothing about a declined record moves, so without the suggestion it
+    left behind the shelf would answer the same way every night."""
+    recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ, ROCK)
+
+    first = await recommender.suggest(JAZZ.discogs_id, AT)
+    second = await recommender.suggest(JAZZ.discogs_id, AT)
+
+    assert first is not None and second is not None
+    assert first.discogs_release_id == MORE_JAZZ.discogs_id
+    assert second.discogs_release_id == ROCK.discogs_id

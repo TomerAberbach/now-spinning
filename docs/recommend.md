@@ -7,6 +7,11 @@ Turn it on with `[recommend] enabled` in `config.toml`. It ranks on the
 listening history and writes what it suggested back into it, so it needs
 `[history] enabled` too and says so at startup rather than running on nothing.
 
+| Setting                    | Default | What it does                                            |
+| -------------------------- | ------- | ------------------------------------------------------- |
+| `enabled`                  | `false` | Suggest a record when one finishes                      |
+| `min_repeat_interval_days` | `14`    | How long a suggested record waits before being repeated |
+
 ## When it fires
 
 At the end of a record, not the end of a side. Side A being over means a flip,
@@ -54,6 +59,18 @@ The suggestion rides on the `playback_ended` event as `play_next`, rather than
 arriving as an event of its own. A record finishing and what to put on next are
 one thing that happened, and carrying it there means every sink has it without
 one sink having to produce events for the others.
+
+## Not suggesting the same record forever
+
+Declining a suggestion changes nothing about the record: it played no more
+recently, it is filed the same way, you rated it the same. So a record put
+forward once would be put forward every night, and the only trace that anyone
+ever suggested it is the line it left behind.
+
+A record suggested inside `min_repeat_interval_days` (a fortnight by default) is
+held behind every record that was not. Held back rather than dropped, so a
+window longer than the shelf still leaves something to say. Set it to 0 to
+suggest whatever ranks first, however lately it was last put forward.
 
 ## What it writes
 

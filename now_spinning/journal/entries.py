@@ -1081,9 +1081,11 @@ class RecordSuggested(Entry):
     shared: tuple[str, ...] = ()
     last_played: str | None = None
     observed: bool = False
+    held_back: bool = False
 
     def message(self) -> str:
-        return f"Play next: {_release(self.artist, self.title)}" + detail(
+        held = "; every record has been suggested lately" if self.held_back else ""
+        return f"Play next: {_release(self.artist, self.title)}{held}" + detail(
             affinity=self.affinity,
             shares=", ".join(self.shared) or None,
             last_played=self.last_played,

@@ -32,7 +32,7 @@ import math
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from .collection.release import Release
 from .notify.history import History
@@ -61,6 +61,10 @@ class Suggestion:
     # share. Zero for a record sharing nothing with it.
     affinity: float
     shared: tuple[str, ...]
+    # Suggested recently enough that suggesting it again would be nagging.
+    # Held behind everything else rather than dropped, so a shelf where every
+    # record has been put forward lately still answers.
+    held_back: bool = False
 
 
 def rank(
@@ -69,6 +73,8 @@ def rank(
     *,
     just_played: Release | None = None,
     seed: str = "",
+    now: datetime | None = None,
+    repeat_after: timedelta = timedelta(0),
 ) -> list[Suggestion]:
     """The whole shelf, likeliest first.
 
@@ -81,13 +87,19 @@ def rank(
     the date keeps a suggestion stable through an evening and moves it the
     next day, where a fixed order would suggest the same record every night
     until someone gave in and played it.
+
+    ``repeat_after`` holds back a record suggested more recently than that,
+    which is what stops a record nobody wants from being suggested forever:
+    declining a suggestion changes nothing about when the record last
+    played, so nothing else about it moves. Zero holds back nothing.
     """
     weights = _weights(releases)
     tags: frozenset[str] = (
         _tags(just_played) if just_played is not None else frozenset()
     )
+    stale = None if now is None else now - repeat_after
     suggestions = [
-        _suggestion(release, history, tags, weights)
+        _suggestion(release, history, tags, weights, stale)
         for release in releases
         if just_played is None or release.discogs_id != just_played.discogs_id
     ]
@@ -99,21 +111,24 @@ def _suggestion(
     history: History,
     against: frozenset[str],
     weights: dict[str, float],
+    stale: datetime | None,
 ) -> Suggestion:
     shared = tuple(sorted(_tags(release) & against))
     observed = history.last_played(release.discogs_id)
     estimated = _unwatched(release, history) if observed is None else observed
+    suggested = history.last_suggested(release.discogs_id)
     return Suggestion(
         release=release,
         last_played=estimated,
         observed=observed is not None,
         affinity=sum(weights[tag] for tag in shared),
         shared=shared,
+        held_back=stale is not None and suggested is not None and suggested > stale,
     )
 
 
 def _order(suggestion: Suggestion, seed: str) -> tuple[object, ...]:
-    """Longest unplayed first, then most like it, then best thought of.
+    """Held-back last, then longest unplayed, most like it, best thought of.
 
     The day it last played orders them, not the moment. A record played
     forty days ago and one played forty-one are not meaningfully different,
@@ -129,6 +144,7 @@ def _order(suggestion: Suggestion, seed: str) -> tuple[object, ...]:
     last_played = suggestion.last_played
     rating = suggestion.release.rating
     return (
+        suggestion.held_back,
         last_played is not None,
         last_played.date() if last_played else date.min,
         -suggestion.affinity,
