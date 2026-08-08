@@ -16,6 +16,7 @@ scripts/journal                               # the newest session on the Pi, as
 scripts/journal --list                        # what journals the Pi has
 scripts/rematch.py <journal.jsonl>            # re-run matching over its recorded answers
 uv run python scripts/recommend.py --after <release-id>  # what it would suggest next
+uv run python scripts/facts.py --rates        # what each side would end with, and how often
 scripts/discogs <release-id>                  # the tracklist and credits Discogs serves
 scripts/deploy-to-pi                          # sync + restart + verify (refuses mid-record)
 uv run now-spinning -c other/config.toml      # an install in another directory
@@ -144,6 +145,14 @@ now_spinning/
                      #   in, sink vocabulary out, and the memory of what the
                      #   sinks have already been told that the translation
                      #   needs)
+  facts/             # what a side can end with, ranked: fact.py (Fact, Shape,
+                     # Group and the Context a shape reads), titles.py (which
+                     # titles count as the same piece, at two bars), and a
+                     # module per group holding its shapes (played.py, ahead.py)
+                     # + __init__.py (the catalog and the ranking, the whole
+                     # surface a caller sees). Pure, like recommend.py: it
+                     # reads no file, no clock and no collection, so a catalog
+                     # can be run over a real shelf offline (scripts/facts.py)
   notify/            # sinks.py (EventSink ABC + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
                      # + recommend.py (the Recommender ABC and the one that
@@ -194,9 +203,11 @@ scripts/             # the CI gates, runnable locally (format, lint, typecheck, 
                      # + journal/read_journal.py (a session as a timeline),
                      # rematch.py (what matching would make of a journal's
                      # recorded answers today), recommend.py (what would be
-                     # suggested next, from a collection cache and a history)
-                     # and discogs (what the API actually serves for a
-                     # release) + export_example.py
+                     # suggested next, from a collection cache and a history),
+                     # facts.py (what each side of each record would end with,
+                     # and --rates: how often each shape can speak, which is
+                     # the rarity it declares) and discogs (what the API
+                     # actually serves for a release) + export_example.py
 .github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
                      # (macOS installs fribidi, or the e-ink goldens don't run)
 docs/                # everything readme.md's "Docs" section links out to:

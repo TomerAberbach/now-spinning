@@ -315,6 +315,24 @@ def _title_similarity(queries: tuple[str, ...], title: str) -> float:
     return max(_ratio(q, c) for q in queries for c in candidates)
 
 
+def similar_titles(a: str, b: str) -> float:
+    """How alike two tracklist titles are, from 0 to 1.
+
+    Both sides are titles a release published, rather than an
+    identification's guess against one, so neither carries the credited
+    source works and featured artists that :func:`_title_queries` exists to
+    unpick. What is left is a title against the same title with a trailing
+    qualifier, or as one part of a medley, and those are scored the way
+    matching scores them.
+    """
+    na = _normalize(a)
+    queries = [na, *_medley_parts(na)]
+    unqualified = _unqualified(na)
+    if unqualified:
+        queries.append(unqualified)
+    return _title_similarity(tuple(queries), b)
+
+
 class InMemoryCollection(Collection):
     """A list of releases, matchable. The base every wrapper wraps.
 

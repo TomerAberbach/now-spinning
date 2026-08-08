@@ -1,0 +1,168 @@
+"""What a fact is, and what a shape is given to find one.
+
+A fact is one sentence a side can end with. A shape is the rule that
+produces one kind of them: what has to be true for it to fire, and the
+sentence it writes when it is. Shapes are grouped by what they are about
+rather than by where their data comes from, because that is what a listener
+notices, and because the ranking rotates over those groups so that a side
+that just played is talked about as often as the one ahead.
+
+Nothing here reads a file, a clock or a collection. A shape receives a
+:class:`Context` and answers with a sentence or with nothing, so a whole
+catalog can be run against a real shelf offline (``scripts/facts.py``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING
+
+from ..collection.release import Release, Track
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+
+class Group(StrEnum):
+    """What a fact is about.
+
+    The ranking rotates over these, so the group a shape declares decides
+    how often it competes rather than only how it reads.
+    """
+
+    PLAYED = "played"  # the side that just played
+    AHEAD = "ahead"  # the side ahead
+    RECORD = "record"  # the record itself
+    SHELF = "shelf"  # this record against the rest of the shelf
+    ARCHIVE = "archive"  # what the listening history has seen
+
+
+@dataclass(frozen=True)
+class Fact:
+    """One sentence, and which shape wrote it."""
+
+    text: str
+    shape: str
+    group: Group
+
+
+@dataclass(frozen=True)
+class Shape:
+    """One kind of fact: when it fires, and what it says when it does.
+
+    ``rarity`` is how few records the shape can speak about, from 0 to 1,
+    and it is what orders two shapes that both fired. It is declared rather
+    than counted, though counting it against the shelf would be the better
+    answer: a shape's real rate is only knowable by running every shape over
+    every side of every record, and the title comparisons in this catalog
+    make that far too slow to do at the moment a side ends. The numbers here
+    were measured over a 49-record collection with ``scripts/facts.py``, and
+    that script is what to re-run when the catalog or the shelf changes.
+    """
+
+    id: str
+    group: Group
+    rarity: float
+    find: Callable[[Context], str | None]
+
+    def __call__(self, context: Context) -> Fact | None:
+        text = self.find(context)
+        return None if text is None else Fact(text, self.id, self.group)
+
+
+@dataclass(frozen=True)
+class Context:
+    """The side that just ended, the record it is on, and the shelf around it.
+
+    ``side`` is the side that just played. Everything a shape asks about
+    what is coming goes through :attr:`next_side`, which is the next side in
+    tracklist order rather than the physical flip: on a double LP that may
+    be the other record of the set.
+    """
+
+    release: Release
+    side: str
+    shelf: Sequence[Release] = ()
+
+    @property
+    def sides(self) -> tuple[str, ...]:
+        """Every side of the release, in tracklist order."""
+        return tuple(dict.fromkeys(track.side for track in self.release.tracks))
+
+    @property
+    def next_side(self) -> str | None:
+        """The side after the one that just played, where there is one.
+
+        None on the last side, and on a release whose positions name no
+        side at all, which is a tracklist with nothing to come after.
+        """
+        sides = self.sides
+        if self.side not in sides:
+            return None
+        after = sides[sides.index(self.side) + 1 :]
+        return after[0] if after else None
+
+    @property
+    def played(self) -> list[Track]:
+        """The tracks of the side that just played."""
+        return self.release.tracks_on_side(self.side)
+
+    @property
+    def ahead(self) -> list[Track]:
+        """The tracks of the side after it, or nothing on the last side."""
+        after = self.next_side
+        return [] if after is None else self.release.tracks_on_side(after)
+
+    @property
+    def later(self) -> list[Track]:
+        """Every track on a side after the one that just played.
+
+        Wider than :attr:`ahead`, for the shapes that look forward over the
+        whole rest of the record rather than only over the flip. Each track
+        names the side it is on, so a sentence can still say where.
+        """
+        sides = self.sides
+        if self.side not in sides:
+            return []
+        after = set(sides[sides.index(self.side) + 1 :])
+        return [track for track in self.release.tracks if track.side in after]
+
+    @property
+    def others(self) -> list[Release]:
+        """The rest of the shelf, without the record on the platter."""
+        return [r for r in self.shelf if r.discogs_id != self.release.discogs_id]
+
+
+def length(tracks: Iterable[Track]) -> int | None:
+    """How long a run of tracks plays for, or None where one is undurationed.
+
+    A total assembled from the tracks that happen to publish a duration
+    would read as a side length while being short by however many tracks
+    were left out, so a single missing duration withholds the whole answer.
+    """
+    total = 0
+    empty = True
+    for track in tracks:
+        if track.duration_ms is None:
+            return None
+        total += track.duration_ms
+        empty = False
+    return None if empty else total
+
+
+def sides_of(release: Release) -> Iterator[tuple[str, list[Track]]]:
+    """Each side of a release and its tracks, in tracklist order."""
+    for side in dict.fromkeys(track.side for track in release.tracks):
+        yield side, release.tracks_on_side(side)
+
+
+def clock(ms: int) -> str:
+    """A duration as a listener reads one off a sleeve: 4:12, or 1:02:30."""
+    seconds = round(ms / 1000)
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"

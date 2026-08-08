@@ -93,6 +93,16 @@
 | **Sink**           | Anything reacting to playback events (the webhook, the e-ink display) behind the plugin interface                                | Listener, handler, consumer |
 | **Webhook**        | The JSON POST a sink delivers on every playback event                                                                            | Callback, notification      |
 
+## Facts
+
+| Term       | Definition                                                                                                                                                | Aliases to avoid           |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| **Fact**   | The one sentence a side ending is given, and the shape that wrote it                                                                                      | Trivia, fun fact, blurb    |
+| **Shape**  | One rule that produces a kind of fact: what must be true for it to fire, and the sentence it writes when it does                                          | Template, rule, generator  |
+| **Group**  | What a fact is about (the side that played, the side ahead, the record, the shelf, the archive), which is what the ranking rotates over                   | Category, kind, type       |
+| **Rarity** | How few records a shape can speak about, which is what orders two shapes that both fired; declared per shape and measured with `scripts/facts.py --rates` | Weight, score, priority    |
+| **Fires**  | A shape finding its criteria met on this side ending, and so producing a fact                                                                             | Matches, triggers, applies |
+
 ## E-ink display
 
 | Term         | Definition                                                                                                                   | Aliases to avoid             |
