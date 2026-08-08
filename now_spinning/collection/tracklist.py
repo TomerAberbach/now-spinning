@@ -35,8 +35,9 @@ def build_tracks(raw_tracklist: list[dict[str, Any]]) -> tuple[Track, ...]:
     """Convert raw Discogs tracklist entries into :class:`Track` objects.
 
     Each ``entry`` exposes ``position``, ``title``, an optional ``duration``
-    and any ``artists`` credited to the track itself (the shape Discogs
-    serves, also easy to build in examples). Headings and index tracks (blank
+    and any ``artists`` credited to the track itself and ``credits`` naming
+    who played on it (the shape Discogs serves, also easy to build in
+    examples). Headings and index tracks (blank
     position) are skipped.
     """
     tracks: list[Track] = []
@@ -54,6 +55,7 @@ def build_tracks(raw_tracklist: list[dict[str, Any]]) -> tuple[Track, ...]:
                 title=title,
                 duration_ms=parse_duration_ms(entry.get("duration")),
                 artists=tuple(entry.get("artists") or ()),
+                credits=tuple(entry.get("credits") or ()),
             )
         )
     return tuple(tracks)

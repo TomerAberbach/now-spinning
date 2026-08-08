@@ -33,9 +33,21 @@ from ..config import DiscogsConfig
 from ..files import write_json
 from ..http import OwnedClient
 from ..journal import entries
-from .release import Release, Track
+from .release import Company, Credit, Release, Track
 from .source import ReleaseSource
 from .tracklist import build_tracks
+
+# What the cache holds. Moved when a field is added that a session would
+# otherwise go without until the TTL expired, which for the metadata behind a
+# fact is a day of saying nothing it could have said.
+_CACHE_VERSION = 2
+
+
+def _credits_from_dicts(listed: Any) -> tuple[Credit, ...]:
+    return tuple(
+        Credit(name=c["name"], role=c["role"], uncredited=c.get("uncredited", False))
+        for c in _listed(listed)
+    )
 
 
 def _release_from_dict(data: dict[str, Any]) -> Release:
@@ -46,6 +58,7 @@ def _release_from_dict(data: dict[str, Any]) -> Release:
             title=t["title"],
             duration_ms=t["duration_ms"],
             artists=tuple(t.get("artists") or ()),
+            credits=_credits_from_dicts(t.get("credits")),
         )
         for t in data["tracks"]
     )
@@ -59,6 +72,14 @@ def _release_from_dict(data: dict[str, Any]) -> Release:
         styles=tuple(data.get("styles") or ()),
         date_added=data.get("date_added"),
         rating=data.get("rating"),
+        year=data.get("year"),
+        original_year=data.get("original_year"),
+        country=data.get("country"),
+        companies=tuple(
+            Company(discogs_id=c["discogs_id"], name=c["name"], role=c["role"])
+            for c in _listed(data.get("companies"))
+        ),
+        credits=_credits_from_dicts(data.get("credits")),
     )
 
 
@@ -70,6 +91,7 @@ def save_cache(path: Path, releases: list[Release], usernames: list[str]) -> Non
     must not cost the session itself.
     """
     payload = {
+        "version": _CACHE_VERSION,
         "fetched_at": time.time(),
         "usernames": usernames,
         "releases": [asdict(r) for r in releases],
@@ -87,9 +109,10 @@ def save_cache(path: Path, releases: list[Release], usernames: list[str]) -> Non
 def load_cache(
     path: Path, ttl_hours: float, usernames: list[str]
 ) -> list[Release] | None:
-    """Return cached releases if the file exists, is within its TTL, and was
+    """Return cached releases if the file exists, is within its TTL, was
     fetched for the same set of collections (a usernames edit takes effect
-    immediately instead of waiting out the TTL)."""
+    immediately instead of waiting out the TTL), and holds the fields this
+    version reads."""
     if not path.exists():
         return None
     try:
@@ -98,6 +121,8 @@ def load_cache(
         if age_hours > ttl_hours:
             return None
         if payload.get("usernames", []) != usernames:
+            return None
+        if payload.get("version") != _CACHE_VERSION:
             return None
         return [_release_from_dict(r) for r in payload.get("releases", [])]
     except (json.JSONDecodeError, OSError, KeyError, TypeError):
@@ -180,6 +205,7 @@ def _raw_tracklist(release: dict[str, Any]) -> list[dict[str, Any]]:
             "position": _fields(t).get("position", ""),
             "title": _fields(t).get("title", ""),
             "duration": _fields(t).get("duration", ""),
+            "credits": _credits(_fields(t).get("extraartists")),
             "artists": _track_artists(_fields(t)),
         }
         for t in _listed(release.get("tracklist"))
@@ -231,13 +257,77 @@ def _rating(item: dict[str, Any]) -> int | None:
     return rating
 
 
-def _normalize_release(release: dict[str, Any], listed: dict[str, Any]) -> Release:
+# A bracketed qualifier on a Discogs role: "Organ [Uncredited]", "Bass
+# [Electric]". The one worth reading is the first, which marks a musician the
+# sleeve does not name.
+_ROLE_QUALIFIER_RE = re.compile(r"\s*\[([^\]]*)\]")
+
+
+def _credits(value: Any) -> tuple[Credit, ...]:
+    """The people a release or a track credits, one entry per role.
+
+    Discogs joins several roles for one person with commas ("Bass, Vocals"),
+    so they are split apart: a question about who played bass should not have
+    to scan a string for it.
+    """
+    found: list[Credit] = []
+    for entry in _listed(value):
+        fields = _fields(entry)
+        # The same-name suffix is Discogs bookkeeping, and a fact naming
+        # "Mick Jones (2)" puts it on a panel someone reads.
+        name = _normalize_artist((fields.get("name") or "").strip())
+        roles = fields.get("role")
+        if not name or not isinstance(roles, str):
+            continue
+        for role in roles.split(","):
+            uncredited = "uncredited" in role.lower()
+            bare = _ROLE_QUALIFIER_RE.sub("", role).strip()
+            if bare:
+                found.append(Credit(name=name, role=bare, uncredited=uncredited))
+    return tuple(found)
+
+
+def _companies(value: Any) -> tuple[Company, ...]:
+    """The businesses a release names, and what each of them did."""
+    found: list[Company] = []
+    for entry in _listed(value):
+        fields = _fields(entry)
+        company_id = fields.get("id")
+        name = (fields.get("name") or "").strip()
+        role = (fields.get("entity_type_name") or "").strip()
+        if isinstance(company_id, int) and name and role:
+            found.append(Company(discogs_id=company_id, name=name, role=role))
+    return tuple(found)
+
+
+def _year(value: Any) -> int | None:
+    """A Discogs year, where it is one. Zero is how it says it has none."""
+    return value if isinstance(value, int) and value > 0 else None
+
+
+def _country(release: dict[str, Any]) -> str | None:
+    country = release.get("country")
+    return country.strip() or None if isinstance(country, str) else None
+
+
+def _normalize_release(
+    release: dict[str, Any],
+    listed: dict[str, Any],
+    master: dict[str, Any] | None = None,
+) -> Release:
     """Convert one Discogs release document to our :class:`Release`.
 
     What the collection knows about the record comes from ``listed``, the
     entry that named it: the release document is the pressing, and when it
     was shelved and what its owner made of it are not properties of one.
+
+    ``master`` is the master release Discogs groups every pressing of the
+    recording under, which is the only place its own year is. Optional
+    because a release may belong to no master, and because the year is worth
+    one request rather than a fetch that fails without it.
     """
+    original = _year((master or {}).get("year"))
+    pressed = _year(release.get("year"))
     return Release(
         discogs_id=release["id"],
         title=release.get("title") or "",
@@ -248,6 +338,14 @@ def _normalize_release(release: dict[str, Any], listed: dict[str, Any]) -> Relea
         styles=_names(release.get("styles")),
         date_added=_added_at(listed),
         rating=_rating(listed),
+        year=pressed,
+        # Held only where it says something the pressing year does not: a
+        # master dated the same year as the pressing in front of it is the
+        # original, and "recorded in 1977, pressed in 1977" is not a fact.
+        original_year=original if original != pressed else None,
+        country=_country(release),
+        companies=_companies(release.get("companies")),
+        credits=_credits(release.get("extraartists")),
     )
 
 
@@ -317,6 +415,9 @@ class _Api:
     async def identity(self) -> str:
         """The username the token belongs to."""
         return cast("str", (await self.get("/oauth/identity"))["username"])
+
+    async def master(self, master_id: int) -> dict[str, Any]:
+        return await self.get(f"/masters/{master_id}")
 
     async def release(self, release_id: int) -> dict[str, Any]:
         """One release, with its tracklist."""
@@ -426,7 +527,22 @@ async def _release_if_new(
     if not _formats_are_vinyl(info.get("formats")):
         return None
     seen.add(release_id)
-    return _normalize_release(await api.release(release_id), item)
+    release = await api.release(release_id)
+    return _normalize_release(release, item, await _master(api, release))
+
+
+async def _master(api: _Api, release: dict[str, Any]) -> dict[str, Any] | None:
+    """The master release this pressing belongs to, where it belongs to one.
+
+    A second request per release, which doubles what a full pass costs. It
+    buys the only date that is about the record rather than about the copy
+    of it on the shelf: half a shelf of reissues is dated by its pressings
+    otherwise, and a 2023 cut of a 1956 session looks newer than everything.
+    """
+    master_id = release.get("master_id")
+    if not isinstance(master_id, int) or master_id <= 0:
+        return None
+    return await api.master(master_id)
 
 
 async def _every_page(api: _Api, username: str) -> AsyncIterator[dict[str, Any]]:

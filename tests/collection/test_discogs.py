@@ -71,11 +71,13 @@ class FakeDiscogs:
         *,
         collections: dict[str, list[dict[str, Any]]],
         releases: dict[int, dict[str, Any]] | None = None,
+        masters: dict[int, dict[str, Any]] | None = None,
         identity: str = "tomer",
         per_page: int = 100,
     ):
         self._collections = collections
         self._releases = releases or {}
+        self._masters = masters or {}
         self._identity = identity
         self._per_page = per_page
         self.paths: list[str] = []
@@ -101,6 +103,10 @@ class FakeDiscogs:
         if path.startswith("/releases/"):
             return httpx2.Response(
                 200, json=self._releases[int(path.removeprefix("/releases/"))]
+            )
+        if path.startswith("/masters/"):
+            return httpx2.Response(
+                200, json=self._masters[int(path.removeprefix("/masters/"))]
             )
         username = path.removeprefix("/users/").split("/")[0]
         return httpx2.Response(200, json=self._page(username, request.url))
@@ -616,3 +622,135 @@ async def test_an_unwritable_cache_does_not_stop_a_fetched_collection(
     )
 
     assert [r.discogs_id for r in collection] == [_release().discogs_id]
+
+
+# -- where and when a record was made ------------------------------------------
+
+
+async def test_the_year_a_pressing_was_made_comes_back_with_it() -> None:
+    document = _document(1, "Album") | {"year": 1978, "country": "US"}
+    fake = FakeDiscogs(collections={"tomer": [_listed(1)]}, releases={1: document})
+
+    (release,) = await _fetch(fake)
+
+    assert (release.year, release.country) == (1978, "US")
+
+
+async def test_a_reissue_carries_the_year_the_recording_came_out() -> None:
+    """`year` on a release is the pressing's. Half a shelf of reissues dates
+    from the last ten years whatever is on them, so the master is asked."""
+    document = _document(1, "Album") | {"year": 2023, "master_id": 55}
+    fake = FakeDiscogs(
+        collections={"tomer": [_listed(1)]},
+        releases={1: document},
+        masters={55: {"id": 55, "year": 1956}},
+    )
+
+    (release,) = await _fetch(fake)
+
+    assert (release.original_year, release.year) == (1956, 2023)
+
+
+async def test_an_original_pressing_carries_no_second_year() -> None:
+    """A master dated the same year as the pressing in front of it says
+    nothing the pressing year did not."""
+    document = _document(1, "Album") | {"year": 1977, "master_id": 55}
+    fake = FakeDiscogs(
+        collections={"tomer": [_listed(1)]},
+        releases={1: document},
+        masters={55: {"id": 55, "year": 1977}},
+    )
+
+    (release,) = await _fetch(fake)
+
+    assert release.original_year is None
+
+
+async def test_a_release_belonging_to_no_master_is_not_asked_about_one() -> None:
+    fake = FakeDiscogs(
+        collections={"tomer": [_listed(1)]}, releases={1: _document(1, "Album")}
+    )
+
+    (release,) = await _fetch(fake)
+
+    assert release.original_year is None
+    assert not [path for path in fake.paths if path.startswith("/masters/")]
+
+
+async def test_the_plant_and_the_studio_come_back_with_the_record() -> None:
+    document = _document(1, "Album") | {
+        "companies": [
+            {
+                "id": 7,
+                "name": "United Record Pressing",
+                "entity_type_name": "Pressed By",
+            },
+            {"id": 9, "name": "Sound City", "entity_type_name": "Recorded At"},
+        ]
+    }
+    fake = FakeDiscogs(collections={"tomer": [_listed(1)]}, releases={1: document})
+
+    (release,) = await _fetch(fake)
+
+    assert [c.name for c in release.made_by("Pressed By")] == ["United Record Pressing"]
+    assert [c.name for c in release.made_by("Recorded At")] == ["Sound City"]
+
+
+async def test_someone_credited_for_several_things_is_credited_once_each() -> None:
+    """Discogs joins a person's roles with commas, and a question about who
+    played bass should not have to scan a string for it."""
+    document = _document(1, "Album") | {
+        "extraartists": [{"name": "Paul McCartney", "role": "Bass, Vocals"}]
+    }
+    fake = FakeDiscogs(collections={"tomer": [_listed(1)]}, releases={1: document})
+
+    (release,) = await _fetch(fake)
+
+    assert [(c.name, c.role) for c in release.credits] == [
+        ("Paul McCartney", "Bass"),
+        ("Paul McCartney", "Vocals"),
+    ]
+
+
+async def test_a_player_the_sleeve_does_not_name_is_marked_as_uncredited() -> None:
+    document = _document(1, "Album") | {
+        "extraartists": [{"name": "George Martin", "role": "Organ [Uncredited]"}]
+    }
+    fake = FakeDiscogs(collections={"tomer": [_listed(1)]}, releases={1: document})
+
+    (release,) = await _fetch(fake)
+
+    assert [(c.role, c.uncredited) for c in release.credits] == [("Organ", True)]
+
+
+async def test_a_track_carries_the_people_credited_on_it_alone() -> None:
+    document = _document(1, "Album") | {
+        "tracklist": [
+            {
+                "position": "A1",
+                "title": "One",
+                "duration": "3:20",
+                "extraartists": [{"name": "Billy Preston", "role": "Organ"}],
+            }
+        ]
+    }
+    fake = FakeDiscogs(collections={"tomer": [_listed(1)]}, releases={1: document})
+
+    (release,) = await _fetch(fake)
+
+    assert [(c.name, c.role) for c in release.tracks[0].credits] == [
+        ("Billy Preston", "Organ")
+    ]
+
+
+async def test_a_credited_name_loses_its_same_name_suffix_like_an_artist() -> None:
+    """It is Discogs bookkeeping, and a fact naming "Mick Jones (2)" puts it
+    on a panel someone reads."""
+    document = _document(1, "Album") | {
+        "extraartists": [{"name": "Mick Jones (2)", "role": "Guitar"}]
+    }
+    fake = FakeDiscogs(collections={"tomer": [_listed(1)]}, releases={1: document})
+
+    (release,) = await _fetch(fake)
+
+    assert [c.name for c in release.credits] == ["Mick Jones"]

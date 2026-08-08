@@ -41,6 +41,37 @@ class TrackRef:
 
 
 @dataclass(frozen=True)
+class Credit:
+    """Someone a release credits, and what for.
+
+    ``role`` is Discogs' own free text, with any bracketed qualifier taken
+    off it and kept in ``uncredited``. That qualifier is the one worth
+    keeping: it marks a musician who played on the record and is named
+    nowhere on the sleeve, which is a thing nobody holding the record can
+    find out.
+    """
+
+    name: str
+    role: str
+    uncredited: bool = False
+
+
+@dataclass(frozen=True)
+class Company:
+    """A business Discogs names in a release's making, and what it did.
+
+    ``role`` is Discogs' ``entity_type_name``, a controlled vocabulary:
+    "Pressed By", "Recorded At", "Mastered At", "Lacquer Cut At". The id is
+    kept because a company has a page of its own, and that page is where an
+    address is.
+    """
+
+    discogs_id: int
+    name: str
+    role: str
+
+
+@dataclass(frozen=True)
 class Track:
     """A track on a release, normalized from a Discogs tracklist entry."""
 
@@ -54,6 +85,11 @@ class Track:
     # its composer while each cue is credited to the singers on it, which is
     # who the identifier names.
     artists: tuple[str, ...] = ()
+    # Who Discogs credits on this track alone: the players, and the writers.
+    # Separate from ``artists``, which is who the track is *by*, because a
+    # credit is what someone did and an artist is who the record is filed
+    # under, and only the first can say "uncredited on the sleeve".
+    credits: tuple[Credit, ...] = ()
     # Read off the position rather than stored beside it: two copies of the
     # same fact drift, and a hand-built example drifts them silently.
     side: str = field(init=False)
@@ -85,6 +121,25 @@ class Release:
     date_added: str | None = None
     # What the owner rated the record, 1 to 5, or None where nobody rated it.
     rating: int | None = None
+    # When this pressing was made. Not when the record was made: half a
+    # shelf of reissues dates from the last ten years whatever is on them,
+    # and a 2023 pressing of a 1956 session answers 2023 here.
+    year: int | None = None
+    # When the recording itself came out, off the master release Discogs
+    # groups every pressing of it under. None where Discogs groups this one
+    # under no master, or dates the master no more precisely than the
+    # pressing.
+    original_year: int | None = None
+    # Where this pressing was made, as Discogs files it: a country name.
+    country: str | None = None
+    # Who made the record, beyond the act: the plants, studios and people
+    # the release names.
+    companies: tuple[Company, ...] = ()
+    credits: tuple[Credit, ...] = ()
+
+    def made_by(self, role: str) -> tuple[Company, ...]:
+        """Every company credited in this role, in the order Discogs lists."""
+        return tuple(c for c in self.companies if c.role == role)
 
     def __post_init__(self) -> None:
         # ``index`` is the identity of a track, and the timing model steps
