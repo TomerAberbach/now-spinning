@@ -1,0 +1,187 @@
+"""What to put on next, ranked.
+
+One question: of the records on the shelf, which has gone longest unplayed
+among those like the one that just finished. The answer is a whole ordering
+rather than a single record, so a caller can take one for a panel or print
+several for a person.
+
+Nothing here reads a file, a clock or a collection. It takes the releases,
+the history read back, and the record just played, and it is a pure
+function of those, so an ordering can be checked against a real history
+offline the way matching can (``scripts/recommend``).
+
+**Every record is scored, and none is excluded.** Filtering to the records
+sharing a style with what just played sounds right and is not: across the
+collection this was built against, 49 records carry 38 distinct styles at a
+median of 2 each, and 15 of those styles are on one record alone. A filter
+leaves such a record with no candidates at all, where a score leaves it with
+a worse suggestion, which is the better failure.
+
+**Rarity is what makes a shared tag mean anything.** Sharing Rock, which 28
+of those 49 records carry, says almost nothing; sharing Neo Soul, which 3
+carry, says a great deal. So a tag is weighted by how rare it is in the
+collection itself, and genres and styles are weighted the same way rather
+than being ranked against each other: what separates them is granularity,
+and rarity measures that directly.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+
+from .collection.release import Release
+from .notify.history import History
+
+# What an unrated record is worth beside a rated one. Discogs ratings run 1
+# to 5 and about half this collection carries one, so ranking the unrated
+# last would bury half the shelf under every 1-star record. Unrated means no
+# opinion, which belongs above a record its owner rated middling and below
+# one they rated highly.
+_UNRATED = 3.5
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    """One record, and what put it where it is in the ordering."""
+
+    release: Release
+    # When the record was last played, as far as anything knows: a listen in
+    # the history, or the estimate below where there is none. None where
+    # nothing can be estimated at all.
+    last_played: datetime | None
+    # Whether that moment is a play the history saw, rather than the
+    # earliest it could have been played.
+    observed: bool
+    # How like the record just played this one is, by the weighted tags they
+    # share. Zero for a record sharing nothing with it.
+    affinity: float
+    shared: tuple[str, ...]
+
+
+def rank(
+    releases: Sequence[Release],
+    history: History,
+    *,
+    just_played: Release | None = None,
+    seed: str = "",
+) -> list[Suggestion]:
+    """The whole shelf, likeliest first.
+
+    ``just_played`` is the record that has just finished, which is what
+    affinity is measured against and the one record left out of the answer.
+    None ranks by the history alone, which is what a caller asking "what
+    now" without having played anything gets.
+
+    ``seed`` decides the order among records nothing else separates. Passing
+    the date keeps a suggestion stable through an evening and moves it the
+    next day, where a fixed order would suggest the same record every night
+    until someone gave in and played it.
+    """
+    weights = _weights(releases)
+    tags: frozenset[str] = (
+        _tags(just_played) if just_played is not None else frozenset()
+    )
+    suggestions = [
+        _suggestion(release, history, tags, weights)
+        for release in releases
+        if just_played is None or release.discogs_id != just_played.discogs_id
+    ]
+    return sorted(suggestions, key=lambda s: _order(s, seed))
+
+
+def _suggestion(
+    release: Release,
+    history: History,
+    against: frozenset[str],
+    weights: dict[str, float],
+) -> Suggestion:
+    shared = tuple(sorted(_tags(release) & against))
+    observed = history.last_played(release.discogs_id)
+    estimated = _unwatched(release, history) if observed is None else observed
+    return Suggestion(
+        release=release,
+        last_played=estimated,
+        observed=observed is not None,
+        affinity=sum(weights[tag] for tag in shared),
+        shared=shared,
+    )
+
+
+def _order(suggestion: Suggestion, seed: str) -> tuple[object, ...]:
+    """Longest unplayed first, then most like it, then best thought of.
+
+    The day it last played orders them, not the moment. A record played
+    forty days ago and one played forty-one are not meaningfully different,
+    and ordering by the moment would leave every record in a bucket of its
+    own, where being like what just played could never decide anything: the
+    collection is bought in batches, so a record's date is shared with a
+    handful of others and its timestamp with none of them.
+
+    A record nothing can date at all sorts ahead of every dated one, since
+    the whole question is which has waited longest and it has waited for as
+    long as anything is known.
+    """
+    last_played = suggestion.last_played
+    rating = suggestion.release.rating
+    return (
+        last_played is not None,
+        last_played.date() if last_played else date.min,
+        -suggestion.affinity,
+        -(_UNRATED if rating is None else rating),
+        _shuffle(suggestion.release, seed),
+    )
+
+
+def _unwatched(release: Release, history: History) -> datetime | None:
+    """The earliest moment a record with no listen could have been played.
+
+    A record owned before the history began was played at some unknown
+    moment before then, or never, and nothing here can tell those apart. A
+    record added after it began cannot have been played before it was owned.
+    Either way the answer is the later of the two moments, which is the most
+    recent one that is still consistent with the record never having been
+    played while anything was watching.
+    """
+    known = [moment for moment in (history.began_at, _added(release)) if moment]
+    return max(known) if known else None
+
+
+def _added(release: Release) -> datetime | None:
+    if release.date_added is None:
+        return None
+    try:
+        return datetime.fromisoformat(release.date_added)
+    except ValueError:
+        return None
+
+
+def _tags(release: Release) -> frozenset[str]:
+    """How the record is filed, as one vocabulary.
+
+    A genre and a style differ by how finely they cut, and weighting by
+    rarity measures that on its own, so keeping them apart would only add a
+    second knob answering the same question.
+    """
+    return frozenset(release.genres) | frozenset(release.styles)
+
+
+def _weights(releases: Sequence[Release]) -> dict[str, float]:
+    """How much each tag says, by how few records carry it.
+
+    The usual inverse document frequency, with the +1 so a tag every record
+    carries scores above nothing rather than exactly nothing: sharing it is
+    weak evidence, not the absence of evidence.
+    """
+    counts = Counter(tag for release in releases for tag in _tags(release))
+    total = len(releases)
+    return {tag: math.log(1 + total / count) for tag, count in counts.items()}
+
+
+def _shuffle(release: Release, seed: str) -> str:
+    """Where a record falls among the ones nothing else separates."""
+    return hashlib.sha256(f"{seed}:{release.discogs_id}".encode()).hexdigest()
