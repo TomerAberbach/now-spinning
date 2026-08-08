@@ -63,6 +63,7 @@ from now_spinning.notify.eink.typeset import (
     Typesetter,
 )
 from now_spinning.playback import (
+    Fact,
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
@@ -1796,3 +1797,62 @@ async def test_an_ending_with_nothing_to_suggest_blanks_as_before() -> None:
     await show(sink, playing_event(), status_event(TurntableState.IDLE))
 
     assert painted(sink) == Blank()
+
+
+# -- a fact about the record ---------------------------------------------------
+
+
+def _with_fact(text: str) -> PlaybackEnded:
+    """A side ending with something to say and no record finished."""
+    return PlaybackEnded(
+        occurred_at=datetime.now(UTC),
+        fact=Fact(text=text, shape="long_track_ahead", group="ahead"),
+    )
+
+
+FACT_TEXT = "Side B holds the longest track on the record, at 17:29"
+
+
+async def test_a_side_ending_shows_its_fact_under_what_just_played() -> None:
+    sink = sink_with(FakeDisplay())
+
+    await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
+    await show(sink, _with_fact(FACT_TEXT))
+
+    shown = shown_status(sink)
+    assert shown.kind is StatusKind.END_OF_SIDE
+    assert shown.fact == FACT_TEXT
+    assert shown.last == _LAST
+
+
+async def test_a_side_ending_with_a_fact_does_not_blank_the_panel() -> None:
+    """A needle lifted after side A blanks the panel where there is nothing
+    to add. A fact is something to add, so the screen stands."""
+    sink = sink_with(FakeDisplay())
+
+    await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
+    await show(sink, _with_fact(FACT_TEXT))
+
+    assert isinstance(sink.showing, Status)
+
+
+async def test_a_finished_record_shows_what_to_play_next_and_a_fact() -> None:
+    sink = sink_with(FakeDisplay())
+    ending = PlaybackEnded(
+        occurred_at=datetime.now(UTC),
+        record_ended=True,
+        play_next=Suggested(
+            artist="Chet Baker",
+            title="Chet Baker Sings",
+            discogs_release_id=2,
+            cover_image=None,
+            shared=("Cool Jazz",),
+        ),
+        fact=Fact(text=FACT_TEXT, shape="long_track_ahead", group="ahead"),
+    )
+
+    await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
+    await show(sink, ending)
+
+    shown = shown_status(sink)
+    assert (shown.play_next, shown.fact) == (PLAY_NEXT, FACT_TEXT)

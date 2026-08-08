@@ -35,6 +35,7 @@ from now_spinning.config import EinkConfig
 from now_spinning.notify.eink.render import Renderer
 from now_spinning.notify.eink.screen import Held, screen_for
 from now_spinning.playback import (
+    Fact,
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
@@ -286,7 +287,7 @@ def _status(
     return event, previous
 
 
-def _play_next(artist: str, title: str) -> PlaybackEnded:
+def _play_next(artist: str, title: str, fact: str | None = None) -> PlaybackEnded:
     """A record finishing, with what the ranking said to put on next."""
     return PlaybackEnded(
         occurred_at=datetime.now(UTC),
@@ -298,6 +299,19 @@ def _play_next(artist: str, title: str) -> PlaybackEnded:
             cover_image=None,
             shared=("Cool Jazz",),
         ),
+        fact=None if fact is None else Fact(text=fact, shape="shape", group="group"),
+    )
+
+
+def _fact(text: str) -> PlaybackEnded:
+    """A side ending with something to say and nothing to put on next.
+
+    The ordinary case mid-record: the needle is up, someone is about to
+    flip, and no record has finished for a suggestion to follow.
+    """
+    return PlaybackEnded(
+        occurred_at=datetime.now(UTC),
+        fact=Fact(text=text, shape="shape", group="group"),
     )
 
 
@@ -333,6 +347,33 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     ("09a__play_next__wraps", _play_next(_CRIMSON, _COURT_LP), _playing(_SOLAR)),
     # Nothing was identified all side, so only the suggestion is named.
     ("09b__play_next__no_last_track", _play_next("Sault", "Untitled (Black Is)"), None),
+    # -- a side ending with something to say ---------------------------------
+    (
+        "09c__fact",
+        _fact("Side B holds the longest track on the record, at 17:29"),
+        _playing(_SOLAR),
+    ),
+    # A sentence long enough to take two lines under the tagged one.
+    (
+        "09d__fact__wraps",
+        _fact(
+            '"I Fall In Love Too Easily" is also on '
+            'Chet Baker\'s "Chet Baker Sings Vol. 2"'
+        ),
+        _playing(_SOLAR),
+    ),
+    # Nothing identified the side, so the fact stands on its own.
+    ("09e__fact__no_last_track", _fact("The oldest recording on the shelf"), None),
+    # A finished record: what to put on next, and a fact under it.
+    (
+        "09f__fact__with_play_next",
+        _play_next(
+            "Chet Baker",
+            "Chet Baker Sings",
+            "Recorded in 1956, pressed in 2023",
+        ),
+        _playing(_SOLAR),
+    ),
     # -- playing card ---------------------------------------------------------
     ("10__playing__bar_empty", _playing(_GLORIA, play_offset_ms=0), None),
     ("11__playing__bar_full", _playing(_GLORIA, play_offset_ms=376_000), None),

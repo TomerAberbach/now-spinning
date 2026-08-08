@@ -83,7 +83,12 @@ def draw_status(
     text_gap = t.sp(3)
     block_gap = t.sp(2)
 
-    tagged = _tagged(t, draw, status, text_font, W - 2 * t.sp(8))
+    room = W - 2 * t.sp(8)
+    tagged = _tagged(t, draw, status, text_font, room)
+    # One size down from the tagged lines: a sentence set as large as the
+    # names above it competes with them for the eye, and it is the aside.
+    fact_font = t.font(SERIF_TEXT, 0.042)
+    fact = [] if status.fact is None else t.wrap(draw, status.fact, fact_font, room)
 
     # Centered as one group: hung from a fixed y, a screen with no tagged
     # line leaves the bottom half of the panel empty.
@@ -91,6 +96,10 @@ def draw_status(
     total = 2 * r + icon_gap + label_h
     if tagged:
         total += text_gap + _group_h(t, tagged, text_font, block_gap)
+    if fact:
+        total += (text_gap if tagged else block_gap) + len(fact) * t.line_height(
+            fact_font
+        )
     y = max(0, (H - total) // 2)
 
     # Needle down is the record coming out of its sleeve; else, the bare disc.
@@ -103,8 +112,38 @@ def draw_status(
         font=label_font,
         fill=0,
     )
+    y += label_h
     if tagged:
-        _draw_tagged(t, draw, tagged, text_font, cx, y + label_h + text_gap, block_gap)
+        y += text_gap
+        _draw_tagged(t, draw, tagged, text_font, cx, y, block_gap)
+        y += _group_h(t, tagged, text_font, block_gap)
+    if fact:
+        y += text_gap if tagged else block_gap
+        _draw_centered(t, draw, fact, fact_font, cx, y)
+
+
+def _draw_centered(
+    t: Typesetter,
+    draw: ImageDraw,
+    lines: list[str],
+    font: FreeTypeFont,
+    cx: int,
+    y: int,
+) -> None:
+    """Lines centered on ``cx``, each on its own centre.
+
+    Centered rather than sharing a left edge, because the tagged lines above
+    are a column hung off their tags and a sentence under them is not part
+    of that column.
+    """
+    line_h = t.line_height(font)
+    for n, line in enumerate(lines):
+        draw.text(
+            (cx - draw.textlength(line, font=font) / 2, y + n * line_h),
+            line,
+            font=font,
+            fill=0,
+        )
 
 
 def _group_h(t: Typesetter, blocks: list[_Block], font: FreeTypeFont, gap: int) -> int:

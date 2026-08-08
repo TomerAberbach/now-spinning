@@ -135,11 +135,18 @@ class PlayNext:
 
 @dataclass(frozen=True)
 class Status:
-    """An icon, a headline, what last played, and what to play next."""
+    """An icon, a headline, what last played, what to play next, and a fact.
+
+    ``fact`` is one sentence about the record, drawn under the tagged lines
+    rather than behind a tag of its own: it is a sentence and they are
+    names, and a tag column wide enough to label it would take the width
+    the sentence needs.
+    """
 
     kind: StatusKind
     last: LastPlayed | None = None
     play_next: PlayNext | None = None
+    fact: str | None = None
 
 
 @dataclass(frozen=True)
@@ -187,15 +194,22 @@ def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
             return Held()
         case PlaybackStarted():
             return Status(StatusKind.NEEDLE_DOWN, context)
-        case PlaybackEnded(play_next=play_next) if play_next is not None:
-            # The record is over and there is something to put on: the same
-            # end-of-side screen the ending before this one drew, with a
-            # line naming it. The panel supersedes the one behind it rather
-            # than flashing twice to add a line.
+        case PlaybackEnded(play_next=play_next, fact=fact) if (
+            play_next is not None or fact is not None
+        ):
+            # The needle is up and there is something to add: the same
+            # end-of-side screen the ending before this one drew, with what
+            # to put on next, a fact about the record, or both. The panel
+            # supersedes the one behind it rather than flashing twice.
             return Status(
                 StatusKind.END_OF_SIDE,
                 context,
-                PlayNext(artist=play_next.artist, title=play_next.title),
+                (
+                    None
+                    if play_next is None
+                    else PlayNext(artist=play_next.artist, title=play_next.title)
+                ),
+                None if fact is None else fact.text,
             )
         case PlaybackEnded():
             return Blank()
