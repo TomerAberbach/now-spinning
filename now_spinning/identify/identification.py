@@ -25,8 +25,16 @@ from dataclasses import dataclass
 class Identification:
     """A recording named from a clip, and where in it the clip fell.
 
-    ``play_offset_ms`` is measured against the clip that was sent, so anything
-    anchoring it in time must anchor to when that clip was captured.
+    ``play_offset_ms`` is the position the recording had reached by
+    ``sample_end_ms`` into the clip. The service matches a region of the clip
+    rather than all of it, and the region rarely runs to the last sample, so
+    anchoring the offset to the clip's end instead moves the recording's start
+    later by however much went unmatched. That is seconds, it varies per call,
+    and it grows with the clip: a retry sends the whole ring buffer, where the
+    unmatched tail has been measured at over five seconds.
+
+    ``sample_end_ms`` is ``None`` from an identifier that does not report the
+    region it matched, and the clip's end is then the closest anchor there is.
     """
 
     title: str
@@ -36,6 +44,7 @@ class Identification:
     duration_ms: int | None
     play_offset_ms: int | None
     confidence: float | None
+    sample_end_ms: int | None = None
 
 
 @dataclass(frozen=True)

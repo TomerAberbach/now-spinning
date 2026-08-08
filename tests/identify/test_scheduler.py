@@ -10,6 +10,7 @@ session still believes in the record it was asked about.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 from now_spinning.collection.collection import Match
 from now_spinning.collection.release import TrackRef
@@ -87,6 +88,12 @@ def answered(sched: IdentifyScheduler[TrackRef, Match]) -> IdentifyAnswer[Match]
     return answer
 
 
+def nonnull(ident: Identification | None) -> Identification:
+    """The recording an answer is about, where a test knows it named one."""
+    assert ident is not None
+    return ident
+
+
 def scheduled(sched: IdentifyScheduler[TrackRef, Match]) -> PendingIdentify:
     """The identification the scheduler is holding."""
     assert sched.pending is not None
@@ -107,6 +114,42 @@ async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
     answer = answered(sched)
     assert answer.captured_at == 100.0
     assert answer.ident is IDENT
+
+
+async def test_the_anchor_backs_off_the_clip_the_identifier_left_unmatched() -> None:
+    """A 12 s clip matched to 9.5 s in was measured 2.5 s before it ended."""
+    matched_to_ms = 9_500
+    sched = scheduler(_Identifier(replace(IDENT, sample_end_ms=matched_to_ms)))
+    await sched.submit(100.0, prefer=None)
+    await settle(sched)
+
+    answer = answered(sched)
+    assert answer.clip_s == 12.0
+    assert answer.measured_at(nonnull(answer.ident)) == 97.5
+
+
+async def test_the_clip_ends_the_anchor_when_the_matched_region_is_unknown() -> None:
+    """An identifier that reports no region leaves the clip's end the closest
+    moment there is."""
+    sched = scheduler(_Identifier(replace(IDENT, sample_end_ms=None)))
+    await sched.submit(100.0, prefer=None)
+    await settle(sched)
+
+    answer = answered(sched)
+    assert answer.measured_at(nonnull(answer.ident)) == 100.0
+
+
+async def test_a_retry_over_the_whole_ring_anchors_where_the_match_ended() -> None:
+    """The clip a retry sends is the ring, not ``clip_s``, so an anchor taken
+    from the clip's length would move with the attempt rather than the music."""
+    matched_to_ms = 9_500
+    sched = scheduler(_Identifier(replace(IDENT, sample_end_ms=matched_to_ms)))
+    await sched.submit(100.0, prefer=None, attempt=1)
+    await settle(sched)
+
+    answer = answered(sched)
+    assert answer.clip_s == Config().audio.ring_s
+    assert answer.measured_at(nonnull(answer.ident)) == 100.0 - (20.0 - 9.5)
 
 
 async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:

@@ -41,6 +41,7 @@ def _verdict(
         candidates=(ident,),
         attempt=0,
         captured_at=0.0,
+        clip_s=12.0,
     )
     return verdict_for(answer, config=_CONFIG, playhead=playhead)
 
@@ -89,7 +90,12 @@ def test_a_confident_fingerprint_no_release_matched_is_not_in_collection() -> No
 
 def test_no_fingerprint_at_all_is_rejected() -> None:
     answer: IdentifyAnswer[Matches] = IdentifyAnswer(
-        ident=None, resolved=(), candidates=(), attempt=0, captured_at=0.0
+        ident=None,
+        resolved=(),
+        candidates=(),
+        attempt=0,
+        captured_at=0.0,
+        clip_s=12.0,
     )
     assert not isinstance(verdict_for(answer, config=_CONFIG, playhead=None), Accepted)
 

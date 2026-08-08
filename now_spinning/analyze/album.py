@@ -236,12 +236,12 @@ class Album:
         )
         match verdict:
             case Accepted(matches=matched, ident=ident):
-                # Anchored to when the clip was taken, never to when the answer
-                # came back: the play offset is measured against the clip, so
-                # seeding from the return would push the track's start later by
-                # the whole round trip and drag the playhead, the end-of-side
-                # signal and every observed duration along with it.
-                self._accept(matched, ident, answer.captured_at)
+                # Anchored to where in the clip the offset was measured, never
+                # to when the answer came back: seeding from the return would
+                # push the track's start later by the whole round trip and drag
+                # the playhead, the end-of-side signal and every observed
+                # duration along with it.
+                self._accept(matched, ident, answer.measured_at(ident))
                 return True
             case NotInCollection(candidates=candidates):
                 # A record bought since startup looks like this. Ask for the

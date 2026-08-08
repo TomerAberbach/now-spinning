@@ -211,11 +211,14 @@ Identification itself ("identify once per track, then track locally"):
       LOOP -->|"a gap is held"| CANCEL["cancel it; journal work.stale<br/>charge the attempt; the resume re-schedules"]
   ```
 
-- The seed subtracts ACR's play offset from when the clip was captured, never
-  from when the answer arrived. The offset is measured against the clip, so
-  anchoring to the reply would push every track start later by the round trip,
-  and the playhead, `at_end_of_side`, the overrun check and every observed
-  duration with it.
+- The seed subtracts ACR's play offset from where in the clip the match ended
+  (`sample_end_time_offset_ms`), never from when the answer arrived and never
+  from the clip's own end. ACR matches a region of the clip and measures the
+  offset against the end of that region, so anchoring to the reply would push
+  every track start later by the round trip, and anchoring to the clip's end by
+  whatever went unmatched. That is 0.3 to 3 s on a first attempt and over 5 s on
+  a full-ring retry, and it drags the playhead, `at_end_of_side`, the overrun
+  check and every observed duration with it.
 
 - A gap held while an identification is out cancels it: the clip is from before
   the gap, and an answer about the previous track cannot be seeded into a side

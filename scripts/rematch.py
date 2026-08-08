@@ -146,6 +146,7 @@ def main() -> int:
                 candidates=candidates,
                 attempt=0,
                 captured_at=0.0,
+                clip_s=config.audio.clip_s,
             ),
             config=config.identify,
             # Nothing is tracked here: a journal replayed one answer at a time

@@ -140,6 +140,7 @@ def _recording(music: dict[str, Any]) -> Identification:
         duration_ms=music.get("duration_ms"),
         play_offset_ms=music.get("play_offset_ms"),
         confidence=music.get("score"),  # "score" is ACR's name on the wire
+        sample_end_ms=music.get("sample_end_time_offset_ms"),
     )
 
 

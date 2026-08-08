@@ -497,6 +497,32 @@ async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken() -> Non
     assert tracked(t).started_at == captured_at - 30.0
 
 
+async def test_the_seed_lands_where_the_match_ended_not_where_the_clip_did() -> None:
+    """The identifier matches a region of the clip, and stops short of its end.
+
+    The offset it reports is measured against the end of that region, so
+    subtracting it from the clip's end instead starts the track late by
+    whatever went unmatched — a second or more, varying per call, under
+    everything the playhead times.
+    """
+    captured_at, unmatched_s = 40.0, 2.5
+    clip_s = Config().audio.clip_s
+    t = await unseeded_album(
+        replace(
+            IDENT,
+            play_offset_ms=30_000,
+            sample_end_ms=int((clip_s - unmatched_s) * 1000),
+        )
+    )
+
+    t.identify.schedule(captured_at, "test", delay=0.0)
+    await t.album.step(captured_at)
+    await settle(t)
+    await t.album.step(captured_at + 1.0)
+
+    assert tracked(t).started_at == captured_at - unmatched_s - 30.0
+
+
 async def test_contextless_gap_dropped_when_identified_track_predates_it() -> None:
     # The play offset puts the track's start before the gap began: the gap
     # was a quiet passage, so only the context update goes out.

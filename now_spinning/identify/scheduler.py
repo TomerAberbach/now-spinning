@@ -12,11 +12,11 @@ in one step and the answer is weighed in a later one, on the loop.
 
 What crosses into the task is a copy (the clip, the attempt, the moment it was
 captured), never anything the loop can change while it runs. Two things guard
-the answer on the way back. ``captured_at`` is what the caller must anchor the
-result in time by, because the play offset is measured against the clip that
-was sent, so anchoring to the reply slides every track start later by the
-whole round trip. The session's generation says whether the record the clip
-was taken from is still the one the session is playing.
+the answer on the way back. ``IdentifyAnswer.measured_at`` is what the caller
+must anchor the result in time by, because the play offset is measured against
+the clip that was sent, so anchoring to the reply slides every track start
+later by the whole round trip. The session's generation says whether the
+record the clip was taken from is still the one the session is playing.
 """
 
 from __future__ import annotations
@@ -112,6 +112,7 @@ class _InFlight:
     task: asyncio.Task[tuple[IdentifyOutcome, Resolution[Any] | None]]
     attempt: int
     captured_at: float
+    clip_s: float
     generation: int
 
 
@@ -151,9 +152,8 @@ class IdentifyAnswer(Generic[_Resolved]):
     whatever the lookup made of it; the schedule carries it without reading
     it. ``candidates`` is every recording the clip was recognized as, for a
     caller that keeps the answer for a second look against a collection that
-    has since grown. ``captured_at`` is the only correct anchor for anything
-    the answer places in time — the moment it arrived is a round trip too
-    late.
+    has since grown. ``captured_at`` is when the clip was taken, and the
+    moment it arrived is a round trip too late to anchor anything to.
     """
 
     ident: Identification | None
@@ -161,6 +161,18 @@ class IdentifyAnswer(Generic[_Resolved]):
     candidates: tuple[Identification, ...]
     attempt: int
     captured_at: float
+    clip_s: float
+
+    def measured_at(self, ident: Identification) -> float:
+        """When ``ident.play_offset_ms`` was measured, on the session's clock.
+
+        The anchor for anything a candidate places in time. Each candidate
+        carries its own matched region, so each has its own anchor, and the
+        clip's end is a different moment from the end of what matched.
+        """
+        if ident.sample_end_ms is None:
+            return self.captured_at
+        return self.captured_at - (self.clip_s - ident.sample_end_ms / 1000)
 
 
 def _candidate(
@@ -370,6 +382,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
             task=asyncio.create_task(self._ask(wav, prefer), name="identify"),
             attempt=attempt,
             captured_at=now,
+            clip_s=seconds,
             # The value, not the counter: what crosses into the task is a copy
             # of what the session believed when the clip was taken.
             generation=self._generation.value,
@@ -459,6 +472,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
             ),
             attempt=flight.attempt,
             captured_at=flight.captured_at,
+            clip_s=flight.clip_s,
         )
 
     def stop_asking(self) -> None:
