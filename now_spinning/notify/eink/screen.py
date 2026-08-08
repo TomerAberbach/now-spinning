@@ -115,11 +115,31 @@ class LastPlayed:
 
 
 @dataclass(frozen=True)
+class PlayNext:
+    """The record to put on next, named under what just finished.
+
+    A line on the end-of-side screen rather than a screen of its own: the
+    two arrive within a step of each other, and a panel that drew both would
+    flash twice to add one line to what it already showed.
+    """
+
+    artist: str
+    title: str
+
+    @property
+    def text(self) -> str:
+        # Read the other way round from what last played: the record first,
+        # since that is what to go and find on the shelf.
+        return f"{self.title}   ·   {self.artist}" if self.artist else self.title
+
+
+@dataclass(frozen=True)
 class Status:
-    """An icon, a headline, and what last played."""
+    """An icon, a headline, what last played, and what to play next."""
 
     kind: StatusKind
     last: LastPlayed | None = None
+    play_next: PlayNext | None = None
 
 
 @dataclass(frozen=True)
@@ -167,6 +187,16 @@ def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
             return Held()
         case PlaybackStarted():
             return Status(StatusKind.NEEDLE_DOWN, context)
+        case PlaybackEnded(play_next=play_next) if play_next is not None:
+            # The record is over and there is something to put on: the same
+            # end-of-side screen the ending before this one drew, with a
+            # line naming it. The panel supersedes the one behind it rather
+            # than flashing twice to add a line.
+            return Status(
+                StatusKind.END_OF_SIDE,
+                context,
+                PlayNext(artist=play_next.artist, title=play_next.title),
+            )
         case PlaybackEnded():
             return Blank()
         case _:

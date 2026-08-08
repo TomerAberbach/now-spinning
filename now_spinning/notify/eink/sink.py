@@ -94,6 +94,12 @@ class RefreshPolicy:
     # to get up and flip the record. Anything that isn't the panel blanking (a
     # flip, a new record) still replaces it at once.
     end_of_side_hold_s: float = 120
+    # How long the record to play next stands before the panel blanks. Longer
+    # than the end of side, because it is the screen someone is meant to act
+    # on and acting on it means getting up and finding the record. Nothing
+    # blanks it early: what follows a suggestion is either a needle drop or
+    # nobody in the room.
+    play_next_hold_s: float = 300
     # The manual asks for a refresh at least every 24h so a static image can't
     # burn in. Well under that, re-draw the current screen and sleep again.
     anti_burn_in_s: float = 12 * 3600
@@ -289,8 +295,11 @@ class EinkSink(EventSink):
 
     async def handle(self, event: PlaybackEvent) -> None:
         """Queue the screen this event puts on the panel."""
-        self._remember(event)
+        # The screen is built before the event is remembered, because the
+        # ending that clears what last played is also the one that names it
+        # for the last time.
         self._queue.append(screen_for(event, self._last_played))
+        self._remember(event)
         self._wake.set()
 
     def _remember(self, event: PlaybackEvent) -> None:
@@ -334,6 +343,10 @@ class EinkSink(EventSink):
         driven.
         """
         job = self._queue.popleft() if self._queue else None
+        while job is not None and self._queue and _supersedes(self._queue[0], job):
+            # The screen behind it is the same one with more on it, and a
+            # refresh is seconds of flashing SPI. Draw the later one only.
+            job = self._queue.popleft()
         if job is not None:
             self._current = _Timed(job, self._clock())
             drew = await self._paint(job)
@@ -342,10 +355,8 @@ class EinkSink(EventSink):
         ):
             # Identification never landed: show the unknown-track screen.
             drew = await self._paint(deferred.screen, force=True)
-        elif (
-            blanking := self._blanking
-        ) is not None and not self._within_end_of_side_hold():
-            # The end-of-side screen has stood long enough; let it go.
+        elif (blanking := self._blanking) is not None and not self._still_standing():
+            # The standing screen has stood long enough; let it go.
             drew = await self._paint(blanking)
         elif self._progressing():
             tick = self._progress_refresh()
@@ -377,8 +388,8 @@ class EinkSink(EventSink):
             elapsed = self._clock() - self._deferred.at
             return max(0.0, self._policy.unidentified_grace_s - elapsed)
         if self._blanking is not None:
-            # Wake to blank the panel when the end-of-side hold runs out.
-            until = self._end_of_side_hold_until() or 0.0
+            # Wake to blank the panel when the standing screen's hold runs out.
+            until = self._standing_until() or 0.0
             return max(0.0, until - self._clock())
         if self._asleep:
             # Wake only to re-draw a held image so it can't burn in; a panel
@@ -437,17 +448,26 @@ class EinkSink(EventSink):
             return False
         return await self._paint(replace(card, progress=progress.completed()))
 
-    def _end_of_side_hold_until(self) -> float | None:
-        """When the end-of-side screen may be let go, or None when that isn't
-        what the panel shows."""
-        painted = self._painted
-        if painted is None or not _is_end_of_side(painted.screen):
-            return None
-        return painted.at + self._policy.end_of_side_hold_s
+    def _standing_until(self) -> float | None:
+        """When the screen the panel holds may be let go, or None where it is
+        not one that stands.
 
-    def _within_end_of_side_hold(self) -> bool:
-        """Whether blanking would cut the end-of-side screen short."""
-        until = self._end_of_side_hold_until()
+        Two screens ask to be read rather than reporting a state: the end of
+        a side, and the record to play next. Both would otherwise be blanked
+        by the ending that follows them within the same step.
+        """
+        painted = self._painted
+        if painted is None:
+            return None
+        if _asks_for_a_record(painted.screen):
+            return painted.at + self._policy.play_next_hold_s
+        if _is_end_of_side(painted.screen):
+            return painted.at + self._policy.end_of_side_hold_s
+        return None
+
+    def _still_standing(self) -> bool:
+        """Whether blanking would cut a standing screen short."""
+        until = self._standing_until()
         return until is not None and self._clock() < until
 
     async def _paint(self, screen: Screen, *, force: bool = False) -> bool:
@@ -462,9 +482,9 @@ class EinkSink(EventSink):
             if isinstance(screen, Held):
                 return await self._hold(screen.fallback)
             if not force:
-                if isinstance(screen, Blank) and self._within_end_of_side_hold():
-                    # Blanking is the one thing the end-of-side screen
-                    # postpones: nothing is playing, so nothing newer is owed.
+                if isinstance(screen, Blank) and self._still_standing():
+                    # Blanking is the one thing a standing screen postpones:
+                    # nothing is playing, so nothing newer is owed.
                     self._blanking = screen
                     return False
             self._blanking = None
@@ -476,6 +496,11 @@ class EinkSink(EventSink):
             frame = await to_thread(self._frames.frame, screen)
             await self._refresh(frame, screen, force)
             self._painted = _Timed(screen, self._clock())
+            if _asks_for_a_record(screen):
+                # Nothing else will blank this one: it is drawn by the ending
+                # that would have. So the blank it replaced waits behind it,
+                # and the hold above is what lets it through.
+                self._blanking = Blank()
             return True
         except Exception as error:
             journal.write(
@@ -553,6 +578,27 @@ def _screen_name(screen: Drawable) -> str:
 
 def _is_end_of_side(screen: Screen) -> bool:
     return isinstance(screen, Status) and screen.kind is StatusKind.END_OF_SIDE
+
+
+def _asks_for_a_record(screen: Screen) -> bool:
+    """Whether the screen names a record to go and put on."""
+    return isinstance(screen, Status) and screen.play_next is not None
+
+
+def _supersedes(newer: Screen, older: Screen) -> bool:
+    """Whether the newer screen replaces the older rather than following it.
+
+    Only a status screen replacing the same status screen, which is what the
+    end of a record produces: the side ending draws it, and the ending
+    behind it draws the same screen with the record to play next added. A
+    blank never supersedes, or a needle lifted promptly would take the end
+    of side down with it before anyone read it.
+    """
+    return (
+        isinstance(newer, Status)
+        and isinstance(older, Status)
+        and newer.kind is older.kind
+    )
 
 
 def _bar_grew(screen: Screen, shown: Screen) -> bool:

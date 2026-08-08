@@ -31,6 +31,7 @@ from now_spinning.notify.eink.screen import (
     Blank,
     Card,
     LastPlayed,
+    PlayNext,
     Screen,
     Status,
     StatusKind,
@@ -66,6 +67,7 @@ from now_spinning.playback import (
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
+    Suggested,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
@@ -547,7 +549,7 @@ def test_a_long_last_played_line_wraps_within_the_margins() -> None:
     font = typesetter.font(SERIF_TEXT, 0.05)
     max_w = 960 - 2 * typesetter.sp(8) - tag_w - typesetter.sp(3)
 
-    lines = status.last_played(typesetter, draw, last, font, max_w)
+    lines = status.wrapped(typesetter, draw, last.text, font, max_w)
 
     assert len(lines) > 1  # wrapped rather than elided down to one line
     assert max(draw.textlength(line, font=font) for line in lines) <= max_w
@@ -561,7 +563,7 @@ def test_the_last_played_line_is_elided_past_the_line_cap() -> None:
     last = LastPlayed("", " ".join(["Everything Everywhere All At Once"] * 8), None)
 
     font = typesetter.font(SERIF_TEXT, 0.05)
-    lines = status.last_played(typesetter, draw, last, font, 400)
+    lines = status.wrapped(typesetter, draw, last.text, font, 400)
 
     assert len(lines) == LAST_PLAYED_MAX_LINES
     assert lines[-1].endswith("…")
@@ -1698,3 +1700,99 @@ def test_a_sleep_that_failed_still_leaves_the_bus_to_be_reopened() -> None:
     display.render_full(panel_image(epd))
 
     assert config.opens == 1
+
+
+# -- what to play next ---------------------------------------------------------
+
+
+def _suggested() -> PlaybackEnded:
+    return PlaybackEnded(
+        occurred_at=datetime.now(UTC),
+        record_ended=True,
+        play_next=Suggested(
+            artist="Chet Baker",
+            title="Chet Baker Sings",
+            discogs_release_id=2,
+            cover_image=None,
+            shared=("Cool Jazz",),
+        ),
+    )
+
+
+PLAY_NEXT = PlayNext(artist="Chet Baker", title="Chet Baker Sings")
+
+
+async def test_a_finished_record_names_the_next_one_under_what_just_played() -> None:
+    sink = sink_with(FakeDisplay())
+
+    await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
+    await show(sink, _suggested())
+
+    shown = shown_status(sink)
+    assert shown.kind is StatusKind.END_OF_SIDE
+    assert shown.play_next == PLAY_NEXT
+    assert shown.last == _LAST
+
+
+async def test_the_end_of_side_screen_is_drawn_once_rather_than_twice() -> None:
+    """The two arrive within a step of each other, and the second is the
+    first with one line added. Two refreshes would flash for nothing."""
+    display = FakeDisplay()
+    sink = sink_with(display)
+
+    await sink.handle(playing_event())
+    await sink.step()
+    await sink.handle(status_event(TurntableState.RUN_OUT_GROOVE))
+    await sink.handle(_suggested())
+    await sink.step()
+
+    assert len(display.full) == 2  # the track, then the end of the record
+    assert shown_status(sink).play_next == PLAY_NEXT
+
+
+async def test_a_blank_never_supersedes_the_screen_in_front_of_it() -> None:
+    """A needle lifted promptly would otherwise take the end-of-side screen
+    down with it before anyone read it."""
+    sink = sink_with(FakeDisplay())
+
+    await sink.handle(playing_event())
+    await sink.step()
+    await sink.handle(status_event(TurntableState.RUN_OUT_GROOVE))
+    await sink.handle(status_event(TurntableState.IDLE))
+    await sink.step()
+
+    assert shown_status(sink).kind is StatusKind.END_OF_SIDE
+
+
+async def test_the_screen_asking_for_a_record_stands_before_the_panel_blanks() -> None:
+    clock = Clock()
+    sink = sink_with(
+        FakeDisplay(), policy=RefreshPolicy(play_next_hold_s=300), clock=clock
+    )
+
+    await show(sink, playing_event(), _suggested())
+    assert shown_status(sink).play_next == PLAY_NEXT
+
+    clock.advance(300)
+    await sink.step()
+
+    assert painted(sink) == Blank()
+
+
+async def test_a_record_going_on_replaces_what_to_play_next_at_once() -> None:
+    """Someone took the suggestion, or put on something else. Either way the
+    panel owes the record playing rather than the one it asked for."""
+    sink = sink_with(FakeDisplay())
+
+    await show(sink, playing_event(), _suggested())
+    await show(sink, status_event(TurntableState.NEEDLE_DOWN))
+
+    assert painted(sink) == screen(TurntableState.NEEDLE_DOWN)
+
+
+async def test_an_ending_with_nothing_to_suggest_blanks_as_before() -> None:
+    sink = sink_with(FakeDisplay(), policy=RefreshPolicy(end_of_side_hold_s=0))
+
+    await show(sink, playing_event(), status_event(TurntableState.IDLE))
+
+    assert painted(sink) == Blank()

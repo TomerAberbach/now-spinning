@@ -53,7 +53,29 @@ said anything about rather than one you dislike.
 through an evening and moves the next day, rather than naming the same record
 every night until you give in and play it.
 
-## How it reaches a display
+## On the panel
+
+The e-ink display names one record, under what just finished, on the end-of-side
+screen:
+
+```
+                     End of side
+
+            LAST   A3  Solar  ·  Bill Evans Trio
+
+           NEXT?   Chet Baker Sings  ·  Chet Baker
+```
+
+The tag asks rather than announces, because nothing says the record will go on
+next. One record rather than a shortlist, because the panel is meant to be read
+across a room. It is a line on the screen that was already going up rather than
+a screen of its own: the side ending and the record ending arrive within a step
+of each other, and a panel that drew both would flash twice to add one line.
+
+The screen stands for `[eink] play_next_hold_s` (five minutes by default) and
+then the panel blanks, because a held image burns in and nothing else would
+clear this one. A needle drop replaces it at once, whether or not it was the
+record suggested.
 
 The suggestion rides on the `playback_ended` event as `play_next`, rather than
 arriving as an event of its own. A record finishing and what to put on next are

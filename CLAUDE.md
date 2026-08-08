@@ -166,7 +166,9 @@ now_spinning/
                      # once, on arrival), sink.py (the EventSink: RefreshPolicy,
                      # worker task, partial vs full), render.py (screen -> frame,
                      # quantized to 4 gray levels; progress Strip flattened to bilevel),
-                     # playing.py + status.py (the two kinds of screen),
+                     # playing.py + status.py (the two kinds of screen; a
+                     # status is an icon, a headline and up to two tagged
+                     # lines: what last played and what to play next),
                      # typeset.py (type/spacing scale, measuring, wrapping, fitting),
                      # icons.py, display.py (the panel), selftest.py (python -m ...)
 tests/               # a package mirroring now_spinning's layout, one test_*.py

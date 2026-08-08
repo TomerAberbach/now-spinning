@@ -39,6 +39,7 @@ from now_spinning.playback import (
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
+    Suggested,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
@@ -285,6 +286,21 @@ def _status(
     return event, previous
 
 
+def _play_next(artist: str, title: str) -> PlaybackEnded:
+    """A record finishing, with what the ranking said to put on next."""
+    return PlaybackEnded(
+        occurred_at=datetime.now(UTC),
+        record_ended=True,
+        play_next=Suggested(
+            artist=artist,
+            title=title,
+            discogs_release_id=1,
+            cover_image=None,
+            shared=("Cool Jazz",),
+        ),
+    )
+
+
 # (label, event, previous event). The previous event only ever supplies the
 # "LAST <track>" line on a status screen.
 _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
@@ -311,6 +327,12 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
         "08__playing__unidentified_after_a_track",
         *_status(TurntableState.PLAYING, _playing(_GLORIA)),
     ),
+    # -- the end of a record, which names what to play next ------------------
+    ("09__play_next", _play_next("Chet Baker", "Chet Baker Sings"), _playing(_SOLAR)),
+    # A record whose artist and title together outrun the line.
+    ("09a__play_next__wraps", _play_next(_CRIMSON, _COURT_LP), _playing(_SOLAR)),
+    # Nothing was identified all side, so only the suggestion is named.
+    ("09b__play_next__no_last_track", _play_next("Sault", "Untitled (Black Is)"), None),
     # -- playing card ---------------------------------------------------------
     ("10__playing__bar_empty", _playing(_GLORIA, play_offset_ms=0), None),
     ("11__playing__bar_full", _playing(_GLORIA, play_offset_ms=376_000), None),
