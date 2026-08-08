@@ -27,6 +27,8 @@ def release(
     year: int | None = None,
     original_year: int | None = None,
     companies: Sequence[Company] = (),
+    styles: Sequence[str] = (),
+    added: str | None = None,
     release_credits: Sequence[Credit] = (),
 ) -> Release:
     """A release with the tracklist a test names.
@@ -55,6 +57,8 @@ def release(
         year=year,
         original_year=original_year,
         companies=tuple(companies),
+        styles=tuple(styles),
+        date_added=added,
         credits=tuple(release_credits),
     )
 
