@@ -6,7 +6,15 @@ reporter asks, once, on every side ending (see docs/facts.md).
 
 The ranking is :mod:`now_spinning.facts`, which reads nothing and decides
 everything. What is here is the reading around it: the shelf from the
-collection, and the record that just played found in it.
+collection, the record that just played found in it, and where the places
+it names are.
+
+Those lookups happen on the loop and the ranking happens on a thread, which
+is the opposite of how it looks. The lookups are HTTP and so are already
+coroutines that yield while they wait. The ranking is title comparisons
+against every record on the shelf, which yields to nothing and would hold
+the loop for as long as it takes. Both run at a side ending, with the
+needle up.
 """
 
 from __future__ import annotations
@@ -15,8 +23,14 @@ from abc import ABC, abstractmethod
 
 from .. import facts, journal, thread
 from ..collection.collection import Collection
+from ..collection.places import Home, Place, PlaceBook, locate
+from ..collection.release import Company, Release
 from ..journal import entries
 from ..playback import Fact
+
+# The roles worth an address. Every other company a release names had no
+# hand in where it was made.
+_PLACED_ROLES = ("Pressed By", "Recorded At")
 
 
 class FactFinder(ABC):
@@ -36,30 +50,74 @@ class FactFinder(ABC):
 class CollectionFactFinder(FactFinder):
     """Ranks the catalog against the record on the platter and the shelf."""
 
-    def __init__(self, collection: Collection):
+    def __init__(
+        self,
+        collection: Collection,
+        *,
+        places: PlaceBook | None = None,
+        home: Home | None = None,
+    ):
         self._collection = collection
+        self._places = places
+        self._home = home
 
     async def find(self, release_id: int | None, side: str) -> Fact | None:
         if release_id is None:
             return None
-        fact = await thread.to_thread(self._rank, release_id, side)
-        if fact is None:
-            journal.write(entries.NoSideFact())
-            return None
-        return fact
-
-    def _rank(self, release_id: int, side: str) -> Fact | None:
-        """Rank the catalog over the shelf, and write down what it chose.
-
-        On a thread because the shelf is compared against track by track,
-        and the loop is measuring audio: a side ending is the moment the
-        needle is up, but a needle can go down again while this runs.
-        """
         shelf = list(self._collection.releases)
         release = next((r for r in shelf if r.discogs_id == release_id), None)
         if release is None:
             return None
-        ranked = facts.rank(facts.Context(release=release, side=side, shelf=shelf))
+        located = await self._locate(release)
+        fact = await thread.to_thread(self._rank, release, side, shelf, located)
+        if fact is None:
+            journal.write(entries.NoSideFact())
+        return fact
+
+    async def _locate(self, release: Release) -> dict[int, Place]:
+        """Where the places this record names are, looking up any new ones.
+
+        Once ever per company: a company that could not be placed is
+        remembered as unplaceable, so a plant with no usable address is
+        asked about once rather than at the end of every side it presses.
+        """
+        if self._places is None or self._home is None:
+            return {}
+        for company in self._to_place(release):
+            place = await locate(company.discogs_id, company.name)
+            self._places.remember(company.discogs_id, place)
+        return {
+            company.discogs_id: place
+            for company in self._companies(release)
+            if (place := self._places.get(company.discogs_id)) is not None
+        }
+
+    def _companies(self, release: Release) -> list[Company]:
+        return [c for role in _PLACED_ROLES for c in release.made_by(role)]
+
+    def _to_place(self, release: Release) -> list[Company]:
+        assert self._places is not None
+        return [
+            c for c in self._companies(release) if not self._places.known(c.discogs_id)
+        ]
+
+    def _rank(
+        self,
+        release: Release,
+        side: str,
+        shelf: list[Release],
+        places: dict[int, Place],
+    ) -> Fact | None:
+        """Rank the catalog over the shelf, and write down what it chose."""
+        ranked = facts.rank(
+            facts.Context(
+                release=release,
+                side=side,
+                shelf=shelf,
+                places=places,
+                home=self._home,
+            )
+        )
         if not ranked:
             return None
         chosen = ranked[0]

@@ -14,12 +14,13 @@ catalog can be run against a real shelf offline (``scripts/facts.py``).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-from ..collection.release import Release, Track
+from ..collection.places import Home, Place, miles_between
+from ..collection.release import Company, Release, Track
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -85,6 +86,19 @@ class Context:
     release: Release
     side: str
     shelf: Sequence[Release] = ()
+    # Where the companies this install has looked up are, and where the
+    # turntable is. Both absent on an install that has configured no
+    # location, which is a distance nobody can measure rather than one
+    # nobody wants: the shapes that would name one name the place instead.
+    places: Mapping[int, Place] = field(default_factory=lambda: {})
+    home: Home | None = None
+
+    def miles_to(self, company: Company) -> int | None:
+        """How far a company is from the turntable, where both are known."""
+        place = self.places.get(company.discogs_id)
+        if place is None or self.home is None:
+            return None
+        return miles_between(place, self.home)
 
     @property
     def sides(self) -> tuple[str, ...]:

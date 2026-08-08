@@ -132,6 +132,12 @@ min_repeat_interval_days = 14
 # how the side ahead compares, where the record stands against the shelf. It
 # ranks against the collection, so it needs one. See docs/facts.md.
 enabled = true
+# Where the turntable is, which is what "12 miles from here" is measured to.
+# Leave both out and a fact names the pressing plant without the distance;
+# nothing else changes. The plant's address comes from Discogs and is turned
+# into a point once per plant, then kept in places_cache.json forever.
+# latitude = 52.3676
+# longitude = 4.9041
 
 [journal]
 # The session journal: one JSONL entry per thing that happens, on the audio's

@@ -23,6 +23,7 @@ from .collection.durations import (
     format_report,
 )
 from .collection.fetch import FetchingCollection
+from .collection.places import Home, PlaceBook
 from .config import DEFAULT_CONFIG_NAME, Config, load_config
 from .identify.acrcloud import AcrClient
 from .identify.identification import Identifier
@@ -267,10 +268,21 @@ def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | N
     Not a sink, for the same reason the recommender is not: what it produces
     rides on the ending itself. Absent rather than present and silent when
     it is off.
+
+    A location left unset is a distance nobody can measure rather than one
+    nobody wants, so the shapes that would name one name the place instead
+    and everything else is unaffected.
     """
     if not config.facts.enabled:
         return None
-    return CollectionFactFinder(collection)
+    home = None
+    if config.facts.latitude is not None and config.facts.longitude is not None:
+        home = Home(config.facts.latitude, config.facts.longitude)
+    return CollectionFactFinder(
+        collection,
+        places=PlaceBook.read(config.facts.places_cache),
+        home=home,
+    )
 
 
 def _build_audio_source(

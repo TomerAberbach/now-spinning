@@ -304,6 +304,15 @@ class FactsConfig(BaseModel):
     """
 
     enabled: bool = False
+    # Where the turntable is, which is what a distance is measured to. Not a
+    # feature to turn on: unset means the distance is unknown rather than
+    # unwanted, and a fact that would have named one names the plant
+    # instead. Both must be set for either to count.
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    # Where the places looked up so far are kept. Resolved against the
+    # config file's own directory, like every other path here.
+    places_cache: Path = Path("places_cache.json")
 
 
 class JournalConfig(BaseModel):
@@ -427,6 +436,7 @@ def _root_paths_at(config: Config, directory: Path) -> None:
     config.discogs.durations_cache_path = (
         directory / config.discogs.durations_cache_path
     )
+    config.facts.places_cache = directory / config.facts.places_cache
     config.journal.dir = directory / config.journal.dir
     config.history.dir = directory / config.history.dir
     if config.eink.font_path is not None:

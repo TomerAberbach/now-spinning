@@ -1,9 +1,11 @@
 """Facts about where and when the record was made."""
 
+from now_spinning.collection.places import Home, Place
 from now_spinning.collection.release import Company
 from now_spinning.facts import Context
 from now_spinning.facts.record import (
     plant,
+    plant_distance,
     recorded_then_pressed,
     same_plant,
     same_studio,
@@ -92,3 +94,37 @@ def test_a_record_sharing_a_plant_with_nothing_here_says_nothing() -> None:
     other = release(2, companies=[GZ])
 
     assert same_plant(Context(here, "A", [here, other])) is None
+
+
+# -- how far off it was made ----------------------------------------------------
+
+HAARLEM = Place(latitude=52.3874, longitude=4.6462, name="Record Industry")
+AMSTERDAM = Home(latitude=52.3676, longitude=4.9041)
+RECORD_INDUSTRY = Company(discogs_id=11, name="Record Industry", role="Pressed By")
+
+
+def test_a_plant_that_has_been_placed_is_named_with_the_distance() -> None:
+    here = release(companies=[RECORD_INDUSTRY])
+
+    said = plant_distance(Context(here, "A", places={11: HAARLEM}, home=AMSTERDAM))
+
+    assert said == "Pressed at Record Industry, 11 miles from here"
+
+
+def test_a_plant_with_nowhere_to_measure_from_names_no_distance() -> None:
+    """An install that configured no location: the plain sentence stands."""
+    here = release(companies=[RECORD_INDUSTRY])
+
+    context = Context(here, "A", places={11: HAARLEM})
+
+    assert plant_distance(context) is None
+    assert plant(context) == "Pressed at Record Industry"
+
+
+def test_a_plant_nothing_could_place_names_no_distance() -> None:
+    here = release(companies=[RECORD_INDUSTRY])
+
+    context = Context(here, "A", home=AMSTERDAM)
+
+    assert plant_distance(context) is None
+    assert plant(context) == "Pressed at Record Industry"

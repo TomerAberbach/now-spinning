@@ -1112,6 +1112,16 @@ class NothingToSuggest(Entry):
 
 
 @dataclass(frozen=True)
+class PlaceUnresolved(Entry):
+    kind = "facts.place_unresolved"
+    level = logging.DEBUG
+    company: str
+
+    def message(self) -> str:
+        return "Nothing placeable in the address" + detail(company=self.company)
+
+
+@dataclass(frozen=True)
 class SideFact(Entry):
     kind = "facts.told"
     text: str

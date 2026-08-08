@@ -7,6 +7,11 @@ what they are looking at. What is here is what the sleeve leaves out. A
 reissue does not print the year it was recorded, a record never prints the
 plant that pressed it, and no record names another record on the same
 shelf.
+
+The distance shapes sit above the ones that name the same place without a
+number, and both are offered: where no distance can be worked out the
+plainer sentence is what gets said, so a geocoder that answers nothing
+costs a number rather than a fact.
 """
 
 from __future__ import annotations
@@ -34,6 +39,28 @@ def recorded_then_pressed(context: Context) -> str | None:
     if release.original_year is None or release.year is None:
         return None
     return f"Recorded in {release.original_year}, pressed in {release.year}"
+
+
+def plant_distance(context: Context) -> str | None:
+    """C2. Where the copy was pressed, and how far off that is."""
+    pressed = _one(context.release, PRESSED_BY)
+    if pressed is None:
+        return None
+    miles = context.miles_to(pressed)
+    if miles is None:
+        return None
+    return f"Pressed at {pressed.name}, {miles} miles from here"
+
+
+def studio_distance(context: Context) -> str | None:
+    """C4. Where the record was made, and how far off that is."""
+    recorded = _one(context.release, RECORDED_AT)
+    if recorded is None:
+        return None
+    miles = context.miles_to(recorded)
+    if miles is None:
+        return None
+    return f"Recorded at {recorded.name}, {miles} miles from here"
 
 
 def plant(context: Context) -> str | None:
@@ -84,6 +111,8 @@ SHAPES = (
     Shape(
         "recorded_then_pressed", Group.RECORD, rarity=0.51, find=recorded_then_pressed
     ),
+    Shape("plant_distance", Group.RECORD, rarity=0.8, find=plant_distance),
+    Shape("studio_distance", Group.RECORD, rarity=0.95, find=studio_distance),
     Shape("plant", Group.RECORD, rarity=0.56, find=plant),
     Shape("studio", Group.RECORD, rarity=0.91, find=studio),
     Shape("same_plant", Group.RECORD, rarity=0.79, find=same_plant),
