@@ -4,7 +4,8 @@ An :class:`~now_spinning.notify.sinks.EventSink` whose background task
 delivers events with exponential backoff, so a flaky network or slow
 webhook never stalls the audio/analysis loop. Payload shape: an ``event``
 object (``type`` plus, for ``track_identified``, the track context spread
-inline), the previously dispatched ``previous_event``, and ``occurred_at``.
+inline, and for a ``playback_ended`` that finished a record, what to play
+next), the previously dispatched ``previous_event``, and ``occurred_at``.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from .. import journal
 from ..config import WebhookConfig
 from ..http import OwnedClient
 from ..journal import entries
-from ..playback import PlaybackEvent, TrackEnded, TrackIdentified
+from ..playback import PlaybackEnded, PlaybackEvent, TrackEnded, TrackIdentified
 from .sinks import EventSink
 
 
@@ -34,6 +35,12 @@ def _event_object(event: PlaybackEvent) -> dict[str, Any]:
             body["corrects"] = True
     if isinstance(event, TrackEnded) and event.side_ended:
         body["side_ended"] = True
+    if isinstance(event, PlaybackEnded) and event.record_ended:
+        # The whole record is over rather than a side, so this ending is the
+        # one a receiver counts as a record played and not a flip.
+        body["record_ended"] = True
+        if event.play_next is not None:
+            body["play_next"] = asdict(event.play_next)
     return body
 
 

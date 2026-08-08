@@ -64,10 +64,33 @@ arbitration that came back late, or a record the collection only just grew to
 contain. A receiver keeping a play history must replace the track it recorded
 rather than append a new one.
 
+A `playback_ended` that finished the whole record contains
+`"record_ended": true`, and `play_next` where suggesting one is turned on:
+
+```json
+{
+  "type": "playback_ended",
+  "record_ended": true,
+  "play_next": {
+    "artist": "Chet Baker",
+    "title": "Chet Baker Sings",
+    "discogs_release_id": 2,
+    "cover_image": null,
+    "shared": ["Cool Jazz", "Jazz"]
+  }
+}
+```
+
+`record_ended` is what separates a record played from a side flipped: a needle
+lifted after side A ends a playback like any other. Only the tracklist tells
+them apart, so a record nothing identified never ends one. `shared` is what the
+suggestion has in common with the record that just played, and is empty for one
+suggested on the history alone. See [recommend.md](./recommend.md).
+
 ## Fields
 
 Only `track_identified` contains track context. Every other event is its `type`
-alone, plus `side_ended` or `corrects` where they apply.
+alone, plus `side_ended`, `corrects` or `record_ended` where they apply.
 
 `next_track` is what the tracklist says follows the current track, or `null`
 when nothing does. It may sit on the other side of the record; `side` says so.
