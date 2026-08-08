@@ -1,5 +1,7 @@
 """Fetching the collection from Discogs, and caching what came back."""
 
+import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -151,6 +153,32 @@ async def test_the_artist_is_taken_from_the_document_without_its_suffix(
     releases = await _fetch(fake)
 
     assert [release.artist for release in releases] == [artist]
+
+
+async def test_how_discogs_files_the_record_comes_back_with_it() -> None:
+    document = _document(1, "Album") | {
+        "genres": ["Rock"],
+        "styles": ["Post-Punk", " New Wave "],
+    }
+    fake = FakeDiscogs(collections={"tomer": [_listed(1)]}, releases={1: document})
+
+    (release,) = await _fetch(fake)
+
+    assert release.genres == ("Rock",)
+    assert release.styles == ("Post-Punk", "New Wave")
+
+
+async def test_a_release_filed_under_nothing_comes_back_with_nothing() -> None:
+    """Discogs leaves both out on a release nobody has filed, which is
+    common on classical pressings."""
+    fake = FakeDiscogs(
+        collections={"tomer": [_listed(1)]}, releases={1: _document(1, "Album")}
+    )
+
+    (release,) = await _fetch(fake)
+
+    assert release.genres == ()
+    assert release.styles == ()
 
 
 async def test_a_cd_pressing_of_the_same_album_is_left_out() -> None:
@@ -464,6 +492,33 @@ def test_cache_is_ignored_when_the_configured_collections_change(
 
     assert load_cache(path, ttl_hours=24.0, usernames=["tomer"]) is not None
     assert load_cache(path, ttl_hours=24.0, usernames=["tomer", "partner"]) is None
+
+
+def test_a_cached_release_comes_back_filed_as_it_was(tmp_path: Path) -> None:
+    path = tmp_path / "cache.json"
+    filed = replace(_release(), genres=("Rock",), styles=("Prog Rock",))
+    save_cache(path, [filed], usernames=[])
+
+    cached = load_cache(path, ttl_hours=24.0, usernames=[])
+
+    assert cached == [filed]
+
+
+def test_a_cache_written_before_records_were_filed_still_loads(
+    tmp_path: Path,
+) -> None:
+    """An upgrade must not throw a whole collection away and fetch it again,
+    which is a request per release."""
+    path = tmp_path / "cache.json"
+    save_cache(path, [_release()], usernames=[])
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    for release in payload["releases"]:
+        del release["genres"], release["styles"]
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    cached = load_cache(path, ttl_hours=24.0, usernames=[])
+
+    assert cached == [_release()]
 
 
 def _unreachable_discogs(monkeypatch: pytest.MonkeyPatch) -> list[str]:

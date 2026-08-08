@@ -71,6 +71,14 @@ class Release:
     artist: str
     tracks: tuple[Track, ...] = field(default_factory=tuple)
     cover_image: str | None = None
+    # How Discogs files the record. ``genres`` is a controlled vocabulary of
+    # about fifteen values (Rock, Jazz, Electronic), so most of a collection
+    # shares one. ``styles`` is the finer list (Post-Punk, Modal, Ambient),
+    # which is what separates two records inside a genre. Both are absent on
+    # a release nobody has filled them in on, which is common on classical
+    # pressings.
+    genres: tuple[str, ...] = ()
+    styles: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         # ``index`` is the identity of a track, and the timing model steps
@@ -112,6 +120,8 @@ def as_entry(release: Release) -> dict[str, Any]:
             for track in release.tracks
         ),
         "cover_image": release.cover_image,
+        "genres": release.genres,
+        "styles": release.styles,
     }
 
 
@@ -138,4 +148,6 @@ def from_entry(entry: dict[str, Any]) -> Release:
             for track in tracklist
         ),
         cover_image=entry.get("cover_image"),
+        genres=tuple(entry.get("genres") or ()),
+        styles=tuple(entry.get("styles") or ()),
     )

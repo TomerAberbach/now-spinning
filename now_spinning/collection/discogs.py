@@ -54,6 +54,8 @@ def _release_from_dict(data: dict[str, Any]) -> Release:
         artist=data["artist"],
         tracks=tracks,
         cover_image=data.get("cover_image"),
+        genres=tuple(data.get("genres") or ()),
+        styles=tuple(data.get("styles") or ()),
     )
 
 
@@ -192,6 +194,12 @@ def _formats_are_vinyl(formats: Any) -> bool:
     return any(_fields(f).get("name") == "Vinyl" for f in _listed(formats))
 
 
+def _names(value: Any) -> tuple[str, ...]:
+    """The strings of a JSON array of them, in order, without the blanks."""
+    stripped = (item.strip() for item in _listed(value) if isinstance(item, str))
+    return tuple(item for item in stripped if item)
+
+
 def _normalize_release(release: dict[str, Any]) -> Release:
     """Convert one Discogs release document to our :class:`Release`."""
     return Release(
@@ -200,6 +208,8 @@ def _normalize_release(release: dict[str, Any]) -> Release:
         artist=_primary_artist(release),
         tracks=build_tracks(_raw_tracklist(release)),
         cover_image=_cover_image(release),
+        genres=_names(release.get("genres")),
+        styles=_names(release.get("styles")),
     )
 
 

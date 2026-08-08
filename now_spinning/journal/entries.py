@@ -841,6 +841,9 @@ class CollectionRelease(Entry):
     # duration_ms.
     tracklist: tuple[dict[str, Any], ...]
     cover_image: str | None = None
+    # How Discogs files the record, which is what a recommendation ranks on.
+    genres: tuple[str, ...] = ()
+    styles: tuple[str, ...] = ()
 
     def message(self) -> str:
         return (
