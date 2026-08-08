@@ -276,7 +276,13 @@ class JournalSegmenter:
             # The needle came back to the side it left, at or past where it
             # left off: a lift long enough to settle to idle, not a new record.
             return _Continue("same_side")
-        return _Continue("next_side") if step == 1 else _Split("different_record")
+        if step == 1:
+            return _Continue("next_side")
+        # Some other side of the record this file already holds: side A after
+        # side B, or a jump over a side. The record is the same one, so saying
+        # it changed would send a reader of the journal looking for a record
+        # that never went on.
+        return _Split("out_of_order")
 
     def _split(self, playing: NamedRecord | None = None, *, reason: str) -> None:
         prune(self._directory, self._keep - 1)

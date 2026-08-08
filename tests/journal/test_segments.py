@@ -179,6 +179,22 @@ def test_a_side_out_of_order_starts_a_new_file(tmp_path: Path) -> None:
     assert len(journals(tmp_path)) == 2
 
 
+def test_a_side_out_of_order_splits_on_the_side_not_on_the_record(
+    tmp_path: Path,
+) -> None:
+    """The record is the one the file already holds, and the reason says so."""
+    a_journal(tmp_path)
+    plays(MARBLED, "B1")
+    journal.playback_ended(played=True)
+
+    plays(MARBLED, "A1")
+    journal.close()
+
+    first, second = journals(tmp_path)
+    split = json.loads((tmp_path / first).read_text().splitlines()[-1])
+    assert (split["path"], split["reason"]) == (second, "out_of_order")
+
+
 def test_a_sideless_tracklist_never_flips(tmp_path: Path) -> None:
     """No side letters to compare, so only the same record continues."""
     a_journal(tmp_path)

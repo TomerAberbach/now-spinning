@@ -98,7 +98,7 @@ journal, and the identification settles where the held entries land:
 | the first record identified into the file                        | the open file (`first_record`)  |
 | an onset that never became music                                 | the open file (`false_start`)   |
 | a different record                                               | a new file (`different_record`) |
-| a side out of order, side A after side B                         | a new file (`different_record`) |
+| a side out of order, side A after side B                         | a new file (`out_of_order`)     |
 | the same side again, behind where the file's side had got to     | a new file (`restarted`)        |
 | a side nothing could identify                                    | a new file (`unidentified`)     |
 
