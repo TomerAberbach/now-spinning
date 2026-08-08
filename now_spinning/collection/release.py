@@ -79,6 +79,12 @@ class Release:
     # pressings.
     genres: tuple[str, ...] = ()
     styles: tuple[str, ...] = ()
+    # When the record entered the collection, in UTC, as an ISO 8601 string.
+    # UTC because Discogs answers in whatever offset the owner was in, and
+    # two such strings sort by their digits rather than by their moments.
+    date_added: str | None = None
+    # What the owner rated the record, 1 to 5, or None where nobody rated it.
+    rating: int | None = None
 
     def __post_init__(self) -> None:
         # ``index`` is the identity of a track, and the timing model steps
@@ -122,6 +128,8 @@ def as_entry(release: Release) -> dict[str, Any]:
         "cover_image": release.cover_image,
         "genres": release.genres,
         "styles": release.styles,
+        "date_added": release.date_added,
+        "rating": release.rating,
     }
 
 
@@ -150,4 +158,6 @@ def from_entry(entry: dict[str, Any]) -> Release:
         cover_image=entry.get("cover_image"),
         genres=tuple(entry.get("genres") or ()),
         styles=tuple(entry.get("styles") or ()),
+        date_added=entry.get("date_added"),
+        rating=entry.get("rating"),
     )

@@ -181,6 +181,39 @@ async def test_a_release_filed_under_nothing_comes_back_with_nothing() -> None:
     assert release.styles == ()
 
 
+async def test_when_a_record_was_shelved_comes_from_the_listing_in_utc() -> None:
+    """Discogs answers in the offset its owner was in, and two of those sort
+    by their digits rather than by their moments."""
+    listed = _listed(1) | {"date_added": "2025-12-31T09:54:39-08:00"}
+    fake = FakeDiscogs(
+        collections={"tomer": [listed]}, releases={1: _document(1, "Album")}
+    )
+
+    (release,) = await _fetch(fake)
+
+    assert release.date_added == "2025-12-31T17:54:39+00:00"
+
+
+@pytest.mark.parametrize(
+    ("listed", "rating"),
+    [(4, 4), (0, None), ("great", None)],
+    ids=["rated", "unrated", "unreadable"],
+)
+async def test_an_unrated_record_is_rated_nothing_rather_than_zero(
+    listed: Any, rating: int | None
+) -> None:
+    """Zero is Discogs's answer for a record nobody rated, and it would rank
+    below every real rating rather than beside them."""
+    entry = _listed(1) | {"rating": listed}
+    fake = FakeDiscogs(
+        collections={"tomer": [entry]}, releases={1: _document(1, "Album")}
+    )
+
+    (release,) = await _fetch(fake)
+
+    assert release.rating == rating
+
+
 async def test_a_cd_pressing_of_the_same_album_is_left_out() -> None:
     """A CD ties the fuzzy match, and its tracklist is sideless and often
     duration-less, so the timing model would lack what it depends on."""

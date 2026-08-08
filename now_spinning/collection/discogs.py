@@ -22,6 +22,7 @@ import traceback
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -56,6 +57,8 @@ def _release_from_dict(data: dict[str, Any]) -> Release:
         cover_image=data.get("cover_image"),
         genres=tuple(data.get("genres") or ()),
         styles=tuple(data.get("styles") or ()),
+        date_added=data.get("date_added"),
+        rating=data.get("rating"),
     )
 
 
@@ -200,8 +203,41 @@ def _names(value: Any) -> tuple[str, ...]:
     return tuple(item for item in stripped if item)
 
 
-def _normalize_release(release: dict[str, Any]) -> Release:
-    """Convert one Discogs release document to our :class:`Release`."""
+def _added_at(item: dict[str, Any]) -> str | None:
+    """When a listed record entered the collection, in UTC.
+
+    Discogs answers in the offset the owner was in when they added it, so a
+    record added abroad sorts among the ones added at home unless every
+    moment is converted to one zone first.
+    """
+    added = item.get("date_added")
+    if not isinstance(added, str):
+        return None
+    try:
+        return datetime.fromisoformat(added).astimezone(UTC).isoformat()
+    except ValueError:
+        return None
+
+
+def _rating(item: dict[str, Any]) -> int | None:
+    """What the owner rated a listed record, where they rated it.
+
+    Discogs answers 0 for a record nobody rated, which is a number that
+    ranks below every real rating rather than beside them.
+    """
+    rating = item.get("rating")
+    if not isinstance(rating, int) or not 1 <= rating <= 5:
+        return None
+    return rating
+
+
+def _normalize_release(release: dict[str, Any], listed: dict[str, Any]) -> Release:
+    """Convert one Discogs release document to our :class:`Release`.
+
+    What the collection knows about the record comes from ``listed``, the
+    entry that named it: the release document is the pressing, and when it
+    was shelved and what its owner made of it are not properties of one.
+    """
     return Release(
         discogs_id=release["id"],
         title=release.get("title") or "",
@@ -210,6 +246,8 @@ def _normalize_release(release: dict[str, Any]) -> Release:
         cover_image=_cover_image(release),
         genres=_names(release.get("genres")),
         styles=_names(release.get("styles")),
+        date_added=_added_at(listed),
+        rating=_rating(listed),
     )
 
 
@@ -388,7 +426,7 @@ async def _release_if_new(
     if not _formats_are_vinyl(info.get("formats")):
         return None
     seen.add(release_id)
-    return _normalize_release(await api.release(release_id))
+    return _normalize_release(await api.release(release_id), item)
 
 
 async def _every_page(api: _Api, username: str) -> AsyncIterator[dict[str, Any]]:
