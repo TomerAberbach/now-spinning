@@ -100,6 +100,9 @@ command is run from.
   filter on
 - [docs/recommend.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/recommend.md)
   — what to play next when a record finishes, and what decides it
+- [docs/facts.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/facts.md)
+  — what a side ends with: the groups, what decides which one, and what it
+  refuses to say
 
 ## Contributing
 

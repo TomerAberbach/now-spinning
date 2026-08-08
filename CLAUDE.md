@@ -218,7 +218,8 @@ docs/                # everything readme.md's "Docs" section links out to:
                      # (Mermaid diagrams of states, transition rules, ACR flow),
                      # webhook.md (the payload, its fields, delivery),
                      # journal.md (the session journal: format, entry kinds,
-                     # message style)
+                     # message style), facts.md (what a side ends with: the
+                     # groups, the ranking, and what it refuses to say)
 ```
 
 ## Glossary
@@ -304,6 +305,23 @@ docs/                # everything readme.md's "Docs" section links out to:
   from a `uv tool` install that picks a sync up only while it is editable, and
   it refuses while a record is playing, because a restart cuts the session's
   journal short and resets the playhead.
+- **A fact says what the sleeve and the last twenty minutes could not**
+  (`facts/`, and docs/facts.md). A side ending is a listener holding the record
+  while they flip, so a shape that reads the label back to them, or summarizes
+  what they just heard, is cut however true it is. Three rules follow. **No
+  shape claims anything about the time before `began_at`**: a record with no
+  listen in the archive was played at some unknown moment before anything was
+  watching, which nothing can tell from never, so the words *never*, *ever*,
+  *first* and *yet* are banned and every count and gap names its window. **A
+  shape's "fires when" is checkable**, so a fact that would be false is never
+  built rather than being built and filtered. And **a fact states a measurement,
+  never a verdict on one**, because a threshold written into a sentence is wrong
+  for every record it was not tuned on. The ranking holds a shape already said
+  about this record behind everything else, then prefers the group used least
+  recently, then the rarest shape; the first two read the history, so an install
+  without one ranks on rarity and repeats itself. `rarity` is declared per shape
+  and comes from `scripts/facts.py --rates` over a real shelf, so re-run it when
+  the catalog or the collection changes.
 - **The history is the archive; the journals are the account of one session**
   (`notify/history.py`, and docs/history.md). A journal records how a session
   was decided, costs hundreds of kilobytes a record, and is deleted once
