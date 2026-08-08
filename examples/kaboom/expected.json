@@ -1,0 +1,212 @@
+{
+  "events": [
+    {
+      "t": 1.7,
+      "event": "playback_started"
+    },
+    {
+      "t": 3.3,
+      "event": "track_started"
+    },
+    {
+      "t": 15.4,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Fanfare"
+    },
+    {
+      "t": 39.7,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "KABOOM!",
+      "corrects": true
+    },
+    {
+      "t": 225.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 225.7,
+      "event": "track_started"
+    },
+    {
+      "t": 225.7,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Save World Get Girl"
+    },
+    {
+      "t": 402.0,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "cRaZie$",
+      "corrects": true
+    },
+    {
+      "t": 570.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 570.0,
+      "event": "track_started"
+    },
+    {
+      "t": 570.0,
+      "event": "track_identified",
+      "track": "A5",
+      "title": "Gloria - Interlude"
+    },
+    {
+      "t": 622.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 622.7,
+      "event": "track_started"
+    },
+    {
+      "t": 622.7,
+      "event": "track_identified",
+      "track": "A6",
+      "title": "My Way"
+    },
+    {
+      "t": 829.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 829.5,
+      "event": "track_started"
+    },
+    {
+      "t": 829.5,
+      "event": "track_identified",
+      "track": "A7",
+      "title": "With You (feat. Kina Grannis"
+    },
+    {
+      "t": 1047.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 1047.5,
+      "event": "track_started"
+    },
+    {
+      "t": 1047.5,
+      "event": "track_identified",
+      "track": "A8",
+      "title": "Fight For You"
+    },
+    {
+      "t": 1235.4,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1239.4,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1332.1,
+      "event": "playback_started"
+    },
+    {
+      "t": 1336.3,
+      "event": "track_started"
+    },
+    {
+      "t": 1348.4,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "The Geeks Will Inherit The Earth"
+    },
+    {
+      "t": 1523.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 1523.7,
+      "event": "track_started"
+    },
+    {
+      "t": 1523.7,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "Disaster Hearts"
+    },
+    {
+      "t": 1742.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 1742.5,
+      "event": "track_started"
+    },
+    {
+      "t": 1742.5,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "Don't You?"
+    },
+    {
+      "t": 1957.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 1957.5,
+      "event": "track_started"
+    },
+    {
+      "t": 1957.5,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Working"
+    },
+    {
+      "t": 1969.6,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Working"
+    },
+    {
+      "t": 2161.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 2161.8,
+      "event": "track_started"
+    },
+    {
+      "t": 2161.8,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "Before I Wake"
+    },
+    {
+      "t": 2379.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 2379.5,
+      "event": "track_started"
+    },
+    {
+      "t": 2379.5,
+      "event": "track_identified",
+      "track": "B6",
+      "title": "Suburban Doxology"
+    },
+    {
+      "t": 2622.8,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2626.8,
+      "event": "playback_ended"
+    }
+  ],
+  "identify_calls": 7,
+  "final_state": "idle"
+}
