@@ -52,6 +52,11 @@ determines it just as well, and is the common path at a boundary.
 `fingerprint_id` tells them apart: null when the tracklist supplied the track
 and no fingerprint confirmed it.
 
+A second `track_identified` can arrive for the track already reported, without
+`corrects`. It names the same track at the same start, and adds a `duration_ms`
+the release published no value for and a fingerprint supplied. A receiver
+keeping a play history updates the entry it has rather than appending another.
+
 One event breaks the sequence, and it contains `"corrects": true`. A
 re-identification can land on a different track than the `track_started` before
 it, with a start time in the past: a segue that never appeared in the levels, an

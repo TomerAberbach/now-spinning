@@ -71,6 +71,12 @@
       "title": "With You"
     },
     {
+      "t": 1306.6,
+      "event": "track_identified",
+      "track": "A7",
+      "title": "With You"
+    },
+    {
       "t": 1517.4,
       "event": "track_ended",
       "side_ended": true

@@ -20,7 +20,7 @@ from now_spinning.identify.identification import (
     Refused,
 )
 from now_spinning.identify.scheduler import PendingIdentify
-from now_spinning.playback import TrackEnded
+from now_spinning.playback import TrackEnded, TrackIdentified
 from tests import fakes
 from tests.fakes import (
     AlbumUnderTest,
@@ -285,6 +285,53 @@ async def test_advance_into_durationless_track_spends_its_identify() -> None:
     assert t.identify.pending is not None
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
+
+
+async def test_identified_duration_on_the_tracked_track_reaches_the_sinks() -> None:
+    # The advance into track Two reported a track the sinks cannot time, and
+    # the identify it spends supplies the duration. That has to go out even
+    # though the track is the one they were already told about: a display's
+    # progress bar has nothing to advance until it does.
+    release = replace(
+        RELEASE,
+        tracks=(RELEASE.tracks[0], replace(RELEASE.tracks[1], duration_ms=None)),
+    )
+    t = fakes.album(
+        match=Match(release=release, track=release.tracks[1], similarity=0.9),
+        ident=replace(IDENT, title="Two", duration_ms=180_000, play_offset_ms=12_000),
+    )
+    t.playhead.seed(
+        (Match(release=release, track=release.tracks[0], similarity=0.9),),
+        IDENT,
+        now=0.0,
+    )
+    await _already_playing(t)
+    await gap_at(t, now=199.0)
+    await resume_at(t, now=203.0)
+    t.sink.sent.clear()
+    t.sink.received.clear()
+
+    await poll_identify(t, now=215.0)
+
+    assert [kind for kind, _ in t.sink.sent] == ["track_identified"]
+    assert now_playing_of(t.sink, 0).duration_ms == 180_000
+    event = t.sink.received[0]
+    assert isinstance(event, TrackIdentified)
+    # The track is the one the advance already reported, so this fulfils it.
+    assert not event.corrects
+
+
+async def test_identification_confirming_a_timed_track_tells_the_sinks_nothing() -> (
+    None
+):
+    match = Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)
+    t = fakes.album(match=match, ident=IDENT)
+    t.playhead.seed((match,), IDENT, now=0.0)
+    await _already_playing(t)
+
+    assert await identify_once(t, now=100.0)
+
+    assert t.sink.sent == []
 
 
 def failing_album(**kwargs: object) -> AlbumUnderTest:

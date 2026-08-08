@@ -170,6 +170,23 @@ class _HeldRunOut:
     occurred_at: datetime  # when the run-out began, not when it confirmed
 
 
+@dataclass(frozen=True)
+class _PlayheadBefore:
+    """Where the playhead stood in the instant before a seed landed.
+
+    An identification that lands on the track the playhead already held can
+    still change what the sinks can do with it, so the track alone doesn't say
+    whether the seed is worth reporting.
+    """
+
+    context: TrackRef | None
+    duration_known: bool
+
+    @classmethod
+    def read(cls, playhead: Playhead) -> Self:
+        return cls(context=playhead.context(), duration_known=playhead.duration_known())
+
+
 class Album:
     def __init__(
         self,
@@ -278,23 +295,31 @@ class Album:
             )
         )
 
-    async def _settle_seed(self, now: float, context_before: TrackRef | None) -> None:
+    async def _settle_seed(self, now: float, before: _PlayheadBefore) -> None:
         """Settle spans and events for a seed that just landed."""
-        self._note_seed(context_before)
-        if await self._resolve_held_resume(now, context_before):
+        self._note_seed(before.context)
+        if await self._resolve_held_resume(now, before.context):
             return
         # Send a playing update when identification changed what's known:
         # first context after a bare playing event, or a corrected track.
-        # A verify that confirms the current track needs no update, and
-        # further ambiguity on that track won't ask again.
-        if self._playhead.context() != context_before:
+        if self._playhead.context() != before.context:
             # A later answer replacing an earlier conclusion is a correction, not
             # the fulfilment of the TrackStarted that opened this track.
             await self._reporter.report_now_playing(
-                now, corrects=context_before is not None
+                now, corrects=before.context is not None
             )
-        elif context_before is not None:
-            self._playhead.mark_verified(context_before)
+            return
+        if before.context is not None:
+            # A verify that confirms the current track is not a change, and
+            # further ambiguity on that track won't ask again.
+            self._playhead.mark_verified(before.context)
+        if not before.duration_known and self._playhead.duration_known():
+            # The identification supplied a duration the tracklist left blank.
+            # The sinks hold the right track and cannot time it: a display's
+            # progress bar has nothing to advance for as long as the track
+            # lasts. Not a correction, since the track is the one they were
+            # told about.
+            await self._reporter.report_now_playing(now)
 
     # -- unrecognized records -------------------------------------------------
 
@@ -313,10 +338,10 @@ class Album:
         # Read here rather than when the second look went out: the state in
         # the instant before the seed lands is the only one it can be said to
         # have changed.
-        context_before = self._playhead.context()
+        before = _PlayheadBefore.read(self._playhead)
         self._accept(match, ident, now)
         self._identify.stop_asking()
-        await self._settle_seed(now, context_before)
+        await self._settle_seed(now, before)
 
     # -- observed durations ---------------------------------------------------
 
@@ -350,10 +375,10 @@ class Album:
         # Read here rather than at submit: this is the session's state in the
         # instant before the seed lands, the only reading against which the
         # identification can be said to have changed anything.
-        context_before = self._playhead.context()
+        before = _PlayheadBefore.read(self._playhead)
         if await self._accept_identification(answer):
             self._identify.stop_asking()
-            await self._settle_seed(now, context_before)
+            await self._settle_seed(now, before)
             return
         # A held gap cannot be proven spurious once nothing is coming to
         # prove it with, and emitting a real gap late beats dropping it.
