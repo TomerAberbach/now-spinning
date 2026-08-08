@@ -142,9 +142,14 @@ now_spinning/
                      #   needs)
   notify/            # sinks.py (EventSink ABC + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
-                     # + history.py (the listening history: a line per track
-                     #   played, a file per month, never pruned. The archive
-                     #   analytics read, as against the journals)
+  notify/history/    # the listening history: a line per track played, a file
+                     # per month, never pruned. The archive analytics read, as
+                     # against the journals. sink.py (the EventSink that
+                     # assembles a listen across the events and appends it)
+                     # + reader.py (the archive as the questions asked of it:
+                     # when each record was last played, and how far back the
+                     # account goes). The format is those two modules' shared
+                     # business, and a caller receives neither a line nor a file
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
                      # fonts/ + images/. screen.py (event + what last played ->
                      # Card/Status/Blank/Held, parsing a NowPlayingSnapshot

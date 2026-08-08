@@ -1,4 +1,4 @@
-"""The listening history: one line per track played, kept for good.
+"""Writing the listening history: one line per track played.
 
 An :class:`~now_spinning.notify.sinks.EventSink` that writes what was
 listened to, in the archive the analytics read (see docs/history.md). The
@@ -26,10 +26,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .. import journal, thread
-from ..config import HistoryConfig
-from ..journal import entries
-from ..playback import (
+from ... import journal, thread
+from ...config import HistoryConfig
+from ...journal import entries
+from ...playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
@@ -38,7 +38,7 @@ from ..playback import (
     TrackIdentified,
     TrackStarted,
 )
-from .sinks import EventSink
+from ..sinks import EventSink
 
 # The line format's version, carried on every line. Bumped only when a field
 # changes meaning. A new field is additive and a reader skips what it doesn't
