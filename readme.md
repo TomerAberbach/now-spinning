@@ -90,6 +90,9 @@ command is run from.
   — the payload, its fields, and what it guarantees about delivery
 - [docs/journal.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/journal.md)
   — the session journal every process writes: format, entry kinds, message style
+- [docs/history.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/history.md)
+  — the listening history the analytics read: the line format, and what to
+  filter on
 
 ## Contributing
 

@@ -28,6 +28,7 @@ from .identify.acrcloud import AcrClient
 from .identify.identification import Identifier
 from .install import service_unit, write_starting_files
 from .journal import entries
+from .notify.history import HistorySink
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
 from .process import Process, build_album
@@ -228,6 +229,8 @@ def _build_sinks(config: Config) -> list[EventSink]:
     sinks: list[EventSink] = []
     if config.webhook.enabled:
         sinks.append(WebhookSink(config.webhook))
+    if config.history.enabled:
+        sinks.append(HistorySink(config.history))
     if config.eink.enabled:
         from .notify.eink import EinkSink
 

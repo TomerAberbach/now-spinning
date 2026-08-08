@@ -113,6 +113,14 @@
 | **Example** | A real session captured in journal format under `examples/`, plus the truth entries a journal cannot hold; replayed as a test                                 | Fixture (for the artifact)   |
 | **Truth**   | What was actually playing during an example (every answer the identifier gave, and the reviewed track starts), which a journal cannot record about itself     | Ground truth, expected       |
 
+## History
+
+| Term           | Definition                                                                                                                             | Aliases to avoid                 |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| **History**    | The append-only account of what was listened to across every session, one file per month, never pruned: the archive the analytics read | Log, scrobbles, library          |
+| **Listen**     | One track played, from its anchored start to its end, as one line of the history                                                       | Play, spin, scrobble, play count |
+| **Correction** | Rewriting a listen already on disk, because an identification arrived naming a moment inside it after it was written                   | Backfill, amend                  |
+
 ## Coordinate
 
 | Term           | Definition                                                                                                                                                                                                                                                       | Aliases to avoid                                        |
@@ -148,6 +156,9 @@
   with its **Snapshot**
 - A **Needle drop** **Holds** the open **Journal** until what plays next
   **Settles** it
+- A **Track** played produces one **Listen** in the **History**, and a
+  **Playback** one line of its own, so a record nothing identified is still
+  recorded
 - Every **Generation** is named by its owner: the session's guards playback, the
   collection's guards membership, and offloaded work must stamp or wait on the
   right one

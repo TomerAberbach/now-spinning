@@ -1022,6 +1022,49 @@ class WebhookDropped(Entry):
         )
 
 
+def _listened(position: str | None, title: str | None) -> str:
+    """The track a history line is of, or a label where nothing named it."""
+    if position is None or title is None:
+        return "an unidentified track"
+    return track_label(position, title)
+
+
+@dataclass(frozen=True)
+class ListenRecorded(Entry):
+    kind = "history.recorded"
+    level = logging.DEBUG
+    path: str
+    seconds: float
+    artist: str | None = None
+    title: str | None = None
+    position: str | None = None
+
+    def message(self) -> str:
+        return f"Recorded {_listened(self.position, self.title)} in the history" + (
+            detail(artist=self.artist, file=self.path, seconds=round(self.seconds, 1))
+        )
+
+
+@dataclass(frozen=True)
+class ListenCorrected(Entry):
+    kind = "history.corrected"
+    level = logging.INFO
+    path: str
+    found: bool
+    artist: str | None = None
+    title: str | None = None
+    position: str | None = None
+
+    def message(self) -> str:
+        if not self.found:
+            return "Left the history alone; the line to correct is gone" + detail(
+                file=self.path
+            )
+        return f"Corrected the history to {_listened(self.position, self.title)}" + (
+            detail(artist=self.artist, file=self.path)
+        )
+
+
 @dataclass(frozen=True)
 class EinkUnavailable(Entry):
     kind = "eink.unavailable"

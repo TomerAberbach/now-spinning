@@ -142,6 +142,9 @@ now_spinning/
                      #   needs)
   notify/            # sinks.py (EventSink ABC + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
+                     # + history.py (the listening history: a line per track
+                     #   played, a file per month, never pruned. The archive
+                     #   analytics read, as against the journals)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
                      # fonts/ + images/. screen.py (event + what last played ->
                      # Card/Status/Blank/Held, parsing a NowPlayingSnapshot
@@ -271,6 +274,18 @@ docs/                # everything readme.md's "Docs" section links out to:
   from a `uv tool` install that picks a sync up only while it is editable, and
   it refuses while a record is playing, because a restart cuts the session's
   journal short and resets the playhead.
+- **The history is the archive; the journals are the account of one session**
+  (`notify/history.py`, and docs/history.md). A journal records how a session
+  was decided, costs hundreds of kilobytes a record, and is deleted once
+  `max_sessions` newer ones exist. The history records what was listened to,
+  costs ~300 bytes a track, and is never pruned, because it is what the
+  analytics are of. The sink appends and fsyncs a line at a time, so a pulled
+  plug costs the last line rather than the file, and only a correction rewrites
+  one (through a temp file renamed over, never in place). **A line records what
+  happened, never a verdict on it**: how long the track ran and the duration the
+  release publishes. A threshold written in would be wrong for every session
+  already recorded. A new field is additive and `v` moves only when an existing
+  one changes meaning.
 - **Leave `[journal] enabled` on for every session, and pass `--record` per
   process.** A record's journal is ~500 KB against the ~400 MB of its audio, and
   `max_sessions` bounds the journal directory. Audio is needed only to change

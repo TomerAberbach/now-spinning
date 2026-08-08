@@ -106,6 +106,15 @@ grayscale = true
 # build. See docs/hardware.md "Panel care".
 min_progress_refresh_s = 30.0
 
+[history]
+# The listening history: one line per track played, appended to a file per
+# month and never pruned. This is the archive the analytics read, as against
+# the journals, which record how a session was decided and are deleted within
+# weeks. A line is ~300 bytes, so a year of listening is about a megabyte.
+# See docs/history.md.
+enabled = true
+dir = "history"
+
 [journal]
 # The session journal: one JSONL entry per thing that happens, on the audio's
 # own time base, and the source of every line the terminal shows. One file per

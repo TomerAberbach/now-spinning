@@ -2,7 +2,8 @@
 
 Non-secret settings live in ``config.toml`` (sections ``[audio]``,
 ``[identify]``, ``[discogs]``, ``[webhook]``, ``[turntable]``, ``[eink]``,
-``[journal]``). Secrets come from the environment or the ``.env`` beside it
+``[journal]``, ``[history]``). Secrets come from the environment or the
+``.env`` beside it
 (``ACR_ACCESS_KEY``, ``ACR_ACCESS_SECRET``, ``ACR_HOST``, ``DISCOGS_TOKEN``),
 which is also where the identification service is named at all. Everything is
 validated up front so a misconfigured Pi fails loudly at startup instead of
@@ -266,6 +267,18 @@ class EinkConfig(BaseModel):
         return value
 
 
+class HistoryConfig(BaseModel):
+    """The listening history's files (see docs/history.md).
+
+    The archive the analytics read, as against the journals, which record how
+    one session was decided and are pruned within weeks. It is never pruned,
+    because a line per track comes to about a megabyte a year.
+    """
+
+    enabled: bool = False
+    dir: Path = Path("history")
+
+
 class JournalConfig(BaseModel):
     """The session journal's files (see docs/journal.md).
 
@@ -328,6 +341,7 @@ class Config(BaseModel):
     turntable: TurntableConfig = TurntableConfig()
     eink: EinkConfig = EinkConfig()
     journal: JournalConfig = JournalConfig()
+    history: HistoryConfig = HistoryConfig()
     # Empty unless a caller says otherwise. A default that read the ambient
     # ``.env`` would put whatever is on the developer's machine into every
     # ``Config()`` — including a replay's, whose whole claim is that it runs
@@ -377,5 +391,6 @@ def _root_paths_at(config: Config, directory: Path) -> None:
         directory / config.discogs.durations_cache_path
     )
     config.journal.dir = directory / config.journal.dir
+    config.history.dir = directory / config.history.dir
     if config.eink.font_path is not None:
         config.eink.font_path = directory / config.eink.font_path
