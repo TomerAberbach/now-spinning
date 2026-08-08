@@ -57,8 +57,6 @@ max_overrun_s = 10.0            # Playhead this far past a track's end with no g
                                 # seen is a missed segue: identify again
 
 [discogs]
-# user_agent = "..."   # Defaults to the name and installed version Discogs
-                       # asks a client to identify itself by
 # Collections to merge (e.g. yours and your partner's). Omit to use the token
 # owner's collection. Any other listed collection must be public on Discogs.
 # usernames = ["your-discogs-username", "partners-discogs-username"]

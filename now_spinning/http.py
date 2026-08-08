@@ -2,6 +2,16 @@ from __future__ import annotations
 
 import httpx2
 
+from . import __version__
+
+# What every request of ours says about itself. Not a setting: Discogs
+# answers a generic client with a 403 and Nominatim asks for one that names
+# the caller, so identifying ourselves is a condition of making the request
+# at all rather than something an install chooses. One string for every
+# service, because they all want the same thing and a per-service copy is a
+# per-service chance to get the URL wrong.
+USER_AGENT = f"NowSpinning/{__version__} +https://github.com/TomerAberbach/now-spinning"
+
 
 class OwnedClient:
     """An HTTP client, and whether closing this closes it too.
@@ -23,12 +33,28 @@ class OwnedClient:
 
     @classmethod
     def opened(cls, *, timeout_s: float) -> OwnedClient:
-        """A client of this object's own, closed when it is."""
-        return cls(httpx2.AsyncClient(timeout=httpx2.Timeout(timeout_s)), ours=True)
+        """A client of this object's own, closed when it is.
+
+        It carries :data:`USER_AGENT`, so every service we talk to is told
+        who is calling without any of them being asked to remember.
+        """
+        return cls(
+            httpx2.AsyncClient(
+                timeout=httpx2.Timeout(timeout_s),
+                headers={"User-Agent": USER_AGENT},
+            ),
+            ours=True,
+        )
 
     @classmethod
     def borrowed(cls, client: httpx2.AsyncClient) -> OwnedClient:
-        """Somebody else's client, left open and left alone."""
+        """Somebody else's client, left open and left alone.
+
+        Left alone includes its headers, so a borrowed client sends
+        whatever its owner set. A caller sharing one across services has to
+        put :data:`USER_AGENT` on it, since the services that need it will
+        refuse a request without it.
+        """
         return cls(client, ours=False)
 
     @classmethod

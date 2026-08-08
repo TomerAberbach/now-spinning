@@ -41,8 +41,6 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from . import __version__
-
 # What a config file is called when nobody says otherwise, in the directory the
 # command was run from.
 DEFAULT_CONFIG_NAME = "config.toml"
@@ -192,11 +190,6 @@ class IdentifyConfig(BaseModel):
 
 
 class DiscogsConfig(BaseModel):
-    # The name Discogs is given for this client. Their API asks a client to
-    # identify itself by name and version, and answers a generic one with a 403.
-    user_agent: str = (
-        f"NowSpinning/{__version__} +https://github.com/TomerAberbach/now-spinning"
-    )
     # Collections to merge; empty means just the token's own identity. Every
     # listed collection other than the token owner's must be public on Discogs.
     usernames: list[str] = []

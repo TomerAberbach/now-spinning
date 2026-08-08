@@ -418,11 +418,10 @@ class _Api:
     ):
         self._rate_limit = rate_limit or RateLimit()
         # The token goes in a header rather than the query string Discogs also
-        # accepts, so nothing logging a URL logs the credential with it.
-        self._headers = {
-            "Authorization": f"Discogs token={token}",
-            "User-Agent": config.user_agent,
-        }
+        # accepts, so nothing logging a URL logs the credential with it. The
+        # user agent Discogs also insists on rides on the client, since every
+        # service wants one and none of them wants a different one.
+        self._headers = {"Authorization": f"Discogs token={token}"}
         self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
         self._next_request_at = 0.0
 

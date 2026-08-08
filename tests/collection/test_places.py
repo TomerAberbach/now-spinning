@@ -10,6 +10,7 @@ from now_spinning.collection.places import (
     address_queries,
     miles_between,
 )
+from now_spinning.http import USER_AGENT, OwnedClient
 
 HAARLEM = Place(latitude=52.3874, longitude=4.6462, name="Record Industry")
 NASHVILLE = Place(latitude=36.1627, longitude=-86.7816, name="United Record Pressing")
@@ -112,3 +113,14 @@ def test_a_broader_query_follows_the_precise_one() -> None:
 
 def test_a_contact_block_with_no_address_in_it_is_asked_nothing() -> None:
     assert address_queries("(defunct)\ninfo@example.com") == []
+
+
+# -- who we say we are ----------------------------------------------------------
+
+
+def test_a_client_we_open_names_us_to_whoever_answers() -> None:
+    """Discogs answers a generic client with a 403 and Nominatim asks for
+    one that names the caller, so this is a condition of the request."""
+    owned = OwnedClient.opened(timeout_s=5.0)
+
+    assert owned.client.headers["User-Agent"] == USER_AGENT

@@ -6,6 +6,10 @@ a point through a geocoder, and both answers are kept forever: a pressing
 plant does not move, and a shelf of fifty records names about twenty of
 them.
 
+Nominatim asks for one request a second and a user agent that names the
+caller. The second is :data:`now_spinning.http.USER_AGENT`, which every
+client opened here carries already.
+
 Two things keep this off the critical path. The lookup happens once per
 company for the life of the install, and every failure is a company with no
 place rather than an error: a fact that would have named a distance names
@@ -36,10 +40,6 @@ from ..http import OwnedClient
 from ..journal import entries
 
 _NOMINATIM = "https://nominatim.openstreetmap.org/search"
-
-# Nominatim asks for one request a second and a user agent that identifies
-# the caller. Both are conditions of use rather than performance tuning.
-_USER_AGENT = "now-spinning (https://github.com/tomerab/now-spinning)"
 
 # How much of a company's contact block can be an address. What follows is
 # phone numbers, opening hours and notes.
@@ -192,10 +192,7 @@ def address_queries(contact: str) -> list[str]:
 
 async def _address(client: httpx2.AsyncClient, company_id: int) -> list[str]:
     try:
-        response = await client.get(
-            f"https://api.discogs.com/labels/{company_id}",
-            headers={"User-Agent": _USER_AGENT},
-        )
+        response = await client.get(f"https://api.discogs.com/labels/{company_id}")
         response.raise_for_status()
         contact = dict(response.json()).get("contact_info")
     except (httpx2.HTTPError, ValueError, TypeError):
@@ -210,7 +207,6 @@ async def _geocode(client: httpx2.AsyncClient, address: str, name: str) -> Place
         response = await client.get(
             _NOMINATIM,
             params={"q": address, "format": "jsonv2", "limit": 1},
-            headers={"User-Agent": _USER_AGENT},
         )
         response.raise_for_status()
         found = list(response.json())
