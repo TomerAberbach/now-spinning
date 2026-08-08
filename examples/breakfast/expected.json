@@ -1,0 +1,211 @@
+{
+  "events": [
+    {
+      "t": 0.5,
+      "event": "playback_started"
+    },
+    {
+      "t": 3.0,
+      "event": "track_started"
+    },
+    {
+      "t": 15.1,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Do You Wanna Do Nothing With Me?"
+    },
+    {
+      "t": 253.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 253.4,
+      "event": "track_started"
+    },
+    {
+      "t": 253.4,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "Alibi"
+    },
+    {
+      "t": 469.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 469.0,
+      "event": "track_started"
+    },
+    {
+      "t": 469.0,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Play Around"
+    },
+    {
+      "t": 711.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 711.4,
+      "event": "track_started"
+    },
+    {
+      "t": 711.4,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Me & You"
+    },
+    {
+      "t": 923.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 923.0,
+      "event": "track_started"
+    },
+    {
+      "t": 923.0,
+      "event": "track_identified",
+      "track": "A5",
+      "title": "Where It Started From"
+    },
+    {
+      "t": 1263.2,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1267.2,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1350.8,
+      "event": "playback_started"
+    },
+    {
+      "t": 1352.6,
+      "event": "track_started"
+    },
+    {
+      "t": 1364.7,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Shot"
+    },
+    {
+      "t": 1566.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 1566.9,
+      "event": "track_started"
+    },
+    {
+      "t": 1566.9,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "Come On, Brother"
+    },
+    {
+      "t": 1831.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 1831.8,
+      "event": "track_started"
+    },
+    {
+      "t": 1831.8,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "Wash Away"
+    },
+    {
+      "t": 2031.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 2031.8,
+      "event": "track_started"
+    },
+    {
+      "t": 2031.8,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Misty Morning"
+    },
+    {
+      "t": 2282.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 2282.7,
+      "event": "track_started"
+    },
+    {
+      "t": 2282.7,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "Oh No"
+    },
+    {
+      "t": 2573.3,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2577.3,
+      "event": "playback_ended"
+    },
+    {
+      "t": 2624.9,
+      "event": "playback_started"
+    },
+    {
+      "t": 2626.5,
+      "event": "track_started"
+    },
+    {
+      "t": 2638.6,
+      "event": "track_identified",
+      "track": "C1",
+      "title": "Superficial"
+    },
+    {
+      "t": 2888.9,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2892.9,
+      "event": "playback_ended"
+    },
+    {
+      "t": 2913.2,
+      "event": "playback_started"
+    },
+    {
+      "t": 2918.9,
+      "event": "track_started"
+    },
+    {
+      "t": 2931.0,
+      "event": "track_identified",
+      "track": "D1",
+      "title": "Cold"
+    },
+    {
+      "t": 3163.0,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 3163.0,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 5,
+  "final_state": "idle"
+}
