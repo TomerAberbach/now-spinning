@@ -121,17 +121,39 @@ class TrackEnded(PlaybackEvent):
 
 
 @dataclass(frozen=True)
+class Suggested:
+    """A record to put on next, and why it was put forward.
+
+    ``shared`` is what it has in common with the record that just played,
+    and is empty for one suggested on the history alone.
+    """
+
+    artist: str
+    title: str
+    discogs_release_id: int
+    cover_image: str | None
+    shared: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class PlaybackEnded(PlaybackEvent):
     """The needle lifted, or the side ran out and nothing followed.
 
     ``record_ended`` marks the ending that was the whole record's: the side
     that played out was its last. Only the tracklist tells that from a side
-    A that will be flipped, and a sink that suggests what to put on next
-    wants the one and not the other. False for a record nothing identified,
-    like ``TrackEnded.side_ended``, since neither can be concluded without a
+    A that will be flipped, and whoever suggests what to put on next wants
+    the one and not the other. False for a record nothing identified, like
+    ``TrackEnded.side_ended``, since neither can be concluded without a
     tracklist.
+
+    ``play_next`` is what to put on, where a record ended and something was
+    suggested. It rides on the ending rather than arriving as an event of
+    its own, because it is part of what happened when the record finished
+    and because every sink then has it without a sink having to produce
+    events for the others.
     """
 
     type: ClassVar[str] = "playback_ended"
 
     record_ended: bool = False
+    play_next: Suggested | None = None

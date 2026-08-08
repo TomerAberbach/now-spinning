@@ -1,5 +1,7 @@
 """Turning states into what the sinks are told, and when a side is over."""
 
+from datetime import datetime
+
 import pytest
 
 from now_spinning.analyze.playhead import ReleasePlayhead
@@ -8,7 +10,8 @@ from now_spinning.analyze.turntable import TurntableState, TurntableTransition
 from now_spinning.collection.collection import Match
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
-from now_spinning.playback import PlaybackEnded, TrackEnded
+from now_spinning.notify.recommend import Recommender
+from now_spinning.playback import PlaybackEnded, Suggested, TrackEnded
 from tests import fakes
 
 TRACK_MS = 200_000
@@ -184,3 +187,82 @@ async def test_the_needle_lifting_ends_playback_once_however_it_got_there() -> N
     )
 
     assert [kind for kind, _ in sink.sent] == ["track_ended", "playback_ended"]
+
+
+class ScriptedRecommender(Recommender):
+    """Answers with one record, and records what it was asked."""
+
+    def __init__(self, answer: Suggested | None = None) -> None:
+        self.answer = answer
+        self.asked: list[int | None] = []
+
+    async def suggest(self, after: int | None, at: datetime) -> Suggested | None:
+        self.asked.append(after)
+        return self.answer
+
+
+PLAY_NEXT = Suggested(
+    artist="Chet Baker",
+    title="Chet Baker Sings",
+    discogs_release_id=2,
+    cover_image=None,
+    shared=("Jazz",),
+)
+
+
+async def ending_a_record(
+    track: Track, recommender: Recommender
+) -> tuple[PlaybackReporter, fakes.FakeSink]:
+    events, sink = fakes.dispatcher_with_sink()
+    playhead = ReleasePlayhead()
+    playhead.seed(
+        (Match(release=RELEASE, track=track, similarity=0.9),), IDENT, now=0.0
+    )
+    reporter = PlaybackReporter(events, playhead, recommender=recommender)
+    await reporter.report(
+        TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
+    )
+    await reporter.report(
+        TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.PLAYING), 0.0
+    )
+    sink.sent.clear()
+    sink.received.clear()
+    await reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
+        TRACK_ALL_BUT_OVER_S,
+    )
+    return reporter, sink
+
+
+def ended(sink: fakes.FakeSink) -> PlaybackEnded:
+    (ending,) = [e for e in sink.received if isinstance(e, PlaybackEnded)]
+    return ending
+
+
+async def test_a_finished_record_is_reported_with_what_to_play_next() -> None:
+    """It rides on the ending rather than arriving as an event of its own,
+    so every sink has it without a sink having to produce events."""
+    recommender = ScriptedRecommender(PLAY_NEXT)
+
+    _, sink = await ending_a_record(LAST_TRACK_OF_RECORD, recommender)
+
+    assert ended(sink).play_next == PLAY_NEXT
+
+
+async def test_the_record_that_played_is_what_the_suggestion_answers() -> None:
+    """The playhead is reset before the ending is reported, so the reporter
+    remembers rather than asks."""
+    recommender = ScriptedRecommender(PLAY_NEXT)
+
+    await ending_a_record(LAST_TRACK_OF_RECORD, recommender)
+
+    assert recommender.asked == [RELEASE.discogs_id]
+
+
+async def test_a_side_ending_asks_for_nothing() -> None:
+    recommender = ScriptedRecommender(PLAY_NEXT)
+
+    _, sink = await ending_a_record(LAST_TRACK_OF_SIDE, recommender)
+
+    assert recommender.asked == []
+    assert ended(sink).play_next is None

@@ -279,6 +279,16 @@ class HistoryConfig(BaseModel):
     dir: Path = Path("history")
 
 
+class RecommendConfig(BaseModel):
+    """What to put on next, suggested when a record finishes.
+
+    Ranked against the listening history, so it needs one: with nothing
+    played the ordering is by when each record was bought and little else.
+    """
+
+    enabled: bool = False
+
+
 class JournalConfig(BaseModel):
     """The session journal's files (see docs/journal.md).
 
@@ -342,11 +352,20 @@ class Config(BaseModel):
     eink: EinkConfig = EinkConfig()
     journal: JournalConfig = JournalConfig()
     history: HistoryConfig = HistoryConfig()
+    recommend: RecommendConfig = RecommendConfig()
     # Empty unless a caller says otherwise. A default that read the ambient
     # ``.env`` would put whatever is on the developer's machine into every
     # ``Config()`` — including a replay's, whose whole claim is that it runs
     # on defaults.
     secrets: Secrets = Field(default_factory=lambda: Secrets.model_construct())
+
+    @model_validator(mode="after")
+    def suggesting_needs_a_history(self) -> Config:
+        """A suggestion is ranked on what has been played and is written down
+        beside it, so the feature it is built out of has to be on."""
+        if self.recommend.enabled and not self.history.enabled:
+            raise ValueError("[recommend] needs [history] enabled")
+        return self
 
     def snapshot(self) -> dict[str, Any]:
         """The settings in force, for the journal; secrets are left out.

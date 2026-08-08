@@ -29,6 +29,7 @@ from .identify.identification import Identifier
 from .install import service_unit, write_starting_files
 from .journal import entries
 from .notify.history import HistorySink
+from .notify.recommend import HistoryRecommender, Recommender
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
 from .process import Process, build_album
@@ -124,7 +125,14 @@ async def _main(args: Args) -> int:
     process = Process(
         config,
         source,
-        build_album(config, source, collection, identifier, event_dispatcher),
+        build_album(
+            config,
+            source,
+            collection,
+            identifier,
+            event_dispatcher,
+            recommender=_build_recommender(config, collection),
+        ),
     )
 
     _install_signal_handlers(process, notifier, collection)
@@ -236,6 +244,19 @@ def _build_sinks(config: Config) -> list[EventSink]:
 
         sinks.append(EinkSink(config.eink))
     return sinks
+
+
+def _build_recommender(config: Config, collection: Collection) -> Recommender | None:
+    """What answers "what now" when a record finishes, where it is turned on.
+
+    Not a sink: what it produces rides on the ending itself, so every sink
+    receives it. Absent rather than present and silent when it is off.
+    """
+    if not config.recommend.enabled:
+        return None
+    return HistoryRecommender(
+        config.recommend, collection, history_dir=config.history.dir
+    )
 
 
 def _build_audio_source(

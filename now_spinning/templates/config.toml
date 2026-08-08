@@ -115,6 +115,13 @@ min_progress_refresh_s = 30.0
 enabled = true
 dir = "history"
 
+[recommend]
+# When a record finishes, suggest what to put on next: the record that has
+# gone longest unplayed among those most like the one that just played. It
+# ranks on the history, so it needs `[history] enabled`. Nothing is filtered
+# out, so it always has an answer. See docs/recommend.md.
+enabled = true
+
 [journal]
 # The session journal: one JSONL entry per thing that happens, on the audio's
 # own time base, and the source of every line the terminal shows. One file per

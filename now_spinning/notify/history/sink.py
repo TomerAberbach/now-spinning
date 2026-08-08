@@ -20,7 +20,6 @@ wrong for every session already written.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -39,15 +38,7 @@ from ...playback import (
     TrackStarted,
 )
 from ..sinks import EventSink
-
-# The line format's version, carried on every line. Bumped only when a field
-# changes meaning. A new field is additive and a reader skips what it doesn't
-# know.
-SCHEMA = 1
-
-
-def _stamp(at: datetime) -> str:
-    return at.isoformat().replace("+00:00", "Z")
+from .files import SCHEMA, append, replace_line, stamp
 
 
 @dataclass(frozen=True)
@@ -104,8 +95,8 @@ class _Listen:
         return {
             "v": SCHEMA,
             "kind": "listen",
-            "started_at": _stamp(self.started_at),
-            "ended_at": _stamp(ended_at),
+            "started_at": stamp(self.started_at),
+            "ended_at": stamp(ended_at),
             "release": identity
             and {
                 "discogs_id": identity.release_id,
@@ -141,8 +132,8 @@ class _Playback:
         return {
             "v": SCHEMA,
             "kind": "playback",
-            "started_at": _stamp(self.started_at),
-            "ended_at": _stamp(ended_at),
+            "started_at": stamp(self.started_at),
+            "ended_at": stamp(ended_at),
             "release": identity
             and {
                 "discogs_id": identity.release_id,
@@ -323,10 +314,6 @@ class HistorySink(EventSink):
 
     # -- files ----------------------------------------------------------------
 
-    def _path(self, at: datetime) -> Path:
-        """The file a moment belongs in: one per month, by when it started."""
-        return self._dir / f"{at.strftime('%Y-%m')}.jsonl"
-
     async def _write(
         self, listen: _Listen, *, ended_at: datetime, ended_side: bool
     ) -> None:
@@ -353,16 +340,14 @@ class HistorySink(EventSink):
         )
 
     async def _append(self, line: dict[str, Any], *, at: datetime) -> Path:
-        path = self._path(at)
-        await thread.to_thread(_append_line, path, json.dumps(line))
-        return path
+        return await thread.to_thread(append, self._dir, line, at=at)
 
     async def _rewrite(self, written: _Written, listen: _Listen) -> None:
         text = json.dumps(
             listen.line(ended_at=written.ended_at, ended_side=written.ended_side)
         )
         replaced = await thread.to_thread(
-            _replace_line, written.path, written.text, text
+            replace_line, written.path, written.text, text
         )
         identity = listen.identity
         journal.write(
@@ -376,47 +361,3 @@ class HistorySink(EventSink):
         )
         if replaced:
             self._last = replace(written, text=text, listen=listen)
-
-
-def _append_line(path: Path, text: str) -> None:
-    """Add one line, durably.
-
-    Appending is what keeps a pulled plug cheap here: the file is whatever it
-    was plus however much of the new line reached the card, so a reader
-    discards a torn last line and loses one track rather than the archive.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(f"{text}\n")
-        handle.flush()
-        os.fsync(handle.fileno())
-
-
-def _replace_line(path: Path, old: str, new: str) -> bool:
-    """Swap one line for another, and report whether it was there.
-
-    A line changes length when its track does, so the file is rewritten
-    beside itself and renamed over, the way every other file here is
-    replaced. Only an in-place overwrite of a growing file lets a pulled plug
-    tear lines that were already safe, and a correction is rare enough that
-    rewriting the month costs nothing worth saving.
-    """
-    if not path.exists():
-        return False
-    lines = path.read_text(encoding="utf-8").splitlines()
-    try:
-        lines[lines.index(old)] = new
-    except ValueError:
-        return False
-    temp = path.with_name(f"{path.name}.new")
-    with temp.open("w", encoding="utf-8") as handle:
-        handle.write("".join(f"{line}\n" for line in lines))
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temp, path)
-    directory = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
-    return True

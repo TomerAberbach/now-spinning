@@ -11,10 +11,13 @@ from pydantic import ValidationError
 
 from now_spinning.config import (
     AudioConfig,
+    Config,
     DiscogsConfig,
     EinkConfig,
+    HistoryConfig,
     IdentifyConfig,
     JournalConfig,
+    RecommendConfig,
     TurntableConfig,
     WebhookConfig,
     load_config,
@@ -39,6 +42,18 @@ def test_optional_features_default_off() -> None:
 def test_an_enabled_webhook_must_say_where_to_post() -> None:
     with pytest.raises(ValidationError):
         WebhookConfig(enabled=True)
+
+
+def test_suggesting_what_to_play_next_needs_a_history_to_rank_on() -> None:
+    with pytest.raises(ValidationError):
+        Config(
+            recommend=RecommendConfig(enabled=True),
+            history=HistoryConfig(enabled=False),
+        )
+
+
+def test_a_history_without_suggestions_is_an_ordinary_config() -> None:
+    Config(history=HistoryConfig(enabled=True))
 
 
 def test_legacy_username_key_folds_into_usernames() -> None:

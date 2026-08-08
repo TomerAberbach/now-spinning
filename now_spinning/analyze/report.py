@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self
 
+from ..notify.recommend import Recommender
 from ..notify.sinks import EventDispatcher
 from ..playback import (
     PlaybackEnded,
@@ -47,15 +48,21 @@ class PlaybackReporter:
         playhead: Playhead,
         *,
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        recommender: Recommender | None = None,
     ):
         self._events = events
         self._playhead = playhead
         self._wall_clock = wall_clock
+        self._recommender = recommender
         # Whether a track and a side are currently open, so an ending is
         # announced once however many states the machine passes through to
         # get there.
         self._track_open = False
         self._playing = False
+        # The record the sinks were last told about. The playhead is reset
+        # before the ending is reported, so what a suggestion is measured
+        # against is remembered here rather than asked for then.
+        self._release_id: int | None = None
 
     async def __aenter__(self) -> Self:
         """Open the sinks, ready to be told things."""
@@ -116,11 +123,8 @@ class PlaybackReporter:
             )
             if self._playing:
                 self._playing = False
-                await self._events.dispatch(
-                    PlaybackEnded(
-                        occurred_at=at,
-                        record_ended=self._ended_record(record_ended, now),
-                    )
+                await self._report_playback_ended(
+                    at, record_ended=self._ended_record(record_ended, now)
                 )
 
     def now_wall(self) -> datetime:
@@ -146,6 +150,7 @@ class PlaybackReporter:
         snapshot = self._playhead.current_snapshot(now=now)
         if snapshot is None:
             return
+        self._release_id = snapshot.discogs_release_id
         await self._events.dispatch(
             TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
         )
@@ -181,6 +186,24 @@ class PlaybackReporter:
         in, since the playhead has moved by the time the gap is reported.
         """
         return self._playhead.at_end_of_side(now=now)
+
+    async def _report_playback_ended(self, at: datetime, *, record_ended: bool) -> None:
+        """End the playback, asking what to put on next where a record ended.
+
+        The question is asked here rather than by a sink because the answer
+        belongs to every sink, and a sink cannot produce an event for the
+        others. Asking costs a file read on a thread, at the one moment
+        nothing is playing.
+        """
+        play_next = None
+        if record_ended and self._recommender is not None:
+            play_next = await self._recommender.suggest(self._release_id, at)
+        self._release_id = None
+        await self._events.dispatch(
+            PlaybackEnded(
+                occurred_at=at, record_ended=record_ended, play_next=play_next
+            )
+        )
 
     async def _report_track_ended(self, at: datetime, *, side_ended: bool) -> None:
         if not self._track_open:

@@ -1072,6 +1072,35 @@ class ListenCorrected(Entry):
 
 
 @dataclass(frozen=True)
+class RecordSuggested(Entry):
+    kind = "recommend.suggested"
+    release_id: int
+    artist: str
+    title: str
+    affinity: float
+    shared: tuple[str, ...] = ()
+    last_played: str | None = None
+    observed: bool = False
+
+    def message(self) -> str:
+        return f"Play next: {_release(self.artist, self.title)}" + detail(
+            affinity=self.affinity,
+            shares=", ".join(self.shared) or None,
+            last_played=self.last_played,
+            observed=_flag(self.observed),
+        )
+
+
+@dataclass(frozen=True)
+class NothingToSuggest(Entry):
+    kind = "recommend.nothing"
+    level = logging.WARNING
+
+    def message(self) -> str:
+        return "Nothing to suggest; the collection holds no other record"
+
+
+@dataclass(frozen=True)
 class EinkUnavailable(Entry):
     kind = "eink.unavailable"
     level = logging.WARNING

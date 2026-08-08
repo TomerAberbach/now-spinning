@@ -17,27 +17,32 @@
 
 ## Features
 
-1. Captures audio from a turntable via a line-level USB audio interface
-2. Tracks the turntable's playback state (idle, needle-down, playing, temporary
-   silence, run-out groove, stopped)
-3. Identifies the music with the
-   [ACRCloud Identification API](https://docs.acrcloud.com/reference/identification-api/identification-api),
-   once per track rather than continuously. Between calls a local playhead
-   advances side and track through the tracklist, and ACR is called again only
-   when the audio no longer matches it
-4. Cross-references your [Discogs](https://www.discogs.com/) collection to
-   resolve the exact record, side, and track, and re-fetches the collection when
-   a record that matches nothing in it turns up
-5. Measures how long each track plays, fills in tracklists that list no
-   durations, and reports what to fix on Discogs (`--durations-report`)
-6. POSTs a JSON payload to a webhook on every state transition (optional)
-7. Shows now-playing (track, album, artist, side/track, next track, progress) on
-   a Waveshare e-ink panel (optional)
-8. Journals every session, one file per record played, on the audio's own time
-   base, so a session can be read back later and replayed offline from a
-   recorded WAV (optional)
-9. Runs unattended on a Raspberry Pi as a systemd service, reporting readiness
-   and liveness so a hung process gets restarted (optional)
+01. Captures audio from a turntable via a line-level USB audio interface
+02. Tracks the turntable's playback state (idle, needle-down, playing, temporary
+    silence, run-out groove, stopped)
+03. Identifies the music with the
+    [ACRCloud Identification API](https://docs.acrcloud.com/reference/identification-api/identification-api),
+    once per track rather than continuously. Between calls a local playhead
+    advances side and track through the tracklist, and ACR is called again only
+    when the audio no longer matches it
+04. Cross-references your [Discogs](https://www.discogs.com/) collection to
+    resolve the exact record, side, and track, and re-fetches the collection
+    when a record that matches nothing in it turns up
+05. Measures how long each track plays, fills in tracklists that list no
+    durations, and reports what to fix on Discogs (`--durations-report`)
+06. POSTs a JSON payload to a webhook on every state transition (optional)
+07. Shows now-playing (track, album, artist, side/track, next track, progress)
+    on a Waveshare e-ink panel (optional)
+08. Keeps a listening history, a line per track played, in an archive that is
+    never pruned (optional)
+09. Suggests what to put on next when a record finishes: the record that has
+    gone longest unplayed among those most like the one that just played
+    (optional)
+10. Journals every session, one file per record played, on the audio's own time
+    base, so a session can be read back later and replayed offline from a
+    recorded WAV (optional)
+11. Runs unattended on a Raspberry Pi as a systemd service, reporting readiness
+    and liveness so a hung process gets restarted (optional)
 
 ## Hardware
 
@@ -93,6 +98,8 @@ command is run from.
 - [docs/history.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/history.md)
   — the listening history the analytics read: the line format, and what to
   filter on
+- [docs/recommend.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/recommend.md)
+  — what to play next when a record finishes, and what decides it
 
 ## Contributing
 

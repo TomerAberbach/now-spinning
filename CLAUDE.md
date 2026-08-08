@@ -78,6 +78,9 @@ now_spinning/
   generation.py      # SessionGeneration: what the session believes is playing,
                      # as a number offloaded work stamps and checks before it
                      # lands
+  recommend.py       # what to put on next, ranked: a pure function of the
+                     # shelf, the history and the record that just played, so
+                     # an ordering can be checked offline (scripts/recommend.py)
   playback.py        # PlaybackEvent and its kinds, and NowPlayingSnapshot: what
                      # sinks receive. Above both packages rather than inside
                      # either, because it is the vocabulary they agree on —
@@ -143,14 +146,20 @@ now_spinning/
                      #   needs)
   notify/            # sinks.py (EventSink ABC + dispatcher)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
+                     # + recommend.py (the Recommender ABC and the one that
+                     #   ranks a shelf against a history. Not a sink: the
+                     #   reporter asks it on the ending that finished a record,
+                     #   so the answer rides on the event every sink receives)
   notify/history/    # the listening history: a line per track played, a file
                      # per month, never pruned. The archive analytics read, as
-                     # against the journals. sink.py (the EventSink that
-                     # assembles a listen across the events and appends it)
-                     # + reader.py (the archive as the questions asked of it:
-                     # when each record was last played, and how far back the
-                     # account goes). The format is those two modules' shared
-                     # business, and a caller receives neither a line nor a file
+                     # against the journals. files.py (where a line goes and how
+                     # it gets there) + sink.py (the EventSink that assembles a
+                     # listen across the events and appends it) + suggestions.py
+                     # (the line a suggestion leaves) + reader.py (the archive as
+                     # the questions asked of it: when each record was last
+                     # played, and how far back the account goes). The format is
+                     # the package's business, and a caller receives neither a
+                     # line nor a file
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
                      # fonts/ + images/. screen.py (event + what last played ->
                      # Card/Status/Blank/Held, parsing a NowPlayingSnapshot
