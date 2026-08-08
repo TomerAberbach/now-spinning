@@ -19,28 +19,14 @@ catalog or the shelf changes.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any, cast
 
-from now_spinning.collection.release import Release, from_entry
+from now_spinning.collection.discogs import read_cache
+from now_spinning.collection.release import Release
 from now_spinning.config import Config, load_config
 from now_spinning.facts import CATALOG, Context, rank
-
-
-def _releases(path: Path) -> list[Release]:
-    """The shelf, out of the collection cache a session wrote."""
-    payload: Any = json.loads(path.read_text(encoding="utf-8"))
-    listed: Any = (
-        cast("dict[str, Any]", payload).get("releases", payload)
-        if isinstance(payload, dict)
-        else payload
-    )
-    releases = cast("list[dict[str, Any]]", listed)
-    # The cache names a release's tracks where an entry names its tracklist.
-    return [from_entry({**r, "tracklist": r.get("tracks", [])}) for r in releases]
 
 
 def _config(path: str) -> Config:
@@ -114,7 +100,7 @@ def main() -> int:
     if not cache.exists():
         print(f"No collection cache at {cache}", file=sys.stderr)
         return 1
-    shelf = _releases(cache)
+    shelf = read_cache(cache)
 
     if args.rates:
         _rates(shelf)

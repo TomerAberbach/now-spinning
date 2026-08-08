@@ -106,6 +106,23 @@ def save_cache(path: Path, releases: list[Release], usernames: list[str]) -> Non
         )
 
 
+def read_cache(path: Path) -> list[Release]:
+    """Every release a cache file holds, whatever its age.
+
+    For the offline scripts, which want the shelf a session would have and
+    have no session to ask. A journal's ``from_entry`` will not do: it reads
+    the shape a journal records a release in, which is a subset, and the
+    fields it leaves out are silently absent rather than an error.
+    """
+    payload: Any = json.loads(path.read_text(encoding="utf-8"))
+    listed: Any = (
+        cast("dict[str, Any]", payload).get("releases", payload)
+        if isinstance(payload, dict)
+        else payload
+    )
+    return [_release_from_dict(_fields(r)) for r in _listed(listed)]
+
+
 def load_cache(
     path: Path, ttl_hours: float, usernames: list[str]
 ) -> list[Release] | None:

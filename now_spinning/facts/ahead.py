@@ -94,5 +94,5 @@ SHAPES = (
     Shape("guest_ahead", Group.AHEAD, rarity=0.98, find=guest_ahead),
     Shape("long_track_ahead", Group.AHEAD, rarity=0.91, find=long_track_ahead),
     Shape("side_shape_ahead", Group.AHEAD, rarity=0.89, find=side_shape_ahead),
-    Shape("shared_title_ahead", Group.AHEAD, rarity=0.91, find=shared_title_ahead),
+    Shape("shared_title_ahead", Group.AHEAD, rarity=0.93, find=shared_title_ahead),
 )

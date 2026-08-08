@@ -20,29 +20,14 @@ before anything has played.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
 
-from now_spinning.collection.release import Release, from_entry
+from now_spinning.collection.discogs import read_cache
 from now_spinning.config import Config, load_config
 from now_spinning.notify.history import read
 from now_spinning.recommend import Suggestion, rank
-
-
-def _releases(path: Path) -> list[Release]:
-    """The shelf, out of the collection cache a session wrote."""
-    payload: Any = json.loads(path.read_text(encoding="utf-8"))
-    listed: Any = (
-        cast("dict[str, Any]", payload).get("releases", payload)
-        if isinstance(payload, dict)
-        else payload
-    )
-    releases = cast("list[dict[str, Any]]", listed)
-    # The cache names a release's tracks where an entry names its tracklist.
-    return [from_entry({**r, "tracklist": r.get("tracks", [])}) for r in releases]
 
 
 def _config(path: str) -> Config:
@@ -106,7 +91,7 @@ def main() -> int:
     if not cache.exists():
         print(f"No collection cache at {cache}", file=sys.stderr)
         return 1
-    releases = _releases(cache)
+    releases = read_cache(cache)
     history = read(args.history or config.history.dir)
 
     just_played = next((r for r in releases if r.discogs_id == args.after), None)

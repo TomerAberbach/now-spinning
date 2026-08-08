@@ -70,5 +70,5 @@ def shared_title(context: Context) -> str | None:
 SHAPES = (
     Shape("longest_side", Group.PLAYED, rarity=0.99, find=longest_side),
     Shape("longest_track", Group.PLAYED, rarity=0.99, find=longest_track),
-    Shape("shared_title", Group.PLAYED, rarity=0.89, find=shared_title),
+    Shape("shared_title", Group.PLAYED, rarity=0.91, find=shared_title),
 )

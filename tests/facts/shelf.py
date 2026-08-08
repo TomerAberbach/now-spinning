@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from now_spinning.collection.release import Release, Track
+from now_spinning.collection.release import Company, Credit, Release, Track
 
 # A track spec: its position, its title, and how long it runs in seconds.
 # None where the release publishes no duration for it.
@@ -23,13 +23,20 @@ def release(
     title: str | None = None,
     tracks: Sequence[TrackSpec] = (("A1", "Opener", 180),),
     guests: Mapping[str, Sequence[str]] | None = None,
+    credits: Mapping[str, Sequence[Credit]] | None = None,
+    year: int | None = None,
+    original_year: int | None = None,
+    companies: Sequence[Company] = (),
+    release_credits: Sequence[Credit] = (),
 ) -> Release:
     """A release with the tracklist a test names.
 
     ``guests`` credits a track to someone other than the act, by position,
     the way Discogs does on the records where the release credit misleads.
+    ``credits`` names who played on a track, also by position.
     """
-    credits = guests or {}
+    by = guests or {}
+    played = credits or {}
     return Release(
         discogs_id=discogs_id,
         title=title or f"Record {discogs_id}",
@@ -40,10 +47,15 @@ def release(
                 index=0,
                 title=track_title,
                 duration_ms=None if seconds is None else seconds * 1000,
-                artists=tuple(credits.get(position, ())),
+                artists=tuple(by.get(position, ())),
+                credits=tuple(played.get(position, ())),
             )
             for position, track_title, seconds in tracks
         ),
+        year=year,
+        original_year=original_year,
+        companies=tuple(companies),
+        credits=tuple(release_credits),
     )
 
 
