@@ -107,6 +107,25 @@ class TruthIdentification(Entry):
         )
 
 
+@dataclass(frozen=True)
+class TruthNoiseFloor(Entry):
+    """The noise floor the session had learned when the trace begins.
+
+    A journal opens on a needle drop, so the idle the floor was learned over
+    is in the file before it, and the trace an example carries starts with
+    music. A replay left to learn its own floor holds the unlearned default
+    through the first side, and reads that side's groove-quiet gaps as the
+    needle being lifted.
+    """
+
+    kind = "truth.noise_floor"
+    level = logging.DEBUG
+    dbfs: float
+
+    def message(self) -> str:
+        return "Truth: the noise floor stood here" + detail(dbfs=round(self.dbfs, 1))
+
+
 def playing_at(
     track_starts: list[tuple[float, str]], t: float
 ) -> tuple[float, str] | None:
@@ -139,6 +158,9 @@ class Example:
     identifications: list[tuple[float, TruthIdentification]] = field(
         default_factory=list
     )
+    # What the floor had reached before the trace begins. None in an example
+    # exported before it was recorded, which replays learning its own.
+    noise_floor_dbfs: float | None = None
 
     @property
     def duration_s(self) -> float:
@@ -174,6 +196,8 @@ def write(
         seq += 1
         lines.append({**raw, "seq": seq})
     add(CollectionRelease(**as_entry(example.release)), 0.0)
+    if example.noise_floor_dbfs is not None:
+        add(TruthNoiseFloor(dbfs=example.noise_floor_dbfs), 0.0)
 
     # Truth markers interleave with the level trace they describe.
     truth: list[tuple[float, Entry]] = [
@@ -230,6 +254,7 @@ def load(path: str | Path) -> Example:
     track_starts: list[tuple[float, str]] = []
     anchors: dict[str, str] = {}
     reports: list[tuple[float, TruthIdentification]] = []
+    noise_floor_dbfs: float | None = None
 
     for raw in read(path):
         kind = raw["kind"]
@@ -240,6 +265,8 @@ def load(path: str | Path) -> Example:
         elif kind == "truth.track_start":
             track_starts.append((raw["t"], raw["position"]))
             anchors[raw["position"]] = raw.get("anchor", "manual")
+        elif kind == "truth.noise_floor":
+            noise_floor_dbfs = raw["dbfs"]
         elif kind == "truth.identification":
             reports.append(
                 (
@@ -267,4 +294,5 @@ def load(path: str | Path) -> Example:
         track_starts=sorted(track_starts),
         anchors=anchors,
         identifications=sorted(reports, key=lambda pair: pair[0]),
+        noise_floor_dbfs=noise_floor_dbfs,
     )

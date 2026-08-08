@@ -320,6 +320,7 @@ async def drive(
         identifier,
         EventDispatcher([sink]),
         measure=traced_level,
+        noise_floor_dbfs=example.noise_floor_dbfs,
     )
     process = Process(config, source, album)
 

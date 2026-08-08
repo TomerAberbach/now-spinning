@@ -119,6 +119,16 @@ def test_floor_unlearned_until_a_quiet_frame_is_seen() -> None:
     assert tracker.learned
 
 
+def test_seeded_floor_is_learned_and_decays_from_where_it_was_seeded() -> None:
+    tracker = NoiseFloorTracker.learned_at(-95.0, max_quiet_dbfs=-45.0)
+
+    assert tracker.learned
+    assert tracker.floor_dbfs == -95.0
+    # A quieter level after the seed is a new minimum, not the first reading.
+    tracker.update(-99.0)
+    assert -99.0 < tracker.floor_dbfs < -95.0
+
+
 def test_floor_stays_unlearned_on_digitally_dead_input() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
     # Digital zero reports the silence sentinel, not a measured floor.

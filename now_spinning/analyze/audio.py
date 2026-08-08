@@ -127,6 +127,7 @@ class AudioSourceSignal(AudioSignal):
         source: AudioSource,
         *,
         measure: Callable[[Pcm, int], float] = band_rms_dbfs,
+        noise_floor_dbfs: float | None = None,
     ):
         self._config = config
         self._source = source
@@ -138,7 +139,16 @@ class AudioSourceSignal(AudioSignal):
         # The source's dropped-block count last journaled, and when.
         self._dropped_blocks_reported = 0
         self._dropped_blocks_reported_at = 0.0
-        self._floor = NoiseFloorTracker(max_quiet_dbfs=config.turntable.max_quiet_dbfs)
+        # A floor to start from, for a caller replaying a trace that opens
+        # after the quiet the floor was learned over.
+        max_quiet_dbfs = config.turntable.max_quiet_dbfs
+        self._floor = (
+            NoiseFloorTracker(max_quiet_dbfs=max_quiet_dbfs)
+            if noise_floor_dbfs is None
+            else NoiseFloorTracker.learned_at(
+                noise_floor_dbfs, max_quiet_dbfs=max_quiet_dbfs
+            )
+        )
         # Levels accumulate into one journal entry per second, because
         # per-block entries would be most of the file's size for no added
         # fidelity.

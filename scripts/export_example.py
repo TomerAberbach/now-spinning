@@ -250,6 +250,21 @@ def music_onsets(
     return sorted(onsets)
 
 
+def noise_floor(entries: list[dict[str, Any]]) -> float | None:
+    """What the noise floor had reached by the time the journal opened.
+
+    A journal opens on a needle drop, so its level trace holds none of the
+    idle the floor was learned over, and a replay left to learn one from the
+    trace holds the unlearned default through the first side. Every
+    transition records the floor in force, and the first of them is the
+    earliest reading there is.
+    """
+    for entry in entries:
+        if entry["kind"] == "state.transition" and entry["floor"] is not None:
+            return round(entry["floor"], 1)
+    return None
+
+
 def place_tracks(
     release: Release,
     named: dict[str, float],
@@ -466,6 +481,15 @@ def main() -> int:
     for start, position in starts:
         print(f"  {start:8.1f}s  {position}{_NOTES[anchors[position]]}")
 
+    floor_dbfs = noise_floor(entries)
+    if floor_dbfs is None:
+        print(
+            "\n  no noise floor recorded — the replay learns its own, and "
+            "reads the first side's gaps as the needle being lifted"
+        )
+    else:
+        print(f"\n  noise floor {floor_dbfs:.1f} dBFS")
+
     header = [e for e in entries if e["kind"] == "session.started"]
     built = example.Example(
         release=release,
@@ -474,6 +498,7 @@ def main() -> int:
         track_starts=starts,
         anchors=anchors,
         identifications=identifications(heard, release, starts),
+        noise_floor_dbfs=floor_dbfs,
     )
     example.write(data_path, built, header=header)
 

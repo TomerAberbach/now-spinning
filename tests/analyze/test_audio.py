@@ -89,6 +89,20 @@ def test_surface_noise_reads_above_a_learned_floor() -> None:
     assert frame.quiet and frame.above_floor
 
 
+def test_a_seeded_floor_classifies_the_first_block_it_ever_sees() -> None:
+    # A replay's trace opens on the needle drop, so nothing quiet precedes the
+    # first gap. Learning from that gap alone would put the floor in it and
+    # read it as true silence.
+    def traced_level(frame: Pcm, rate: int) -> float:
+        return -83.0
+
+    signal = AudioSourceSignal(
+        Config(), _Blocks(), measure=traced_level, noise_floor_dbfs=-95.0
+    )
+
+    assert signal.observe(0.0, learning=False).above_floor
+
+
 def test_a_frame_carries_what_it_was_classified_from() -> None:
     frame = classify(-30.0, -95.0, TurntableConfig())
     assert (frame.level_dbfs, frame.floor_dbfs) == (-30.0, -95.0)

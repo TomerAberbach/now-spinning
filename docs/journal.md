@@ -331,6 +331,7 @@ format never diverges even though the meaning does:
 | ---------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `truth.track_start`    | `position`, `anchor` (`fingerprint` \| `mismatch` \| `boundary` \| `extrapolated` \| `manual` \| `legacy`) |
 | `truth.identification` | `position`, `title`, `album`, `duration_ms`, `confidence`, `matched`                                       |
+| `truth.noise_floor`    | `dbfs`                                                                                                     |
 
 Track starts are measured, and the anchor records how. A fingerprint's
 `play_offset_ms` is where the needle had got to in the recording by
@@ -345,6 +346,12 @@ A `truth.identification` is one answer the identifier gave, in the order it gave
 it: its confidence, the album it named, a title the tracklist doesn't have, or
 `matched: false`. A replay is answered as the session was answered. See
 examples/readme.md for the workflow.
+
+`truth.noise_floor` is what the floor had reached when the file opened, taken
+from the first transition's own `floor`. A journal opens on a needle drop, so
+its trace holds none of the idle the floor was learned over, and a replay left
+to learn one from the trace holds the unlearned default through the first side
+and reads that side's groove-quiet gaps as the needle being lifted.
 
 ## Errors
 

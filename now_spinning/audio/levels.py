@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import Any, Self
 
 import numpy as np
 from numpy.typing import NDArray
@@ -133,6 +133,19 @@ class NoiseFloorTracker:
     decay: float = 0.02
 
     _initialized: bool = False
+
+    @classmethod
+    def learned_at(cls, floor_dbfs: float, *, max_quiet_dbfs: float) -> Self:
+        """A tracker carrying a floor something else already measured.
+
+        A process learns its floor over the idle before a record goes on. An
+        example's level trace begins at the needle drop, because a journal
+        does, so a replay of one has no idle to learn from and would read
+        every groove-quiet gap of the first side as true silence.
+        """
+        return cls(
+            floor_dbfs=floor_dbfs, max_quiet_dbfs=max_quiet_dbfs, _initialized=True
+        )
 
     @property
     def learned(self) -> bool:

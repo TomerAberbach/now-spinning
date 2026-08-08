@@ -45,6 +45,7 @@ def build_album(
     *,
     measure: Callable[[Pcm, int], float] = band_rms_dbfs,
     wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    noise_floor_dbfs: float | None = None,
 ) -> Album:
     """Compose the analysis stack, bottom up.
 
@@ -57,10 +58,15 @@ def build_album(
     is what stamps an event for the sinks. A replay hands in the trace an
     example recorded and a clock of its own, and both arrive here — where the
     stack is composed — rather than as patches over the names a layer
-    imported.
+    imported. ``noise_floor_dbfs`` is what the floor had reached before the
+    trace begins, which a replay of an example has and a live session, which
+    starts with the room in front of it, does not.
     """
     machine = StateMachine(
-        config.turntable, AudioSourceSignal(config, source, measure=measure)
+        config.turntable,
+        AudioSourceSignal(
+            config, source, measure=measure, noise_floor_dbfs=noise_floor_dbfs
+        ),
     )
     generation = SessionGeneration()
     playhead = SettlingPlayhead()

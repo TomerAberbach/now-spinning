@@ -52,6 +52,14 @@ track it was never asked about has none, and a replay that asks anyway gets a
 confident match from the tracklist, which is the one invented thing in an
 example.
 
+`truth.noise_floor` is where the floor stood when the session opened this
+journal. A journal opens on a needle drop, so the trace holds none of the idle
+the floor was learned over: a replay starting from the unlearned default holds
+it through the whole first side, and reads that side's groove-quiet gaps as the
+needle being lifted. The export takes it from the journal's first transition. An
+example written before it was recorded carries none and replays learning its
+own.
+
 A test that needs identification to fail somewhere the session didn't injects
 that on the loaded `Fixture` (`Scripted.no_match`, `Scripted.confidences`).
 Those are keyed by call number rather than by track, because they are scripted
