@@ -651,6 +651,22 @@ async def test_boundary_identification_records_observed_duration(
     assert cache.observed_ms(1, "A1") == 205_000
 
 
+async def test_a_local_advance_measures_the_track_without_the_gap_after_it(
+    tmp_path: Path,
+) -> None:
+    """Closing the span at the resume put the whole inter-track silence
+    inside the track, and a published duration counts it on neither."""
+    cache = DurationCache(tmp_path / "durations.json")
+    t = await unseeded_album(replace(IDENT, play_offset_ms=12_000), durations=cache)
+    t.identify.schedule(0.0, "needle_down")
+    await poll_identify(t, 12.0)  # seeds track One, started at 0
+
+    await gap_at(t, now=199.0)
+    await resume_at(t, now=204.0)
+
+    assert cache.observed_ms(1, "A1") == 199_000
+
+
 async def test_drifted_reseed_disqualifies_the_observation(tmp_path: Path) -> None:
     cache = DurationCache(tmp_path / "durations.json")
     t = await unseeded_album(replace(IDENT, play_offset_ms=12_000), durations=cache)

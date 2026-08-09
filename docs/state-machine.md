@@ -296,7 +296,7 @@ Identification itself ("identify once per track, then track locally"):
   locally: ACR may have matched a different edit of the recording.
 
 - Confirmed boundaries also measure durations: fingerprint-anchored track start
-  to the next track's anchored start, cached per release/position
+  to where the track's music stopped, cached per release/position
   (`durations_cache.json`). A span the playhead closes on any track but the
   following one is discarded, because whatever played in between went
   unidentified inside it and the span timed those tracks too. Cached medians

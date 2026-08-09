@@ -618,8 +618,12 @@ docs/                # everything readme.md's "Docs" section links out to:
   locally, though, because ACR may have matched a different edit. A resume past
   its expected end holds both events and lets ACR arbitrate.
 - **Observed durations are measured and cached** (`collection/durations.py`,
-  `durations_cache.json`): a fingerprint-anchored track start to the next
-  track's anchored start, handed to the collection when a boundary confirms. A
+  `durations_cache.json`): a fingerprint-anchored track start to where the
+  track's music stopped, handed to the collection when a boundary confirms. The
+  end anchor is the next track's own anchored start where a fingerprint found
+  it, and the quiet that ended the track where the playhead advanced across a
+  gap. Neither is the resume, because the silence between two tracks is on
+  neither of them and every observed duration ran seconds long while it was. A
   span closing on any track but the following one is discarded, since the tracks
   skipped over played unmeasured inside it. Sides' last tracks are excluded,
   because run-out anchors under-measure fades. Cached medians fill duration-less

@@ -565,9 +565,14 @@ class Album:
             if self._suppress_spurious_gap(result, interrupted, now):
                 return
         if result is ResumeVerdict.ADVANCED:
-            # The advance anchors the next track at this resume, and the
-            # previous track's span ends at the same boundary.
-            self._durations.finish_at(now, self._playhead.context())
+            # The track ended where its music stopped, and the advance
+            # anchors the next one at this resume. So the quiet between them
+            # is in neither span, which is how a published duration is cut.
+            # Closing at the resume instead put the whole gap inside the
+            # track, and every observed duration ran seconds long.
+            self._durations.finish_at(
+                gap.since if gap is not None else now, self._playhead.context()
+            )
             self._durations.start(self._playhead.now_playing)
         await self._flush_pending_gap(now)
         self._schedule_identify_after_resume(result, now)

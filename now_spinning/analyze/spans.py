@@ -1,7 +1,12 @@
 """Timing a track as it plays, toward an observed duration.
 
-A span runs from where an identification put a track's start to where the next
-track's start lands. Only a span anchored by a fingerprint is worth keeping:
+A span runs from where an identification put a track's start to where the track
+ended: the next track's own anchored start where a fingerprint found it, and the
+quiet that ended the side's music where the playhead advanced across a gap.
+Neither end anchor is the resume, because the silence between two tracks is on
+neither of them and a published duration counts it on neither.
+
+Only a span anchored by a fingerprint is worth keeping:
 a local advance's anchor is the moment a resume was detected, which is as
 early or as late as the gap rules happened to be, while a play offset places
 the start against the audio itself. And only a span closed by the following
