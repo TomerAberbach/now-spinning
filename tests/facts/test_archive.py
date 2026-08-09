@@ -47,6 +47,24 @@ def test_a_play_count_names_the_window_it_was_counted_over() -> None:
     assert said == "Played 3 times since March 2024"
 
 
+def test_an_archive_younger_than_a_month_names_the_day_it_began() -> None:
+    """A month name reads as the whole month, so an archive nine days old
+    that named one would claim three weeks nobody was watching."""
+    history = watched(r1=Played(at=(at(0), at(4), at(8))))
+
+    said = play_count(Context(release(1), "A", history=history, now=at(9)))
+
+    assert said == "Played 3 times since 1 March"
+
+
+def test_an_archive_older_than_a_month_names_the_month() -> None:
+    history = watched(r1=Played(at=(at(0), at(30), at(60))))
+
+    said = play_count(Context(release(1), "A", history=history, now=at(61)))
+
+    assert said == "Played 3 times since March 2024"
+
+
 def test_a_record_the_archive_barely_saw_is_not_counted() -> None:
     history = watched(r1=Played(at=(at(0), at(30))))
 

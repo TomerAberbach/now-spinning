@@ -41,7 +41,9 @@ the archive was not played for the first time tonight. It was played at some
 unknown moment before anything was watching, and nothing can tell those apart.
 So no fact says *never*, *ever*, *first* or *yet*, and every count and gap names
 the window it was measured over: "Played nine times since March 2024", not
-"Played nine times".
+"Played nine times". The window is named no wider than it was watched, so an
+archive younger than a month names the day it began rather than the month, which
+would claim the weeks before it.
 
 **No verdict on a measurement.** A fact states what was measured. A threshold
 written into a sentence would be wrong for every record it was not tuned on.

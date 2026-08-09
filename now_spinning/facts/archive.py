@@ -21,8 +21,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from ..notify.history import History, Played
-from .fact import Context, Group, Shape
+from ..notify.history import Played
+from .fact import DAYS_PER_MONTH, Context, Group, Shape
 
 _MIN_LISTENS = 3
 _MIN_GAP_DAYS = 90
@@ -34,16 +34,9 @@ _LOPSIDED = 0.8
 # ranking has to hold it back rather than the counter doing it.
 _MILESTONE_EVERY = 10
 
-_DAYS_PER_MONTH = 30.44
-
-
-def _window(history: History) -> str | None:
-    """The month the history begins in, as every count here has to name it."""
-    return None if history.began_at is None else history.began_at.strftime("%B %Y")
-
 
 def _months(earlier: datetime, later: datetime) -> int:
-    return int((later - earlier).days / _DAYS_PER_MONTH)
+    return int((later - earlier).days / DAYS_PER_MONTH)
 
 
 def _played(context: Context) -> Played | None:
@@ -53,7 +46,7 @@ def _played(context: Context) -> Played | None:
 def play_count(context: Context) -> str | None:
     """E1. How often it has gone on since the archive started watching."""
     played = _played(context)
-    window = _window(context.history)
+    window = context.window
     if played is None or window is None or played.listens < _MIN_LISTENS:
         return None
     return f"Played {played.listens} times since {window}"
@@ -65,7 +58,7 @@ def return_after_a_gap(context: Context) -> str | None:
     if played is None or played.listens < 2:
         return None
     months = _months(played.at[-2], played.at[-1])
-    if months < _MIN_GAP_DAYS / _DAYS_PER_MONTH:
+    if months < _MIN_GAP_DAYS / DAYS_PER_MONTH:
         return None
     return f"First time in {months} months"
 
@@ -73,7 +66,7 @@ def return_after_a_gap(context: Context) -> str | None:
 def longest_gap(context: Context) -> str | None:
     """E3. The longest it has sat unplayed inside the window."""
     played = _played(context)
-    window = _window(context.history)
+    window = context.window
     if played is None or window is None or played.listens < _MIN_LISTENS:
         return None
     gaps = [
@@ -102,7 +95,7 @@ def time_of_day(context: Context) -> str | None:
 
 def most_played(context: Context) -> str | None:
     """E6. Nothing on the shelf has gone on more often in the window."""
-    window = _window(context.history)
+    window = context.window
     played = _played(context)
     if window is None or played is None or played.listens < _MIN_LISTENS:
         return None
@@ -135,7 +128,7 @@ def tenure(context: Context) -> str | None:
     between them.
     """
     played = _played(context)
-    window = _window(context.history)
+    window = context.window
     added = context.release.date_added
     if played is None or window is None or added is None:
         return None

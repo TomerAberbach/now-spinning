@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from .fact import Context, Group, Shape, clock, length
+from .fact import DAYS_PER_MONTH, Context, Group, Shape, clock, length
 from .titles import elsewhere, repeats_within, same
 
 # Below this a track is not long enough for its length to be the news.
@@ -22,7 +22,6 @@ _SIDE_DIFFERENCE_MS = 3 * 60 * 1000
 
 # How long the side ahead has to have sat before its absence is the news.
 _COLD_MONTHS = 3
-_DAYS_PER_MONTH = 30.44
 # How lopsided two sides' play counts have to be to be worth naming, and
 # how many plays the favoured side needs before the ratio means anything.
 # Two against one clears the ratio and is a coin landing the same way twice.
@@ -54,7 +53,7 @@ def side_gone_cold(context: Context) -> str | None:
     here, ahead = seen
     if not here or not ahead:
         return None
-    months = (here[-1] - ahead[-1]).days / _DAYS_PER_MONTH
+    months = (here[-1] - ahead[-1]).days / DAYS_PER_MONTH
     if months < _COLD_MONTHS:
         return None
     return f"Side {context.next_side} has not come round since " + ahead[-1].strftime(
@@ -65,7 +64,7 @@ def side_gone_cold(context: Context) -> str | None:
 def side_imbalance(context: Context) -> str | None:
     """B2. One side of this record goes on far more than the other."""
     seen = _side_history(context)
-    window = context.history.began_at
+    window = context.window
     if seen is None or window is None:
         return None
     here, ahead = seen
@@ -75,7 +74,7 @@ def side_imbalance(context: Context) -> str | None:
         return None
     return (
         f"Side {context.side} has gone on {len(here)} times to side "
-        f"{context.next_side}'s {len(ahead)} since {window.strftime('%B %Y')}"
+        f"{context.next_side}'s {len(ahead)} since {window}"
     )
 
 

@@ -28,6 +28,10 @@ from ..notify.history.facts import Told
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+# Days in an average month, for the shapes that measure a span in months and
+# for the window a count names.
+DAYS_PER_MONTH = 30.44
+
 
 class Group(StrEnum):
     """What a fact is about.
@@ -104,6 +108,22 @@ class Context:
     # neither ranks on rarity alone and repeats itself.
     told: Told = field(default_factory=lambda: Told({}, {}))
     now: datetime | None = None
+
+    @property
+    def window(self) -> str | None:
+        """When the archive began watching, named no wider than it watched.
+
+        A month name reads as the whole month, so an archive nine days old
+        that named one would claim three weeks nobody was watching. Under a
+        month the day is what it saw. Over one, the month is a rounding of a
+        window at least that long.
+        """
+        began = self.history.began_at
+        if began is None:
+            return None
+        if self.now is not None and (self.now - began).days < DAYS_PER_MONTH:
+            return f"{began.day} {began:%B}"
+        return f"{began:%B %Y}"
 
     def miles_to(self, company: Company) -> int | None:
         """How far a company is from the turntable, where both are known."""
