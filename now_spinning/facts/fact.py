@@ -109,6 +109,19 @@ class Context:
     told: Told = field(default_factory=lambda: Told({}, {}))
     now: datetime | None = None
 
+    def local(self, at: datetime) -> datetime:
+        """A moment on the clock in the room the turntable is in.
+
+        The history stamps every listen in UTC, and a listener's noon is
+        their own: a record put on at nine in the evening in New York is
+        stamped one in the morning. The zone comes from :attr:`now`, which
+        the caller reads off the machine playing the record. Without one the
+        stored moment stands, which is a context that cannot say where it is
+        rather than one that is in UTC.
+        """
+        zone = self.now.tzinfo if self.now is not None else None
+        return at if zone is None else at.astimezone(zone)
+
     @property
     def window(self) -> str | None:
         """When the archive began watching, named no wider than it watched.

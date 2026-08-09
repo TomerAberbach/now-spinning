@@ -18,6 +18,9 @@ Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/)
    - username `pi` + a password
    - your Wi-Fi credentials (skip if using Ethernet)
    - **enable SSH** (Services tab)
+   - the time zone the turntable is in. A fact that says "after noon" means the
+     listener's noon, and it reads the clock the Pi is set to. Change it later
+     with `sudo timedatectl set-timezone America/New_York`.
 4. Write, eject, and insert the card into the Pi.
 
 ## 2. Boot and connect

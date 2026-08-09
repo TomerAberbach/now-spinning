@@ -144,7 +144,9 @@ class CollectionFactFinder(FactFinder):
                     if self._dir is None
                     else told_facts.read_told(self._dir)
                 ),
-                now=at,
+                # In the zone the machine playing the record is set to, so
+                # a shape that says "after noon" means the listener's noon.
+                now=at.astimezone(),
             )
         )
         if not ranked:

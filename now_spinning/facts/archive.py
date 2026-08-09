@@ -79,11 +79,15 @@ def longest_gap(context: Context) -> str | None:
 
 
 def time_of_day(context: Context) -> str | None:
-    """E4. Its plays fall mostly in one half of the day."""
+    """E4. Its plays fall mostly in one half of the day.
+
+    Noon is the listener's, so each play is read on the clock in the room
+    rather than on the one the history stamps it with.
+    """
     played = _played(context)
     if played is None or played.listens < _MIN_TIME_OF_DAY_LISTENS:
         return None
-    mornings = sum(1 for at in played.at if at.hour < 12)
+    mornings = sum(1 for at in played.at if context.local(at).hour < 12)
     for count, half in (
         (mornings, "before noon"),
         (played.listens - mornings, "after noon"),

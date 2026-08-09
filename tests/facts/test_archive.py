@@ -1,6 +1,6 @@
 """Facts from the listening history, and the claims they refuse to make."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 from now_spinning.facts import Context
 from now_spinning.facts.archive import (
@@ -118,6 +118,20 @@ def test_a_record_played_mostly_in_the_morning_says_so_of_its_recorded_plays() -
     said = time_of_day(Context(release(1), "A", history=history))
 
     assert said == "4 of its 5 recorded plays started before noon"
+
+
+def test_noon_is_the_listeners_and_not_the_one_the_history_stamps_with() -> None:
+    """Four evenings in New York are stamped after midnight in UTC, and
+    reading the stamp would call them mornings."""
+    evenings = tuple(at(day, hour=1) for day in range(4))
+    history = watched(r1=Played(at=evenings))
+    here = timezone(timedelta(hours=-5))
+
+    said = time_of_day(
+        Context(release(1), "A", history=history, now=at(4).astimezone(here))
+    )
+
+    assert said == "4 of its 4 recorded plays started after noon"
 
 
 def test_a_record_played_at_all_hours_says_nothing_about_the_clock() -> None:
