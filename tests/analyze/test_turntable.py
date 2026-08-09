@@ -310,6 +310,25 @@ def test_near_track_end_short_noisy_gap_detected() -> None:
     assert order == [TurntableState.SILENCE, TurntableState.PLAYING]
 
 
+def test_near_track_end_gap_is_judged_over_the_window_it_declares() -> None:
+    """A 2.5s window over 100ms blocks holds 25 of them.
+
+    Keeping the block that lands on the cutoff made it hold 26, which is 2.6s,
+    and the extra block took a real gap measuring exactly the 0.2 bound to
+    0.231. The one it cost was found by the overrun check instead, a track
+    change reported thirteen seconds late for an identify call.
+    """
+    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    # A track decaying into 2.0s of groove noise in the deadband: loud enough
+    # that no strict rule sees quiet, and 20 of the window's 25 blocks. The
+    # five that decayed fill the rest, at exactly the 0.2 bound.
+    order = drive_near_end(
+        machine, [(MUSIC, 3.0), (QUIET_MUSIC, 0.5), (LEAD_IN, 2.0), (MUSIC, 3.0)]
+    )
+
+    assert order == [TurntableState.SILENCE, TurntableState.PLAYING]
+
+
 def test_not_near_end_same_noisy_gap_stays_playing() -> None:
     machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
     # The same short noisy dip mid-track must not read as a gap.

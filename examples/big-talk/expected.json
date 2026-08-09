@@ -78,12 +78,12 @@
       "corrects": true
     },
     {
-      "t": 1161.3,
+      "t": 1160.7,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 1161.3,
+      "t": 1160.7,
       "event": "playback_ended"
     },
     {
@@ -157,12 +157,12 @@
       "title": "So Myself"
     },
     {
-      "t": 2196.3,
+      "t": 2196.2,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 2200.3,
+      "t": 2200.2,
       "event": "playback_ended",
       "record_ended": true
     }

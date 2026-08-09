@@ -64,12 +64,12 @@
       "title": "No Better Place"
     },
     {
-      "t": 1199.7,
+      "t": 1199.6,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 1203.7,
+      "t": 1203.6,
       "event": "playback_ended"
     },
     {

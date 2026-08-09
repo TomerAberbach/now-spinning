@@ -85,12 +85,12 @@
       "title": "Alright"
     },
     {
-      "t": 1237.1,
+      "t": 1237.0,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 1241.1,
+      "t": 1241.0,
       "event": "playback_ended"
     },
     {

@@ -71,12 +71,12 @@
       "title": "My Buddy"
     },
     {
-      "t": 1310.4,
+      "t": 1310.3,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 1314.4,
+      "t": 1314.3,
       "event": "playback_ended"
     },
     {
@@ -192,12 +192,12 @@
       "title": "Look For The Silver Lining"
     },
     {
-      "t": 2739.6,
+      "t": 2739.5,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 2743.6,
+      "t": 2743.5,
       "event": "playback_ended",
       "record_ended": true
     }

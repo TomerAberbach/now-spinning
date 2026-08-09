@@ -71,12 +71,12 @@
       "title": "Where It Started From"
     },
     {
-      "t": 1263.2,
+      "t": 1263.1,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 1267.2,
+      "t": 1267.1,
       "event": "playback_ended"
     },
     {
@@ -150,12 +150,12 @@
       "title": "Oh No"
     },
     {
-      "t": 2573.3,
+      "t": 2573.2,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 2577.3,
+      "t": 2577.2,
       "event": "playback_ended"
     },
     {

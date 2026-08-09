@@ -71,12 +71,12 @@
       "title": "I Can't Stop Loving You"
     },
     {
-      "t": 882.3,
+      "t": 882.2,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 886.3,
+      "t": 886.2,
       "event": "playback_ended"
     },
     {
@@ -143,12 +143,12 @@
       "title": "Wives And Lovers"
     },
     {
-      "t": 1752.6,
+      "t": 1752.5,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 1756.6,
+      "t": 1756.5,
       "event": "playback_ended",
       "record_ended": true
     }

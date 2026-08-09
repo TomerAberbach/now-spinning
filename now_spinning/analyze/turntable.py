@@ -137,6 +137,18 @@ class _RollingDensity:
 
     Unlike :class:`_DensityMeter`'s consecutive windows, this can't miss a
     short dip that straddles a window boundary.
+
+    The window is half-open, ``(now - window_s, now]``, so it holds
+    ``window_s`` divided by the block stride and no more. A closed one held a
+    block longer: 2.5 s over 100 ms blocks kept 26 of them, and a gap the
+    session judged at exactly the 0.2 bound replayed at 0.231 and went unseen.
+
+    Ages are compared in whole milliseconds, because ``now`` accumulates a
+    block at a time and the drift in the last bits is enough to decide
+    whether the oldest block is inside a window it lands exactly on. Compared
+    as floats the count moved between 25 and 26 within one side, so the same
+    audio judged the same gap differently depending on how far into the
+    record it fell.
     """
 
     def __init__(self, window_s: float):
@@ -145,8 +157,8 @@ class _RollingDensity:
 
     def count(self, hit: bool, now: float) -> None:
         self._entries.append((now, hit))
-        cutoff = now - self._window_s
-        while self._entries and self._entries[0][0] < cutoff:
+        window_ms = round(self._window_s * 1000)
+        while self._entries and round((now - self._entries[0][0]) * 1000) >= window_ms:
             self._entries.popleft()
 
     def full(self, now: float) -> bool:

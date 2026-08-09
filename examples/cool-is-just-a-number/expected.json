@@ -77,12 +77,12 @@
       "title": "With You"
     },
     {
-      "t": 1517.4,
+      "t": 1517.3,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 1521.4,
+      "t": 1521.3,
       "event": "playback_ended"
     },
     {
@@ -177,12 +177,12 @@
       "title": "Just Decide"
     },
     {
-      "t": 2944.1,
+      "t": 2944.0,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 2948.1,
+      "t": 2948.0,
       "event": "playback_ended",
       "record_ended": true
     }

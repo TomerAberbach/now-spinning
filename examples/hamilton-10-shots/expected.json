@@ -71,12 +71,12 @@
       "title": "Satisfied"
     },
     {
-      "t": 1824.6,
+      "t": 1824.5,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 1836.6,
+      "t": 1836.5,
       "event": "playback_ended"
     },
     {
@@ -108,14 +108,21 @@
       "title": "What\u2019d I Miss"
     },
     {
-      "t": 2305.3,
-      "event": "track_identified",
-      "track": "B3",
-      "title": "The Room Where It Happens",
-      "corrects": true
+      "t": 2293.4,
+      "event": "track_ended"
     },
     {
-      "t": 2621.2,
+      "t": 2293.4,
+      "event": "track_started"
+    },
+    {
+      "t": 2293.4,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "The Room Where It Happens"
+    },
+    {
+      "t": 2622.7,
       "event": "track_identified",
       "track": "B4",
       "title": "One Last Time",
@@ -136,16 +143,16 @@
       "title": "Who Lives, Who Dies, Who Tells Your Story"
     },
     {
-      "t": 3133.7,
+      "t": 3133.6,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 3145.7,
+      "t": 3145.6,
       "event": "playback_ended",
       "record_ended": true
     }
   ],
-  "identify_calls": 4,
+  "identify_calls": 3,
   "final_state": "idle"
 }
