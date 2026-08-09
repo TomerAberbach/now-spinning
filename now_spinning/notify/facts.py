@@ -157,7 +157,10 @@ class CollectionFactFinder(FactFinder):
                 text=chosen.text,
                 shape=chosen.shape,
                 group=str(chosen.group),
-                candidates=len(ranked),
+                passed_over=[
+                    {"shape": fact.shape, "group": str(fact.group)}
+                    for fact in ranked[1:]
+                ],
             )
         )
         if self._dir is not None:

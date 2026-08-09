@@ -50,6 +50,8 @@ def _sample(annotation: Any) -> Any:
     origin = typing.get_origin(annotation)
     if origin is tuple:
         return (_sample(typing.get_args(annotation)[0]),)
+    if origin is list:
+        return [_sample(typing.get_args(annotation)[0])]
     return {
         str: "x",
         int: 1,

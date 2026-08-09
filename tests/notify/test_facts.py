@@ -1,5 +1,9 @@
 """What a side ending is answered with, and when it is answered at all."""
 
+import json
+from pathlib import Path
+
+from now_spinning import journal
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.notify.facts import CollectionFactFinder
 from tests.facts.shelf import release
@@ -24,6 +28,30 @@ async def test_a_fact_names_the_shape_and_group_that_made_it() -> None:
 
     assert fact is not None
     assert (fact.shape, fact.group) == ("long_track_ahead", "ahead")
+
+
+async def test_the_journal_says_what_the_fact_that_was_told_beat(
+    journal_file: Path,
+) -> None:
+    """The ranking prefers the group used least recently and then the rarest
+    shape, and a count of what fired leaves both unanswerable: two facts from
+    one group in a row is a rotation that failed only if another group had
+    something to say."""
+    finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
+
+    await finder.find(HERE.discogs_id, "A")
+
+    journal.close()
+    told = next(
+        json.loads(line)
+        for line in journal_file.read_text().splitlines()
+        if json.loads(line)["kind"] == "facts.told"
+    )
+    assert told["shape"] == "long_track_ahead"
+    assert told["passed_over"] and all(
+        set(shape) == {"shape", "group"} and shape["shape"] != told["shape"]
+        for shape in told["passed_over"]
+    )
 
 
 async def test_a_record_nothing_identified_is_answered_with_nothing() -> None:

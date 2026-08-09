@@ -14,7 +14,7 @@ and a track as ``A1 "Title"``. See docs/journal.md.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 # Journal schema version, carried on session.started. Bumped only when an
@@ -1134,15 +1134,28 @@ class PlaceUnresolved(Entry):
 
 @dataclass(frozen=True)
 class SideFact(Entry):
+    """What a side ended with, and what it beat.
+
+    ``passed_over`` is every other shape that fired, in the order the
+    ranking put them, each with its group. The ranking holds a shape said
+    lately about this record behind everything else, then prefers the group
+    used least recently, then the rarest shape, and a count alone leaves
+    every one of those unanswerable: two archive facts in a row are a
+    rotation that failed if a played shape was available and are the whole
+    field if it was not.
+    """
+
     kind = "facts.told"
     text: str
     shape: str
     group: str
-    candidates: int = 1
+    passed_over: list[dict[str, str]] = field(default_factory=list)
 
     def message(self) -> str:
         return f"Side ends with {self.text}" + detail(
-            shape=self.shape, group=self.group, candidates=self.candidates
+            shape=self.shape,
+            group=self.group,
+            candidates=len(self.passed_over) + 1,
         )
 
 
