@@ -94,7 +94,8 @@ class EventDispatcher:
                 self._failed(sink, "stop", error)
 
     async def dispatch(self, event: PlaybackEvent) -> None:
-        now_playing = event.now_playing if isinstance(event, TrackIdentified) else None
+        identified = event if isinstance(event, TrackIdentified) else None
+        now_playing = identified.now_playing if identified else None
         journal.write(
             entries.EventDispatched(
                 event=event.type,
@@ -102,6 +103,7 @@ class EventDispatcher:
                 track_position=now_playing.track_position if now_playing else None,
                 track_title=now_playing.track_title if now_playing else None,
                 side_ended=event.side_ended if isinstance(event, TrackEnded) else None,
+                corrects=identified.corrects if identified else None,
             )
         )
         for sink in self._sinks:

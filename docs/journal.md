@@ -292,24 +292,30 @@ without reaching Discogs.
 
 ### Output
 
-| kind                                       | level   | payload                                                      |
-| ------------------------------------------ | ------- | ------------------------------------------------------------ |
-| `event.dispatched`                         | info    | `event`, `at`, `track_position`, `track_title`, `side_ended` |
-| `sink.failed`                              | error   | `sink`, `phase`, `error`                                     |
-| `webhook.posted`                           | debug   | `event`, `attempt`                                           |
-| `webhook.dropped`                          | warning | `event`, `attempts`                                          |
-| `eink.unavailable`                         | warning | `driver`                                                     |
-| `eink.painted`                             | debug   | `screen`, `refresh`, `woke`                                  |
-| `eink.slept`                               | debug   | —                                                            |
-| `eink.render_failed` / `eink.panel_failed` | error   | `error`                                                      |
-| `eink.unshaped_text`                       | warning | —                                                            |
-| `eink.cs_unparkable`                       | debug   | —                                                            |
-| `eink.close_skipped`                       | warning | `waited_s`                                                   |
-| `service.notify_failed`                    | debug   | `error`                                                      |
+| kind                                       | level   | payload                                                                  |
+| ------------------------------------------ | ------- | ------------------------------------------------------------------------ |
+| `event.dispatched`                         | info    | `event`, `at`, `track_position`, `track_title`, `side_ended`, `corrects` |
+| `sink.failed`                              | error   | `sink`, `phase`, `error`                                                 |
+| `webhook.posted`                           | debug   | `event`, `attempt`                                                       |
+| `webhook.dropped`                          | warning | `event`, `attempts`                                                      |
+| `eink.unavailable`                         | warning | `driver`                                                                 |
+| `eink.painted`                             | debug   | `screen`, `refresh`, `woke`                                              |
+| `eink.slept`                               | debug   | —                                                                        |
+| `eink.render_failed` / `eink.panel_failed` | error   | `error`                                                                  |
+| `eink.unshaped_text`                       | warning | —                                                                        |
+| `eink.cs_unparkable`                       | debug   | —                                                                        |
+| `eink.close_skipped`                       | warning | `waited_s`                                                               |
+| `service.notify_failed`                    | debug   | `error`                                                                  |
 
 `event.dispatched` is what the sinks received; `state.transition` is what the
 machine produced. They differ whenever a gap or run-out is held, so both are
 recorded.
+
+`corrects` marks the one break in the ordinary sequence of events: an
+identification that replaced an earlier conclusion rather than naming the track
+a `track_started` had already been reported for. A segue the overrun check
+caught reaches the sinks as one of these and as no boundary of its own, so a
+journal without the flag shows a bare identification where a track changed.
 
 `eink.slept` and `eink.painted`'s `woke` say what the panel was doing between
 frames. A display sleeps after a screen has stood untouched, and the manual asks

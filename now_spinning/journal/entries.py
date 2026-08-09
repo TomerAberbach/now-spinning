@@ -990,12 +990,23 @@ class EventDispatched(Entry):
     # so a journal says what the sinks were told rather than only that they
     # were told something.
     side_ended: bool | None = None
+    # Whether an identification replaced an earlier conclusion rather than
+    # naming the track a start had already been reported for. It is the one
+    # break in the ordinary sequence of events, and a journal without it
+    # shows a boundary the sinks had to derive as a bare identification.
+    # None on every event but a track identified.
+    corrects: bool | None = None
 
     def message(self) -> str:
         line = f"Event {self.event}"
         if self.track_position is None or self.track_title is None:
             return line
-        return line + ": " + track_label(self.track_position, self.track_title)
+        return (
+            line
+            + ": "
+            + track_label(self.track_position, self.track_title)
+            + detail(corrects=self.corrects or None)
+        )
 
 
 @dataclass(frozen=True)

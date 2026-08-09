@@ -1,9 +1,18 @@
 """Event fan-out: previous-event chaining and sink failure isolation."""
 
+import json
 from datetime import UTC, datetime
+from pathlib import Path
 
+from now_spinning import journal
 from now_spinning.notify.sinks import EventDispatcher, EventSink
-from now_spinning.playback import PlaybackEvent, PlaybackStarted, TrackStarted
+from now_spinning.playback import (
+    NowPlayingSnapshot,
+    PlaybackEvent,
+    PlaybackStarted,
+    TrackIdentified,
+    TrackStarted,
+)
 
 
 def needle_down() -> PlaybackStarted:
@@ -80,3 +89,45 @@ async def test_sink_that_never_opened_is_not_asked_to_close() -> None:
 
     # Closing something never opened is how one failure becomes two.
     assert not broken.stopped
+
+
+def _identified(*, corrects: bool) -> TrackIdentified:
+    return TrackIdentified(
+        occurred_at=datetime.now(UTC),
+        now_playing=NowPlayingSnapshot(
+            artist="Bill Evans",
+            release_title="Sunday at the Village Vanguard",
+            discogs_release_id=1,
+            side="A",
+            track_position="A2",
+            track_index=2,
+            track_title="Gloria's Step",
+            play_offset_ms=0,
+            duration_ms=360_000,
+            fingerprint_id="x",
+            match_similarity=1.0,
+            cover_image=None,
+            next_track=None,
+        ),
+        corrects=corrects,
+    )
+
+
+async def test_the_journal_says_which_identification_replaced_a_conclusion(
+    journal_file: Path,
+) -> None:
+    """A segue the overrun check caught reaches the sinks as a correction and
+    as no boundary of its own, so without the flag the journal shows a track
+    change as a bare identification."""
+    dispatcher = EventDispatcher([])
+
+    await dispatcher.dispatch(_identified(corrects=False))
+    await dispatcher.dispatch(_identified(corrects=True))
+
+    journal.close()
+    written = [json.loads(line) for line in journal_file.read_text().splitlines()]
+    assert [
+        entry.get("corrects")
+        for entry in written
+        if entry["kind"] == "event.dispatched"
+    ] == [False, True]
