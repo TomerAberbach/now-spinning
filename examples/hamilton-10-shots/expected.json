@@ -1,0 +1,151 @@
+{
+  "events": [
+    {
+      "t": 512.1,
+      "event": "playback_started"
+    },
+    {
+      "t": 523.5,
+      "event": "track_started"
+    },
+    {
+      "t": 535.6,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Alexander Hamilton"
+    },
+    {
+      "t": 759.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 759.4,
+      "event": "track_started"
+    },
+    {
+      "t": 759.4,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "My Shot"
+    },
+    {
+      "t": 1092.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 1092.0,
+      "event": "track_started"
+    },
+    {
+      "t": 1092.0,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "The Schuyler Sisters"
+    },
+    {
+      "t": 1278.2,
+      "event": "track_ended"
+    },
+    {
+      "t": 1278.2,
+      "event": "track_started"
+    },
+    {
+      "t": 1278.2,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "You\u2019ll Be Back"
+    },
+    {
+      "t": 1486.1,
+      "event": "track_ended"
+    },
+    {
+      "t": 1486.1,
+      "event": "track_started"
+    },
+    {
+      "t": 1486.1,
+      "event": "track_identified",
+      "track": "A5",
+      "title": "Satisfied"
+    },
+    {
+      "t": 1824.6,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1836.6,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1851.7,
+      "event": "playback_started"
+    },
+    {
+      "t": 1868.6,
+      "event": "track_started"
+    },
+    {
+      "t": 1880.7,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Wait For It"
+    },
+    {
+      "t": 2058.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 2058.0,
+      "event": "track_started"
+    },
+    {
+      "t": 2058.0,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "What\u2019d I Miss"
+    },
+    {
+      "t": 2305.3,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "The Room Where It Happens",
+      "corrects": true
+    },
+    {
+      "t": 2621.2,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "One Last Time",
+      "corrects": true
+    },
+    {
+      "t": 2910.3,
+      "event": "track_ended"
+    },
+    {
+      "t": 2910.3,
+      "event": "track_started"
+    },
+    {
+      "t": 2910.3,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "Who Lives, Who Dies, Who Tells Your Story"
+    },
+    {
+      "t": 3133.7,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 3145.7,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 4,
+  "final_state": "idle"
+}
