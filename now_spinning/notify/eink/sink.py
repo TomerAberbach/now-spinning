@@ -88,6 +88,12 @@ class RefreshPolicy:
     # never lands within this, show the unknown-track screen so it isn't stuck
     # there forever.
     unidentified_grace_s: float = 60
+    # How long a side ending is held for the playback ending behind it, which
+    # carries the fact and the record to put on next. A run-out takes about
+    # twelve seconds to settle to idle, and this has to outlast that or the
+    # panel flashes to a bare end-of-side screen and flashes again to the
+    # same screen filled in.
+    side_ending_grace_s: float = 25
     # How long the end-of-side screen stands before the panel is allowed to
     # blank. The run-out settles to idle within seconds, long enough to notice
     # the screen but not to read it, and it is the one screen asking someone
@@ -343,6 +349,13 @@ class EinkSink(EventSink):
         driven.
         """
         job = self._queue.popleft() if self._queue else None
+        if isinstance(job, Blank) and (held := self._held_side_ending()) is not None:
+            # The ending behind the side ending had nothing to add to it, so
+            # what was held back is what to draw. The blank goes back on the
+            # queue and waits behind it, like the one that follows any
+            # screen asking to be read.
+            self._queue.appendleft(job)
+            job = held
         while job is not None and self._queue and _supersedes(self._queue[0], job):
             # The screen behind it is the same one with more on it, and a
             # refresh is seconds of flashing SPI. Draw the later one only.
@@ -351,9 +364,10 @@ class EinkSink(EventSink):
             self._current = _Timed(job, self._clock())
             drew = await self._paint(job)
         elif (deferred := self._deferred) is not None and self._elapsed_since(
-            deferred.at, self._policy.unidentified_grace_s
+            deferred.at, self._deferred_grace_s(deferred.screen)
         ):
-            # Identification never landed: show the unknown-track screen.
+            # Nothing came to complete it: show what was held back, whether
+            # that is the unknown-track screen or a bare side ending.
             drew = await self._paint(deferred.screen, force=True)
         elif (blanking := self._blanking) is not None and not self._still_standing():
             # The standing screen has stood long enough; let it go.
@@ -383,10 +397,10 @@ class EinkSink(EventSink):
             self._asleep = False  # a refresh wakes the panel
 
     def _wake_interval(self) -> float | None:
-        if self._deferred is not None:
-            # Wake to show the unknown-track screen when the grace elapses.
-            elapsed = self._clock() - self._deferred.at
-            return max(0.0, self._policy.unidentified_grace_s - elapsed)
+        if (deferred := self._deferred) is not None:
+            # Wake to draw what was held back when its grace elapses.
+            elapsed = self._clock() - deferred.at
+            return max(0.0, self._deferred_grace_s(deferred.screen) - elapsed)
         if self._blanking is not None:
             # Wake to blank the panel when the standing screen's hold runs out.
             until = self._standing_until() or 0.0
@@ -447,6 +461,25 @@ class EinkSink(EventSink):
         if progress.elapsed_ms < progress.duration_ms * _BAR_DONE_FRACTION:
             return False
         return await self._paint(replace(card, progress=progress.completed()))
+
+    def _held_side_ending(self) -> Screen | None:
+        """The side ending waiting for the playback ending behind it, if one
+        is waiting.
+
+        Only that one is drawn by a blank arriving. An unidentified track
+        held through a needle that came up again is a screen about a record
+        nobody is holding, and the blank is the right end to it.
+        """
+        deferred = self._deferred
+        if deferred is None or not _is_end_of_side(deferred.screen):
+            return None
+        return deferred.screen
+
+    def _deferred_grace_s(self, screen: Screen) -> float:
+        """How long the panel waits before drawing what it held back."""
+        if _is_end_of_side(screen):
+            return self._policy.side_ending_grace_s
+        return self._policy.unidentified_grace_s
 
     def _standing_until(self) -> float | None:
         """When the screen the panel holds may be let go, or None where it is
@@ -589,11 +622,16 @@ def _supersedes(newer: Screen, older: Screen) -> bool:
     """Whether the newer screen replaces the older rather than following it.
 
     Only a status screen replacing the same status screen, which is what the
-    end of a record produces: the side ending draws it, and the ending
-    behind it draws the same screen with the record to play next added. A
+    end of a record produces: the side ending holds it back, and the ending
+    behind it carries the same screen with the record to play next added. A
     blank never supersedes, or a needle lifted promptly would take the end
     of side down with it before anyone read it.
+
+    A held screen is compared as what it holds, so an ending that arrives
+    before the worker has turned needs no hold at all.
     """
+    if isinstance(older, Held) and older.fallback is not None:
+        older = older.fallback
     return (
         isinstance(newer, Status)
         and isinstance(older, Status)

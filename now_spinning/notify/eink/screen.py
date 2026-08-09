@@ -189,7 +189,12 @@ def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
         case TrackStarted():
             return Held(Status(StatusKind.UNIDENTIFIED, context))
         case TrackEnded(side_ended=True):
-            return Status(StatusKind.END_OF_SIDE, context)
+            # Held, because the ending behind this one carries what to put on
+            # next and what the side was worth saying about, and the run-out
+            # takes a dozen seconds to settle to idle before it arrives.
+            # Drawing this one on the way would flash twice and leave the
+            # screen someone is meant to act on incomplete in between.
+            return Held(Status(StatusKind.END_OF_SIDE, context))
         case TrackEnded():
             return Held()
         case PlaybackStarted():
@@ -197,10 +202,10 @@ def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
         case PlaybackEnded(play_next=play_next, fact=fact) if (
             play_next is not None or fact is not None
         ):
-            # The needle is up and there is something to add: the same
-            # end-of-side screen the ending before this one drew, with what
-            # to put on next, a fact about the record, or both. The panel
-            # supersedes the one behind it rather than flashing twice.
+            # The needle is up and there is something to add: the
+            # end-of-side screen the side ending held back, with what to put
+            # on next, a fact about the record, or both. It is the whole of
+            # what the panel draws for the ending, in one refresh.
             return Status(
                 StatusKind.END_OF_SIDE,
                 context,

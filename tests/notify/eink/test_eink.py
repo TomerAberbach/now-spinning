@@ -30,6 +30,7 @@ from now_spinning.notify.eink.render import Frame, Renderer
 from now_spinning.notify.eink.screen import (
     Blank,
     Card,
+    Held,
     LastPlayed,
     PlayNext,
     Screen,
@@ -140,8 +141,15 @@ def progress_strip(frame: Frame) -> Strip:
 
 
 def screen(state: TurntableState, previous: PlaybackEvent | None = None) -> Screen:
-    """The screen a status event parses to, given what played before it."""
-    return screen_for(status_event(state), last_played_of(previous))
+    """The screen a status event puts on the panel, given what played before it.
+
+    A side ending is held back for the ending behind it to complete, so what
+    reaches the panel is what the hold carries.
+    """
+    drawn = screen_for(status_event(state), last_played_of(previous))
+    if isinstance(drawn, Held) and drawn.fallback is not None:
+        return drawn.fallback
+    return drawn
 
 
 def painted(sink: EinkSink) -> Screen:
@@ -826,7 +834,10 @@ async def test_anti_burn_in_redraws_what_is_on_screen_not_the_latest_event() -> 
 
 
 async def test_a_gap_does_not_cost_the_run_out_screen_its_last_track() -> None:
-    sink = sink_with(FakeDisplay())
+    clock = Clock()
+    sink = sink_with(
+        FakeDisplay(), policy=RefreshPolicy(side_ending_grace_s=5), clock=clock
+    )
 
     # playing → silence → run_out_groove: only playing events carry context, so
     # the run-out's immediate predecessor is the contextless gap.
@@ -836,6 +847,9 @@ async def test_a_gap_does_not_cost_the_run_out_screen_its_last_track() -> None:
         status_event(TurntableState.SILENCE),
         status_event(TurntableState.RUN_OUT_GROOVE),
     )
+    # Nothing came to complete the side ending, so its grace is what draws it.
+    clock.advance(5)
+    await sink.step()
 
     assert shown_status(sink).last == _LAST
 
@@ -888,7 +902,9 @@ async def test_the_panel_blanks_once_the_end_of_side_hold_elapses() -> None:
     assert painted(sink) == screen(TurntableState.IDLE)
 
 
-async def test_a_record_going_on_replaces_the_end_of_side_screen_at_once() -> None:
+async def test_a_side_flipped_at_once_never_costs_a_flash_to_say_it_ended() -> None:
+    """The side ending is held for the ending behind it, and a needle down is
+    what arrived instead: the screen it was holding is one nobody needs."""
     display = FakeDisplay()
     sink = sink_with(display)
 
@@ -896,11 +912,10 @@ async def test_a_record_going_on_replaces_the_end_of_side_screen_at_once() -> No
         sink,
         playing_event(),
         status_event(TurntableState.RUN_OUT_GROOVE),
-        # The side was flipped well inside the hold: nothing waits on it.
         status_event(TurntableState.NEEDLE_DOWN),
     )
 
-    assert len(display.full) == 3
+    assert len(display.full) == 2  # the track, then the needle down
     assert painted(sink) == screen(TurntableState.NEEDLE_DOWN, playing_event())
 
 
@@ -1161,12 +1176,15 @@ async def test_a_static_screen_sleeps_after_the_grace_period() -> None:
 async def test_a_held_blank_is_not_dropped_by_the_worker() -> None:
     display = FakeDisplay()
     sink = EinkSink(
-        EinkConfig(), display=display, policy=RefreshPolicy(end_of_side_hold_s=0.2)
+        EinkConfig(),
+        display=display,
+        policy=RefreshPolicy(end_of_side_hold_s=0.2, side_ending_grace_s=0.1),
     )
 
     await sink.start()
     try:
         await sink.handle(status_event(TurntableState.RUN_OUT_GROOVE))
+        # Nothing follows it, so its own grace is what draws it.
         assert await _wait(lambda: len(display.full) == 1)
         await sink.handle(status_event(TurntableState.IDLE))
         # Nothing more arrives: the wake interval alone has to release the blank.
@@ -1735,6 +1753,25 @@ async def test_a_finished_record_names_the_next_one_under_what_just_played() -> 
     assert shown.last == _LAST
 
 
+async def test_a_side_ending_waits_for_the_ending_a_run_out_puts_behind_it() -> None:
+    """A run-out takes a dozen seconds to settle to idle, so the two arrive
+    steps apart rather than together. Drawing the first on the way flashed
+    to a bare end-of-side screen and flashed again to the same screen
+    filled in, and left the one someone acts on incomplete in between."""
+    display = FakeDisplay()
+    clock = Clock()
+    sink = sink_with(display, policy=RefreshPolicy(side_ending_grace_s=25), clock=clock)
+
+    await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
+    assert len(display.full) == 1  # the track alone: the panel holds it
+
+    clock.advance(12)
+    await show(sink, _suggested())
+
+    assert len(display.full) == 2
+    assert shown_status(sink).play_next == PLAY_NEXT
+
+
 async def test_the_end_of_side_screen_is_drawn_once_rather_than_twice() -> None:
     """The two arrive within a step of each other, and the second is the
     first with one line added. Two refreshes would flash for nothing."""
@@ -1760,7 +1797,8 @@ async def test_a_blank_never_supersedes_the_screen_in_front_of_it() -> None:
     await sink.step()
     await sink.handle(status_event(TurntableState.RUN_OUT_GROOVE))
     await sink.handle(status_event(TurntableState.IDLE))
-    await sink.step()
+    await sink.step()  # the side ending, held for whatever follows it
+    await sink.step()  # the blank, which draws it instead of clearing it
 
     assert shown_status(sink).kind is StatusKind.END_OF_SIDE
 
