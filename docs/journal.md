@@ -292,24 +292,37 @@ without reaching Discogs.
 
 ### Output
 
-| kind                                       | level   | payload                                                                  |
-| ------------------------------------------ | ------- | ------------------------------------------------------------------------ |
-| `event.dispatched`                         | info    | `event`, `at`, `track_position`, `track_title`, `side_ended`, `corrects` |
-| `sink.failed`                              | error   | `sink`, `phase`, `error`                                                 |
-| `webhook.posted`                           | debug   | `event`, `attempt`                                                       |
-| `webhook.dropped`                          | warning | `event`, `attempts`                                                      |
-| `eink.unavailable`                         | warning | `driver`                                                                 |
-| `eink.painted`                             | debug   | `screen`, `refresh`, `woke`                                              |
-| `eink.slept`                               | debug   | —                                                                        |
-| `eink.render_failed` / `eink.panel_failed` | error   | `error`                                                                  |
-| `eink.unshaped_text`                       | warning | —                                                                        |
-| `eink.cs_unparkable`                       | debug   | —                                                                        |
-| `eink.close_skipped`                       | warning | `waited_s`                                                               |
-| `service.notify_failed`                    | debug   | `error`                                                                  |
+| kind                                       | level   | payload                                                                                       |
+| ------------------------------------------ | ------- | --------------------------------------------------------------------------------------------- |
+| `event.dispatched`                         | info    | `event`, `at`, `track_position`, `track_title`, `side_ended`, `corrects`                      |
+| `sink.failed`                              | error   | `sink`, `phase`, `error`                                                                      |
+| `webhook.posted`                           | debug   | `event`, `attempt`                                                                            |
+| `webhook.dropped`                          | warning | `event`, `attempts`                                                                           |
+| `eink.unavailable`                         | warning | `driver`                                                                                      |
+| `eink.painted`                             | debug   | `screen`, `refresh`, `woke`                                                                   |
+| `eink.slept`                               | debug   | —                                                                                             |
+| `eink.render_failed` / `eink.panel_failed` | error   | `error`                                                                                       |
+| `eink.unshaped_text`                       | warning | —                                                                                             |
+| `eink.cs_unparkable`                       | debug   | —                                                                                             |
+| `eink.close_skipped`                       | warning | `waited_s`                                                                                    |
+| `service.notify_failed`                    | debug   | `error`                                                                                       |
+| `history.recorded`                         | debug   | `path`, `seconds`, `artist`, `title`, `position`                                              |
+| `history.corrected`                        | info    | `path`, `found`, `artist`, `title`, `position`                                                |
+| `recommend.suggested`                      | info    | `release_id`, `artist`, `title`, `affinity`, `shared`, `last_played`, `observed`, `held_back` |
+| `recommend.nothing`                        | debug   | —                                                                                             |
+| `facts.told`                               | info    | `text`, `shape`, `group`, `passed_over`                                                       |
+| `facts.nothing`                            | debug   | —                                                                                             |
+| `facts.place_unresolved`                   | debug   | `company`                                                                                     |
 
 `event.dispatched` is what the sinks received; `state.transition` is what the
 machine produced. They differ whenever a gap or run-out is held, so both are
 recorded.
+
+`facts.told`'s `passed_over` is every other shape that fired, with its group, in
+the order the ranking put them. The ranking prefers the group used least
+recently and then the rarest shape, so a count of what fired says nothing about
+whether a rotation worked: two facts from one group in a row is a failure only
+if another group had something to say.
 
 `corrects` marks the one break in the ordinary sequence of events: an
 identification that replaced an earlier conclusion rather than naming the track
