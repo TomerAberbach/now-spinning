@@ -1177,6 +1177,9 @@ class EinkPainted(Entry):
     kind = "eink.painted"
     level = logging.DEBUG
     screen: str  # card | status | blank, and a status's kind
+    # The refresh the panel made, not the one it was asked for: a panel that
+    # cannot refresh in part right now flashes instead, and a journal calling
+    # that a partial leaves a flash nobody reading it can account for.
     refresh: str  # full | partial
     # Whether the panel was asleep until this refresh, which is what makes a
     # full one clear the screen to white before it draws.

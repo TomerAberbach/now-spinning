@@ -585,11 +585,16 @@ class EinkSink(EventSink):
             and _bar_grew(screen, shown)
             and self._partials < self._policy.max_partials
         ):
-            await to_thread(self._panel.render_partial, image, strip)
-            self._partials += 1
+            # What the panel drove, not what it was asked for: a panel that
+            # cannot refresh in part right now flashes instead, and a journal
+            # calling that a partial leaves a flash nobody can account for.
+            in_part = await to_thread(self._panel.render_partial, image, strip)
+            self._partials = self._partials + 1 if in_part else 0
             journal.write(
                 entries.EinkPainted(
-                    screen=_screen_name(screen), refresh="partial", woke=woke
+                    screen=_screen_name(screen),
+                    refresh="partial" if in_part else "full",
+                    woke=woke,
                 )
             )
         else:

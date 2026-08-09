@@ -318,6 +318,11 @@ panel blanks the screen to white before it draws. Someone watching sees a blank
 where an ordinary frame flashes, and without these two the journal shows the
 same run of `eink.painted` either way.
 
+`refresh` is what the panel drove, not what the sink asked for. A panel that
+cannot refresh in part right now, one woken from sleep or turned a quarter turn,
+draws the frame in full instead. Recording the request would leave a flash
+nobody reading the journal could account for.
+
 ## Secrets
 
 The `config` snapshot on `session.started` omits the `secrets` section.

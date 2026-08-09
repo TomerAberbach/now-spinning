@@ -183,7 +183,15 @@ class Display(ABC):
     def render_full(self, image: Image) -> None: ...
 
     @abstractmethod
-    def render_partial(self, image: Image, strip: Strip) -> None: ...
+    def render_partial(self, image: Image, strip: Strip) -> bool:
+        """Refresh the strip alone, and answer whether that is what happened.
+
+        A panel that cannot refresh in part right now draws the frame in
+        full instead, and says so. The caller journals the refresh the panel
+        made rather than the one it asked for, and a flash nobody can
+        account for is what an account of the request alone leaves behind.
+        """
+        ...
 
     @abstractmethod
     def clear(self) -> None: ...
@@ -217,16 +225,16 @@ class RotatedDisplay(Display):
     def render_full(self, image: Image) -> None:
         self._panel.render_full(self._turned(image))
 
-    def render_partial(self, image: Image, strip: Strip) -> None:
+    def render_partial(self, image: Image, strip: Strip) -> bool:
         turned = self._turned(image)
         if self._degrees == 0:
-            self._panel.render_partial(turned, strip)
-        elif self._degrees == 180:
-            self._panel.render_partial(
+            return self._panel.render_partial(turned, strip)
+        if self._degrees == 180:
+            return self._panel.render_partial(
                 turned, Strip(self.height - strip.bottom, self.height - strip.top)
             )
-        else:
-            self._panel.render_full(turned)
+        self._panel.render_full(turned)
+        return False
 
     def clear(self) -> None:
         self._panel.clear()
@@ -382,10 +390,10 @@ class WaveshareDisplay(Display):
             self._epd.send_command(command)
             self._epd.send_data2(flattened)
 
-    def render_partial(self, image: Image, strip: Strip) -> None:
+    def render_partial(self, image: Image, strip: Strip) -> bool:
         if not self._partial_armed:
             self.render_full(image)
-            return
+            return False
         y0, y1 = strip.top, strip.bottom
         self._wake_bus()
         epd = self._epd
@@ -396,6 +404,7 @@ class WaveshareDisplay(Display):
         epd.send_command(0x24)  # write the strip's rows to the new-image bank
         epd.send_data2(buffer[y0 * stride : y1 * stride])
         epd.TurnOnDisplay_Part()
+        return True
 
     def _address_strip(self, y0: int, y1: int) -> None:
         """Point the panel's RAM window and cursor at the strip's rows.

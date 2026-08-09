@@ -173,21 +173,32 @@ def elapsed_ms(screen: Screen) -> int:
 
 
 class FakeDisplay(Display):
-    """A Display that records full/partial refreshes and teardown."""
+    """A Display that records full/partial refreshes and teardown.
 
-    def __init__(self, width: int = 480, height: int = 320):
+    ``refuses_partials`` stands in for a panel that cannot refresh in part
+    right now, which draws the frame in full and says so.
+    """
+
+    def __init__(
+        self, width: int = 480, height: int = 320, *, refuses_partials: bool = False
+    ):
         self.width = width
         self.height = height
         self.full: list[Image] = []
         self.partial: list[tuple[Image, Strip]] = []
         self.slept = 0
         self.closed = False
+        self._refuses_partials = refuses_partials
 
     def render_full(self, image: Image) -> None:
         self.full.append(image)
 
-    def render_partial(self, image: Image, strip: Strip) -> None:
+    def render_partial(self, image: Image, strip: Strip) -> bool:
+        if self._refuses_partials:
+            self.render_full(image)
+            return False
         self.partial.append((image, strip))
+        return True
 
     def clear(self) -> None:
         pass
@@ -1155,6 +1166,26 @@ async def test_the_journal_says_the_panel_slept_and_which_frame_woke_it(
     assert [
         (entry["kind"], entry.get("woke")) for entry in journaled(journal_file)
     ] == [("eink.painted", False), ("eink.slept", None), ("eink.painted", True)]
+
+
+async def test_the_journal_says_the_refresh_the_panel_made_not_the_one_asked_for(
+    journal_file: Path,
+) -> None:
+    """A panel that cannot refresh in part flashes instead, and a journal
+    calling that a partial leaves a flash nobody reading it can account for."""
+    display = FakeDisplay(refuses_partials=True)
+    clock = Clock()
+    sink = sink_with(display, clock=clock)
+
+    await show(sink, playing_event())
+    clock.advance(EinkConfig().min_progress_refresh_s)
+    await sink.step()  # a bar tick: asked for in part, drawn in full
+
+    assert display.partial == []
+    assert [entry.get("refresh") for entry in journaled(journal_file)] == [
+        "full",
+        "full",
+    ]
 
 
 async def test_a_static_screen_sleeps_after_the_grace_period() -> None:
