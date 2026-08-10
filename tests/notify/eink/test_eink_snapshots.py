@@ -9,11 +9,12 @@ tests/notify/eink/test_eink_snapshots.py``, which also prunes the goldens that
 are no longer rendered.
 
 "What the panel shows" comes from parsing each event into its screen exactly as
-the sink does (so the ones that hold the panel — silence, pre-identify frames —
-are skipped here as they are on hardware), plus one frame every couple of
-minutes of a playing track so the bar's advance is captured too. A small pixel
-tolerance absorbs sub-pixel font rasterisation across machines while still
-catching layout regressions.
+the sink does. A screen that holds the panel is skipped here as it is on
+hardware, until something resolves the hold: a gap and a pre-identify frame
+reach the panel in none of these sessions, while a side ending is drawn by the
+blank behind it. Add one frame every couple of minutes of a playing track, so
+the bar's advance is captured too. A small pixel tolerance absorbs sub-pixel
+font rasterisation across machines while still catching layout regressions.
 """
 
 from __future__ import annotations
@@ -33,7 +34,15 @@ from now_spinning.config import EinkConfig
 from now_spinning.journal.example import Example
 from now_spinning.journal.example import load as load_example
 from now_spinning.notify.eink.render import Renderer
-from now_spinning.notify.eink.screen import Card, Held, bar, screen_for
+from now_spinning.notify.eink.screen import (
+    Blank,
+    Card,
+    Held,
+    Screen,
+    bar,
+    is_end_of_side,
+    screen_for,
+)
 from now_spinning.notify.sinks import EventSink
 from now_spinning.playback import PlaybackEnded, PlaybackEvent, TrackIdentified
 from now_spinning.replay import Clock, drive
@@ -94,6 +103,10 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
     # What a status screen names as last played: the last track named stands
     # until another is, exactly as the sink remembers it.
     context = None
+    # A screen held back, and the label it would carry. A track that has not
+    # identified yet is dropped where it does, so it reaches the panel in no
+    # session here. A side ending is drawn by the blank behind it.
+    holding: tuple[str, Screen] | None = None
     for i, (event, previous, t) in enumerate(captured):
         if isinstance(event, TrackIdentified):
             context = last_played_of(event)
@@ -101,7 +114,18 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
             context = None
         screen = screen_for(event, context)
         if isinstance(screen, Held):
-            continue  # the panel keeps what it has; nothing new is drawn
+            holding = (
+                None
+                if screen.fallback is None
+                else (_desc(event, previous), screen.fallback)
+            )
+            continue  # the panel keeps what it has until something resolves it
+        if holding is not None:
+            held_desc, held = holding
+            holding = None
+            if is_end_of_side(held) and isinstance(screen, Blank):
+                yield f"{n:03d}__{held_desc}", renderer.frame(held).image
+                n += 1
         desc = _desc(event, previous)
         yield f"{n:03d}__{desc}", renderer.frame(screen).image
         n += 1

@@ -44,9 +44,9 @@ from .screen import (
     LastPlayed,
     Screen,
     Status,
-    StatusKind,
     bar,
     content_key,
+    is_end_of_side,
     last_played,
     screen_for,
     signature,
@@ -471,13 +471,13 @@ class EinkSink(EventSink):
         nobody is holding, and the blank is the right end to it.
         """
         deferred = self._deferred
-        if deferred is None or not _is_end_of_side(deferred.screen):
+        if deferred is None or not is_end_of_side(deferred.screen):
             return None
         return deferred.screen
 
     def _deferred_grace_s(self, screen: Screen) -> float:
         """How long the panel waits before drawing what it held back."""
-        if _is_end_of_side(screen):
+        if is_end_of_side(screen):
             return self._policy.side_ending_grace_s
         return self._policy.unidentified_grace_s
 
@@ -494,7 +494,7 @@ class EinkSink(EventSink):
             return None
         if _asks_for_a_record(painted.screen):
             return painted.at + self._policy.play_next_hold_s
-        if _is_end_of_side(painted.screen):
+        if is_end_of_side(painted.screen):
             return painted.at + self._policy.end_of_side_hold_s
         return None
 
@@ -612,10 +612,6 @@ def _screen_name(screen: Drawable) -> str:
     if isinstance(screen, Status):
         return f"status:{screen.kind.value}"
     return "card" if isinstance(screen, Card) else "blank"
-
-
-def _is_end_of_side(screen: Screen) -> bool:
-    return isinstance(screen, Status) and screen.kind is StatusKind.END_OF_SIDE
 
 
 def _asks_for_a_record(screen: Screen) -> bool:

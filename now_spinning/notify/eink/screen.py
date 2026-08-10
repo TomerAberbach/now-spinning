@@ -227,6 +227,18 @@ def bar(screen: Screen) -> Progress | None:
     return screen.progress if isinstance(screen, Card) else None
 
 
+def is_end_of_side(screen: Screen | None) -> bool:
+    """Whether the screen is the one asking someone to get up and flip.
+
+    It is the one screen a hold always resolves to. A track that never
+    identifies is held on the chance it will, and is dropped where it does,
+    but a side that ended stays ended: the ending behind it fills the screen
+    in, a blank draws it rather than clearing it, and the grace draws it bare.
+    So whoever models what a hold comes to has to know which one it is.
+    """
+    return isinstance(screen, Status) and screen.kind is StatusKind.END_OF_SIDE
+
+
 def content_key(screen: Screen) -> Screen:
     """Everything the screen shows except how far the bar has run, so ticks of
     one track share a key (partial refresh) while a track or state change
