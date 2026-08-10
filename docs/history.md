@@ -89,10 +89,12 @@ nothing on the record could be identified, the case a `listen` cannot cover.
 
 `now_spinning.notify.history.read` answers the two questions the app itself
 asks: when each record was last played, and the earliest moment the history
-holds anything. That second one is what a record with no line of its own is
-measured against, since such a record was not necessarily never played. It was
-played where nothing was watching, or not at all, and the history cannot tell
-those apart.
+holds anything. How often a record has gone on is counted from its `playback`
+lines, never from its `listen` lines: a listen is a track, so counting those
+answers how many tracks a record has as much as how often anyone puts it on.
+That second one is what a record with no line of its own is measured against,
+since such a record was not necessarily never played. It was played where
+nothing was watching, or not at all, and the history cannot tell those apart.
 
 **Decide what counts as a listen yourself.** A line records how long the track
 ran and the duration the release publishes, and no more. A track cut short and

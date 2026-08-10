@@ -26,7 +26,7 @@ _COLD_MONTHS = 3
 # how many plays the favoured side needs before the ratio means anything.
 # Two against one clears the ratio and is a coin landing the same way twice.
 _LOPSIDED = 2
-_MIN_SIDE_LISTENS = 3
+_MIN_SIDE_PLAYBACKS = 3
 
 
 def _side_history(
@@ -68,7 +68,7 @@ def side_imbalance(context: Context) -> str | None:
     if seen is None or window is None:
         return None
     here, ahead = seen
-    if not here or not ahead or len(here) < _MIN_SIDE_LISTENS:
+    if not here or not ahead or len(here) < _MIN_SIDE_PLAYBACKS:
         return None
     if len(here) < _LOPSIDED * len(ahead):
         return None

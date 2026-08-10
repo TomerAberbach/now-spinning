@@ -22,23 +22,31 @@ from typing import Any, cast
 
 @dataclass(frozen=True)
 class Played:
-    """Every time the history saw one record play, oldest first.
+    """Every time the history saw one record go on, oldest first.
+
+    One moment per playback, which is a needle drop through to the turntable
+    going idle: roughly a side. Not one per listen, though the history holds
+    far more of those. A listen is a track, so counting them answers how
+    many tracks a record has as much as how often it goes on, and every
+    question here is about how often it goes on. Counting listens said a
+    six-track record played once had played six times, ranked a twelve-track
+    record above it on one play each, and measured the gap since it last
+    went on between two tracks of the same side.
 
     The moments themselves rather than a count and a latest, because when
     in the day a record gets played is a question about all of them.
 
-    ``sides`` splits the same moments by which side they were on, for the
+    ``sides`` splits the same moments by which side was playing, for the
     questions about one face of a record rather than the record: which side
-    goes on more often, and how long it has been since the other one did.
-    A listen the history could not place on a side is in ``at`` and in no
-    side.
+    goes on more often, and how long it has been since the other one did. A
+    playback nothing identified a side on is in ``at`` and in no side.
     """
 
     at: tuple[datetime, ...]
     sides: Mapping[str, tuple[datetime, ...]] = field(default_factory=lambda: {})
 
     @property
-    def listens(self) -> int:
+    def playbacks(self) -> int:
         return len(self.at)
 
     @property
@@ -71,8 +79,8 @@ class History:
         played = self.records.get(release_id)
         return played.last_at if played else None
 
-    def listens(self) -> Iterator[tuple[int, datetime]]:
-        """Every listen the history holds, as the record and when it played."""
+    def plays(self) -> Iterator[tuple[int, datetime]]:
+        """Every playback the history holds, as the record and when it went on."""
         for release_id, played in self.records.items():
             for at in played.at:
                 yield release_id, at
@@ -107,7 +115,7 @@ def read(directory: Path) -> History:
             suggested[release_id] = max(
                 started_at, suggested.get(release_id, started_at)
             )
-        elif kind == "listen":
+        elif kind == "playback":
             played.setdefault(release_id, []).append(started_at)
             side = _side(line)
             if side:
@@ -159,11 +167,8 @@ def _release_id(line: dict[str, Any]) -> int | None:
 
 
 def _side(line: dict[str, Any]) -> str | None:
-    """Which side a listen was on, where the line places it on one."""
-    track = line.get("track")
-    if not isinstance(track, dict):
-        return None
-    side = cast("dict[str, Any]", track).get("side")
+    """Which side a playback was of, where anything named one."""
+    side = line.get("side")
     return side if isinstance(side, str) and side else None
 
 

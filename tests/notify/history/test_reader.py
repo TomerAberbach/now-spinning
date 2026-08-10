@@ -10,11 +10,24 @@ from now_spinning.notify.history import read
 AT = datetime(2026, 8, 8, 20, 14, 0, tzinfo=UTC)
 
 
-def listen(
-    *, at: str, release_id: int | None = 12345, kind: str = "listen"
+def played(
+    *, at: str, release_id: int | None = 12345, side: str | None = None
 ) -> dict[str, Any]:
+    """A playback line: one time a record went on."""
     release = None if release_id is None else {"discogs_id": release_id}
-    return {"v": 1, "kind": kind, "started_at": at, "release": release}
+    return {
+        "v": 1,
+        "kind": "playback",
+        "started_at": at,
+        "release": release,
+        "side": side,
+    }
+
+
+def listen(*, at: str, release_id: int | None = 12345) -> dict[str, Any]:
+    """A listen line: one track of one of those playbacks."""
+    release = None if release_id is None else {"discogs_id": release_id}
+    return {"v": 1, "kind": "listen", "started_at": at, "release": release}
 
 
 def written(directory: Path, month: str, *lines: dict[str, Any] | str) -> Path:
@@ -37,24 +50,24 @@ def test_an_unwritten_history_is_empty_rather_than_missing(tmp_path: Path) -> No
     assert history.records == {}
 
 
-def test_a_record_is_last_played_at_its_latest_listen(tmp_path: Path) -> None:
+def test_a_record_is_last_played_when_it_last_went_on(tmp_path: Path) -> None:
     written(
         tmp_path,
         "2026-07",
-        listen(at="2026-07-02T20:00:00Z"),
-        listen(at="2026-07-09T21:00:00Z"),
+        played(at="2026-07-02T20:00:00Z"),
+        played(at="2026-07-09T21:00:00Z"),
     )
 
     history = read(tmp_path)
 
     assert history.last_played(12345) == datetime(2026, 7, 9, 21, tzinfo=UTC)
-    assert history.records[12345].listens == 2
+    assert history.records[12345].playbacks == 2
 
 
 def test_a_record_the_history_never_saw_was_played_at_no_moment(
     tmp_path: Path,
 ) -> None:
-    written(tmp_path, "2026-07", listen(at="2026-07-02T20:00:00Z"))
+    written(tmp_path, "2026-07", played(at="2026-07-02T20:00:00Z"))
 
     history = read(tmp_path)
 
@@ -62,8 +75,8 @@ def test_a_record_the_history_never_saw_was_played_at_no_moment(
 
 
 def test_months_are_read_together(tmp_path: Path) -> None:
-    written(tmp_path, "2026-07", listen(at="2026-07-31T20:00:00Z"))
-    written(tmp_path, "2026-08", listen(at="2026-08-01T20:00:00Z", release_id=999))
+    written(tmp_path, "2026-07", played(at="2026-07-31T20:00:00Z"))
+    written(tmp_path, "2026-08", played(at="2026-08-01T20:00:00Z", release_id=999))
 
     history = read(tmp_path)
 
@@ -76,7 +89,7 @@ def test_the_history_begins_at_the_earliest_thing_it_holds(tmp_path: Path) -> No
     written(
         tmp_path,
         "2026-07",
-        listen(at="2026-07-04T09:00:00Z", kind="playback", release_id=None),
+        played(at="2026-07-04T09:00:00Z", release_id=None),
         listen(at="2026-07-04T09:02:00Z"),
     )
 
@@ -85,10 +98,10 @@ def test_the_history_begins_at_the_earliest_thing_it_holds(tmp_path: Path) -> No
     assert history.began_at == datetime(2026, 7, 4, 9, tzinfo=UTC)
 
 
-def test_a_track_nothing_identified_dates_the_history_and_nothing_else(
+def test_a_side_nothing_identified_dates_the_history_and_nothing_else(
     tmp_path: Path,
 ) -> None:
-    written(tmp_path, "2026-07", listen(at="2026-07-04T09:00:00Z", release_id=None))
+    written(tmp_path, "2026-07", played(at="2026-07-04T09:00:00Z", release_id=None))
 
     history = read(tmp_path)
 
@@ -104,24 +117,32 @@ def test_a_torn_last_line_costs_the_line_and_not_the_archive(
     written(
         tmp_path,
         "2026-07",
-        listen(at="2026-07-02T20:00:00Z"),
-        '{"v": 1, "kind": "listen", "started_a',
+        played(at="2026-07-02T20:00:00Z"),
+        '{"v": 1, "kind": "playback", "started_a',
     )
 
     history = read(tmp_path)
 
-    assert history.records[12345].listens == 1
+    assert history.records[12345].playbacks == 1
 
 
-def test_a_playback_line_is_not_a_listen(tmp_path: Path) -> None:
-    """A side counts once per track played, not once more for the side."""
+def test_a_record_is_counted_once_a_side_rather_than_once_a_track(
+    tmp_path: Path,
+) -> None:
+    """Counting the tracks answers how many a record has as much as how
+    often it goes on, and everything asked here is the second question."""
     written(
         tmp_path,
         "2026-07",
-        listen(at="2026-07-02T20:00:00Z", kind="playback"),
+        played(at="2026-07-02T20:00:00Z", side="A"),
         listen(at="2026-07-02T20:01:00Z"),
+        listen(at="2026-07-02T20:06:00Z"),
+        listen(at="2026-07-02T20:12:00Z"),
     )
 
     history = read(tmp_path)
 
-    assert history.records[12345].listens == 1
+    assert history.records[12345].playbacks == 1
+    assert history.records[12345].on_side("A") == (
+        datetime(2026, 7, 2, 20, tzinfo=UTC),
+    )

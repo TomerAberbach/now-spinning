@@ -50,11 +50,11 @@ Unrated ranks between a 3 and a 4, since an unrated record is one you have not
 said anything about rather than one you dislike.
 
 **What usually plays at this hour**, among records nothing above separates.
-Every listen within three hours of now, on any day, counted by how the records
-were filed: if two thirds of what plays around nine in the evening is filed
-under Jazz, a jazz record scores two thirds here. It reads the hour in your own
-timezone, and it decides nothing until the history has months in it, which is
-why it sits this far down.
+Every time a record went on within three hours of now, on any day, counted by
+how the records were filed: if two thirds of what plays around nine in the
+evening is filed under Jazz, a jazz record scores two thirds here. It reads the
+hour in your own timezone, and it decides nothing until the history has months
+in it, which is why it sits this far down.
 
 **A shuffle seeded by the date**, for records nothing separates at all. It holds
 through an evening and moves the next day, rather than naming the same record
