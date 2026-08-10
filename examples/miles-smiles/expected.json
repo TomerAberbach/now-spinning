@@ -1,0 +1,109 @@
+{
+  "events": [
+    {
+      "t": 0.5,
+      "event": "playback_started"
+    },
+    {
+      "t": 2.1,
+      "event": "track_started"
+    },
+    {
+      "t": 14.2,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Orbits"
+    },
+    {
+      "t": 282.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 282.5,
+      "event": "track_started"
+    },
+    {
+      "t": 282.5,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "Circle"
+    },
+    {
+      "t": 643.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 643.8,
+      "event": "track_started"
+    },
+    {
+      "t": 643.8,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Footprints"
+    },
+    {
+      "t": 1238.6,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1242.6,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1611.9,
+      "event": "playback_started"
+    },
+    {
+      "t": 1613.5,
+      "event": "track_started"
+    },
+    {
+      "t": 1625.6,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Dolores"
+    },
+    {
+      "t": 2003.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 2003.0,
+      "event": "track_started"
+    },
+    {
+      "t": 2003.0,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "Freedom Jazz Dance"
+    },
+    {
+      "t": 2438.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 2438.8,
+      "event": "track_started"
+    },
+    {
+      "t": 2438.8,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "Ginger Bread Boy"
+    },
+    {
+      "t": 2912.3,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2916.3,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 2,
+  "final_state": "idle"
+}
