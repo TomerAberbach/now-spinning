@@ -299,7 +299,7 @@ without reaching Discogs.
 | `webhook.posted`                           | debug   | `event`, `attempt`                                                                                                             |
 | `webhook.dropped`                          | warning | `event`, `attempts`                                                                                                            |
 | `eink.unavailable`                         | warning | `driver`                                                                                                                       |
-| `eink.painted`                             | debug   | `screen`, `refresh`, `woke`                                                                                                    |
+| `eink.painted`                             | debug   | `screen`, `refresh`, `woke`, `cause`                                                                                           |
 | `eink.slept`                               | debug   | —                                                                                                                              |
 | `eink.render_failed` / `eink.panel_failed` | error   | `error`                                                                                                                        |
 | `eink.unshaped_text`                       | warning | —                                                                                                                              |

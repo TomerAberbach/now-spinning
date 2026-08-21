@@ -1220,10 +1220,22 @@ class EinkPainted(Entry):
     # Whether the panel was asleep until this refresh, which is what makes a
     # full one clear the screen to white before it draws.
     woke: bool = False
+    # What asked for the draw. An event the sinks received, or one of the
+    # sink's own timers: a grace elapsing on a held screen, a standing
+    # screen's hold elapsing, a progress tick, the anti-burn-in pass, or a
+    # held bar run out as music returned. A screen drawn a second after the
+    # event that should have replaced it reads as the sink ignoring the
+    # event unless the entry says a timer drew it.
+    cause: str = (
+        "event"  # event | grace | hold_elapsed | tick | anti_burn_in | bar_completed
+    )
 
     def message(self) -> str:
         return "Drew the display" + detail(
-            screen=self.screen, refresh=self.refresh, woke=self.woke or None
+            screen=self.screen,
+            refresh=self.refresh,
+            woke=self.woke or None,
+            cause=None if self.cause == "event" else self.cause,
         )
 
 

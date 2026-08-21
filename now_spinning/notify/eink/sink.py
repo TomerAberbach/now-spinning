@@ -362,19 +362,19 @@ class EinkSink(EventSink):
             job = self._queue.popleft()
         if job is not None:
             self._current = _Timed(job, self._clock())
-            drew = await self._paint(job)
+            drew = await self._paint(job, cause="event")
         elif (deferred := self._deferred) is not None and self._elapsed_since(
             deferred.at, self._deferred_grace_s(deferred.screen)
         ):
             # Nothing came to complete it: show what was held back, whether
             # that is the unknown-track screen or a bare side ending.
-            drew = await self._paint(deferred.screen, force=True)
+            drew = await self._paint(deferred.screen, cause="grace", force=True)
         elif (blanking := self._blanking) is not None and not self._still_standing():
             # The standing screen has stood long enough; let it go.
-            drew = await self._paint(blanking)
+            drew = await self._paint(blanking, cause="hold_elapsed")
         elif self._progressing():
             tick = self._progress_refresh()
-            drew = tick is not None and await self._paint(tick)
+            drew = tick is not None and await self._paint(tick, cause="tick")
         elif self._asleep:
             # Anti-burn-in wake: redraw the static screen (a full refresh
             # wakes it), then the grace timer will sleep it again.
@@ -383,7 +383,7 @@ class EinkSink(EventSink):
                 painted.at, self._policy.anti_burn_in_s
             ):
                 return  # asleep with nothing come due; leave the panel alone
-            drew = await self._paint(painted.screen, force=True)
+            drew = await self._paint(painted.screen, cause="anti_burn_in", force=True)
         else:
             # Grace elapsed with nothing to draw — a static screen, or the
             # blank panel at startup before any record plays. Sleep so it
@@ -460,7 +460,9 @@ class EinkSink(EventSink):
             return False
         if progress.elapsed_ms < progress.duration_ms * _BAR_DONE_FRACTION:
             return False
-        return await self._paint(replace(card, progress=progress.completed()))
+        return await self._paint(
+            replace(card, progress=progress.completed()), cause="bar_completed"
+        )
 
     def _held_side_ending(self) -> Screen | None:
         """The side ending waiting for the playback ending behind it, if one
@@ -503,9 +505,12 @@ class EinkSink(EventSink):
         until = self._standing_until()
         return until is not None and self._clock() < until
 
-    async def _paint(self, screen: Screen, *, force: bool = False) -> bool:
+    async def _paint(self, screen: Screen, *, cause: str, force: bool = False) -> bool:
         """Draw the screen; return whether the panel was actually refreshed.
 
+        ``cause`` is what asked for the draw, for the journal: an event, a
+        grace elapsing on a held screen, a standing screen's hold elapsing,
+        a progress tick, the anti-burn-in pass, or a held bar run out.
         ``force`` redraws (full) even if nothing changed — for the anti-burn-in
         pass, or to show a deferred unidentified track.
         """
@@ -527,7 +532,7 @@ class EinkSink(EventSink):
                 if signature(screen) == signature(painted.screen):
                     return False  # nothing visible would change; leave the panel
             frame = await to_thread(self._frames.frame, screen)
-            await self._refresh(frame, screen, force)
+            await self._refresh(frame, screen, cause, force)
             self._painted = _Timed(screen, self._clock())
             if self._standing_until() is not None:
                 # Nothing else will blank a standing screen: it is drawn by
@@ -562,7 +567,9 @@ class EinkSink(EventSink):
     def _elapsed_since(self, at: float, seconds: float) -> bool:
         return self._clock() - at >= seconds
 
-    async def _refresh(self, frame: Frame, screen: Drawable, force: bool) -> None:
+    async def _refresh(
+        self, frame: Frame, screen: Drawable, cause: str, force: bool
+    ) -> None:
         """Draw the frame, partially where the bar's strip is all that moved.
 
         Same track and the bar only grew: advance its strip flash-free. A new
@@ -596,6 +603,7 @@ class EinkSink(EventSink):
                     screen=_screen_name(screen),
                     refresh="partial" if in_part else "full",
                     woke=woke,
+                    cause=cause,
                 )
             )
         else:
@@ -603,7 +611,7 @@ class EinkSink(EventSink):
             self._partials = 0
             journal.write(
                 entries.EinkPainted(
-                    screen=_screen_name(screen), refresh="full", woke=woke
+                    screen=_screen_name(screen), refresh="full", woke=woke, cause=cause
                 )
             )
 

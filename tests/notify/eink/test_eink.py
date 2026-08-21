@@ -1168,6 +1168,25 @@ async def test_the_journal_says_the_panel_slept_and_which_frame_woke_it(
     ] == [("eink.painted", False), ("eink.slept", None), ("eink.painted", True)]
 
 
+async def test_the_journal_says_what_asked_for_each_draw(journal_file: Path) -> None:
+    """The unknown-track screen drawn a second after the identification
+    arrived reads as the sink ignoring it, unless the entry says the grace
+    timer drew it."""
+    clock = Clock()
+    sink = sink_with(FakeDisplay(), clock=clock)
+
+    await show(sink, status_event(TurntableState.NEEDLE_DOWN), unidentified_event())
+    clock.advance(RefreshPolicy().unidentified_grace_s)
+    await sink.step()  # the grace draws the held unknown-track screen
+    await show(sink, playing_event())
+
+    assert [(entry["screen"], entry["cause"]) for entry in journaled(journal_file)] == [
+        ("status:needle_down", "event"),
+        ("status:unidentified", "grace"),
+        ("card", "event"),
+    ]
+
+
 async def test_the_journal_says_the_refresh_the_panel_made_not_the_one_asked_for(
     journal_file: Path,
 ) -> None:
