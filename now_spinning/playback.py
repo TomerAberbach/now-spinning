@@ -166,9 +166,10 @@ class PlaybackEnded(PlaybackEvent):
     events for the others.
 
     ``fact`` is the sentence this side ending is worth, and rides here for
-    the same reason. Unlike ``play_next`` it is offered on every ending
+    the same reason. Unlike ``play_next`` it is offered on every side ending
     rather than on the record's last, since a side that will be flipped is
-    the one with a side still to come to say something about.
+    the one with a side still to come to say something about. A needle
+    lifted mid-side ends no side and carries none.
     """
 
     type: ClassVar[str] = "playback_ended"

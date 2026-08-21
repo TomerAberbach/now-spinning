@@ -25,7 +25,7 @@ from typing import Self
 
 from .. import journal
 from ..journal import entries
-from ..playback import PlaybackEvent, TrackEnded, TrackIdentified
+from ..playback import PlaybackEnded, PlaybackEvent, TrackEnded, TrackIdentified
 
 
 class EventSink(ABC):
@@ -96,6 +96,7 @@ class EventDispatcher:
     async def dispatch(self, event: PlaybackEvent) -> None:
         identified = event if isinstance(event, TrackIdentified) else None
         now_playing = identified.now_playing if identified else None
+        ended = event if isinstance(event, PlaybackEnded) else None
         journal.write(
             entries.EventDispatched(
                 event=event.type,
@@ -104,6 +105,13 @@ class EventDispatcher:
                 track_title=now_playing.track_title if now_playing else None,
                 side_ended=event.side_ended if isinstance(event, TrackEnded) else None,
                 corrects=identified.corrects if identified else None,
+                record_ended=ended.record_ended if ended else None,
+                play_next_release_id=(
+                    ended.play_next.discogs_release_id
+                    if ended and ended.play_next
+                    else None
+                ),
+                fact_shape=ended.fact.shape if ended and ended.fact else None,
             )
         )
         for sink in self._sinks:

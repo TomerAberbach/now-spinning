@@ -996,11 +996,23 @@ class EventDispatched(Entry):
     # shows a boundary the sinks had to derive as a bare identification.
     # None on every event but a track identified.
     corrects: bool | None = None
+    # What a playback ending carried: whether the record itself was over,
+    # the release suggested next, and the shape of the fact. A display draws
+    # an ending with any of these as the end of the side, so a journal
+    # without them shows the screen and not what put it there. None on
+    # every other event.
+    record_ended: bool | None = None
+    play_next_release_id: int | None = None
+    fact_shape: str | None = None
 
     def message(self) -> str:
         line = f"Event {self.event}"
         if self.track_position is None or self.track_title is None:
-            return line
+            return line + detail(
+                record_ended=self.record_ended,
+                play_next=self.play_next_release_id,
+                fact=self.fact_shape,
+            )
         return (
             line
             + ": "

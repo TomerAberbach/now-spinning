@@ -7,9 +7,12 @@ from pathlib import Path
 from now_spinning import journal
 from now_spinning.notify.sinks import EventDispatcher, EventSink
 from now_spinning.playback import (
+    Fact,
     NowPlayingSnapshot,
+    PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
+    Suggested,
     TrackIdentified,
     TrackStarted,
 )
@@ -131,3 +134,36 @@ async def test_the_journal_says_which_identification_replaced_a_conclusion(
         for entry in written
         if entry["kind"] == "event.dispatched"
     ] == [False, True]
+
+
+async def test_the_journal_says_what_a_playback_ending_carried(
+    journal_file: Path,
+) -> None:
+    """A display draws an ending with a suggestion or a fact as the end of
+    the side, so the journal has to show what put that screen there."""
+    dispatcher = EventDispatcher([])
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+
+    await dispatcher.dispatch(PlaybackEnded(occurred_at=at))
+    await dispatcher.dispatch(
+        PlaybackEnded(
+            occurred_at=at,
+            record_ended=True,
+            play_next=Suggested(
+                artist="Chet Baker",
+                title="Chet Baker Sings",
+                discogs_release_id=2,
+                cover_image=None,
+                shared=(),
+            ),
+            fact=Fact(text="Side B runs 17:29", shape="long_side_ahead", group="ahead"),
+        )
+    )
+
+    journal.close()
+    written = [json.loads(line) for line in journal_file.read_text().splitlines()]
+    assert [
+        (e["record_ended"], e.get("play_next_release_id"), e.get("fact_shape"))
+        for e in written
+        if e["kind"] == "event.dispatched"
+    ] == [(False, None, None), (True, 2, "long_side_ahead")]
