@@ -1,5 +1,11 @@
 """The local playhead's side/track-position signals for the state machine."""
 
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+from now_spinning import journal
 from now_spinning.analyze.playhead import NowPlaying, ReleasePlayhead
 from now_spinning.collection.collection import Match
 from now_spinning.collection.release import Release, Track
@@ -214,3 +220,34 @@ def test_snapshot_offset_is_derived_from_the_anchor() -> None:
     assert offset_at(45.0) == 45_000
     # Clamped to the track's duration once playback has halted.
     assert offset_at(999.0) == 200_000
+
+
+def test_the_seed_is_journaled_on_the_time_base(tmp_path: Path) -> None:
+    """``started_at`` is a monotonic moment. The entry beside the identify
+    request's ``clip_start_t`` must be comparable with it, so it is written
+    as seconds since the process began."""
+    journal.start(
+        tmp_path,
+        datetime(2026, 1, 1, tzinfo=UTC),
+        keep=2,
+        version="test",
+        config={},
+        clock=lambda: 100.0,
+    )
+    path = journal.path()
+    assert path is not None
+    playhead = ReleasePlayhead()
+
+    playhead.seed(
+        (Match(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),),
+        replace(IDENT, play_offset_ms=27_000),
+        now=150.0,
+    )
+
+    journal.close()
+    (seeded,) = [
+        json.loads(line)
+        for line in path.read_text().splitlines()
+        if json.loads(line)["kind"] == "playhead.seeded"
+    ]
+    assert seeded["started_t"] == 23.0

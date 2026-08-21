@@ -251,17 +251,17 @@ misplaced needle.
 
 ### Playhead and durations
 
-| kind                                                    | level          | payload                                                                           |
-| ------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------- |
-| `playhead.seeded`                                       | debug          | `release_id`, `position`, `title`, `started_at`, `duration_ms`, `duration_source` |
-| `playhead.resume`                                       | debug          | `result`, `playhead_ms`, `duration_ms`                                            |
-| `playhead.overrun`                                      | info           | `position`, `title`, `playhead_ms`, `duration_ms`, `overrun_s`                    |
-| `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                          |
-| `playhead.settled`                                      | debug          | `reason`                                                                          |
-| `playhead.reset`                                        | debug          | —                                                                                 |
-| `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                               |
-| `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                           |
-| `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path`                                                                            |
+| kind                                                    | level          | payload                                                                          |
+| ------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------- |
+| `playhead.seeded`                                       | debug          | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source` |
+| `playhead.resume`                                       | debug          | `result`, `playhead_ms`, `duration_ms`                                           |
+| `playhead.overrun`                                      | info           | `position`, `title`, `playhead_ms`, `duration_ms`, `overrun_s`                   |
+| `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                         |
+| `playhead.settled`                                      | debug          | `reason`                                                                         |
+| `playhead.reset`                                        | debug          | —                                                                                |
+| `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                              |
+| `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                          |
+| `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path`                                                                           |
 
 `duration_source` is `tracklist`, `fingerprint` (seeded from the identification)
 or `none`. Which one was in force decides whether the verify bands, near-end gap

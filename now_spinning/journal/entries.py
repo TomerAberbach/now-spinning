@@ -713,7 +713,7 @@ class PlayheadSeeded(Entry):
     release_id: int
     position: str
     title: str
-    started_at: float
+    started_t: float  # the track's start on the time base, like clip_start_t
     duration_ms: int | None
     duration_source: str  # tracklist | fingerprint | none
 
