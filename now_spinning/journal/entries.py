@@ -1240,6 +1240,28 @@ class EinkPainted(Entry):
 
 
 @dataclass(frozen=True)
+class EinkStanding(Entry):
+    """A screen asking to be read was drawn, and the panel owes a blank after
+    its hold.
+
+    No event follows an ending, so the blank comes from the sink's own
+    timer or not at all. Without this entry a screen that never blanked is
+    an absence in the journal, which reads the same as a hold that was never
+    meant to end.
+    """
+
+    kind = "eink.standing"
+    level = logging.DEBUG
+    screen: str
+    hold_s: float
+
+    def message(self) -> str:
+        return "Holding the display before it blanks" + detail(
+            screen=self.screen, hold_s=self.hold_s
+        )
+
+
+@dataclass(frozen=True)
 class EinkSlept(Entry):
     """The panel powered down after a screen stood untouched.
 

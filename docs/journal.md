@@ -300,6 +300,7 @@ without reaching Discogs.
 | `webhook.dropped`                          | warning | `event`, `attempts`                                                                                                            |
 | `eink.unavailable`                         | warning | `driver`                                                                                                                       |
 | `eink.painted`                             | debug   | `screen`, `refresh`, `woke`, `cause`                                                                                           |
+| `eink.standing`                            | debug   | `screen`, `hold_s`                                                                                                             |
 | `eink.slept`                               | debug   | —                                                                                                                              |
 | `eink.render_failed` / `eink.panel_failed` | error   | `error`                                                                                                                        |
 | `eink.unshaped_text`                       | warning | —                                                                                                                              |
@@ -335,7 +336,11 @@ frames. A display sleeps after a screen has stood untouched, and the manual asks
 for a clear on the first refresh after that, so a full refresh onto a woken
 panel blanks the screen to white before it draws. Someone watching sees a blank
 where an ordinary frame flashes, and without these two the journal shows the
-same run of `eink.painted` either way.
+same run of `eink.painted` either way. `cause` says what asked for a draw: the
+event the sinks received, or one of the sink's own timers. `eink.standing`
+follows a screen asking to be read (the end of a side, the record to play next)
+and records the hold after which the sink owes a blank, since no event follows
+an ending and a screen that never blanked is otherwise an absence.
 
 `refresh` is what the panel drove, not what the sink asked for. A panel that
 cannot refresh in part right now, one woken from sleep or turned a quarter turn,

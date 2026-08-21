@@ -534,12 +534,18 @@ class EinkSink(EventSink):
             frame = await to_thread(self._frames.frame, screen)
             await self._refresh(frame, screen, cause, force)
             self._painted = _Timed(screen, self._clock())
-            if self._standing_until() is not None:
+            if (until := self._standing_until()) is not None:
                 # Nothing else will blank a standing screen: it is drawn by
                 # the ending that would have, and no event follows an
                 # ending. So the blank it replaced waits behind it, and the
                 # hold above is what lets it through.
                 self._blanking = Blank()
+                journal.write(
+                    entries.EinkStanding(
+                        screen=_screen_name(screen),
+                        hold_s=round(until - self._painted.at, 3),
+                    )
+                )
             return True
         except Exception as error:
             journal.write(

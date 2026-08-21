@@ -1943,6 +1943,23 @@ async def test_a_side_ending_with_a_fact_blanks_once_its_hold_elapses() -> None:
     assert painted(sink) == Blank()
 
 
+async def test_the_journal_says_a_standing_screen_owes_a_blank(
+    journal_file: Path,
+) -> None:
+    """A screen that never blanked is otherwise an absence, which reads the
+    same as a hold that was never meant to end."""
+    sink = sink_with(FakeDisplay(), policy=RefreshPolicy(end_of_side_hold_s=60))
+
+    await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
+    await show(sink, _with_fact(FACT_TEXT))
+
+    assert [
+        (entry["screen"], entry["hold_s"])
+        for entry in journaled(journal_file)
+        if entry["kind"] == "eink.standing"
+    ] == [("status:end_of_side", 60.0)]
+
+
 async def test_a_finished_record_shows_what_to_play_next_and_a_fact() -> None:
     sink = sink_with(FakeDisplay())
     ending = PlaybackEnded(
