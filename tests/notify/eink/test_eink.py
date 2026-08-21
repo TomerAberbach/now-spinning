@@ -1905,6 +1905,25 @@ async def test_a_side_ending_with_a_fact_does_not_blank_the_panel() -> None:
     assert isinstance(sink.showing, Status)
 
 
+async def test_a_side_ending_with_a_fact_blanks_once_its_hold_elapses() -> None:
+    """The ending drew the screen itself, so no event is left to blank it,
+    and the hold is what lets it go."""
+    display = FakeDisplay()
+    clock = Clock()
+    sink = sink_with(display, policy=RefreshPolicy(end_of_side_hold_s=60), clock=clock)
+
+    await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
+    await show(sink, _with_fact(FACT_TEXT))
+    clock.advance(59)
+    await sink.step()
+    assert isinstance(painted(sink), Status)
+
+    clock.advance(1)
+    await sink.step()
+
+    assert painted(sink) == Blank()
+
+
 async def test_a_finished_record_shows_what_to_play_next_and_a_fact() -> None:
     sink = sink_with(FakeDisplay())
     ending = PlaybackEnded(
