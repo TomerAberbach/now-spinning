@@ -225,8 +225,6 @@ class EinkSink(EventSink):
         # A just-entered, not-yet-identified playing screen, held back in case
         # it resolves; a timer shows it as "unknown" if identification never lands.
         self._deferred: _Timed | None = None
-        # A blank screen waiting out the end-of-side hold.
-        self._blanking: Blank | None = None
         self._wake = asyncio.Event()
         self._stopping = asyncio.Event()
         self._worker: asyncio.Task[None] | None = None
@@ -369,9 +367,9 @@ class EinkSink(EventSink):
             # Nothing came to complete it: show what was held back, whether
             # that is the unknown-track screen or a bare side ending.
             drew = await self._paint(deferred.screen, cause="grace", force=True)
-        elif (blanking := self._blanking) is not None and not self._still_standing():
+        elif self._standing_until() is not None and not self._still_standing():
             # The standing screen has stood long enough; let it go.
-            drew = await self._paint(blanking, cause="hold_elapsed")
+            drew = await self._paint(Blank(), cause="hold_elapsed")
         elif self._progressing():
             tick = self._progress_refresh()
             drew = tick is not None and await self._paint(tick, cause="tick")
@@ -401,9 +399,8 @@ class EinkSink(EventSink):
             # Wake to draw what was held back when its grace elapses.
             elapsed = self._clock() - deferred.at
             return max(0.0, self._deferred_grace_s(deferred.screen) - elapsed)
-        if self._blanking is not None:
+        if (until := self._standing_until()) is not None:
             # Wake to blank the panel when the standing screen's hold runs out.
-            until = self._standing_until() or 0.0
             return max(0.0, until - self._clock())
         if self._asleep:
             # Wake only to re-draw a held image so it can't burn in; a panel
@@ -519,13 +516,11 @@ class EinkSink(EventSink):
             # screen and the one already on the panel.
             if isinstance(screen, Held):
                 return await self._hold(screen.fallback)
-            if not force:
-                if isinstance(screen, Blank) and self._still_standing():
-                    # Blanking is the one thing a standing screen postpones:
-                    # nothing is playing, so nothing newer is owed.
-                    self._blanking = screen
-                    return False
-            self._blanking = None
+            if not force and isinstance(screen, Blank) and self._still_standing():
+                # Blanking is the one thing a standing screen refuses: nothing
+                # is playing, so nothing newer is owed, and the hold blanks
+                # the panel itself when it runs out.
+                return False
             self._deferred = None  # a real (or forced) screen supersedes it
             painted = self._painted
             if not force and painted is not None:
@@ -537,9 +532,9 @@ class EinkSink(EventSink):
             if (until := self._standing_until()) is not None:
                 # Nothing else will blank a standing screen: it is drawn by
                 # the ending that would have, and no event follows an
-                # ending. So the blank it replaced waits behind it, and the
-                # hold above is what lets it through.
-                self._blanking = Blank()
+                # ending. The blank it owes is read off the painted screen
+                # and its hold, rather than kept in a slot something has to
+                # remember to fill.
                 journal.write(
                     entries.EinkStanding(
                         screen=_screen_name(screen),
