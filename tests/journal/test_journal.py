@@ -56,6 +56,7 @@ def _sample(annotation: Any) -> Any:
         str: "x",
         int: 1,
         float: 1.0,
+        entries.Elapsed: entries.Elapsed(1.0),
         bool: True,
         dict: {"x": "y"},
     }[origin or annotation]
@@ -476,3 +477,10 @@ def test_a_truncated_final_line_is_skipped(tmp_path: Path) -> None:
     (tmp_path / "data.jsonl").write_text(body + '{"seq": 99, "t": 1.0, "ki')
 
     assert example.load(tmp_path / "data.jsonl").release.discogs_id == 1
+
+
+def test_every_field_on_the_time_base_is_known_by_name() -> None:
+    """A reader laying a journal onto another origin shifts these, so a new
+    Elapsed field must be found by its type rather than remembered."""
+    assert {"t", "clip_start_t", "clip_end_t", "started_t"} <= entries.time_base_keys()
+    assert "duration_ms" not in entries.time_base_keys()

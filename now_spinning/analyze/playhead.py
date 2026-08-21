@@ -266,7 +266,7 @@ class ReleasePlayhead(Playhead):
                 release_id=match.release.discogs_id,
                 position=track.position,
                 title=track.title,
-                started_t=round(journal.elapsed(self._now_playing.started_at), 3),
+                started_t=journal.elapsed(self._now_playing.started_at),
                 duration_ms=track.duration_ms,
                 duration_source=_duration_source(track.duration_ms, duration_seeded),
             )

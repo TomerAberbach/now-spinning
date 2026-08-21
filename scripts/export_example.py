@@ -42,7 +42,7 @@ from now_spinning.collection.release import (
     from_entry,  # noqa: E402
 )
 from now_spinning.config import Config  # noqa: E402
-from now_spinning.journal import example  # noqa: E402
+from now_spinning.journal import entries, example  # noqa: E402
 from now_spinning.journal.reader import read  # noqa: E402
 from now_spinning.replay import simulate  # noqa: E402
 
@@ -96,7 +96,7 @@ def rebase(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-_TIME_KEYS = frozenset({"t", "clip_start_t", "clip_end_t"})
+_TIME_KEYS = entries.time_base_keys()
 
 
 def level_trace(entries: list[dict[str, Any]]) -> tuple[int, list[float]]:

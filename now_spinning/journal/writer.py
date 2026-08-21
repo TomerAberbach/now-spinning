@@ -29,7 +29,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, cast
 
-from .entries import Entry
+from .entries import Elapsed, Entry
 
 log = logging.getLogger("now_spinning")
 
@@ -106,9 +106,9 @@ class Journal:
     def path(self) -> Path | None:
         return self._path
 
-    def elapsed(self, monotonic: float) -> float:
+    def elapsed(self, monotonic: float) -> Elapsed:
         """Journal time for a moment already read off the monotonic clock."""
-        return round(monotonic - self._origin, 3)
+        return Elapsed(round(monotonic - self._origin, 3))
 
     def write(self, entry: Entry) -> None:
         self._write(entry, once=None)

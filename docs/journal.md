@@ -41,7 +41,11 @@ fake-hwclock restored, which is why `_warn_if_clock_is_unset` exists. A journal
 keyed on wall time would be unreadable from a session that ran before the clock
 was set. Wall clock appears only in `started_at` on `session.started` and `at`
 on transition and event entries. That is the timestamp the webhook sends, and a
-different clock from the timing math (see CLAUDE.md).
+different clock from the timing math (see CLAUDE.md). A field on the time base
+(`clip_start_t`, `started_t`) is typed `Elapsed` in `entries.py`, which only
+`journal.elapsed` produces, so a monotonic moment cannot be written into one.
+`entries.time_base_keys()` lists them for a reader that shifts a journal onto
+another origin.
 
 ### Reading one
 

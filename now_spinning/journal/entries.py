@@ -14,13 +14,43 @@ and a track as ``A1 "Title"``. See docs/journal.md.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from dataclasses import dataclass, field, fields
+from typing import Any, ClassVar, NewType, get_type_hints
 
 # Journal schema version, carried on session.started. Bumped only when an
 # existing kind changes incompatibly; new kinds and new optional fields are
 # additive and readers skip what they don't know.
 SCHEMA = 2
+
+# A moment on the journal's time base: seconds of audio since the process
+# began, the ``t`` every entry is stamped with. The analysis runs on the
+# monotonic clock, and a monotonic moment is a float too, so a field typed
+# float admitted one and a journal read 1032601.767 beside a t of 945922.
+# Only ``journal.elapsed`` produces an Elapsed, so a field typed with it
+# cannot take a moment off the wrong clock.
+Elapsed = NewType("Elapsed", float)
+
+
+def time_base_keys() -> frozenset[str]:
+    """Every entry field on the time base, by name, plus ``t`` itself.
+
+    What a reader laying one journal onto another's origin must shift, read
+    off the entry types rather than listed by hand, so a new Elapsed field
+    is shifted without anyone remembering to add it.
+    """
+    keys = {"t"}
+    for entry in _every_entry(Entry):
+        hints = get_type_hints(entry)
+        keys.update(f.name for f in fields(entry) if hints.get(f.name) is Elapsed)
+    return frozenset(keys)
+
+
+def _every_entry(base: type[Entry]) -> list[type[Entry]]:
+    found: list[type[Entry]] = []
+    for entry in base.__subclasses__():
+        found.append(entry)
+        found.extend(_every_entry(entry))
+    return found
 
 
 def detail(**items: Any) -> str:
@@ -474,8 +504,8 @@ class IdentifyRequest(Entry):
     level = logging.DEBUG
     attempt: int
     seconds: float
-    clip_start_t: float
-    clip_end_t: float
+    clip_start_t: Elapsed
+    clip_end_t: Elapsed
     bytes: int
 
     def message(self) -> str:
@@ -713,7 +743,7 @@ class PlayheadSeeded(Entry):
     release_id: int
     position: str
     title: str
-    started_t: float  # the track's start on the time base, like clip_start_t
+    started_t: Elapsed  # the track's start
     duration_ms: int | None
     duration_source: str  # tracklist | fingerprint | none
 

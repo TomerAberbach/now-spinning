@@ -29,7 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .entries import Entry
+from .entries import Elapsed, Entry
 from .segments import JournalSegmenter, NamedRecord
 from .writer import Journal
 
@@ -39,6 +39,7 @@ _journal = Journal()
 _segments: JournalSegmenter | None = None
 
 __all__ = [
+    "Elapsed",
     "Journal",
     "close",
     "configure",
@@ -120,7 +121,8 @@ def write_once(key: Hashable, entry: Entry) -> None:
     _journal.write_once(key, entry)
 
 
-def elapsed(monotonic: float) -> float:
+def elapsed(monotonic: float) -> Elapsed:
+    """A monotonic moment on the journal's time base."""
     return _journal.elapsed(monotonic)
 
 

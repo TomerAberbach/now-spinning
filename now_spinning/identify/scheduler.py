@@ -368,13 +368,12 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
             self._config.audio.clip_s if attempt == 0 else self._config.audio.ring_s
         )
         wav = await to_thread(self._clip, seconds)
-        clip_end = journal.elapsed(now)
         journal.write(
             entries.IdentifyRequest(
                 attempt=attempt + 1,
                 seconds=seconds,
-                clip_start_t=round(clip_end - seconds, 3),
-                clip_end_t=clip_end,
+                clip_start_t=journal.elapsed(now - seconds),
+                clip_end_t=journal.elapsed(now),
                 bytes=len(wav),
             )
         )
