@@ -221,11 +221,6 @@ def _credit_similarity(artist_q: str, track: Track, release_sim: float) -> float
     return max(credited, release_sim)
 
 
-# A trailing qualifier like "(Intro)" / "(Reprise)" / "(Live)"; never a
-# leading one ("(Don't Fear) The Reaper" must stay intact).
-_TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
-
-
 # How far a track's published duration may sit from the identified
 # recording's and still be the same recording. Pressings and masters differ
 # by a few seconds; a different edit differs by far more, and a duration that
@@ -233,94 +228,118 @@ _TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
 _DURATION_AGREEMENT_MS = 20_000
 
 
-# A medley joins its parts with a spaced slash, on both Discogs ("Epilogue /
-# The End") and the identifier ("It's Over / Engagement Party"). The spaces
-# are what make it a join rather than part of a word, so "AC/DC" and "9/11"
-# stay whole.
-_MEDLEY_SEPARATOR_RE = re.compile(r"\s+/\s+")
-# Below this a part is too generic to match on: an "I" or a "Pt" from a title
-# split somewhere it shouldn't have been.
-_MEDLEY_PART_MIN = 3
-
-
+# The grammar of a title, parsed once. A qualifier is a parenthetical
+# anywhere ("Song (Live)"), or a segment set off by a spaced dash at the end
+# ("Song - from 'A Film'"); the spaces are what make the dash a separator
+# rather than part of a hyphenated word. Only a trailing qualifier is ever
+# stripped: "(Don't Fear) The Reaper" must stay intact. A medley joins its
+# parts with a spaced slash, on both Discogs ("Epilogue / The End") and the
+# identifier ("It's Over / Engagement Party"), and the spaces are again what
+# keep "AC/DC" and "9/11" whole.
 _PARENTHETICAL_RE = re.compile(r"\(([^)]*)\)")
-# A qualifier set off by a spaced dash instead of parentheses: "The Legend
-# of the Wind - from 'Nausicaä of the Valley of the Wind'". The spaces are
-# what make it a qualifier rather than a hyphenated word.
-_DASHED_QUALIFIER_RE = re.compile(r"\s+[-–—]\s+([^-–—]+)$")
+_TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\(([^)]*)\)\s*$")
+_TRAILING_DASHED_RE = re.compile(r"^(.*\S)\s+[-–—]\s+(.+)$")
+_MEDLEY_SEPARATOR_RE = re.compile(r"\s+/\s+")
+# Below this a medley part is too generic to match on: an "I" or a "Pt" from
+# a title split somewhere it shouldn't have been.
+_MEDLEY_PART_MIN = 3
 _SOURCE_WORK_RE = re.compile(
     r"^from\s+(?:the\s+(?:film|movie|motion picture)\s+)?(.+)$"
 )
 _QUOTES = "\"'“”‘’«»"
 
 
-def _medley_parts(title: str) -> list[str]:
-    """The parts of a medley title, or nothing if it names one piece.
+@dataclass(frozen=True)
+class _Title:
+    """A title read once for everything matching asks of it.
 
-    Either side may name a medley by one of its parts alone: Discogs lists
-    "Epilogue / The End" where the identifier answers "Epilogue", and answers
-    "It's Over / Engagement Party" where Discogs lists "Engagement Party".
-    Scored whole, the two miss each other by more than the threshold allows.
+    Every consumer reads the parsed value rather than the string, so a
+    qualifier syntax is recognized in one place and reaches all of them:
+    the relaxed pass that drops a qualifier, the source works a qualifier
+    credits, and the variants a tracklist title answers to.
     """
-    parts = _MEDLEY_SEPARATOR_RE.split(title)
-    if len(parts) < 2:
-        return []
-    return [part for part in parts if len(part) >= _MEDLEY_PART_MIN]
+
+    text: str  # normalized, whole
+    # The title without its trailing qualifier, where it has one. What a
+    # tracklist that omits or truncates the qualifier lists.
+    base: str | None
+    qualifiers: tuple[str, ...]
+    medley_parts: tuple[str, ...]
+
+    @classmethod
+    def parse(cls, raw: str) -> _Title:
+        text = _normalize(raw)
+        qualifiers = list(_PARENTHETICAL_RE.findall(text))
+        base: str | None = None
+        if trailing := _TRAILING_PARENTHETICAL_RE.search(text):
+            base = text[: trailing.start()].strip()
+        elif dashed := _TRAILING_DASHED_RE.match(text):
+            base = dashed.group(1)
+            qualifiers.append(dashed.group(2))
+        if base == "" or base == text:
+            base = None
+        parts = _MEDLEY_SEPARATOR_RE.split(text)
+        medley = (
+            tuple(part for part in parts if len(part) >= _MEDLEY_PART_MIN)
+            if len(parts) >= 2
+            else ()
+        )
+        return cls(text, base, tuple(qualifiers), medley)
+
+    def source_works(self) -> tuple[str, ...]:
+        """The works a qualifier credits the title to.
+
+        An identification names a cue and credits the work it comes from
+        ("One Summer's Day (Japanese Version / from 'Spirited Away')"),
+        while a soundtrack compilation lists the work itself as the track.
+        Only a credit that is itself a qualifier counts, so an ordinary
+        "from" in a title stays part of it, and "(Live from Wembley)" names
+        a venue rather than a work.
+        """
+        works: list[str] = []
+        for qualifier in self.qualifiers:
+            for part in re.split(r"[/;,]", qualifier):
+                credit = _SOURCE_WORK_RE.match(part.strip())
+                if credit:
+                    work = credit.group(1).strip(_QUOTES + " ")
+                    if work:
+                        works.append(work)
+        return tuple(works)
+
+    def queries(self) -> tuple[str, ...]:
+        """Every string this title could name a track by, as a query."""
+        return (self.text, *self.medley_parts, *self.source_works())
+
+    def unqualified(self) -> _Title | None:
+        """The title without its trailing qualifier, if it has one.
+
+        Never scored beside the qualified form, only after it has failed to
+        match anything. A qualifier the identification carries is what tells
+        one recording of a song from another, so a record with the studio
+        take on one side and the live take on the other matches both at
+        once without it. But a tracklist may be the side that omits it, and
+        then nothing matches at all: "The Faster the Treadmill (EP Version)"
+        scores 0.75 against a tracklist's "The Faster The Treadmill...".
+        """
+        return None if self.base is None else _Title.parse(self.base)
+
+    def variants(self) -> tuple[str, ...]:
+        """Every string a query may score against when this is the track.
+
+        A trailing qualifier ("Song (Intro)") also answers to its base
+        title, because identified metadata often omits the qualifier even
+        when it matched the variant recording. A medley answers to each of
+        its parts, since either side may name it by one part alone.
+        """
+        variants = [self.text, *self.medley_parts]
+        if self.base is not None:
+            variants.append(self.base)
+        return tuple(variants)
 
 
-def _title_queries(nq: str) -> tuple[str, ...]:
-    """A normalized query title, plus any work it credits as its source.
-
-    An identification names a cue and credits the work it comes from ("One Summer's Day
-    (Japanese Version / from 'Spirited Away')"), while a soundtrack
-    compilation lists the work itself as the track. Only a credit inside a
-    qualifier counts, so an ordinary "from" in a title stays part of it. A
-    qualifier is set off by parentheses or by a spaced dash ("The Legend of
-    the Wind - from 'Nausicaä of the Valley of the Wind'").
-    """
-    queries = [nq, *_medley_parts(nq)]
-    qualifiers = _PARENTHETICAL_RE.findall(nq)
-    if dashed := _DASHED_QUALIFIER_RE.search(nq):
-        qualifiers.append(dashed.group(1))
-    for qualifier in qualifiers:
-        for part in re.split(r"[/;,]", qualifier):
-            credit = _SOURCE_WORK_RE.match(part.strip())
-            if credit:
-                work = credit.group(1).strip(_QUOTES + " ")
-                if work:
-                    queries.append(work)
-    return tuple(queries)
-
-
-def _unqualified(nq: str) -> str | None:
-    """A normalized query title without its trailing qualifier, if it has one.
-
-    Never scored beside the qualified form, only after it has failed to match
-    anything. A qualifier the identification carries is what tells one
-    recording of a song from another, so a record with the studio take on one
-    side and the live take on the other matches both at once without it. But
-    a tracklist may be the side that omits it, and then nothing matches at
-    all: "The Faster the Treadmill (EP Version)" scores 0.75 against a
-    tracklist's "The Faster The Treadmill...".
-    """
-    unqualified = _TRAILING_PARENTHETICAL_RE.sub("", nq).strip()
-    return unqualified if unqualified and unqualified != nq else None
-
-
-def _title_similarity(queries: tuple[str, ...], title: str) -> float:
-    """Similarity of a query's title candidates to a track title.
-
-    A trailing parenthetical variant ("Song (Intro)") also scores against its
-    base title; identified metadata often omits the qualifier even when it matched
-    the variant recording. A medley scores against each of its parts, since
-    either side may name it by one part alone.
-    """
-    title_n = _normalize(title)
-    candidates = [title_n, *_medley_parts(title_n)]
-    stripped = _normalize(_TRAILING_PARENTHETICAL_RE.sub("", title))
-    if stripped and stripped != title_n:
-        candidates.append(stripped)
-    return max(_ratio(q, c) for q in queries for c in candidates)
+def _title_similarity(queries: tuple[str, ...], title: _Title) -> float:
+    """How well any of a query's strings scores against any of a track's."""
+    return max(_ratio(q, v) for q in queries for v in title.variants())
 
 
 def similar_titles(a: str, b: str) -> float:
@@ -328,17 +347,16 @@ def similar_titles(a: str, b: str) -> float:
 
     Both sides are titles a release published, rather than an
     identification's guess against one, so neither carries the credited
-    source works and featured artists that :func:`_title_queries` exists to
-    unpick. What is left is a title against the same title with a trailing
-    qualifier, or as one part of a medley, and those are scored the way
-    matching scores them.
+    source works and featured artists an identification's qualifiers are
+    read for. What is left is a title against the same title with a
+    trailing qualifier, or as one part of a medley, and those are scored
+    the way matching scores them.
     """
-    na = _normalize(a)
-    queries = [na, *_medley_parts(na)]
-    unqualified = _unqualified(na)
-    if unqualified:
-        queries.append(unqualified)
-    return _title_similarity(tuple(queries), b)
+    query = _Title.parse(a)
+    queries = [query.text, *query.medley_parts]
+    if query.base is not None:
+        queries.append(query.base)
+    return _title_similarity(tuple(queries), _Title.parse(b))
 
 
 class InMemoryCollection(Collection):
@@ -417,20 +435,18 @@ class InMemoryCollection(Collection):
         side's top), across every release in the collection and not only
         within one. The next identification self-corrects a wrong tie-break.
         """
-        # The query is constant across the scan; normalize it once.
+        # The query is constant across the scan; parse it once.
         artist_q = _normalize(ident.artist)
-        title_n = _normalize(ident.title)
-        best = self._best(_title_queries(title_n), artist_q, ident, threshold, prefer)
+        title = _Title.parse(ident.title)
+        best = self._best(title.queries(), artist_q, ident, threshold, prefer)
         if best:
             return best
         # Nothing answers to the qualifier the identification carries, so try
         # again without it, for the tracklist that omits or truncates it.
-        unqualified = _unqualified(title_n)
+        unqualified = title.unqualified()
         if unqualified is None:
             return ()
-        relaxed = self._best(
-            _title_queries(unqualified), artist_q, ident, threshold, prefer
-        )
+        relaxed = self._best(unqualified.queries(), artist_q, ident, threshold, prefer)
         return tuple(replace(match, dropped_qualifier=True) for match in relaxed)
 
     def _best(
@@ -453,7 +469,9 @@ class InMemoryCollection(Collection):
                         match=Match(
                             release=release,
                             track=track,
-                            similarity=_title_similarity(title_qs, track.title),
+                            similarity=_title_similarity(
+                                title_qs, _Title.parse(track.title)
+                            ),
                             artist_similarity=artist_sim,
                         ),
                         artist_similarity=artist_sim,

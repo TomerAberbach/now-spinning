@@ -1,3 +1,5 @@
+import pytest
+
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track, TrackRef
 from now_spinning.identify.identification import Identification
@@ -458,6 +460,37 @@ def test_a_trailing_qualifier_on_the_query_is_dropped_too() -> None:
     matches = collection.match(
         _ident("I Fight Dragons", "The Faster the Treadmill (EP Version)"), 0.8
     )
+
+    assert matches
+    assert matches[0].track.position == "A3"
+
+
+@pytest.mark.parametrize(
+    "query,listed",
+    [
+        ("The Faster the Treadmill - EP Version", "The Faster The Treadmill..."),
+        ("The Faster the Treadmill", "The Faster The Treadmill... - EP Version"),
+    ],
+    ids=["on-the-query", "on-the-track"],
+)
+def test_a_dashed_qualifier_is_a_qualifier_on_either_side(
+    query: str, listed: str
+) -> None:
+    # One grammar for a qualifier, wherever it is read: a spaced dash sets
+    # one off like parentheses do, so the relaxed pass drops it from a query
+    # and a tracklist title answers to its base without it.
+    collection = InMemoryCollection(
+        [
+            Release(
+                discogs_id=17542006,
+                title="Cool Is Just A Number",
+                artist="I Fight Dragons",
+                tracks=(Track("A3", 3, listed, None),),
+            )
+        ]
+    )
+
+    matches = collection.match(_ident("I Fight Dragons", query), 0.8)
 
     assert matches
     assert matches[0].track.position == "A3"

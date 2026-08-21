@@ -248,13 +248,13 @@ Identification itself ("identify once per track, then track locally"):
 - A match's confidence must reach `min_confidence`, or
   `min_confidence_in_collection` when it fuzzy-matches a release in the Discogs
   collection (owning the record is a strong prior). Featured-artist credit lists
-  match the primary credit, and a trailing title qualifier ("Song (Intro)") ties
-  its base title, resolved by artist agreement, then ACR-vs-Discogs duration
-  closeness where every candidate publishes one and the closest agrees within 20
-  s, then agreement with the current tracking context, then the earliest
-  position across the whole collection. A duration ranks only what was measured,
-  so a track Discogs left blank never loses a tie to one it filled in; and a
-  side is played from its top, so the earlier track wins.
+  match the primary credit, and a trailing title qualifier ("Song (Intro)",
+  "Song - Live") ties its base title, resolved by artist agreement, then
+  ACR-vs-Discogs duration closeness where every candidate publishes one and the
+  closest agrees within 20 s, then agreement with the current tracking context,
+  then the earliest position across the whole collection. A duration ranks only
+  what was measured, so a track Discogs left blank never loses a tie to one it
+  filled in; and a side is played from its top, so the earlier track wins.
 
 - The fuzzy match is on the title alone against `min_match_ratio`; the artist
   only ranks the titles that clear it. A record's two credits disagree
