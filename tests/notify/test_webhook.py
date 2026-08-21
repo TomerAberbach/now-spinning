@@ -13,6 +13,8 @@ from now_spinning.playback import (
     Fact,
     NowPlayingSnapshot,
     PlaybackEnded,
+    RecordEnded,
+    SideEnded,
     Suggested,
     TrackIdentified,
     UpNext,
@@ -137,13 +139,14 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
     payload = build_payload(
         PlaybackEnded(
             occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
-            record_ended=True,
-            play_next=Suggested(
-                artist="Chet Baker",
-                title="Chet Baker Sings",
-                discogs_release_id=2,
-                cover_image=None,
-                shared=("Cool Jazz", "Jazz"),
+            ending=RecordEnded(
+                play_next=Suggested(
+                    artist="Chet Baker",
+                    title="Chet Baker Sings",
+                    discogs_release_id=2,
+                    cover_image=None,
+                    shared=("Cool Jazz", "Jazz"),
+                ),
             ),
         ),
         None,
@@ -179,7 +182,10 @@ def test_a_side_ending_carries_its_fact_in_the_payload() -> None:
     )
 
     payload = build_payload(
-        PlaybackEnded(occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC), fact=fact),
+        PlaybackEnded(
+            occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
+            ending=SideEnded(fact=fact),
+        ),
         None,
     )
 

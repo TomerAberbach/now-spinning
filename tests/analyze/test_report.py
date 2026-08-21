@@ -12,7 +12,16 @@ from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
 from now_spinning.notify.facts import FactFinder
 from now_spinning.notify.recommend import Recommender
-from now_spinning.playback import Fact, PlaybackEnded, Suggested, TrackEnded
+from now_spinning.playback import (
+    Ending,
+    Fact,
+    Lifted,
+    PlaybackEnded,
+    RecordEnded,
+    SideEnded,
+    Suggested,
+    TrackEnded,
+)
 from tests import fakes
 
 TRACK_MS = 200_000
@@ -135,7 +144,7 @@ def record_ended(sink: fakes.FakeSink) -> bool:
     """Whether the one playback ending the sink saw called the record over."""
     endings = [e for e in sink.received if isinstance(e, PlaybackEnded)]
     assert len(endings) == 1, endings
-    return endings[0].record_ended
+    return isinstance(endings[0].ending, RecordEnded)
 
 
 LAST_TRACK_OF_RECORD = RELEASE.tracks[2]
@@ -260,9 +269,9 @@ async def ending_a_record(
     return reporter, sink
 
 
-def ended(sink: fakes.FakeSink) -> PlaybackEnded:
-    (ending,) = [e for e in sink.received if isinstance(e, PlaybackEnded)]
-    return ending
+def ended(sink: fakes.FakeSink) -> Ending:
+    (event,) = [e for e in sink.received if isinstance(e, PlaybackEnded)]
+    return event.ending
 
 
 async def test_a_finished_record_is_reported_with_what_to_play_next() -> None:
@@ -272,7 +281,7 @@ async def test_a_finished_record_is_reported_with_what_to_play_next() -> None:
 
     _, sink = await ending_a_record(LAST_TRACK_OF_RECORD, recommender)
 
-    assert ended(sink).play_next == PLAY_NEXT
+    assert ended(sink) == RecordEnded(play_next=PLAY_NEXT)
 
 
 async def test_the_record_that_played_is_what_the_suggestion_answers() -> None:
@@ -291,7 +300,7 @@ async def test_a_side_ending_asks_for_nothing() -> None:
     _, sink = await ending_a_record(LAST_TRACK_OF_SIDE, recommender)
 
     assert recommender.asked == []
-    assert ended(sink).play_next is None
+    assert ended(sink) == SideEnded()
 
 
 async def test_a_side_ending_is_reported_with_a_fact_about_the_record() -> None:
@@ -300,7 +309,7 @@ async def test_a_side_ending_is_reported_with_a_fact_about_the_record() -> None:
 
     _, sink = await ending_a_record(LAST_TRACK_OF_SIDE, ScriptedRecommender(), finder)
 
-    assert ended(sink).fact == SIDE_FACT
+    assert ended(sink) == SideEnded(fact=SIDE_FACT)
 
 
 async def test_a_side_that_will_be_flipped_is_still_worth_a_fact() -> None:
@@ -319,7 +328,7 @@ async def test_a_finished_record_is_worth_a_fact_too() -> None:
         LAST_TRACK_OF_RECORD, ScriptedRecommender(PLAY_NEXT), finder
     )
 
-    assert ended(sink).fact == SIDE_FACT
+    assert ended(sink) == RecordEnded(fact=SIDE_FACT, play_next=PLAY_NEXT)
 
 
 async def test_a_needle_lifted_mid_side_asks_for_no_fact() -> None:
@@ -337,7 +346,7 @@ async def test_a_needle_lifted_mid_side_asks_for_no_fact() -> None:
     )
 
     assert finder.asked == []
-    assert ended(sink).fact is None
+    assert ended(sink) == Lifted()
 
 
 async def test_a_side_ending_confirmed_by_the_run_out_still_earns_its_fact() -> None:
@@ -362,10 +371,10 @@ async def test_a_side_ending_confirmed_by_the_run_out_still_earns_its_fact() -> 
         TurntableTransition(TurntableState.STOPPED, TurntableState.IDLE), 225.0
     )
 
-    assert ended(sink).fact == SIDE_FACT
+    assert ended(sink) == SideEnded(fact=SIDE_FACT)
 
 
 async def test_a_session_with_no_fact_finder_reports_no_fact() -> None:
     _, sink = await ending_a_record(LAST_TRACK_OF_SIDE, ScriptedRecommender())
 
-    assert ended(sink).fact is None
+    assert ended(sink) == SideEnded()

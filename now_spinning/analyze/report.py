@@ -30,8 +30,14 @@ from ..notify.facts import FactFinder
 from ..notify.recommend import Recommender
 from ..notify.sinks import EventDispatcher
 from ..playback import (
+    Ending,
+    Fact,
+    Lifted,
     PlaybackEnded,
     PlaybackStarted,
+    RecordEnded,
+    SideEnded,
+    Suggested,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
@@ -62,10 +68,8 @@ class PlaybackReporter:
         # get there.
         self._track_open = False
         self._playing = False
-        # Whether the track ending last reported was the side's end, so the
-        # playback ending behind it knows whether there is a side to say
-        # something about. A lift mid-side ends a playback too, and a fact
-        # about the side would be about tracks that never played.
+        # Whether the track ending last reported was the side's end, which is
+        # what tells the playback ending behind it apart from a lift.
         self._side_ended_last = False
         # The record and side the sinks were last told about. The playhead
         # is reset before the ending is reported, so what a suggestion and a
@@ -206,31 +210,36 @@ class PlaybackReporter:
         the others. Asking costs a file read on a thread, at the one moment
         nothing is playing.
 
-        What to put on next is asked only where a record ended, since a side
-        A about to be flipped is not a record finishing. A fact is asked on
-        every side ending, because the side ahead is most of what there is to
-        say and only a side that will be flipped has one. A needle lifted
-        mid-side ends no side, so nothing is asked: a fact is for a listener
-        holding the record, and a sink shows one as the side ending it reads
-        as.
+        Which ending this is decides what is asked. A needle lifted mid-side
+        ended no side, so nothing is asked: a fact is for a listener holding
+        the record. A side that will be flipped is worth a fact, because the
+        side ahead is most of what there is to say. Only a finished record is
+        worth a suggestion, since a side A about to be flipped is not a
+        record finishing.
         """
-        play_next = None
-        if record_ended and self._recommender is not None:
-            play_next = await self._recommender.suggest(self._release_id, at)
-        fact = None
-        if self._side_ended_last and self._fact_finder is not None:
-            fact = await self._fact_finder.find(self._release_id, self._side, at)
+        ending: Ending
+        if record_ended:
+            ending = RecordEnded(
+                fact=await self._fact(at), play_next=await self._suggestion(at)
+            )
+        elif self._side_ended_last:
+            ending = SideEnded(fact=await self._fact(at))
+        else:
+            ending = Lifted()
         self._release_id = None
         self._side = ""
         self._side_ended_last = False
-        await self._events.dispatch(
-            PlaybackEnded(
-                occurred_at=at,
-                record_ended=record_ended,
-                play_next=play_next,
-                fact=fact,
-            )
-        )
+        await self._events.dispatch(PlaybackEnded(occurred_at=at, ending=ending))
+
+    async def _fact(self, at: datetime) -> Fact | None:
+        if self._fact_finder is None:
+            return None
+        return await self._fact_finder.find(self._release_id, self._side, at)
+
+    async def _suggestion(self, at: datetime) -> Suggested | None:
+        if self._recommender is None:
+            return None
+        return await self._recommender.suggest(self._release_id, at)
 
     async def _report_track_ended(self, at: datetime, *, side_ended: bool) -> None:
         if not self._track_open:

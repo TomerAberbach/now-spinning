@@ -40,6 +40,8 @@ from now_spinning.playback import (
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
+    RecordEnded,
+    SideEnded,
     Suggested,
     TrackEnded,
     TrackIdentified,
@@ -291,15 +293,18 @@ def _play_next(artist: str, title: str, fact: str | None = None) -> PlaybackEnde
     """A record finishing, with what the ranking said to put on next."""
     return PlaybackEnded(
         occurred_at=datetime.now(UTC),
-        record_ended=True,
-        play_next=Suggested(
-            artist=artist,
-            title=title,
-            discogs_release_id=1,
-            cover_image=None,
-            shared=("Cool Jazz",),
+        ending=RecordEnded(
+            play_next=Suggested(
+                artist=artist,
+                title=title,
+                discogs_release_id=1,
+                cover_image=None,
+                shared=("Cool Jazz",),
+            ),
+            fact=None
+            if fact is None
+            else Fact(text=fact, shape="shape", group="group"),
         ),
-        fact=None if fact is None else Fact(text=fact, shape="shape", group="group"),
     )
 
 
@@ -311,7 +316,7 @@ def _fact(text: str) -> PlaybackEnded:
     """
     return PlaybackEnded(
         occurred_at=datetime.now(UTC),
-        fact=Fact(text=text, shape="shape", group="group"),
+        ending=SideEnded(fact=Fact(text=text, shape="shape", group="group")),
     )
 
 

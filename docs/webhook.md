@@ -87,7 +87,8 @@ them apart, so a record nothing identified never ends one. `shared` is what the
 suggestion has in common with the record that just played, and is empty for one
 suggested on the history alone. See [recommend.md](./recommend.md).
 
-Any `playback_ended` may contain a `fact`, where offering one is turned on:
+A `playback_ended` that ended a side, flipped or finished, may contain a `fact`,
+where offering one is turned on. A needle lifted mid-side carries none:
 
 ```json
 {

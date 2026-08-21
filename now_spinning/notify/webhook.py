@@ -20,7 +20,16 @@ from .. import journal
 from ..config import WebhookConfig
 from ..http import OwnedClient
 from ..journal import entries
-from ..playback import PlaybackEnded, PlaybackEvent, TrackEnded, TrackIdentified
+from ..playback import (
+    Ending,
+    Lifted,
+    PlaybackEnded,
+    PlaybackEvent,
+    RecordEnded,
+    SideEnded,
+    TrackEnded,
+    TrackIdentified,
+)
 from .sinks import EventSink
 
 
@@ -36,16 +45,28 @@ def _event_object(event: PlaybackEvent) -> dict[str, Any]:
     if isinstance(event, TrackEnded) and event.side_ended:
         body["side_ended"] = True
     if isinstance(event, PlaybackEnded):
-        if event.record_ended:
+        body |= _ending_object(event.ending)
+    return body
+
+
+def _ending_object(ending: Ending) -> dict[str, Any]:
+    """A playback ending flattened to the wire: flags and optional objects."""
+    body: dict[str, Any] = {}
+    match ending:
+        case RecordEnded(fact=fact, play_next=play_next):
             # The whole record is over rather than a side, so this ending is
             # the one a receiver counts as a record played and not a flip.
             body["record_ended"] = True
-            if event.play_next is not None:
-                body["play_next"] = asdict(event.play_next)
-        if event.fact is not None:
-            # One sentence about the record, on any ending: unlike play_next,
-            # a side about to be flipped is the one with most to say.
-            body["fact"] = asdict(event.fact)
+            if play_next is not None:
+                body["play_next"] = asdict(play_next)
+        case SideEnded(fact=fact):
+            pass
+        case Lifted():
+            fact = None
+    if fact is not None:
+        # One sentence about the record, on any side ending: unlike
+        # play_next, a side about to be flipped is the one with most to say.
+        body["fact"] = asdict(fact)
     return body
 
 

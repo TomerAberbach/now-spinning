@@ -149,31 +149,57 @@ class Fact:
 
 
 @dataclass(frozen=True)
+class Lifted:
+    """The needle came up with no side ended, as far as the tracklist can
+    tell: a lift mid-side, or off a record nothing identified. There is
+    nothing to add to it, and a sink shows nothing for it."""
+
+
+@dataclass(frozen=True)
+class SideEnded:
+    """A side played out and the record has another to flip to.
+
+    ``fact`` is the sentence the ending is worth, where one was found. It
+    rides on the ending rather than arriving as an event of its own, because
+    it is part of what happened when the side finished and because every
+    sink then has it without a sink having to produce events for the others.
+    """
+
+    fact: Fact | None = None
+
+
+@dataclass(frozen=True)
+class RecordEnded:
+    """The side that played out was the record's last.
+
+    Only the tracklist tells that from a side about to be flipped, and
+    whoever suggests what to put on next wants the one and not the other.
+    ``play_next`` is what to put on, where something was suggested, and
+    ``fact`` is as on :class:`SideEnded`.
+    """
+
+    fact: Fact | None = None
+    play_next: Suggested | None = None
+
+
+# What a playback ending was. One variant per ending the program has, each
+# with only the fields that exist for it: a lift cannot carry a fact, and a
+# suggestion cannot ride on a side that will be flipped. A sink that reads
+# the variant cannot mistake one for another, where reading "has a fact" as
+# "the side ended" once drew the end of the side over a needle lifted
+# mid-track.
+Ending = Lifted | SideEnded | RecordEnded
+
+
+@dataclass(frozen=True)
 class PlaybackEnded(PlaybackEvent):
     """The needle lifted, or the side ran out and nothing followed.
 
-    ``record_ended`` marks the ending that was the whole record's: the side
-    that played out was its last. Only the tracklist tells that from a side
-    A that will be flipped, and whoever suggests what to put on next wants
-    the one and not the other. False for a record nothing identified, like
-    ``TrackEnded.side_ended``, since neither can be concluded without a
-    tracklist.
-
-    ``play_next`` is what to put on, where a record ended and something was
-    suggested. It rides on the ending rather than arriving as an event of
-    its own, because it is part of what happened when the record finished
-    and because every sink then has it without a sink having to produce
-    events for the others.
-
-    ``fact`` is the sentence this side ending is worth, and rides here for
-    the same reason. Unlike ``play_next`` it is offered on every side ending
-    rather than on the record's last, since a side that will be flipped is
-    the one with a side still to come to say something about. A needle
-    lifted mid-side ends no side and carries none.
+    ``ending`` says which, and carries what there is to add. A record
+    nothing identified ends as :class:`Lifted`, like ``TrackEnded.side_ended``
+    is false for it, since neither can be concluded without a tracklist.
     """
 
     type: ClassVar[str] = "playback_ended"
 
-    record_ended: bool = False
-    play_next: Suggested | None = None
-    fact: Fact | None = None
+    ending: Ending = Lifted()

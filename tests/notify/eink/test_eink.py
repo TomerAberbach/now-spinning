@@ -69,6 +69,8 @@ from now_spinning.playback import (
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
+    RecordEnded,
+    SideEnded,
     Suggested,
     TrackEnded,
     TrackIdentified,
@@ -113,6 +115,12 @@ def playing_event(**overrides: Any) -> TrackIdentified:
 def unidentified_event() -> TrackStarted:
     """Playing has been entered but nothing has named the track yet."""
     return TrackStarted(occurred_at=datetime.now(UTC))
+
+
+def side_over(fact: Fact | None = None) -> PlaybackEnded:
+    """The ending behind a run-out: the side played out, and the record has
+    another to flip to."""
+    return PlaybackEnded(occurred_at=datetime.now(UTC), ending=SideEnded(fact=fact))
 
 
 def status_event(state: TurntableState) -> PlaybackEvent:
@@ -886,7 +894,7 @@ async def test_the_end_of_side_screen_stands_before_the_panel_blanks() -> None:
         sink,
         playing_event(),
         status_event(TurntableState.RUN_OUT_GROOVE),
-        status_event(TurntableState.IDLE),
+        side_over(),
     )
 
     assert len(display.full) == 2  # the track, then "End of side"
@@ -902,7 +910,7 @@ async def test_the_panel_blanks_once_the_end_of_side_hold_elapses() -> None:
         sink,
         playing_event(),
         status_event(TurntableState.RUN_OUT_GROOVE),
-        status_event(TurntableState.IDLE),  # owed, not drawn
+        side_over(),  # owed, not drawn
     )
     assert len(display.full) == 2
 
@@ -1236,7 +1244,7 @@ async def test_a_held_blank_is_not_dropped_by_the_worker() -> None:
         await sink.handle(status_event(TurntableState.RUN_OUT_GROOVE))
         # Nothing follows it, so its own grace is what draws it.
         assert await _wait(lambda: len(display.full) == 1)
-        await sink.handle(status_event(TurntableState.IDLE))
+        await sink.handle(side_over())
         # Nothing more arrives: the wake interval alone has to release the blank.
         assert await _wait(lambda: len(display.full) == 2)
     finally:
@@ -1254,7 +1262,7 @@ async def test_a_side_ending_is_drawn_though_the_blank_follows_it_at_once() -> N
     try:
         await sink.handle(playing_event())
         await sink.handle(status_event(TurntableState.RUN_OUT_GROOVE))
-        await sink.handle(status_event(TurntableState.IDLE))
+        await sink.handle(side_over())
         # The blank waits out the end-of-side hold, so the side ending is the
         # last thing drawn rather than being skipped over.
         assert await _wait(
@@ -1777,13 +1785,14 @@ def test_a_sleep_that_failed_still_leaves_the_bus_to_be_reopened() -> None:
 def _suggested() -> PlaybackEnded:
     return PlaybackEnded(
         occurred_at=datetime.now(UTC),
-        record_ended=True,
-        play_next=Suggested(
-            artist="Chet Baker",
-            title="Chet Baker Sings",
-            discogs_release_id=2,
-            cover_image=None,
-            shared=("Cool Jazz",),
+        ending=RecordEnded(
+            play_next=Suggested(
+                artist="Chet Baker",
+                title="Chet Baker Sings",
+                discogs_release_id=2,
+                cover_image=None,
+                shared=("Cool Jazz",),
+            ),
         ),
     )
 
@@ -1846,7 +1855,7 @@ async def test_a_blank_never_supersedes_the_screen_in_front_of_it() -> None:
     await sink.handle(playing_event())
     await sink.step()
     await sink.handle(status_event(TurntableState.RUN_OUT_GROOVE))
-    await sink.handle(status_event(TurntableState.IDLE))
+    await sink.handle(side_over())
     await sink.step()  # the side ending, held for whatever follows it
     await sink.step()  # the blank, which draws it instead of clearing it
 
@@ -1892,10 +1901,7 @@ async def test_an_ending_with_nothing_to_suggest_blanks_as_before() -> None:
 
 def _with_fact(text: str) -> PlaybackEnded:
     """A side ending with something to say and no record finished."""
-    return PlaybackEnded(
-        occurred_at=datetime.now(UTC),
-        fact=Fact(text=text, shape="long_track_ahead", group="ahead"),
-    )
+    return side_over(Fact(text=text, shape="long_track_ahead", group="ahead"))
 
 
 FACT_TEXT = "Side B holds the longest track on the record, at 17:29"
@@ -1964,15 +1970,16 @@ async def test_a_finished_record_shows_what_to_play_next_and_a_fact() -> None:
     sink = sink_with(FakeDisplay())
     ending = PlaybackEnded(
         occurred_at=datetime.now(UTC),
-        record_ended=True,
-        play_next=Suggested(
-            artist="Chet Baker",
-            title="Chet Baker Sings",
-            discogs_release_id=2,
-            cover_image=None,
-            shared=("Cool Jazz",),
+        ending=RecordEnded(
+            play_next=Suggested(
+                artist="Chet Baker",
+                title="Chet Baker Sings",
+                discogs_release_id=2,
+                cover_image=None,
+                shared=("Cool Jazz",),
+            ),
+            fact=Fact(text=FACT_TEXT, shape="long_track_ahead", group="ahead"),
         ),
-        fact=Fact(text=FACT_TEXT, shape="long_track_ahead", group="ahead"),
     )
 
     await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))

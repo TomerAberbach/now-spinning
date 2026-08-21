@@ -38,7 +38,6 @@ from now_spinning.notify.eink.screen import (
     Blank,
     Card,
     Held,
-    Screen,
     bar,
     is_end_of_side,
     screen_for,
@@ -103,32 +102,28 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
     # What a status screen names as last played: the last track named stands
     # until another is, exactly as the sink remembers it.
     context = None
-    # A screen held back, and the label it would carry. A track that has not
-    # identified yet is dropped where it does, so it reaches the panel in no
-    # session here. A side ending is drawn by the blank behind it.
-    holding: tuple[str, Screen] | None = None
     for i, (event, previous, t) in enumerate(captured):
+        # Built before the event is remembered, as the sink does: the ending
+        # that clears what last played is also the one that names it last.
+        screen = screen_for(event, context)
         if isinstance(event, TrackIdentified):
             context = last_played_of(event)
         elif isinstance(event, PlaybackEnded):
             context = None
-        screen = screen_for(event, context)
         if isinstance(screen, Held):
-            holding = (
-                None
-                if screen.fallback is None
-                else (_desc(event, previous), screen.fallback)
-            )
-            continue  # the panel keeps what it has until something resolves it
-        if holding is not None:
-            held_desc, held = holding
-            holding = None
-            if is_end_of_side(held) and isinstance(screen, Blank):
-                yield f"{n:03d}__{held_desc}", renderer.frame(held).image
-                n += 1
+            # The panel keeps what it has until something resolves it. A
+            # track that has not identified yet is dropped where it does, so
+            # the unknown-track screen reaches the panel in no session here,
+            # and a side ending is superseded by the ending behind it, which
+            # carries the same screen filled in.
+            continue
         desc = _desc(event, previous)
         yield f"{n:03d}__{desc}", renderer.frame(screen).image
         n += 1
+        if is_end_of_side(screen):
+            # The screen stands for its hold, then the panel blanks itself.
+            yield f"{n:03d}__{desc}__blanked", renderer.frame(Blank()).image
+            n += 1
 
         progress = bar(screen)
         if progress is None:

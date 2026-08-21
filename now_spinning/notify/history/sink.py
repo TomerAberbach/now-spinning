@@ -29,6 +29,7 @@ from ... import journal, thread
 from ...config import HistoryConfig
 from ...journal import entries
 from ...playback import (
+    Lifted,
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
@@ -168,7 +169,6 @@ class HistorySink(EventSink):
         self._dir = config.dir
         self._open: _Listen | None = None
         self._playback: _Playback | None = None
-        self._ended_side = False
         # The last listen written, for a re-identification that lands after
         # the track it corrects is already on disk.
         self._last: _Written | None = None
@@ -246,7 +246,6 @@ class HistorySink(EventSink):
 
     async def _ended(self, event: TrackEnded) -> None:
         listen, self._open = self._open, None
-        self._ended_side = event.side_ended
         if listen is not None:
             await self._write(
                 listen, ended_at=event.occurred_at, ended_side=event.side_ended
@@ -257,10 +256,12 @@ class HistorySink(EventSink):
         if playback is None:
             return
         await self._append(
-            playback.line(ended_at=event.occurred_at, ended_side=self._ended_side),
+            playback.line(
+                ended_at=event.occurred_at,
+                ended_side=not isinstance(event.ending, Lifted),
+            ),
             at=playback.started_at,
         )
-        self._ended_side = False
 
     # -- assembling -----------------------------------------------------------
 

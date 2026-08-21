@@ -21,11 +21,20 @@ import traceback
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from types import TracebackType
-from typing import Self
+from typing import Any, Self
 
 from .. import journal
 from ..journal import entries
-from ..playback import PlaybackEnded, PlaybackEvent, TrackEnded, TrackIdentified
+from ..playback import (
+    Ending,
+    Lifted,
+    PlaybackEnded,
+    PlaybackEvent,
+    RecordEnded,
+    SideEnded,
+    TrackEnded,
+    TrackIdentified,
+)
 
 
 class EventSink(ABC):
@@ -96,7 +105,7 @@ class EventDispatcher:
     async def dispatch(self, event: PlaybackEvent) -> None:
         identified = event if isinstance(event, TrackIdentified) else None
         now_playing = identified.now_playing if identified else None
-        ended = event if isinstance(event, PlaybackEnded) else None
+        ending = event.ending if isinstance(event, PlaybackEnded) else None
         journal.write(
             entries.EventDispatched(
                 event=event.type,
@@ -105,13 +114,7 @@ class EventDispatcher:
                 track_title=now_playing.track_title if now_playing else None,
                 side_ended=event.side_ended if isinstance(event, TrackEnded) else None,
                 corrects=identified.corrects if identified else None,
-                record_ended=ended.record_ended if ended else None,
-                play_next_release_id=(
-                    ended.play_next.discogs_release_id
-                    if ended and ended.play_next
-                    else None
-                ),
-                fact_shape=ended.fact.shape if ended and ended.fact else None,
+                **_ending_fields(ending),
             )
         )
         for sink in self._sinks:
@@ -130,3 +133,22 @@ class EventDispatcher:
                 traceback=traceback.format_exc(),
             )
         )
+
+
+def _ending_fields(ending: Ending | None) -> dict[str, Any]:
+    """What a playback ending carried, as the journal entry's fields."""
+    match ending:
+        case None:
+            return {}
+        case Lifted():
+            return {"record_ended": False}
+        case SideEnded(fact=fact):
+            return {"record_ended": False, "fact_shape": fact.shape if fact else None}
+        case RecordEnded(fact=fact, play_next=play_next):
+            return {
+                "record_ended": True,
+                "play_next_release_id": (
+                    play_next.discogs_release_id if play_next else None
+                ),
+                "fact_shape": fact.shape if fact else None,
+            }

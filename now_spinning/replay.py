@@ -44,7 +44,7 @@ from .identify.identification import (
 )
 from .journal.example import Example, TruthIdentification, playing_at
 from .notify.sinks import EventDispatcher, EventSink
-from .playback import PlaybackEvent, TrackIdentified
+from .playback import PlaybackEnded, PlaybackEvent, RecordEnded, TrackIdentified
 from .process import Process, build_album
 
 # The replay clock: one mutable cell the driver advances and the stubs read.
@@ -231,7 +231,7 @@ class CapturingSink(EventSink):
             entry["corrects"] = True
         if getattr(event, "side_ended", False):
             entry["side_ended"] = True
-        if getattr(event, "record_ended", False):
+        if isinstance(event, PlaybackEnded) and isinstance(event.ending, RecordEnded):
             entry["record_ended"] = True
         self.events.append(entry)
 

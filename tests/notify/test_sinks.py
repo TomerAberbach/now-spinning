@@ -12,6 +12,7 @@ from now_spinning.playback import (
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
+    RecordEnded,
     Suggested,
     TrackIdentified,
     TrackStarted,
@@ -148,15 +149,18 @@ async def test_the_journal_says_what_a_playback_ending_carried(
     await dispatcher.dispatch(
         PlaybackEnded(
             occurred_at=at,
-            record_ended=True,
-            play_next=Suggested(
-                artist="Chet Baker",
-                title="Chet Baker Sings",
-                discogs_release_id=2,
-                cover_image=None,
-                shared=(),
+            ending=RecordEnded(
+                play_next=Suggested(
+                    artist="Chet Baker",
+                    title="Chet Baker Sings",
+                    discogs_release_id=2,
+                    cover_image=None,
+                    shared=(),
+                ),
+                fact=Fact(
+                    text="Side B runs 17:29", shape="long_side_ahead", group="ahead"
+                ),
             ),
-            fact=Fact(text="Side B runs 17:29", shape="long_side_ahead", group="ahead"),
         )
     )
 

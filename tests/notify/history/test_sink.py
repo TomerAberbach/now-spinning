@@ -12,6 +12,7 @@ from now_spinning.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackStarted,
+    SideEnded,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
@@ -283,7 +284,7 @@ async def test_a_side_is_recorded_with_the_tracks_it_held(tmp_path: Path) -> Non
         identified=[(215, snapshot(track_index=2, position="A3"), False)],
         side_ended=True,
     )
-    await sink.handle(PlaybackEnded(occurred_at=moment(410)))
+    await sink.handle(PlaybackEnded(occurred_at=moment(410), ending=SideEnded()))
 
     (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
     assert playback["listens"] == 2

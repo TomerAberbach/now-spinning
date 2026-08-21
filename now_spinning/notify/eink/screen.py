@@ -20,10 +20,14 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from ...playback import (
+    Fact,
+    Lifted,
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
+    RecordEnded,
+    SideEnded,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
@@ -199,13 +203,14 @@ def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
             return Held()
         case PlaybackStarted():
             return Status(StatusKind.NEEDLE_DOWN, context)
-        case PlaybackEnded(play_next=play_next, fact=fact) if (
-            play_next is not None or fact is not None
-        ):
-            # The needle is up and there is something to add: the
-            # end-of-side screen the side ending held back, with what to put
-            # on next, a fact about the record, or both. It is the whole of
-            # what the panel draws for the ending, in one refresh.
+        case PlaybackEnded(ending=Lifted()):
+            return Blank()
+        case PlaybackEnded(ending=SideEnded(fact=fact)):
+            # The end-of-side screen the side ending held back, filled in
+            # with whatever the ending has to say. It is the whole of what
+            # the panel draws for the ending, in one refresh.
+            return Status(StatusKind.END_OF_SIDE, context, None, _text(fact))
+        case PlaybackEnded(ending=RecordEnded(fact=fact, play_next=play_next)):
             return Status(
                 StatusKind.END_OF_SIDE,
                 context,
@@ -214,12 +219,14 @@ def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
                     if play_next is None
                     else PlayNext(artist=play_next.artist, title=play_next.title)
                 ),
-                None if fact is None else fact.text,
+                _text(fact),
             )
-        case PlaybackEnded():
-            return Blank()
         case _:
             raise ValueError(f"no screen for {event.type}")
+
+
+def _text(fact: Fact | None) -> str | None:
+    return None if fact is None else fact.text
 
 
 def bar(screen: Screen) -> Progress | None:
