@@ -40,7 +40,7 @@ IDENT = Identification(
 
 
 async def reporting_from(
-    track: Track | None,
+    track: Track | None, fact_finder: FactFinder | None = None
 ) -> tuple[PlaybackReporter, fakes.FakeSink]:
     """A reporter with a track open, reached the way a session reaches it.
 
@@ -53,7 +53,7 @@ async def reporting_from(
         playhead.seed(
             (Match(release=RELEASE, track=track, similarity=0.9),), IDENT, now=0.0
         )
-    reporter = PlaybackReporter(events, playhead)
+    reporter = PlaybackReporter(events, playhead, fact_finder=fact_finder)
     await reporter.report(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
@@ -317,6 +317,49 @@ async def test_a_finished_record_is_worth_a_fact_too() -> None:
 
     _, sink = await ending_a_record(
         LAST_TRACK_OF_RECORD, ScriptedRecommender(PLAY_NEXT), finder
+    )
+
+    assert ended(sink).fact == SIDE_FACT
+
+
+async def test_a_needle_lifted_mid_side_asks_for_no_fact() -> None:
+    """The side it would be about is mostly tracks that never played, and
+    a sink draws an ending with a fact as the side's end."""
+    finder = ScriptedFactFinder(SIDE_FACT)
+    reporter, sink = await reporting_from(FIRST_TRACK, fact_finder=finder)
+
+    await reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.STOPPED), MID_TRACK_S
+    )
+    await reporter.report(
+        TurntableTransition(TurntableState.STOPPED, TurntableState.IDLE),
+        MID_TRACK_S + 8,
+    )
+
+    assert finder.asked == []
+    assert ended(sink).fact is None
+
+
+async def test_a_side_ending_confirmed_by_the_run_out_still_earns_its_fact() -> None:
+    """The track ends at the gap and the playback ends at idle, states apart,
+    and what the playhead answered in between must not decide it."""
+    finder = ScriptedFactFinder(SIDE_FACT)
+    reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE, fact_finder=finder)
+
+    await reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.SILENCE),
+        TRACK_ALL_BUT_OVER_S,
+    )
+    await reporter.report(
+        TurntableTransition(TurntableState.SILENCE, TurntableState.RUN_OUT_GROOVE),
+        205.0,
+    )
+    await reporter.report(
+        TurntableTransition(TurntableState.RUN_OUT_GROOVE, TurntableState.STOPPED),
+        215.0,
+    )
+    await reporter.report(
+        TurntableTransition(TurntableState.STOPPED, TurntableState.IDLE), 225.0
     )
 
     assert ended(sink).fact == SIDE_FACT
