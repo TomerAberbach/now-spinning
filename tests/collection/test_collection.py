@@ -222,6 +222,54 @@ def test_a_credited_source_work_matches_the_compilation_track() -> None:
     assert matches[0].track.position == "D1"
 
 
+def test_a_source_work_credited_after_a_dash_matches_too() -> None:
+    # The same credit, set off by a spaced dash rather than parentheses.
+    tracks = (
+        Track("A1", 1, "Nausicaä Of The Valley Of The Wind", None),
+        Track("A2", 2, "Kiki’s Delivery Service", None),
+    )
+    collection = InMemoryCollection(
+        [
+            Release(
+                discogs_id=35860810,
+                title="A Symphonic Celebration",
+                artist="Joe Hisaishi, Royal Philharmonic Orchestra",
+                tracks=tracks,
+            )
+        ]
+    )
+
+    matches = collection.match(
+        _ident(
+            "Joe Hisaishi, Royal Philharmonic Orchestra",
+            "The Legend of the Wind - from 'Nausicaä of the Valley of the Wind'",
+        ),
+        threshold=0.7,
+    )
+
+    assert matches
+    assert matches[0].track.position == "A1"
+
+
+def test_a_dashed_venue_qualifier_is_not_a_source_work_either() -> None:
+    collection = InMemoryCollection(
+        [
+            Release(
+                discogs_id=1,
+                title="Live",
+                artist="A Band",
+                tracks=(Track("A1", 1, "Wembley", None),),
+            )
+        ]
+    )
+
+    matches = collection.match(
+        _ident("A Band", "Take Me Home - Live from Wembley"), threshold=0.7
+    )
+
+    assert not matches
+
+
 def test_a_venue_qualifier_is_not_a_source_work() -> None:
     # "(Live from Wembley)" credits where the recording was made; only a
     # qualifier that is itself the credit names a work.

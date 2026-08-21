@@ -244,6 +244,10 @@ _MEDLEY_PART_MIN = 3
 
 
 _PARENTHETICAL_RE = re.compile(r"\(([^)]*)\)")
+# A qualifier set off by a spaced dash instead of parentheses: "The Legend
+# of the Wind - from 'Nausicaä of the Valley of the Wind'". The spaces are
+# what make it a qualifier rather than a hyphenated word.
+_DASHED_QUALIFIER_RE = re.compile(r"\s+[-–—]\s+([^-–—]+)$")
 _SOURCE_WORK_RE = re.compile(
     r"^from\s+(?:the\s+(?:film|movie|motion picture)\s+)?(.+)$"
 )
@@ -270,11 +274,15 @@ def _title_queries(nq: str) -> tuple[str, ...]:
     An identification names a cue and credits the work it comes from ("One Summer's Day
     (Japanese Version / from 'Spirited Away')"), while a soundtrack
     compilation lists the work itself as the track. Only a credit inside a
-    qualifier counts, so an ordinary "from" in a title stays part of it.
-
+    qualifier counts, so an ordinary "from" in a title stays part of it. A
+    qualifier is set off by parentheses or by a spaced dash ("The Legend of
+    the Wind - from 'Nausicaä of the Valley of the Wind'").
     """
     queries = [nq, *_medley_parts(nq)]
-    for qualifier in _PARENTHETICAL_RE.findall(nq):
+    qualifiers = _PARENTHETICAL_RE.findall(nq)
+    if dashed := _DASHED_QUALIFIER_RE.search(nq):
+        qualifiers.append(dashed.group(1))
+    for qualifier in qualifiers:
         for part in re.split(r"[/;,]", qualifier):
             credit = _SOURCE_WORK_RE.match(part.strip())
             if credit:
