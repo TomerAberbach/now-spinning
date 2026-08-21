@@ -240,8 +240,9 @@ def is_end_of_side(screen: Screen | None) -> bool:
     It is the one screen a hold always resolves to. A track that never
     identifies is held on the chance it will, and is dropped where it does,
     but a side that ended stays ended: the ending behind it fills the screen
-    in, a blank draws it rather than clearing it, and the grace draws it bare.
-    So whoever models what a hold comes to has to know which one it is.
+    in, and the grace draws it bare. It is also a screen that stands, for a
+    hold, before the panel blanks itself. So whoever models what a hold
+    comes to has to know which one it is.
     """
     return isinstance(screen, Status) and screen.kind is StatusKind.END_OF_SIDE
 

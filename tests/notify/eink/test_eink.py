@@ -788,10 +788,12 @@ async def test_a_refresh_on_a_sleeping_panel_asks_for_the_full_one_it_will_get()
     # this in full whatever it is asked for. Asking for a partial anyway
     # journals a refresh that never happened.
     display = FakeDisplay()
-    sink = sink_with(display, config=EinkConfig(min_progress_refresh_s=0))
+    clock = Clock()
+    sink = sink_with(display, config=EinkConfig(min_progress_refresh_s=0), clock=clock)
 
     await show(sink, playing_event(play_offset_ms=0))
-    await sink.step()  # no bar to tick and nothing due: the panel sleeps
+    clock.advance(RefreshPolicy().sleep_grace_s)
+    await sink.step()  # no bar to tick and the grace is up: the panel sleeps
     await show(sink, playing_event(play_offset_ms=90_000))  # same track, later
 
     assert display.partial == []
@@ -844,7 +846,8 @@ async def test_anti_burn_in_redraws_what_is_on_screen_not_the_latest_event() -> 
     # redraw, and forcing bypasses the "don't show this" check, so it has to
     # follow what was drawn, or it flashes a screen that was never shown.
     await show(sink, playing_event(), status_event(TurntableState.SILENCE))
-    await sink.step()  # nothing due: the panel sleeps
+    clock.advance(RefreshPolicy().sleep_grace_s)
+    await sink.step()  # the grace is up: the panel sleeps
     clock.advance(RefreshPolicy().anti_burn_in_s)
     await sink.step()
 
@@ -1167,7 +1170,8 @@ async def test_the_journal_says_the_panel_slept_and_which_frame_woke_it(
     sink = sink_with(display, clock=clock)
 
     await show(sink, playing_event(), status_event(TurntableState.SILENCE))
-    await sink.step()  # nothing due: the panel sleeps
+    clock.advance(RefreshPolicy().sleep_grace_s)
+    await sink.step()  # the grace is up: the panel sleeps
     clock.advance(RefreshPolicy().anti_burn_in_s)
     await sink.step()  # the anti-burn-in redraw wakes it
 
@@ -1213,6 +1217,52 @@ async def test_the_journal_says_the_refresh_the_panel_made_not_the_one_asked_for
         "full",
         "full",
     ]
+
+
+async def test_a_turn_before_the_sleep_grace_leaves_the_panel_awake() -> None:
+    """Sleeping is a timer like the others, due a grace after the last draw,
+    rather than whatever a turn with nothing else to do falls through to."""
+    display = FakeDisplay()
+    clock = Clock()
+    sink = sink_with(display, clock=clock)
+
+    await show(sink, playing_event(), status_event(TurntableState.SILENCE))
+    clock.advance(RefreshPolicy().sleep_grace_s - 1)
+    await sink.step()
+    assert display.slept == 0
+
+    clock.advance(1)
+    await sink.step()
+    assert display.slept == 1
+
+
+async def test_the_bar_advances_on_its_cadence_and_a_turn_before_it_draws_nothing() -> (
+    None
+):
+    display = FakeDisplay()
+    clock = Clock()
+    config = EinkConfig(min_progress_refresh_s=15)
+    sink = sink_with(display, config=config, clock=clock)
+
+    await show(sink, playing_event(play_offset_ms=0))
+    # A six-minute track paced over the partial budget ticks slower than the
+    # configured floor.
+    interval = bar_interval_s(
+        config=config,
+        policy=RefreshPolicy(),
+        showing=card(play_offset_ms=0),
+        elapsed_s=0,
+        partials=0,
+    )
+    clock.advance(interval - 1)
+    await sink.step()
+    assert display.partial == []
+
+    clock.advance(1)
+    await sink.step()
+    assert len(display.partial) == 1
+    await sink.step()  # the same moment again: the next tick is not yet due
+    assert len(display.partial) == 1
 
 
 async def test_a_static_screen_sleeps_after_the_grace_period() -> None:

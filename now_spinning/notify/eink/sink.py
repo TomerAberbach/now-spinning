@@ -16,6 +16,11 @@ thread rather than running them itself.
 
 The panel sleeps whenever it isn't updating, and a static screen is re-drawn at
 least twice a day so it can't burn in.
+
+Everything the sink does with no event is a timer: a held screen's grace, a
+standing screen's hold, the bar's next tick, the anti-burn-in redraw, and the
+sleep. One list of them, in the order they take precedence, answers both what
+a turn does and when the worker must next turn, so the two cannot disagree.
 """
 
 from __future__ import annotations
@@ -180,6 +185,28 @@ class _Timed:
     at: float
 
 
+@dataclass(frozen=True)
+class _Draw:
+    """A screen to put on the panel, and what asked for it."""
+
+    screen: Screen
+    cause: str
+    force: bool = False
+
+
+@dataclass(frozen=True)
+class _Sleep:
+    """Power the panel down; it keeps what it shows."""
+
+
+@dataclass(frozen=True)
+class _Timer:
+    """Something the sink will do on its own at ``at``, with no event."""
+
+    at: float
+    job: _Draw | _Sleep
+
+
 class EinkSink(EventSink):
     """Renders playback events to an e-ink panel on a background worker."""
 
@@ -222,6 +249,14 @@ class EinkSink(EventSink):
         self._last_played: LastPlayed | None = None
         self._partials = 0
         self._asleep = False  # panel put to sleep after a static screen idled
+        # When the panel was last driven, or the sink started: a static
+        # screen sleeps a grace after this.
+        self._awake_since = self._clock()
+        # When the bar was last advanced, drawn or not: the next tick is an
+        # interval after this, or after the last draw, whichever is later. A
+        # tick that changed nothing visible must still move the cadence on,
+        # or the worker would turn without pause.
+        self._ticked_at: float | None = None
         # A just-entered, not-yet-identified playing screen, held back in case
         # it resolves; a timer shows it as "unknown" if identification never lands.
         self._deferred: _Timed | None = None
@@ -270,6 +305,7 @@ class EinkSink(EventSink):
         if not shaping_available():
             journal.write(entries.EinkUnshapedText())
         self._stopping.clear()
+        self._awake_since = self._clock()
         self._worker = asyncio.create_task(self._run(), name="eink-display")
 
     async def stop(self, *, timeout: float = 30.0) -> None:
@@ -339,103 +375,135 @@ class EinkSink(EventSink):
             await self.step()
 
     async def step(self) -> None:
-        """Draw the queued screen, a timer that has come due, or a progress
-        tick. With nothing to draw, sleep the panel.
+        """Draw the queued screen, or do whatever timer has come due.
 
         One turn of the worker. Public so a caller can drive the panel on its
         own cadence rather than the worker's, as ``Process`` and ``Album`` are
         driven.
         """
-        job = self._queue.popleft() if self._queue else None
-        if isinstance(job, Blank) and (held := self._held_side_ending()) is not None:
-            # The ending behind the side ending had nothing to add to it, so
-            # what was held back is what to draw. The blank goes back on the
-            # queue and waits behind it, like the one that follows any
-            # screen asking to be read.
-            self._queue.appendleft(job)
-            job = held
-        while job is not None and self._queue and _supersedes(self._queue[0], job):
-            # The screen behind it is the same one with more on it, and a
-            # refresh is seconds of flashing SPI. Draw the later one only.
-            job = self._queue.popleft()
-        if job is not None:
-            self._current = _Timed(job, self._clock())
+        now = self._clock()
+        if (job := self._next_queued()) is not None:
+            self._current = _Timed(job, now)
             drew = await self._paint(job, cause="event")
-        elif (deferred := self._deferred) is not None and self._elapsed_since(
-            deferred.at, self._deferred_grace_s(deferred.screen)
-        ):
-            # Nothing came to complete it: show what was held back, whether
-            # that is the unknown-track screen or a bare side ending.
-            drew = await self._paint(deferred.screen, cause="grace", force=True)
-        elif self._standing_until() is not None and not self._still_standing():
-            # The standing screen has stood long enough; let it go.
-            drew = await self._paint(Blank(), cause="hold_elapsed")
-        elif self._progressing():
-            tick = self._progress_refresh()
-            drew = tick is not None and await self._paint(tick, cause="tick")
-        elif self._asleep:
-            # Anti-burn-in wake: redraw the static screen (a full refresh
-            # wakes it), then the grace timer will sleep it again.
-            painted = self._painted
-            if painted is None or not self._elapsed_since(
-                painted.at, self._policy.anti_burn_in_s
-            ):
-                return  # asleep with nothing come due; leave the panel alone
-            drew = await self._paint(painted.screen, cause="anti_burn_in", force=True)
+        elif (timer := self._due(now)) is not None:
+            drew = await self._do(timer.job)
         else:
-            # Grace elapsed with nothing to draw — a static screen, or the
-            # blank panel at startup before any record plays. Sleep so it
-            # isn't held in the manual's damaging high-voltage state; the
-            # retained image (if any) stays visible.
-            await to_thread(self._panel.sleep)
-            self._asleep = True
-            journal.write(entries.EinkSlept())
             return
         if drew:
             self._asleep = False  # a refresh wakes the panel
 
+    def _next_queued(self) -> Screen | None:
+        """The screen to draw from the queue, if one arrived.
+
+        A screen behind it that is the same one with more on it replaces it,
+        because a refresh is seconds of flashing SPI: the end of a record
+        arrives as a bare side ending and then the same screen with the
+        record to play next added. Draw the later one only.
+        """
+        job = self._queue.popleft() if self._queue else None
+        while job is not None and self._queue and _supersedes(self._queue[0], job):
+            job = self._queue.popleft()
+        return job
+
+    def _due(self, now: float) -> _Timer | None:
+        """The timer that has come due, if any, in the order they take
+        precedence."""
+        return next((t for t in self._timers(now) if t.at <= now), None)
+
     def _wake_interval(self) -> float | None:
+        """How long the worker may wait for an event before a timer needs it.
+
+        None where nothing is pending: a sleeping panel that has drawn
+        nothing yet waits for the next event alone.
+        """
+        now = self._clock()
+        timers = self._timers(now)
+        return max(0.0, timers[0].at - now) if timers else None
+
+    def _timers(self, now: float) -> list[_Timer]:
+        """Everything the sink will do with no event, in the order it takes
+        precedence, each with the moment it is due.
+
+        One list answers both what to do on a turn and when the worker must
+        next turn, so the two cannot disagree: a blank the step would draw
+        is a blank the worker wakes for.
+        """
+        timers: list[_Timer] = []
         if (deferred := self._deferred) is not None:
-            # Wake to draw what was held back when its grace elapses.
-            elapsed = self._clock() - deferred.at
-            return max(0.0, self._deferred_grace_s(deferred.screen) - elapsed)
+            # Nothing came to complete what was held back: show it, whether
+            # that is the unknown-track screen or a bare side ending.
+            timers.append(
+                _Timer(
+                    at=deferred.at + self._deferred_grace_s(deferred.screen),
+                    job=_Draw(deferred.screen, cause="grace", force=True),
+                )
+            )
         if (until := self._standing_until()) is not None:
-            # Wake to blank the panel when the standing screen's hold runs out.
-            return max(0.0, until - self._clock())
+            # The standing screen has stood long enough; let it go.
+            timers.append(_Timer(at=until, job=_Draw(Blank(), cause="hold_elapsed")))
+        if (tick := self._progress_tick(now)) is not None:
+            timers.append(tick)
         if self._asleep:
-            # Wake only to re-draw a held image so it can't burn in; a panel
-            # that has drawn nothing yet just waits for the next event.
-            return self._policy.anti_burn_in_s if self._painted is not None else None
-        if self._progressing():
-            return self._progress_interval()
-        # Awake and static, or blank at startup: sleep once the grace elapses.
-        return self._policy.sleep_grace_s
+            # Redraw a held image so it can't burn in (a full refresh wakes
+            # the panel), then the grace sleeps it again. A panel that has
+            # drawn nothing yet just waits for the next event.
+            if (painted := self._painted) is not None:
+                timers.append(
+                    _Timer(
+                        at=painted.at + self._policy.anti_burn_in_s,
+                        job=_Draw(painted.screen, cause="anti_burn_in", force=True),
+                    )
+                )
+        else:
+            # Awake and static, or blank at startup: sleep once the grace
+            # elapses, so the panel isn't held in the manual's damaging
+            # high-voltage state. The retained image (if any) stays visible.
+            timers.append(
+                _Timer(at=self._awake_since + self._policy.sleep_grace_s, job=_Sleep())
+            )
+        return timers
 
-    def _progress_interval(self) -> float:
+    async def _do(self, job: _Draw | _Sleep) -> bool:
+        """Carry a timer's job out; return whether the panel was refreshed."""
+        if isinstance(job, _Sleep):
+            await to_thread(self._panel.sleep)
+            self._asleep = True
+            journal.write(entries.EinkSlept())
+            return False
+        if job.cause == "tick":
+            self._ticked_at = self._clock()
+        return await self._paint(job.screen, cause=job.cause, force=job.force)
+
+    def _progress_tick(self, now: float) -> _Timer | None:
+        """The bar's next advance, where it still has somewhere to go.
+
+        Due an interval after the bar last moved, with the bar as it will
+        stand then, so a turn that comes early draws nothing.
+        """
         current = self._current
-        return bar_interval_s(
-            config=self._config,
-            policy=self._policy,
-            showing=current.screen if current is not None else None,
-            elapsed_s=self._clock() - current.at if current is not None else 0.0,
-            partials=self._partials,
-        )
-
-    def _progressing(self) -> bool:
-        return bar_advancing(
-            config=self._config,
-            showing=self._current.screen if self._current is not None else None,
-            painted=self.showing,
-        )
-
-    def _progress_refresh(self) -> Card | None:
-        if self._current is None:
+        if current is None or not bar_advancing(
+            config=self._config, showing=current.screen, painted=self.showing
+        ):
             return None
-        card = self._current.screen
+        card = current.screen
         if not isinstance(card, Card) or card.progress is None:
             return None
-        elapsed_ms = int((self._clock() - self._current.at) * 1000)
-        return replace(card, progress=card.progress.advanced_by(elapsed_ms))
+        since = max(
+            current.at,
+            self._painted.at if self._painted is not None else current.at,
+            self._ticked_at if self._ticked_at is not None else current.at,
+        )
+        interval = bar_interval_s(
+            config=self._config,
+            policy=self._policy,
+            showing=card,
+            elapsed_s=since - current.at,
+            partials=self._partials,
+        )
+        at = since + interval
+        elapsed_ms = int((max(now, at) - current.at) * 1000)
+        ticked = replace(card, progress=card.progress.advanced_by(elapsed_ms))
+        return _Timer(at=at, job=_Draw(ticked, cause="tick"))
 
     async def _complete_bar(self) -> bool:
         """Run the bar on the held screen out to the end; return whether it drew.
@@ -460,19 +528,6 @@ class EinkSink(EventSink):
         return await self._paint(
             replace(card, progress=progress.completed()), cause="bar_completed"
         )
-
-    def _held_side_ending(self) -> Screen | None:
-        """The side ending waiting for the playback ending behind it, if one
-        is waiting.
-
-        Only that one is drawn by a blank arriving. An unidentified track
-        held through a needle that came up again is a screen about a record
-        nobody is holding, and the blank is the right end to it.
-        """
-        deferred = self._deferred
-        if deferred is None or not is_end_of_side(deferred.screen):
-            return None
-        return deferred.screen
 
     def _deferred_grace_s(self, screen: Screen) -> float:
         """How long the panel waits before drawing what it held back."""
@@ -529,6 +584,7 @@ class EinkSink(EventSink):
             frame = await to_thread(self._frames.frame, screen)
             await self._refresh(frame, screen, cause, force)
             self._painted = _Timed(screen, self._clock())
+            self._awake_since = self._painted.at
             if (until := self._standing_until()) is not None:
                 # Nothing else will blank a standing screen: it is drawn by
                 # the ending that would have, and no event follows an
@@ -564,9 +620,6 @@ class EinkSink(EventSink):
         drawn = await self._complete_bar()
         self._deferred = _Timed(fallback, self._clock())
         return drawn
-
-    def _elapsed_since(self, at: float, seconds: float) -> bool:
-        return self._clock() - at >= seconds
 
     async def _refresh(
         self, frame: Frame, screen: Drawable, cause: str, force: bool
