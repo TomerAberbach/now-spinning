@@ -1,5 +1,6 @@
 """Turning states into what the sinks are told, and when a side is over."""
 
+import asyncio
 from datetime import datetime
 
 import pytest
@@ -72,6 +73,12 @@ async def reporting_from(
     sink.sent.clear()
     sink.received.clear()
     return reporter, sink
+
+
+async def closed(reporter: PlaybackReporter) -> None:
+    """Close the reporter, which is where an ending still being asked
+    about is waited for, the way the album's own exit does."""
+    await reporter.__aexit__(None, None, None)
 
 
 def side_ended(sink: fakes.FakeSink) -> bool:
@@ -166,6 +173,7 @@ async def test_a_record_is_over_only_where_its_last_side_ran_out(
         TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
         TRACK_ALL_BUT_OVER_S,
     )
+    await closed(reporter)
 
     assert record_ended(sink) is expected
 
@@ -181,6 +189,7 @@ async def test_a_caller_that_forgot_the_record_is_believed_about_it() -> None:
         TRACK_ALL_BUT_OVER_S,
         record_ended=True,
     )
+    await closed(reporter)
 
     assert record_ended(sink) is True
 
@@ -195,6 +204,7 @@ async def test_the_needle_lifting_ends_playback_once_however_it_got_there() -> N
     await reporter.report(
         TurntableTransition(TurntableState.RUN_OUT_GROOVE, TurntableState.IDLE), 210.0
     )
+    await closed(reporter)
 
     assert [kind for kind, _ in sink.sent] == ["track_ended", "playback_ended"]
 
@@ -266,6 +276,7 @@ async def ending_a_record(
         TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
         TRACK_ALL_BUT_OVER_S,
     )
+    await closed(reporter)
     return reporter, sink
 
 
@@ -370,8 +381,69 @@ async def test_a_side_ending_confirmed_by_the_run_out_still_earns_its_fact() -> 
     await reporter.report(
         TurntableTransition(TurntableState.STOPPED, TurntableState.IDLE), 225.0
     )
+    await closed(reporter)
 
     assert ended(sink) == SideEnded(fact=SIDE_FACT)
+
+
+class SlowFactFinder(FactFinder):
+    """Answers once it is let, the way a read of the archive takes its time."""
+
+    def __init__(self, answer: Fact) -> None:
+        self.answer = answer
+        self.let = asyncio.Event()
+
+    async def find(
+        self, release_id: int | None, side: str, at: datetime | None = None
+    ) -> Fact | None:
+        await self.let.wait()
+        return self.answer
+
+
+async def test_the_step_is_not_held_up_while_the_ending_is_asked_about() -> None:
+    """The fact is a read of the archive, and the record is off the platter
+    while it is read: the transition returns and the ending goes out once
+    the answer is in."""
+    finder = SlowFactFinder(SIDE_FACT)
+    reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE, fact_finder=finder)
+
+    await reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
+        TRACK_ALL_BUT_OVER_S,
+    )
+
+    assert [kind for kind, _ in sink.sent] == ["track_ended"]
+    finder.let.set()
+    await closed(reporter)
+    assert ended(sink) == SideEnded(fact=SIDE_FACT)
+
+
+async def test_the_next_playback_waits_for_the_ending_before_it() -> None:
+    """The sinks hear the ending before the needle drop that follows it,
+    however long the archive took to answer."""
+    finder = SlowFactFinder(SIDE_FACT)
+    reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE, fact_finder=finder)
+    await reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
+        TRACK_ALL_BUT_OVER_S,
+    )
+
+    drop = asyncio.ensure_future(
+        reporter.report(
+            TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN),
+            240.0,
+        )
+    )
+    await asyncio.sleep(0)
+    assert [kind for kind, _ in sink.sent] == ["track_ended"]
+    finder.let.set()
+    await drop
+
+    assert [kind for kind, _ in sink.sent] == [
+        "track_ended",
+        "playback_ended",
+        "playback_started",
+    ]
 
 
 async def test_a_session_with_no_fact_finder_reports_no_fact() -> None:

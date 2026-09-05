@@ -21,6 +21,7 @@ as reproducible as the rest of it.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime
 from types import TracebackType
@@ -77,6 +78,13 @@ class PlaybackReporter:
         # for then.
         self._release_id: int | None = None
         self._side = ""
+        # The playback ending still being asked about. A side ending is
+        # worth a fact and a record ending a suggestion too, and each is a
+        # read of the archive off the loop that the step would otherwise
+        # wait out. So the asking runs on a task, and whatever is reported
+        # next waits for it first, so the sinks still hear the ending
+        # before what follows it.
+        self._ending: asyncio.Task[None] | None = None
 
     async def __aenter__(self) -> Self:
         """Open the sinks, ready to be told things."""
@@ -90,6 +98,7 @@ class PlaybackReporter:
         traceback: TracebackType | None,
     ) -> None:
         """Close them, and finish what they had in flight."""
+        await self._settle_ending()
         await self._events.__aexit__(exc_type, exc_value, traceback)
 
     async def report(
@@ -114,6 +123,7 @@ class PlaybackReporter:
         out, each is read here, which is right for a transition reported as
         it happens.
         """
+        await self._settle_ending()
         target = transition.next
         at = occurred_at or self._wall_clock()
         if target is TurntableState.NEEDLE_DOWN:
@@ -156,6 +166,7 @@ class PlaybackReporter:
         Sourced from the playhead, which a local advance seeds as completely
         as an identification does, and ``fingerprint_id`` tells them apart.
         """
+        await self._settle_ending()
         await self._now_playing_at(self._wall_clock(), now, corrects=corrects)
 
     async def _now_playing_at(
@@ -207,8 +218,9 @@ class PlaybackReporter:
 
         Both questions are asked here rather than by a sink because the
         answers belong to every sink, and a sink cannot produce an event for
-        the others. Asking costs a file read on a thread, at the one moment
-        nothing is playing.
+        the others. Asking costs a file read on a thread, and the ending
+        goes out once it is answered, on a task, so the step is not held up
+        while nothing is playing and the loop stays on the audio's cadence.
 
         Which ending this is decides what is asked. A needle lifted mid-side
         ended no side, so nothing is asked: a fact is for a listener holding
@@ -217,29 +229,48 @@ class PlaybackReporter:
         worth a suggestion, since a side A about to be flipped is not a
         record finishing.
         """
-        ending: Ending
-        if record_ended:
-            ending = RecordEnded(
-                fact=await self._fact(at), play_next=await self._suggestion(at)
-            )
-        elif self._side_ended_last:
-            ending = SideEnded(fact=await self._fact(at))
-        else:
-            ending = Lifted()
+        release_id, side = self._release_id, self._side
+        side_ended = self._side_ended_last
         self._release_id = None
         self._side = ""
         self._side_ended_last = False
+        if not record_ended and not side_ended:
+            await self._events.dispatch(PlaybackEnded(occurred_at=at, ending=Lifted()))
+            return
+        self._ending = asyncio.create_task(
+            self._end_playback(at, release_id, side, record_ended=record_ended)
+        )
+
+    async def _end_playback(
+        self, at: datetime, release_id: int | None, side: str, *, record_ended: bool
+    ) -> None:
+        fact = await self._fact(release_id, side, at)
+        ending: Ending = (
+            RecordEnded(fact=fact, play_next=await self._suggestion(release_id, at))
+            if record_ended
+            else SideEnded(fact=fact)
+        )
         await self._events.dispatch(PlaybackEnded(occurred_at=at, ending=ending))
 
-    async def _fact(self, at: datetime) -> Fact | None:
+    async def _settle_ending(self) -> None:
+        """Wait for the ending still being asked about to go out."""
+        ending, self._ending = self._ending, None
+        if ending is not None:
+            await ending
+
+    async def _fact(
+        self, release_id: int | None, side: str, at: datetime
+    ) -> Fact | None:
         if self._fact_finder is None:
             return None
-        return await self._fact_finder.find(self._release_id, self._side, at)
+        return await self._fact_finder.find(release_id, side, at)
 
-    async def _suggestion(self, at: datetime) -> Suggested | None:
+    async def _suggestion(
+        self, release_id: int | None, at: datetime
+    ) -> Suggested | None:
         if self._recommender is None:
             return None
-        return await self._recommender.suggest(self._release_id, at)
+        return await self._recommender.suggest(release_id, at)
 
     async def _report_track_ended(self, at: datetime, *, side_ended: bool) -> None:
         if not self._track_open:
