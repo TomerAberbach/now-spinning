@@ -218,8 +218,9 @@ def test_snapshot_offset_is_derived_from_the_anchor() -> None:
     # 30s after the seed the derived offset must follow, no stored copy.
     assert offset_at(30.0) == 30_000
     assert offset_at(45.0) == 45_000
-    # Clamped to the track's duration once playback has halted.
-    assert offset_at(999.0) == 200_000
+    # Past the track's end too: the offset is a position, and the history
+    # derives the start from it.
+    assert offset_at(999.0) == 999_000
 
 
 def test_the_seed_is_journaled_on_the_time_base(tmp_path: Path) -> None:

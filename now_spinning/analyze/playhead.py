@@ -387,10 +387,9 @@ class ReleasePlayhead(Playhead):
         """A snapshot with the playhead advanced to ``now``."""
         if self._now_playing is None:
             return None
-        offset = self.playhead_ms(now=now)
-        duration = self._now_playing.track.duration_ms
-        if duration is not None:
-            # The local playhead keeps advancing after playback halts (run-out,
-            # stopped); never report past the track's end.
-            offset = min(offset, duration)
-        return self._now_playing.snapshot(play_offset_ms=offset)
+        # Past the track's published end included. The offset is what a sink
+        # derives the track's start from, and a start derived from an offset
+        # held at the duration is late by however far the playhead overran:
+        # a short intro identified after it ended was written down as
+        # starting nine seconds after it did. Whatever draws a bar clamps.
+        return self._now_playing.snapshot(play_offset_ms=self.playhead_ms(now=now))

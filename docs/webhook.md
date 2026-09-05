@@ -112,6 +112,10 @@ side that will be flipped has one. See [facts.md](./facts.md).
 Only `track_identified` contains track context. Every other event is its `type`
 alone, plus `side_ended`, `corrects`, `record_ended` or `fact` where they apply.
 
+`play_offset_ms` is how far into the track the playhead is, and runs past
+`duration_ms` when the playhead has overrun a boundary it missed. A receiver
+drawing a bar clamps it.
+
 `next_track` is what the tracklist says follows the current track, or `null`
 when nothing does. It may sit on the other side of the record; `side` says so.
 
