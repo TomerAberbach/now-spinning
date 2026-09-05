@@ -34,7 +34,9 @@ from .playhead import NowPlaying
 # nothing the span measures can be trusted.
 _ANCHOR_DRIFT_S = 10.0
 # The length range a real side's track falls in. Outside it the span measured
-# something else.
+# something else. A tracklist that publishes a shorter track lowers the
+# floor to half of what it publishes: a 22-second intro measured at 22
+# seconds is the track, and the floor is for a track nothing vouches for.
 _MIN_PLAUSIBLE_TRACK_S = 30.0
 _MAX_PLAUSIBLE_TRACK_S = 40.0 * 60.0
 
@@ -48,6 +50,15 @@ class _PlaySpan:
     started_at: float
     # whether started_at came from an identification's play offset
     anchored_by_fingerprint: bool
+    # what the tracklist publishes for the track, where it publishes one
+    published_ms: int | None
+
+    @property
+    def plausible_range_ms(self) -> tuple[int, int]:
+        floor = _MIN_PLAUSIBLE_TRACK_S * 1000
+        if self.published_ms is not None:
+            floor = min(floor, self.published_ms / 2)
+        return int(floor), int(_MAX_PLAUSIBLE_TRACK_S * 1000)
 
 
 class DurationObserver:
@@ -67,6 +78,9 @@ class DurationObserver:
             position=now_playing.track.position,
             started_at=now_playing.started_at,
             anchored_by_fingerprint=now_playing.fingerprint_id is not None,
+            published_ms=(
+                None if now_playing.duration_seeded else now_playing.track.duration_ms
+            ),
         )
 
     def reanchor(self, now_playing: NowPlaying | None) -> None:
@@ -107,11 +121,8 @@ class DurationObserver:
             _discarded(span, "not_the_next_track")
             return
         observed_ms = int((end_anchor - span.started_at) * 1000)
-        if not (
-            _MIN_PLAUSIBLE_TRACK_S * 1000
-            <= observed_ms
-            <= _MAX_PLAUSIBLE_TRACK_S * 1000
-        ):
+        shortest, longest = span.plausible_range_ms
+        if not shortest <= observed_ms <= longest:
             _discarded(span, "implausible", observed_ms)
             return
         self._collection.observe_duration(

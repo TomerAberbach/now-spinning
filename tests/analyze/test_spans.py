@@ -1,6 +1,6 @@
 """Timing a track: which anchors are trusted, and which spans are kept."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.analyze.spans import DurationObserver
@@ -39,13 +39,22 @@ class _RecordingCollection(InMemoryCollection):
 
 
 def _playing(
-    index: int = 1, *, started_at: float = 0.0, anchored: bool = True
+    index: int = 1,
+    *,
+    started_at: float = 0.0,
+    anchored: bool = True,
+    duration_ms: int | None = 200_000,
+    duration_seeded: bool = False,
 ) -> NowPlaying:
+    track = RELEASE.tracks[index - 1]
+    if duration_ms != track.duration_ms:
+        track = replace(track, duration_ms=duration_ms)
     return NowPlaying(
         release=RELEASE,
-        track=RELEASE.tracks[index - 1],
+        track=track,
         started_at=started_at,
         fingerprint_id="x" if anchored else None,
+        duration_seeded=duration_seeded,
     )
 
 
@@ -98,6 +107,34 @@ def test_an_implausibly_short_span_is_discarded() -> None:
     observer, collection = _observer()
     observer.start(_playing(started_at=10.0))
     observer.finish_at(35.0, _at(2))  # 25 s, under the 30 s floor
+
+    assert collection.observed == []
+
+
+def test_a_span_as_short_as_the_tracklist_says_is_observed() -> None:
+    """The floor is for a track nothing vouches for. A tracklist listing a
+    22-second intro vouches for a 22-second measurement of it."""
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0, duration_ms=22_000))
+    observer.finish_at(32.5, _at(2))
+
+    assert [o.observed_ms for o in collection.observed] == [22_500]
+
+
+def test_a_span_far_shorter_than_the_tracklist_says_is_discarded() -> None:
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0, duration_ms=22_000))
+    observer.finish_at(20.0, _at(2))  # 10 s, under half the published 22 s
+
+    assert collection.observed == []
+
+
+def test_a_seeded_duration_does_not_lower_the_floor() -> None:
+    """The identification may have matched a different edit, so what it
+    says the track runs vouches for nothing."""
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0, duration_ms=22_000, duration_seeded=True))
+    observer.finish_at(32.5, _at(2))
 
     assert collection.observed == []
 
