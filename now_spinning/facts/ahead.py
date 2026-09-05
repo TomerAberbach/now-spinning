@@ -33,7 +33,7 @@ def _side_history(
     context: Context,
 ) -> tuple[tuple[datetime, ...], tuple[datetime, ...]] | None:
     """When this side and the one ahead were each last seen playing."""
-    played = context.history.records.get(context.release.discogs_id)
+    played = context.watched()
     after = context.next_side
     if played is None or after is None:
         return None

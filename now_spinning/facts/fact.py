@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 from ..collection.places import Home, Place, miles_between
 from ..collection.release import Company, Release, Track
-from ..notify.history import History
+from ..notify.history import History, Played
 from ..notify.history.facts import Told
 
 if TYPE_CHECKING:
@@ -121,6 +121,18 @@ class Context:
         """
         zone = self.now.tzinfo if self.now is not None else None
         return at if zone is None else at.astimezone(zone)
+
+    def watched(self) -> Played | None:
+        """What the archive saw of this record before tonight's play.
+
+        The sides already played tonight are in the archive by the time a
+        side ending is asked about, and a shape that counted them would be
+        telling the listener what they just heard.
+        """
+        played = self.history.records.get(self.release.discogs_id)
+        if played is None or self.now is None:
+            return played
+        return played.before(self.now)
 
     @property
     def window(self) -> str | None:

@@ -197,13 +197,13 @@ def _this_hour(
     tags = {release.discogs_id: _tags(release) for release in releases}
     counted = Counter(
         tag
-        for release_id, at in history.plays()
+        for release_id, at in history.each_play()
         if _near(at.astimezone(now.tzinfo).hour, now.hour)
         for tag in tags.get(release_id, frozenset())
     )
     plays = sum(
         1
-        for _, at in history.plays()
+        for _, at in history.each_play()
         if _near(at.astimezone(now.tzinfo).hour, now.hour)
     )
     return {tag: count / plays for tag, count in counted.items()} if plays else {}

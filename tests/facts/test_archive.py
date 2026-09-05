@@ -165,8 +165,14 @@ def test_a_record_tied_for_most_played_is_not_the_most_played() -> None:
 # -- what the turntable has done ------------------------------------------------
 
 
+def sides(count: int) -> Played:
+    """A record whose sides went on ``count`` times, one play each."""
+    moments = tuple(at(day) for day in range(count))
+    return Played(at=moments, sides={"A": moments})
+
+
 def test_a_round_number_of_sides_is_a_milestone() -> None:
-    history = watched(r1=Played(at=tuple(at(day) for day in range(10))))
+    history = watched(r1=sides(10))
 
     said = milestone(Context(release(1), "A", history=history))
 
@@ -174,9 +180,20 @@ def test_a_round_number_of_sides_is_a_milestone() -> None:
 
 
 def test_a_count_between_milestones_is_not_one() -> None:
-    history = watched(r1=Played(at=tuple(at(day) for day in range(11))))
+    history = watched(r1=sides(11))
 
     assert milestone(Context(release(1), "A", history=history)) is None
+
+
+def test_a_milestone_counts_sides_rather_than_plays() -> None:
+    """A record played through is one play of several sides, and this is
+    the one shape that counts the sides."""
+    played = Played(at=(at(0), at(1)), sides={"A": (at(0), at(1)), "B": (at(0), at(1))})
+    history = watched(r1=played, r2=sides(6))
+
+    said = milestone(Context(release(1), "A", history=history))
+
+    assert said == "The 10th side this turntable has played"
 
 
 # -- how long it has been owned --------------------------------------------------
@@ -190,7 +207,7 @@ def test_owning_it_and_playing_it_are_two_windows_with_two_dates() -> None:
 
     said = tenure(Context(here, "A", history=history))
 
-    assert said == "On the shelf since March 2019. Played 2 times since March 2024"
+    assert said == "On the shelf since March 2019. Played twice since March 2024"
 
 
 def test_a_record_bought_after_the_archive_started_says_nothing_of_tenure() -> None:
@@ -198,3 +215,33 @@ def test_a_record_bought_after_the_archive_started_says_nothing_of_tenure() -> N
     history = watched(r1=Played(at=(at(0), at(30))))
 
     assert tenure(Context(here, "A", history=history)) is None
+
+
+# -- the play still going ------------------------------------------------------
+
+
+def test_the_sides_played_so_far_tonight_are_not_counted() -> None:
+    """They are in the archive by the time the side ending is asked about,
+    and a count that included them would read the listener their evening."""
+    history = watched(
+        r1=Played(at=(at(0), at(30), at(60)), last_ended_at=at(60, hour=21))
+    )
+
+    said = play_count(Context(release(1), "A", history=history, now=at(60, hour=21)))
+
+    assert said is None
+
+
+def test_a_record_the_archive_first_saw_tonight_has_no_count() -> None:
+    history = watched(r1=Played(at=(at(60),), last_ended_at=at(60, hour=21)))
+
+    said = tenure(
+        Context(
+            release(1, added="2019-03-04T12:00:00+00:00"),
+            "A",
+            history=history,
+            now=at(60, hour=21),
+        )
+    )
+
+    assert said is None

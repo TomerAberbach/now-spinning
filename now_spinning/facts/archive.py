@@ -40,22 +40,30 @@ def _months(earlier: datetime, later: datetime) -> int:
 
 
 def _played(context: Context) -> Played | None:
-    return context.history.records.get(context.release.discogs_id)
+    return context.watched()
+
+
+def _times(count: int) -> str:
+    if count == 1:
+        return "once"
+    if count == 2:
+        return "twice"
+    return f"{count} times"
 
 
 def play_count(context: Context) -> str | None:
     """E1. How often it has gone on since the archive started watching."""
     played = _played(context)
     window = context.window
-    if played is None or window is None or played.playbacks < _MIN_PLAYBACKS:
+    if played is None or window is None or played.plays < _MIN_PLAYBACKS:
         return None
-    return f"Played {played.playbacks} times since {window}"
+    return f"Played {_times(played.plays)} since {window}"
 
 
 def return_after_a_gap(context: Context) -> str | None:
     """E2. It has been a while, measured between two watched plays."""
     played = _played(context)
-    if played is None or played.playbacks < 2:
+    if played is None or played.plays < 2:
         return None
     months = _months(played.at[-2], played.at[-1])
     if months < _MIN_GAP_DAYS / DAYS_PER_MONTH:
@@ -67,7 +75,7 @@ def longest_gap(context: Context) -> str | None:
     """E3. The longest it has sat unplayed inside the window."""
     played = _played(context)
     window = context.window
-    if played is None or window is None or played.playbacks < _MIN_PLAYBACKS:
+    if played is None or window is None or played.plays < _MIN_PLAYBACKS:
         return None
     gaps = [
         (later - earlier).days
@@ -85,15 +93,15 @@ def time_of_day(context: Context) -> str | None:
     rather than on the one the history stamps it with.
     """
     played = _played(context)
-    if played is None or played.playbacks < _MIN_TIME_OF_DAY_PLAYBACKS:
+    if played is None or played.plays < _MIN_TIME_OF_DAY_PLAYBACKS:
         return None
     mornings = sum(1 for at in played.at if context.local(at).hour < 12)
     for count, half in (
         (mornings, "before noon"),
-        (played.playbacks - mornings, "after noon"),
+        (played.plays - mornings, "after noon"),
     ):
-        if count / played.playbacks >= _LOPSIDED:
-            return f"{count} of its {played.playbacks} recorded plays started {half}"
+        if count / played.plays >= _LOPSIDED:
+            return f"{count} of its {played.plays} recorded plays started {half}"
     return None
 
 
@@ -101,14 +109,14 @@ def most_played(context: Context) -> str | None:
     """E6. Nothing on the shelf has gone on more often in the window."""
     window = context.window
     played = _played(context)
-    if window is None or played is None or played.playbacks < _MIN_PLAYBACKS:
+    if window is None or played is None or played.plays < _MIN_PLAYBACKS:
         return None
     others = [
-        other.playbacks
+        other.plays
         for release_id, other in context.history.records.items()
         if release_id != context.release.discogs_id
     ]
-    if not others or played.playbacks <= max(others):
+    if not others or played.plays <= max(others):
         return None
     return f"Your most played record since {window}"
 
@@ -119,7 +127,11 @@ def milestone(context: Context) -> str | None:
     Honest by construction: it counts what the archive saw, which is what
     the sentence claims.
     """
-    sides = sum(played.playbacks for played in context.history.records.values())
+    sides = sum(
+        len(moments)
+        for played in context.history.records.values()
+        for moments in played.sides.values()
+    )
     if sides == 0 or sides % _MILESTONE_EVERY:
         return None
     return f"The {sides}th side this turntable has played"
@@ -144,7 +156,7 @@ def tenure(context: Context) -> str | None:
         return None
     return (
         f"On the shelf since {owned.strftime('%B %Y')}. "
-        f"Played {played.playbacks} times since {window}"
+        f"Played {_times(played.plays)} since {window}"
     )
 
 

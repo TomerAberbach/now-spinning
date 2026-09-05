@@ -95,6 +95,8 @@ answers how many tracks a record has as much as how often anyone puts it on.
 That second one is what a record with no line of its own is measured against,
 since such a record was not necessarily never played. It was played where
 nothing was watching, or not at all, and the history cannot tell those apart.
+Two `playback` lines within an hour of each other are one play, because a
+playback is a side and a record played through is every side of it.
 
 **Decide what counts as a listen yourself.** A line records how long the track
 ran and the duration the release publishes, and no more. A track cut short and

@@ -15,38 +15,51 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
+
+# How long a record can sit between two of its sides and still be in the
+# middle of one play. A flip takes a minute, and the same record put on
+# again after dinner is a second play.
+SAME_PLAY = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
 class Played:
     """Every time the history saw one record go on, oldest first.
 
-    One moment per playback, which is a needle drop through to the turntable
-    going idle: roughly a side. Not one per listen, though the history holds
-    far more of those. A listen is a track, so counting them answers how
-    many tracks a record has as much as how often it goes on, and every
-    question here is about how often it goes on. Counting listens said a
-    six-track record played once had played six times, ranked a twelve-track
-    record above it on one play each, and measured the gap since it last
-    went on between two tracks of the same side.
+    One moment per play, which is the record put on and its sides played
+    however many of them went on: two sides within :data:`SAME_PLAY` of each
+    other are one play. Not one per playback, which is a side, or a record
+    played through once in an afternoon counts as four. Not one per listen
+    either, though the history holds far more of those. A listen is a
+    track, so counting them answers how many tracks a record has as much as
+    how often it goes on, and every question here is about how often it
+    goes on. Counting listens said a six-track record played once had
+    played six times, ranked a twelve-track record above it on one play
+    each, and measured the gap since it last went on between two tracks of
+    the same side.
 
     The moments themselves rather than a count and a latest, because when
     in the day a record gets played is a question about all of them.
 
-    ``sides`` splits the same moments by which side was playing, for the
+    ``sides`` splits every side that went on by which side it was, for the
     questions about one face of a record rather than the record: which side
     goes on more often, and how long it has been since the other one did. A
-    playback nothing identified a side on is in ``at`` and in no side.
+    playback nothing identified a side on is in no side.
+
+    ``last_ended_at`` is when the last side ended, which is what tells a
+    play that is over from one still going: the history holds a session's
+    earlier sides as it goes, and :meth:`before` leaves those out.
     """
 
     at: tuple[datetime, ...]
     sides: Mapping[str, tuple[datetime, ...]] = field(default_factory=lambda: {})
+    last_ended_at: datetime | None = None
 
     @property
-    def playbacks(self) -> int:
+    def plays(self) -> int:
         return len(self.at)
 
     @property
@@ -56,6 +69,34 @@ class Played:
     def on_side(self, side: str) -> tuple[datetime, ...]:
         """Every time the history saw that side play, oldest first."""
         return self.sides.get(side, ())
+
+    def before(self, now: datetime) -> Played | None:
+        """What the history had seen of this record before the play still
+        going at ``now``, or None where that play is all it has seen.
+
+        A side ending is asked about while its record is on the platter, and
+        the sides already played tonight are in the archive by then. A count
+        taken then would include them, and tell the listener about the last
+        twenty minutes rather than about the record.
+        """
+        ended = self.last_ended_at
+        if ended is None or not self.at or now - ended > SAME_PLAY:
+            return self
+        cut = self.at[-1]
+        if cut > now:
+            return self
+        at = self.at[:-1]
+        if not at:
+            return None
+        return Played(
+            at=at,
+            sides={
+                side: kept
+                for side, moments in self.sides.items()
+                if (kept := tuple(m for m in moments if m < cut))
+            },
+            last_ended_at=None,
+        )
 
 
 @dataclass(frozen=True)
@@ -79,8 +120,8 @@ class History:
         played = self.records.get(release_id)
         return played.last_at if played else None
 
-    def plays(self) -> Iterator[tuple[int, datetime]]:
-        """Every playback the history holds, as the record and when it went on."""
+    def each_play(self) -> Iterator[tuple[int, datetime]]:
+        """Every play the history holds, as the record and when it went on."""
         for release_id, played in self.records.items():
             for at in played.at:
                 yield release_id, at
@@ -98,7 +139,7 @@ def read(directory: Path) -> History:
     case on a fresh install.
     """
     began_at: datetime | None = None
-    played: dict[int, list[datetime]] = {}
+    playbacks: dict[int, list[tuple[datetime, datetime | None]]] = {}
     on_side: dict[int, dict[str, list[datetime]]] = {}
     suggested: dict[int, datetime] = {}
     for line in _lines(directory):
@@ -116,7 +157,9 @@ def read(directory: Path) -> History:
                 started_at, suggested.get(release_id, started_at)
             )
         elif kind == "playback":
-            played.setdefault(release_id, []).append(started_at)
+            playbacks.setdefault(release_id, []).append(
+                (started_at, _moment(line.get("ended_at")))
+            )
             side = _side(line)
             if side:
                 on_side.setdefault(release_id, {}).setdefault(side, []).append(
@@ -125,17 +168,32 @@ def read(directory: Path) -> History:
     return History(
         began_at=began_at,
         records={
-            release_id: Played(
-                at=tuple(sorted(moments)),
-                sides={
+            release_id: _played(
+                sides,
+                {
                     side: tuple(sorted(at))
                     for side, at in on_side.get(release_id, {}).items()
                 },
             )
-            for release_id, moments in played.items()
+            for release_id, sides in playbacks.items()
         },
         suggested=suggested,
     )
+
+
+def _played(
+    playbacks: list[tuple[datetime, datetime | None]],
+    sides: Mapping[str, tuple[datetime, ...]],
+) -> Played:
+    """A record's playbacks grouped into plays: a side that went on within
+    :data:`SAME_PLAY` of the previous one ending is the same play."""
+    plays: list[datetime] = []
+    ended_at: datetime | None = None
+    for started, ended in sorted(playbacks, key=lambda playback: playback[0]):
+        if ended_at is None or started - ended_at > SAME_PLAY:
+            plays.append(started)
+        ended_at = ended or started
+    return Played(at=tuple(plays), sides=sides, last_ended_at=ended_at)
 
 
 def _lines(directory: Path) -> Iterator[dict[str, Any]]:
