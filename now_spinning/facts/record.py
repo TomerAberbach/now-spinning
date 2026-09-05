@@ -17,7 +17,7 @@ costs a number rather than a fact.
 from __future__ import annotations
 
 from ..collection.release import Company, Release
-from .fact import Context, Group, Shape
+from .fact import Context, Group, Shape, possessive
 
 PRESSED_BY = "Pressed By"
 RECORDED_AT = "Recorded At"
@@ -93,7 +93,7 @@ def _shared(context: Context, role: str, phrase: str) -> str | None:
         ]
         if len(others) == 1:
             other = others[0]
-            return f'{phrase} {other.artist}\'s "{other.title}"'
+            return f'{phrase} {possessive(other.artist)} "{other.title}"'
     return None
 
 

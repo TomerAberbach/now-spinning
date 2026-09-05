@@ -229,6 +229,12 @@ def sides_of(release: Release) -> Iterator[tuple[str, list[Track]]]:
         yield side, release.tracks_on_side(side)
 
 
+def possessive(name: str) -> str:
+    """A name in the possessive: an apostrophe alone after a trailing s,
+    since a band called The Friends does not press "The Friends's"."""
+    return f"{name}'" if name.endswith("s") else f"{name}'s"
+
+
 def clock(ms: int) -> str:
     """A duration as a listener reads one off a sleeve: 4:12, or 1:02:30."""
     seconds = round(ms / 1000)

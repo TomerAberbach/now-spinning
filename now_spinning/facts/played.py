@@ -8,7 +8,7 @@ turns up, and who is on it that the sleeve does not say.
 
 from __future__ import annotations
 
-from .fact import Context, Group, Shape, clock, length, sides_of
+from .fact import Context, Group, Shape, clock, length, possessive, sides_of
 from .titles import elsewhere
 
 # Below this many records, a superlative about the shelf is a superlative
@@ -64,7 +64,7 @@ def shared_title(context: Context) -> str | None:
     if found is None:
         return None
     track, release = found
-    return f'"{track.title}" is also on {release.artist}\'s "{release.title}"'
+    return f'"{track.title}" is also on {possessive(release.artist)} "{release.title}"'
 
 
 # Roles that name writing rather than playing. A record where one person

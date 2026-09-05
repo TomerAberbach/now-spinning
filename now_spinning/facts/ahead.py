@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from .fact import DAYS_PER_MONTH, Context, Group, Shape, clock, length
+from .fact import DAYS_PER_MONTH, Context, Group, Shape, clock, length, possessive
 from .titles import elsewhere, repeats_within, same
 
 # Below this a track is not long enough for its length to be the news.
@@ -145,7 +145,7 @@ def shared_title_ahead(context: Context) -> str | None:
     track, release = found
     return (
         f'"{track.title}" is on side {track.side} '
-        f'and on {release.artist}\'s "{release.title}"'
+        f'and on {possessive(release.artist)} "{release.title}"'
     )
 
 

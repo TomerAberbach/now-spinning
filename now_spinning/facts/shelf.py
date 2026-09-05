@@ -13,7 +13,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 
 from ..collection.release import Release
-from .fact import Context, Group, Shape
+from .fact import Context, Group, Shape, possessive
 
 # Below this many records, "the only" and "the oldest" describe the shelf's
 # size rather than the record.
@@ -102,7 +102,10 @@ def arrived_together(context: Context) -> str | None:
     if len(together) != 1:
         return None
     other_release = together[0]
-    return f'Arrived the same week as {other_release.artist}\'s "{other_release.title}"'
+    return (
+        f"Arrived the same week as {possessive(other_release.artist)} "
+        f'"{other_release.title}"'
+    )
 
 
 SHAPES = (

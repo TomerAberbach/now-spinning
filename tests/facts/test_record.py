@@ -70,6 +70,17 @@ def test_one_other_record_out_of_the_same_plant_is_named() -> None:
     assert said == 'Pressed at the same plant as Wilco\'s "Yankee Hotel Foxtrot"'
 
 
+def test_an_act_whose_name_ends_in_s_takes_an_apostrophe_alone() -> None:
+    here = release(1, companies=[URP])
+    other = release(
+        2, artist="Sammy Rae & The Friends", title="Something", companies=[URP]
+    )
+
+    said = same_plant(Context(here, "A", [here, other]))
+
+    assert said == 'Pressed at the same plant as Sammy Rae & The Friends\' "Something"'
+
+
 def test_two_other_records_out_of_the_same_plant_name_neither() -> None:
     """Naming the first says nothing about the second."""
     here = release(1, companies=[URP])
