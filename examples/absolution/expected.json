@@ -1,0 +1,218 @@
+{
+  "events": [
+    {
+      "t": 0.5,
+      "event": "playback_started"
+    },
+    {
+      "t": 24.8,
+      "event": "track_started"
+    },
+    {
+      "t": 36.9,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Intro"
+    },
+    {
+      "t": 63.4,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "Apocalypse Please",
+      "corrects": true
+    },
+    {
+      "t": 287.6,
+      "event": "track_ended"
+    },
+    {
+      "t": 287.6,
+      "event": "track_started"
+    },
+    {
+      "t": 287.6,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Time Is Running Out"
+    },
+    {
+      "t": 526.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 526.7,
+      "event": "track_started"
+    },
+    {
+      "t": 526.7,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Sing For Absolution"
+    },
+    {
+      "t": 827.9,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 831.9,
+      "event": "playback_ended"
+    },
+    {
+      "t": 868.9,
+      "event": "playback_started"
+    },
+    {
+      "t": 878.5,
+      "event": "track_started"
+    },
+    {
+      "t": 890.6,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Stockholm Syndrome"
+    },
+    {
+      "t": 1186.6,
+      "event": "track_ended"
+    },
+    {
+      "t": 1186.6,
+      "event": "track_started"
+    },
+    {
+      "t": 1186.6,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "Falling Away With You"
+    },
+    {
+      "t": 1476.9,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "Interlude",
+      "corrects": true
+    },
+    {
+      "t": 1502.1,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Hysteria",
+      "corrects": true
+    },
+    {
+      "t": 1733.0,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1745.0,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1927.6,
+      "event": "playback_started"
+    },
+    {
+      "t": 1939.8,
+      "event": "track_started"
+    },
+    {
+      "t": 1951.9,
+      "event": "track_identified",
+      "track": "C1",
+      "title": "Blackout"
+    },
+    {
+      "t": 2199.6,
+      "event": "track_ended"
+    },
+    {
+      "t": 2199.6,
+      "event": "track_started"
+    },
+    {
+      "t": 2199.6,
+      "event": "track_identified",
+      "track": "C2",
+      "title": "Butterflies & Hurricanes"
+    },
+    {
+      "t": 2500.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 2500.7,
+      "event": "track_started"
+    },
+    {
+      "t": 2500.7,
+      "event": "track_identified",
+      "track": "C3",
+      "title": "The Small Print"
+    },
+    {
+      "t": 2722.8,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2726.8,
+      "event": "playback_ended"
+    },
+    {
+      "t": 2797.4,
+      "event": "playback_started"
+    },
+    {
+      "t": 2806.5,
+      "event": "track_started"
+    },
+    {
+      "t": 2818.6,
+      "event": "track_identified",
+      "track": "D1",
+      "title": "Endlessly"
+    },
+    {
+      "t": 3034.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 3034.7,
+      "event": "track_started"
+    },
+    {
+      "t": 3034.7,
+      "event": "track_identified",
+      "track": "D2",
+      "title": "Thoughts Of A Dying Atheist"
+    },
+    {
+      "t": 3225.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 3225.8,
+      "event": "track_started"
+    },
+    {
+      "t": 3225.8,
+      "event": "track_identified",
+      "track": "D3",
+      "title": "Ruled By Secrecy"
+    },
+    {
+      "t": 3523.5,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 3535.5,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 7,
+  "final_state": "idle"
+}
