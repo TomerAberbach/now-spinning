@@ -1,0 +1,193 @@
+{
+  "events": [
+    {
+      "t": 77.4,
+      "event": "playback_started"
+    },
+    {
+      "t": 80.2,
+      "event": "track_started"
+    },
+    {
+      "t": 92.3,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Don't Lose Sight"
+    },
+    {
+      "t": 297.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 297.0,
+      "event": "track_started"
+    },
+    {
+      "t": 297.0,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "Hotel TV"
+    },
+    {
+      "t": 516.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 516.8,
+      "event": "track_started"
+    },
+    {
+      "t": 516.8,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Jet Lag"
+    },
+    {
+      "t": 738.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 738.8,
+      "event": "track_started"
+    },
+    {
+      "t": 738.8,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Casualty"
+    },
+    {
+      "t": 882.3,
+      "event": "track_ended"
+    },
+    {
+      "t": 882.3,
+      "event": "track_started"
+    },
+    {
+      "t": 882.3,
+      "event": "track_identified",
+      "track": "A5",
+      "title": "Freckles"
+    },
+    {
+      "t": 1071.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 1071.9,
+      "event": "track_started"
+    },
+    {
+      "t": 1071.9,
+      "event": "track_identified",
+      "track": "A6",
+      "title": "Thoughts from the ER (Silver Lining)"
+    },
+    {
+      "t": 1317.5,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1317.5,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1363.2,
+      "event": "playback_started"
+    },
+    {
+      "t": 1364.8,
+      "event": "track_started"
+    },
+    {
+      "t": 1376.9,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "It's Not All About You"
+    },
+    {
+      "t": 1527.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 1527.9,
+      "event": "track_started"
+    },
+    {
+      "t": 1527.9,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "Don't Move"
+    },
+    {
+      "t": 1708.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 1708.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1708.4,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "It's Gonna Be Me"
+    },
+    {
+      "t": 1911.6,
+      "event": "track_ended"
+    },
+    {
+      "t": 1911.6,
+      "event": "track_started"
+    },
+    {
+      "t": 1911.6,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "The Weather"
+    },
+    {
+      "t": 2081.3,
+      "event": "track_ended"
+    },
+    {
+      "t": 2081.3,
+      "event": "track_started"
+    },
+    {
+      "t": 2081.3,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "False Alarms"
+    },
+    {
+      "t": 2323.1,
+      "event": "track_ended"
+    },
+    {
+      "t": 2323.1,
+      "event": "track_started"
+    },
+    {
+      "t": 2323.1,
+      "event": "track_identified",
+      "track": "B6",
+      "title": "Figure It Out (A Song Between Siblings)"
+    },
+    {
+      "t": 2566.1,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2570.1,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 12,
+  "final_state": "idle"
+}
