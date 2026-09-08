@@ -107,12 +107,17 @@ def _best_resolution(
 ) -> Resolution[Matches] | None:
     """The candidate that best matches a release on the shelf.
 
-    Ranked by how well it matches, then by the identifier's own confidence.
-    Matching first is what lets a record that is owned outrank a better-
-    fingerprinted recording of the same music that is not: the identifier
-    scores audio against everything ever pressed, while a candidate naming a
-    track of a release on the shelf is the far stronger claim about what is
-    on the platter. Confidence still separates candidates that match the
+    Ranked by how well it matches, then by how well its credit agrees with
+    the release matched, then by whether it lands where local tracking
+    expects, then by the identifier's own confidence. Matching first is what
+    lets a record that is owned outrank a better-fingerprinted recording of
+    the same music that is not: the identifier scores audio against
+    everything ever pressed, while a candidate naming a track of a release
+    on the shelf is the far stronger claim about what is on the platter.
+    Credit and tracking come next because two candidates can each match a
+    different record exactly, as when two records share a title spelled two
+    ways, and the identifier's order between them says nothing about which
+    is on the platter. Confidence still separates candidates that match the
     same release, where it distinguishes two edits of one track and so
     decides where the needle is within it.
 
@@ -126,10 +131,17 @@ def _best_resolution(
     ]
     if not resolutions:
         return None
-    return max(
-        resolutions,
-        key=lambda r: (r.resolved[0].similarity, r.identification.confidence or 0.0),
-    )
+
+    def rank(resolution: Resolution[Matches]) -> tuple[float, float, bool, float]:
+        match = resolution.resolved[0]
+        return (
+            match.similarity,
+            match.artist_similarity,
+            match.release.ref(match.track) == prefer,
+            resolution.identification.confidence or 0.0,
+        )
+
+    return max(resolutions, key=rank)
 
 
 @dataclass

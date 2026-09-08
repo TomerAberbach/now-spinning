@@ -958,6 +958,41 @@ async def test_candidates_matching_alike_are_separated_by_confidence() -> None:
     assert resolution.identification.confidence == 49
 
 
+async def test_candidates_matching_different_records_are_separated_by_credit() -> None:
+    # A real session: the identifier's first candidate named a title exactly
+    # as one record on the shelf lists it and its second as another does, at
+    # equal confidence. Each matches its record perfectly, so the title says
+    # nothing about which is on the platter, and the identifier's order
+    # between them is not evidence either. The credit is.
+    night_train = Release(
+        discogs_id=5179490,
+        title="Night Train",
+        artist="The Oscar Peterson Trio",
+        tracks=(Track("B4", 10, "Band Call", None),),
+    )
+    ellington = Release(
+        discogs_id=2226368,
+        title="This Is Duke Ellington",
+        artist="Duke Ellington",
+        tracks=(Track("D2", 17, "Caravan", None),),
+    )
+    resolve = collection_resolver(
+        InMemoryCollection([ellington, night_train]), Config()
+    )
+
+    resolution = await resolve(
+        (
+            _candidate("Caravan", "The Oscar Peterson Trio", 100),
+            _candidate("Band Call", "The Oscar Peterson Trio", 100),
+        ),
+        None,
+    )
+
+    assert resolution is not None
+    assert resolution.resolved[0].release.discogs_id == 5179490
+    assert resolution.identification.title == "Band Call"
+
+
 # A side whose last track carries no duration, which is the record the
 # playhead cannot time: it counts as end of side from its first second, so
 # that a run-out is detectable at all.

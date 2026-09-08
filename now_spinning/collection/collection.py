@@ -237,6 +237,7 @@ _DURATION_AGREEMENT_MS = 20_000
 # identifier ("It's Over / Engagement Party"), and the spaces are again what
 # keep "AC/DC" and "9/11" whole.
 _PARENTHETICAL_RE = re.compile(r"\(([^)]*)\)")
+_PARENTHESES_RE = re.compile(r"[()]")
 _TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\(([^)]*)\)\s*$")
 _TRAILING_DASHED_RE = re.compile(r"^(.*\S)\s+[-–—]\s+(.+)$")
 _MEDLEY_SEPARATOR_RE = re.compile(r"\s+/\s+")
@@ -263,6 +264,10 @@ class _Title:
     # The title without its trailing qualifier, where it has one. What a
     # tracklist that omits or truncates the qualifier lists.
     base: str | None
+    # The title with its parentheses removed and their contents kept, where
+    # it has any: what the other catalog writes when the parenthetical is
+    # part of the title rather than a qualifier.
+    unparenthesized: str | None
     qualifiers: tuple[str, ...]
     medley_parts: tuple[str, ...]
 
@@ -278,13 +283,16 @@ class _Title:
             qualifiers.append(dashed.group(2))
         if base == "" or base == text:
             base = None
+        unparenthesized: str | None = _normalize(_PARENTHESES_RE.sub(" ", text))
+        if unparenthesized == "" or unparenthesized == text:
+            unparenthesized = None
         parts = _MEDLEY_SEPARATOR_RE.split(text)
         medley = (
             tuple(part for part in parts if len(part) >= _MEDLEY_PART_MIN)
             if len(parts) >= 2
             else ()
         )
-        return cls(text, base, tuple(qualifiers), medley)
+        return cls(text, base, unparenthesized, tuple(qualifiers), medley)
 
     def source_works(self) -> tuple[str, ...]:
         """The works a qualifier credits the title to.
@@ -308,7 +316,24 @@ class _Title:
 
     def queries(self) -> tuple[str, ...]:
         """Every string this title could name a track by, as a query."""
-        return (self.text, *self.medley_parts, *self.source_works())
+        return (
+            self.text,
+            *self.medley_parts,
+            *self.source_works(),
+            *self._without_parentheses(),
+        )
+
+    def _without_parentheses(self) -> tuple[str, ...]:
+        """The title with its parentheses dropped, where that changes it.
+
+        A parenthetical that is part of the title ("I Got It Bad (And That
+        Ain't Good)") is written without the parentheses by half the
+        catalogs, and a title scored against one that differs only there
+        falls a few hundredths short of an exact match. That is enough to
+        lose to another record's exact spelling of the same title before
+        artist agreement is ever consulted, so both spellings answer alike.
+        """
+        return () if self.unparenthesized is None else (self.unparenthesized,)
 
     def unqualified(self) -> _Title | None:
         """The title without its trailing qualifier, if it has one.
@@ -331,7 +356,7 @@ class _Title:
         when it matched the variant recording. A medley answers to each of
         its parts, since either side may name it by one part alone.
         """
-        variants = [self.text, *self.medley_parts]
+        variants = [self.text, *self.medley_parts, *self._without_parentheses()]
         if self.base is not None:
             variants.append(self.base)
         return tuple(variants)
@@ -423,7 +448,10 @@ class InMemoryCollection(Collection):
 
         A trailing parenthetical variant ("Song (Intro)") ties its base
         title; identified metadata often omits the qualifier even when it matched
-        the variant recording. A work the query credits as its source ("…
+        the variant recording. A title ties its own spelling without the
+        parentheses ("I Got It Bad (And That Ain't Good)"), on either side,
+        because the catalogs disagree on them and a near-exact title must not
+        lose to another record's exact one. A work the query credits as its source ("…
         (from 'Spirited Away')") scores as a title of its own, for the
         soundtrack compilation that lists the work as the track. Ties break
         by artist agreement, which is what separates two releases sharing a

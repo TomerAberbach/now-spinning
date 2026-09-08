@@ -354,6 +354,40 @@ def test_artist_agreement_separates_releases_sharing_a_title() -> None:
     assert matches[0].release.discogs_id == 123456
 
 
+def test_a_title_ties_its_own_spelling_without_parentheses() -> None:
+    # A real session: two records on the shelf list the same standard, one
+    # as "I Got It Bad (And That Ain't Good)" and the other without the
+    # parentheses. The identifier wrote it without them, and the exact
+    # spelling on the record that was not playing outscored the record that
+    # was by three hundredths, before artist agreement could choose.
+    night_train = Release(
+        discogs_id=5179490,
+        title="Night Train",
+        artist="The Oscar Peterson Trio",
+        tracks=(Track("B3", 9, "I Got It Bad (And That Ain't Good)", None),),
+    )
+    ellington = Release(
+        discogs_id=2226368,
+        title="This Is Duke Ellington",
+        artist="Duke Ellington",
+        tracks=(Track("C4", 14, "I Got It Bad And That Ain't Good", None),),
+    )
+    collection = InMemoryCollection([ellington, night_train])
+
+    plain = _ident("The Oscar Peterson Trio", "I Got It Bad And That Ain't Good")
+    matches = collection.match(plain, threshold=0.7)
+    assert matches
+    assert matches[0].release.discogs_id == 5179490
+    assert matches[0].similarity == 1.0
+
+    # And with the spellings the other way round.
+    parenthesized = _ident("Duke Ellington", "I Got It Bad (And That Ain't Good)")
+    matches = collection.match(parenthesized, threshold=0.7)
+    assert matches
+    assert matches[0].release.discogs_id == 2226368
+    assert matches[0].similarity == 1.0
+
+
 def test_a_medley_matches_when_either_side_names_one_part() -> None:
     # A real session: the identifier answered "Epilogue" at confidence 100
     # against a tracklist listing "Epilogue / The End", and scored whole the
