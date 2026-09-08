@@ -1,0 +1,179 @@
+{
+  "events": [
+    {
+      "t": 0.6,
+      "event": "playback_started"
+    },
+    {
+      "t": 2.2,
+      "event": "track_started"
+    },
+    {
+      "t": 14.3,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Night Train"
+    },
+    {
+      "t": 312.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 312.8,
+      "event": "track_started"
+    },
+    {
+      "t": 312.8,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "C-Jam Blues"
+    },
+    {
+      "t": 512.2,
+      "event": "track_ended"
+    },
+    {
+      "t": 512.2,
+      "event": "track_started"
+    },
+    {
+      "t": 512.2,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Georgia On My Mind"
+    },
+    {
+      "t": 737.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 737.7,
+      "event": "track_started"
+    },
+    {
+      "t": 737.7,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Bags' Groove"
+    },
+    {
+      "t": 1078.6,
+      "event": "track_ended"
+    },
+    {
+      "t": 1078.6,
+      "event": "track_started"
+    },
+    {
+      "t": 1078.6,
+      "event": "track_identified",
+      "track": "A5",
+      "title": "Moten Swing"
+    },
+    {
+      "t": 1254.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 1254.9,
+      "event": "track_started"
+    },
+    {
+      "t": 1254.9,
+      "event": "track_identified",
+      "track": "A6",
+      "title": "Easy Does It"
+    },
+    {
+      "t": 1415.7,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1419.7,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1497.0,
+      "event": "playback_started"
+    },
+    {
+      "t": 1498.6,
+      "event": "track_started"
+    },
+    {
+      "t": 1510.7,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "The Honey Dripper"
+    },
+    {
+      "t": 1655.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 1655.9,
+      "event": "track_started"
+    },
+    {
+      "t": 1655.9,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "Things Ain't What They Used To Be"
+    },
+    {
+      "t": 1937.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 1937.7,
+      "event": "track_started"
+    },
+    {
+      "t": 1937.7,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "I Got It Bad (And That Ain't Good)"
+    },
+    {
+      "t": 2241.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 2241.4,
+      "event": "track_started"
+    },
+    {
+      "t": 2241.4,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Band Call"
+    },
+    {
+      "t": 2476.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 2476.4,
+      "event": "track_started"
+    },
+    {
+      "t": 2476.4,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "Hymn To Freedom"
+    },
+    {
+      "t": 2803.3,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2803.3,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 11,
+  "final_state": "idle"
+}
