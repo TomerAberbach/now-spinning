@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from .. import journal
 from ..audio import Pcm, frames_for
 from ..audio.capture import AudioSource
-from ..audio.clips import build_clip
+from ..audio.clips import Clip, build_clip
 from ..audio.levels import NoiseFloorTracker, band_rms_dbfs
 from ..config import Config, TurntableConfig
 from ..journal import entries
@@ -102,7 +102,7 @@ class AudioSignal(ABC):
         ...
 
     @abstractmethod
-    def clip(self, seconds: float) -> bytes:
+    def clip(self, seconds: float) -> Clip:
         """The last ``seconds`` of audio as a WAV, for identification."""
         ...
 
@@ -185,7 +185,7 @@ class AudioSourceSignal(AudioSignal):
 
     # -- forwarded to the source ----------------------------------------------
 
-    def clip(self, seconds: float) -> bytes:
+    def clip(self, seconds: float) -> Clip:
         """The last ``seconds`` of audio as a WAV, for identification.
 
         Blocking: a 301-tap convolution and a resample, tens of milliseconds

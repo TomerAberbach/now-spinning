@@ -494,10 +494,22 @@ class IdentifyDeferred(Entry):
 
 @dataclass(frozen=True)
 class IdentifyRequest(Entry):
-    """The clip handed to the identifier, located in the recorded audio.
+    """The clip handed to the identifier, located in the recorded audio, and
+    what it measures.
 
     ``clip_start_t``/``clip_end_t`` are journal time, so the exact audio it
     was given can be cut back out of the WAV.
+
+    The rest is the clip itself, measured after every step that shaped it, so
+    a fingerprint that missed can be told from a clip this process damaged.
+    ``samples`` at ``rate`` is how much audio the ring held, which is short of
+    ``seconds`` when the request came early. ``rms_dbfs`` and ``peak_dbfs``
+    are of the clip as sent, whose band is neither the trace's nor the whole
+    spectrum, so the two are not comparable.
+    ``clamped`` counts the samples that would not fit int16, and the last two
+    are what the anti-alias filter removed and what sat above its cutoff. A
+    loss near zero beside a high ``above_cutoff_db`` is a filter that did not
+    run.
     """
 
     kind = "identify.request"
@@ -507,10 +519,25 @@ class IdentifyRequest(Entry):
     clip_start_t: Elapsed
     clip_end_t: Elapsed
     bytes: int
+    # Absent on a journal written before the clip was measured, so None
+    # rather than a zero that reads as a measurement.
+    rate: int | None = None
+    samples: int | None = None
+    channel_imbalance_db: float | None = None
+    rms_dbfs: float | None = None
+    peak_dbfs: float | None = None
+    clamped: int | None = None
+    antialias_loss_db: float | None = None
+    above_cutoff_db: float | None = None
 
     def message(self) -> str:
         return "Sending a clip to the identifier" + detail(
-            attempt=self.attempt, seconds=f"{self.seconds:.1f}", bytes=self.bytes
+            attempt=self.attempt,
+            seconds=f"{self.seconds:.1f}",
+            bytes=self.bytes,
+            rms=None if self.rms_dbfs is None else _dbfs(self.rms_dbfs),
+            peak=None if self.peak_dbfs is None else _dbfs(self.peak_dbfs),
+            clamped=self.clamped or None,
         )
 
 
@@ -613,6 +640,9 @@ class IdentifyRejectedCredit(Entry):
 
     Owning the record is what lets a weak identification through, and a
     record credited to someone else is not the record it named.
+
+    ``required`` is the bar the agreement was held to, which rises where the
+    playhead constrains nothing and the credit is the whole of the check.
     """
 
     kind = "identify.rejected_credit"
@@ -620,12 +650,16 @@ class IdentifyRejectedCredit(Entry):
     confidence: float
     identified: str  # who the identifier credits the recording to
     credited: str  # who the tracklist credits the track to
+    agreement: float | None = None
+    required: float | None = None
 
     def message(self) -> str:
         return "Dropped a weak match; the credit disagrees" + detail(
             confidence=self.confidence,
             identified=self.identified,
             credited=self.credited,
+            agreement=self.agreement,
+            required=self.required,
         )
 
 
@@ -736,6 +770,12 @@ class PlayheadSeeded(Entry):
     ``duration_source`` decides whether the verify bands, the near-end gap
     rule and the overrun check are armed at all, and which of them may
     advance the playhead locally.
+
+    ``before_music_ms`` is how far inside the quiet the anchor landed, absent
+    where it landed on music. The anchor is not moved for it, because the
+    moment it would be moved to is a level crossing and a debounce later than
+    the attack. A large one on every track of a record says its offsets are
+    being measured against a different edit.
     """
 
     kind = "playhead.seeded"
@@ -746,11 +786,14 @@ class PlayheadSeeded(Entry):
     started_t: Elapsed  # the track's start
     duration_ms: int | None
     duration_source: str  # tracklist | fingerprint | none
+    before_music_ms: int | None = None
 
     def message(self) -> str:
         seeded = track_label(self.position, self.title)
         return f"Seeded the playhead at {seeded}" + detail(
-            duration_ms=self.duration_ms, duration_source=self.duration_source
+            duration_ms=self.duration_ms,
+            duration_source=self.duration_source,
+            before_music_ms=self.before_music_ms,
         )
 
 

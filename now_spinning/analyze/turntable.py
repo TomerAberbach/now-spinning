@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
 
 from .. import journal
+from ..audio.clips import Clip
 from ..config import TurntableConfig
 from ..journal import entries
 from .audio import AudioSignal, Classification
@@ -239,6 +240,11 @@ class _MusicClock:
         self._last_at = now
         return now - self._since >= self._config.min_playing_music_s
 
+    @property
+    def onset_at(self) -> float | None:
+        """When the run of music being timed began, if one is."""
+        return self._since
+
     def mark_music(self, now: float) -> None:
         """Record a music classification outside onset detection (while playing)."""
         self._last_at = now
@@ -266,6 +272,9 @@ class StateMachine:
         self._signal = signal
         self.state = initial
         self._state_since: float | None = None  # when the current state began
+        # When the music that put the machine in ``playing`` began, which is
+        # the debounce earlier than the transition that reports it.
+        self._music_since: float | None = None
         self._onset = _Timer()  # sustained non-silence (needle-drop debounce)
         self._quiet = _Timer()  # sustained quiet (gap/stop/idle debounces)
         # Which rule concluded the last transition, for the journal.
@@ -534,6 +543,17 @@ class StateMachine:
             return self._to(TurntableState.IDLE, now, "quiet_after_stop")
         return None
 
+    @property
+    def music_since(self) -> float | None:
+        """When the music that confirmed the current playing state began.
+
+        The machine's own conclusion, not the signal's: the transition to
+        ``playing`` is reported a debounce after the music started, and
+        everything that anchors a moment to music wants the start rather than
+        the confirmation. None in every other state.
+        """
+        return self._music_since
+
     def _state_elapsed(self, now: float) -> float:
         """How long the machine has held the current state."""
         if self._state_since is None:
@@ -548,7 +568,7 @@ class StateMachine:
     # Only ``clip`` passes data, and adding a second of those is a design
     # decision, not a patch.
 
-    def clip(self, seconds: float) -> bytes:
+    def clip(self, seconds: float) -> Clip:
         return self._signal.clip(seconds)
 
     def flush(self) -> None:
@@ -570,6 +590,12 @@ class StateMachine:
         machine concluded from. ``rule`` is what the journal carries.
         """
         self._rule = rule
+        # Read before the clocks are reset below: the run of music that
+        # confirmed a playing state began min_playing_music_s before this
+        # moment, and nothing else records where.
+        self._music_since = (
+            self._music.onset_at if target is TurntableState.PLAYING else None
+        )
         transition = TurntableTransition(prev=self.state, next=target)
         self.state = target
         self._state_since = now

@@ -81,7 +81,7 @@ def verdict_for(
             )
         )
         return NotInCollection(candidates=answer.candidates)
-    if not _credit_agrees(ident, matches, config):
+    if not _credit_agrees(ident, matches, config, playhead):
         return Rejected()
     allowed = _allowed_by_playhead(ident, matches, config, playhead)
     if not allowed:
@@ -132,10 +132,23 @@ def _meets_min_confidence(
 # the worst wrong one 0.42, so the bar sits in the gap rather than near
 # either side of it.
 _MIN_CREDIT_AGREEMENT = 0.6
+# What it takes where the playhead constrains nothing, which is every side's
+# first identification. The credit is then the whole of the check, so the bar
+# rises, but not to the 1.0 that whole-word containment scores: a credit
+# written in a different word order reaches 0.49, and rejecting a correct
+# answer costs the attempt and can leave the side unidentified. Measured
+# across real credits, the wrong ones reach 0.42 and the genuine variants
+# ("Simon & Garfunkel" against "Simon and Garfunkel", "Beyoncé" against
+# "Beyonce") 1.0 once normalized, so the bar sits between them and does not
+# rest on that normalization being complete.
+_UNCORROBORATED_CREDIT_AGREEMENT = 0.8
 
 
 def _credit_agrees(
-    ident: Identification, matches: Matches, config: IdentifyConfig
+    ident: Identification,
+    matches: Matches,
+    config: IdentifyConfig,
+    playhead: NowPlaying | None,
 ) -> bool:
     """Whether a weak match is corroborated by who the track is credited to.
 
@@ -145,10 +158,20 @@ def _credit_agrees(
     this can be asked of a soundtrack as much as of an album. A match
     clearing the full bar is not asked: a confident fingerprint outweighs a
     credit either catalogue may have entered differently.
+
+    How well they must agree depends on what else is checking the match. A
+    playhead on the same record holds it to the track beside the needle, and a
+    credit that agrees well corroborates it. With no playhead there is
+    no second check, so the credits must contain one another.
     """
     if ident.confidence is None or ident.confidence >= config.min_confidence:
         return True
-    if matches[0].artist_similarity >= _MIN_CREDIT_AGREEMENT:
+    bar = (
+        _MIN_CREDIT_AGREEMENT
+        if _constrains(matches[0], playhead)
+        else _UNCORROBORATED_CREDIT_AGREEMENT
+    )
+    if matches[0].artist_similarity >= bar:
         return True
     credited = matches[0].track.artists or (matches[0].release.artist,)
     journal.write(
@@ -156,6 +179,8 @@ def _credit_agrees(
             confidence=ident.confidence,
             identified=ident.artist,
             credited=", ".join(credited),
+            agreement=round(matches[0].artist_similarity, 2),
+            required=bar,
         )
     )
     return False
@@ -211,9 +236,18 @@ def _reachable_from_playhead(match: Match, playhead: NowPlaying | None) -> bool:
     re-drop mid-side looks like. Nothing is tracked after a side ends (the
     playhead resets at idle), so the next side starts unconstrained.
     """
-    if playhead is None:
-        return True
-    if match.release.discogs_id != playhead.release.discogs_id:
-        # A different record went on, so the playhead constrains nothing.
+    if playhead is None or not _constrains(match, playhead):
         return True
     return 0 <= match.track.index - playhead.track.index <= 1
+
+
+def _constrains(match: Match, playhead: NowPlaying | None) -> bool:
+    """Whether the playhead says anything about where this match can land.
+
+    Only a playhead on the record the match names does. Nothing is tracked
+    after a side ends, and a different record going on is a move the playhead
+    it replaces cannot speak to.
+    """
+    return (
+        playhead is not None and match.release.discogs_id == playhead.release.discogs_id
+    )

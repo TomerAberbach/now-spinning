@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
+from now_spinning.audio.clips import Clip
 from now_spinning.collection.collection import Match
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config
@@ -31,6 +32,7 @@ from now_spinning.identify.scheduler import (
     Resolution,
     Retrying,
 )
+from tests.fakes import clip_of
 
 IDENT = Identification(
     title="One",
@@ -69,8 +71,8 @@ def scheduler(
             return None
         return Resolution(identification=idents[0], resolved=match)
 
-    def clip(seconds: float) -> bytes:
-        return b"wav"
+    def clip(seconds: float) -> Clip:
+        return clip_of()
 
     return IdentifyScheduler[TrackRef, Match](
         Config(),

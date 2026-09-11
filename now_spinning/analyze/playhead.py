@@ -113,6 +113,36 @@ class ResumeVerdict(Enum):
     REIDENTIFY = auto()  # no/diverged context; an identification is required
 
 
+@dataclass(frozen=True)
+class QuietWindow:
+    """The stretch of quiet that music has just come back from, from where the
+    quiet began to where the music did.
+
+    A fingerprint's play offset can place a track's start inside it, before
+    any music was audible, and the span and the end-of-side signal run long by
+    the difference. What is measured here is that difference, and the anchor is
+    left where the fingerprint put it: the window's own end is a level crossing
+    and a debounce, which lag a soft attack by as much as the error being
+    measured. A record whose starts land inside the quiet every time is
+    matching a different edit, and that is a conclusion about the record rather
+    than about one seed.
+    """
+
+    since: float
+    until: float
+
+    def before_music(self, started_at: float) -> float | None:
+        """How long before the music a start inside this quiet falls, or None
+        for one that falls on music.
+
+        A start before the quiet is not inside it: a track that was already
+        playing when the quiet began makes the quiet a passage within it.
+        """
+        if self.since <= started_at < self.until:
+            return self.until - started_at
+        return None
+
+
 class Playhead(ABC):
     """Where the needle is, as everything above the tracklist asks it.
 
@@ -140,11 +170,20 @@ class Playhead(ABC):
         ...
 
     @abstractmethod
-    def seed(self, matches: Matches, ident: Identification, *, now: float) -> None:
+    def seed(
+        self,
+        matches: Matches,
+        ident: Identification,
+        *,
+        now: float,
+        quiet: QuietWindow | None = None,
+    ) -> None:
         """Take an identification as the anchor, from what it could be.
 
         ``matches`` is likeliest first. An implementation that follows one
-        release takes the first and drops the rest.
+        release takes the first and drops the rest. ``quiet`` is the stretch
+        the music just resumed from, where there is one, which the anchor is
+        measured against rather than moved by.
         """
         ...
 
@@ -237,7 +276,14 @@ class ReleasePlayhead(Playhead):
 
     # -- seeding from an identification ---------------------------------------
 
-    def seed(self, matches: Matches, ident: Identification, *, now: float) -> None:
+    def seed(
+        self,
+        matches: Matches,
+        ident: Identification,
+        *,
+        now: float,
+        quiet: QuietWindow | None = None,
+    ) -> None:
         """Establish the current track from a match, seeding the playhead."""
         match = matches[0]
         offset = ident.play_offset_ms or 0
@@ -251,12 +297,17 @@ class ReleasePlayhead(Playhead):
             # release's own tracklist stays as Discogs published it.
             track = replace(track, duration_ms=ident.duration_ms)
             duration_seeded = True
+        # The start of the track is "now minus how far in the identification
+        # found us". An offset measured against another edit lands before the
+        # music, which is recorded rather than corrected: every reference the
+        # signal offers is a threshold crossing, and a soft attack crosses one
+        # later than it begins.
+        started_at = now - offset / 1000.0
+        before_music = None if quiet is None else quiet.before_music(started_at)
         self._now_playing = NowPlaying(
             release=match.release,
             track=track,
-            # Treat the start of the track as "now minus how far in the
-            # identification found us".
-            started_at=now - offset / 1000.0,
+            started_at=started_at,
             match_similarity=match.similarity,
             fingerprint_id=ident.fingerprint_id,
             duration_seeded=duration_seeded,
@@ -266,9 +317,12 @@ class ReleasePlayhead(Playhead):
                 release_id=match.release.discogs_id,
                 position=track.position,
                 title=track.title,
-                started_t=journal.elapsed(self._now_playing.started_at),
+                started_t=journal.elapsed(started_at),
                 duration_ms=track.duration_ms,
                 duration_source=_duration_source(track.duration_ms, duration_seeded),
+                before_music_ms=(
+                    None if before_music is None else round(before_music * 1000)
+                ),
             )
         )
 

@@ -1,5 +1,7 @@
 from collections.abc import Sequence
 
+import pytest
+
 from now_spinning.analyze.audio import AudioSignal, Classification, classify
 from now_spinning.analyze.turntable import (
     SideExpectation,
@@ -7,7 +9,9 @@ from now_spinning.analyze.turntable import (
     TurntableState,
     TurntableTransition,
 )
+from now_spinning.audio.clips import Clip
 from now_spinning.config import TurntableConfig
+from tests.fakes import clip_of
 
 # Fixed floor for deterministic classification. Levels are in-band (see
 # audio/levels.py), so these sit well below broadband readings. With the
@@ -46,8 +50,8 @@ class _ScriptedSignal(AudioSignal):
         return classify(self.level, self.floor, self._config)
 
     # The rest of layer 1's surface, which the machine only forwards.
-    def clip(self, seconds: float) -> bytes:
-        return b""
+    def clip(self, seconds: float) -> Clip:
+        return clip_of()
 
     def flush(self) -> None:
         pass
@@ -554,3 +558,35 @@ def test_a_decrescendo_that_really_ends_still_stops_the_side() -> None:
     )
 
     assert TurntableState.STOPPED in order
+
+
+def test_music_since_is_the_attack_not_the_confirmation() -> None:
+    # The transition is reported a debounce after the music starts, and what
+    # anchors a moment to music wants the start. On one reviewed side the
+    # attack is 3.6 s before the transition that confirms it.
+    machine = Turntable(TurntableConfig(), initial=TurntableState.SILENCE)
+    t = 0.0
+    for _ in range(20):  # 2 s of gap
+        machine.step(SURFACE, FLOOR, t)
+        t += DT
+    attack = t
+    transition = None
+    while transition is None:
+        transition = machine.step(MUSIC, FLOOR, t)
+        t += DT
+
+    assert machine.state is TurntableState.PLAYING
+    assert machine.machine.music_since == pytest.approx(attack)
+    # Which is the debounce earlier than the moment the machine concluded it.
+    assert t - DT - attack >= TurntableConfig().min_playing_music_s
+
+
+def test_music_since_is_absent_outside_playing() -> None:
+    machine = Turntable(TurntableConfig())
+
+    assert machine.machine.music_since is None
+    drive(machine, [(LEAD_IN, 0.8, False), (MUSIC, 2.0, False)])
+    assert machine.machine.music_since is not None
+    drive(machine, [(SILENCE, 30.0, False)])
+    assert machine.state is TurntableState.IDLE
+    assert machine.machine.music_since is None

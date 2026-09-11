@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from now_spinning.analyze.acceptance import Accepted, NotInCollection, verdict_for
+from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.collection.collection import InMemoryCollection, Matches
 from now_spinning.collection.release import Release, from_entry
 from now_spinning.config import Config, load_config
@@ -84,6 +85,35 @@ def _best(
     return best
 
 
+def _seeded_playhead(
+    seed: dict[str, Any] | None, releases: list[Release]
+) -> NowPlaying | None:
+    """Where the session's playhead stood, from the seed it journaled.
+
+    Acceptance holds a weak match to the track beside the needle and to a
+    lower credit bar, so judging every answer with no playhead would reject
+    matches the session accepted and answer only half of "does this fix that
+    session, and do the ones that worked still work". Only the position is
+    read: the reachability rule and the credit bar are both about which track
+    it is, so the moment it started is left at zero.
+    """
+    if seed is None:
+        return None
+    release = next(
+        (r for r in releases if r.discogs_id == seed.get("release_id")), None
+    )
+    if release is None:
+        return None
+    track = next(
+        (t for t in release.tracks if t.position == seed.get("position")), None
+    )
+    return (
+        None
+        if track is None
+        else NowPlaying(release=release, track=track, started_at=0.0)
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("journal", type=Path)
@@ -122,9 +152,22 @@ def main() -> int:
             "note: no track credits in these tracklists, so weak matches are "
             "judged on the release credit alone"
         )
+    print(
+        "note: each answer is judged against the playhead the journal had "
+        "seeded before it, which is what constrains a weak match"
+    )
     print()
 
+    seed: dict[str, Any] | None = None
     for entry in entries:
+        # The seed the session had when this answer arrived, journaled before
+        # it, and forgotten where the session forgot it.
+        if entry.get("kind") == "playhead.seeded":
+            seed = entry
+            continue
+        if entry.get("kind") == "playhead.reset":
+            seed = None
+            continue
         if entry.get("kind") != "identify.response":
             continue
         candidates = parse_response(entry.get("raw", {}))
@@ -149,9 +192,7 @@ def main() -> int:
                 clip_s=config.audio.clip_s,
             ),
             config=config.identify,
-            # Nothing is tracked here: a journal replayed one answer at a time
-            # has no playhead, so a weak match is judged unconstrained.
-            playhead=None,
+            playhead=_seeded_playhead(seed, releases),
         )
         readings = " | ".join(
             f"{m.release.title[:24]} {m.track.position}" for m in matches

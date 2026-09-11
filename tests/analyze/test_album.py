@@ -20,7 +20,8 @@ from now_spinning.identify.identification import (
     Refused,
 )
 from now_spinning.identify.scheduler import PendingIdentify
-from now_spinning.playback import TrackEnded, TrackIdentified
+from now_spinning.journal.reader import of_kind
+from now_spinning.playback import TrackEnded, TrackIdentified, TrackStarted
 from tests import fakes
 from tests.fakes import (
     AlbumUnderTest,
@@ -89,10 +90,15 @@ async def _already_playing(t: AlbumUnderTest) -> None:
 
 
 async def transition_at(
-    t: AlbumUnderTest, before: TurntableState, after: TurntableState, *, now: float
+    t: AlbumUnderTest,
+    before: TurntableState,
+    after: TurntableState,
+    *,
+    now: float,
+    music_since: float | None = None,
 ) -> None:
     """Step the album on the transition the turntable would have reported."""
-    t.machine.emit(before, after)
+    t.machine.emit(before, after, music_since=music_since)
     await t.album.step(now)
 
 
@@ -100,8 +106,16 @@ async def gap_at(t: AlbumUnderTest, now: float) -> None:
     await transition_at(t, TurntableState.PLAYING, TurntableState.SILENCE, now=now)
 
 
-async def resume_at(t: AlbumUnderTest, now: float) -> None:
-    await transition_at(t, TurntableState.SILENCE, TurntableState.PLAYING, now=now)
+async def resume_at(
+    t: AlbumUnderTest, now: float, *, music_since: float | None = None
+) -> None:
+    await transition_at(
+        t,
+        TurntableState.SILENCE,
+        TurntableState.PLAYING,
+        now=now,
+        music_since=music_since,
+    )
 
 
 async def rematch_at(t: AlbumUnderTest, now: float) -> None:
@@ -1073,6 +1087,101 @@ async def test_a_held_gap_is_reported_as_of_when_the_track_ended() -> None:
         endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
         assert endings
         assert endings[0].occurred_at == ended_at
+
+
+async def test_a_held_resume_starts_the_track_when_the_music_came_back() -> None:
+    # With no context, both the gap and the resume are held while an
+    # identification arbitrates, which took 63 s in a real session. The gap
+    # already carried the moment the quiet began; the resume was stamped at
+    # the flush, so a sink was told the next track began a minute after its
+    # music did.
+    quiet_at = datetime(2026, 9, 11, 17, 21, 5, tzinfo=UTC)
+    music_at = datetime(2026, 9, 11, 17, 21, 9, tzinfo=UTC)
+    settled_at = datetime(2026, 9, 11, 17, 22, 12, tzinfo=UTC)
+    clock = SimpleNamespace(now=quiet_at)
+    t = fakes.album(
+        match=Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
+        ident=replace(IDENT, play_offset_ms=12_000),
+        wall_clock=lambda: clock.now,
+    )
+    await _already_playing(t)
+
+    await gap_at(t, now=27.0)
+    clock.now = music_at
+    await resume_at(t, now=37.0)  # held: nothing is tracked to judge it
+    clock.now = settled_at
+    await poll_identify(t, 50.0)  # and only here does the answer arbitrate
+
+    endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
+    starts = [e for e in t.sink.received if isinstance(e, TrackStarted)]
+    assert [e.occurred_at for e in endings] == [quiet_at]
+    assert [e.occurred_at for e in starts] == [music_at]
+
+
+async def test_a_seed_is_measured_to_the_attack_not_to_the_transition(
+    journal_file: Path,
+) -> None:
+    # The machine reports a resume a debounce after the music starts, so
+    # measuring to the transition would overstate every distance by it.
+    t = await unseeded_album(replace(IDENT, play_offset_ms=20_000))
+
+    await gap_at(t, now=27.0)
+    await resume_at(t, now=37.0, music_since=33.5)
+    await poll_identify(t, 50.0)  # the offset puts the start at 30
+
+    seeded = [
+        entry
+        for path in sorted(journal_file.parent.glob("*.jsonl"))
+        for entry in of_kind(path, "playhead.seeded")
+    ]
+    assert [entry.get("before_music_ms") for entry in seeded] == [3500]
+
+
+async def test_a_seed_landing_in_the_quiet_keeps_its_anchor_and_is_measured() -> None:
+    # A real session: the play offset put A2's start 2.6 s into the silence
+    # the music resumed from. The anchor stands, because every moment the
+    # signal offers to correct it to is a threshold crossing that a soft
+    # attack reaches later than it begins. What the journal gains is the
+    # distance, so a record matching another edit can be seen.
+    t = await unseeded_album(replace(IDENT, play_offset_ms=20_000))
+
+    await gap_at(t, now=27.0)
+    await resume_at(t, now=37.0)
+    await poll_identify(t, 50.0)  # the offset puts the start at 30
+
+    assert tracked(t).started_at == 30.0
+
+
+async def test_a_quiet_stretch_is_measured_only_against_its_own_playback(
+    journal_file: Path,
+) -> None:
+    # The distance from a seed's anchor to the music is journaled, and the
+    # quiet it is measured against belongs to the playback that ended. Kept
+    # past that, it would be measured against the next side's first anchor,
+    # minutes of idle away.
+    t = await unseeded_album(replace(IDENT, play_offset_ms=20_000))
+
+    await gap_at(t, now=27.0)
+    await resume_at(t, now=37.0)
+    await poll_identify(t, 50.0)  # the offset puts the start at 30, in the quiet
+
+    # The side ends, and another goes on, whose own answer is anchored at 30
+    # too. The ended side's quiet says nothing about this one.
+    t.identifier.ident = replace(IDENT, play_offset_ms=65_000)
+    await transition_at(t, TurntableState.PLAYING, TurntableState.STOPPED, now=60.0)
+    await transition_at(t, TurntableState.STOPPED, TurntableState.IDLE, now=70.0)
+    await transition_at(t, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=80.0)
+    await transition_at(t, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=81.0)
+    t.identify.schedule(81.0, "test", delay=0.0)
+    await poll_identify(t, 95.0)
+
+    # A side ending rotates the journal, so the seeds are across its files.
+    seeded = [
+        entry
+        for path in sorted(journal_file.parent.glob("*.jsonl"))
+        for entry in of_kind(path, "playhead.seeded")
+    ]
+    assert [entry.get("before_music_ms") for entry in seeded] == [7000, None]
 
 
 async def test_a_gap_settling_into_the_run_out_ends_the_side() -> None:

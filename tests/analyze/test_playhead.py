@@ -6,7 +6,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from now_spinning import journal
-from now_spinning.analyze.playhead import NowPlaying, ReleasePlayhead
+from now_spinning.analyze.playhead import (
+    NowPlaying,
+    QuietWindow,
+    ReleasePlayhead,
+)
 from now_spinning.collection.collection import Match
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
@@ -252,3 +256,13 @@ def test_the_seed_is_journaled_on_the_time_base(tmp_path: Path) -> None:
         if json.loads(line)["kind"] == "playhead.seeded"
     ]
     assert seeded["started_t"] == 23.0
+
+
+def test_a_quiet_window_measures_a_start_that_fell_inside_it() -> None:
+    quiet = QuietWindow(since=27.0, until=37.0)
+
+    assert quiet.before_music(30.0) == 7.0
+    # Already playing when the quiet began: the quiet was a passage within it.
+    assert quiet.before_music(23.0) is None
+    # On the music itself.
+    assert quiet.before_music(37.0) is None

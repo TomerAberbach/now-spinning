@@ -44,7 +44,7 @@ from ..identify.scheduler import (
 from ..journal import entries
 from ..thread import to_thread
 from .acceptance import Accepted, NotInCollection, Rejected, verdict_for
-from .playhead import Playhead, ResumeVerdict
+from .playhead import Playhead, QuietWindow, ResumeVerdict
 from .rematch import HeldIdentification
 from .report import PlaybackReporter
 from .spans import DurationObserver
@@ -165,8 +165,12 @@ class _HeldGap:
     # track would end the side the moment it began.
     side_ended: bool
     # The resume held with the gap when local tracking can't judge it. The
-    # identification arbitrates.
+    # identification arbitrates. Its own moment travels with it for the same
+    # reason the gap's does: arbitration takes up to half a minute, and a
+    # resume stamped at the flush tells the sinks the next track began a
+    # minute after the music did.
     resume: TurntableTransition | None = None
+    resume_occurred_at: datetime | None = None
     # An identification the hold paused, until the gap proves real (drop it)
     # or spurious (resume it).
     interrupted: PendingIdentify | None = None
@@ -220,6 +224,12 @@ class Album:
         self._reporter = reporter
         self._pending_gap: _HeldGap | None = None
         self._pending_run_out: _HeldRunOut | None = None
+        # The quiet music is currently in, and the last one it came back
+        # from. A seed is measured against the second, because a fingerprint
+        # offset measured against another edit puts a track's start before the
+        # music was audible, and nothing else would record that it had.
+        self._quiet_since: float | None = None
+        self._last_quiet: QuietWindow | None = None
         # Context already overrun-checked, so one overrun triggers one
         # re-identify per track (a long outro must not retrigger forever).
         self._overrun_checked: TrackRef | None = None
@@ -295,7 +305,7 @@ class Album:
                 candidate.release.discogs_id,
                 entries.CollectionRelease(**as_entry(candidate.release)),
             )
-        self._playhead.seed(matches, ident, now=now)
+        self._playhead.seed(matches, ident, now=now, quiet=self._last_quiet)
         journal.write(
             entries.IdentifyAccepted(
                 release_id=match.release.discogs_id,
@@ -532,6 +542,11 @@ class Album:
         self._playhead.reset()
         self._generation.bump()
         self._overrun_checked = None
+        # Both describe the playback that just ended. A quiet stretch kept
+        # past it would be measured against the next side's first anchor,
+        # which is minutes of idle away from it.
+        self._quiet_since = None
+        self._last_quiet = None
 
     # -- held gaps -------------------------------------------------------------
 
@@ -544,6 +559,7 @@ class Album:
             # identification keeps its schedule, or a very quiet next
             # track (each flap re-deferring it) could starve it forever.
             self._pending_gap.resume = None
+            self._pending_gap.resume_occurred_at = None
             journal.write(entries.GapContinued())
             return
         # An in-flight identification pauses with the gap, since a real gap
@@ -552,6 +568,7 @@ class Album:
         # audio and cannot be paused with the rest. Drop it, and count the
         # attempt, because the call went out. A spurious gap resumes the
         # schedule against fresh audio, on whatever attempts remain.
+        self._quiet_since = now
         self._pending_gap = _HeldGap(
             transition=transition,
             since=now,
@@ -570,6 +587,17 @@ class Album:
         interrupted = gap.interrupted if gap is not None else None
         if gap is not None:
             gap.interrupted = None
+        # Kept past the gap's own flush: an arbitration seeds the playhead
+        # long after the events went out, and the anchor it seeds is still the
+        # one being measured against this quiet. The quiet ends where the music
+        # began rather than at this transition, which the debounce puts
+        # seconds later.
+        if self._quiet_since is not None:
+            onset = self._machine.music_since
+            self._last_quiet = QuietWindow(
+                since=self._quiet_since, until=now if onset is None else onset
+            )
+            self._quiet_since = None
         result = self._advance_playhead(now)
         if gap is not None:
             if self._hold_for_arbitration(gap, transition, result, now):
@@ -623,6 +651,7 @@ class Album:
         if not undecidable:
             return False
         gap.resume = transition
+        gap.resume_occurred_at = self._reporter.now_wall()
         journal.write(entries.GapArbitrating(resume=result.name))
         # An arbitration already scheduled before a quiet flap keeps its due
         # time.
@@ -687,7 +716,9 @@ class Album:
             occurred_at=gap.occurred_at,
         )
         if gap.resume is not None:
-            await self._reporter.report(gap.resume, now)
+            await self._reporter.report(
+                gap.resume, now, occurred_at=gap.resume_occurred_at
+            )
 
     async def _resolve_held_resume(
         self, now: float, context_before: TrackRef | None

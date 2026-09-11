@@ -176,6 +176,44 @@ def test_a_weak_acceptance_on_another_release_is_unconstrained() -> None:
     assert isinstance(_verdict(_WEAK, matches=_match(1), playhead=tracked), Accepted)
 
 
+def test_a_weak_match_with_no_playhead_is_held_to_a_higher_credit_bar() -> None:
+    # A real session: side A's first track was never identified, so the
+    # second one's answer, at the floor confidence of 25, arrived with no
+    # playhead to hold it to a position. The credit is then the whole of the
+    # check.
+    partly = (
+        Match(
+            release=_SUITE,
+            track=_SUITE.tracks[3],
+            similarity=0.9,
+            artist_similarity=0.7,
+        ),
+    )
+
+    assert not isinstance(_verdict(_WEAK, matches=partly, playhead=None), Accepted)
+    # The same credit stands while the playhead holds the match to the track
+    # beside the needle.
+    tracked = NowPlaying(release=_SUITE, track=_SUITE.tracks[2], started_at=0.0)
+    assert isinstance(_verdict(_WEAK, matches=partly, playhead=tracked), Accepted)
+
+
+def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() -> None:
+    # The bar stops short of what whole-word containment scores, because a
+    # genuine credit can miss that: "Armstrong, Ella Fitzgerald" against
+    # "Ella Fitzgerald & Louis Armstrong" scores 0.49, and dropping a correct
+    # answer costs the attempt and can leave the side unidentified.
+    spelled = (
+        Match(
+            release=_SUITE,
+            track=_SUITE.tracks[3],
+            similarity=0.9,
+            artist_similarity=0.85,
+        ),
+    )
+
+    assert isinstance(_verdict(_WEAK, matches=spelled, playhead=None), Accepted)
+
+
 def test_a_dropped_qualifier_match_must_clear_the_full_bar() -> None:
     # A real session: a live Doors recording at confidence 25 matched a
     # record's "Money" once its qualifier was thrown away, and the

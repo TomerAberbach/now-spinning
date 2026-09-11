@@ -8,6 +8,7 @@ the releases came from; ``discogs.py`` is what fetches them.
 from __future__ import annotations
 
 import re
+import unicodedata
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
@@ -172,8 +173,27 @@ _QUOTE_FORMS = str.maketrans(
 )
 
 
+# An ampersand and the word it stands for are the same credit, and the two
+# catalogues pick differently: "Simon & Garfunkel" against "Simon and
+# Garfunkel" scored 0.889 before this, on a character nobody hears.
+_AMPERSAND_RE = re.compile(r"\s*&\s*")
+
+
 def _normalize(text: str) -> str:
-    return " ".join(text.lower().translate(_QUOTE_FORMS).split())
+    folded = _without_marks(text.lower().translate(_QUOTE_FORMS))
+    return " ".join(_AMPERSAND_RE.sub(" and ", folded).split())
+
+
+def _without_marks(text: str) -> str:
+    """``text`` with its combining accents dropped.
+
+    One catalogue writes "Beyoncé" and the other "Beyonce", which scored
+    0.857. Decomposition reaches the accents and not the letters that are
+    their own character (ø, ł, ß), so this folds most of the difference
+    rather than all of it, and both sides are folded the same way.
+    """
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
 def _ratio(na: str, nb: str) -> float:

@@ -720,3 +720,38 @@ def test_a_track_credit_never_loses_to_the_release_credit() -> None:
 
     assert matches
     assert matches[0].artist_similarity == 1.0
+
+
+def test_a_credit_agrees_across_the_forms_a_catalogue_writes_it_in() -> None:
+    # The two catalogues pick differently between an ampersand and the word it
+    # stands for, and one writes the accent the other omits. Neither is
+    # audible, and a weak match with no playhead behind it rests on how well
+    # the credit agrees, so a full agreement has to survive the spelling.
+    for written, credited in [
+        ("Simon & Garfunkel", "Simon and Garfunkel"),
+        ("Sly & The Family Stone", "Sly and the Family Stone"),
+        ("Beyoncé", "Beyonce"),
+        ("Sigur Rós", "Sigur Ros"),
+    ]:
+        shelf = InMemoryCollection(
+            [
+                Release(
+                    discogs_id=1,
+                    title="Album",
+                    artist=credited,
+                    tracks=(Track("A1", 1, "Song", 180000),),
+                )
+            ]
+        )
+
+        matches = shelf.match(_ident(written, "Song"), threshold=0.7)
+
+        assert matches, written
+        assert matches[0].artist_similarity == 1.0, written
+
+
+def test_a_credit_naming_another_act_still_disagrees() -> None:
+    matches = _collection().match(_ident("Simon and Garfunkel", "Money"), threshold=0.7)
+
+    assert matches
+    assert matches[0].artist_similarity < 0.5

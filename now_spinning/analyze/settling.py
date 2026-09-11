@@ -27,7 +27,13 @@ from ..collection.release import TrackRef
 from ..identify.identification import Identification
 from ..journal import entries
 from ..playback import NowPlayingSnapshot
-from .playhead import NowPlaying, Playhead, ReleasePlayhead, ResumeVerdict
+from .playhead import (
+    NowPlaying,
+    Playhead,
+    QuietWindow,
+    ReleasePlayhead,
+    ResumeVerdict,
+)
 
 # Boundaries an unsettled reading may survive before the likeliest of them is
 # taken as right. Two releases sharing several titles would otherwise never
@@ -157,7 +163,14 @@ class SettlingPlayhead(Playhead):
 
     # -- narrowing -------------------------------------------------------------
 
-    def seed(self, matches: Matches, ident: Identification, *, now: float) -> None:
+    def seed(
+        self,
+        matches: Matches,
+        ident: Identification,
+        *,
+        now: float,
+        quiet: QuietWindow | None = None,
+    ) -> None:
         """Take an identification, keeping every reading it could still be.
 
         A match no surviving reading could have reached is dropped, which is
@@ -168,7 +181,8 @@ class SettlingPlayhead(Playhead):
         """
         reachable = tuple(match for match in matches if self._reaches(match))
         self._readings = [
-            _reading_at(match, ident, now=now) for match in reachable or matches
+            _reading_at(match, ident, now=now, quiet=quiet)
+            for match in reachable or matches
         ]
         self._boundaries = 0
         if not self.settled:
@@ -187,10 +201,12 @@ class SettlingPlayhead(Playhead):
         journal.write(entries.PlayheadSettled(reason="unnarrowed"))
 
 
-def _reading_at(match: Match, ident: Identification, *, now: float) -> ReleasePlayhead:
+def _reading_at(
+    match: Match, ident: Identification, *, now: float, quiet: QuietWindow | None
+) -> ReleasePlayhead:
     """One reading, anchored where the identification puts this match."""
     reading = ReleasePlayhead()
-    reading.seed((match,), ident, now=now)
+    reading.seed((match,), ident, now=now, quiet=quiet)
     return reading
 
 

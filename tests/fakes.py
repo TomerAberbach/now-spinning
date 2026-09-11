@@ -33,6 +33,7 @@ from now_spinning.analyze.turntable import (
 )
 from now_spinning.audio import Pcm
 from now_spinning.audio.capture import AudioSource
+from now_spinning.audio.clips import Clip, ClipMeasurement
 from now_spinning.collection.collection import InMemoryCollection, Match, Matches
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.release import TrackRef
@@ -76,6 +77,24 @@ def last_played_of(event: PlaybackEvent | None) -> LastPlayed | None:
     return last_played(event.now_playing)
 
 
+def clip_of(wav: bytes = b"wav") -> Clip:
+    """A clip whose measurement is of a healthy one: a 20 s clip of music
+    well under full scale, with the anti-alias filter working."""
+    return Clip(
+        wav=wav,
+        measurement=ClipMeasurement(
+            rate=8_000,
+            samples=160_000,
+            channel_imbalance_db=0.4,
+            rms_dbfs=-24.0,
+            peak_dbfs=-6.0,
+            clamped=0,
+            antialias_loss_db=2.0,
+            above_cutoff_db=-9.0,
+        ),
+    )
+
+
 def dispatcher_with_sink() -> tuple[EventDispatcher, FakeSink]:
     sink = FakeSink()
     return EventDispatcher([sink]), sink
@@ -117,6 +136,21 @@ class FakeSource(AudioSource):
 
     def read_seconds(self, seconds: float) -> Pcm:
         return np.zeros((int(self.sample_rate * seconds), 1), dtype=np.int16)
+
+
+class BufferSource(FakeSource):
+    """A source that answers with one fixed mono buffer, for measuring what a
+    clip built from known audio comes out as."""
+
+    def __init__(self, mono: Pcm, sample_rate: int = 44_100):
+        self._mono = mono
+        self.sample_rate = sample_rate
+
+    def read_seconds(self, seconds: float) -> Pcm:
+        return self._mono
+
+    def read_latest(self, frames: int) -> Pcm:
+        return self._mono[:frames]
 
 
 class ClipLoggingSource(FakeSource):
@@ -175,19 +209,36 @@ class ScriptedMachine(StateMachine):
 
     def __init__(self, config: TurntableConfig, signal: AudioSignal):
         super().__init__(config, signal)
-        self._queued: deque[TurntableTransition] = deque()
+        self._queued: deque[tuple[TurntableTransition, float | None]] = deque()
+        self._onset: float | None = None
 
-    def emit(self, before: TurntableState, after: TurntableState) -> None:
-        """Queue the transition the next step reports."""
-        self._queued.append(TurntableTransition(before, after))
+    def emit(
+        self,
+        before: TurntableState,
+        after: TurntableState,
+        *,
+        music_since: float | None = None,
+    ) -> None:
+        """Queue the transition the next step reports.
+
+        ``music_since`` is the onset the real machine would have measured a
+        debounce before a transition into ``playing``, which a caller gives
+        where it is what the test is about.
+        """
+        self._queued.append((TurntableTransition(before, after), music_since))
+
+    @property
+    def music_since(self) -> float | None:
+        return self._onset
 
     def step(
         self, now: float, *, expect: SideExpectation | None = None
     ) -> TurntableTransition | None:
         if not self._queued:
             return None
-        transition = self._queued.popleft()
+        transition, onset = self._queued.popleft()
         self.state = transition.next
+        self._onset = onset if transition.next is TurntableState.PLAYING else None
         return transition
 
 

@@ -28,6 +28,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Generic, TypeAlias, TypeVar, cast
 
 from .. import journal
+from ..audio.clips import Clip
 from ..config import Config
 from ..generation import SessionGeneration
 from ..journal import entries
@@ -192,7 +193,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
         config: Config,
         identifier: Identifier,
         *,
-        clip: Callable[[float], bytes],
+        clip: Callable[[float], Clip],
         resolve: Resolve[_Context, _Resolved],
         generation: SessionGeneration,
     ):
@@ -367,18 +368,27 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
         seconds = (
             self._config.audio.clip_s if attempt == 0 else self._config.audio.ring_s
         )
-        wav = await to_thread(self._clip, seconds)
+        clip = await to_thread(self._clip, seconds)
+        measured = clip.measurement
         journal.write(
             entries.IdentifyRequest(
                 attempt=attempt + 1,
                 seconds=seconds,
                 clip_start_t=journal.elapsed(now - seconds),
                 clip_end_t=journal.elapsed(now),
-                bytes=len(wav),
+                bytes=len(clip.wav),
+                rate=measured.rate,
+                samples=measured.samples,
+                channel_imbalance_db=measured.channel_imbalance_db,
+                rms_dbfs=measured.rms_dbfs,
+                peak_dbfs=measured.peak_dbfs,
+                clamped=measured.clamped,
+                antialias_loss_db=measured.antialias_loss_db,
+                above_cutoff_db=measured.above_cutoff_db,
             )
         )
         self._in_flight = _InFlight(
-            task=asyncio.create_task(self._ask(wav, prefer), name="identify"),
+            task=asyncio.create_task(self._ask(clip.wav, prefer), name="identify"),
             attempt=attempt,
             captured_at=now,
             clip_s=seconds,

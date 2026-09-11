@@ -290,6 +290,17 @@ Identification itself ("identify once per track, then track locally"):
   and re-drop mid-side), as may any match once nothing is tracked, since the
   playhead resets at `idle`.
 
+- How well the credits must agree for a weak acceptance depends on whether the
+  playhead constrains it. A playhead on the record the match names holds it to
+  the track beside the needle, so a credit scoring 0.6 corroborates it. With no
+  playhead, or one following a different record, the credit is the whole of the
+  check and the bar is 0.8. One session gave up on a side's first track, which
+  left the second one's answer, at the floor confidence of 25, admitted with
+  nothing checking where it landed. The bar stops short of the 1.0 that
+  whole-word containment scores: the wrong credits measured reach 0.42, the
+  genuine variants 1.0 once "&" and accents are normalized, and a genuine credit
+  in another word order 0.49.
+
 - The seed adopts ACR's track duration when Discogs lists none. Without a
   duration the verify bands, near-end rule, and overrun check are disarmed. A
   seeded duration arms the timing model but is never trusted to advance tracks

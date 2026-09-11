@@ -225,25 +225,54 @@ later still.
 
 ### Identification
 
-| kind                               | level   | payload                                                                                      |
-| ---------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
-| `identify.scheduled`               | debug   | `reason`, `delay_s`                                                                          |
-| `identify.deferred`                | debug   | `deferrals`, `delay_s`                                                                       |
-| `identify.request`                 | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`                                  |
-| `identify.response`                | debug   | `matched`, `latency_ms`, `raw`                                                               |
-| `identify.no_match`                | info    | `attempt`                                                                                    |
-| `identify.below_min_confidence`    | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `dropped_qualifier`      |
-| `identify.no_collection_match`     | info    | `artist`, `title`, `confidence`                                                              |
-| `identify.rejected_credit`         | debug   | `confidence`, `identified`, `credited`                                                       |
-| `identify.rejected_unreachable`    | info    | `confidence`, `matched`, `playhead`                                                          |
-| `identify.accepted_low_confidence` | info    | `confidence`, `position`                                                                     |
-| `identify.accepted`                | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `sample_end_ms` |
-| `identify.gave_up`                 | warning | `attempts`                                                                                   |
-| `identify.refused`                 | warning | `code`, `detail`, `cool_off_s`                                                               |
+| kind                               | level   | payload                                                                                                                                                                                                        |
+| ---------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identify.scheduled`               | debug   | `reason`, `delay_s`                                                                                                                                                                                            |
+| `identify.deferred`                | debug   | `deferrals`, `delay_s`                                                                                                                                                                                         |
+| `identify.request`                 | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`, and the clip's measurement: `rate`, `samples`, `channel_imbalance_db`, `rms_dbfs`, `peak_dbfs`, `clamped`, `antialias_loss_db`, `above_cutoff_db` |
+| `identify.response`                | debug   | `matched`, `latency_ms`, `raw`                                                                                                                                                                                 |
+| `identify.no_match`                | info    | `attempt`                                                                                                                                                                                                      |
+| `identify.below_min_confidence`    | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `dropped_qualifier`                                                                                                                        |
+| `identify.no_collection_match`     | info    | `artist`, `title`, `confidence`                                                                                                                                                                                |
+| `identify.rejected_credit`         | debug   | `confidence`, `identified`, `credited`, `agreement`, `required`                                                                                                                                                |
+| `identify.rejected_unreachable`    | info    | `confidence`, `matched`, `playhead`                                                                                                                                                                            |
+| `identify.accepted_low_confidence` | info    | `confidence`, `position`                                                                                                                                                                                       |
+| `identify.accepted`                | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `sample_end_ms`                                                                                                                   |
+| `identify.gave_up`                 | warning | `attempts`                                                                                                                                                                                                     |
+| `identify.refused`                 | warning | `code`, `detail`, `cool_off_s`                                                                                                                                                                                 |
 
 `identify.request` records the clip's start and end as `t`, so the exact audio
 ACR was given can be cut out of the WAV. `identify.response` keeps the raw body:
 it is small, and it contains fields the parser ignores today.
+
+`identify.request` also measures the clip itself, because a fingerprint that
+missed says nothing about why, and a record ACR has never indexed has to be told
+apart from a clip this program damaged. Each number answers for one step of the
+clip's assembly. `samples` at `rate` is how much audio the ring held, short of
+`seconds` when the request came early. `channel_imbalance_db` is how far apart
+the channels were before the downmix averaged them, so a cartridge channel out
+or an unplugged lead reads as a fault rather than as music 6 dB down. `clamped`
+counts the samples that would not fit int16, which the anti-alias filter's
+ringing produces on a record mastered near full scale, and which used to wrap to
+the opposite polarity. `antialias_loss_db` is what the filter removed and
+`above_cutoff_db` what sat above its cutoff, both absent where no filter ran: a
+loss near zero beside a high `above_cutoff_db` is a filter that ran and did
+nothing, and one number cannot say that on its own.
+
+`rms_dbfs` and `peak_dbfs` are of the clip as sent, which is the only level the
+identifier works from. Their band is neither the trace's nor the whole spectrum:
+the filter has taken everything above 3360 Hz, and everything below the trace's
+300 Hz is still there, so a warped record reads loud here while its music is
+quiet. Don't subtract one from the other. The downmix's own level is this plus
+`antialias_loss_db`.
+
+`identify.rejected_credit` records the bar it held the credit to in `required`.
+A weak match on a record the playhead is already following is held to the track
+beside the needle as well, so a credit agreeing at 0.6 corroborates it. A weak
+match with no playhead behind it rests on the credit alone and is held to 0.8.
+Not to the 1.0 that whole-word containment scores, because a genuine credit
+written in another word order reaches 0.49, and dropping a correct answer costs
+the attempt and can leave the side unidentified.
 
 `identify.accepted` records `sample_end_ms` beside the play offset because the
 two together are the anchor: ACR matches a region of the clip and measures the
@@ -255,23 +284,32 @@ misplaced needle.
 
 ### Playhead and durations
 
-| kind                                                    | level          | payload                                                                          |
-| ------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------- |
-| `playhead.seeded`                                       | debug          | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source` |
-| `playhead.resume`                                       | debug          | `result`, `playhead_ms`, `duration_ms`                                           |
-| `playhead.overrun`                                      | info           | `position`, `title`, `playhead_ms`, `duration_ms`, `overrun_s`                   |
-| `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                         |
-| `playhead.settled`                                      | debug          | `reason`                                                                         |
-| `playhead.reset`                                        | debug          | —                                                                                |
-| `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                              |
-| `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                          |
-| `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path`                                                                           |
+| kind                                                    | level          | payload                                                                                             |
+| ------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------- |
+| `playhead.seeded`                                       | debug          | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source`, `before_music_ms` |
+| `playhead.resume`                                       | debug          | `result`, `playhead_ms`, `duration_ms`                                                              |
+| `playhead.overrun`                                      | info           | `position`, `title`, `playhead_ms`, `duration_ms`, `overrun_s`                                      |
+| `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                                            |
+| `playhead.settled`                                      | debug          | `reason`                                                                                            |
+| `playhead.reset`                                        | debug          | —                                                                                                   |
+| `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                                                 |
+| `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                                             |
+| `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path`                                                                                              |
 
 `duration_source` is `tracklist`, `fingerprint` (seeded from the identification)
 or `none`. Which one was in force decides whether the verify bands, near-end gap
 rule and overrun check were armed, and whether the playhead may advance locally
 on them. Cached observed durations reach the tracklist before the playhead reads
 it and are trusted the same way, so they read as `tracklist`.
+
+`before_music_ms` is how far inside the preceding quiet a seed's anchor landed,
+absent where it landed on music. The anchor is not moved for it: the quiet's own
+end is a level crossing plus a debounce, and a soft attack reaches that later
+than it begins, so correcting to it costs more than the error it removes. On one
+reviewed side the attack is at 1973.3 s, the first block over the music
+threshold at 1973.7, and the confirmed transition at 1976.9. A few hundred
+milliseconds on one track is the threshold lag; seconds on every track of a
+record is ACR measuring its offsets against a different edit.
 
 ### Collection
 
