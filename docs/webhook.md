@@ -144,9 +144,12 @@ run-out groove is held longer still, because a last track's quiet fade can blip
 into the run-out and straight back out.
 
 `side_ended` says the side ran out, not that playback stopped: it follows the
-playhead, and is true only where the side's last track had reached its end. A
-needle lifted mid-side ends a track and nothing more. A record nothing
-identified has no tracklist to place the needle in, so its sides never end.
+playhead, and is true where the side's last track had reached its end. A needle
+lifted mid-side ends a track and nothing more. A record nothing identified has
+no tracklist to place the needle in, so its sides never end. A confirmed run-out
+makes it true as well, whatever the playhead said when the quiet began, because
+the needle reaches the run-out by playing off the last track and a duration
+running long leaves the playhead short of that track's end.
 
 Identification runs a few seconds into playback, so the captured clip is music
 rather than the needle drop. A `track_started` therefore arrives before the

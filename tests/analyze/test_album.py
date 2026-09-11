@@ -1073,3 +1073,21 @@ async def test_a_held_gap_is_reported_as_of_when_the_track_ended() -> None:
         endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
         assert endings
         assert endings[0].occurred_at == ended_at
+
+
+async def test_a_gap_settling_into_the_run_out_ends_the_side() -> None:
+    # A last track whose duration runs long leaves the playhead short of the
+    # end when the quiet begins, so the hold records that no side ended. The
+    # run-out that follows proves otherwise, and its own ending is dropped
+    # behind the gap's, which closed the track.
+    t = await seeded_album()
+    t.sink.received.clear()
+
+    await gap_at(t, now=199.0)
+    await transition_at(
+        t, TurntableState.SILENCE, TurntableState.RUN_OUT_GROOVE, now=216.0
+    )
+    await t.album.step(229.0)  # past the confirmation window
+
+    endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
+    assert [e.side_ended for e in endings] == [True]

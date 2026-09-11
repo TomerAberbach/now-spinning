@@ -670,14 +670,21 @@ class Album:
             # the identified duration and re-arms the timing model.
             self._identify.schedule(now, "advanced_without_duration")
 
-    async def _flush_pending_gap(self, now: float) -> None:
+    async def _flush_pending_gap(
+        self, now: float, *, side_ended: bool | None = None
+    ) -> None:
+        """Report a held gap. ``side_ended`` overrides what the hold recorded,
+        for a caller that has since learned the quiet ended the side."""
         gap = self._pending_gap
         if gap is None:
             return
         self._pending_gap = None
         journal.write(entries.GapFlushed(with_resume=gap.resume is not None))
         await self._reporter.report(
-            gap.transition, now, side_ended=gap.side_ended, occurred_at=gap.occurred_at
+            gap.transition,
+            now,
+            side_ended=gap.side_ended if side_ended is None else side_ended,
+            occurred_at=gap.occurred_at,
         )
         if gap.resume is not None:
             await self._reporter.report(gap.resume, now)
@@ -732,8 +739,13 @@ class Album:
             return
         self._pending_run_out = None
         journal.write(entries.RunOutConfirmed())
-        # The gap that led into the run-out was real, so it goes first.
-        await self._flush_pending_gap(now)
+        # The gap that led into the run-out was real, so it goes first. It
+        # ended the side, whatever the playhead said when the quiet began:
+        # the run-out is reached by playing off the last track, and a
+        # duration running long leaves the playhead short of the end. The
+        # gap's own ending is the one the sinks receive, since it closes the
+        # track and the run-out's is dropped behind it.
+        await self._flush_pending_gap(now, side_ended=True)
         await self._reporter.report(
             run_out.transition, now, occurred_at=run_out.occurred_at
         )
