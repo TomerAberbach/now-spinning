@@ -316,7 +316,7 @@ without reaching Discogs.
 | `recommend.suggested`                      | info    | `release_id`, `artist`, `title`, `affinity`, `shared`, `last_played`, `observed`, `held_back`                                  |
 | `recommend.nothing`                        | debug   | —                                                                                                                              |
 | `facts.told`                               | info    | `text`, `shape`, `group`, `passed_over`                                                                                        |
-| `facts.nothing`                            | debug   | —                                                                                                                              |
+| `facts.nothing`                            | debug   | `reason`, `shapes`                                                                                                             |
 | `facts.place_unresolved`                   | debug   | `company`                                                                                                                      |
 
 `event.dispatched` is what the sinks received; `state.transition` is what the

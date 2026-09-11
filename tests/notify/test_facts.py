@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from now_spinning import journal
+from now_spinning import facts, journal
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.notify.facts import CollectionFactFinder
 from tests.facts.shelf import release
@@ -75,3 +75,30 @@ async def test_a_side_ending_no_shape_can_speak_about_is_answered_with_nothing()
     finder = CollectionFactFinder(InMemoryCollection([quiet]))
 
     assert await finder.find(quiet.discogs_id, "A") is None
+
+
+async def test_the_journal_says_why_a_side_ending_got_nothing(
+    journal_file: Path,
+) -> None:
+    """Three silences look alike from outside and are different findings: a
+    record nothing identified, a record the shelf has not caught up with, and
+    a catalog that ran and declined."""
+    quiet = release(3, tracks=[("A1", "Opener", 300)])
+    finder = CollectionFactFinder(InMemoryCollection([quiet]))
+
+    await finder.find(None, "A")
+    await finder.find(HERE.discogs_id, "A")
+    await finder.find(quiet.discogs_id, "A")
+
+    journal.close()
+    nothing = [
+        json.loads(line)
+        for line in journal_file.read_text().splitlines()
+        if json.loads(line)["kind"] == "facts.nothing"
+    ]
+    assert [entry["reason"] for entry in nothing] == [
+        "unidentified",
+        "not_on_shelf",
+        "no_shape_fired",
+    ]
+    assert nothing[2]["shapes"] == len(facts.CATALOG)

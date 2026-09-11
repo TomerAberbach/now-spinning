@@ -77,17 +77,21 @@ class CollectionFactFinder(FactFinder):
         self, release_id: int | None, side: str, at: datetime | None = None
     ) -> Fact | None:
         if release_id is None:
+            journal.write(entries.NoSideFact(reason="unidentified"))
             return None
         shelf = list(self._collection.releases)
         release = next((r for r in shelf if r.discogs_id == release_id), None)
         if release is None:
+            journal.write(entries.NoSideFact(reason="not_on_shelf"))
             return None
         located = await self._locate(release)
         fact = await thread.to_thread(
             self._rank, release, side, shelf, located, at or datetime.now(UTC)
         )
         if fact is None:
-            journal.write(entries.NoSideFact())
+            journal.write(
+                entries.NoSideFact(reason="no_shape_fired", shapes=len(facts.CATALOG))
+            )
         return fact
 
     async def _locate(self, release: Release) -> dict[int, Place]:

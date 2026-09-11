@@ -1203,11 +1203,26 @@ class SideFact(Entry):
 
 @dataclass(frozen=True)
 class NoSideFact(Entry):
+    """Why a side ending got no sentence.
+
+    A silence has three causes and they are not the same finding. Nothing
+    identified the record, so there was nothing to be about. The record was
+    identified but is absent from the shelf the catalog reads, which is a
+    collection that has not caught up. Or every shape was asked and every
+    one declined, which is the catalog being too narrow for this record.
+    ``shapes`` is how many were asked, so a catalog that ran and found
+    nothing is distinguishable from one that was never reached.
+    """
+
     kind = "facts.nothing"
     level = logging.DEBUG
+    reason: str
+    shapes: int = 0
 
     def message(self) -> str:
-        return "Nothing to say about the side that ended"
+        return "Nothing to say about the side that ended" + detail(
+            reason=self.reason, shapes=self.shapes or None
+        )
 
 
 @dataclass(frozen=True)
