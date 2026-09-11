@@ -30,10 +30,10 @@ than anything these tests are about.
 
 def _release() -> Release:
     tracks = (
-        Track("A1", 1, "Speak to Me", 67000),
-        Track("A2", 2, "Breathe (In the Air)", 163000),
-        Track("A3", 3, "On the Run", 216000),
-        Track("B1", 4, "Money", 382000),
+        Track("A1", "Speak to Me", 67000),
+        Track("A2", "Breathe (In the Air)", 163000),
+        Track("A3", "On the Run", 216000),
+        Track("B1", "Money", 382000),
     )
     return Release(
         discogs_id=123456,
@@ -161,30 +161,30 @@ async def test_the_artist_is_taken_from_the_document_without_its_suffix(
     assert [release.artist for release in releases] == [artist]
 
 
-async def test_how_discogs_files_the_record_comes_back_with_it() -> None:
-    document = _document(1, "Album") | {
-        "genres": ["Rock"],
-        "styles": ["Post-Punk", " New Wave "],
-    }
+@pytest.mark.parametrize(
+    ("filing", "genres", "styles"),
+    [
+        (
+            {"genres": ["Rock"], "styles": ["Post-Punk", " New Wave "]},
+            ("Rock",),
+            ("Post-Punk", "New Wave"),
+        ),
+        ({}, (), ()),
+    ],
+    ids=["filed", "filed-under-nothing"],
+)
+async def test_how_discogs_files_the_record_comes_back_with_it(
+    filing: dict[str, Any], genres: tuple[str, ...], styles: tuple[str, ...]
+) -> None:
+    """Discogs leaves both out on a release nobody has filed, which is
+    common on classical pressings."""
+    document = _document(1, "Album") | filing
     fake = FakeDiscogs(collections={"tomer": [_listed(1)]}, releases={1: document})
 
     (release,) = await _fetch(fake)
 
-    assert release.genres == ("Rock",)
-    assert release.styles == ("Post-Punk", "New Wave")
-
-
-async def test_a_release_filed_under_nothing_comes_back_with_nothing() -> None:
-    """Discogs leaves both out on a release nobody has filed, which is
-    common on classical pressings."""
-    fake = FakeDiscogs(
-        collections={"tomer": [_listed(1)]}, releases={1: _document(1, "Album")}
-    )
-
-    (release,) = await _fetch(fake)
-
-    assert release.genres == ()
-    assert release.styles == ()
+    assert release.genres == genres
+    assert release.styles == styles
 
 
 async def test_when_a_record_was_shelved_comes_from_the_listing_in_utc() -> None:
@@ -220,9 +220,10 @@ async def test_an_unrated_record_is_rated_nothing_rather_than_zero(
     assert release.rating == rating
 
 
-async def test_a_cd_pressing_of_the_same_album_is_left_out() -> None:
+async def test_a_cd_pressing_of_the_same_album_is_left_out_unfetched() -> None:
     """A CD ties the fuzzy match, and its tracklist is sideless and often
-    duration-less, so the timing model would lack what it depends on."""
+    duration-less, so the timing model would lack what it depends on. The
+    listing already says which format it is, so it costs no request."""
     fake = FakeDiscogs(
         collections={"tomer": [_listed(1), _listed(2, format_name="CD")]},
         releases={1: _document(1, "Vinyl one"), 2: _document(2, "The CD")},
@@ -231,6 +232,7 @@ async def test_a_cd_pressing_of_the_same_album_is_left_out() -> None:
     releases = await _fetch(fake)
 
     assert [release.title for release in releases] == ["Vinyl one"]
+    assert fake.releases_fetched == [1]
 
 
 async def test_fetch_merges_multiple_collections_and_keeps_shared_releases_once() -> (
@@ -288,20 +290,6 @@ async def test_fetch_asks_who_the_token_belongs_to_when_none_is_configured() -> 
     )
 
     assert fake.paths[0] == "/oauth/identity"
-
-
-async def test_fetch_skips_a_cd_without_fetching_it() -> None:
-    fake = FakeDiscogs(collections={"tomer": [_listed(2, format_name="CD")]})
-
-    releases = await fetch_collection(
-        DiscogsConfig(),
-        "token",
-        client=fake.client(),
-        rate_limit=NO_THROTTLE,
-    )
-
-    assert releases == []
-    assert fake.releases_fetched == []
 
 
 async def test_the_token_goes_in_a_header_and_never_in_the_url() -> None:
@@ -417,21 +405,6 @@ async def test_a_rate_limited_request_is_made_again_after_the_wait() -> None:
 
     assert releases == []
     assert fake.paths == ["/users/tomer/collection/folders/0/releases"]
-
-
-async def test_a_pass_gives_up_on_a_request_that_keeps_being_refused() -> None:
-    def _always_refuse(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(429, headers={"Retry-After": "0"})
-
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_always_refuse))
-
-    with pytest.raises(httpx2.HTTPError):
-        await fetch_collection(
-            DiscogsConfig(usernames=["tomer"]),
-            "token",
-            client=client,
-            rate_limit=NO_THROTTLE,
-        )
 
 
 async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:

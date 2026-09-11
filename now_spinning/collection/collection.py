@@ -7,6 +7,7 @@ the releases came from; ``discogs.py`` is what fetches them.
 
 from __future__ import annotations
 
+import functools
 import re
 import unicodedata
 from abc import ABC, abstractmethod
@@ -138,12 +139,14 @@ class Collection(AbstractAsyncContextManager["Collection"], ABC):
         """
         ...
 
-    @abstractmethod
     async def __aenter__(self) -> Self:
-        """Start whatever runs in the background beneath this collection."""
-        ...
+        """Start whatever runs in the background beneath this collection.
 
-    @abstractmethod
+        A collection with nothing running inherits both of these rather than
+        writing out the empty pair, the way an event sink does.
+        """
+        return self
+
     async def __aexit__(
         self,
         exc_type: type[BaseException] | None,
@@ -151,7 +154,6 @@ class Collection(AbstractAsyncContextManager["Collection"], ABC):
         traceback: TracebackType | None,
     ) -> None:
         """Stop it, and finish what it had in flight."""
-        ...
 
 
 # -- fuzzy matching ------------------------------------------------------
@@ -268,6 +270,18 @@ _SOURCE_WORK_RE = re.compile(
     r"^from\s+(?:the\s+(?:film|movie|motion picture)\s+)?(.+)$"
 )
 _QUOTES = "\"'“”‘’«»"
+
+
+@functools.lru_cache(maxsize=8192)
+def _parsed_title(raw: str) -> _Title:
+    """A tracklist title parsed once and kept.
+
+    A match is a pass over every track on the shelf, and an identification
+    asks for one per candidate, so the same few hundred titles are otherwise
+    re-parsed several times for every record that goes on. A title is a
+    string and its parse is a pure function of it.
+    """
+    return _Title.parse(raw)
 
 
 @dataclass(frozen=True)
@@ -434,17 +448,6 @@ class InMemoryCollection(Collection):
     ) -> None:
         """Nothing here keeps durations."""
 
-    async def __aenter__(self) -> Self:
-        return self
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        """Nothing was started."""
-
     def match(
         self,
         ident: Identification,
@@ -506,44 +509,34 @@ class InMemoryCollection(Collection):
         prefer: TrackRef | None,
     ) -> Matches:
         """Every track one set of title candidates could name."""
-        # Each candidate track, with the artist agreement that ranks it.
-        scored: list[_Scored] = []  # tracklist order, the tie fallback
+        # Each candidate track, in tracklist order, which is the tie fallback.
+        scored: list[Match] = []
         for release in self._releases:
             release_sim = _artist_similarity(artist_q, _normalize(release.artist))
             for track in release.tracks:
-                artist_sim = _credit_similarity(artist_q, track, release_sim)
                 scored.append(
-                    _Scored(
-                        match=Match(
-                            release=release,
-                            track=track,
-                            similarity=_title_similarity(
-                                title_qs, _Title.parse(track.title)
-                            ),
-                            artist_similarity=artist_sim,
+                    Match(
+                        release=release,
+                        track=track,
+                        similarity=_title_similarity(
+                            title_qs, _parsed_title(track.title)
                         ),
-                        artist_similarity=artist_sim,
+                        artist_similarity=_credit_similarity(
+                            artist_q, track, release_sim
+                        ),
                     )
                 )
         if not scored:
             return ()
-        best_score = max(s.match.similarity for s in scored)
+        best_score = max(match.similarity for match in scored)
         if best_score < threshold:
             return ()
-        contenders = [s for s in scored if s.match.similarity >= best_score - 1e-6]
+        contenders = [m for m in scored if m.similarity >= best_score - 1e-6]
         return _break_tie(contenders, ident, prefer)
 
 
-@dataclass(frozen=True)
-class _Scored:
-    """A candidate track, and how well its release's artist agrees."""
-
-    match: Match
-    artist_similarity: float
-
-
 def _break_tie(
-    contenders: list[_Scored],
+    contenders: list[Match],
     ident: Identification,
     prefer: TrackRef | None,
 ) -> Matches:
@@ -555,8 +548,8 @@ def _break_tie(
     be, and a prior that is wrong this once must not remove the right answer
     from what the next identification can settle on.
     """
-    best_artist = max(s.artist_similarity for s in contenders)
-    matches = [s.match for s in contenders if s.artist_similarity >= best_artist - 1e-6]
+    best_artist = max(m.artist_similarity for m in contenders)
+    matches = [m for m in contenders if m.artist_similarity >= best_artist - 1e-6]
     return _ranked(matches, ident, prefer)
 
 

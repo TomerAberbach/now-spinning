@@ -109,7 +109,7 @@ def test_a_record_sharing_a_plant_with_nothing_here_says_nothing() -> None:
 
 # -- how far off it was made ----------------------------------------------------
 
-HAARLEM = Place(latitude=52.3874, longitude=4.6462, name="Record Industry")
+HAARLEM = Place(latitude=52.3874, longitude=4.6462)
 AMSTERDAM = Home(latitude=52.3676, longitude=4.9041)
 RECORD_INDUSTRY = Company(discogs_id=11, name="Record Industry", role="Pressed By")
 

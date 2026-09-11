@@ -7,6 +7,18 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# --check is the only argument both tools take, and anything else is passed on
+# to both. A path in particular reaches mdformat as one more file to format,
+# and mdformat rewrites a Python file as Markdown: imports reflow into prose
+# and the file stops parsing. Refuse rather than corrupt what was named.
+for arg in "$@"; do
+  if [[ $arg != --check ]]; then
+    echo "scripts/format takes --check alone, not '$arg'." >&2
+    echo "It formats the whole tree; ruff and mdformat are told what to walk." >&2
+    exit 2
+  fi
+done
+
 status=0
 uv run ruff format "$@" . || status=$?
 

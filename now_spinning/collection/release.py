@@ -8,7 +8,9 @@ this module's business rather than that of whatever holds the file.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any
 
 # A Discogs position is typically a side letter followed by a number ("A1",
@@ -76,7 +78,6 @@ class Track:
     """A track on a release, normalized from a Discogs tracklist entry."""
 
     position: str  # raw Discogs position, e.g. "A2"
-    index: int  # 1-based index within the whole tracklist
     title: str
     duration_ms: int | None = None  # None when Discogs leaves it blank
     # Who Discogs credits this track to, where that is not the release's own
@@ -90,6 +91,10 @@ class Track:
     # credit is what someone did and an artist is who the record is filed
     # under, and only the first can say "uncredited on the sleeve".
     credits: tuple[Credit, ...] = ()
+    # 1-based index within the whole tracklist, numbered by the release the
+    # track sits on. 0 until a release places it, because which track this is
+    # is a fact about the tracklist rather than about the track.
+    index: int = 0
     # Read off the position rather than stored beside it: two copies of the
     # same fact drift, and a hand-built example drifts them silently.
     side: str = field(init=False)
@@ -137,6 +142,21 @@ class Release:
     companies: tuple[Company, ...] = ()
     credits: tuple[Credit, ...] = ()
 
+    @property
+    def added_at(self) -> datetime | None:
+        """When the record entered the collection, where the date parses."""
+        if self.date_added is None:
+            return None
+        try:
+            return datetime.fromisoformat(self.date_added)
+        except ValueError:
+            return None
+
+    @property
+    def sides(self) -> tuple[str, ...]:
+        """The sides the tracklist names, in tracklist order."""
+        return tuple(dict.fromkeys(track.side for track in self.tracks))
+
     def made_by(self, role: str) -> tuple[Company, ...]:
         """Every company credited in this role, in the order Discogs lists."""
         return tuple(c for c in self.companies if c.role == role)
@@ -161,6 +181,11 @@ class Release:
 
     def ref(self, track: Track) -> TrackRef:
         return TrackRef(release_id=self.discogs_id, track_index=track.index)
+
+
+def by_id(releases: Iterable[Release], release_id: int) -> Release | None:
+    """The release with this Discogs id, where the shelf holds it."""
+    return next((r for r in releases if r.discogs_id == release_id), None)
 
 
 def as_entry(release: Release) -> dict[str, Any]:
@@ -203,7 +228,6 @@ def from_entry(entry: dict[str, Any]) -> Release:
         tracks=tuple(
             Track(
                 position=track["position"],
-                index=track["index"],
                 title=track["title"],
                 duration_ms=track["duration_ms"],
                 artists=tuple(track.get("artists") or ()),

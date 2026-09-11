@@ -118,11 +118,10 @@ def test_no_watchdog_configured_sends_no_pings(manager: socket.socket) -> None:
 def test_running_outside_a_service_manager_is_a_no_op() -> None:
     notifier = ServiceNotifier({})
 
+    # Each reports to a manager that is not there, and none of them raises.
     notifier.ready()
     notifier.ping(now=1000.0)
     notifier.stopping()
-
-    assert not notifier.enabled
 
 
 def test_a_manager_that_stopped_listening_does_not_take_the_process_down(
@@ -132,9 +131,8 @@ def test_a_manager_that_stopped_listening_does_not_take_the_process_down(
         {"NOTIFY_SOCKET": str(short_tmp_path / "nobody-is-here")}
     )
 
+    # The socket is addressed but nothing is bound to it.
     notifier.ready()
-
-    assert notifier.enabled
 
 
 def test_pings_are_left_to_the_process_the_deadline_names(

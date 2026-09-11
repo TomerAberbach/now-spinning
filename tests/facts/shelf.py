@@ -46,7 +46,6 @@ def release(
         tracks=tuple(
             Track(
                 position=position,
-                index=0,
                 title=track_title,
                 duration_ms=None if seconds is None else seconds * 1000,
                 artists=tuple(by.get(position, ())),

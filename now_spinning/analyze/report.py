@@ -182,22 +182,7 @@ class PlaybackReporter:
         )
 
     def _ended_side(self, held: bool | None, now: float) -> bool:
-        """What a caller held back, or the playhead where nothing did."""
-        return self._side_ended(now) if held is None else held
-
-    def _ended_record(self, held: bool | None, now: float) -> bool:
-        """The same, for whether the record itself is over.
-
-        A caller that forgets the record before it reports the ending has to
-        answer this before it forgets, because the playhead reset that
-        follows leaves nothing to ask.
-        """
-        if held is not None:
-            return held
-        return self._playhead.at_end_of_record(now=now)
-
-    def _side_ended(self, now: float) -> bool:
-        """Whether the track that just ended was the side's last, played out.
+        """What a caller held back, or the playhead where nothing did.
 
         Lifting the needle ends a track wherever it sits, and only the
         tracklist tells a lift mid-side from the same lift after the last
@@ -211,7 +196,18 @@ class PlaybackReporter:
         holds a gap back must answer it at that moment and hand the answer
         in, since the playhead has moved by the time the gap is reported.
         """
-        return self._playhead.at_end_of_side(now=now)
+        return self._playhead.at_end_of_side(now=now) if held is None else held
+
+    def _ended_record(self, held: bool | None, now: float) -> bool:
+        """The same, for whether the record itself is over.
+
+        A caller that forgets the record before it reports the ending has to
+        answer this before it forgets, because the playhead reset that
+        follows leaves nothing to ask.
+        """
+        if held is not None:
+            return held
+        return self._playhead.at_end_of_record(now=now)
 
     async def _report_playback_ended(self, at: datetime, *, record_ended: bool) -> None:
         """End the playback, asking what to put on next and what to say.

@@ -22,12 +22,10 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable, Hashable, Iterable
-from dataclasses import asdict, dataclass
-from datetime import date, datetime
-from enum import Enum
+from collections.abc import Callable, Hashable
+from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from .entries import Elapsed, Entry
 
@@ -45,18 +43,6 @@ class _Parked:
     once: Hashable | None
 
 
-def _encode(value: object) -> object:
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, datetime | date):
-        return value.isoformat()
-    if isinstance(value, Enum):
-        return value.value
-    if isinstance(value, set | frozenset | tuple):
-        return list(cast("Iterable[Any]", value))
-    return str(value)
-
-
 def line(entry: Entry, *, seq: int, t: float) -> dict[str, Any]:
     """One entry as it appears on a journal line, reserved keys first.
 
@@ -65,12 +51,13 @@ def line(entry: Entry, *, seq: int, t: float) -> dict[str, Any]:
     through ``.get`` either way, and on the level trace — most of a journal's
     bulk — the two always-null telemetry fields are a fifth of each record.
     """
-    fields = {key: value for key, value in asdict(entry).items() if value is not None}
-    return {"seq": seq, "t": round(t, 3), "kind": entry.kind, **fields}
+    named = ((f.name, getattr(entry, f.name)) for f in fields(entry))
+    written = {key: value for key, value in named if value is not None}
+    return {"seq": seq, "t": round(t, 3), "kind": entry.kind, **written}
 
 
 def dumps(line: dict[str, Any]) -> str:
-    return json.dumps(line, default=_encode)
+    return json.dumps(line, default=str)
 
 
 class Journal:
@@ -84,12 +71,11 @@ class Journal:
         self,
         *,
         clock: Callable[[], float] = time.monotonic,
-        logger: logging.Logger | None = None,
     ):
         self._path: Path | None = None
         self._clock = clock
         self._origin = clock()
-        self._log = logger or log
+        self._log = log
         # Writes come from the analysis loop, the sink workers and the
         # collection's fetch worker. A lock rather than a queue: the writes are
         # small and buffered, and it keeps `seq` in emission order.

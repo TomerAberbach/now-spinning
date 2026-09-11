@@ -1,4 +1,4 @@
-from now_spinning.collection.release import parse_side
+from now_spinning.collection.release import Release, parse_side
 from now_spinning.collection.tracklist import build_tracks, parse_duration_ms
 
 
@@ -30,7 +30,7 @@ def test_parse_duration_blank_or_bad() -> None:
     assert parse_duration_ms("unknown") is None
 
 
-def test_build_tracks_indexes_and_sides() -> None:
+def test_build_tracks_reads_sides_and_durations_off_the_entries() -> None:
     raw = [
         {"position": "A1", "title": "Opener", "duration": "3:45"},
         {"position": "", "title": "Side A heading", "duration": ""},  # skipped
@@ -40,7 +40,25 @@ def test_build_tracks_indexes_and_sides() -> None:
     tracks = build_tracks(raw)
     assert [t.position for t in tracks] == ["A1", "A2", "B1"]
     assert [t.side for t in tracks] == ["A", "A", "B"]
-    assert [t.index for t in tracks] == [1, 2, 3]
     assert tracks[0].duration_ms == 225000
     assert tracks[1].duration_ms is None
     assert tracks[2].duration_ms == 240000
+
+
+def test_a_release_numbers_the_tracklist_it_is_built_from() -> None:
+    """A track is numbered by the release it sits on, so a tracklist is
+    numbered wherever it came from, hand-built examples included."""
+    release = Release(
+        discogs_id=1,
+        artist="Artist",
+        title="Album",
+        tracks=build_tracks(
+            [
+                {"position": "A1", "title": "Opener", "duration": "3:45"},
+                {"position": "A2", "title": "Second", "duration": ""},
+                {"position": "B1", "title": "Flip", "duration": "4:00"},
+            ]
+        ),
+    )
+
+    assert [t.index for t in release.tracks] == [1, 2, 3]

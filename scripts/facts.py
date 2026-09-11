@@ -24,7 +24,7 @@ from collections import Counter
 from pathlib import Path
 
 from now_spinning.collection.discogs import read_cache
-from now_spinning.collection.release import Release
+from now_spinning.collection.release import Release, by_id
 from now_spinning.config import Config, load_config
 from now_spinning.facts import CATALOG, Context, rank
 from now_spinning.notify.history import History, read
@@ -38,10 +38,6 @@ def _config(path: str) -> Config:
         return Config()
 
 
-def _sides(release: Release) -> list[str]:
-    return list(dict.fromkeys(track.side for track in release.tracks))
-
-
 def _context(
     release: Release, side: str, shelf: list[Release], history: History
 ) -> Context:
@@ -52,7 +48,7 @@ def _print_release(
     release: Release, shelf: list[Release], history: History, top: int
 ) -> None:
     print(f"{release.artist} — {release.title}")
-    for side in _sides(release):
+    for side in release.sides:
         facts = rank(_context(release, side, shelf, history))
         label = f"  side {side or '-'}"
         if not facts:
@@ -70,14 +66,14 @@ def _rates(shelf: list[Release], history: History) -> None:
     fired: Counter[str] = Counter()
     endings = 0
     for release in shelf:
-        for side in _sides(release):
+        for side in release.sides:
             endings += 1
             for fact in rank(_context(release, side, shelf, history)):
                 fired[fact.shape] += 1
     covered = sum(
         1
         for release in shelf
-        for side in _sides(release)
+        for side in release.sides
         if rank(_context(release, side, shelf, history))
     )
     print(f"{endings} side endings across {len(shelf)} records")
@@ -118,7 +114,7 @@ def main() -> int:
         return 0
 
     if args.release is not None:
-        release = next((r for r in shelf if r.discogs_id == args.release), None)
+        release = by_id(shelf, args.release)
         if release is None:
             print(f"No release {args.release} in {cache}", file=sys.stderr)
             return 1

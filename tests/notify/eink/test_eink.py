@@ -208,9 +208,6 @@ class FakeDisplay(Display):
         self.partial.append((image, strip))
         return True
 
-    def clear(self) -> None:
-        pass
-
     def sleep(self) -> None:
         self.slept += 1
 
@@ -328,7 +325,7 @@ def test_the_band_holds_the_bar_and_nothing_else() -> None:
     frame = Renderer(960, 680, config=EinkConfig()).frame(card())
     rows = progress_strip(frame)
     strip = np.asarray(frame.image)[rows.top : rows.bottom]
-    margin = Typesetter(960, 680, config=EinkConfig()).sp(8)
+    margin = Typesetter(960, 680).sp(8)
 
     inked = np.where((strip == 0).any(axis=1))[0]
     assert len(inked) > 0
@@ -364,7 +361,7 @@ def test_no_field_can_overrun_the_margin(field: str) -> None:
     )
 
     inked = np.where((np.asarray(image.convert("L")) == 0).any(axis=0))[0]
-    margin = Typesetter(960, 680, config=EinkConfig()).sp(8)
+    margin = Typesetter(960, 680).sp(8)
     assert inked.max() <= image.width - margin
 
 
@@ -411,7 +408,7 @@ def test_a_line_steps_down_its_scale_before_being_elided(
 ) -> None:
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     max_w = 960 - 2 * typesetter.sp(8)
     # Just past what the largest size holds.
@@ -429,7 +426,7 @@ def test_a_line_steps_down_its_scale_before_being_elided(
 def test_a_pair_line_wraps_only_once_the_whole_scale_has_been_tried() -> None:
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     artist = "NICK CAVE AND THE BAD SEEDS FEATURING THE LONDON SESSION ORCHESTRA"
 
@@ -447,7 +444,7 @@ def test_a_pair_line_wraps_only_once_the_whole_scale_has_been_tried() -> None:
 def test_a_pair_line_past_the_last_line_and_size_is_still_elided() -> None:
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     album = " ".join(["Whatever People Say I Am That's What I'm Not"] * 4)
 
@@ -463,7 +460,7 @@ def test_a_pair_line_past_the_last_line_and_size_is_still_elided() -> None:
 def test_the_up_next_row_never_wraps() -> None:
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     long = " ".join(["Whatever People Say I Am That's What I'm Not"] * 4)
 
@@ -476,7 +473,7 @@ def test_the_up_next_row_never_wraps() -> None:
 def test_letter_spacing_shrinks_with_the_artist() -> None:
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
 
     spacings = [
@@ -490,62 +487,74 @@ def test_letter_spacing_shrinks_with_the_artist() -> None:
 
 
 def _title_size(fraction: float) -> float:
-    return Typesetter(960, 680, config=EinkConfig()).font(SERIF_DISPLAY, fraction).size
+    return Typesetter(960, 680).font(SERIF_DISPLAY, fraction).size
 
 
 def _fitted_title(text: str) -> tuple[list[str], float]:
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     # The room the info block gets on a full playing card, measured once.
     lines, font = typesetter.fit_title(draw, text, 960 - 2 * typesetter.sp(8), 249)
     return lines, font.size
 
 
-def test_a_title_takes_one_step_down_to_come_out_on_a_single_line() -> None:
-    two_lines_at_full_size = "Flamenco Sketches"
+@pytest.mark.parametrize(
+    "text,lines,step,whole",
+    [
+        # Two lines at full size, and whole one step down: the step is worth it.
+        ("Flamenco Sketches", 1, 1, True),
+        # Whole three sizes down, but its two lines at the top of the scale are
+        # even, and even lines are worth more than the size that reaching one
+        # line would cost.
+        ("It Might As Well Be Swing", 2, 0, True),
+        # No break worth keeping, so the size is the only thing left to trade.
+        ("Howl's Moving Castle", 1, 2, True),
+        # Short enough to come out whole at the top of the scale, which is what
+        # the titles below are measured against.
+        ("Gloria's Step", 1, 0, True),
+        # A title this long still steps down the scale rather than being cut.
+        (
+            "Thus Spake Zarathustra: Of the Backworldsmen and Their Great "
+            "Longing for the Land of the Setting Sun",
+            4,
+            6,
+            True,
+        ),
+        # Past the smallest size nothing is left to trade, so it is cut.
+        (
+            " ".join(["Everything Everywhere All At Once Forever And Ever"] * 4),
+            4,
+            6,
+            False,
+        ),
+    ],
+    ids=[
+        "one_step_down_to_a_single_line",
+        "an_even_wrap_takes_no_step_at_all",
+        "a_refused_balance_steps_down_as_far_as_it_takes",
+        "a_short_title_keeps_the_largest_size",
+        "a_long_title_shrinks_rather_than_being_cut",
+        "a_title_past_the_smallest_size_is_cut",
+    ],
+)
+def test_a_title_trades_size_against_the_lines_it_comes_out_on(
+    text: str, lines: int, step: int, whole: bool
+) -> None:
+    fitted, size = _fitted_title(text)
 
-    lines, size = _fitted_title(two_lines_at_full_size)
-
-    assert lines == [two_lines_at_full_size]
-    assert size == _title_size(TITLE_SIZES[1])
-
-
-def test_an_evenly_wrapped_title_takes_no_more_than_the_one_step() -> None:
-    # It comes out whole three sizes down, but its two lines are even, and even
-    # lines are worth more than the size that reaching one line would cost.
-    lines, size = _fitted_title("It Might As Well Be Swing")
-
-    assert len(lines) == 2
-    assert size == _title_size(TITLE_SIZES[0])
-
-
-def test_a_title_whose_balance_was_refused_steps_down_as_far_as_it_takes() -> None:
-    # No break worth keeping, so the size is the only thing left to trade.
-    lines, size = _fitted_title("Howl's Moving Castle")
-
-    assert lines == ["Howl's Moving Castle"]
-    assert size < _title_size(TITLE_SIZES[1])
-
-
-def test_a_long_title_steps_down_the_scale_rather_than_being_cut() -> None:
-    short = "Gloria's Step"
-    long = (
-        "Thus Spake Zarathustra: Of the Backworldsmen and Their Great "
-        "Longing for the Land of the Setting Sun"
-    )
-
-    _, short_size = _fitted_title(short)
-    long_lines, long_size = _fitted_title(long)
-
-    assert " ".join(long_lines) == long  # whole title, nothing elided
-    assert long_size < short_size  # it got there by shrinking
+    assert len(fitted) == lines
+    assert size == _title_size(TITLE_SIZES[step])
+    if whole:
+        assert " ".join(fitted) == text  # nothing elided
+    else:
+        assert fitted[-1].endswith("…")
 
 
 def test_every_title_size_stays_above_the_album_line_beneath_it() -> None:
     # A title set smaller than its own album would invert the hierarchy.
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     album = typesetter.font(SERIF_TEXT, 0.066)
 
     smallest = typesetter.font(SERIF_DISPLAY, min(TITLE_SIZES))
@@ -553,19 +562,10 @@ def test_every_title_size_stays_above_the_album_line_beneath_it() -> None:
     assert smallest.size > album.size
 
 
-def test_a_title_past_the_smallest_size_is_still_cut() -> None:
-    absurd = " ".join(["Everything Everywhere All At Once Forever And Ever"] * 4)
-
-    lines, size = _fitted_title(absurd)
-
-    assert lines[-1].endswith("…")
-    assert size == round(680 * min(TITLE_SIZES))
-
-
 def test_a_long_last_played_line_wraps_within_the_margins() -> None:
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     last = LastPlayed(
         "A2",
@@ -586,7 +586,7 @@ def test_a_long_last_played_line_wraps_within_the_margins() -> None:
 def test_the_last_played_line_is_elided_past_the_line_cap() -> None:
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     last = LastPlayed("", " ".join(["Everything Everywhere All At Once"] * 8), None)
 
@@ -633,7 +633,7 @@ def test_the_last_tag_sits_against_the_middle_of_the_wrapped_block(
 ) -> None:
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     image = Image.new("1", (960, 680), 1)
     draw = RecordingDraw(ImageDraw.Draw(image))
     title = _title_wrapping_to(typesetter, wanted)
@@ -684,7 +684,7 @@ def test_needle_down_picks_a_different_word_each_time() -> None:
 def test_every_needle_down_word_fits_the_panel() -> None:
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     font = typesetter.font(SERIF_DISPLAY, 0.13)
 
@@ -725,42 +725,52 @@ def _title_wrap(text: str, fraction: float = 0.155) -> list[str]:
     """Wrap ``text`` into lines as the title block would."""
     from PIL import Image, ImageDraw
 
-    typesetter = Typesetter(960, 680, config=EinkConfig())
+    typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     font = typesetter.font(SERIF_DISPLAY, fraction)
     width = 960 - 2 * typesetter.sp(8)
     return typesetter.wrap(draw, text, font, width)
 
 
-def test_wrapping_evens_out_the_lines_instead_of_stranding_a_word() -> None:
-    # Filling each line in turn would give "Little Less Over" above a lone "You".
-    assert _title_wrap("Little Less Over You") == ["Little Less", "Over You"]
-
-
-def test_balancing_is_dropped_when_it_strands_the_short_line_on_top() -> None:
-    # Three words of similar length: both splits are lopsided, and evening out
-    # picks the one whose short line reads as an orphan rather than a rag. So
-    # the lines are left filled in turn.
-    assert _title_wrap("Howl's Moving Castle") == ["Howl's Moving", "Castle"]
-
-
 @pytest.mark.parametrize(
     "title,lines",
     [
-        ("Gloria's Step", 1),  # fits on one line
-        ("Freddie Freeloader", 2),  # one word per line already
-        ("Little Less Over You", 2),
-        ("It Might as Well Be Swing", 2),
-        ("Concerto for Group and Orchestra: Second Movement — Andante", 6),
-        ("Supercalifragilisticexpialidocious", 1),  # one word, wider than the panel
+        ("Gloria's Step", ["Gloria's Step"]),  # fits on one line
+        ("Freddie Freeloader", ["Freddie", "Freeloader"]),  # one word a line already
+        # Filling each line in turn would give "Little Less Over" above a lone
+        # "You", so the lines are evened out instead.
+        ("Little Less Over You", ["Little Less", "Over You"]),
+        # Three words of similar length: both splits are lopsided, and evening
+        # out picks the one whose short line reads as an orphan rather than a
+        # rag. So the lines are left filled in turn.
+        ("Howl's Moving Castle", ["Howl's Moving", "Castle"]),
+        ("It Might as Well Be Swing", ["It Might as", "Well Be Swing"]),
+        (
+            "Concerto for Group and Orchestra: Second Movement — Andante",
+            [
+                "Concerto for",
+                "Group and",
+                "Orchestra:",
+                "Second",
+                "Movement",
+                "— Andante",
+            ],
+        ),
+        # One word, wider than the panel.
+        (
+            "Supercalifragilisticexpialidocious",
+            ["Supercalifragilisticexpialidocious"],
+        ),
     ],
 )
-def test_balancing_never_adds_a_line(title: str, lines: int) -> None:
+def test_balancing_evens_the_lines_out_and_never_adds_one(
+    title: str, lines: list[str]
+) -> None:
     # The title block sizes its font to the lines it gets, so an extra line
     # would shrink the type or push the block past the room it was given.
     wrapped = _title_wrap(title)
 
-    assert len(wrapped) == lines
+    assert wrapped == lines
     assert " ".join(wrapped) == title  # no words lost or reordered
 
 
@@ -1029,16 +1039,9 @@ async def test_ghosting_is_cleared_with_a_full_refresh_after_the_partial_cap() -
     assert len(display.full) == 2
 
 
-async def test_rotation_yields_the_panel_native_size() -> None:
-    panel = FakeDisplay(width=480, height=320)
-    sink = sink_with(RotatedDisplay(panel, 90))
-
-    await show(sink, playing_event())
-
-    assert panel.full[-1].size == (480, 320)
-
-
-async def test_a_quarter_turn_draws_in_full_rather_than_a_band_on_its_side() -> None:
+async def test_a_quarter_turn_draws_the_panel_native_size_in_full() -> None:
+    # A quarter turn puts the strip down one side, and a strip is rows, so the
+    # frame a tick would have refreshed in part is drawn in full instead.
     panel = FakeDisplay(width=480, height=320)
     sink = sink_with(RotatedDisplay(panel, 90))
 
@@ -1048,8 +1051,8 @@ async def test_a_quarter_turn_draws_in_full_rather_than_a_band_on_its_side() -> 
         playing_event(play_offset_ms=90_000),
     )
 
+    assert [frame.size for frame in panel.full] == [(480, 320)] * 2
     assert panel.partial == []
-    assert len(panel.full) == 2
 
 
 def test_a_half_turn_puts_the_band_where_the_panel_will_draw_it() -> None:
@@ -1059,17 +1062,6 @@ def test_a_half_turn_puts_the_band_where_the_panel_will_draw_it() -> None:
     turned.render_partial(ImageModule.new("1", (480, 320), 1), Strip(100, 140))
 
     assert panel.partial[0][1] == Strip(180, 220)
-
-
-async def test_a_screen_arriving_twice_is_drawn_once() -> None:
-    display = FakeDisplay()
-    sink = sink_with(display)
-
-    await show(
-        sink, status_event(TurntableState.IDLE), status_event(TurntableState.IDLE)
-    )
-
-    assert len(display.full) == 1
 
 
 # -- bar pacing ---------------------------------------------------------------
@@ -1537,7 +1529,6 @@ def test_every_init_leaves_the_border_held_at_paper() -> None:
     for draw in (
         lambda: display.render_full(panel_image(epd)),
         lambda: display.render_full(panel_image(epd, gray=True)),
-        display.clear,
     ):
         epd.calls.clear()
         draw()
@@ -1733,14 +1724,6 @@ def test_sleeping_parks_the_chip_select_low(
     assert driven_pins == [(8, ("op", "dl"))]
 
 
-def test_closing_parks_the_chip_select_low(
-    driven_pins: list[tuple[int, tuple[str, ...]]],
-) -> None:
-    waveshare(FakeEpd()).close()
-
-    assert driven_pins == [(8, ("op", "dl"))]
-
-
 def test_refreshing_gives_the_chip_select_back_to_the_spi_controller(
     driven_pins: list[tuple[int, tuple[str, ...]]],
 ) -> None:
@@ -1850,18 +1833,6 @@ def _suggested() -> PlaybackEnded:
 PLAY_NEXT = PlayNext(artist="Chet Baker", title="Chet Baker Sings")
 
 
-async def test_a_finished_record_names_the_next_one_under_what_just_played() -> None:
-    sink = sink_with(FakeDisplay())
-
-    await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
-    await show(sink, _suggested())
-
-    shown = shown_status(sink)
-    assert shown.kind is StatusKind.END_OF_SIDE
-    assert shown.play_next == PLAY_NEXT
-    assert shown.last == _LAST
-
-
 async def test_a_side_ending_waits_for_the_ending_a_run_out_puts_behind_it() -> None:
     """A run-out takes a dozen seconds to settle to idle, so the two arrive
     steps apart rather than together. Drawing the first on the way flashed
@@ -1957,27 +1928,40 @@ def _with_fact(text: str) -> PlaybackEnded:
 FACT_TEXT = "Side B holds the longest track on the record, at 17:29"
 
 
-async def test_a_side_ending_shows_its_fact_under_what_just_played() -> None:
+def _finished_with_a_fact() -> PlaybackEnded:
+    """A record finished, with something to say and a record to put on next."""
+    ending = _suggested()
+    assert isinstance(ending.ending, RecordEnded)
+    return replace(
+        ending,
+        ending=replace(
+            ending.ending,
+            fact=Fact(text=FACT_TEXT, shape="long_track_ahead", group="ahead"),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "ending,play_next,fact",
+    [
+        (_suggested(), PLAY_NEXT, None),
+        (_with_fact(FACT_TEXT), None, FACT_TEXT),
+        (_finished_with_a_fact(), PLAY_NEXT, FACT_TEXT),
+    ],
+    ids=["a_record_to_put_on_next", "a_fact", "both"],
+)
+async def test_the_end_of_side_screen_shows_what_the_ending_carries(
+    ending: PlaybackEnded, play_next: PlayNext | None, fact: str | None
+) -> None:
     sink = sink_with(FakeDisplay())
 
     await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
-    await show(sink, _with_fact(FACT_TEXT))
+    await show(sink, ending)
 
     shown = shown_status(sink)
     assert shown.kind is StatusKind.END_OF_SIDE
-    assert shown.fact == FACT_TEXT
-    assert shown.last == _LAST
-
-
-async def test_a_side_ending_with_a_fact_does_not_blank_the_panel() -> None:
-    """A needle lifted after side A blanks the panel where there is nothing
-    to add. A fact is something to add, so the screen stands."""
-    sink = sink_with(FakeDisplay())
-
-    await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
-    await show(sink, _with_fact(FACT_TEXT))
-
-    assert isinstance(sink.showing, Status)
+    assert shown.last == _LAST  # what just played, under the ending's own lines
+    assert (shown.play_next, shown.fact) == (play_next, fact)
 
 
 async def test_a_side_ending_with_a_fact_blanks_once_its_hold_elapses() -> None:
@@ -2014,26 +1998,3 @@ async def test_the_journal_says_a_standing_screen_owes_a_blank(
         for entry in journaled(journal_file)
         if entry["kind"] == "eink.standing"
     ] == [("status:end_of_side", 60.0)]
-
-
-async def test_a_finished_record_shows_what_to_play_next_and_a_fact() -> None:
-    sink = sink_with(FakeDisplay())
-    ending = PlaybackEnded(
-        occurred_at=datetime.now(UTC),
-        ending=RecordEnded(
-            play_next=Suggested(
-                artist="Chet Baker",
-                title="Chet Baker Sings",
-                discogs_release_id=2,
-                cover_image=None,
-                shared=("Cool Jazz",),
-            ),
-            fact=Fact(text=FACT_TEXT, shape="long_track_ahead", group="ahead"),
-        ),
-    )
-
-    await show(sink, playing_event(), status_event(TurntableState.RUN_OUT_GROOVE))
-    await show(sink, ending)
-
-    shown = shown_status(sink)
-    assert (shown.play_next, shown.fact) == (PLAY_NEXT, FACT_TEXT)

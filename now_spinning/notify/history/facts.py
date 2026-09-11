@@ -13,11 +13,9 @@ a different fact to the thing avoiding repeats.
 
 from __future__ import annotations
 
-import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Any, cast
 
 from .files import SCHEMA, append, stamp
 
@@ -45,29 +43,6 @@ def write(
     )
 
 
-def read_told(directory: Path) -> Told:
-    """What has been said before, as the two questions asked of it."""
-    shapes: dict[tuple[int, str], datetime] = {}
-    groups: dict[str, datetime] = {}
-    for line in _lines(directory):
-        if line.get("kind") != "fact":
-            continue
-        at = _moment(line.get("started_at"))
-        fact = line.get("fact")
-        release = line.get("release")
-        if at is None or not isinstance(fact, dict) or not isinstance(release, dict):
-            continue
-        shape = cast("dict[str, Any]", fact).get("shape")
-        group = cast("dict[str, Any]", fact).get("group")
-        release_id = cast("dict[str, Any]", release).get("discogs_id")
-        if isinstance(shape, str) and isinstance(release_id, int):
-            key = (release_id, shape)
-            shapes[key] = max(at, shapes.get(key, at))
-        if isinstance(group, str):
-            groups[group] = max(at, groups.get(group, at))
-    return Told(shapes=shapes, groups=groups)
-
-
 class Told:
     """Which facts have been said, and when.
 
@@ -92,25 +67,3 @@ class Told:
 
     def group_told(self, group: str) -> datetime | None:
         return self._groups.get(group)
-
-
-def _lines(directory: Path) -> Iterator[dict[str, Any]]:
-    if not directory.is_dir():
-        return
-    for path in sorted(directory.glob("*.jsonl")):
-        for text in path.read_text(encoding="utf-8").splitlines():
-            try:
-                line = json.loads(text)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(line, dict):
-                yield line
-
-
-def _moment(value: Any) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        return None

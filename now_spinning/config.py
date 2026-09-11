@@ -193,7 +193,6 @@ class DiscogsConfig(BaseModel):
     # Collections to merge; empty means just the token's own identity. Every
     # listed collection other than the token owner's must be public on Discogs.
     usernames: list[str] = []
-    username: str | None = None  # legacy single-collection key, merged into usernames
     cache_path: Path = Path("discogs_cache.json")
     cache_ttl_hours: float = 24.0
     # Per-phase deadline on one Discogs request. A pass is a request per
@@ -208,12 +207,6 @@ class DiscogsConfig(BaseModel):
     # duration-less tracklists and feeds the mismatch report.
     durations_cache_path: Path = Path("durations_cache.json")
     min_match_ratio: float = 0.8  # difflib ratio floor for a track title match
-
-    @model_validator(mode="after")
-    def fold_legacy_username(self) -> DiscogsConfig:
-        if self.username and self.username not in self.usernames:
-            self.usernames = [self.username, *self.usernames]
-        return self
 
 
 class WebhookConfig(BaseModel):
@@ -244,9 +237,6 @@ class EinkConfig(BaseModel):
     # which is slower and flashes more; the progress bar's band stays bilevel so
     # it keeps its flash-free partial refresh.
     grayscale: bool = True
-    # TrueType font for the big title, replacing the bundled display serif.
-    # A font that fails to load falls back to PIL's built-in bitmap font.
-    font_path: Path | None = None
     # Least time (seconds) between flash-free partial refreshes advancing the
     # progress bar; a long track ticks more slowly, so its ticks fit the panel's
     # partial budget. 0 leaves the bar at its offset when the event arrived.
@@ -422,15 +412,14 @@ def load_config(config_path: str | Path = DEFAULT_CONFIG_NAME) -> Config:
 def _root_paths_at(config: Config, directory: Path) -> None:
     """Resolve every path setting against the config file's directory.
 
+    Found by walking the sections rather than listed here, so a path setting
+    added later is rooted with the rest and cannot be forgotten.
     ``Path.__truediv__`` returns an absolute operand unchanged, so a setting
     naming an absolute path is left where it points.
     """
-    config.discogs.cache_path = directory / config.discogs.cache_path
-    config.discogs.durations_cache_path = (
-        directory / config.discogs.durations_cache_path
-    )
-    config.facts.places_cache = directory / config.facts.places_cache
-    config.journal.dir = directory / config.journal.dir
-    config.history.dir = directory / config.history.dir
-    if config.eink.font_path is not None:
-        config.eink.font_path = directory / config.eink.font_path
+    for section in vars(config).values():
+        if not isinstance(section, BaseModel):
+            continue
+        for name, value in vars(section).items():
+            if isinstance(value, Path):
+                setattr(section, name, directory / value)

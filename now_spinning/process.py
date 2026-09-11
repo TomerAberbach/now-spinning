@@ -16,10 +16,11 @@ from types import TracebackType
 from typing import Self
 
 from . import journal
-from .analyze.album import Album, collection_resolver
+from .analyze.album import Album
 from .analyze.audio import AudioSourceSignal
 from .analyze.rematch import HeldIdentification
 from .analyze.report import PlaybackReporter
+from .analyze.resolve import collection_resolver
 from .analyze.settling import SettlingPlayhead
 from .analyze.spans import DurationObserver
 from .analyze.turntable import StateMachine
@@ -130,21 +131,19 @@ class Process:
         self._running = False
         await self._album.__aexit__(exc_type, exc_value, traceback)
 
-    async def step(
-        self, now: float, *, heartbeat: Callable[[], None] | None = None
-    ) -> None:
+    async def step(self, now: float) -> None:
         """Measure one block, act on it, and poll everything time-driven."""
         await self._album.step(now)
-        if heartbeat is not None:
-            # Reached only by a step that measured a frame and acted on it,
-            # which is what the service manager's watchdog requires.
-            heartbeat()
 
     async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
         pacer = _Pacer(self._config.audio.block_ms / 1000.0)
         async with self:
             while self._running:
-                await self.step(time.monotonic(), heartbeat=heartbeat)
+                await self.step(time.monotonic())
+                if heartbeat is not None:
+                    # Reached only after a step that measured a block and acted
+                    # on it, which is what the watchdog requires.
+                    heartbeat()
                 # A device that stopped delivering leaves the ring holding its
                 # last audio forever, which reads as a record frozen mid-state.
                 # Nothing in-process can revive it, so fail loudly and let the

@@ -13,8 +13,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from ...config import EinkConfig
-
 if TYPE_CHECKING:
     from PIL.ImageDraw import ImageDraw
     from PIL.ImageFont import FreeTypeFont
@@ -86,36 +84,28 @@ def shaping_available() -> bool:
 class Typesetter:
     """A panel to lay text out on: fonts, metrics, wrapping, and fitting."""
 
-    def __init__(self, width: int, height: int, *, config: EinkConfig):
+    def __init__(self, width: int, height: int):
         self.width = width
         self.height = height
-        self._config = config
         self._fonts: dict[tuple[str, int], FreeTypeFont] = {}
 
     # -- fonts ----------------------------------------------------------------
 
     def font(self, name: str, fraction: float) -> FreeTypeFont:
         px = max(10, round(self.height * fraction))
-        source = name
-        if name == SERIF_DISPLAY and self._config.font_path is not None:
-            source = str(self._config.font_path)
-        cached = self._fonts.get((source, px))
+        cached = self._fonts.get((name, px))
         if cached is not None:
             return cached
         from PIL import ImageFont
 
         layout = ImageFont.Layout.RAQM
         try:
-            font = ImageFont.truetype(str(_FONT_DIR / source), px, layout_engine=layout)
+            font = ImageFont.truetype(str(_FONT_DIR / name), px, layout_engine=layout)
         except OSError:
-            try:
-                # an absolute override path
-                font = ImageFont.truetype(source, px, layout_engine=layout)
-            except OSError:
-                # Bitmap only where FreeType is missing, which the shaped
-                # layout this sets type through already rules out.
-                font = cast("FreeTypeFont", ImageFont.load_default(px))
-        self._fonts[(source, px)] = font
+            # Bitmap only where FreeType is missing, which the shaped
+            # layout this sets type through already rules out.
+            font = cast("FreeTypeFont", ImageFont.load_default(px))
+        self._fonts[(name, px)] = font
         return font
 
     # -- metrics --------------------------------------------------------------

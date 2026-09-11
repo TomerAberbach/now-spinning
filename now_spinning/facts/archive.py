@@ -21,7 +21,6 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from ..notify.history import Played
 from .fact import DAYS_PER_MONTH, Context, Group, Shape
 
 _MIN_PLAYBACKS = 3
@@ -39,10 +38,6 @@ def _months(earlier: datetime, later: datetime) -> int:
     return int((later - earlier).days / DAYS_PER_MONTH)
 
 
-def _played(context: Context) -> Played | None:
-    return context.watched()
-
-
 def _times(count: int) -> str:
     if count == 1:
         return "once"
@@ -53,7 +48,7 @@ def _times(count: int) -> str:
 
 def play_count(context: Context) -> str | None:
     """E1. How often it has gone on since the archive started watching."""
-    played = _played(context)
+    played = context.watched()
     window = context.window
     if played is None or window is None or played.plays < _MIN_PLAYBACKS:
         return None
@@ -62,7 +57,7 @@ def play_count(context: Context) -> str | None:
 
 def return_after_a_gap(context: Context) -> str | None:
     """E2. It has been a while, measured between two watched plays."""
-    played = _played(context)
+    played = context.watched()
     if played is None or played.plays < 2:
         return None
     months = _months(played.at[-2], played.at[-1])
@@ -73,7 +68,7 @@ def return_after_a_gap(context: Context) -> str | None:
 
 def longest_gap(context: Context) -> str | None:
     """E3. The longest it has sat unplayed inside the window."""
-    played = _played(context)
+    played = context.watched()
     window = context.window
     if played is None or window is None or played.plays < _MIN_PLAYBACKS:
         return None
@@ -92,7 +87,7 @@ def time_of_day(context: Context) -> str | None:
     Noon is the listener's, so each play is read on the clock in the room
     rather than on the one the history stamps it with.
     """
-    played = _played(context)
+    played = context.watched()
     if played is None or played.plays < _MIN_TIME_OF_DAY_PLAYBACKS:
         return None
     mornings = sum(1 for at in played.at if context.local(at).hour < 12)
@@ -108,7 +103,7 @@ def time_of_day(context: Context) -> str | None:
 def most_played(context: Context) -> str | None:
     """E6. Nothing on the shelf has gone on more often in the window."""
     window = context.window
-    played = _played(context)
+    played = context.watched()
     if window is None or played is None or played.plays < _MIN_PLAYBACKS:
         return None
     others = [
@@ -143,14 +138,10 @@ def tenure(context: Context) -> str | None:
     Two dates for two windows, so the count implies nothing about the years
     between them.
     """
-    played = _played(context)
+    played = context.watched()
     window = context.window
-    added = context.release.date_added
-    if played is None or window is None or added is None:
-        return None
-    try:
-        owned = datetime.fromisoformat(added)
-    except ValueError:
+    owned = context.release.added_at
+    if played is None or window is None or owned is None:
         return None
     if context.history.began_at is None or owned >= context.history.began_at:
         return None

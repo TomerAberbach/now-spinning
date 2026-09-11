@@ -12,8 +12,8 @@ RELEASE = Release(
     title="Album",
     artist="Artist",
     tracks=(
-        Track(position="A1", index=1, title="One", duration_ms=200_000),
-        Track(position="A2", index=2, title="Two", duration_ms=200_000),
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=200_000),
     ),
 )
 
@@ -91,14 +91,6 @@ def test_a_dropped_span_is_not_observed() -> None:
     observer.start(_playing(started_at=10.0))
     observer.discard()
     observer.finish_at(210.0, _at(2))
-
-    assert collection.observed == []
-
-
-def test_a_span_with_no_end_anchor_is_not_observed() -> None:
-    observer, collection = _observer()
-    observer.start(_playing(started_at=10.0))
-    observer.finish_at(None, _at(2))
 
     assert collection.observed == []
 
@@ -185,7 +177,7 @@ def test_a_span_closed_by_a_track_further_on_is_not_observed() -> None:
         discogs_id=1,
         title="Album",
         artist="Artist",
-        tracks=(*RELEASE.tracks, Track(position="A3", index=3, title="Three")),
+        tracks=(*RELEASE.tracks, Track(position="A3", title="Three")),
     )
     observer, collection = _observer()
     observer.start(

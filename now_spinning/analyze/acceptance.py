@@ -21,7 +21,7 @@ from ..config import IdentifyConfig
 from ..identify.identification import Identification
 from ..identify.scheduler import IdentifyAnswer
 from ..journal import entries
-from .playhead import NowPlaying
+from .playhead import NowPlaying, reachable_from
 
 
 @dataclass(frozen=True)
@@ -238,7 +238,7 @@ def _reachable_from_playhead(match: Match, playhead: NowPlaying | None) -> bool:
     """
     if playhead is None or not _constrains(match, playhead):
         return True
-    return 0 <= match.track.index - playhead.track.index <= 1
+    return reachable_from(match, playhead)
 
 
 def _constrains(match: Match, playhead: NowPlaying | None) -> bool:

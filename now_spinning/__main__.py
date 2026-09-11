@@ -319,10 +319,6 @@ def _install_signal_handlers(
 
     def _handle_signal(signum: int) -> None:
         journal.write(entries.SessionSignal(signum=signum))
-        # Before the teardown rather than after it: stopping the sinks can take
-        # longer than the watchdog deadline, and until the manager is told this
-        # is a shutdown it reads the silence as a hung loop and kills the
-        # process.
         notifier.stopping()
         process.stop()
 
@@ -349,7 +345,11 @@ async def _run_process(
     reason = "stopped"
     try:
         async with AsyncExitStack() as stack:
-            await _start_background_pieces(stack, identifier, recorder, collection)
+            # What outlives a single step, each released on the way back out.
+            stack.push_async_callback(identifier.aclose)
+            if recorder is not None:
+                await stack.enter_async_context(recorder)
+            await stack.enter_async_context(collection)
             notifier.ready()
             try:
                 await process.run(heartbeat=notifier.ping)
@@ -369,19 +369,6 @@ async def _run_process(
         journal.write(entries.SessionStopped(reason=reason))
         journal.close()
     return 0
-
-
-async def _start_background_pieces(
-    stack: AsyncExitStack,
-    identifier: Identifier,
-    recorder: WavRecorder | None,
-    collection: Collection,
-) -> None:
-    """Start what outlives a single step, each released on the way back out."""
-    stack.push_async_callback(identifier.aclose)
-    if recorder is not None:
-        await stack.enter_async_context(recorder)
-    await stack.enter_async_context(collection)
 
 
 if __name__ == "__main__":

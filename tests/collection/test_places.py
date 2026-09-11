@@ -12,8 +12,8 @@ from now_spinning.collection.places import (
 )
 from now_spinning.http import USER_AGENT, OwnedClient
 
-HAARLEM = Place(latitude=52.3874, longitude=4.6462, name="Record Industry")
-NASHVILLE = Place(latitude=36.1627, longitude=-86.7816, name="United Record Pressing")
+HAARLEM = Place(latitude=52.3874, longitude=4.6462)
+NASHVILLE = Place(latitude=36.1627, longitude=-86.7816)
 AMSTERDAM = Home(latitude=52.3676, longitude=4.9041)
 
 

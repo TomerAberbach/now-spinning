@@ -12,12 +12,15 @@ receives a :class:`History` and never a line.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
+
+from ...files import as_object
+from .facts import Told
+from .files import lines, moment
 
 # How long a record can sit between two of its sides and still be in the
 # middle of one play. A flip takes a minute, and the same record put on
@@ -114,6 +117,10 @@ class History:
     # When each record was last put forward as the one to play next, whether
     # or not anyone took the suggestion.
     suggested: Mapping[int, datetime] = field(default_factory=lambda: {})
+    # What has already been said about each record, taken from the same pass:
+    # the archive is never pruned, so reading it twice at a side ending costs
+    # twice as much every month it grows.
+    told: Told = field(default_factory=lambda: Told({}, {}))
 
     def last_played(self, release_id: int) -> datetime | None:
         """When a record was last played, where the history saw it."""
@@ -142,8 +149,10 @@ def read(directory: Path) -> History:
     playbacks: dict[int, list[tuple[datetime, datetime | None]]] = {}
     on_side: dict[int, dict[str, list[datetime]]] = {}
     suggested: dict[int, datetime] = {}
-    for line in _lines(directory):
-        started_at = _moment(line.get("started_at"))
+    shapes: dict[tuple[int, str], datetime] = {}
+    groups: dict[str, datetime] = {}
+    for line in lines(directory):
+        started_at = moment(line.get("started_at"))
         if started_at is None:
             continue
         if began_at is None or started_at < began_at:
@@ -152,13 +161,15 @@ def read(directory: Path) -> History:
         if release_id is None:
             continue
         kind = line.get("kind")
-        if kind == "suggestion":
+        if kind == "fact":
+            _note_fact(line, started_at, release_id, shapes, groups)
+        elif kind == "suggestion":
             suggested[release_id] = max(
                 started_at, suggested.get(release_id, started_at)
             )
         elif kind == "playback":
             playbacks.setdefault(release_id, []).append(
-                (started_at, _moment(line.get("ended_at")))
+                (started_at, moment(line.get("ended_at")))
             )
             side = _side(line)
             if side:
@@ -178,7 +189,26 @@ def read(directory: Path) -> History:
             for release_id, sides in playbacks.items()
         },
         suggested=suggested,
+        told=Told(shapes=shapes, groups=groups),
     )
+
+
+def _note_fact(
+    line: dict[str, Any],
+    at: datetime,
+    release_id: int,
+    shapes: dict[tuple[int, str], datetime],
+    groups: dict[str, datetime],
+) -> None:
+    """Record what one fact line said, and when."""
+    fact = as_object(line.get("fact"))
+    shape = fact.get("shape")
+    group = fact.get("group")
+    if isinstance(shape, str):
+        key = (release_id, shape)
+        shapes[key] = max(at, shapes.get(key, at))
+    if isinstance(group, str):
+        groups[group] = max(at, groups.get(group, at))
 
 
 def _played(
@@ -196,25 +226,6 @@ def _played(
     return Played(at=tuple(plays), sides=sides, last_ended_at=ended_at)
 
 
-def _lines(directory: Path) -> Iterator[dict[str, Any]]:
-    """Every line of every month, oldest first.
-
-    A line that will not parse is skipped rather than raised on: a pulled
-    plug leaves a torn last line, and the archive it sits at the end of is
-    still worth reading.
-    """
-    if not directory.is_dir():
-        return
-    for path in sorted(directory.glob("*.jsonl")):
-        for text in path.read_text(encoding="utf-8").splitlines():
-            try:
-                line = json.loads(text)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(line, dict):
-                yield line
-
-
 def _release_id(line: dict[str, Any]) -> int | None:
     """Which record a line is about, where anything identified it."""
     release = line.get("release")
@@ -228,12 +239,3 @@ def _side(line: dict[str, Any]) -> str | None:
     """Which side a playback was of, where anything named one."""
     side = line.get("side")
     return side if isinstance(side, str) and side else None
-
-
-def _moment(value: Any) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        return None

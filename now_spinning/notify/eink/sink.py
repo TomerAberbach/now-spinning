@@ -27,11 +27,9 @@ from __future__ import annotations
 
 import asyncio
 import time
-import traceback
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
 
 from ... import journal
 from ...config import EinkConfig
@@ -57,9 +55,6 @@ from .screen import (
     signature,
 )
 from .typeset import shaping_available
-
-if TYPE_CHECKING:
-    pass
 
 # How far the bar must already have run for the shown track to count as over
 # once music returns unidentified. Matches the playhead's own confidence
@@ -192,6 +187,9 @@ class _Draw:
     screen: Screen
     cause: str
     force: bool = False
+    # Whether this draw is the bar's own advance, which is what re-paces the
+    # next one. A journal label must stay free to be reworded.
+    ticks: bool = False
 
 
 @dataclass(frozen=True)
@@ -470,7 +468,7 @@ class EinkSink(EventSink):
             self._asleep = True
             journal.write(entries.EinkSlept())
             return False
-        if job.cause == "tick":
+        if job.ticks:
             self._ticked_at = self._clock()
         return await self._paint(job.screen, cause=job.cause, force=job.force)
 
@@ -503,7 +501,7 @@ class EinkSink(EventSink):
         at = since + interval
         elapsed_ms = int((max(now, at) - current.at) * 1000)
         ticked = replace(card, progress=card.progress.advanced_by(elapsed_ms))
-        return _Timer(at=at, job=_Draw(ticked, cause="tick"))
+        return _Timer(at=at, job=_Draw(ticked, cause="tick", ticks=True))
 
     async def _complete_bar(self) -> bool:
         """Run the bar on the held screen out to the end; return whether it drew.
@@ -599,11 +597,7 @@ class EinkSink(EventSink):
                 )
             return True
         except Exception as error:
-            journal.write(
-                entries.EinkRenderFailed(
-                    error=repr(error), traceback=traceback.format_exc()
-                )
-            )
+            journal.write(entries.EinkRenderFailed.of(error))
             return False
 
     async def _hold(self, fallback: Status | None) -> bool:

@@ -85,7 +85,7 @@ _TRACK_END_GAP_WINDOW = 2.5  # judge music density over windows this long
 _TRACK_END_MUSIC_MAX_FRACTION = 0.08
 
 # Separate quiet playing from gap/run-out groove noise by how often the level
-# pokes above the groove-noise bound, not by any single classification: quiet passages
+# pokes above the groove-noise bound, not by any single block: quiet passages
 # run ≥ ~0.25 of blocks above it, while real gaps and run-out grooves (with
 # their click spikes and swish) stay ≤ ~0.15.
 _QUIET_MUSIC_MAX_FRACTION = 0.2
@@ -134,7 +134,7 @@ class _DensityMeter:
 
 
 class _RollingDensity:
-    """Hit fraction over the trailing window of time, judged every classification.
+    """Hit fraction over the trailing window of time, judged every block.
 
     Unlike :class:`_DensityMeter`'s consecutive windows, this can't miss a
     short dip that straddles a window boundary.
@@ -208,7 +208,7 @@ class _Timer:
 class _MusicClock:
     """Sustained-music detection.
 
-    A single loud classification (needle-drop thump, crackle) must not read as
+    A single loud block (needle-drop thump, crackle) must not read as
     playback. Dips below the music threshold within ``max_music_gap_s`` keep
     the clock running, since quiet music crosses the threshold only in sparse
     peaks; longer lapses or true silence restart it.
@@ -217,7 +217,7 @@ class _MusicClock:
     def __init__(self, config: TurntableConfig):
         self._config = config
         self._since: float | None = None  # onset start; None outside onsets
-        # Last music classification seen, tracked even outside onsets (when _since is
+        # Last music block seen, tracked even outside onsets (when _since is
         # None).
         self._last_at: float | None = None
 
@@ -246,11 +246,11 @@ class _MusicClock:
         return self._since
 
     def mark_music(self, now: float) -> None:
-        """Record a music classification outside onset detection (while playing)."""
+        """Record a music block outside onset detection (while playing)."""
         self._last_at = now
 
     def music_absent_for(self, now: float) -> float:
-        """Seconds since the last music classification (0 when none seen yet)."""
+        """Seconds since the last music block (0 when none seen yet)."""
         if self._last_at is None:
             return 0.0
         return now - self._last_at
@@ -281,13 +281,13 @@ class StateMachine:
         self._rule = ""
         self._music = _MusicClock(config)
         self._gap = _DensityMeter()  # noisy-block density of a quiet stretch
-        # Music-classification density near a track's end; rolling, so a short gap
+        # Music-block density near a track's end; rolling, so a short gap
         # can't hide across a window boundary.
         self._end_gap = _RollingDensity(_TRACK_END_GAP_WINDOW)
         # Musicish density over the same window as ``_end_gap``: the wider
         # ``_quiet_music`` window still holds the music before the collapse.
         self._end_quiet_music = _RollingDensity(_TRACK_END_GAP_WINDOW)
-        # Musicish-classification density while playing: tells quiet passages (which
+        # Musicish-block density while playing: tells quiet passages (which
         # keep poking above the groove-noise bound) from real gaps/run-out.
         self._quiet_music = _RollingDensity(config.max_gap_silence_s)
         # Set when a state times out on an input that never ends; cleared when
@@ -295,18 +295,17 @@ class StateMachine:
         self._rejected: _Rejected | None = None
 
     def step(
-        self, now: float, *, expect: SideExpectation | None = None
+        self, now: float, *, expect: SideExpectation
     ) -> TurntableTransition | None:
-        """Advance the machine by one classification. Returns a transition or ``None``.
+        """Advance the machine by one block. Returns a transition or ``None``.
 
-        The classification is measured here rather than passed in, so that the floor
-        learns against the state in force while the block was captured, the
+        The block is measured and classified here rather than passed in, so
+        that the floor learns against the state in force while the block was
+        captured, the
         state this step may be about to leave.
         """
         if self._state_since is None:
             self._state_since = now
-        if expect is None:
-            expect = SideExpectation()
 
         classification = self._signal.observe(
             now, learning=self.state in _FLOOR_LEARN_STATES
@@ -366,7 +365,7 @@ class StateMachine:
             if self._music.update(classification, now):
                 return self._to(TurntableState.NEEDLE_DOWN, now, "sustained_signal")
             return None
-        # AudioSignal onset after idle, debounced, is a needle drop.
+        # A signal onset after idle, debounced, is a needle drop.
         if self._onset.elapsed(now) >= self._config.min_needle_down_signal_s:
             return self._to(TurntableState.NEEDLE_DOWN, now, "sustained_music")
         return None

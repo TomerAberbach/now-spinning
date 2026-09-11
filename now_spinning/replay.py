@@ -90,14 +90,28 @@ class TruthIdentifier(Identifier):
     calls fail, and which come back weak. Keyed by call number rather than by
     track, and kept beside the identifier rather than on the example, because
     a example holds what was played and this is what a test wants to happen.
+
+    ``latency_s`` models the round trip a real identify pays. A recorded
+    example otherwise models identification as free — the stub answers in the
+    same virtual instant it is asked — so nothing exercises what the loop does
+    while an identification is outstanding. A real identify uploads ~190 KB
+    from a Pi and waits on a service, which takes seconds: long enough to span
+    an entire inter-track gap. The wait is measured on the replay clock, which
+    only the driver's own loop advances, so waiting here does not hold the loop
+    up, exactly as a real round trip no longer does.
     """
 
     _UNRECORDED_CONFIDENCE = 95
 
     def __init__(
-        self, clock: Clock, example: Example, scripted: Scripted | None = None
+        self,
+        clock: Clock,
+        example: Example,
+        scripted: Scripted | None = None,
+        latency_s: float = 0.0,
     ):
         self._clock = clock
+        self._latency_s = latency_s
         self._example = example
         self._scripted = scripted or Scripted()
         self._asked: dict[str, int] = {}
@@ -119,7 +133,10 @@ class TruthIdentifier(Identifier):
         # Every way this stub declines — a scripted no-match, nothing playing
         # at that virtual moment, a recorded miss — is the same NoMatch, so a
         # replay stays exactly as answered before outcomes were told apart.
-        return _outcome(self._answer_about(self._clock["now"]))
+        captured_at = self._clock["now"]
+        while self._clock["now"] < captured_at + self._latency_s:
+            await asyncio.sleep(0)
+        return _outcome(self._answer_about(captured_at))
 
     def _answer_about(self, captured_at: float) -> Identification | None:
         """The answer about the audio playing at ``captured_at``.
@@ -158,39 +175,6 @@ class TruthIdentifier(Identifier):
             play_offset_ms=int((captured_at - start) * 1000),
             confidence=self._scripted.confidences.get(self.calls, confidence),
         )
-
-
-class _SlowIdentifier(TruthIdentifier):
-    """Answers as :class:`TruthIdentifier` does, but after a network round trip.
-
-    A recorded example models identification as free — the stub answers in the same
-    virtual instant it is asked — so nothing in the suite exercises what the
-    loop does while an identification is outstanding. A real identify uploads
-    ~190 KB from a Pi and waits on a service, which takes seconds: long
-    enough to span an entire inter-track gap.
-
-    The wait is measured on the replay clock, which only the driver's own
-    loop advances, so waiting here does not hold the loop up — exactly as a
-    real round trip no longer does. The clip is still fixed at the moment it
-    was captured, so the answer is about the audio actually sent.
-    """
-
-    def __init__(
-        self,
-        clock: Clock,
-        example: Example,
-        latency_s: float,
-        scripted: Scripted | None = None,
-    ):
-        super().__init__(clock, example, scripted)
-        self._latency_s = latency_s
-
-    async def identify(self, wav: bytes) -> IdentifyOutcome:
-        captured_at = self._clock["now"]
-        answer_at = captured_at + self._latency_s
-        while self._clock["now"] < answer_at:
-            await asyncio.sleep(0)
-        return _outcome(self._answer_about(captured_at))
 
 
 def _outcome(ident: Identification | None) -> IdentifyOutcome:
@@ -256,11 +240,7 @@ async def drive(
     clock: Clock = {"now": 0.0}
     levels = example.levels
     block_s = example.block_ms / 1000.0
-    identifier = (
-        _SlowIdentifier(clock, example, identify_latency_s, scripted)
-        if identify_latency_s
-        else TruthIdentifier(clock, example, scripted)
-    )
+    identifier = TruthIdentifier(clock, example, scripted, identify_latency_s)
     sink = make_sink(clock)
 
     def _index() -> int:
@@ -276,14 +256,6 @@ async def drive(
         @property
         def finished(self) -> bool:
             return self._exhausted
-
-        @property
-        def stalled(self) -> bool:
-            return False
-
-        @property
-        def dropped_blocks(self) -> int:
-            return 0
 
         def start(self) -> None:
             pass

@@ -34,10 +34,11 @@ def a_journal(path: Path, *, clock: Callable[[], float] = time.monotonic) -> Jou
 
 
 def all_entry_types() -> list[type[entries.Entry]]:
+    """Every kind a journal can hold; the bases that declare none are not kinds."""
     return [
         value
         for _, value in inspect.getmembers(entries, inspect.isclass)
-        if issubclass(value, entries.Entry) and value is not entries.Entry
+        if issubclass(value, entries.Entry) and "kind" in vars(value)
     ]
 
 
@@ -77,15 +78,11 @@ def test_every_kind_is_unique() -> None:
     assert len(kinds) == len(set(kinds))
 
 
-def test_every_entry_renders() -> None:
-    for entry_type in all_entry_types():
-        assert build(entry_type).message()
-
-
-def test_messages_follow_the_house_style() -> None:
+def test_every_entry_renders_a_message_in_the_house_style() -> None:
     """Sentence case, no trailing period: see docs/journal.md."""
     for entry_type in all_entry_types():
         message = build(entry_type).message()
+        assert message, entry_type.__name__
         assert not message.endswith("."), entry_type.__name__
         assert message == message.strip(), entry_type.__name__
         assert "()" not in message, entry_type.__name__
@@ -340,8 +337,8 @@ def an_example(**overrides: Any) -> Example:
             title="Marbled",
             artist="Abhi the Nomad",
             tracks=(
-                Track("A1", 1, "Mama Bling", 221_000),
-                Track("A2", 2, "Dogs", None),
+                Track("A1", "Mama Bling", 221_000),
+                Track("A2", "Dogs", None),
             ),
         ),
         block_ms=100,

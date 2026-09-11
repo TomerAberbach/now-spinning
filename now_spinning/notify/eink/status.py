@@ -168,16 +168,14 @@ def _tagged(
         (_LAST_TAG, status.last.text if status.last is not None else None),
         (_NEXT_TAG, status.play_next.text if status.play_next is not None else None),
     ]
-    tags = [_tag(t, draw, text) for text, said_text in said if said_text is not None]
-    if not tags:
+    present = [(label, text) for label, text in said if text is not None]
+    if not present:
         return []
+    tags = [_tag(t, draw, label) for label, _ in present]
     column = max(tag.width for tag in tags)
     return [
         _Block(tag, wrapped(t, draw, text, font, room - column - tag.gap))
-        for tag, (_, text) in zip(
-            tags, [s for s in said if s[1] is not None], strict=True
-        )
-        if text is not None
+        for tag, (_, text) in zip(tags, present, strict=True)
     ]
 
 

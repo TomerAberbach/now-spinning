@@ -15,13 +15,13 @@ OWNED = Release(
     discogs_id=1,
     title="Owned",
     artist="Artist",
-    tracks=(Track(position="A1", index=1, title="One", duration_ms=200_000),),
+    tracks=(Track(position="A1", title="One", duration_ms=200_000),),
 )
 BOUGHT_LATER = Release(
     discogs_id=2,
     title="Bought Later",
     artist="Artist",
-    tracks=(Track(position="A1", index=1, title="Two", duration_ms=None),),
+    tracks=(Track(position="A1", title="Two", duration_ms=None),),
 )
 
 

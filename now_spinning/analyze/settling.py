@@ -33,6 +33,7 @@ from .playhead import (
     QuietWindow,
     ReleasePlayhead,
     ResumeVerdict,
+    reachable_from,
 )
 
 # Boundaries an unsettled reading may survive before the likeliest of them is
@@ -52,46 +53,42 @@ class SettlingPlayhead(Playhead):
     def __init__(self) -> None:
         self._readings: list[ReleasePlayhead] = []
         self._boundaries = 0
+        # What an unseeded reading answers, so the delegators below need no
+        # branch: every default they would write out is what this already says.
+        self._nothing = ReleasePlayhead()
 
     # -- answered as the likeliest reading ------------------------------------
 
     @property
-    def _leading(self) -> ReleasePlayhead | None:
+    def _leading(self) -> ReleasePlayhead:
         """The likeliest reading, which is the one a caller is answered with."""
-        return self._readings[0] if self._readings else None
+        return self._readings[0] if self._readings else self._nothing
 
     @property
     def now_playing(self) -> NowPlaying | None:
-        leading = self._leading
-        return leading.now_playing if leading is not None else None
+        return self._leading.now_playing
 
     @property
     def settled(self) -> bool:
         return len(self._readings) <= 1
 
     def context(self) -> TrackRef | None:
-        leading = self._leading
-        return leading.context() if leading is not None else None
+        return self._leading.context()
 
     def next_context(self) -> TrackRef | None:
-        leading = self._leading
-        return leading.next_context() if leading is not None else None
+        return self._leading.next_context()
 
     def playhead_ms(self, *, now: float) -> int:
-        leading = self._leading
-        return leading.playhead_ms(now=now) if leading is not None else 0
+        return self._leading.playhead_ms(now=now)
 
     def duration_known(self) -> bool:
-        leading = self._leading
-        return leading.duration_known() if leading is not None else False
+        return self._leading.duration_known()
 
     def current_snapshot(self, *, now: float) -> NowPlayingSnapshot | None:
-        leading = self._leading
-        return leading.current_snapshot(now=now) if leading is not None else None
+        return self._leading.current_snapshot(now=now)
 
     def verified_here(self) -> bool:
-        leading = self._leading
-        return leading.verified_here() if leading is not None else False
+        return self._leading.verified_here()
 
     def mark_verified(self, ref: TrackRef | None) -> None:
         for reading in self._readings:
@@ -156,10 +153,7 @@ class SettlingPlayhead(Playhead):
                 return ResumeVerdict.REIDENTIFY
             # Nothing has told these readings apart and nothing is going to.
             self._collapse()
-        leading = self._leading
-        if leading is None:
-            return ResumeVerdict.REIDENTIFY
-        return leading.advance_on_resume(now=now)
+        return self._leading.advance_on_resume(now=now)
 
     # -- narrowing -------------------------------------------------------------
 
@@ -196,8 +190,7 @@ class SettlingPlayhead(Playhead):
 
     def _collapse(self) -> None:
         """Take the likeliest reading as right, and stop asking."""
-        leading = self._leading
-        self._readings = [] if leading is None else [leading]
+        self._readings = self._readings[:1]
         journal.write(entries.PlayheadSettled(reason="unnarrowed"))
 
 
@@ -213,13 +206,8 @@ def _reading_at(
 def _reachable(reading: ReleasePlayhead, match: Match) -> bool:
     """Whether ``match`` is where this reading's needle could have got to.
 
-    The track it is on or the one after it, on the record it is already
-    reading. Anywhere else is a different record or a needle that jumped, and
-    neither is this reading carrying on.
+    A reading with nothing playing has not ruled anything out yet, so every
+    match is still one it could be carrying on into.
     """
     playing = reading.now_playing
-    if playing is None:
-        return True
-    if match.release.discogs_id != playing.release.discogs_id:
-        return False
-    return 0 <= match.track.index - playing.track.index <= 1
+    return playing is None or reachable_from(match, playing)

@@ -9,7 +9,7 @@ RELEASE = Release(
     discogs_id=1,
     title="Album",
     artist="Artist",
-    tracks=(Track(position="A1", index=1, title="One", duration_ms=200_000),),
+    tracks=(Track(position="A1", title="One", duration_ms=200_000),),
 )
 
 

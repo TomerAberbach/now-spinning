@@ -97,7 +97,7 @@ class DurationObserver:
             span.started_at = now_playing.started_at
             span.anchored_by_fingerprint = True
 
-    def finish_at(self, end_anchor: float | None, ending: TrackRef | None) -> None:
+    def finish_at(self, end_anchor: float, ending: TrackRef | None) -> None:
         """Close the span at ``end_anchor``, where ``ending`` starts.
 
         A duration is measured only where ``ending`` is the track after the
@@ -110,9 +110,6 @@ class DurationObserver:
         span = self._span
         self._span = None
         if span is None:
-            return
-        if end_anchor is None:
-            _discarded(span, "no_boundary")
             return
         if not span.anchored_by_fingerprint:
             _discarded(span, "unanchored")

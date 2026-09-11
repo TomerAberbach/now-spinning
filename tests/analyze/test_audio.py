@@ -29,14 +29,6 @@ class _Blocks(AudioSource):
     channels = 1
 
     @property
-    def finished(self) -> bool:
-        return False
-
-    @property
-    def stalled(self) -> bool:
-        return False
-
-    @property
     def dropped_blocks(self) -> int:
         return 0
 

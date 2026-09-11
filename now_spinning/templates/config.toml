@@ -96,7 +96,6 @@ rotate = 0             # 0/90/180/270 to match how the panel is mounted
 # none, so the stroke weight reads as uneven. Full refreshes use the slower,
 # more visible 4-gray waveform. The progress bar keeps its flash-free partials.
 grayscale = true
-# font_path = "/path/to/Title.ttf"   # override the title font (bundled serif by default)
 # Least time between flash-free advances of the progress bar. 0 = off. The bar
 # on a long track ticks more slowly than this, so its ticks fit between
 # clean-up flashes. Because every refresh counts toward the panel's ~1M-refresh

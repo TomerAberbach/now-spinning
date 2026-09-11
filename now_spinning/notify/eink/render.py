@@ -41,7 +41,7 @@ class Renderer:
         config: EinkConfig,
         rng: random.Random | None = None,
     ):
-        self._typeset = Typesetter(width, height, config=config)
+        self._typeset = Typesetter(width, height)
         self._config = config
         self._rng = rng or random.Random()
 

@@ -14,8 +14,9 @@ and a track as ``A1 "Title"``. See docs/journal.md.
 from __future__ import annotations
 
 import logging
+import traceback
 from dataclasses import dataclass, field, fields
-from typing import Any, ClassVar, NewType, get_type_hints
+from typing import Any, ClassVar, NewType, Self, get_type_hints
 
 # Journal schema version, carried on session.started. Bumped only when an
 # existing kind changes incompatibly; new kinds and new optional fields are
@@ -54,9 +55,21 @@ def _every_entry(base: type[Entry]) -> list[type[Entry]]:
 
 
 def detail(**items: Any) -> str:
-    """Render the trailing ``(key=value, ...)`` group, dropping empty values."""
-    parts = [f"{key}={value}" for key, value in items.items() if value is not None]
+    """Render the trailing ``(key=value, ...)`` group, dropping empty values.
+
+    A bool renders lowercase, because a caller that forgets renders Python's
+    ``True`` into a group every other flag spells ``true``.
+    """
+    parts = [
+        f"{key}={_rendered(value)}" for key, value in items.items() if value is not None
+    ]
     return f" ({', '.join(parts)})" if parts else ""
+
+
+def _rendered(value: Any) -> Any:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return value
 
 
 def _dbfs(level: float | None) -> str:
@@ -71,10 +84,6 @@ def track_label(position: str, title: str) -> str:
     return f'{position} "{title}"'
 
 
-def _flag(value: bool) -> str:
-    return "true" if value else "false"
-
-
 @dataclass(frozen=True)
 class Entry:
     """Base for every journal entry."""
@@ -84,6 +93,26 @@ class Entry:
 
     def message(self) -> str:
         raise NotImplementedError
+
+
+@dataclass(frozen=True, kw_only=True)
+class Failure(Entry):
+    """Base for an entry reporting something that raised.
+
+    ``of`` renders the exception the same way everywhere, so a new entry of
+    this kind cannot spell the pair differently from the nine beside it.
+    """
+
+    error: str
+    traceback: str | None = None
+
+    @classmethod
+    def of(cls, error: BaseException, **rest: Any) -> Self:
+        return cls(
+            error=repr(error),
+            traceback="".join(traceback.format_exception(error)),
+            **rest,
+        )
 
 
 # -- session ------------------------------------------------------------------
@@ -108,7 +137,7 @@ class SessionStarted(Entry):
 
     def message(self) -> str:
         if self.previous is not None:
-            return "Journal continuing in a new file" + detail(
+            return "Journal continued from an earlier file" + detail(
                 version=self.version, previous=self.previous
             )
         return "Now Spinning starting" + detail(version=self.version, wav=self.wav)
@@ -297,13 +326,11 @@ class WorkTimedOut(Entry):
         )
 
 
-@dataclass(frozen=True)
-class WorkFailed(Entry):
+@dataclass(frozen=True, kw_only=True)
+class WorkFailed(Failure):
     kind = "work.failed"
     level = logging.ERROR
     work: str
-    error: str
-    traceback: str | None = None
 
     def message(self) -> str:
         return "Offloaded work failed" + detail(work=self.work, error=self.error)
@@ -433,7 +460,7 @@ class GapFlushed(Entry):
     with_resume: bool
 
     def message(self) -> str:
-        return "Emitted the held gap" + detail(with_resume=_flag(self.with_resume))
+        return "Emitted the held gap" + detail(with_resume=self.with_resume)
 
 
 @dataclass(frozen=True)
@@ -551,7 +578,7 @@ class IdentifyResponse(Entry):
 
     def message(self) -> str:
         return "The identifier responded" + detail(
-            matched=_flag(self.matched), latency_ms=self.latency_ms
+            matched=self.matched, latency_ms=self.latency_ms
         )
 
 
@@ -592,8 +619,8 @@ class IdentifyBelowMinConfidence(Entry):
             + detail(
                 confidence=self.confidence,
                 min_confidence=self.min_confidence,
-                in_collection=_flag(self.in_collection),
-                dropped_qualifier=_flag(self.dropped_qualifier)
+                in_collection=self.in_collection,
+                dropped_qualifier=self.dropped_qualifier
                 if self.dropped_qualifier
                 else None,
             )
@@ -878,13 +905,11 @@ class DurationObserved(Entry):
         )
 
 
-@dataclass(frozen=True)
-class DurationCacheUnwritable(Entry):
+@dataclass(frozen=True, kw_only=True)
+class DurationCacheUnwritable(Failure):
     kind = "duration.cache_unwritable"
     level = logging.WARNING
     path: str
-    error: str
-    traceback: str | None = None
 
     def message(self) -> str:
         return "Cannot write the durations cache; durations are session-only" + detail(
@@ -956,12 +981,10 @@ class CollectionFetched(Entry):
         return "Fetched the Discogs collection" + detail(releases=self.releases)
 
 
-@dataclass(frozen=True)
-class CollectionFetchFailed(Entry):
+@dataclass(frozen=True, kw_only=True)
+class CollectionFetchFailed(Failure):
     kind = "collection.fetch_failed"
     level = logging.WARNING
-    error: str
-    traceback: str | None = None
 
     def message(self) -> str:
         return "Collection fetch failed; keeping the current one" + detail(
@@ -991,12 +1014,10 @@ class CollectionNoAdditions(Entry):
         return "No new releases in the Discogs collection"
 
 
-@dataclass(frozen=True)
-class CollectionAdditionsFailed(Entry):
+@dataclass(frozen=True, kw_only=True)
+class CollectionAdditionsFailed(Failure):
     kind = "collection.additions_failed"
     level = logging.WARNING
-    error: str
-    traceback: str | None = None
 
     def message(self) -> str:
         return "Collection additions fetch failed" + detail(error=self.error)
@@ -1015,13 +1036,11 @@ class CollectionAwaitingNew(Entry):
         )
 
 
-@dataclass(frozen=True)
-class CollectionCacheUnwritable(Entry):
+@dataclass(frozen=True, kw_only=True)
+class CollectionCacheUnwritable(Failure):
     kind = "collection.cache_unwritable"
     level = logging.WARNING
     path: str
-    error: str
-    traceback: str | None = None
 
     def message(self) -> str:
         return "Cannot write the collection cache; it will be re-fetched" + detail(
@@ -1029,13 +1048,11 @@ class CollectionCacheUnwritable(Entry):
         )
 
 
-@dataclass(frozen=True)
-class CollectionCacheStale(Entry):
+@dataclass(frozen=True, kw_only=True)
+class CollectionCacheStale(Failure):
     kind = "collection.cache_stale"
     level = logging.WARNING
     releases: int
-    error: str
-    traceback: str | None = None
 
     def message(self) -> str:
         return "Discogs fetch failed; falling back to the expired cache" + detail(
@@ -1094,14 +1111,12 @@ class EventDispatched(Entry):
         )
 
 
-@dataclass(frozen=True)
-class SinkFailed(Entry):
+@dataclass(frozen=True, kw_only=True)
+class SinkFailed(Failure):
     kind = "sink.failed"
     level = logging.ERROR
     sink: str
     phase: str  # start | handle | stop
-    error: str
-    traceback: str | None = None
 
     def message(self) -> str:
         return "Event sink failed" + detail(
@@ -1194,7 +1209,7 @@ class RecordSuggested(Entry):
             affinity=self.affinity,
             shares=", ".join(self.shared) or None,
             last_played=self.last_played,
-            observed=_flag(self.observed),
+            observed=self.observed,
         )
 
 
@@ -1364,24 +1379,20 @@ class EinkSlept(Entry):
         return "Slept the display; waking it clears the panel before it draws"
 
 
-@dataclass(frozen=True)
-class EinkRenderFailed(Entry):
+@dataclass(frozen=True, kw_only=True)
+class EinkRenderFailed(Failure):
     kind = "eink.render_failed"
     level = logging.ERROR
-    error: str
-    traceback: str | None = None
 
     def message(self) -> str:
         return "e-ink render failed" + detail(error=self.error)
 
 
-@dataclass(frozen=True)
-class EinkPanelFailed(Entry):
+@dataclass(frozen=True, kw_only=True)
+class EinkPanelFailed(Failure):
     kind = "eink.panel_failed"
     level = logging.ERROR
     action: str
-    error: str
-    traceback: str | None = None
 
     def message(self) -> str:
         return "e-ink panel command failed" + detail(

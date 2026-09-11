@@ -40,10 +40,6 @@ class ServiceNotifier:
         self._last_ping = 0.0
         self._stopping = False
 
-    @property
-    def enabled(self) -> bool:
-        return self._address is not None
-
     def ready(self) -> None:
         """Report that startup finished and the program is about to start."""
         self._send("READY=1")

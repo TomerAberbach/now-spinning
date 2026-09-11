@@ -22,18 +22,10 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-
-def _fields(value: Any) -> dict[str, Any]:
-    """A JSON object as one; anything else as empty."""
-    return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
-
-
-def _listed(value: Any) -> list[Any]:
-    """A JSON array as one; anything else as empty."""
-    return cast("list[Any]", value) if isinstance(value, list) else []
-
+from now_spinning.files import as_array, as_object
+from now_spinning.journal.reader import read
 
 # Dropped unless asked for: per-block levels are ~90% of a journal's lines.
 _BULK = {"levels"}
@@ -45,12 +37,12 @@ _COORDINATES = {"t", "seq", "kind"}
 
 def _candidates(entry: dict[str, Any]) -> list[dict[str, Any]]:
     """The recordings an identify response ranked, in its own order."""
-    metadata = _fields(_fields(entry.get("raw")).get("metadata"))
-    return [_fields(music) for music in _listed(metadata.get("music"))]
+    metadata = as_object(as_object(entry.get("raw")).get("metadata"))
+    return [as_object(music) for music in as_array(metadata.get("music"))]
 
 
 def _artists(candidate: dict[str, Any]) -> str:
-    names = (_fields(a).get("name", "") for a in _listed(candidate.get("artists")))
+    names = (as_object(a).get("name", "") for a in as_array(candidate.get("artists")))
     return ", ".join(str(name) for name in names if name)
 
 
@@ -67,9 +59,9 @@ def _render_response(entry: dict[str, Any]) -> list[str]:
 
 def _render_release(entry: dict[str, Any]) -> list[str]:
     lines = [f"    {entry.get('artist')} — {entry.get('title')}"]
-    for raw in _listed(entry.get("tracklist")):
-        track = _fields(raw)
-        credits = ", ".join(str(a) for a in _listed(track.get("artists")))
+    for raw in as_array(entry.get("tracklist")):
+        track = as_object(raw)
+        credits = ", ".join(str(a) for a in as_array(track.get("artists")))
         lines.append(
             f"      {track.get('position'):4} {str(track.get('title'))[:38]!r:40}"
             f" {track.get('duration_ms')}" + (f"  [{credits}]" if credits else "")
@@ -98,10 +90,7 @@ def main() -> int:
 
     shown = 0
     dropped = 0
-    for line in args.journal.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        entry = json.loads(line)
+    for entry in read(args.journal):
         t = entry.get("t", 0.0)
         if args.start is not None and t < args.start:
             continue

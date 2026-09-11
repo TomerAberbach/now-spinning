@@ -25,18 +25,6 @@ from .entries import CollectionRelease, Entry, Levels, detail, track_label
 from .reader import read
 from .writer import dumps, line
 
-# How a track's start time was established. Everything but ``extrapolated``
-# is measured, but only ``fingerprint`` measures the track it names; the rest
-# are worth a second look before a example is trusted.
-ANCHORS = (
-    "fingerprint",
-    "mismatch",
-    "boundary",
-    "extrapolated",
-    "manual",
-    "legacy",
-)
-
 
 @dataclass(frozen=True)
 class TruthTrackStart(Entry):
@@ -161,10 +149,6 @@ class Example:
     # What the floor had reached before the trace begins. None in an example
     # exported before it was recorded, which replays learning its own.
     noise_floor_dbfs: float | None = None
-
-    @property
-    def duration_s(self) -> float:
-        return len(self.levels) * self.block_ms / 1000.0
 
     def reports_for(self, position: str) -> list[TruthIdentification]:
         """What the identifier said while ``position`` played, in order."""

@@ -13,9 +13,9 @@ EP = Release(
     title="Cool Is Just A Number",
     artist="I Fight Dragons",
     tracks=(
-        Track("A1", 1, "Power Up (Intro)", 60_000),
-        Track("A2", 2, "Don't You?", 219_000),
-        Track("A3", 3, "The Faster The Treadmill...", 223_000),
+        Track("A1", "Power Up (Intro)", 60_000),
+        Track("A2", "Don't You?", 219_000),
+        Track("A3", "The Faster The Treadmill...", 223_000),
     ),
 )
 ALBUM = Release(
@@ -23,8 +23,8 @@ ALBUM = Release(
     title="KABOOM!",
     artist="I Fight Dragons",
     tracks=(
-        Track("B3", 11, "Don't You?", 225_000),
-        Track("B4", 12, "Working", 180_000),
+        Track("B3", "Don't You?", 225_000),
+        Track("B4", "Working", 180_000),
     ),
 )
 
@@ -78,9 +78,9 @@ DELUXE = Release(
     title="KABOOM! (Deluxe)",
     artist="I Fight Dragons",
     tracks=(
-        Track("B3", 11, "Don't You?", 225_000),
-        Track("B4", 12, "The Faster The Treadmill...", 223_000),
-        Track("C1", 13, "Working", 180_000),
+        Track("B3", "Don't You?", 225_000),
+        Track("B4", "The Faster The Treadmill...", 223_000),
+        Track("C1", "Working", 180_000),
     ),
 )
 

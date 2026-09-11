@@ -61,11 +61,10 @@ _KM_PER_MILE = 1.609344
 
 @dataclass(frozen=True)
 class Place:
-    """Where something is, and what the geocoder called it."""
+    """Where something is."""
 
     latitude: float
     longitude: float
-    name: str
 
 
 @dataclass(frozen=True)
@@ -157,7 +156,7 @@ async def locate(company_id: int, name: str) -> Place | None:
     owned = OwnedClient.opened(timeout_s=_TIMEOUT_S)
     try:
         for address in await _address(owned.client, company_id):
-            place = await _geocode(owned.client, address, name)
+            place = await _geocode(owned.client, address)
             if place is not None:
                 return place
         journal.write(entries.PlaceUnresolved(company=name))
@@ -202,7 +201,7 @@ async def _address(client: httpx2.AsyncClient, company_id: int) -> list[str]:
     return address_queries(contact)
 
 
-async def _geocode(client: httpx2.AsyncClient, address: str, name: str) -> Place | None:
+async def _geocode(client: httpx2.AsyncClient, address: str) -> Place | None:
     try:
         response = await client.get(
             _NOMINATIM,
@@ -216,8 +215,6 @@ async def _geocode(client: httpx2.AsyncClient, address: str, name: str) -> Place
         return None
     try:
         first = dict(found[0])
-        return Place(
-            latitude=float(first["lat"]), longitude=float(first["lon"]), name=name
-        )
+        return Place(latitude=float(first["lat"]), longitude=float(first["lon"]))
     except (KeyError, TypeError, ValueError):
         return None

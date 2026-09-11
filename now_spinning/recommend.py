@@ -195,17 +195,13 @@ def _this_hour(
     if now is None:
         return {}
     tags = {release.discogs_id: _tags(release) for release in releases}
-    counted = Counter(
-        tag
-        for release_id, at in history.each_play()
-        if _near(at.astimezone(now.tzinfo).hour, now.hour)
-        for tag in tags.get(release_id, frozenset())
-    )
-    plays = sum(
-        1
-        for _, at in history.each_play()
-        if _near(at.astimezone(now.tzinfo).hour, now.hour)
-    )
+    counted: Counter[str] = Counter()
+    plays = 0
+    for release_id, at in history.each_play():
+        if not _near(at.astimezone(now.tzinfo).hour, now.hour):
+            continue
+        plays += 1
+        counted.update(tags.get(release_id, frozenset()))
     return {tag: count / plays for tag, count in counted.items()} if plays else {}
 
 
@@ -226,17 +222,8 @@ def _unwatched(release: Release, history: History) -> datetime | None:
     recent one that is still consistent with the record never having been
     played while anything was watching.
     """
-    known = [moment for moment in (history.began_at, _added(release)) if moment]
+    known = [moment for moment in (history.began_at, release.added_at) if moment]
     return max(known) if known else None
-
-
-def _added(release: Release) -> datetime | None:
-    if release.date_added is None:
-        return None
-    try:
-        return datetime.fromisoformat(release.date_added)
-    except ValueError:
-        return None
 
 
 def _tags(release: Release) -> frozenset[str]:

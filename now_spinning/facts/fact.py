@@ -160,7 +160,7 @@ class Context:
     @property
     def sides(self) -> tuple[str, ...]:
         """Every side of the release, in tracklist order."""
-        return tuple(dict.fromkeys(track.side for track in self.release.tracks))
+        return self.release.sides
 
     @property
     def next_side(self) -> str | None:
@@ -225,7 +225,7 @@ def length(tracks: Iterable[Track]) -> int | None:
 
 def sides_of(release: Release) -> Iterator[tuple[str, list[Track]]]:
     """Each side of a release and its tracks, in tracklist order."""
-    for side in dict.fromkeys(track.side for track in release.tracks):
+    for side in release.sides:
         yield side, release.tracks_on_side(side)
 
 

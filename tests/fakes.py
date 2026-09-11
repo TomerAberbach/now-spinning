@@ -18,11 +18,12 @@ from typing import Any, cast
 import httpx2
 import numpy as np
 
-from now_spinning.analyze.album import Album, collection_resolver
+from now_spinning.analyze.album import Album
 from now_spinning.analyze.audio import AudioSignal, AudioSourceSignal
 from now_spinning.analyze.playhead import Playhead
 from now_spinning.analyze.rematch import HeldIdentification
 from now_spinning.analyze.report import PlaybackReporter
+from now_spinning.analyze.resolve import collection_resolver
 from now_spinning.analyze.settling import SettlingPlayhead
 from now_spinning.analyze.spans import DurationObserver
 from now_spinning.analyze.turntable import (
@@ -113,18 +114,6 @@ class FakeSource(AudioSource):
     sample_rate = 8_000
     channels = 1
 
-    @property
-    def finished(self) -> bool:
-        return False
-
-    @property
-    def stalled(self) -> bool:
-        return False
-
-    @property
-    def dropped_blocks(self) -> int:
-        return 0
-
     def start(self) -> None:
         pass
 
@@ -175,16 +164,8 @@ class SilentSource(AudioSource):
         self.stopped = False
 
     @property
-    def finished(self) -> bool:
-        return False
-
-    @property
     def stalled(self) -> bool:
         return self._stalled
-
-    @property
-    def dropped_blocks(self) -> int:
-        return 0
 
     def start(self) -> None:
         pass

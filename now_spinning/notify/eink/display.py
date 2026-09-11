@@ -11,7 +11,6 @@ select is parked low so nothing back-feeds the powered-down panel.
 from __future__ import annotations
 
 import subprocess
-import traceback
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -194,8 +193,6 @@ class Display(ABC):
         ...
 
     @abstractmethod
-    def clear(self) -> None: ...
-
     @abstractmethod
     def sleep(self) -> None: ...
 
@@ -235,9 +232,6 @@ class RotatedDisplay(Display):
             )
         self._panel.render_full(turned)
         return False
-
-    def clear(self) -> None:
-        self._panel.clear()
 
     def sleep(self) -> None:
         self._panel.sleep()
@@ -435,13 +429,6 @@ class WaveshareDisplay(Display):
         epd.send_data(y0 & 0xFF)
         epd.send_data((y0 >> 8) & 0xFF)
 
-    def clear(self) -> None:
-        self._wake_bus()
-        self._epd.init()
-        _white_border(self._epd)
-        self._epd.Clear()
-        self._partial_armed = False
-
     def sleep(self) -> None:
         # The manual: a panel left powered between refreshes sits in a high
         # voltage state that damages it. Sleep loses the base image, so the
@@ -449,11 +436,7 @@ class WaveshareDisplay(Display):
         try:
             self._epd.sleep()
         except Exception as error:
-            journal.write(
-                entries.EinkPanelFailed(
-                    action="sleep", error=repr(error), traceback=traceback.format_exc()
-                )
-            )
+            journal.write(entries.EinkPanelFailed.of(error, action="sleep"))
         # Marked closed even when the command failed: a sleep that raised
         # part-way is itself most likely a bus that has already gone, and
         # reopening it is what recovers.
@@ -488,11 +471,7 @@ class WaveshareDisplay(Display):
         try:
             self._flush(_CLEAR_CYCLES)  # leave the panel blank for storage
         except Exception as error:
-            journal.write(
-                entries.EinkPanelFailed(
-                    action="clear", error=repr(error), traceback=traceback.format_exc()
-                )
-            )
+            journal.write(entries.EinkPanelFailed.of(error, action="clear"))
             # A flush that failed part-way left the panel powered, in the
             # manual's damaging high voltage state, with the chip select
             # feeding it. Losing the blank screen is the smaller price.

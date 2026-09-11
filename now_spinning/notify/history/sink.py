@@ -98,12 +98,7 @@ class _Listen:
             "kind": "listen",
             "started_at": stamp(self.started_at),
             "ended_at": stamp(ended_at),
-            "release": identity
-            and {
-                "discogs_id": identity.release_id,
-                "artist": identity.artist,
-                "title": identity.release_title,
-            },
+            "release": _release_of(identity),
             "track": identity
             and {
                 "side": identity.side,
@@ -118,6 +113,17 @@ class _Listen:
             "corrected": self.corrected,
             "ended_side": ended_side,
         }
+
+
+def _release_of(identity: _Identity | None) -> dict[str, Any] | None:
+    """Which record a line is about, as every kind of line names it."""
+    if identity is None:
+        return None
+    return {
+        "discogs_id": identity.release_id,
+        "artist": identity.artist,
+        "title": identity.release_title,
+    }
 
 
 @dataclass(frozen=True)
@@ -135,12 +141,7 @@ class _Playback:
             "kind": "playback",
             "started_at": stamp(self.started_at),
             "ended_at": stamp(ended_at),
-            "release": identity
-            and {
-                "discogs_id": identity.release_id,
-                "artist": identity.artist,
-                "title": identity.release_title,
-            },
+            "release": _release_of(identity),
             "side": identity and identity.side,
             "listens": self.listens,
             "ended_side": ended_side,

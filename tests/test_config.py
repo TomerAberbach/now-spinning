@@ -12,7 +12,6 @@ from pydantic import ValidationError
 from now_spinning.config import (
     AudioConfig,
     Config,
-    DiscogsConfig,
     EinkConfig,
     HistoryConfig,
     IdentifyConfig,
@@ -54,18 +53,6 @@ def test_suggesting_what_to_play_next_needs_a_history_to_rank_on() -> None:
 
 def test_a_history_without_suggestions_is_an_ordinary_config() -> None:
     Config(history=HistoryConfig(enabled=True))
-
-
-def test_legacy_username_key_folds_into_usernames() -> None:
-    config = DiscogsConfig(username="tomer")
-
-    assert config.usernames == ["tomer"]
-
-
-def test_legacy_username_key_does_not_duplicate_a_listed_collection() -> None:
-    config = DiscogsConfig(username="tomer", usernames=["tomer", "partner"])
-
-    assert config.usernames == ["tomer", "partner"]
 
 
 def test_music_threshold_must_be_louder_than_silence() -> None:

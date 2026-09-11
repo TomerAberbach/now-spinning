@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-import traceback
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Self
 
@@ -190,11 +189,7 @@ class FetchingCollection(Collection):
         try:
             releases = await self._source.fetch_all()
         except Exception as error:
-            journal.write(
-                entries.CollectionFetchFailed(
-                    error=repr(error), traceback=traceback.format_exc()
-                )
-            )
+            journal.write(entries.CollectionFetchFailed.of(error))
             return False
         await self._save(releases)
         self._swap(releases)
@@ -215,11 +210,7 @@ class FetchingCollection(Collection):
         try:
             added = await self._source.fetch_added({r.discogs_id for r in known})
         except Exception as error:
-            journal.write(
-                entries.CollectionAdditionsFailed(
-                    error=repr(error), traceback=traceback.format_exc()
-                )
-            )
+            journal.write(entries.CollectionAdditionsFailed.of(error))
             return False
         if not added:
             journal.write(entries.CollectionNoAdditions())

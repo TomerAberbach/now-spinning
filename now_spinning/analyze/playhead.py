@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from enum import Enum, auto
 
 from .. import journal
-from ..collection.collection import Matches
+from ..collection.collection import Match, Matches
 from ..collection.release import Release, Track, TrackRef
 from ..identify.identification import Identification
 from ..journal import entries
@@ -99,6 +99,18 @@ def _duration_source(duration_ms: int | None, seeded: bool) -> str:
     if duration_ms is None:
         return "none"
     return "fingerprint" if seeded else "tracklist"
+
+
+def reachable_from(match: Match, playing: NowPlaying) -> bool:
+    """Whether the needle could have got from ``playing`` to ``match``.
+
+    The track it is on or the one after it, on the record it is already
+    reading. Anywhere else is a different record or a needle that jumped.
+    """
+    return (
+        match.release.discogs_id == playing.release.discogs_id
+        and 0 <= match.track.index - playing.track.index <= 1
+    )
 
 
 class ResumeVerdict(Enum):
@@ -353,11 +365,11 @@ class ReleasePlayhead(Playhead):
         """
         if self._now_playing is None:
             return False
-        release = self._now_playing.release
-        side_tracks = release.tracks_on_side(self._now_playing.track.side)
-        if not side_tracks or self._now_playing.track.index != side_tracks[-1].index:
+        track = self._now_playing.track
+        after = self._now_playing.release.track_after(track)
+        if after is not None and after.side == track.side:
             return False
-        if self._now_playing.track.duration_ms is None:
+        if track.duration_ms is None:
             return True
         return self.near_track_end(now=now)
 

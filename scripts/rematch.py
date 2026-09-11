@@ -23,37 +23,21 @@ answers it for a journal nobody has turned into an example.
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import sys
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from now_spinning.analyze.acceptance import Accepted, NotInCollection, verdict_for
 from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.collection.collection import InMemoryCollection, Matches
+from now_spinning.collection.discogs import read_cache
 from now_spinning.collection.release import Release, from_entry
 from now_spinning.config import Config, load_config
 from now_spinning.identify.acrcloud import parse_response
 from now_spinning.identify.identification import Identification
 from now_spinning.identify.scheduler import IdentifyAnswer
-
-
-def _releases_from_cache(path: Path) -> list[Release]:
-    payload: Any = json.loads(path.read_text(encoding="utf-8"))
-    listed: Any = (
-        cast("dict[str, Any]", payload).get("releases", payload)
-        if isinstance(payload, dict)
-        else payload
-    )
-    releases = cast("list[dict[str, Any]]", listed)
-    return [from_entry(_as_entry(release)) for release in releases]
-
-
-def _as_entry(release: dict[str, Any]) -> dict[str, Any]:
-    """The cache's shape as `from_entry` wants it; the two differ by a key."""
-    tracks: Any = release.get("tracks", release.get("tracklist", []))
-    return {**release, "tracklist": tracks}
+from now_spinning.journal.reader import read
 
 
 def _releases_from_journal(entries: list[dict[str, Any]]) -> list[Release]:
@@ -127,14 +111,10 @@ def main() -> int:
         level=logging.DEBUG, format="          %(message)s", stream=sys.stdout
     )
     config = load_config(args.config) if args.config else Config()
-    entries: list[dict[str, Any]] = [
-        json.loads(line)
-        for line in args.journal.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    entries: list[dict[str, Any]] = list(read(args.journal))
 
     cache = args.collection or config.discogs.cache_path
-    releases = _releases_from_cache(cache) if cache.exists() else []
+    releases = read_cache(cache) if cache.exists() else []
     # The journal's own tracklists fill in a record the cache has since lost,
     # and are what a session actually matched against.
     known = {r.discogs_id for r in releases}

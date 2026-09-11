@@ -26,7 +26,7 @@ from pathlib import Path
 from .. import facts, journal, thread
 from ..collection.collection import Collection
 from ..collection.places import Home, Place, PlaceBook, locate
-from ..collection.release import Company, Release
+from ..collection.release import Company, Release, by_id
 from ..journal import entries
 from ..playback import Fact
 from . import history
@@ -80,7 +80,7 @@ class CollectionFactFinder(FactFinder):
             journal.write(entries.NoSideFact(reason="unidentified"))
             return None
         shelf = list(self._collection.releases)
-        release = next((r for r in shelf if r.discogs_id == release_id), None)
+        release = by_id(shelf, release_id)
         if release is None:
             journal.write(entries.NoSideFact(reason="not_on_shelf"))
             return None
@@ -135,6 +135,9 @@ class CollectionFactFinder(FactFinder):
         directory of files, and this is already the hop that keeps the
         shelf comparisons off it.
         """
+        # One pass over the archive, which carries both what was played and
+        # what has already been said about it.
+        archive = History() if self._dir is None else history.read(self._dir)
         ranked = facts.rank(
             facts.Context(
                 release=release,
@@ -142,12 +145,8 @@ class CollectionFactFinder(FactFinder):
                 shelf=shelf,
                 places=places,
                 home=self._home,
-                history=History() if self._dir is None else history.read(self._dir),
-                told=(
-                    told_facts.Told({}, {})
-                    if self._dir is None
-                    else told_facts.read_told(self._dir)
-                ),
+                history=archive,
+                told=archive.told,
                 # In the zone the machine playing the record is set to, so
                 # a shape that says "after noon" means the listener's noon.
                 now=at.astimezone(),

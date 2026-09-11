@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from now_spinning.collection.discogs import read_cache
+from now_spinning.collection.release import by_id
 from now_spinning.config import Config, load_config
 from now_spinning.notify.history import read
 from now_spinning.recommend import Suggestion, rank
@@ -94,7 +95,7 @@ def main() -> int:
     releases = read_cache(cache)
     history = read(args.history or config.history.dir)
 
-    just_played = next((r for r in releases if r.discogs_id == args.after), None)
+    just_played = by_id(releases, args.after)
     if args.after is not None and just_played is None:
         print(f"No release {args.after} in {cache}", file=sys.stderr)
         return 1

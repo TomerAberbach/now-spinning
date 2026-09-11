@@ -31,9 +31,9 @@ RELEASE = Release(
     title="Album",
     artist="Artist",
     tracks=(
-        Track(position="A1", index=1, title="One", duration_ms=TRACK_MS),
-        Track(position="A2", index=2, title="Two", duration_ms=TRACK_MS),
-        Track(position="B1", index=3, title="Three", duration_ms=TRACK_MS),
+        Track(position="A1", title="One", duration_ms=TRACK_MS),
+        Track(position="A2", title="Two", duration_ms=TRACK_MS),
+        Track(position="B1", title="Three", duration_ms=TRACK_MS),
     ),
 )
 FIRST_TRACK = RELEASE.tracks[0]
@@ -286,26 +286,21 @@ def ended(sink: fakes.FakeSink) -> Ending:
 
 
 async def test_a_finished_record_is_reported_with_what_to_play_next() -> None:
-    """It rides on the ending rather than arriving as an event of its own,
-    so every sink has it without a sink having to produce events."""
+    """It rides on the ending rather than arriving as an event of its own, so
+    every sink has it without a sink having to produce events. The playhead is
+    reset before the ending is reported, so the record the suggestion answers
+    is the one the reporter remembers rather than the one it could ask for."""
     recommender = ScriptedRecommender(PLAY_NEXT)
 
     _, sink = await ending_a_record(LAST_TRACK_OF_RECORD, recommender)
 
     assert ended(sink) == RecordEnded(play_next=PLAY_NEXT)
-
-
-async def test_the_record_that_played_is_what_the_suggestion_answers() -> None:
-    """The playhead is reset before the ending is reported, so the reporter
-    remembers rather than asks."""
-    recommender = ScriptedRecommender(PLAY_NEXT)
-
-    await ending_a_record(LAST_TRACK_OF_RECORD, recommender)
-
     assert recommender.asked == [RELEASE.discogs_id]
 
 
 async def test_a_side_ending_asks_for_nothing() -> None:
+    """A side has no suggestion to make, and a session with no fact finder has
+    no fact, so the ending is bare."""
     recommender = ScriptedRecommender(PLAY_NEXT)
 
     _, sink = await ending_a_record(LAST_TRACK_OF_SIDE, recommender)
@@ -315,20 +310,14 @@ async def test_a_side_ending_asks_for_nothing() -> None:
 
 
 async def test_a_side_ending_is_reported_with_a_fact_about_the_record() -> None:
-    """It rides on the ending for the same reason a suggestion does."""
+    """It rides on the ending for the same reason a suggestion does, and a side
+    that will be flipped is still worth one, unlike a suggestion, which only a
+    finished record earns."""
     finder = ScriptedFactFinder(SIDE_FACT)
 
     _, sink = await ending_a_record(LAST_TRACK_OF_SIDE, ScriptedRecommender(), finder)
 
     assert ended(sink) == SideEnded(fact=SIDE_FACT)
-
-
-async def test_a_side_that_will_be_flipped_is_still_worth_a_fact() -> None:
-    """Unlike a suggestion, which only a finished record earns."""
-    finder = ScriptedFactFinder(SIDE_FACT)
-
-    await ending_a_record(LAST_TRACK_OF_SIDE, ScriptedRecommender(), finder)
-
     assert finder.asked == [(RELEASE.discogs_id, LAST_TRACK_OF_SIDE.side)]
 
 
@@ -444,9 +433,3 @@ async def test_the_next_playback_waits_for_the_ending_before_it() -> None:
         "playback_ended",
         "playback_started",
     ]
-
-
-async def test_a_session_with_no_fact_finder_reports_no_fact() -> None:
-    _, sink = await ending_a_record(LAST_TRACK_OF_SIDE, ScriptedRecommender())
-
-    assert ended(sink) == SideEnded()

@@ -22,7 +22,6 @@ record the clip was taken from is still the one the session is playing.
 from __future__ import annotations
 
 import asyncio
-import traceback
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Generic, TypeAlias, TypeVar, cast
@@ -454,13 +453,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
             # propagate it would come out of `take` and into the analysis
             # loop, taking the session down over one failed call; the loop has
             # no more idea what to do with it here than it would there.
-            journal.write(
-                entries.WorkFailed(
-                    work="identify",
-                    error=repr(error),
-                    traceback="".join(traceback.format_exception(error)),
-                )
-            )
+            journal.write(entries.WorkFailed.of(error, work="identify"))
             outcome, resolved = Unreachable(error=repr(error)), None
         if isinstance(outcome, Refused):
             # Nothing is coming from this service for a while. Remembered
@@ -541,10 +534,4 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
         error = flight.task.exception()
         if error is None:
             return
-        journal.write(
-            entries.WorkFailed(
-                work="identify",
-                error=repr(error),
-                traceback="".join(traceback.format_exception(error)),
-            )
-        )
+        journal.write(entries.WorkFailed.of(error, work="identify"))

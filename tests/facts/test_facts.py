@@ -4,10 +4,17 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from now_spinning.facts import CATALOG, Context, best, rank
-from now_spinning.facts.fact import Group, Shape, clock
+from now_spinning.facts import CATALOG, Context, rank
+from now_spinning.facts.fact import Fact, Group, Shape, clock
 from now_spinning.notify.history.facts import Told
 from tests.facts.shelf import release
+
+
+def _best(context: Context, *, catalog: tuple[Shape, ...]) -> Fact | None:
+    """The fact a side ending would be given, which is the top of the ranking."""
+    ranked = rank(context, catalog=catalog)
+    return ranked[0] if ranked else None
+
 
 DOUBLE = [("A1", "One", 300), ("B1", "Two", 300), ("C1", "Three", 300)]
 
@@ -58,7 +65,7 @@ def test_the_rarest_fact_that_fired_is_the_one_to_show() -> None:
         always("rare", rarity=0.99, id="rare"),
     )
 
-    chosen = best(Context(release(), "A"), catalog=catalog)
+    chosen = _best(Context(release(), "A"), catalog=catalog)
 
     assert chosen is not None
     assert chosen.text == "rare"
@@ -73,13 +80,13 @@ def test_a_shape_that_did_not_fire_is_not_ranked() -> None:
 
 
 def test_a_side_ending_nothing_can_speak_about_is_answered_with_nothing() -> None:
-    assert best(Context(release(), "A"), catalog=(never(),)) is None
+    assert _best(Context(release(), "A"), catalog=(never(),)) is None
 
 
 def test_a_fact_carries_the_shape_and_group_that_made_it() -> None:
     catalog = (always("said", rarity=0.5, id="longest_side"),)
 
-    chosen = best(Context(release(), "A"), catalog=catalog)
+    chosen = _best(Context(release(), "A"), catalog=catalog)
 
     assert chosen is not None
     assert (chosen.shape, chosen.group) == ("longest_side", Group.PLAYED)
@@ -140,7 +147,7 @@ def test_a_shape_said_about_this_record_lately_is_held_behind_the_rest() -> None
         now=NOW,
     )
 
-    chosen = best(context, catalog=catalog)
+    chosen = _best(context, catalog=catalog)
 
     assert chosen is not None
     assert chosen.text == "new"
@@ -158,7 +165,7 @@ def test_a_shape_said_long_enough_ago_may_be_said_again() -> None:
         now=NOW,
     )
 
-    chosen = best(context, catalog=catalog)
+    chosen = _best(context, catalog=catalog)
 
     assert chosen is not None
     assert chosen.text == "said before"
@@ -176,7 +183,7 @@ def test_a_shape_said_about_a_different_record_says_nothing_about_this_one() -> 
         now=NOW,
     )
 
-    chosen = best(context, catalog=catalog)
+    chosen = _best(context, catalog=catalog)
 
     assert chosen is not None
     assert chosen.text == "rare"
@@ -196,7 +203,7 @@ def test_the_group_used_least_recently_wins_over_the_rarer_shape() -> None:
         now=NOW,
     )
 
-    chosen = best(context, catalog=catalog)
+    chosen = _best(context, catalog=catalog)
 
     assert chosen is not None
     assert chosen.text == "about the side ahead"
@@ -214,7 +221,7 @@ def test_a_group_never_used_comes_before_every_group_that_has_been() -> None:
         now=NOW,
     )
 
-    chosen = best(context, catalog=catalog)
+    chosen = _best(context, catalog=catalog)
 
     assert chosen is not None
     assert chosen.text == "never used"
@@ -226,7 +233,7 @@ def test_an_install_with_nothing_said_before_ranks_on_rarity_alone() -> None:
         always("rare", rarity=0.99, id="rare"),
     )
 
-    chosen = best(Context(release(1), "A"), catalog=catalog)
+    chosen = _best(Context(release(1), "A"), catalog=catalog)
 
     assert chosen is not None
     assert chosen.text == "rare"

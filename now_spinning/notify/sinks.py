@@ -17,7 +17,6 @@ out even with no sink attached (see docs/journal.md).
 
 from __future__ import annotations
 
-import traceback
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from types import TracebackType
@@ -126,12 +125,7 @@ class EventDispatcher:
     @staticmethod
     def _failed(sink: EventSink, phase: str, error: Exception) -> None:
         journal.write(
-            entries.SinkFailed(
-                sink=type(sink).__name__,
-                phase=phase,
-                error=repr(error),
-                traceback=traceback.format_exc(),
-            )
+            entries.SinkFailed.of(error, sink=type(sink).__name__, phase=phase)
         )
 
 

@@ -89,10 +89,4 @@ def _group_used(fact: Fact, context: Context) -> datetime:
     return context.told.group_told(str(fact.group)) or datetime.min.replace(tzinfo=UTC)
 
 
-def best(context: Context, *, catalog: tuple[Shape, ...] = CATALOG) -> Fact | None:
-    """The one fact to show, or None where this side ending has none."""
-    facts = rank(context, catalog=catalog)
-    return facts[0] if facts else None
-
-
-__all__ = ["CATALOG", "Context", "Fact", "Group", "Shape", "best", "rank"]
+__all__ = ["CATALOG", "Context", "Fact", "Group", "Shape", "rank"]

@@ -1,7 +1,7 @@
 """Layer 1: the signal, measured and classified.
 
 Owns the audio source, the level measurement, the adaptive noise floor, the
-per-classification classification every transition rule is written against, and the
+per-block classification every transition rule is written against, and the
 level trace the journal contains. Nothing here is about turntables: it reports
 whether a classification is loud enough to be music, quiet enough to be silence, and
 whether the quiet contains surface noise above the floor.
@@ -119,7 +119,7 @@ class AudioSignal(ABC):
 
 
 class AudioSourceSignal(AudioSignal):
-    """The audio source, measured and classified classification by classification."""
+    """The audio source, measured and classified block by block."""
 
     def __init__(
         self,
@@ -266,7 +266,7 @@ class AudioSourceSignal(AudioSignal):
         stretches a journal is read for. Waiting out
         :data:`_COARSEN_QUIET_MULTIPLE` times the longest window any rule
         judges quiet over means a stretch a rule is still evaluating is never
-        sampled coarsely. AudioSignal that never goes quiet (a locked groove, a
+        sampled coarsely. A signal that never goes quiet (a locked groove, a
         line input left connected to something else) keeps full resolution for
         as long as it lasts.
         """

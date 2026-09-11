@@ -18,7 +18,6 @@ import asyncio
 import json
 import re
 import time
-import traceback
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
@@ -30,7 +29,7 @@ import httpx2
 
 from .. import journal
 from ..config import DiscogsConfig
-from ..files import write_json
+from ..files import as_array, as_object, write_json
 from ..http import OwnedClient
 from ..journal import entries
 from .release import Company, Credit, Release, Track
@@ -46,7 +45,7 @@ _CACHE_VERSION = 2
 def _credits_from_dicts(listed: Any) -> tuple[Credit, ...]:
     return tuple(
         Credit(name=c["name"], role=c["role"], uncredited=c.get("uncredited", False))
-        for c in _listed(listed)
+        for c in as_array(listed)
     )
 
 
@@ -54,7 +53,6 @@ def _release_from_dict(data: dict[str, Any]) -> Release:
     tracks = tuple(
         Track(
             position=t["position"],
-            index=t["index"],
             title=t["title"],
             duration_ms=t["duration_ms"],
             artists=tuple(t.get("artists") or ()),
@@ -77,7 +75,7 @@ def _release_from_dict(data: dict[str, Any]) -> Release:
         country=data.get("country"),
         companies=tuple(
             Company(discogs_id=c["discogs_id"], name=c["name"], role=c["role"])
-            for c in _listed(data.get("companies"))
+            for c in as_array(data.get("companies"))
         ),
         credits=_credits_from_dicts(data.get("credits")),
     )
@@ -99,11 +97,7 @@ def save_cache(path: Path, releases: list[Release], usernames: list[str]) -> Non
     try:
         write_json(path, payload)
     except OSError as error:
-        journal.write(
-            entries.CollectionCacheUnwritable(
-                path=str(path), error=repr(error), traceback=traceback.format_exc()
-            )
-        )
+        journal.write(entries.CollectionCacheUnwritable.of(error, path=str(path)))
 
 
 def read_cache(path: Path) -> list[Release]:
@@ -120,7 +114,7 @@ def read_cache(path: Path) -> list[Release]:
         if isinstance(payload, dict)
         else payload
     )
-    return [_release_from_dict(_fields(r)) for r in _listed(listed)]
+    return [_release_from_dict(as_object(r)) for r in as_array(listed)]
 
 
 def load_cache(
@@ -162,16 +156,6 @@ def _normalize_artist(name: str) -> str:
     return ", ".join(part for part in parts if part)
 
 
-def _fields(value: Any) -> dict[str, Any]:
-    """A JSON object as one; anything else as empty."""
-    return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
-
-
-def _listed(value: Any) -> list[Any]:
-    """A JSON array as one; anything else as empty."""
-    return cast("list[Any]", value) if isinstance(value, list) else []
-
-
 class UnexpectedPayload(ValueError):
     """Discogs answered with a document this cannot read.
 
@@ -192,13 +176,13 @@ def _required_listing(value: Any, field: str) -> list[Any]:
 
 
 def _primary_artist(release: dict[str, Any]) -> str:
-    names = (_fields(a).get("name") or "" for a in _listed(release.get("artists")))
+    names = (as_object(a).get("name") or "" for a in as_array(release.get("artists")))
     return _normalize_artist(", ".join(n for n in names if n))
 
 
 def _cover_image(release: dict[str, Any]) -> str | None:
-    for image in _listed(release.get("images")):
-        uri = _fields(image).get("uri")
+    for image in as_array(release.get("images")):
+        uri = as_object(image).get("uri")
         if uri:
             return cast("str", uri)
     return None
@@ -211,7 +195,7 @@ def _track_artists(track: dict[str, Any]) -> list[str]:
     compilation — and absent on a record by one artist, where the release
     credit is already right.
     """
-    names = (_fields(a).get("name") or "" for a in _listed(track.get("artists")))
+    names = (as_object(a).get("name") or "" for a in as_array(track.get("artists")))
     return [_normalize_artist(name) for name in names if name]
 
 
@@ -219,13 +203,13 @@ def _raw_tracklist(release: dict[str, Any]) -> list[dict[str, Any]]:
     """Pull the fields ``build_tracks`` consumes."""
     return [
         {
-            "position": _fields(t).get("position", ""),
-            "title": _fields(t).get("title", ""),
-            "duration": _fields(t).get("duration", ""),
-            "credits": _credits(_fields(t).get("extraartists")),
-            "artists": _track_artists(_fields(t)),
+            "position": as_object(t).get("position", ""),
+            "title": as_object(t).get("title", ""),
+            "duration": as_object(t).get("duration", ""),
+            "credits": _credits(as_object(t).get("extraartists")),
+            "artists": _track_artists(as_object(t)),
         }
-        for t in _listed(release.get("tracklist"))
+        for t in as_array(release.get("tracklist"))
     ]
 
 
@@ -237,12 +221,12 @@ def _formats_are_vinyl(formats: Any) -> bool:
     sides, often no durations) that leave the timing model without what it
     depends on.
     """
-    return any(_fields(f).get("name") == "Vinyl" for f in _listed(formats))
+    return any(as_object(f).get("name") == "Vinyl" for f in as_array(formats))
 
 
 def _names(value: Any) -> tuple[str, ...]:
     """The strings of a JSON array of them, in order, without the blanks."""
-    stripped = (item.strip() for item in _listed(value) if isinstance(item, str))
+    stripped = (item.strip() for item in as_array(value) if isinstance(item, str))
     return tuple(item for item in stripped if item)
 
 
@@ -288,8 +272,8 @@ def _credits(value: Any) -> tuple[Credit, ...]:
     to scan a string for it.
     """
     found: list[Credit] = []
-    for entry in _listed(value):
-        fields = _fields(entry)
+    for entry in as_array(value):
+        fields = as_object(entry)
         # The same-name suffix is Discogs bookkeeping, and a fact naming
         # "Mick Jones (2)" puts it on a panel someone reads.
         name = _normalize_artist((fields.get("name") or "").strip())
@@ -307,8 +291,8 @@ def _credits(value: Any) -> tuple[Credit, ...]:
 def _companies(value: Any) -> tuple[Company, ...]:
     """The businesses a release names, and what each of them did."""
     found: list[Company] = []
-    for entry in _listed(value):
-        fields = _fields(entry)
+    for entry in as_array(value):
+        fields = as_object(entry)
         company_id = fields.get("id")
         name = (fields.get("name") or "").strip()
         role = (fields.get("entity_type_name") or "").strip()
@@ -476,7 +460,7 @@ class _Api:
                 await asyncio.sleep(self._retry_after_s(response))
                 continue
             response.raise_for_status()
-            return _fields(response.json())
+            return as_object(response.json())
 
     async def _wait_for_a_slot(self) -> None:
         now = time.monotonic()
@@ -534,7 +518,7 @@ async def _release_if_new(
     listing entry, so a CD costs nothing: the tracklist a release is wanted
     for is the request, and the listing carries no tracklist.
     """
-    info = _fields(item.get("basic_information"))
+    info = as_object(item.get("basic_information"))
     release_id = info.get("id")
     if not isinstance(release_id, int):
         raise UnexpectedPayload("a listed release has no ID")
@@ -567,8 +551,8 @@ async def _every_page(api: _Api, username: str) -> AsyncIterator[dict[str, Any]]
     while True:
         payload = await api.collection_page(username, page=page, newest_first=False)
         for item in _required_listing(payload.get("releases"), "the collection page"):
-            yield _fields(item)
-        pages = _fields(payload.get("pagination")).get("pages") or 1
+            yield as_object(item)
+        pages = as_object(payload.get("pagination")).get("pages") or 1
         if page >= int(pages):
             return
         page += 1
@@ -578,7 +562,7 @@ async def _newest_page(api: _Api, username: str) -> list[dict[str, Any]]:
     """The newest page of a user's collection, sorted by when it was added."""
     payload = await api.collection_page(username, page=1, newest_first=True)
     listing = _required_listing(payload.get("releases"), "the collection page")
-    return [_fields(item) for item in listing]
+    return [as_object(item) for item in listing]
 
 
 async def fetch_collection(
@@ -707,13 +691,7 @@ async def load_or_fetch_collection(
         stale = load_cache(config.cache_path, float("inf"), config.usernames)
         if stale is None:
             raise
-        journal.write(
-            entries.CollectionCacheStale(
-                releases=len(stale),
-                error=repr(error),
-                traceback=traceback.format_exc(),
-            )
-        )
+        journal.write(entries.CollectionCacheStale.of(error, releases=len(stale)))
         return AsPublished(stale)
     save_cache(config.cache_path, releases, config.usernames)
     return AsPublished(releases)

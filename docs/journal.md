@@ -180,7 +180,7 @@ sample 0 is not `t=0`. Align with that entry rather than assuming a zero offset.
 | `session.started`                         | info    | `schema`, `version`, `started_at`, `config` (secrets omitted), `wav`, `previous` |
 | `session.running`                         | info    | `state`                                                                          |
 | `session.stopped`                         | info    | `reason`                                                                         |
-| `session.signal`                          | info    | `signum`, `action`                                                               |
+| `session.signal`                          | info    | `signum`                                                                         |
 | `journal.held`                            | debug   | —                                                                                |
 | `journal.continued`                       | debug   | `reason`, `side`                                                                 |
 | `journal.split`                           | info    | `path`, `reason`                                                                 |
@@ -294,7 +294,7 @@ misplaced needle.
 | `playhead.reset`                                        | debug          | —                                                                                                   |
 | `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                                                 |
 | `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                                             |
-| `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path`                                                                                              |
+| `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path`, `error`                                                                                     |
 
 `duration_source` is `tracklist`, `fingerprint` (seeded from the identification)
 or `none`. Which one was in force decides whether the verify bands, near-end gap
@@ -313,18 +313,18 @@ record is ACR measuring its offsets against a different edit.
 
 ### Collection
 
-| kind                          | level   | payload                                                       |
-| ----------------------------- | ------- | ------------------------------------------------------------- |
-| `collection.release`          | debug   | `discogs_id`, `artist`, `title`, `tracklist[]`, `cover_image` |
-| `collection.fetched`          | info    | `releases`                                                    |
-| `collection.fetch_requested`  | info    | `signum`                                                      |
-| `collection.fetch_failed`     | warning | `error`                                                       |
-| `collection.additions`        | info    | `added`, `releases[]`                                         |
-| `collection.no_additions`     | info    | —                                                             |
-| `collection.additions_failed` | warning | `error`                                                       |
-| `collection.awaiting_new`     | info    | `artist`, `title`                                             |
-| `collection.cache_unwritable` | warning | `path`, `error`                                               |
-| `collection.cache_stale`      | warning | `releases`, `error`                                           |
+| kind                          | level   | payload                                                                                                   |
+| ----------------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
+| `collection.release`          | debug   | `discogs_id`, `artist`, `title`, `tracklist[]`, `cover_image`, `genres`, `styles`, `date_added`, `rating` |
+| `collection.fetched`          | info    | `releases`                                                                                                |
+| `collection.fetch_requested`  | info    | `signum`                                                                                                  |
+| `collection.fetch_failed`     | warning | `error`                                                                                                   |
+| `collection.additions`        | info    | `added`, `releases[]`                                                                                     |
+| `collection.no_additions`     | info    | —                                                                                                         |
+| `collection.additions_failed` | warning | `error`                                                                                                   |
+| `collection.awaiting_new`     | info    | `artist`, `title`                                                                                         |
+| `collection.cache_unwritable` | warning | `path`, `error`                                                                                           |
+| `collection.cache_stale`      | warning | `releases`, `error`                                                                                       |
 
 `collection.release` is written once per release per session, the first time one
 is matched. Which tracklist was in force decides the timing model, and a Discogs
@@ -344,7 +344,7 @@ without reaching Discogs.
 | `eink.painted`                             | debug   | `screen`, `refresh`, `woke`, `cause`                                                                                           |
 | `eink.standing`                            | debug   | `screen`, `hold_s`                                                                                                             |
 | `eink.slept`                               | debug   | —                                                                                                                              |
-| `eink.render_failed` / `eink.panel_failed` | error   | `error`                                                                                                                        |
+| `eink.render_failed` / `eink.panel_failed` | error   | `error`, `action` (panel only)                                                                                                 |
 | `eink.unshaped_text`                       | warning | —                                                                                                                              |
 | `eink.cs_unparkable`                       | debug   | —                                                                                                                              |
 | `eink.close_skipped`                       | warning | `waited_s`                                                                                                                     |

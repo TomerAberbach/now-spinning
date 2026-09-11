@@ -41,17 +41,14 @@ def build_tracks(raw_tracklist: list[dict[str, Any]]) -> tuple[Track, ...]:
     position) are skipped.
     """
     tracks: list[Track] = []
-    index = 0
     for entry in raw_tracklist:
         position = (entry.get("position") or "").strip()
         title = (entry.get("title") or "").strip()
         if not position:
             continue
-        index += 1
         tracks.append(
             Track(
                 position=position,
-                index=index,
                 title=title,
                 duration_ms=parse_duration_ms(entry.get("duration")),
                 artists=tuple(entry.get("artists") or ()),

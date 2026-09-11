@@ -17,16 +17,16 @@ MARBLED = Release(
     title="Marbled",
     artist="Abhi the Nomad",
     tracks=(
-        Track("A1", 1, "Mama Bling", 221_000),
-        Track("B1", 2, "Sex n' Drugs", 195_000),
-        Track("C1", 3, "Somedays", 204_000),
+        Track("A1", "Mama Bling", 221_000),
+        Track("B1", "Sex n' Drugs", 195_000),
+        Track("C1", "Somedays", 204_000),
     ),
 )
 UNTOLD = Release(
     discogs_id=2,
     title="Untold",
     artist="Sault",
-    tracks=(Track("A1", 1, "Wildfires", 180_000),),
+    tracks=(Track("A1", "Wildfires", 180_000),),
 )
 # Several tracks to a side, so a re-drop can land ahead of or behind where
 # the needle left off.
@@ -35,9 +35,9 @@ LONG_SIDE = Release(
     title="Long Side",
     artist="A Band",
     tracks=(
-        Track("A1", 1, "One", 200_000),
-        Track("A2", 2, "Two", 200_000),
-        Track("A3", 3, "Three", 200_000),
+        Track("A1", "One", 200_000),
+        Track("A2", "Two", 200_000),
+        Track("A3", "Three", 200_000),
     ),
 )
 # A CD-style tracklist: bare numbers, so no side letters to compare.
@@ -45,7 +45,7 @@ SIDELESS = Release(
     discogs_id=3,
     title="Nothing",
     artist="Nobody",
-    tracks=(Track("1", 1, "One", 100_000), Track("2", 2, "Two", 100_000)),
+    tracks=(Track("1", "One", 100_000), Track("2", "Two", 100_000)),
 )
 
 

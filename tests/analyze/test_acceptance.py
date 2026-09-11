@@ -15,8 +15,8 @@ RELEASE = Release(
     title="Album",
     artist="Artist",
     tracks=(
-        Track(position="A1", index=1, title="One", duration_ms=200_000),
-        Track(position="A2", index=2, title="Two", duration_ms=200_000),
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=200_000),
     ),
 )
 IDENT = Identification(

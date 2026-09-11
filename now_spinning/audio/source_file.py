@@ -13,7 +13,7 @@ import wave
 
 import numpy as np
 
-from . import Pcm, frames_for
+from . import Pcm
 from .capture import AudioSource
 
 
@@ -51,16 +51,6 @@ class FileSource(AudioSource):
             self._start_time = None
 
     @property
-    def stalled(self) -> bool:
-        """A file always delivers; it runs out instead."""
-        return False
-
-    @property
-    def dropped_blocks(self) -> int:
-        """Nothing to drop: the audio is already in memory."""
-        return 0
-
-    @property
     def finished(self) -> bool:
         """True once the virtual playhead has passed the end (no-loop only)."""
         with self._lock:
@@ -93,6 +83,3 @@ class FileSource(AudioSource):
             # vstack/pad are freshly allocated; copy only the plain-slice case below.
             return np.vstack([pad, window]) if window.size else pad
         return window.copy()
-
-    def read_seconds(self, seconds: float) -> Pcm:
-        return self.read_latest(frames_for(seconds, self.sample_rate))

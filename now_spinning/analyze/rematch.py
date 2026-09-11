@@ -25,7 +25,6 @@ collection the inter-track gap that design exists to protect.
 from __future__ import annotations
 
 import asyncio
-import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -140,13 +139,7 @@ class HeldIdentification:
         except Exception as error:
             # A failed match costs one release its name. Left to propagate it
             # would come out of the analysis loop and take the session down.
-            journal.write(
-                entries.WorkFailed(
-                    work="rematch",
-                    error=repr(error),
-                    traceback="".join(traceback.format_exception(error)),
-                )
-            )
+            journal.write(entries.WorkFailed.of(error, work="rematch"))
             return None
         if resolution is None:
             return None

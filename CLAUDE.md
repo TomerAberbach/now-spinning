@@ -108,6 +108,8 @@ now_spinning/
                      # discogs.py is the Discogs API alone (fetch/cache), and knows
                      #   nothing about matching + tracklist.py (parse positions/durations)
                      # + release.py (Release/Track, what a collection holds)
+                     # + places.py (where a company is, geocoded once and
+                     #   cached, for the facts that name a distance)
   journal/           # the session journal (see docs/journal.md): entries.py (one
                      # frozen dataclass per kind, each with its log level and
                      # its terminal rendering) + writer.py (Journal: one open
@@ -138,6 +140,12 @@ now_spinning/
                      # + spans.py (DurationObserver: the track being timed toward
                      #   an observed duration, and which anchors are trusted.
                      #   Album says which moment is which; the span holds it)
+                     # + settling.py (SettlingPlayhead: the readings a match
+                     #   could still be, held until a track only one of them
+                     #   has settles it)
+                     # + resolve.py (where identification meets the collection:
+                     #   the fuzzy match, run off the loop, and the only place
+                     #   the two are composed)
                      # + rematch.py (HeldIdentification: the one unrecognized
                      #   identification kept back for a collection that might
                      #   yet grow into it)
@@ -148,12 +156,15 @@ now_spinning/
   facts/             # what a side can end with, ranked: fact.py (Fact, Shape,
                      # Group and the Context a shape reads), titles.py (which
                      # titles count as the same piece, at two bars), and a
-                     # module per group holding its shapes (played.py, ahead.py)
+                     # module per group holding its shapes (played.py, ahead.py,
+                     # record.py, shelf.py, archive.py)
                      # + __init__.py (the catalog and the ranking, the whole
                      # surface a caller sees). Pure, like recommend.py: it
                      # reads no file, no clock and no collection, so a catalog
                      # can be run over a real shelf offline (scripts/facts.py)
   notify/            # sinks.py (EventSink ABC + dispatcher)
+                     # + facts.py (CollectionFactFinder: the shelf, the archive
+                     #   and the places a shape reads, gathered off the loop)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
                      # + recommend.py (the Recommender ABC and the one that
                      #   ranks a shelf against a history. Not a sink: the
@@ -164,7 +175,8 @@ now_spinning/
                      # against the journals. files.py (where a line goes and how
                      # it gets there) + sink.py (the EventSink that assembles a
                      # listen across the events and appends it) + suggestions.py
-                     # (the line a suggestion leaves) + reader.py (the archive as
+                     # (the line a suggestion leaves) + facts.py (the line a
+                     # fact leaves, and what it was) + reader.py (the archive as
                      # the questions asked of it: when each record was last
                      # played, and how far back the account goes). The format is
                      # the package's business, and a caller receives neither a
@@ -323,8 +335,8 @@ docs/                # everything readme.md's "Docs" section links out to:
   and comes from `scripts/facts.py --rates` over a real shelf, so re-run it when
   the catalog or the collection changes.
 - **The history is the archive; the journals are the account of one session**
-  (`notify/history.py`, and docs/history.md). A journal records how a session
-  was decided, costs hundreds of kilobytes a record, and is deleted once
+  (`notify/history/`, and docs/history.md). A journal records how a session was
+  decided, costs hundreds of kilobytes a record, and is deleted once
   `max_sessions` newer ones exist. The history records what was listened to,
   costs ~300 bytes a track, and is never pruned, because it is what the
   analytics are of. The sink appends and fsyncs a line at a time, so a pulled

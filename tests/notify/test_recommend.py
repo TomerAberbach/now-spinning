@@ -17,7 +17,7 @@ JAZZ = Release(
     discogs_id=1,
     title="Kind Of Blue",
     artist="Miles Davis",
-    tracks=(Track("A1", 1, "So What", 200_000),),
+    tracks=(Track("A1", "So What", 200_000),),
     genres=("Jazz",),
     styles=("Modal",),
 )
@@ -25,7 +25,7 @@ MORE_JAZZ = Release(
     discogs_id=2,
     title="Chet Baker Sings",
     artist="Chet Baker",
-    tracks=(Track("A1", 1, "Let's Get Lost", 200_000),),
+    tracks=(Track("A1", "Let's Get Lost", 200_000),),
     genres=("Jazz",),
     styles=("Modal",),
 )
@@ -33,7 +33,7 @@ ROCK = Release(
     discogs_id=3,
     title="Light Me Up",
     artist="The Pretty Reckless",
-    tracks=(Track("A1", 1, "My Medicine", 200_000),),
+    tracks=(Track("A1", "My Medicine", 200_000),),
     genres=("Rock",),
 )
 

@@ -7,10 +7,10 @@ from now_spinning.identify.identification import Identification
 
 def _release() -> Release:
     tracks = (
-        Track("A1", 1, "Speak to Me", 67000),
-        Track("A2", 2, "Breathe (In the Air)", 163000),
-        Track("A3", 3, "On the Run", 216000),
-        Track("B1", 4, "Money", 382000),
+        Track("A1", "Speak to Me", 67000),
+        Track("A2", "Breathe (In the Air)", 163000),
+        Track("A3", "On the Run", 216000),
+        Track("B1", "Money", 382000),
     )
     return Release(
         discogs_id=123456,
@@ -25,7 +25,7 @@ def _collection() -> InMemoryCollection:
         discogs_id=999,
         title="Abbey Road",
         artist="The Beatles",
-        tracks=(Track("A1", 1, "Come Together", 259000),),
+        tracks=(Track("A1", "Come Together", 259000),),
     )
     return InMemoryCollection([_release(), other])
 
@@ -100,10 +100,10 @@ def _at(collection: InMemoryCollection, position: str) -> TrackRef:
 
 def _submarine(durations: bool = False) -> InMemoryCollection:
     tracks = (
-        Track("A1", 1, "Stuck On The Puzzle (Intro)", 55000 if durations else None),
-        Track("A2", 2, "Hiding Tonight", 220000 if durations else None),
-        Track("B5", 5, "Stuck On The Puzzle", 201000 if durations else None),
-        Track("B6", 6, "Piledriver Waltz", 205000 if durations else None),
+        Track("A1", "Stuck On The Puzzle (Intro)", 55000 if durations else None),
+        Track("A2", "Hiding Tonight", 220000 if durations else None),
+        Track("B5", "Stuck On The Puzzle", 201000 if durations else None),
+        Track("B6", "Piledriver Waltz", 205000 if durations else None),
     )
     return InMemoryCollection(
         [
@@ -191,45 +191,37 @@ def test_duration_evidence_beats_the_context_hint() -> None:
     assert matches[0].track.position == "A1"
 
 
-def _ghibli():
-    tracks = (
-        Track("C3", 8, "Howl’s Moving Castle", None),
-        Track("D1", 9, "Spirited Away", None),
-        Track("D2", 10, "My Neighbor Totoro", None),
-    )
-    return InMemoryCollection(
-        [
-            Release(
-                discogs_id=35860810,
-                title="A Symphonic Celebration",
-                artist="Joe Hisaishi, Royal Philharmonic Orchestra",
-                tracks=tracks,
-            )
-        ]
-    )
-
-
-def test_a_credited_source_work_matches_the_compilation_track() -> None:
-    # The identification names the cue; the compilation lists the film it comes from.
-    matches = _ghibli().match(
-        _ident(
-            "Joe Hisaishi, Royal Philharmonic Orchestra",
+@pytest.mark.parametrize(
+    "tracks,query,position",
+    [
+        pytest.param(
+            (
+                Track("C3", "Howl’s Moving Castle", None),
+                Track("D1", "Spirited Away", None),
+                Track("D2", "My Neighbor Totoro", None),
+            ),
             "One Summer's Day (The Name of Life) "
             "(Japanese Version / from 'Spirited Away')",
+            "D1",
+            # The credit set off by parentheses, beside a second qualifier.
+            id="parenthesized",
         ),
-        threshold=0.7,
-    )
-
-    assert matches
-    assert matches[0].track.position == "D1"
-
-
-def test_a_source_work_credited_after_a_dash_matches_too() -> None:
-    # The same credit, set off by a spaced dash rather than parentheses.
-    tracks = (
-        Track("A1", 1, "Nausicaä Of The Valley Of The Wind", None),
-        Track("A2", 2, "Kiki’s Delivery Service", None),
-    )
+        pytest.param(
+            (
+                Track("A1", "Nausicaä Of The Valley Of The Wind", None),
+                Track("A2", "Kiki’s Delivery Service", None),
+            ),
+            "The Legend of the Wind - from 'Nausicaä of the Valley of the Wind'",
+            "A1",
+            # The same credit, set off by a spaced dash.
+            id="after-a-dash",
+        ),
+    ],
+)
+def test_a_credited_source_work_matches_the_compilation_track(
+    tracks: tuple[Track, ...], query: str, position: str
+) -> None:
+    # The identification names the cue; the compilation lists the film it comes from.
     collection = InMemoryCollection(
         [
             Release(
@@ -242,53 +234,36 @@ def test_a_source_work_credited_after_a_dash_matches_too() -> None:
     )
 
     matches = collection.match(
-        _ident(
-            "Joe Hisaishi, Royal Philharmonic Orchestra",
-            "The Legend of the Wind - from 'Nausicaä of the Valley of the Wind'",
-        ),
-        threshold=0.7,
+        _ident("Joe Hisaishi, Royal Philharmonic Orchestra", query), threshold=0.7
     )
 
     assert matches
-    assert matches[0].track.position == "A1"
+    assert matches[0].track.position == position
 
 
-def test_a_dashed_venue_qualifier_is_not_a_source_work_either() -> None:
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Take Me Home - Live from Wembley",
+        "Take Me Home (Live from Wembley)",
+    ],
+    ids=["after-a-dash", "parenthesized"],
+)
+def test_a_venue_qualifier_is_not_a_source_work(query: str) -> None:
+    # "Live from Wembley" credits where the recording was made, in either
+    # spelling; only a qualifier that is itself the credit names a work.
     collection = InMemoryCollection(
         [
             Release(
                 discogs_id=1,
                 title="Live",
                 artist="A Band",
-                tracks=(Track("A1", 1, "Wembley", None),),
+                tracks=(Track("A1", "Wembley", None),),
             )
         ]
     )
 
-    matches = collection.match(
-        _ident("A Band", "Take Me Home - Live from Wembley"), threshold=0.7
-    )
-
-    assert not matches
-
-
-def test_a_venue_qualifier_is_not_a_source_work() -> None:
-    # "(Live from Wembley)" credits where the recording was made; only a
-    # qualifier that is itself the credit names a work.
-    collection = InMemoryCollection(
-        [
-            Release(
-                discogs_id=1,
-                title="Live",
-                artist="A Band",
-                tracks=(Track("A1", 1, "Wembley", None),),
-            )
-        ]
-    )
-
-    matches = collection.match(
-        _ident("A Band", "Take Me Home (Live from Wembley)"), threshold=0.7
-    )
+    matches = collection.match(_ident("A Band", query), threshold=0.7)
 
     assert not matches
 
@@ -299,9 +274,9 @@ def test_a_venue_qualifier_is_not_a_source_work() -> None:
 def _la_la_land() -> InMemoryCollection:
     # Discogs credits the composer; the identifier credits each cue's singers.
     tracks = (
-        Track("A1", 1, "Another Day Of Sun", None),
-        Track("A2", 2, "Someone In The Crowd", None),
-        Track("A6", 6, "City Of Stars", None),
+        Track("A1", "Another Day Of Sun", None),
+        Track("A2", "Someone In The Crowd", None),
+        Track("A6", "City Of Stars", None),
     )
     return InMemoryCollection(
         [
@@ -344,7 +319,7 @@ def test_artist_agreement_separates_releases_sharing_a_title() -> None:
         discogs_id=2,
         title="Covers",
         artist="A Tribute Band",
-        tracks=(Track("A1", 1, "Money", None),),
+        tracks=(Track("A1", "Money", None),),
     )
     collection = InMemoryCollection([covered, _release()])
 
@@ -364,13 +339,13 @@ def test_a_title_ties_its_own_spelling_without_parentheses() -> None:
         discogs_id=5179490,
         title="Night Train",
         artist="The Oscar Peterson Trio",
-        tracks=(Track("B3", 9, "I Got It Bad (And That Ain't Good)", None),),
+        tracks=(Track("B3", "I Got It Bad (And That Ain't Good)", None),),
     )
     ellington = Release(
         discogs_id=2226368,
         title="This Is Duke Ellington",
         artist="Duke Ellington",
-        tracks=(Track("C4", 14, "I Got It Bad And That Ain't Good", None),),
+        tracks=(Track("C4", "I Got It Bad And That Ain't Good", None),),
     )
     collection = InMemoryCollection([ellington, night_train])
 
@@ -399,8 +374,8 @@ def test_a_medley_matches_when_either_side_names_one_part() -> None:
                 title="La La Land (Original Motion Picture Soundtrack)",
                 artist="Justin Hurwitz",
                 tracks=(
-                    Track("B4", 4, "Engagement Party", None),
-                    Track("B6", 6, "Epilogue / The End", None),
+                    Track("B4", "Engagement Party", None),
+                    Track("B6", "Epilogue / The End", None),
                 ),
             )
         ]
@@ -429,7 +404,7 @@ def test_a_slash_inside_a_word_does_not_split_a_title() -> None:
                 discogs_id=5,
                 title="Singles",
                 artist="A Band",
-                tracks=(Track("A1", 1, "9/11", None),),
+                tracks=(Track("A1", "9/11", None),),
             )
         ]
     )
@@ -437,79 +412,66 @@ def test_a_slash_inside_a_word_does_not_split_a_title() -> None:
     assert collection.match(_ident("A Band", "11"), threshold=0.7) == ()
 
 
-def test_a_typographic_apostrophe_matches_an_ascii_one() -> None:
+@pytest.mark.parametrize(
+    "credited,listed,query_artist,query_title",
+    [
+        pytest.param(
+            "Justin Hurwitz",
+            "Herman's Habit",
+            "Justin Hurwitz",
+            "Herman’s Habit",
+            # On a short title the quote alone cost 0.07 of similarity.
+            id="in-the-title",
+        ),
+        pytest.param(
+            "Sinead O'Connor",
+            "Troy",
+            "Sinead O’Connor",
+            "Troy",
+            # A credit is written either way too, and the title is exact
+            # here, so the quote is all that could keep the two apart.
+            id="in-the-artist",
+        ),
+    ],
+)
+def test_a_typographic_apostrophe_matches_an_ascii_one(
+    credited: str, listed: str, query_artist: str, query_title: str
+) -> None:
     # Discogs and the identifier each write a title with whichever quote
-    # their source preferred. On a short title the difference alone cost
-    # 0.07 of similarity, for a character nobody hears.
+    # their source preferred, for a character nobody hears.
     collection = InMemoryCollection(
         [
             Release(
                 discogs_id=6,
                 title="Soundtrack",
-                artist="Justin Hurwitz",
-                tracks=(Track("A5", 5, "Herman's Habit", None),),
+                artist=credited,
+                tracks=(Track("A5", listed, None),),
             )
         ]
     )
 
-    matches = collection.match(_ident("Justin Hurwitz", "Herman’s Habit"), 0.8)
+    matches = collection.match(_ident(query_artist, query_title), 0.8)
 
     assert matches
     assert matches[0].similarity == 1.0
 
 
-def test_a_typographic_apostrophe_matches_in_an_artist_too() -> None:
-    collection = InMemoryCollection(
-        [
-            Release(
-                discogs_id=7,
-                title="Album",
-                artist="Sinead O'Connor",
-                tracks=(Track("A1", 1, "Troy", None),),
-            )
-        ]
-    )
-
-    matches = collection.match(_ident("Sinead O’Connor", "Troy"), 0.8)
-
-    assert matches
-
-
-def test_a_trailing_qualifier_on_the_query_is_dropped_too() -> None:
-    # A real session: the identifier answered "The Faster the Treadmill (EP
-    # Version)" at confidence 100 against a tracklist's "The Faster The
-    # Treadmill...". A qualifier is stripped from a track title already, and
-    # either side may be the one carrying it.
-    collection = InMemoryCollection(
-        [
-            Release(
-                discogs_id=17542006,
-                title="Cool Is Just A Number",
-                artist="I Fight Dragons",
-                tracks=(Track("A3", 3, "The Faster The Treadmill...", None),),
-            )
-        ]
-    )
-
-    matches = collection.match(
-        _ident("I Fight Dragons", "The Faster the Treadmill (EP Version)"), 0.8
-    )
-
-    assert matches
-    assert matches[0].track.position == "A3"
-
-
 @pytest.mark.parametrize(
     "query,listed",
     [
+        ("The Faster the Treadmill (EP Version)", "The Faster The Treadmill..."),
         ("The Faster the Treadmill - EP Version", "The Faster The Treadmill..."),
         ("The Faster the Treadmill", "The Faster The Treadmill... - EP Version"),
     ],
-    ids=["on-the-query", "on-the-track"],
+    ids=[
+        # A real session: the identifier answered at confidence 100 against
+        # a tracklist that truncates the title before the qualifier.
+        "parenthesized-on-the-query",
+        "dashed-on-the-query",
+        "dashed-on-the-track",
+    ],
 )
-def test_a_dashed_qualifier_is_a_qualifier_on_either_side(
-    query: str, listed: str
-) -> None:
+def test_a_qualifier_is_dropped_on_either_side(query: str, listed: str) -> None:
     # One grammar for a qualifier, wherever it is read: a spaced dash sets
     # one off like parentheses do, so the relaxed pass drops it from a query
     # and a tracklist title answers to its base without it.
@@ -519,7 +481,7 @@ def test_a_dashed_qualifier_is_a_qualifier_on_either_side(
                 discogs_id=17542006,
                 title="Cool Is Just A Number",
                 artist="I Fight Dragons",
-                tracks=(Track("A3", 3, listed, None),),
+                tracks=(Track("A3", listed, None),),
             )
         ]
     )
@@ -541,8 +503,8 @@ def _owned_twice() -> InMemoryCollection:
         title="Cool Is Just A Number",
         artist="I Fight Dragons",
         tracks=(
-            Track("A1", 1, "Power Up (Intro)", None),
-            Track("A2", 2, "Don't You?", None),
+            Track("A1", "Power Up (Intro)", None),
+            Track("A2", "Don't You?", None),
         ),
     )
     album = Release(
@@ -550,8 +512,8 @@ def _owned_twice() -> InMemoryCollection:
         title="KABOOM!",
         artist="I Fight Dragons",
         tracks=(
-            Track("A1", 1, "Fanfare", 30_000),
-            Track("B3", 11, "Don't You?", 225_000),
+            Track("A1", "Fanfare", 30_000),
+            Track("B3", "Don't You?", 225_000),
         ),
     )
     return InMemoryCollection([album, ep])
@@ -597,13 +559,13 @@ def test_a_duration_too_far_off_decides_nothing() -> None:
         discogs_id=8,
         title="Later",
         artist="A Band",
-        tracks=(Track("B2", 5, "Song", 400_000),),
+        tracks=(Track("B2", "Song", 400_000),),
     )
     b = Release(
         discogs_id=9,
         title="Earlier",
         artist="A Band",
-        tracks=(Track("A1", 1, "Song", 300_000),),
+        tracks=(Track("A1", "Song", 300_000),),
     )
     ident = Identification(
         title="Song",
@@ -641,8 +603,8 @@ def test_two_tracks_of_one_record_are_one_reading() -> None:
                 title="Sunshower",
                 artist="A Band",
                 tracks=(
-                    Track("A1", 1, "Summer With You", None),
-                    Track("B1", 2, "Summer With You (Live in L.A.)", None),
+                    Track("A1", "Summer With You", None),
+                    Track("B1", "Summer With You (Live in L.A.)", None),
                 ),
             )
         ]
@@ -664,7 +626,7 @@ def test_a_match_needing_the_qualifier_dropped_says_so() -> None:
                 discogs_id=11,
                 title="Cool Is Just A Number",
                 artist="I Fight Dragons",
-                tracks=(Track("A4", 4, "Money", None),),
+                tracks=(Track("A4", "Money", None),),
             )
         ]
     )
@@ -689,8 +651,8 @@ def test_a_track_is_matched_against_its_own_credit() -> None:
                 title="La La Land (Original Motion Picture Soundtrack)",
                 artist="Justin Hurwitz",
                 tracks=(
-                    Track("A1", 1, "Another Day Of Sun", None, ("La La Land Cast",)),
-                    Track("A5", 5, "Herman's Habit", None),
+                    Track("A1", "Another Day Of Sun", None, ("La La Land Cast",)),
+                    Track("A5", "Herman's Habit", None),
                 ),
             )
         ]
@@ -713,7 +675,7 @@ def test_a_track_credit_never_loses_to_the_release_credit() -> None:
         discogs_id=12,
         title="Album",
         artist="A Band",
-        tracks=(Track("A1", 1, "Song", None, ("A Guest",)),),
+        tracks=(Track("A1", "Song", None, ("A Guest",)),),
     )
 
     matches = InMemoryCollection([release]).match(_ident("A Band", "Song"), 0.8)
@@ -739,7 +701,7 @@ def test_a_credit_agrees_across_the_forms_a_catalogue_writes_it_in() -> None:
                     discogs_id=1,
                     title="Album",
                     artist=credited,
-                    tracks=(Track("A1", 1, "Song", 180000),),
+                    tracks=(Track("A1", "Song", 180000),),
                 )
             ]
         )

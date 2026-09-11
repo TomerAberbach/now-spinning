@@ -168,7 +168,6 @@ class JournalSegmenter:
         # How far into the side this file has got, so a re-drop is told from
         # the side being played again.
         self._track_index: int | None = None
-        self._named = False
         # A side played into the open file without ever being identified, so
         # the file is spoken for even though no release claims it.
         self._holds_unnamed = False
@@ -212,7 +211,7 @@ class JournalSegmenter:
         self._side = playing.side
         self._track_index = playing.track_index
         self._holds_unnamed = False
-        if not self._named:
+        if self._current is not None and not named(self._current):
             self._name_for(playing)
 
     def unidentified(self) -> None:
@@ -297,7 +296,6 @@ class JournalSegmenter:
         self._release_id = None
         self._side = None
         self._track_index = None
-        self._named = playing is not None
         self._holds_unnamed = playing is None
 
     def _name_for(self, playing: NamedRecord) -> None:
@@ -306,7 +304,6 @@ class JournalSegmenter:
             return
         self._current = path.with_name(f"{path.stem}-{slug(playing)}{path.suffix}")
         self._journal.rename(self._current)
-        self._named = True
         self._journal.write(entries.JournalNamed(path=self._current.name))
 
     def _path(self, at: datetime, playing: NamedRecord | None = None) -> Path:

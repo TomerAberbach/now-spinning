@@ -18,12 +18,13 @@ import base64
 import hashlib
 import hmac
 import time
-from typing import Any, cast
+from typing import Any
 
 import httpx2
 
 from .. import journal
 from ..config import IdentifyConfig
+from ..files import as_object
 from ..http import OwnedClient
 from ..journal import entries
 from .identification import (
@@ -84,11 +85,6 @@ def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
     return base64.b64encode(digest).decode("ascii")
 
 
-def _fields(value: Any) -> dict[str, Any]:
-    """A JSON object as one; anything else as empty."""
-    return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
-
-
 def status_code(payload: dict[str, Any]) -> int | None:
     """The status code ACR answered with, or ``None`` if it sent none.
 
@@ -122,8 +118,7 @@ def _audio_rejection(payload: dict[str, Any]) -> int | None:
     Distinct from a no-match: nothing was wrong with the request, and the
     answer is about this clip rather than about the recording it holds.
     """
-    status: dict[str, Any] = payload.get("status") or {}
-    code = status.get("code")
+    code = status_code(payload)
     return code if code in _AUDIO_REJECTED else None
 
 
@@ -135,7 +130,7 @@ def _recording(music: dict[str, Any]) -> Identification:
     return Identification(
         title=(music.get("title") or "").strip(),
         artist=artist,
-        album=_fields(music.get("album")).get("name"),
+        album=as_object(music.get("album")).get("name"),
         fingerprint_id=music.get("acrid"),
         duration_ms=music.get("duration_ms"),
         play_offset_ms=music.get("play_offset_ms"),
@@ -156,8 +151,7 @@ def parse_response(payload: dict[str, Any]) -> tuple[Identification, ...]:
     one that resolves to a release must be carried forward whole rather
     than folded into the top-ranked one's timing.
     """
-    status: dict[str, Any] = payload.get("status") or {}
-    if status.get("code") != _SUCCESS:
+    if status_code(payload) != _SUCCESS:
         return ()
 
     metadata: dict[str, Any] = payload.get("metadata") or {}

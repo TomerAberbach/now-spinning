@@ -1,14 +1,15 @@
 """Gap webhook suppression: spurious gaps are silent, real gaps are emitted."""
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 from now_spinning import journal
-from now_spinning.analyze.album import collection_resolver
 from now_spinning.analyze.playhead import NowPlaying, Playhead
+from now_spinning.analyze.resolve import collection_resolver
 from now_spinning.analyze.turntable import TurntableState
 from now_spinning.collection.collection import InMemoryCollection, Match
 from now_spinning.collection.durations import DurationCache
@@ -35,8 +36,8 @@ RELEASE = Release(
     title="Album",
     artist="Artist",
     tracks=(
-        Track(position="A1", index=1, title="One", duration_ms=200_000),
-        Track(position="A2", index=2, title="Two", duration_ms=200_000),
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=200_000),
     ),
 )
 IDENT = Identification(
@@ -63,13 +64,20 @@ def pending(t: AlbumUnderTest) -> PendingIdentify:
     return t.identify.pending
 
 
-async def seeded_album() -> AlbumUnderTest:
-    t = fakes.album()
-    t.playhead.seed(
-        (Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),),
-        IDENT,
-        now=0.0,
-    )
+def first_track_of(release: Release) -> Match:
+    """A match on the release's first track."""
+    return Match(release=release, track=release.tracks[0], similarity=0.9)
+
+
+async def seeded_album(
+    *,
+    release: Release = RELEASE,
+    match: Match | None = None,
+    wall_clock: Callable[[], datetime] | None = None,
+) -> AlbumUnderTest:
+    """An album mid-track, its playhead seeded on the release's first track."""
+    t = fakes.album(match=match, wall_clock=wall_clock)
+    t.playhead.seed((first_track_of(release),), IDENT, now=0.0)
     await _already_playing(t)
     return t
 
@@ -681,28 +689,6 @@ async def test_a_local_advance_measures_the_track_without_the_gap_after_it(
     assert cache.observed_ms(1, "A1") == 199_000
 
 
-async def test_drifted_reseed_disqualifies_the_observation(tmp_path: Path) -> None:
-    cache = DurationCache(tmp_path / "durations.json")
-    t = await unseeded_album(replace(IDENT, play_offset_ms=12_000), durations=cache)
-    t.identify.schedule(0.0, "needle_down")
-    await poll_identify(t, 12.0)  # seeds track One, started at 0
-
-    # A same-track re-seed whose offset moves the start anchor far (a capped
-    # or wrong-edit offset): nothing this span measures can be believed.
-    t.identifier.ident = replace(IDENT, play_offset_ms=10_000)
-    t.identify.schedule(100.0, "overrun", delay=0.0)
-    await poll_identify(t, 100.0)  # anchor would move to 90
-
-    t.identifier.ident = replace(IDENT, title="Two", play_offset_ms=0)
-    t.collection.answer = (
-        Match(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
-    )
-    t.identify.schedule(205.0, "overrun", delay=0.0)
-    await poll_identify(t, 205.0)
-
-    assert cache.observed_ms(1, "A1") is None
-
-
 async def test_run_out_blip_reverting_to_playing_emits_nothing() -> None:
     t = await seeded_album()
 
@@ -930,8 +916,8 @@ _LA_LA_LAND = Release(
     title="La La Land (Original Motion Picture Soundtrack)",
     artist="Justin Hurwitz",
     tracks=(
-        Track("A1", 1, "Another Day Of Sun", None),
-        Track("A6", 6, "City Of Stars", None),
+        Track("A1", "Another Day Of Sun", None),
+        Track("A6", "City Of Stars", None),
     ),
 )
 
@@ -982,13 +968,13 @@ async def test_candidates_matching_different_records_are_separated_by_credit() -
         discogs_id=5179490,
         title="Night Train",
         artist="The Oscar Peterson Trio",
-        tracks=(Track("B4", 10, "Band Call", None),),
+        tracks=(Track("B4", "Band Call", None),),
     )
     ellington = Release(
         discogs_id=2226368,
         title="This Is Duke Ellington",
         artist="Duke Ellington",
-        tracks=(Track("D2", 17, "Caravan", None),),
+        tracks=(Track("D2", "Caravan", None),),
     )
     resolve = collection_resolver(
         InMemoryCollection([ellington, night_train]), Config()
@@ -1015,8 +1001,8 @@ _UNTIMED_LAST = Release(
     title="EP",
     artist="Artist",
     tracks=(
-        Track(position="A1", index=1, title="One", duration_ms=200_000),
-        Track(position="A2", index=2, title="Two", duration_ms=None),
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=None),
     ),
 )
 
@@ -1026,35 +1012,15 @@ async def test_advancing_onto_the_last_track_does_not_end_the_side() -> None:
     # the playhead onto A7 — the side's last track, and duration-less — and
     # the held gap was then reported against a playhead that had already
     # moved. The panel showed "end of side" until the next track drew over it.
-    t = fakes.album(
-        match=Match(
-            release=_UNTIMED_LAST, track=_UNTIMED_LAST.tracks[0], similarity=0.9
-        )
-    )
-    async with t.album:
-        await transition_at(t, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=0.0)
-        await transition_at(
-            t, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=0.0
-        )
-        t.playhead.seed(
-            (
-                Match(
-                    release=_UNTIMED_LAST, track=_UNTIMED_LAST.tracks[0], similarity=0.9
-                ),
-            ),
-            IDENT,
-            now=0.0,
-        )
-        t.sink.sent.clear()
-        t.sink.received.clear()
+    t = await seeded_album(release=_UNTIMED_LAST, match=first_track_of(_UNTIMED_LAST))
 
-        # The first track plays out, and the resume steps onto the last one.
-        await gap_at(t, now=199.0)
-        await resume_at(t, now=203.0)
+    # The first track plays out, and the resume steps onto the last one.
+    await gap_at(t, now=199.0)
+    await resume_at(t, now=203.0)
 
-        endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
-        assert endings
-        assert [e.side_ended for e in endings] == [False]
+    endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
+    assert endings
+    assert [e.side_ended for e in endings] == [False]
 
 
 async def test_a_held_gap_is_reported_as_of_when_the_track_ended() -> None:
@@ -1064,29 +1030,15 @@ async def test_a_held_gap_is_reported_as_of_when_the_track_ended() -> None:
     ended_at = datetime(2026, 8, 8, 1, 0, 0, tzinfo=UTC)
     settled_at = datetime(2026, 8, 8, 1, 0, 24, tzinfo=UTC)
     clock = SimpleNamespace(now=ended_at)
-    t = fakes.album(
-        match=Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
-        wall_clock=lambda: clock.now,
-    )
-    async with t.album:
-        await transition_at(t, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=0.0)
-        await transition_at(
-            t, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=0.0
-        )
-        t.playhead.seed(
-            (Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),),
-            IDENT,
-            now=0.0,
-        )
-        t.sink.received.clear()
+    t = await seeded_album(match=first_track_of(RELEASE), wall_clock=lambda: clock.now)
 
-        await gap_at(t, now=199.0)  # the track ends here
-        clock.now = settled_at
-        await resume_at(t, now=203.0)  # and only here is the gap proven real
+    await gap_at(t, now=199.0)  # the track ends here
+    clock.now = settled_at
+    await resume_at(t, now=203.0)  # and only here is the gap proven real
 
-        endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
-        assert endings
-        assert endings[0].occurred_at == ended_at
+    endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
+    assert endings
+    assert endings[0].occurred_at == ended_at
 
 
 async def test_a_held_resume_starts_the_track_when_the_music_came_back() -> None:
@@ -1118,38 +1070,28 @@ async def test_a_held_resume_starts_the_track_when_the_music_came_back() -> None
     assert [e.occurred_at for e in starts] == [music_at]
 
 
-async def test_a_seed_is_measured_to_the_attack_not_to_the_transition(
+async def test_a_seed_landing_in_the_quiet_keeps_its_anchor_and_is_measured(
     journal_file: Path,
 ) -> None:
-    # The machine reports a resume a debounce after the music starts, so
-    # measuring to the transition would overstate every distance by it.
+    # A real session: the play offset put A2's start 2.6 s into the silence
+    # the music resumed from. The anchor stands, because every moment the
+    # signal offers to correct it to is a threshold crossing that a soft
+    # attack reaches later than it begins. What the journal gains is the
+    # distance, measured to the attack the machine reports a debounce before
+    # the resume, so a record matching another edit can be seen.
     t = await unseeded_album(replace(IDENT, play_offset_ms=20_000))
 
     await gap_at(t, now=27.0)
     await resume_at(t, now=37.0, music_since=33.5)
     await poll_identify(t, 50.0)  # the offset puts the start at 30
 
+    assert tracked(t).started_at == 30.0
     seeded = [
         entry
         for path in sorted(journal_file.parent.glob("*.jsonl"))
         for entry in of_kind(path, "playhead.seeded")
     ]
     assert [entry.get("before_music_ms") for entry in seeded] == [3500]
-
-
-async def test_a_seed_landing_in_the_quiet_keeps_its_anchor_and_is_measured() -> None:
-    # A real session: the play offset put A2's start 2.6 s into the silence
-    # the music resumed from. The anchor stands, because every moment the
-    # signal offers to correct it to is a threshold crossing that a soft
-    # attack reaches later than it begins. What the journal gains is the
-    # distance, so a record matching another edit can be seen.
-    t = await unseeded_album(replace(IDENT, play_offset_ms=20_000))
-
-    await gap_at(t, now=27.0)
-    await resume_at(t, now=37.0)
-    await poll_identify(t, 50.0)  # the offset puts the start at 30
-
-    assert tracked(t).started_at == 30.0
 
 
 async def test_a_quiet_stretch_is_measured_only_against_its_own_playback(

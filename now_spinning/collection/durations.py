@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import traceback
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
@@ -136,11 +135,7 @@ class DurationCache:
         except OSError as error:
             if not self._unwritable:
                 journal.write(
-                    entries.DurationCacheUnwritable(
-                        path=str(self._path),
-                        error=repr(error),
-                        traceback=traceback.format_exc(),
-                    )
+                    entries.DurationCacheUnwritable.of(error, path=str(self._path))
                 )
             self._unwritable = True
             return

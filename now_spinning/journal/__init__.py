@@ -22,7 +22,6 @@ and ``segments.py``.
 
 from __future__ import annotations
 
-import logging
 import time
 from collections.abc import Callable, Hashable
 from datetime import UTC, datetime
@@ -40,7 +39,6 @@ _segments: JournalSegmenter | None = None
 
 __all__ = [
     "Elapsed",
-    "Journal",
     "close",
     "configure",
     "elapsed",
@@ -59,7 +57,6 @@ __all__ = [
 def configure(
     *,
     clock: Callable[[], float] = time.monotonic,
-    logger: logging.Logger | None = None,
 ) -> None:
     """Install a journal that renders to the log and writes no files.
 
@@ -70,7 +67,7 @@ def configure(
     """
     global _journal, _segments
     _journal.close()
-    _journal = Journal(clock=clock, logger=logger)
+    _journal = Journal(clock=clock)
     _segments = None
 
 

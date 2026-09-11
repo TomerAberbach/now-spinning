@@ -10,7 +10,7 @@ rank the shelf need it to be a shelf first.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from ..collection.release import Release
 from .fact import Context, Group, Shape, possessive
@@ -26,15 +26,6 @@ _TOGETHER = timedelta(days=7)
 # two records from the same era, and calling one of them the oldest invites
 # the reply that the other is the same age.
 _CLEAR_YEARS = 2
-
-
-def _added(release: Release) -> datetime | None:
-    if release.date_added is None:
-        return None
-    try:
-        return datetime.fromisoformat(release.date_added)
-    except ValueError:
-        return None
 
 
 def _made_in(release: Release) -> int | None:
@@ -91,13 +82,13 @@ def arrived_together(context: Context) -> str | None:
     Discogs shelf tenure predates the listening history, so this is the one
     shape here that may speak about a time before anything was watching.
     """
-    added = _added(context.release)
+    added = context.release.added_at
     if added is None:
         return None
     together = [
         release
         for release in context.others
-        if (other := _added(release)) is not None and abs(other - added) <= _TOGETHER
+        if (other := release.added_at) is not None and abs(other - added) <= _TOGETHER
     ]
     if len(together) != 1:
         return None

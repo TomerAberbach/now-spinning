@@ -41,22 +41,20 @@ class AudioSource(ABC):
     channels: int
 
     @property
-    @abstractmethod
     def finished(self) -> bool:
-        """True once a finite source is exhausted (always False live)."""
-        ...
+        """True once a finite source is exhausted; a live one never is."""
+        return False
 
     @property
-    @abstractmethod
     def stalled(self) -> bool:
         """True once the source has stopped delivering audio."""
-        ...
+        return False
 
     @property
-    @abstractmethod
     def dropped_blocks(self) -> int:
-        """Blocks the source has reported dropping (always 0 offline)."""
-        ...
+        """Blocks the source has reported dropping; a source that cannot
+        drop one answers none."""
+        return 0
 
     @abstractmethod
     def start(self) -> None: ...
@@ -69,10 +67,9 @@ class AudioSource(ABC):
         """Return the most recent ``frames`` samples (channels last)."""
         ...
 
-    @abstractmethod
     def read_seconds(self, seconds: float) -> Pcm:
         """Return the most recent ``seconds`` of audio (channels last)."""
-        ...
+        return self.read_latest(frames_for(seconds, self.sample_rate))
 
 
 class RingBuffer:
@@ -219,11 +216,6 @@ class DeviceCapture(AudioSource):
         self.accept_block(indata, overflowed=bool(status))
 
     @property
-    def finished(self) -> bool:
-        """A live device is never exhausted."""
-        return False
-
-    @property
     def dropped_blocks(self) -> int:
         return self._dropped_blocks
 
@@ -257,6 +249,3 @@ class DeviceCapture(AudioSource):
 
     def read_latest(self, frames: int) -> Pcm:
         return self._ring.read_latest(frames)
-
-    def read_seconds(self, seconds: float) -> Pcm:
-        return self._ring.read_latest(frames_for(seconds, self.sample_rate))

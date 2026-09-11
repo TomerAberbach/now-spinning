@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from ...files import replace_durably
 
 # The line format's version, carried on every line. Bumped only when a field
 # changes meaning. A new field is additive and a reader skips what it doesn't
@@ -59,15 +62,34 @@ def replace_line(path: Path, old: str, new: str) -> bool:
         lines[lines.index(old)] = new
     except ValueError:
         return False
-    temp = path.with_name(f"{path.name}.new")
-    with temp.open("w", encoding="utf-8") as handle:
-        handle.write("".join(f"{line}\n" for line in lines))
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temp, path)
-    directory = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    replace_durably(path, "".join(f"{line}\n" for line in lines))
     return True
+
+
+def lines(directory: Path) -> Iterator[dict[str, Any]]:
+    """Every line of every month, oldest first.
+
+    A line that will not parse is skipped rather than raised on: a pulled
+    plug leaves a torn last line, and the archive it sits at the end of is
+    still worth reading.
+    """
+    if not directory.is_dir():
+        return
+    for path in sorted(directory.glob("*.jsonl")):
+        for text in path.read_text(encoding="utf-8").splitlines():
+            try:
+                line = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(line, dict):
+                yield line
+
+
+def moment(value: Any) -> datetime | None:
+    """The instant a stamped field names, where it parses."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
