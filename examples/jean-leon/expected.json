@@ -1,0 +1,165 @@
+{
+  "events": [
+    {
+      "t": 0.8,
+      "event": "playback_started"
+    },
+    {
+      "t": 11.1,
+      "event": "track_started"
+    },
+    {
+      "t": 41.3,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Water & Oil"
+    },
+    {
+      "t": 235.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 235.4,
+      "event": "track_started"
+    },
+    {
+      "t": 235.4,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "Jean Leon"
+    },
+    {
+      "t": 406.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 406.7,
+      "event": "track_started"
+    },
+    {
+      "t": 406.7,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Girl From The Valley"
+    },
+    {
+      "t": 628.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 628.7,
+      "event": "track_started"
+    },
+    {
+      "t": 628.7,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "The Race"
+    },
+    {
+      "t": 855.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 855.9,
+      "event": "track_started"
+    },
+    {
+      "t": 855.9,
+      "event": "track_identified",
+      "track": "A5",
+      "title": "To Mama"
+    },
+    {
+      "t": 1047.6,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1051.6,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1080.0,
+      "event": "playback_started"
+    },
+    {
+      "t": 1091.8,
+      "event": "track_started"
+    },
+    {
+      "t": 1103.9,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Best I Can"
+    },
+    {
+      "t": 1285.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 1285.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1285.4,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "Time"
+    },
+    {
+      "t": 1536.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 1536.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1536.4,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "She Will"
+    },
+    {
+      "t": 1784.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 1784.0,
+      "event": "track_started"
+    },
+    {
+      "t": 1784.0,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Can't Without You"
+    },
+    {
+      "t": 1989.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 1989.0,
+      "event": "track_started"
+    },
+    {
+      "t": 1989.0,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "The End"
+    },
+    {
+      "t": 2076.6,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2080.6,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 12,
+  "final_state": "idle"
+}
