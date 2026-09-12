@@ -1,17 +1,23 @@
 """A release and its tracklist, as the collection holds them.
 
-Also how one is written down and read back — a release recorded in a journal
-or an example is still a release, and knowing the shape it takes on disk is
-this module's business rather than that of whatever holds the file.
+Also how one is written down and read back, in both shapes it takes on disk.
+A journal or an example records a release in the shape ``as_entry`` writes,
+which is a subset a person can scan. The collection cache records every
+field, in the shape ``as_cached`` writes. Each codec is a pair kept beside
+its inverse so a field added to one cannot be forgotten in the other, and
+both are here rather than with whatever holds the file, because a release
+recorded anywhere is still a release.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Any
+
+from ..files import as_array
 
 # A Discogs position is typically a side letter followed by a number ("A1",
 # "B12"), but vinyl also uses bare numbers, dotted forms ("1-1"), and CD-style
@@ -239,4 +245,84 @@ def from_entry(entry: dict[str, Any]) -> Release:
         styles=tuple(entry.get("styles") or ()),
         date_added=entry.get("date_added"),
         rating=entry.get("rating"),
+    )
+
+
+def as_cached(release: Release) -> dict[str, Any]:
+    """A release as the collection cache stores it: every field, JSON-shaped.
+
+    ``index`` and ``side`` are written with each track, for a person reading
+    the file. A ``Track`` derives its own and a ``Release`` numbers its own,
+    so neither is read back.
+    """
+    return {
+        "discogs_id": release.discogs_id,
+        "title": release.title,
+        "artist": release.artist,
+        "tracks": [
+            {
+                "position": track.position,
+                "title": track.title,
+                "duration_ms": track.duration_ms,
+                "artists": list(track.artists),
+                "credits": [asdict(credit) for credit in track.credits],
+                "index": track.index,
+                "side": track.side,
+            }
+            for track in release.tracks
+        ],
+        "cover_image": release.cover_image,
+        "genres": list(release.genres),
+        "styles": list(release.styles),
+        "date_added": release.date_added,
+        "rating": release.rating,
+        "year": release.year,
+        "original_year": release.original_year,
+        "country": release.country,
+        "companies": [asdict(company) for company in release.companies],
+        "credits": [asdict(credit) for credit in release.credits],
+    }
+
+
+def _credits_from_cached(listed: Any) -> tuple[Credit, ...]:
+    return tuple(
+        Credit(name=c["name"], role=c["role"], uncredited=c.get("uncredited", False))
+        for c in as_array(listed)
+    )
+
+
+def from_cached(data: dict[str, Any]) -> Release:
+    """The release a cache entry describes: the inverse of :func:`as_cached`.
+
+    A field the entry lacks is its default, so a cache written before the
+    field existed still loads rather than costing a whole collection fetch.
+    """
+    tracks = tuple(
+        Track(
+            position=t["position"],
+            title=t["title"],
+            duration_ms=t["duration_ms"],
+            artists=tuple(t.get("artists") or ()),
+            credits=_credits_from_cached(t.get("credits")),
+        )
+        for t in data["tracks"]
+    )
+    return Release(
+        discogs_id=data["discogs_id"],
+        title=data["title"],
+        artist=data["artist"],
+        tracks=tracks,
+        cover_image=data.get("cover_image"),
+        genres=tuple(data.get("genres") or ()),
+        styles=tuple(data.get("styles") or ()),
+        date_added=data.get("date_added"),
+        rating=data.get("rating"),
+        year=data.get("year"),
+        original_year=data.get("original_year"),
+        country=data.get("country"),
+        companies=tuple(
+            Company(discogs_id=c["discogs_id"], name=c["name"], role=c["role"])
+            for c in as_array(data.get("companies"))
+        ),
+        credits=_credits_from_cached(data.get("credits")),
     )

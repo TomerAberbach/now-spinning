@@ -17,9 +17,9 @@ match afterwards, because ties break by how close a track's duration sits to
 the identified recording's length: patching a match afterwards silently picks
 a different track.
 
-And what is written back to the collection cache is the raw fetched view,
-never the overlaid one. A measured duration cached there would return on the
-next startup looking like one Discogs published, and the report whose job is
+And what is written back to the store is the raw fetched view, never the
+overlaid one. A measured duration cached there would return on the next
+startup looking like one Discogs published, and the report whose job is
 spotting that disagreement would call it agreement.
 
 Held as one list and one view of it rather than as collections wrapped around
@@ -33,25 +33,27 @@ Two threads reach this. The analysis loop reads ``releases`` and
 thread of its own, and an observation is written on a worker. Every one of
 those crosses on a single attribute store, so a reader sees either the old
 value whole or the new one, never half of each. A rebuilt overlay is a new
-:class:`~.collection.InMemoryCollection` assigned in one store, rather than an
-edit of the one a match is scanning. Anything added here has to hold to that:
-compound updates need a lock, and there isn't one.
+tuple assigned in one store, rather than an edit of the one a match is
+scanning. Anything added here has to hold to that: compound updates need a
+lock, and there isn't one.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Self
 
 from .. import journal
 from ..config import DiscogsConfig
-from ..identify.identification import Identification
 from ..journal import entries
 from ..thread import to_thread
-from .collection import Collection, InMemoryCollection, Matches
+from .cache import ReleaseStore
+from .collection import Collection, Matches, Query
 from .durations import DurationCache
+from .matching import find
 from .release import Release, TrackRef
 from .source import ReleaseSource
 
@@ -70,10 +72,15 @@ class LiveCollection(Collection):
     """The shelf as a session uses it: kept current, and read through the
     durations sessions have measured.
 
-    ``source`` is where more releases come from, and a replay has none: it is
-    offline, and the collection is whatever the example fixed. With no source
-    nothing is fetched and a request for additions is refused, rather than
-    having a caller hold an identification for a fetch nobody makes.
+    ``source`` is where more releases come from and ``store`` is where a
+    fetch is kept for the next startup. A replay has neither: it is offline,
+    and the collection is whatever the example fixed. With no source nothing
+    is fetched and a request for additions is refused, rather than having a
+    caller hold an identification for a fetch nobody makes.
+
+    ``wall_clock`` stamps each observed duration with the moment it was
+    measured. It is handed in rather than read here so a replay's
+    observations are stamped from its own fixed clock.
     """
 
     def __init__(
@@ -81,13 +88,17 @@ class LiveCollection(Collection):
         releases: Sequence[Release],
         *,
         source: ReleaseSource | None,
+        store: ReleaseStore | None,
         durations: DurationCache,
         config: DiscogsConfig,
+        wall_clock: Callable[[], datetime],
     ):
         self._source = source
+        self._store = store
         self._durations = durations
         self._config = config
-        # The raw fetched view, which is what is written back to the cache.
+        self._wall_clock = wall_clock
+        # The raw fetched view, which is what is written back to the store.
         self._published: tuple[Release, ...] = tuple(releases)
         self._generation = 0
         # The generation the overlaid view was built from, paired with the
@@ -107,7 +118,7 @@ class LiveCollection(Collection):
 
     @property
     def releases(self) -> Sequence[Release]:
-        return self._current().releases
+        return self._current()
 
     @property
     def generation(self) -> int:
@@ -115,12 +126,12 @@ class LiveCollection(Collection):
 
     def match(
         self,
-        ident: Identification,
+        query: Query,
         threshold: float,
         *,
         prefer: TrackRef | None = None,
     ) -> Matches:
-        return self._current().match(ident, threshold, prefer=prefer)
+        return find(self._current(), query, threshold, prefer=prefer)
 
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
@@ -128,19 +139,21 @@ class LiveCollection(Collection):
         """Cache a measured duration without waiting for the disk.
 
         The write rewrites the whole cache and fsyncs it, which is not
-        something a track boundary should stop to do.
+        something a track boundary should stop to do. The moment is read
+        here, on the loop, so the stamp is when the boundary happened rather
+        than when the write got its turn.
         """
         journal.write(
             entries.DurationObserved(
                 release_id=release_id, position=position, observed_ms=observed_ms
             )
         )
-        previous, durations = self._write, self._durations
+        previous, durations, at = self._write, self._durations, self._wall_clock()
 
         async def write() -> None:
             if previous is not None:
                 await asyncio.gather(previous, return_exceptions=True)
-            await to_thread(durations.record, release_id, position, observed_ms)
+            await to_thread(durations.record, release_id, position, observed_ms, at=at)
 
         self._write = asyncio.create_task(write(), name="durations")
 
@@ -148,8 +161,8 @@ class LiveCollection(Collection):
         """Ask the worker for a targeted pass, and say what to wait past.
 
         ``None`` when one was too recent, or when nothing is running to
-        service it. Returns as soon as the request is queued — the caller is
-        the analysis loop, which cannot wait on Discogs.
+        service it. Returns as soon as the request is queued, because the
+        caller is the analysis loop, which cannot wait on Discogs.
         """
         if self._worker is None:
             # Nothing is running, so nothing would come of a request. A
@@ -171,10 +184,10 @@ class LiveCollection(Collection):
 
     # -- the overlaid view -----------------------------------------------------
 
-    def _overlaid(self) -> InMemoryCollection:
-        return InMemoryCollection(self._durations.overlay(self._published))
+    def _overlaid(self) -> tuple[Release, ...]:
+        return tuple(self._durations.overlay(self._published))
 
-    def _current(self) -> InMemoryCollection:
+    def _current(self) -> tuple[Release, ...]:
         generation, view = self._view
         if self._generation != generation:
             view = self._overlaid()
@@ -238,7 +251,7 @@ class LiveCollection(Collection):
         worker is running: two passes in flight would swap two collections
         into place in whichever order they happened to finish.
 
-        A failure leaves the current releases in place — the caller retries
+        A failure leaves the current releases in place. The caller retries
         well before the TTL, and a stale collection still identifies
         everything owned when the process started.
         """
@@ -250,7 +263,7 @@ class LiveCollection(Collection):
         except Exception as error:
             journal.write(entries.CollectionFetchFailed.of(error))
             return False
-        await self._save(source, releases)
+        await self._save(releases)
         self._swap(releases)
         journal.write(entries.CollectionFetched(releases=len(releases)))
         return True
@@ -278,7 +291,7 @@ class LiveCollection(Collection):
             journal.write(entries.CollectionNoAdditions())
             return False
         releases = [*known, *added]
-        await self._save(source, releases)
+        await self._save(releases)
         self._swap(releases)
         journal.write(
             entries.CollectionAdditions(
@@ -288,18 +301,17 @@ class LiveCollection(Collection):
         )
         return True
 
-    async def _save(self, source: ReleaseSource, releases: list[Release]) -> None:
-        """Write the collection cache without stopping the loop for the disk.
+    async def _save(self, releases: Sequence[Release]) -> None:
+        """Write the store without stopping the loop for the disk.
 
         Serializing the whole collection and fsyncing it is tens of
         milliseconds of SD card, which is an audio block or more. What is kept
-        is the fetched view, before any observed duration is laid over it. The
-        source is the one the releases came from rather than the one on the
-        collection, because only a fetch reaches here and a fetch has one.
+        is the fetched view, before any observed duration is laid over it.
         """
-        await to_thread(source.save, releases)
+        if self._store is not None:
+            await to_thread(self._store.save, releases)
 
-    def _swap(self, releases: list[Release]) -> None:
+    def _swap(self, releases: Sequence[Release]) -> None:
         # One assignment each: a match already scanning the old view finishes
         # against it rather than seeing a half-swapped one, and the overlay is
         # rebuilt lazily at the next read.

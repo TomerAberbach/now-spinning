@@ -25,17 +25,15 @@ with no place.
 
 from __future__ import annotations
 
-import json
 import math
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
 
 import httpx2
 
 from .. import journal
-from ..files import write_json
+from ..files import as_object, read_json, write_json
 from ..http import OwnedClient
 from ..journal import entries
 
@@ -108,12 +106,8 @@ class PlaceBook:
         the cost of losing it is the lookups again, and the cost of raising
         is a session that will not start.
         """
-        try:
-            payload: Any = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return cls(path)
         places: dict[int, Place | None] = {}
-        for key, value in dict(payload).items():
+        for key, value in as_object(read_json(path)).items():
             try:
                 places[int(key)] = None if value is None else Place(**dict(value))
             except (TypeError, ValueError):

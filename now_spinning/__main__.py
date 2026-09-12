@@ -14,11 +14,13 @@ from typing import TYPE_CHECKING
 from . import __version__, journal
 from .args import Args, parse_args
 from .audio.capture import AudioSource, AudioStalledError
+from .collection.cache import JsonReleaseStore, load_or_fetch_collection
 from .collection.collection import Collection
-from .collection.discogs import AsPublished, DiscogsSource, load_or_fetch_collection
+from .collection.discogs import DiscogsSource
 from .collection.durations import DurationCache, build_report, format_report
 from .collection.live import LiveCollection
 from .collection.places import Home, PlaceBook
+from .collection.source import AsPublished
 from .config import DEFAULT_CONFIG_NAME, Config, load_config
 from .identify.acrcloud import AcrClient
 from .identify.identification import Identifier
@@ -181,29 +183,38 @@ async def _build_collection(args: Args, config: Config) -> Collection:
     """Load the collection, and say where more of it would come from.
 
     A replay is offline and its collection is whatever the example fixed, so
-    it is given no source: nothing is fetched, and a request for additions is
-    refused rather than having a caller hold an identification for a fetch
-    nobody makes.
+    it is given no source and no store: nothing is fetched, and a request for
+    additions is refused rather than having a caller hold an identification
+    for a fetch nobody makes.
     """
+    source, store = _discogs(config)
+    releases = await load_or_fetch_collection(
+        source, store, ttl_hours=config.discogs.cache_ttl_hours
+    )
     return LiveCollection(
-        await _fetch_collection(config),
-        source=(
-            None
-            if args.file
-            else DiscogsSource(config.discogs, config.secrets.discogs_token)
-        ),
+        releases,
+        source=None if args.file else source,
+        store=None if args.file else store,
         durations=DurationCache(config.discogs.durations_cache_path),
         config=config.discogs,
+        wall_clock=lambda: datetime.now(UTC),
     )
 
 
 async def _fetch_collection(config: Config) -> AsPublished:
     """Return the raw Discogs view, before anything overlays it."""
-    fetched = await load_or_fetch_collection(
-        config.discogs, config.secrets.discogs_token
+    source, store = _discogs(config)
+    return await load_or_fetch_collection(
+        source, store, ttl_hours=config.discogs.cache_ttl_hours
     )
-    journal.write(entries.CollectionLoaded(releases=len(fetched)))
-    return fetched
+
+
+def _discogs(config: Config) -> tuple[DiscogsSource, JsonReleaseStore]:
+    """Where releases come from, and where a fetch of them is kept."""
+    return (
+        DiscogsSource(config.discogs, config.secrets.discogs_token),
+        JsonReleaseStore(config.discogs.cache_path, config.discogs.usernames),
+    )
 
 
 def _build_identifier(config: Config) -> Identifier:

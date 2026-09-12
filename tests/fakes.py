@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -31,7 +31,12 @@ from now_spinning.analyze.turntable import (
 from now_spinning.audio import Pcm
 from now_spinning.audio.capture import AudioSource
 from now_spinning.audio.clips import Clip, ClipMeasurement, build_clip
-from now_spinning.collection.collection import InMemoryCollection, Match, Matches
+from now_spinning.collection.collection import (
+    InMemoryCollection,
+    Match,
+    Matches,
+    Query,
+)
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config, IdentifyConfig
@@ -44,7 +49,6 @@ from now_spinning.identify.identification import (
     Matched,
     NoMatch,
 )
-from now_spinning.notify.eink.screen import LastPlayed, last_played
 from now_spinning.notify.sinks import EventDispatcher, EventSink
 from now_spinning.playback import (
     NowPlayingSnapshot,
@@ -65,13 +69,6 @@ class FakeSink(EventSink):
         now_playing = event.now_playing if isinstance(event, TrackIdentified) else None
         self.sent.append((event.type, now_playing))
         self.received.append(event)
-
-
-def last_played_of(event: PlaybackEvent | None) -> LastPlayed | None:
-    """What a screen following ``event`` would name as last played."""
-    if not isinstance(event, TrackIdentified):
-        return None
-    return last_played(event.now_playing)
 
 
 def clip_of(wav: bytes = b"wav") -> Clip:
@@ -283,6 +280,11 @@ def acr_client_against(payload: dict[str, Any]) -> tuple[AcrClient, FakeAcrEndpo
     return client, endpoint
 
 
+# When a fake collection says an observation was taken. Fixed, because no
+# test here asks when.
+OBSERVED_AT = datetime(2026, 1, 1, tzinfo=UTC)
+
+
 class FakeCollection(InMemoryCollection):
     """A collection that answers every query with the one match it was given.
 
@@ -306,7 +308,7 @@ class FakeCollection(InMemoryCollection):
 
     def match(
         self,
-        ident: Identification,
+        query: Query,
         threshold: float,
         *,
         prefer: TrackRef | None = None,
@@ -321,7 +323,7 @@ class FakeCollection(InMemoryCollection):
         self, release_id: int, position: str, observed_ms: int
     ) -> None:
         if self._durations is not None:
-            self._durations.record(release_id, position, observed_ms)
+            self._durations.record(release_id, position, observed_ms, at=OBSERVED_AT)
 
 
 @dataclass

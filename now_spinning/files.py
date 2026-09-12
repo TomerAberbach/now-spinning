@@ -16,6 +16,19 @@ def as_array(value: Any) -> list[Any]:
     return cast("list[Any]", value) if isinstance(value, list) else []
 
 
+def read_json(path: Path) -> object | None:
+    """What ``path`` holds as JSON, or None where it holds nothing readable.
+
+    A missing file, one the process cannot read, and one that is not JSON
+    all answer None. What that is worth is the caller's: a cache treats it
+    as empty, and a startup that needs the file says so.
+    """
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def write_json(path: Path, payload: object, *, indent: int = 2) -> None:
     """Serialize ``payload`` to ``path``, replacing it in one step.
 

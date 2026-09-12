@@ -1,8 +1,8 @@
 """Where identification meets the collection.
 
-The one place the two are composed: the schedule knows nothing about a
-collection, and the collection knows nothing about being asked from a
-thread. Kept beside the layers rather than in either, because the deciding
+The one place the two are composed: the schedule carries what a lookup
+produced without reading it, and the collection knows nothing about being
+asked from a thread. Kept beside the layers rather than in either, because the deciding
 in ``album`` never reaches it — it is handed the resolver already built.
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ..collection.collection import Collection, Readings
+from ..collection.collection import Collection, Query, Readings
 from ..collection.release import TrackRef
 from ..identify.identification import Identification
 from ..thread import to_thread
@@ -27,15 +27,16 @@ def collection_resolver(collection: Collection, min_match_ratio: float) -> Resol
     to. ``min_match_ratio`` is the bar a title has to clear.
 
     This is where identification meets the collection, and the only place the
-    two are composed: the schedule below knows nothing about a collection, and
-    the collection knows nothing about being asked from a thread.
+    two are composed: the schedule below carries what a lookup produced
+    without reading it, and the collection knows nothing about being asked
+    from a thread.
     """
 
     async def resolve(
         idents: Sequence[Identification], prefer: TrackRef | None
     ) -> Resolution | None:
         return await to_thread(
-            _best_resolution,
+            best_resolution,
             collection,
             idents,
             min_match_ratio,
@@ -45,7 +46,7 @@ def collection_resolver(collection: Collection, min_match_ratio: float) -> Resol
     return resolve
 
 
-def _best_resolution(
+def best_resolution(
     collection: Collection,
     idents: Sequence[Identification],
     threshold: float,
@@ -71,7 +72,7 @@ def _best_resolution(
     the identify task and each match is a pass over the whole collection.
     """
     found = (
-        (ident, Readings.of(collection.match(ident, threshold, prefer=prefer)))
+        (ident, Readings.of(collection.match(_query(ident), threshold, prefer=prefer)))
         for ident in idents
     )
     resolutions = [
@@ -92,3 +93,8 @@ def _best_resolution(
         )
 
     return max(resolutions, key=rank)
+
+
+def _query(ident: Identification) -> Query:
+    """What of an identification the shelf is asked about."""
+    return Query(artist=ident.artist, title=ident.title, duration_ms=ident.duration_ms)

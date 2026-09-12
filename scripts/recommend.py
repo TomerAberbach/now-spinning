@@ -24,10 +24,10 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from now_spinning.collection.discogs import read_cache
+from now_spinning.collection.cache import read_cache
 from now_spinning.collection.release import by_id
 from now_spinning.config import Config, load_config
-from now_spinning.notify.history import read
+from now_spinning.history import read
 from now_spinning.recommend import Suggestion, rank
 
 

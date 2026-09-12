@@ -1,8 +1,7 @@
 import pytest
 
-from now_spinning.collection.collection import InMemoryCollection
+from now_spinning.collection.collection import InMemoryCollection, Query
 from now_spinning.collection.release import Release, Track, TrackRef
-from now_spinning.identify.identification import Identification
 
 
 def _release() -> Release:
@@ -30,16 +29,8 @@ def _collection() -> InMemoryCollection:
     return InMemoryCollection([_release(), other])
 
 
-def _ident(artist: str, title: str) -> Identification:
-    return Identification(
-        title=title,
-        artist=artist,
-        album=None,
-        fingerprint_id="x",
-        duration_ms=None,
-        play_offset_ms=0,
-        confidence=90,
-    )
+def _ident(artist: str, title: str) -> Query:
+    return Query(artist=artist, title=title)
 
 
 def test_exact_match_resolves_track() -> None:
@@ -117,16 +108,8 @@ def _submarine(durations: bool = False) -> InMemoryCollection:
     )
 
 
-def _ident_with_duration(title: str, duration_ms: int | None) -> Identification:
-    return Identification(
-        title=title,
-        artist="Alex Turner",
-        album=None,
-        fingerprint_id="x",
-        duration_ms=duration_ms,
-        play_offset_ms=0,
-        confidence=49,
-    )
+def _ident_with_duration(title: str, duration_ms: int | None) -> Query:
+    return Query(artist="Alex Turner", title=title, duration_ms=duration_ms)
 
 
 def test_title_variant_resolved_by_identified_duration() -> None:
@@ -523,15 +506,7 @@ def test_a_published_duration_does_not_outrank_a_blank_one() -> None:
     # The album's 225 s agrees with the identified 219 s, but so would the
     # EP's if Discogs listed it: it is the same recording. Ranking by
     # duration hands the tie to whichever release publishes them.
-    ident = Identification(
-        title="Don't You",
-        artist="I Fight Dragons",
-        album=None,
-        fingerprint_id="x",
-        duration_ms=219_000,
-        play_offset_ms=0,
-        confidence=94,
-    )
+    ident = Query(artist="I Fight Dragons", title="Don't You", duration_ms=219_000)
 
     matches = _owned_twice().match(ident, threshold=0.8)
 
@@ -567,15 +542,7 @@ def test_a_duration_too_far_off_decides_nothing() -> None:
         artist="A Band",
         tracks=(Track("A1", "Song", 300_000),),
     )
-    ident = Identification(
-        title="Song",
-        artist="A Band",
-        album=None,
-        fingerprint_id="x",
-        duration_ms=180_000,
-        play_offset_ms=0,
-        confidence=90,
-    )
+    ident = Query(artist="A Band", title="Song", duration_ms=180_000)
 
     matches = InMemoryCollection([a, b]).match(ident, threshold=0.8)
 

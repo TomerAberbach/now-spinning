@@ -19,19 +19,18 @@ compound updates need a lock, and there isn't one.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from statistics import median
 from typing import Any, cast
 
 from .. import journal
-from ..files import write_json
+from ..files import read_json, write_json
 from ..journal import entries
-from .discogs import AsPublished
 from .release import Release
+from .source import AsPublished
 
 # Observed spans end at the detected gap, which trails the music by up to a
 # few seconds, and start anchors carry play-offset noise; only a larger
@@ -92,19 +91,21 @@ class DurationCache:
     def __init__(self, path: Path):
         self._path = path
         self._unwritable = False  # whether the last save failed
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            raw = None
-        self._data = _parse(raw)
+        self._data = _parse(read_json(path))
 
-    def record(self, release_id: int, position: str, observed_ms: int) -> None:
+    def record(
+        self, release_id: int, position: str, observed_ms: int, *, at: datetime
+    ) -> None:
+        """Keep one measurement, stamped with the moment it was taken.
+
+        ``at`` comes from the caller because nothing below the reporter reads
+        a wall clock: a replay stamps every observation from its own fixed
+        one, so its output is reproducible.
+        """
         observations = self._data.setdefault(str(release_id), {}).setdefault(
             position, []
         )
-        observations.append(
-            _Observation(observed_ms=observed_ms, at=datetime.now(UTC).isoformat())
-        )
+        observations.append(_Observation(observed_ms=observed_ms, at=at.isoformat()))
         del observations[:-_MAX_OBSERVATIONS]
         self._save()
 

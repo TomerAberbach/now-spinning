@@ -1,15 +1,18 @@
 """Keeping the collection current without restarting."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from now_spinning.collection.discogs import save_cache
+from now_spinning.collection.cache import JsonReleaseStore
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.release import Release, Track
-from now_spinning.collection.source import ReleaseSource
+from now_spinning.collection.source import AsPublished, ReleaseSource
 from now_spinning.config import DiscogsConfig
+
+NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 OWNED = Release(
     discogs_id=1,
@@ -31,29 +34,24 @@ def config(tmp_path: Path) -> DiscogsConfig:
 
 
 class FakeLibrary(ReleaseSource):
-    """A release source answering with what a test set, and a real cache write."""
+    """A release source answering with what a test set."""
 
     def __init__(
         self,
-        config: DiscogsConfig,
         *,
         all_releases: list[Release] | Exception | None = None,
         additions: list[Release] | Exception | None = None,
     ):
-        self._config = config
         self._all = all_releases
         self._additions = additions
         self.asked_about: list[set[int]] = []
 
-    async def fetch_all(self) -> list[Release]:
-        return _answer(self._all)
+    async def fetch_all(self) -> AsPublished:
+        return AsPublished(_answer(self._all))
 
     async def fetch_added(self, known_ids: set[int]) -> list[Release]:
         self.asked_about.append(known_ids)
         return _answer(self._additions)
-
-    def save(self, releases: list[Release]) -> None:
-        save_cache(self._config.cache_path, releases, self._config.usernames)
 
 
 def _answer(answer: list[Release] | Exception | None) -> list[Release]:
@@ -63,19 +61,22 @@ def _answer(answer: list[Release] | Exception | None) -> list[Release]:
 
 
 def fetcher_over(config: DiscogsConfig, library: FakeLibrary) -> LiveCollection:
-    """A one-release collection, fetching more from ``library``."""
+    """A one-release collection, fetching more from ``library`` and keeping
+    what it fetched in the config's cache file."""
     return LiveCollection(
         [OWNED],
         source=library,
+        store=JsonReleaseStore(config.cache_path, config.usernames),
         durations=DurationCache(config.cache_path.parent / "durations.json"),
         config=config,
+        wall_clock=lambda: NOW,
     )
 
 
 def fetcher_fetching(
     config: DiscogsConfig, releases: list[Release] | Exception
 ) -> LiveCollection:
-    return fetcher_over(config, FakeLibrary(config, all_releases=releases))
+    return fetcher_over(config, FakeLibrary(all_releases=releases))
 
 
 async def test_fetch_picks_up_a_release_added_after_startup(
@@ -117,7 +118,7 @@ def fetcher_finding_additions(
 ) -> tuple[LiveCollection, list[set[int]]]:
     """A fetcher over a one-release collection whose additions fetch returns
     ``additions``, and the known-id sets it was asked about."""
-    library = FakeLibrary(config, additions=additions)
+    library = FakeLibrary(additions=additions)
     return fetcher_over(config, library), library.asked_about
 
 
@@ -174,7 +175,7 @@ async def test_a_swapped_collection_announces_a_new_generation(
     additions: list[Release],
 ) -> None:
     fetcher = fetcher_over(
-        config, FakeLibrary(config, all_releases=additions, additions=additions)
+        config, FakeLibrary(all_releases=additions, additions=additions)
     )
     before = fetcher.generation
 

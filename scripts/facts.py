@@ -23,11 +23,11 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from now_spinning.collection.discogs import read_cache
+from now_spinning.collection.cache import read_cache
 from now_spinning.collection.release import Release, by_id
 from now_spinning.config import Config, load_config
-from now_spinning.facts import CATALOG, Context, rank
-from now_spinning.notify.history import History, read
+from now_spinning.facts import CATALOG, Context, Fact, rank
+from now_spinning.history import History, read
 
 
 def _config(path: str) -> Config:
@@ -38,10 +38,17 @@ def _config(path: str) -> Config:
         return Config()
 
 
-def _context(
+def _ranked(
     release: Release, side: str, shelf: list[Release], history: History
-) -> Context:
-    return Context(release=release, side=side, shelf=shelf, history=history)
+) -> list[Fact]:
+    context = Context(
+        release=release,
+        side=side,
+        shelf=shelf,
+        plays=history.records,
+        began_at=history.began_at,
+    )
+    return rank(context, told=history.told)
 
 
 def _print_release(
@@ -49,7 +56,7 @@ def _print_release(
 ) -> None:
     print(f"{release.artist} — {release.title}")
     for side in release.sides:
-        facts = rank(_context(release, side, shelf, history))
+        facts = _ranked(release, side, shelf, history)
         label = f"  side {side or '-'}"
         if not facts:
             print(f"{label}: -")
@@ -68,13 +75,13 @@ def _rates(shelf: list[Release], history: History) -> None:
     for release in shelf:
         for side in release.sides:
             endings += 1
-            for fact in rank(_context(release, side, shelf, history)):
+            for fact in _ranked(release, side, shelf, history):
                 fired[fact.shape] += 1
     covered = sum(
         1
         for release in shelf
         for side in release.sides
-        if rank(_context(release, side, shelf, history))
+        if _ranked(release, side, shelf, history)
     )
     print(f"{endings} side endings across {len(shelf)} records")
     print(f"{covered} of them have something to say ({covered / endings:.0%})\n")

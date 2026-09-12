@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from ..collection.collection import similar_titles
 from ..collection.release import Release, Track
+from ..collection.titles import similar_titles
 
 # What two titles must score to be called the same piece. Higher than the
 # bar matching holds an identification to, because an identification is one
