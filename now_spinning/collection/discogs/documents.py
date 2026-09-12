@@ -46,10 +46,26 @@ def _track(track_document: dict[str, Any]) -> Track | None:
     )
 
 
+def _flattened(tracklist: Any) -> list[dict[str, Any]]:
+    """Discogs lists a work of several movements as an index track whose
+    ``sub_tracks`` are the tracks, each with its own position and duration.
+    An index track with no sub-tracks is read as the track it lists itself
+    as."""
+    flattened: list[dict[str, Any]] = []
+    for track_document in as_array(tracklist):
+        track_document = as_object(track_document)
+        sub_tracks = as_array(track_document.get("sub_tracks"))
+        if track_document.get("type_") == "index" and sub_tracks:
+            flattened.extend(as_object(sub_track) for sub_track in sub_tracks)
+        else:
+            flattened.append(track_document)
+    return flattened
+
+
 def _tracks(release_document: dict[str, Any]) -> tuple[Track, ...]:
     parsed_tracks = (
-        _track(as_object(track_document))
-        for track_document in as_array(release_document.get("tracklist"))
+        _track(track_document)
+        for track_document in _flattened(release_document.get("tracklist"))
     )
     return tuple(track for track in parsed_tracks if track is not None)
 
@@ -121,6 +137,9 @@ def _rating(listing_document: dict[str, Any]) -> int | None:
 
 
 _ROLE_QUALIFIER_RE = re.compile(r"\s*\[([^\]]*)\]")
+# A comma outside a qualifier's brackets: "Guitar [Acoustic, Electric], Vocals"
+# is two roles.
+_ROLE_SEPARATOR_RE = re.compile(r",(?![^\[]*\])")
 
 
 def _credits(value: Any) -> tuple[Credit, ...]:
@@ -131,7 +150,7 @@ def _credits(value: Any) -> tuple[Credit, ...]:
         roles = credit_document.get("role")
         if not name or not isinstance(roles, str):
             continue
-        for role in roles.split(","):
+        for role in _ROLE_SEPARATOR_RE.split(roles):
             uncredited = "uncredited" in role.lower()
             bare = _ROLE_QUALIFIER_RE.sub("", role).strip()
             if bare:

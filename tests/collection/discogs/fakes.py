@@ -1,3 +1,5 @@
+import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx2
@@ -39,7 +41,9 @@ class FakeDiscogs:
         labels: dict[int, dict[str, Any]] | None = None,
         identity: str = "tomer",
         per_page: int = 100,
+        clock: Callable[[], float] = time.monotonic,
     ):
+        self._clock = clock
         self._collections = collections
         self._releases = releases or {}
         self._masters = masters or {}
@@ -48,6 +52,7 @@ class FakeDiscogs:
         self._per_page = per_page
         self.paths: list[str] = []
         self.tokens: list[str] = []
+        self.answered_at: list[float] = []
 
     def client(self) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(transport=httpx2.MockTransport(self.answer))
@@ -64,21 +69,16 @@ class FakeDiscogs:
         path = request.url.path
         self.paths.append(path)
         self.tokens.append(request.headers.get("Authorization", ""))
+        self.answered_at.append(self._clock())
         if path == "/oauth/identity":
             return httpx2.Response(200, json={"username": self._identity})
-        if path.startswith("/releases/"):
-            return httpx2.Response(
-                200, json=self._releases[int(path.removeprefix("/releases/"))]
-            )
-        if path.startswith("/masters/"):
-            return httpx2.Response(
-                200, json=self._masters[int(path.removeprefix("/masters/"))]
-            )
-        if path.startswith("/labels/"):
-            label_document = self._labels.get(int(path.removeprefix("/labels/")))
-            return httpx2.Response(
-                404 if label_document is None else 200, json=label_document or {}
-            )
+        for prefix, documents in (
+            ("/releases/", self._releases),
+            ("/masters/", self._masters),
+            ("/labels/", self._labels),
+        ):
+            if path.startswith(prefix):
+                return _document_or_404(documents.get(int(path.removeprefix(prefix))))
         username = path.removeprefix("/users/").split("/")[0]
         return httpx2.Response(200, json=self._page(username, request.url))
 
@@ -95,6 +95,11 @@ class FakeDiscogs:
             },
             "releases": listing_documents[start : start + self._per_page],
         }
+
+
+def _document_or_404(document: dict[str, Any] | None) -> httpx2.Response:
+    """What Discogs answers for a page it no longer serves."""
+    return httpx2.Response(404 if document is None else 200, json=document or {})
 
 
 def source_over(

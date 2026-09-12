@@ -232,6 +232,21 @@ async def test_a_track_carries_the_people_credited_on_it_alone() -> None:
     ]
 
 
+async def test_a_comma_inside_a_roles_qualifier_does_not_split_it() -> None:
+    document = release_document(1, "AlbumSession") | {
+        "extraartists": [
+            {"name": "George Harrison", "role": "Guitar [Acoustic, Electric], Vocals"}
+        ]
+    }
+    discogs = FakeDiscogs(
+        collections={"tomer": [listing_entry(1)]}, releases={1: document}
+    )
+
+    (release,) = await fetch_all(discogs)
+
+    assert [credit.role for credit in release.credits] == ["Guitar", "Vocals"]
+
+
 async def test_a_credited_name_loses_its_same_name_suffix_like_an_artist() -> None:
     document = release_document(1, "AlbumSession") | {
         "extraartists": [{"name": "Mick Jones (2)", "role": "Guitar"}]
@@ -288,3 +303,52 @@ def test_a_tracklist_keeps_its_tracks_and_drops_its_headings() -> None:
         ("B1", "B", "Flip"),
     ]
     assert [track.index for track in release.tracks] == [1, 2, 3]
+
+
+def test_a_work_listed_as_an_index_track_keeps_its_movements_as_tracks() -> None:
+    release = release_with_tracklist(
+        [
+            {
+                "position": "",
+                "type_": "index",
+                "title": "Symphony No. 5",
+                "duration": "",
+                "sub_tracks": [
+                    {
+                        "position": "A1",
+                        "type_": "track",
+                        "title": "I. Allegro Con Brio",
+                        "duration": "7:20",
+                    },
+                    {
+                        "position": "A2",
+                        "type_": "track",
+                        "title": "II. Andante Con Moto",
+                        "duration": "9:50",
+                    },
+                ],
+            },
+            {"position": "", "type_": "heading", "title": "Side B", "duration": ""},
+            {"position": "B1", "type_": "track", "title": "Egmont", "duration": ""},
+        ]
+    )
+
+    assert [
+        (track.position, track.side, track.title, track.duration_ms)
+        for track in release.tracks
+    ] == [
+        ("A1", "A", "I. Allegro Con Brio", 440_000),
+        ("A2", "A", "II. Andante Con Moto", 590_000),
+        ("B1", "B", "Egmont", None),
+    ]
+    assert [track.index for track in release.tracks] == [1, 2, 3]
+
+
+def test_an_index_track_with_a_position_and_no_movements_is_a_track() -> None:
+    release = release_with_tracklist(
+        [{"position": "A1", "type_": "index", "title": "Suite", "duration": "20:00"}]
+    )
+
+    assert [(track.position, track.title) for track in release.tracks] == [
+        ("A1", "Suite")
+    ]

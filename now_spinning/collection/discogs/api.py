@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, cast
@@ -33,6 +33,34 @@ class RateLimit:
 _PER_PAGE = 100
 
 
+class Pacer:
+    """The spacing of requests under one token. Discogs counts every request
+    the token makes, so every client of the token shares one pacer."""
+
+    def __init__(
+        self,
+        rate_limit: RateLimit | None = None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ):
+        """``clock`` and ``sleep`` are the pacer's own, so a test can pace on
+        a virtual clock rather than wait the intervals out."""
+        self.rate_limit = rate_limit or RateLimit()
+        self._clock = clock
+        self._sleep = sleep
+        self._next_request_at = 0.0
+
+    async def wait_for_a_slot(self) -> None:
+        # The slot is taken before the wait, so two callers waiting together
+        # take two slots.
+        now = self._clock()
+        slot = max(now, self._next_request_at)
+        self._next_request_at = slot + self.rate_limit.min_request_interval_s
+        if slot > now:
+            await self._sleep(slot - now)
+
+
 class DiscogsApi:
     def __init__(
         self,
@@ -40,14 +68,13 @@ class DiscogsApi:
         token: str,
         *,
         client: httpx2.AsyncClient | None = None,
-        rate_limit: RateLimit | None = None,
+        pacer: Pacer | None = None,
     ):
-        self._rate_limit = rate_limit or RateLimit()
+        self._pacer = pacer or Pacer()
         # A header rather than the query string Discogs also accepts, so nothing
         # that logs a URL logs the token.
         self._headers = {"Authorization": f"Discogs token={token}"}
         self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
-        self._next_request_at = 0.0
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -80,13 +107,13 @@ class DiscogsApi:
     ) -> dict[str, Any]:
         waits = 0
         while True:
-            await self._wait_for_a_slot()
+            await self._pacer.wait_for_a_slot()
             response = await self._http.client.get(
                 f"{_BASE_URL}{path}", params=params, headers=self._headers
             )
             if (
                 response.status_code == _TOO_MANY_REQUESTS
-                and waits < self._rate_limit.max_waits
+                and waits < self._pacer.rate_limit.max_waits
             ):
                 waits += 1
                 await asyncio.sleep(self._retry_after_s(response))
@@ -94,16 +121,8 @@ class DiscogsApi:
             response.raise_for_status()
             return as_object(response.json())
 
-    async def _wait_for_a_slot(self) -> None:
-        now = time.monotonic()
-        if now < self._next_request_at:
-            await asyncio.sleep(self._next_request_at - now)
-        self._next_request_at = (
-            time.monotonic() + self._rate_limit.min_request_interval_s
-        )
-
     def _retry_after_s(self, response: httpx2.Response) -> float:
-        default = self._rate_limit.default_retry_after_s
+        default = self._pacer.rate_limit.default_retry_after_s
         header = response.headers.get("Retry-After")
         try:
             return float(header) if header else default
@@ -117,9 +136,9 @@ async def opened(
     config: DiscogsConfig,
     token: str,
     client: httpx2.AsyncClient | None,
-    rate_limit: RateLimit | None = None,
+    pacer: Pacer | None = None,
 ) -> AsyncGenerator[DiscogsApi]:
-    api = DiscogsApi(config, token, client=client, rate_limit=rate_limit)
+    api = DiscogsApi(config, token, client=client, pacer=pacer)
     try:
         yield api
     finally:

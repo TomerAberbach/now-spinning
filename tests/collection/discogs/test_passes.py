@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -5,6 +6,7 @@ import pytest
 
 from now_spinning.collection.discogs import DiscogsSource, UnexpectedPayload
 from now_spinning.config import DiscogsConfig
+from now_spinning.journal.reader import of_kind
 from tests.collection.discogs.fakes import (
     NO_THROTTLE,
     FakeDiscogs,
@@ -92,6 +94,33 @@ async def test_additions_fetch_reads_one_page_of_a_long_collection() -> None:
 
     assert [release.discogs_id for release in releases] == [5]
     assert discogs.paths.count("/users/tomer/collection/folders/0/releases") == 1
+
+
+async def test_a_release_discogs_no_longer_serves_is_skipped_and_journaled(
+    journal_file: Path,
+) -> None:
+    merged_away = 2
+    discogs = FakeDiscogs(
+        collections={"tomer": [listing_entry(1), listing_entry(merged_away)]},
+        releases={1: release_document(1, "Still Served")},
+    )
+
+    releases = await source_over(discogs).fetch_all()
+
+    assert [release.discogs_id for release in releases] == [1]
+    (skipped,) = of_kind(journal_file, "collection.release_unavailable")
+    assert (skipped["release_id"], skipped["status"]) == (merged_away, 404)
+
+
+async def test_a_release_whose_master_is_gone_comes_back_undated() -> None:
+    document = release_document(1, "Orphaned") | {"master_id": 99, "year": 1977}
+    discogs = FakeDiscogs(
+        collections={"tomer": [listing_entry(1)]}, releases={1: document}
+    )
+
+    (release,) = await source_over(discogs).fetch_all()
+
+    assert (release.year, release.original_year) == (1977, None)
 
 
 def _answering(document: dict[str, Any]) -> httpx2.AsyncClient:

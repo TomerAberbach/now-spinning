@@ -332,18 +332,19 @@ record is the identifier measuring its offsets against a different edit.
 
 ### Collection
 
-| kind                          | level   | payload                                                                                                   |
-| ----------------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
-| `collection.release`          | debug   | `discogs_id`, `artist`, `title`, `tracklist[]`, `cover_image`, `genres`, `styles`, `date_added`, `rating` |
-| `collection.fetched`          | info    | `releases`                                                                                                |
-| `collection.fetch_requested`  | info    | `signum`                                                                                                  |
-| `collection.fetch_failed`     | warning | `error`                                                                                                   |
-| `collection.additions`        | info    | `added`, `releases[]`                                                                                     |
-| `collection.no_additions`     | info    | —                                                                                                         |
-| `collection.additions_failed` | warning | `error`                                                                                                   |
-| `collection.awaiting_new`     | info    | `artist`, `title`                                                                                         |
-| `collection.cache_unwritable` | warning | `path`, `error`                                                                                           |
-| `collection.cache_stale`      | warning | `releases`, `error`                                                                                       |
+| kind                             | level   | payload                                                                                                   |
+| -------------------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
+| `collection.release`             | debug   | `discogs_id`, `artist`, `title`, `tracklist[]`, `cover_image`, `genres`, `styles`, `date_added`, `rating` |
+| `collection.fetched`             | info    | `releases`                                                                                                |
+| `collection.fetch_requested`     | info    | `signum`                                                                                                  |
+| `collection.fetch_failed`        | warning | `error`                                                                                                   |
+| `collection.release_unavailable` | info    | `release_id`, `status`                                                                                    |
+| `collection.additions`           | info    | `added`, `releases[]`                                                                                     |
+| `collection.no_additions`        | info    | —                                                                                                         |
+| `collection.additions_failed`    | warning | `error`                                                                                                   |
+| `collection.awaiting_new`        | info    | `artist`, `title`                                                                                         |
+| `collection.cache_unwritable`    | warning | `path`, `error`                                                                                           |
+| `collection.cache_stale`         | warning | `releases`, `error`                                                                                       |
 
 `collection.release` is written once per release per session, the first time one
 is matched. Which tracklist was in force decides the timing model, and a Discogs

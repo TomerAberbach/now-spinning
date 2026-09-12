@@ -106,8 +106,11 @@ async def _main(run: Run) -> int:
     # Installed before the fetch, which can take minutes on a cold cache, so a
     # stop during it is journaled and closes the journal like any other.
     _install_stop_handlers(notifier, stop_request)
+    source, release_cache = _discogs(config)
     async with notifier.starting_slowly():
-        collection = await stop_request.unless_requested(_build_collection(config))
+        collection = await stop_request.unless_requested(
+            _build_collection(config, source, release_cache)
+        )
     if collection is None:
         _close_journal(reason="stopped")
         return 0
@@ -117,7 +120,7 @@ async def _main(run: Run) -> int:
     event_dispatcher = EventDispatcher(
         _build_sinks(config),
         enricher=EndingEnricher(
-            fact_finder=_build_fact_finder(config, collection),
+            fact_finder=_build_fact_finder(config, collection, source),
             recommender=_build_recommender(config, collection),
         ),
     )
@@ -164,8 +167,9 @@ async def _durations_report(config: Config) -> str:
     return format_report(build_report(await _fetch_collection(config), duration_cache))
 
 
-async def _build_collection(config: Config) -> Collection:
-    source, release_cache = _discogs(config)
+async def _build_collection(
+    config: Config, source: DiscogsSource, release_cache: JsonReleaseCache
+) -> Collection:
     releases = await load_or_fetch_collection(
         source, release_cache, ttl_hours=config.discogs.cache_ttl_hours
     )
@@ -223,7 +227,11 @@ def _build_recommender(config: Config, collection: Collection) -> Recommender | 
     )
 
 
-def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | None:
+def _build_fact_finder(
+    config: Config, collection: Collection, contact_source: DiscogsSource
+) -> FactFinder | None:
+    """``contact_source`` is the collection's own source, so a company page
+    fetched for a fact is paced with the fetch pass under the same token."""
     if not config.facts.enabled:
         return None
     location = config.facts.location
@@ -233,7 +241,7 @@ def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | N
         else PlaceLocator(
             Place(*location),
             PlaceCache.read(config.facts.places_cache),
-            contact_source=DiscogsSource(config.discogs, config.secrets.discogs_token),
+            contact_source=contact_source,
             geocoder=NominatimGeocoder(),
         )
     )

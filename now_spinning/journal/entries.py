@@ -1278,3 +1278,15 @@ class ServiceNotifyFailed(Entry):
 
     def message(self) -> str:
         return "Could not notify the service manager" + detail(error=self.error)
+
+
+@dataclass(frozen=True)
+class CollectionReleaseUnavailable(Entry):
+    kind = "collection.release_unavailable"
+    release_id: int
+    status: int
+
+    def message(self) -> str:
+        return "Skipped a release Discogs no longer serves" + detail(
+            release_id=self.release_id, status=self.status
+        )
