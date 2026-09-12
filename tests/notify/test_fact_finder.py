@@ -116,7 +116,7 @@ class ScriptedGeocoder(Geocoder):
         return self.places_by_contact.get(contact)
 
 
-def a_locator(tmp_path: Path, contact_source: ScriptedContacts) -> PlaceLocator:
+def a_locator(tmp_path: Path, contact_source: ContactSource) -> PlaceLocator:
     return PlaceLocator(
         AMSTERDAM,
         PlaceCache(tmp_path / "places.json"),
@@ -159,3 +159,65 @@ async def test_a_plant_nothing_could_place_is_remembered_as_unplaceable(
 
     assert contact_source.asked == [11]
     assert PlaceCache.read(tmp_path / "places.json").get(11) is Unplaced.UNPLACEABLE
+
+
+class BrokenContacts(ContactSource):
+    def __init__(self) -> None:
+        self.asked: list[int] = []
+
+    async def contact(self, company_id: int) -> str | None:
+        self.asked.append(company_id)
+        raise RuntimeError("Discogs is down")
+
+
+async def test_a_plant_lookup_that_fails_still_leaves_the_plant_named(
+    tmp_path: Path,
+) -> None:
+    pressed_release = release(1, companies=[RECORD_INDUSTRY])
+    contact_source = BrokenContacts()
+    fact_finder = CollectionFactFinder(
+        InMemoryCollection([pressed_release]),
+        locator=a_locator(tmp_path, contact_source),
+    )
+
+    fact = await fact_finder.find(pressed_release.discogs_id, "A", AT)
+
+    assert fact is not None
+    assert fact.text == "Pressed at Record Industry"
+
+
+async def test_a_plant_whose_lookup_failed_is_asked_about_again(
+    tmp_path: Path,
+) -> None:
+    pressed_release = release(1, companies=[RECORD_INDUSTRY])
+    contact_source = BrokenContacts()
+    fact_finder = CollectionFactFinder(
+        InMemoryCollection([pressed_release]),
+        locator=a_locator(tmp_path, contact_source),
+    )
+
+    await fact_finder.find(pressed_release.discogs_id, "A", AT)
+    await fact_finder.find(pressed_release.discogs_id, "A", AT)
+
+    assert contact_source.asked == [11, 11]
+    assert PlaceCache.read(tmp_path / "places.json").get(11) is Unplaced.UNASKED
+
+
+async def test_a_company_credited_under_two_roles_is_looked_up_once(
+    tmp_path: Path,
+) -> None:
+    both_roles = release(
+        1,
+        companies=[
+            RECORD_INDUSTRY,
+            Company(discogs_id=11, name="Record Industry", role="Recorded At"),
+        ],
+    )
+    contact_source = ScriptedContacts({11: "Haarlem"})
+    fact_finder = CollectionFactFinder(
+        InMemoryCollection([both_roles]), locator=a_locator(tmp_path, contact_source)
+    )
+
+    await fact_finder.find(both_roles.discogs_id, "A", AT)
+
+    assert contact_source.asked == [11]

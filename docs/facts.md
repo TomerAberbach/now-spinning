@@ -51,6 +51,12 @@ of it already played tonight are cut, so the last play in the history is the one
 before tonight's. A milestone counts the side that just ended for the same
 reason.
 
+**Nothing about a record in doubt.** One recording pressed on two records in the
+collection leaves the playhead holding both until a track only one of them has
+settles it. A side that ends before that is a side of the likelier one, and a
+fact about it would be about a record that may not have played, so no fact is
+offered and nothing is suggested to follow it.
+
 **No verdict on a measurement.** A fact states what was measured. A threshold
 written into a sentence would be wrong for every record it was not tuned on.
 
@@ -106,9 +112,12 @@ address.
 
 Everything here fails closed. A plant with no address, a geocoder that answers
 nothing, a `latitude` nobody set: each leaves `Pressed at Record Industry`,
-which is the sentence that would have been said anyway. A location left unset is
-a distance nobody can measure rather than a feature nobody turned on, which is
-why it is a plain setting and not an `enabled` flag.
+which is the sentence that would have been said anyway. A lookup that raised, a
+Discogs or a geocoder that could not be reached, leaves the same sentence and
+the company unasked, so it is looked up again at the next side ending instead of
+being remembered as unplaceable. A location left unset is a distance nobody can
+measure rather than a feature nobody turned on, which is why it is a plain
+setting and not an `enabled` flag.
 
 ## Checking it without a turntable
 

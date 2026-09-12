@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 
 from .. import journal, thread
 from ..config import HistoryConfig
@@ -22,7 +24,9 @@ from ..playback import (
 from .sinks import STOP_DEADLINE_S, EventSink
 
 
-def _identity(snapshot: NowPlayingSnapshot) -> Identity:
+def _identity(snapshot: NowPlayingSnapshot) -> Identity | None:
+    if not snapshot.settled:
+        return None
     return Identity(
         release_id=snapshot.release.discogs_id,
         artist=snapshot.release.artist,
@@ -54,7 +58,7 @@ class OpenListen:
     def closed(self, at: datetime, *, ended_side: bool) -> Listen:
         return Listen(
             started_at=self.started_at,
-            ended_at=at,
+            ended_at=max(at, self.started_at),
             identity=self.identity,
             corrected=self.corrected,
             ended_side=ended_side,
@@ -70,7 +74,7 @@ class OpenPlayback:
     def closed(self, at: datetime, *, ended_side: bool) -> Playback:
         return Playback(
             started_at=self.started_at,
-            ended_at=at,
+            ended_at=max(at, self.started_at),
             identity=self.identity,
             listens=self.listens,
             ended_side=ended_side,
@@ -123,31 +127,39 @@ class HistoryLedger:
             case _:
                 return []
 
-    def close(self) -> list[Write]:
-        writes: list[Write] = []
-        open_listen = self._open_listen
-        if open_listen is not None:
-            writes += self._ended(
-                self._latest or open_listen.started_at, ended_side=False
-            )
-        open_playback = self._open_playback
-        if open_playback is not None:
-            writes += self._playback_ended(
-                self._latest or open_playback.started_at, ended_side=False
-            )
+    def close(self, at: datetime) -> list[Write]:
+        """Settle the track and the side still playing at ``at``, the
+        shutdown instant, or at the last event where that came later."""
+        if self._latest is not None:
+            at = max(at, self._latest)
+        writes = self._ended(at, ended_side=False)
+        writes += self._playback_ended(at, ended_side=False)
         return writes
 
     def _identified(self, event: TrackIdentified) -> list[Write]:
+        # While two pressings are in doubt the snapshot names the likeliest,
+        # and a release id written on that guess is wrong for one of them. The
+        # listen runs on with no identity, like one nothing identified, until
+        # a settled identification names it or it closes as it is.
         identity = _identity(event.now_playing)
-        if self._open_playback is not None:
+        if identity is not None and self._open_playback is not None:
             self._open_playback = replace(self._open_playback, identity=identity)
         open_listen = self._open_listen
         if open_listen is None:
-            return self._correct(event, identity)
-        if open_listen.identity is not None and not _same_track(
-            open_listen.identity, identity
+            return [] if identity is None else self._correct(event, identity)
+        if open_listen.identity is not None and (
+            identity is None or not _same_track(open_listen.identity, identity)
         ):
             boundary = _anchor(event)
+            if boundary <= open_listen.started_at:
+                # The other track has been playing since before this one was
+                # thought to start, so this one was never played.
+                self._open_listen = OpenListen(
+                    started_at=self._start_of(open_listen, event, identity),
+                    identity=identity,
+                    corrected=True,
+                )
+                return []
             writes = self._ended(boundary, ended_side=False)
             self._open_listen = OpenListen(
                 started_at=boundary, identity=identity, corrected=True
@@ -156,9 +168,32 @@ class HistoryLedger:
         self._open_listen = replace(
             open_listen,
             identity=identity,
-            started_at=_start_of(open_listen, event, identity),
+            started_at=self._start_of(open_listen, event, identity),
+            corrected=open_listen.corrected or event.corrects,
         )
         return []
+
+    def _start_of(
+        self,
+        open_listen: OpenListen,
+        event: TrackIdentified,
+        identity: Identity | None,
+    ) -> datetime:
+        # A fingerprint measured its offset. A tracklist inferred its start
+        # from the one the level detector found, and an estimate must not
+        # overwrite that measurement. Neither reaches back into the track
+        # written before it, whose end the level detector heard. An unsettled
+        # identification moves nothing: its start is written only once
+        # something settled names the track it belongs to.
+        if identity is None or (
+            open_listen.identity is not None and not identity.fingerprint
+        ):
+            return open_listen.started_at
+        started_at = _anchor(event)
+        written = self._last_listen
+        if written is not None:
+            started_at = max(started_at, written.ended_at)
+        return started_at
 
     def _ended(self, at: datetime, *, ended_side: bool) -> list[Write]:
         open_listen, self._open_listen = self._open_listen, None
@@ -193,37 +228,70 @@ def _anchor(event: TrackIdentified) -> datetime:
     return event.now_playing.started_at(event.occurred_at)
 
 
-def _start_of(
-    open_listen: OpenListen, event: TrackIdentified, identity: Identity
-) -> datetime:
-    # A fingerprint measured its offset. A tracklist inferred its start from
-    # the one the level detector found, and an estimate must not overwrite
-    # that measurement.
-    if open_listen.identity is None or identity.fingerprint:
-        return _anchor(event)
-    return open_listen.started_at
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 class HistorySink(EventSink):
-    def __init__(self, config: HistoryConfig):
+    """``wall_clock`` stamps the shutdown, the one moment the sink writes
+    down that no event carries: the track and the side still playing end
+    when the process stops, and the last event's instant is minutes stale by
+    then."""
+
+    def __init__(
+        self, config: HistoryConfig, *, wall_clock: Callable[[], datetime] = _utc_now
+    ):
         self._dir = config.dir
         self._ledger = HistoryLedger()
+        self._wall_clock = wall_clock
+        self._queue: asyncio.Queue[Write] = asyncio.Queue()
+        self._worker: asyncio.Task[None] | None = None
+
+    async def start(self) -> None:
+        if self._worker is None:
+            self._worker = asyncio.create_task(self._run(), name="history-writer")
 
     async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
-        await self._apply(self._ledger.close())
+        self._enqueue(self._ledger.close(self._wall_clock()))
+        worker, self._worker = self._worker, None
+        if worker is None:
+            return
+        try:
+            await asyncio.wait_for(self._queue.join(), deadline_s)
+        except TimeoutError:
+            pass
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
 
     async def handle(self, event: PlaybackEvent) -> None:
-        await self._apply(self._ledger.apply(event))
+        # The ledger settles in memory. The fsync each line takes waits on
+        # the SD card, and that is the worker's wait rather than the loop's.
+        self._enqueue(self._ledger.apply(event))
 
-    async def _apply(self, writes: list[Write]) -> None:
+    def _enqueue(self, writes: list[Write]) -> None:
         for write in writes:
-            match write:
-                case AppendListen(listen=listen):
-                    await self._append(listen)
-                case AppendPlayback(playback=playback):
-                    await thread.to_thread(playbacks.write, self._dir, playback)
-                case Replace(old_listen=old_listen, new_listen=new_listen):
-                    await self._replace(old_listen, new_listen)
+            self._queue.put_nowait(write)
+
+    async def _run(self) -> None:
+        while True:
+            write = await self._queue.get()
+            try:
+                await self._apply(write)
+            except Exception as error:
+                journal.write(
+                    entries.HistoryWriteFailed.of(error, write=type(write).__name__)
+                )
+            finally:
+                self._queue.task_done()
+
+    async def _apply(self, write: Write) -> None:
+        match write:
+            case AppendListen(listen=listen):
+                await self._append(listen)
+            case AppendPlayback(playback=playback):
+                await thread.to_thread(playbacks.write, self._dir, playback)
+            case Replace(old_listen=old_listen, new_listen=new_listen):
+                await self._replace(old_listen, new_listen)
 
     async def _append(self, listen: Listen) -> None:
         path = await thread.to_thread(listens.write, self._dir, listen)

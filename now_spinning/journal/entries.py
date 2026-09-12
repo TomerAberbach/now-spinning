@@ -1291,3 +1291,37 @@ class CollectionReleaseUnavailable(Entry):
         return "Skipped a release Discogs no longer serves" + detail(
             release_id=self.release_id, status=self.status
         )
+
+
+@dataclass(frozen=True, kw_only=True)
+class FactsPlaceLookupFailed(Failure):
+    kind = "facts.place_lookup_failed"
+    log_level = logging.WARNING
+    company: str
+
+    def message(self) -> str:
+        return "Could not look a company's place up; leaving it unasked" + detail(
+            company=self.company, error=self.error
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class WebhookFailed(Failure):
+    kind = "webhook.failed"
+    log_level = logging.ERROR
+    event: str
+
+    def message(self) -> str:
+        return "Dropping the webhook after an error no retry answers" + detail(
+            event=self.event, error=self.error
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class HistoryWriteFailed(Failure):
+    kind = "history.write_failed"
+    log_level = logging.ERROR
+    write: str
+
+    def message(self) -> str:
+        return "Lost a history line" + detail(write=self.write, error=self.error)

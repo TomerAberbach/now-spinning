@@ -4,10 +4,12 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import Coroutine, Sequence
+from dataclasses import dataclass
 from types import TracebackType
 from typing import Any, Self
 
 from .. import journal
+from ..history.files import stamp
 from ..journal import entries
 from ..playback import (
     Ending,
@@ -46,6 +48,15 @@ class Enricher(ABC):
         it is."""
 
 
+@dataclass(frozen=True)
+class _Enriching:
+    """An ending being filled in, and the event it goes out as where the
+    fill-in fails."""
+
+    task: asyncio.Task[PlaybackEnded]
+    event: PlaybackEnded
+
+
 class EventDispatcher(EventOutlet):
     def __init__(
         self,
@@ -58,7 +69,7 @@ class EventDispatcher(EventOutlet):
         self._enricher = enricher
         self._stop_deadline_s = stop_deadline_s
         self._opened: list[EventSink] = []
-        self._queue: deque[PlaybackEvent | asyncio.Task[PlaybackEnded]] = deque()
+        self._queue: deque[PlaybackEvent | _Enriching] = deque()
         self._draining: asyncio.Task[None] | None = None
 
     async def __aenter__(self) -> Self:
@@ -78,22 +89,39 @@ class EventDispatcher(EventOutlet):
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        await self.drain()
-        opened, self._opened = self._opened, []
-        await asyncio.gather(*(self._stop(sink) for sink in opened))
-
-    async def _stop(self, sink: EventSink) -> None:
+        # The drain and the sinks' stop share the one budget, and the sinks
+        # are stopped whatever the drain did.
+        loop = asyncio.get_running_loop()
+        started = loop.time()
         try:
-            await sink.stop(deadline_s=self._stop_deadline_s)
+            await asyncio.wait_for(self.drain(), self._stop_deadline_s)
+        except TimeoutError:
+            journal.write(
+                entries.WorkTimedOut(work="dispatch", waited_s=self._stop_deadline_s)
+            )
+        except Exception as error:
+            journal.write(entries.WorkFailed.of(error, work="dispatch"))
+        finally:
+            remaining = max(0.0, self._stop_deadline_s - (loop.time() - started))
+            opened, self._opened = self._opened, []
+            await asyncio.gather(*(self._stop(sink, remaining) for sink in opened))
+
+    async def _stop(self, sink: EventSink, deadline_s: float) -> None:
+        try:
+            await sink.stop(deadline_s=deadline_s)
         except Exception as error:
             self._failed(sink, "stop", error)
 
     async def dispatch(self, event: PlaybackEvent) -> None:
         enrichment = self._enrichment(event)
         if enrichment is not None:
-            self._enqueue(asyncio.create_task(enrichment, name="ending"))
+            assert isinstance(event, PlaybackEnded)
+            task = asyncio.create_task(enrichment, name="ending")
+            self._enqueue(_Enriching(task, event))
             return
-        if self._queue:
+        # The queue is empty from the moment the drain pops its last item
+        # until that item is delivered, so the drain task is the guard.
+        if self._draining is not None:
             self._enqueue(event)
             return
         await self._deliver(event)
@@ -110,7 +138,7 @@ class EventDispatcher(EventOutlet):
         if draining is not None:
             await draining
 
-    def _enqueue(self, queued: PlaybackEvent | asyncio.Task[PlaybackEnded]) -> None:
+    def _enqueue(self, queued: PlaybackEvent | _Enriching) -> None:
         self._queue.append(queued)
         if self._draining is None:
             self._draining = asyncio.create_task(self._drain(), name="dispatch")
@@ -119,10 +147,22 @@ class EventDispatcher(EventOutlet):
         try:
             while self._queue:
                 queued = self._queue.popleft()
-                event = await queued if isinstance(queued, asyncio.Task) else queued
+                event = (
+                    await self._enriched(queued)
+                    if isinstance(queued, _Enriching)
+                    else queued
+                )
                 await self._deliver(event)
         finally:
             self._draining = None
+
+    @staticmethod
+    async def _enriched(enriching: _Enriching) -> PlaybackEnded:
+        try:
+            return await enriching.task
+        except Exception as error:
+            journal.write(entries.WorkFailed.of(error, work="ending"))
+            return enriching.event
 
     async def _deliver(self, event: PlaybackEvent) -> None:
         journal.write(_dispatched(event))
@@ -140,7 +180,7 @@ class EventDispatcher(EventOutlet):
 
 
 def _dispatched(event: PlaybackEvent) -> entries.Entry:
-    at = event.occurred_at.isoformat()
+    at = stamp(event.occurred_at)
     match event:
         case TrackIdentified(now_playing=now_playing, corrects=corrects):
             return entries.EventTrackIdentified(

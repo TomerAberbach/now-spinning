@@ -1,9 +1,12 @@
+import asyncio
 import json
+from collections.abc import Coroutine
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from now_spinning import journal
-from now_spinning.notify.sinks import EventDispatcher, EventSink
+from now_spinning.notify.sinks import Enricher, EventDispatcher, EventSink
 from now_spinning.playback import (
     Fact,
     NowPlayingSnapshot,
@@ -182,3 +185,72 @@ async def test_the_journal_says_what_a_playback_ending_carried(
         for entry in written
         if entry["kind"] == "event.playback_ended"
     ] == [(False, None, None), (True, 2, "long_side_ahead")]
+
+
+class StoppableSink(CapturingSink):
+    def __init__(self) -> None:
+        super().__init__()
+        self.stopped = False
+
+    async def stop(self, *, deadline_s: float = 0.0) -> None:
+        self.stopped = True
+
+
+class HeldEnricher(Enricher):
+    """Fills an ending in once ``let`` is set."""
+
+    def __init__(self) -> None:
+        self.let = asyncio.Event()
+
+    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded]:
+        return self._wait(event)
+
+    async def _wait(self, event: PlaybackEnded) -> PlaybackEnded:
+        await self.let.wait()
+        return event
+
+
+class BrokenEnricher(Enricher):
+    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded]:
+        return self._raise()
+
+    async def _raise(self) -> PlaybackEnded:
+        raise RuntimeError("the archive is unreadable")
+
+
+async def test_an_event_dispatched_while_an_ending_is_filled_in_waits_behind_it() -> (
+    None
+):
+    sink = CapturingSink()
+    enricher = HeldEnricher()
+    dispatcher = EventDispatcher([sink], enricher=enricher)
+    await dispatcher.dispatch(PlaybackEnded(occurred_at=datetime.now(UTC)))
+    await asyncio.sleep(0)
+
+    await dispatcher.dispatch(needle_down())
+
+    assert sink.seen == []
+    enricher.let.set()
+    await dispatcher.drain()
+    assert sink.seen == ["playback_ended", "playback_started"]
+
+
+async def test_an_ending_whose_fill_in_raises_goes_out_as_it_was() -> None:
+    sink = CapturingSink()
+    dispatcher = EventDispatcher([sink], enricher=BrokenEnricher())
+
+    await dispatcher.dispatch(PlaybackEnded(occurred_at=datetime.now(UTC)))
+    await dispatcher.dispatch(needle_down())
+    await dispatcher.drain()
+
+    assert sink.seen == ["playback_ended", "playback_started"]
+
+
+async def test_closing_gives_up_on_a_late_fill_in_and_still_stops_the_sinks() -> None:
+    sink = StoppableSink()
+    dispatcher = EventDispatcher([sink], enricher=HeldEnricher(), stop_deadline_s=0.05)
+
+    async with dispatcher:
+        await dispatcher.dispatch(PlaybackEnded(occurred_at=datetime.now(UTC)))
+
+    assert sink.stopped

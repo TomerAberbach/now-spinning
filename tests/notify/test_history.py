@@ -1,5 +1,6 @@
 import json
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,7 @@ def snapshot(
     play_offset_ms: int = 0,
     fingerprint: str | None = "acr-1",
     duration_ms: int | None = 380_000,
+    settled: bool = True,
 ) -> NowPlayingSnapshot:
     return NowPlayingSnapshot(
         release=ReleaseInfo(
@@ -58,11 +60,23 @@ def snapshot(
         fingerprint_id=fingerprint,
         match_similarity=94.0,
         next_track=None,
+        settled=settled,
     )
 
 
-def a_sink(tmp_path: Path) -> HistorySink:
-    return HistorySink(HistoryConfig(enabled=True, dir=tmp_path / "history"))
+STOPPED_AT = moment(1_200)
+
+
+@asynccontextmanager
+async def running(tmp_path: Path) -> AsyncGenerator[HistorySink]:
+    """A sink whose writes have landed by the time the block exits."""
+    sink = HistorySink(
+        HistoryConfig(enabled=True, dir=tmp_path / "history"),
+        wall_clock=lambda: STOPPED_AT,
+    )
+    await sink.start()
+    yield sink
+    await sink.stop()
 
 
 def lines(tmp_path: Path) -> list[dict[str, Any]]:
@@ -97,9 +111,8 @@ async def play(
 
 
 async def test_a_played_track_is_written_when_it_ends(tmp_path: Path) -> None:
-    sink = a_sink(tmp_path)
-
-    await play(sink, started=0, ended=200, identified=[(5, snapshot(), False)])
+    async with running(tmp_path) as sink:
+        await play(sink, started=0, ended=200, identified=[(5, snapshot(), False)])
 
     (listen,) = listens(tmp_path)
     assert listen["release"] == {
@@ -120,23 +133,9 @@ async def test_a_played_track_is_written_when_it_ends(tmp_path: Path) -> None:
     assert listen["corrected"] is False
 
 
-async def test_nothing_is_written_while_a_track_is_still_playing(
-    tmp_path: Path,
-) -> None:
-    sink = a_sink(tmp_path)
-
-    await sink.handle(TrackStarted(occurred_at=moment(0)))
-    await sink.handle(
-        TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
-    )
-
-    assert listens(tmp_path) == []
-
-
 async def test_a_track_nothing_identified_is_still_recorded(tmp_path: Path) -> None:
-    sink = a_sink(tmp_path)
-
-    await play(sink, started=0, ended=120)
+    async with running(tmp_path) as sink:
+        await play(sink, started=0, ended=120)
 
     (listen,) = listens(tmp_path)
     assert listen["release"] is None
@@ -147,22 +146,20 @@ async def test_a_track_nothing_identified_is_still_recorded(tmp_path: Path) -> N
 async def test_a_track_advanced_onto_from_the_tracklist_says_so(
     tmp_path: Path,
 ) -> None:
-    sink = a_sink(tmp_path)
-
-    await play(
-        sink,
-        started=0,
-        ended=100,
-        identified=[(0, snapshot(fingerprint=None), False)],
-    )
+    async with running(tmp_path) as sink:
+        await play(
+            sink,
+            started=0,
+            ended=100,
+            identified=[(0, snapshot(fingerprint=None), False)],
+        )
 
     assert listens(tmp_path)[0]["anchored_by"] == "tracklist"
 
 
 async def test_the_side_ending_is_carried_onto_its_last_track(tmp_path: Path) -> None:
-    sink = a_sink(tmp_path)
-
-    await play(sink, started=0, ended=100, side_ended=True)
+    async with running(tmp_path) as sink:
+        await play(sink, started=0, ended=100, side_ended=True)
 
     assert listens(tmp_path)[0]["ended_side"] is True
 
@@ -170,14 +167,13 @@ async def test_the_side_ending_is_carried_onto_its_last_track(tmp_path: Path) ->
 async def test_a_fingerprint_anchors_the_start_before_the_answer_arrived(
     tmp_path: Path,
 ) -> None:
-    sink = a_sink(tmp_path)
-
-    await play(
-        sink,
-        started=0,
-        ended=200,
-        identified=[(20, snapshot(play_offset_ms=18_000), False)],
-    )
+    async with running(tmp_path) as sink:
+        await play(
+            sink,
+            started=0,
+            ended=200,
+            identified=[(20, snapshot(play_offset_ms=18_000), False)],
+        )
 
     assert listens(tmp_path)[0]["started_at"] == "2026-08-08T20:14:02Z"
 
@@ -185,42 +181,40 @@ async def test_a_fingerprint_anchors_the_start_before_the_answer_arrived(
 async def test_the_tracklist_does_not_move_a_start_a_fingerprint_measured(
     tmp_path: Path,
 ) -> None:
-    sink = a_sink(tmp_path)
-
-    await play(
-        sink,
-        started=0,
-        ended=200,
-        identified=[
-            (20, snapshot(play_offset_ms=18_000), False),
-            (60, snapshot(fingerprint=None, play_offset_ms=50_000), False),
-        ],
-    )
+    async with running(tmp_path) as sink:
+        await play(
+            sink,
+            started=0,
+            ended=200,
+            identified=[
+                (20, snapshot(play_offset_ms=18_000), False),
+                (60, snapshot(fingerprint=None, play_offset_ms=50_000), False),
+            ],
+        )
 
     assert listens(tmp_path)[0]["started_at"] == "2026-08-08T20:14:02Z"
 
 
 async def test_a_missed_segue_becomes_two_tracks(tmp_path: Path) -> None:
-    sink = a_sink(tmp_path)
-
-    await play(
-        sink,
-        started=0,
-        ended=400,
-        identified=[
-            (5, snapshot(track_index=1, position="A2", title="Eden"), False),
-            (
-                200,
-                snapshot(
-                    track_index=2,
-                    position="A3",
-                    title="Desire",
-                    play_offset_ms=30_000,
+    async with running(tmp_path) as sink:
+        await play(
+            sink,
+            started=0,
+            ended=400,
+            identified=[
+                (5, snapshot(track_index=1, position="A2", title="Eden"), False),
+                (
+                    200,
+                    snapshot(
+                        track_index=2,
+                        position="A3",
+                        title="Desire",
+                        play_offset_ms=30_000,
+                    ),
+                    True,
                 ),
-                True,
-            ),
-        ],
-    )
+            ],
+        )
 
     first, second = listens(tmp_path)
     assert first["track"]["title"] == "Eden"
@@ -233,16 +227,16 @@ async def test_a_missed_segue_becomes_two_tracks(tmp_path: Path) -> None:
 async def test_an_identification_landing_after_the_track_ended_corrects_it(
     tmp_path: Path,
 ) -> None:
-    sink = a_sink(tmp_path)
-    await play(sink, started=0, ended=200)
+    async with running(tmp_path) as sink:
+        await play(sink, started=0, ended=200)
 
-    await sink.handle(
-        TrackIdentified(
-            occurred_at=moment(210),
-            now_playing=snapshot(play_offset_ms=100_000),
-            corrects=True,
+        await sink.handle(
+            TrackIdentified(
+                occurred_at=moment(210),
+                now_playing=snapshot(play_offset_ms=100_000),
+                corrects=True,
+            )
         )
-    )
 
     (listen,) = listens(tmp_path)
     assert listen["track"]["title"] == "Eden"
@@ -253,31 +247,34 @@ async def test_an_identification_landing_after_the_track_ended_corrects_it(
 async def test_a_correction_reaching_past_the_track_it_names_is_left_alone(
     tmp_path: Path,
 ) -> None:
-    sink = a_sink(tmp_path)
-    await play(sink, started=0, ended=100)
+    async with running(tmp_path) as sink:
+        await play(sink, started=0, ended=100)
 
-    await sink.handle(
-        TrackIdentified(occurred_at=moment(300), now_playing=snapshot(), corrects=True)
-    )
+        await sink.handle(
+            TrackIdentified(
+                occurred_at=moment(300), now_playing=snapshot(), corrects=True
+            )
+        )
 
     assert listens(tmp_path)[0]["release"] is None
 
 
 async def test_a_side_is_recorded_with_the_tracks_it_held(tmp_path: Path) -> None:
-    sink = a_sink(tmp_path)
-
-    await sink.handle(PlaybackStarted(occurred_at=moment(0)))
-    await play(sink, started=5, ended=200, identified=[(10, snapshot(), False)])
-    await play(
-        sink,
-        started=210,
-        ended=400,
-        identified=[(215, snapshot(track_index=2, position="A3"), False)],
-        side_ended=True,
-    )
-    await sink.handle(
-        PlaybackEnded(occurred_at=moment(410), ending=SideEnded(release_id=1, side="A"))
-    )
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        await play(sink, started=5, ended=200, identified=[(10, snapshot(), False)])
+        await play(
+            sink,
+            started=210,
+            ended=400,
+            identified=[(215, snapshot(track_index=2, position="A3"), False)],
+            side_ended=True,
+        )
+        await sink.handle(
+            PlaybackEnded(
+                occurred_at=moment(410), ending=SideEnded(release_id=1, side="A")
+            )
+        )
 
     (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
     assert playback["listens"] == 2
@@ -287,11 +284,10 @@ async def test_a_side_is_recorded_with_the_tracks_it_held(tmp_path: Path) -> Non
 
 
 async def test_a_side_nothing_identified_is_still_recorded(tmp_path: Path) -> None:
-    sink = a_sink(tmp_path)
-
-    await sink.handle(PlaybackStarted(occurred_at=moment(0)))
-    await play(sink, started=5, ended=100)
-    await sink.handle(PlaybackEnded(occurred_at=moment(110)))
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        await play(sink, started=5, ended=100)
+        await sink.handle(PlaybackEnded(occurred_at=moment(110)))
 
     (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
     assert playback["release"] is None
@@ -299,31 +295,62 @@ async def test_a_side_nothing_identified_is_still_recorded(tmp_path: Path) -> No
 
 
 async def test_lines_go_to_the_month_the_track_started_in(tmp_path: Path) -> None:
-    sink = a_sink(tmp_path)
-
-    await play(sink, started=0, ended=100)
+    async with running(tmp_path) as sink:
+        await play(sink, started=0, ended=100)
 
     assert [path.name for path in (tmp_path / "history").iterdir()] == ["2026-08.jsonl"]
 
 
-async def test_a_shutdown_writes_down_the_side_still_playing(
+async def test_a_shutdown_ends_the_side_still_playing_at_the_shutdown_instant(
     tmp_path: Path,
 ) -> None:
-    sink = a_sink(tmp_path)
-
-    await sink.handle(PlaybackStarted(occurred_at=moment(0)))
-    await sink.handle(TrackStarted(occurred_at=moment(2)))
-    await sink.handle(
-        TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
-    )
-    await sink.stop()
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        await sink.handle(TrackStarted(occurred_at=moment(2)))
+        await sink.handle(
+            TrackIdentified(
+                occurred_at=moment(5), now_playing=snapshot(), corrects=False
+            )
+        )
 
     (listen,) = listens(tmp_path)
-    assert listen["ended_at"] == "2026-08-08T20:14:05Z"
+    assert listen["ended_at"] == "2026-08-08T20:34:00Z"
     assert listen["ended_side"] is False
     (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
     assert playback["listens"] == 1
-    assert playback["ended_at"] == "2026-08-08T20:14:05Z"
+    assert playback["ended_at"] == "2026-08-08T20:34:00Z"
+
+
+async def test_a_correction_reaching_before_the_open_track_replaces_it(
+    tmp_path: Path,
+) -> None:
+    async with running(tmp_path) as sink:
+        await play(sink, started=0, ended=200, identified=[(5, snapshot(), False)])
+        await play(
+            sink,
+            started=205,
+            ended=400,
+            identified=[
+                (210, snapshot(track_index=2, position="A3", title="Desire"), False),
+                (
+                    260,
+                    snapshot(
+                        track_index=3,
+                        position="A4",
+                        title="Inheritance",
+                        play_offset_ms=70_000,
+                    ),
+                    True,
+                ),
+            ],
+        )
+
+    first, second = listens(tmp_path)
+    assert first["track"]["title"] == "Eden"
+    assert second["track"]["title"] == "Inheritance"
+    assert second["corrected"] is True
+    assert second["started_at"] <= second["ended_at"]
+    assert second["started_at"] >= first["ended_at"]
 
 
 def test_nothing_settles_until_a_track_ends() -> None:
@@ -387,9 +414,151 @@ def test_closing_settles_the_track_and_the_side_still_playing() -> None:
         TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
     )
 
-    listen, playback = ledger.close()
+    listen, playback = ledger.close(moment(1_200))
 
     assert isinstance(listen, AppendListen) and isinstance(playback, AppendPlayback)
-    assert listen.listen.ended_at == playback.playback.ended_at == moment(5)
+    assert listen.listen.ended_at == playback.playback.ended_at == moment(1_200)
     assert playback.playback.listens == 1
-    assert ledger.close() == []
+    assert ledger.close(moment(1_300)) == []
+
+
+def test_a_shutdown_clock_behind_the_last_event_ends_nothing_before_it() -> None:
+    ledger = HistoryLedger()
+    ledger.apply(TrackStarted(occurred_at=moment(0)))
+    ledger.apply(
+        TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
+    )
+
+    (listen,) = ledger.close(moment(-60))
+
+    assert isinstance(listen, AppendListen)
+    assert listen.listen.ended_at == moment(5)
+
+
+def test_a_correction_anchored_before_the_open_track_writes_no_negative_listen() -> (
+    None
+):
+    ledger = HistoryLedger()
+    ledger.apply(TrackStarted(occurred_at=moment(0)))
+    ledger.apply(
+        TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
+    )
+
+    writes = ledger.apply(
+        TrackIdentified(
+            occurred_at=moment(60),
+            now_playing=snapshot(
+                track_index=2, position="A3", title="Desire", play_offset_ms=90_000
+            ),
+            corrects=True,
+        )
+    )
+    (ended,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+
+    assert writes == []
+    assert isinstance(ended, AppendListen)
+    assert ended.listen.identity is not None
+    assert ended.listen.identity.title == "Desire"
+    assert ended.listen.corrected is True
+    assert ended.listen.seconds > 0
+
+
+async def test_a_track_two_pressings_could_be_is_written_without_a_release(
+    tmp_path: Path,
+) -> None:
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        await play(
+            sink, started=0, ended=200, identified=[(5, snapshot(settled=False), False)]
+        )
+        await sink.handle(PlaybackEnded(occurred_at=moment(210)))
+
+    (listen,) = listens(tmp_path)
+    assert listen["release"] is None
+    assert listen["track"] is None
+    assert listen["anchored_by"] is None
+    (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
+    assert playback["release"] is None
+
+
+async def test_a_track_that_settles_while_playing_is_written_as_what_settled(
+    tmp_path: Path,
+) -> None:
+    async with running(tmp_path) as sink:
+        await play(
+            sink,
+            started=0,
+            ended=200,
+            identified=[
+                (5, snapshot(settled=False, play_offset_ms=5_000), False),
+                (60, snapshot(play_offset_ms=60_000), True),
+            ],
+        )
+
+    (listen,) = listens(tmp_path)
+    assert listen["release"]["discogs_id"] == 12345
+    assert listen["track"]["title"] == "Eden"
+    assert listen["started_at"] == "2026-08-08T20:14:00Z"
+    assert listen["corrected"] is True
+
+
+async def test_a_track_that_settles_after_it_ended_is_corrected(
+    tmp_path: Path,
+) -> None:
+    async with running(tmp_path) as sink:
+        await play(
+            sink, started=0, ended=200, identified=[(5, snapshot(settled=False), False)]
+        )
+
+        await sink.handle(
+            TrackIdentified(
+                occurred_at=moment(210),
+                now_playing=snapshot(play_offset_ms=100_000),
+                corrects=True,
+            )
+        )
+
+    (listen,) = listens(tmp_path)
+    assert listen["release"]["discogs_id"] == 12345
+    assert listen["corrected"] is True
+
+
+def test_an_unsettled_identification_names_no_record_on_a_written_track() -> None:
+    ledger = HistoryLedger()
+    ledger.apply(TrackStarted(occurred_at=moment(0)))
+    ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+
+    writes = ledger.apply(
+        TrackIdentified(
+            occurred_at=moment(210),
+            now_playing=snapshot(settled=False, play_offset_ms=100_000),
+            corrects=True,
+        )
+    )
+
+    assert writes == []
+
+
+def test_a_record_falling_into_doubt_ends_what_was_settled_at_the_boundary() -> None:
+    ledger = HistoryLedger()
+    ledger.apply(TrackStarted(occurred_at=moment(0)))
+    ledger.apply(
+        TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
+    )
+
+    (ended,) = ledger.apply(
+        TrackIdentified(
+            occurred_at=moment(120),
+            now_playing=snapshot(
+                settled=False, track_index=2, position="A3", play_offset_ms=20_000
+            ),
+            corrects=True,
+        )
+    )
+    (open_listen,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+
+    assert isinstance(ended, AppendListen) and isinstance(open_listen, AppendListen)
+    assert ended.listen.identity is not None
+    assert ended.listen.ended_at == moment(100)
+    assert open_listen.listen.identity is None
+    assert open_listen.listen.started_at == moment(100)

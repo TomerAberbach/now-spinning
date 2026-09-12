@@ -122,6 +122,7 @@ async def _main(run: Run) -> int:
         enricher=EndingEnricher(
             fact_finder=_build_fact_finder(config, collection, source),
             recommender=_build_recommender(config, collection),
+            history_dir=config.history.dir if config.history.enabled else None,
         ),
     )
     source, wav_writer = _build_audio_source(run.source, config)

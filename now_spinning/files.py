@@ -34,8 +34,12 @@ def replace_durably(path: Path, text: str) -> None:
     os.replace(temp, path)
     # Without this the new contents are durable but the name may still point
     # at the old ones after a power loss.
-    directory = os.open(path.parent, os.O_RDONLY)
+    fsync_directory(path.parent)
+
+
+def fsync_directory(directory: Path) -> None:
+    handle = os.open(directory, os.O_RDONLY)
     try:
-        os.fsync(directory)
+        os.fsync(handle)
     finally:
-        os.close(directory)
+        os.close(handle)

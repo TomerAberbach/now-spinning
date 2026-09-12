@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from random import Random
 from typing import Any, cast
@@ -391,3 +392,11 @@ def test_the_straining_releases_are_still_the_long_ones() -> None:
     assert len(_KARN_EVIL.release.title) > len(_COURT_LP) > len(_VANGUARD)
     assert len(_CHEEK.release.artist) > len(_FLY_ME.release.artist) > len(_EVANS)
     assert len(_BLACK_HAWK.track.title) > len(_COURT.track.title)
+
+
+def test_a_track_two_pressings_could_be_is_drawn_as_the_likeliest() -> None:
+    settled = TrackIdentified(occurred_at=datetime.now(UTC), now_playing=_GLORIA)
+    in_doubt = replace(settled, now_playing=replace(_GLORIA, settled=False))
+
+    assert screen_for(in_doubt, None) == screen_for(settled, None)
+    assert last_played_after(in_doubt, None) == last_played_after(settled, None)

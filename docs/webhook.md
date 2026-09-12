@@ -19,6 +19,7 @@ journaled, so the journal shows the pipeline before a receiver exists.
     "duration_ms": 222000,
     "fingerprint_id": "…",
     "match_similarity": 0.93,
+    "settled": true,
     "cover_image": "https://…",
     "next_track": {
       "side": "A",
@@ -56,6 +57,14 @@ A second `track_identified` can arrive for the track already reported, without
 `corrects`. It names the same track at the same start, and adds a `duration_ms`
 the release published no value for and a fingerprint supplied. A receiver
 keeping a play history updates the entry it has rather than appending another.
+
+`settled` is false while two pressings in the collection could equally be the
+one playing: the same recording on two records the identifier cannot tell apart.
+The track fields then name the likeliest, and a later `track_identified` with
+`"corrects": true` names what settled it, at the same track or another. A
+receiver keeping a play history holds the entry back or marks it until then,
+because the release id it has may be the other pressing's. A `playback_ended`
+for a record still in doubt includes neither `fact` nor `suggestion`.
 
 One event breaks the sequence, and it contains `"corrects": true`. A
 re-identification can arrive at a different track than the `track_started`
@@ -134,7 +143,9 @@ calls stay off the Pi's loop.
 
 A background task drains the queue and retries with exponential backoff
 (`[webhook] max_retries`, `backoff_base_s`), so a slow or failing receiver never
-stalls the analysis loop.
+stalls the analysis loop. A retry answers a transport error alone. An error
+nothing retries costs that one event, journaled as `webhook.failed`, and the
+events after it go out.
 
 `track_ended` is held until the gap that suggested it is confirmed. If the same
 track resumes, the quiet passage was never a gap, and neither the ending nor the

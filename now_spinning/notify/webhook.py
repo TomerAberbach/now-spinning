@@ -8,6 +8,7 @@ import httpx2
 
 from .. import journal
 from ..config import WebhookConfig
+from ..history.files import stamp
 from ..http import OwnedClient
 from ..journal import entries
 from ..playback import (
@@ -22,6 +23,7 @@ from ..playback import (
     SuggestedRelease,
     TrackEnded,
     TrackIdentified,
+    TrackInfo,
 )
 from .sinks import STOP_DEADLINE_S, EventSink
 
@@ -46,26 +48,23 @@ def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
         "artist": release.artist,
         "release_title": release.title,
         "discogs_release_id": release.discogs_id,
+        **_track_object(track),
+        "play_offset_ms": now_playing.play_offset_ms,
+        "fingerprint_id": now_playing.fingerprint_id,
+        "match_similarity": now_playing.match_similarity,
+        "settled": now_playing.settled,
+        "cover_image": release.cover_image,
+        "next_track": None if next_track is None else _track_object(next_track),
+    }
+
+
+def _track_object(track: TrackInfo) -> dict[str, Any]:
+    return {
         "side": track.side,
         "track_position": track.position,
         "track_index": track.index,
         "track_title": track.title,
-        "play_offset_ms": now_playing.play_offset_ms,
         "duration_ms": track.duration_ms,
-        "fingerprint_id": now_playing.fingerprint_id,
-        "match_similarity": now_playing.match_similarity,
-        "cover_image": release.cover_image,
-        "next_track": (
-            None
-            if next_track is None
-            else {
-                "side": next_track.side,
-                "track_position": next_track.position,
-                "track_index": next_track.index,
-                "track_title": next_track.title,
-                "duration_ms": next_track.duration_ms,
-            }
-        ),
     }
 
 
@@ -105,7 +104,7 @@ def build_payload(
         "previous_event": (
             _event_object(previous_event) if previous_event is not None else None
         ),
-        "occurred_at": event.occurred_at.isoformat().replace("+00:00", "Z"),
+        "occurred_at": stamp(event.occurred_at),
     }
 
 
@@ -160,6 +159,12 @@ class WebhookSink(EventSink):
                             attempts=self._config.max_retries,
                         )
                     )
+            except Exception as error:
+                # A retry answers a transport error alone. Anything else
+                # costs the one event, never the worker.
+                journal.write(
+                    entries.WebhookFailed.of(error, event=delivery.event_type)
+                )
             finally:
                 self._queue.task_done()
 

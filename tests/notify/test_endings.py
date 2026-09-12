@@ -1,6 +1,8 @@
 import asyncio
 from datetime import UTC, datetime
+from pathlib import Path
 
+from now_spinning.history import History
 from now_spinning.notify.endings import EndingEnricher
 from now_spinning.notify.fact_finder import FactFinder
 from now_spinning.notify.recommender import Recommender
@@ -28,7 +30,7 @@ class ScriptedRecommender(Recommender):
         self.asked: list[int] = []
 
     async def suggest(
-        self, after_release_id: int, at: datetime
+        self, after_release_id: int, at: datetime, *, history: History | None = None
     ) -> SuggestedRelease | None:
         self.asked.append(after_release_id)
         return self.answer
@@ -47,7 +49,14 @@ class ScriptedFactFinder(FactFinder):
         self.answer = answer
         self.asked: list[tuple[int, str]] = []
 
-    async def find(self, release_id: int, side: str, at: datetime) -> Fact | None:
+    async def find(
+        self,
+        release_id: int,
+        side: str,
+        at: datetime,
+        *,
+        history: History | None = None,
+    ) -> Fact | None:
         self.asked.append((release_id, side))
         return self.answer
 
@@ -57,13 +66,27 @@ class SlowFactFinder(FactFinder):
         self.answer = answer
         self.let = asyncio.Event()
 
-    async def find(self, release_id: int, side: str, at: datetime) -> Fact | None:
+    async def find(
+        self,
+        release_id: int,
+        side: str,
+        at: datetime,
+        *,
+        history: History | None = None,
+    ) -> Fact | None:
         await self.let.wait()
         return self.answer
 
 
 class BrokenFactFinder(FactFinder):
-    async def find(self, release_id: int, side: str, at: datetime) -> Fact | None:
+    async def find(
+        self,
+        release_id: int,
+        side: str,
+        at: datetime,
+        *,
+        history: History | None = None,
+    ) -> Fact | None:
         raise RuntimeError("the archive is unreadable")
 
 
@@ -145,6 +168,35 @@ async def test_a_finished_record_is_worth_a_fact_too() -> None:
     )
 
 
+async def test_a_side_of_a_record_in_doubt_is_asked_about_nothing() -> None:
+    fact_finder = ScriptedFactFinder(SIDE_FACT)
+    recommender = ScriptedRecommender(SUGGESTED_RELEASE)
+
+    ending = await ending_with(
+        SideEnded(release_id=RELEASE_ID, side="A", settled=False),
+        fact_finder,
+        recommender,
+    )
+
+    assert fact_finder.asked == []
+    assert ending == SideEnded(release_id=RELEASE_ID, side="A", settled=False)
+
+
+async def test_a_record_in_doubt_ends_with_neither_a_fact_nor_a_suggestion() -> None:
+    fact_finder = ScriptedFactFinder(SIDE_FACT)
+    recommender = ScriptedRecommender(SUGGESTED_RELEASE)
+
+    ending = await ending_with(
+        RecordEnded(release_id=RELEASE_ID, side="B", settled=False),
+        fact_finder,
+        recommender,
+    )
+
+    assert fact_finder.asked == []
+    assert recommender.asked == []
+    assert ending == RecordEnded(release_id=RELEASE_ID, side="B", settled=False)
+
+
 async def test_a_lift_asks_for_nothing() -> None:
     fact_finder = ScriptedFactFinder(SIDE_FACT)
     recommender = ScriptedRecommender(SUGGESTED_RELEASE)
@@ -213,3 +265,56 @@ async def test_a_lookup_that_fails_costs_the_ending_its_fact_and_nothing_else() 
         release_id=RELEASE_ID, side="B", suggestion=SUGGESTED_RELEASE
     )
     assert [kind for kind, _ in sink.sent] == ["playback_ended", "playback_started"]
+
+
+class HistoryNotingFactFinder(FactFinder):
+    def __init__(self) -> None:
+        self.histories: list[History | None] = []
+
+    async def find(
+        self,
+        release_id: int,
+        side: str,
+        at: datetime,
+        *,
+        history: History | None = None,
+    ) -> Fact | None:
+        self.histories.append(history)
+        return None
+
+
+class HistoryNotingRecommender(Recommender):
+    def __init__(self) -> None:
+        self.histories: list[History | None] = []
+
+    async def suggest(
+        self, after_release_id: int, at: datetime, *, history: History | None = None
+    ) -> SuggestedRelease | None:
+        self.histories.append(history)
+        return None
+
+
+async def test_a_record_ending_reads_the_history_once_for_both_lookups(
+    tmp_path: Path,
+) -> None:
+    fact_finder = HistoryNotingFactFinder()
+    recommender = HistoryNotingRecommender()
+    sink = fakes.FakeSink()
+    event_dispatcher = EventDispatcher(
+        [sink],
+        enricher=EndingEnricher(
+            fact_finder=fact_finder, recommender=recommender, history_dir=tmp_path
+        ),
+    )
+
+    await event_dispatcher.dispatch(
+        PlaybackEnded(
+            occurred_at=AT, ending=RecordEnded(release_id=RELEASE_ID, side="B")
+        )
+    )
+    await event_dispatcher.drain()
+
+    (fact_history,) = fact_finder.histories
+    (suggestion_history,) = recommender.histories
+    assert fact_history is not None
+    assert fact_history is suggestion_history

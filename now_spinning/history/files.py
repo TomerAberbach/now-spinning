@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
-from ..files import replace_durably
+from ..files import fsync_directory, replace_durably
 
 SCHEMA = 1
 
@@ -35,10 +35,15 @@ def path_for(directory: Path, at: datetime) -> Path:
 def append(directory: Path, line: dict[str, Any], *, at: datetime) -> Path:
     path = path_for(directory, at)
     path.parent.mkdir(parents=True, exist_ok=True)
+    new_file = not path.exists()
     with path.open("a", encoding="utf-8") as handle:
         handle.write(f"{json.dumps(line)}\n")
         handle.flush()
         os.fsync(handle.fileno())
+    if new_file:
+        # The line is durable, but until the directory is too a power loss
+        # can leave the month's file without a name.
+        fsync_directory(path.parent)
     return path
 
 

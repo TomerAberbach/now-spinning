@@ -1,10 +1,13 @@
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, cast
 
 import httpx2
 from pydantic import HttpUrl
 
+from now_spinning import journal
 from now_spinning.config import WebhookConfig
 from now_spinning.notify.webhook import WebhookSink, build_payload
 from now_spinning.playback import (
@@ -45,6 +48,7 @@ TRACK_CONTEXT_WIRE: dict[str, Any] = {
     "duration_ms": 210_000,
     "fingerprint_id": "acr-1",
     "match_similarity": 92.0,
+    "settled": True,
     "cover_image": None,
     "next_track": {
         "side": "A",
@@ -71,6 +75,19 @@ def test_playing_payload_spreads_context_into_event() -> None:
     assert payload["event"] == {"type": "track_identified", **TRACK_CONTEXT_WIRE}
     assert payload["previous_event"] is None
     assert payload["occurred_at"].endswith("Z")
+
+
+def test_a_track_two_pressings_could_be_says_so() -> None:
+    payload = build_payload(
+        TrackIdentified(
+            occurred_at=datetime.now(UTC),
+            now_playing=replace(NOW_PLAYING, settled=False),
+        ),
+        None,
+    )
+
+    assert payload["event"]["settled"] is False
+    assert payload["event"]["discogs_release_id"] == 1
 
 
 def test_non_playing_payload_has_bare_event_and_chained_previous() -> None:
@@ -192,3 +209,29 @@ def test_an_ending_with_no_fact_carries_no_fact_field() -> None:
     )
 
     assert "fact" not in payload["event"]
+
+
+async def test_a_delivery_that_raises_costs_one_event_and_not_the_ones_after(
+    journal_file: Path,
+) -> None:
+    posted: list[str] = []
+
+    def _accept(request: httpx2.Request) -> httpx2.Response:
+        event_type = json.loads(request.content)["event"]["type"]
+        if event_type == "track_identified":
+            raise RuntimeError("the transport fell over")
+        posted.append(event_type)
+        return httpx2.Response(200)
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_accept))
+    sink = WebhookSink(ENABLED, client=client)
+
+    await sink.start()
+    await sink.handle(playing_event())
+    await sink.handle(stopped_event())
+    await sink.stop()
+
+    assert posted == ["playback_ended"]
+    journal.close()
+    kinds = [json.loads(line)["kind"] for line in journal_file.read_text().splitlines()]
+    assert "webhook.failed" in kinds
