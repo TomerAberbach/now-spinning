@@ -1,5 +1,3 @@
-"""Writes that are intact after losing power partway through."""
-
 import json
 from pathlib import Path
 from typing import Any

@@ -1,5 +1,3 @@
-"""One frame per event: the now-playing card, or a status screen."""
-
 from __future__ import annotations
 
 import random
@@ -18,14 +16,10 @@ if TYPE_CHECKING:
 
 class Frame(NamedTuple):
     image: Image
-    # The progress bar's rows, refreshable on their own, or None when the
-    # frame has no advancing region.
     strip: Strip | None
 
 
 class Renderer:
-    """Draws a one-bit frame for a playback event."""
-
     def __init__(
         self,
         width: int,
@@ -52,7 +46,7 @@ class Renderer:
             case Status():
                 draw_status(self._typeset, image, draw, screen, self._rng)
             case Blank():
-                pass  # nothing to draw: a white panel has nothing to retain
+                pass
         if gray:
             _quantize(image)
             if strip is not None:
@@ -61,21 +55,11 @@ class Renderer:
 
 
 def _quantize(image: Image) -> None:
-    """Snap antialiased coverage to the panel's gray levels, in place."""
     step = 256 // len(GRAY_LEVELS)
     image.paste(image.point([GRAY_LEVELS[value // step] for value in range(256)]))
 
 
 def _flatten(image: Image, strip: Strip) -> None:
-    """Reduce the progress strip to pure black and white, in place.
-
-    The strip is the one region a partial refresh writes, and a partial write
-    goes into a single RAM bank under the bilevel waveform. A gray there needs
-    both banks to disagree, which that waveform would resolve as a change and
-    drive to black or white anyway. So the strip is flattened while it is
-    still being composed, and what the panel retains is what the next partial
-    expects.
-    """
     box = strip.crop(image.width)
     region = image.crop(box)
     flat = region.point([0 if v < MID_GRAY else 255 for v in range(256)])

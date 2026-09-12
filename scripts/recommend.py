@@ -5,16 +5,7 @@ Usage:
                                        [--collection cache.json] [--history dir]
                                        [--seed 2026-08-10]
 
-The ranking is a pure function of the shelf, the history and the record that
-just finished, so what it would say can be asked without a turntable and
-without waiting for a record to end. Which is the question behind every
-change to it: does it suggest something sensible after this record, and does
-it still suggest something sensible after the ones that already worked?
-
-Both inputs come from the install by default (the config's collection cache
-and journal directory's sibling history), or from paths named here. With no
---after the ranking is by the history alone, which is what "what now" asks
-before anything has played.
+With no --after the ranking is by the history alone.
 """
 
 from __future__ import annotations
@@ -46,7 +37,6 @@ def _rows(suggestions: list[Suggestion]) -> list[list[str]]:
 
 
 def _last_played(suggestion: Suggestion) -> str:
-    """When it last played, and whether that is known or only bounded."""
     match suggestion.last_played:
         case Seen(at=at):
             return at.date().isoformat()

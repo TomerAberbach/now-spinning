@@ -1,5 +1,3 @@
-"""The example format: what a journal cannot hold is intact after a round trip."""
-
 from __future__ import annotations
 
 import json
@@ -77,8 +75,6 @@ def test_the_noise_floor_survives_a_round_trip(tmp_path: Path) -> None:
 
 
 def test_an_example_recording_no_noise_floor_loads_without_one(tmp_path: Path) -> None:
-    # Every example committed before the floor was recorded is one of these,
-    # and each replays learning its own.
     path = tmp_path / "data.jsonl"
 
     write(path, with_floor(None))
@@ -98,7 +94,6 @@ def test_an_example_round_trips(tmp_path: Path) -> None:
 
 
 def test_an_example_is_a_journal(tmp_path: Path) -> None:
-    """Same reserved keys and entry kinds as a session's own journal."""
     example.write(tmp_path / "data.jsonl", an_example())
     lines = read(tmp_path / "data.jsonl")
 
@@ -120,7 +115,7 @@ def test_a_header_is_carried_through_verbatim(tmp_path: Path) -> None:
     first = read(tmp_path / "data.jsonl")[0]
     assert first["kind"] == "session.started"
     assert first["version"] == "0.1.0"
-    assert first["seq"] == 1  # renumbered into the file's own sequence
+    assert first["seq"] == 1
 
 
 def test_loading_an_example_without_a_release_is_an_error(tmp_path: Path) -> None:
@@ -158,7 +153,6 @@ def a_file(path: Path, *lines: dict[str, Any]) -> Path:
 def test_a_coarse_level_entry_expands_to_the_traces_own_resolution(
     tmp_path: Path,
 ) -> None:
-    """Idle is traced at one level a second, playing at one a block."""
     path = a_file(
         tmp_path / "data.jsonl",
         RELEASE_LINE,
@@ -172,8 +166,6 @@ def test_a_coarse_level_entry_expands_to_the_traces_own_resolution(
 
 
 def test_a_levels_entry_is_laid_out_from_its_own_t(tmp_path: Path) -> None:
-    """An example stamps a levels entry with its first block's ``t``, and a
-    truth marker between two entries is on the same time."""
     path = a_file(
         tmp_path / "data.jsonl",
         RELEASE_LINE,
@@ -181,14 +173,12 @@ def test_a_levels_entry_is_laid_out_from_its_own_t(tmp_path: Path) -> None:
         {"seq": 3, "t": 0.4, "kind": "levels", "block_ms": 100, "dbfs": [-50.0, -50.0]},
     )
 
-    # The two blocks nothing wrote hold the level before them.
     assert example.load(path).levels == [-80.0, -80.0, -80.0, -80.0, -50.0, -50.0]
 
 
 def test_an_identification_written_with_a_score_reads_as_a_confidence(
     tmp_path: Path,
 ) -> None:
-    """Examples written before the confidence rename contain "score"."""
     path = a_file(
         tmp_path / "data.jsonl",
         RELEASE_LINE,
@@ -207,7 +197,6 @@ def test_an_identification_written_with_a_score_reads_as_a_confidence(
 
 
 def test_a_truncated_final_line_is_skipped(tmp_path: Path) -> None:
-    """A session killed mid-write still has a journal worth reading."""
     example.write(tmp_path / "data.jsonl", an_example())
     body = (tmp_path / "data.jsonl").read_text()
     (tmp_path / "data.jsonl").write_text(body + '{"seq": 99, "t": 1.0, "ki')

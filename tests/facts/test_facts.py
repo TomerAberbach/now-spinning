@@ -1,5 +1,3 @@
-"""What a side ending is given: which side is which, and which fact wins."""
-
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -14,7 +12,6 @@ from tests.facts.shelf import release
 def _best(
     context: Context, *, catalog: tuple[Shape, ...], told: Told | None = None
 ) -> Fact | None:
-    """The fact a side ending would be given, which is the top of the ranking."""
     ranked = rank(context, told=told, catalog=catalog)
     return ranked[0] if ranked else None
 
@@ -28,9 +25,6 @@ def always(text: str, *, rarity: float, id: str = "shape") -> Shape:
 
 def never(*, id: str = "quiet") -> Shape:
     return Shape(id, Group.PLAYED, 1.0, lambda _: None)
-
-
-# -- which side is which ------------------------------------------------------
 
 
 @pytest.mark.parametrize(("side", "expected"), [("A", "B"), ("B", "C"), ("C", None)])
@@ -57,9 +51,6 @@ def test_the_record_on_the_platter_is_not_part_of_the_shelf_it_is_compared_to() 
     other = release(2)
 
     assert Context(here, "A", [here, other]).others == [other]
-
-
-# -- which fact wins ----------------------------------------------------------
 
 
 def test_the_rarest_fact_that_fired_is_the_one_to_show() -> None:
@@ -95,16 +86,10 @@ def test_a_fact_carries_the_shape_and_group_that_made_it() -> None:
     assert (chosen.shape, chosen.group) == ("longest_side", Group.PLAYED)
 
 
-# -- the catalog itself -------------------------------------------------------
-
-
 def test_no_two_shapes_answer_to_the_same_name() -> None:
     ids = [shape.id for shape in CATALOG]
 
     assert len(ids) == len(set(ids))
-
-
-# -- how a length reads -------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -118,8 +103,6 @@ def test_no_two_shapes_answer_to_the_same_name() -> None:
 def test_a_length_reads_the_way_a_sleeve_prints_one(ms: int, expected: str) -> None:
     assert clock(ms) == expected
 
-
-# -- what was said before -------------------------------------------------------
 
 NOW = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
 
@@ -137,8 +120,6 @@ def in_group(text: str, group: Group, *, rarity: float, id: str) -> Shape:
 
 
 def test_a_shape_said_about_this_record_lately_is_held_behind_the_rest() -> None:
-    """The same sentence twice about the same record reads as a display
-    that has run out of things to say."""
     catalog = (
         always("said before", rarity=0.99, id="rare"),
         always("new", rarity=0.5, id="common"),
@@ -190,8 +171,6 @@ def test_a_shape_said_about_a_different_record_says_nothing_about_this_one() -> 
 
 
 def test_the_group_used_least_recently_wins_over_the_rarer_shape() -> None:
-    """Without this the side just played is talked about twice running
-    while the side ahead goes unmentioned."""
     catalog = (
         in_group("about the side just played", Group.PLAYED, rarity=0.99, id="a"),
         in_group("about the side ahead", Group.AHEAD, rarity=0.5, id="b"),

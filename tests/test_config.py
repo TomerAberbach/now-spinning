@@ -1,9 +1,3 @@
-"""Config validation: cross-field invariants that would break detection.
-
-Plus what loading one does beyond validating it: the config file's directory is
-the install, so every path in it and the secrets beside it resolve there.
-"""
-
 from pathlib import Path
 
 import pytest

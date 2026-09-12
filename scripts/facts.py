@@ -4,16 +4,8 @@ Usage:
     uv run python scripts/facts.py [--release <id>] [--all] [--rates]
                                    [--collection cache.json]
 
-Every shape is a pure function of the record, the side that just ended and
-the shelf, so what a side would say can be asked without a turntable and
-without waiting for a record to end. Which is the question behind every
-change to the catalog: does this record say something worth reading on each
-of its sides, and do the records that already read well still read well.
-
-``--rates`` runs the whole catalog over every side of every record and
-reports how many of them each shape can speak about. That is the number
-each shape declares as its rarity, and this is what to re-run when the
-catalog or the shelf changes.
+``--rates`` reports how many side endings each shape can speak about, which is
+the rarity each shape declares. Re-run it when the catalog or the shelf changes.
 """
 
 from __future__ import annotations
@@ -61,7 +53,6 @@ def _print_release(
 
 
 def _rates(shelf: list[Release], history: History) -> None:
-    """How many side endings each shape can speak about."""
     fired: Counter[str] = Counter()
     endings = 0
     covered = 0

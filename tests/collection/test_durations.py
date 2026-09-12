@@ -1,5 +1,3 @@
-"""Observed track durations: cache, overlay, report, and session capture."""
-
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,7 +37,7 @@ def test_observations_persist_and_median_wins(tmp_path: Path) -> None:
     path = tmp_path / "durations.json"
     cache = DurationCache(path)
     cache.record(7, "A2", 180_000, at=NOW)
-    cache.record(7, "A2", 300_000, at=NOW)  # a bad session
+    cache.record(7, "A2", 300_000, at=NOW)
     cache.record(7, "A2", 182_000, at=NOW)
 
     reloaded = DurationCache(path)
@@ -50,19 +48,19 @@ def test_observations_persist_and_median_wins(tmp_path: Path) -> None:
 
 def test_overlay_fills_only_missing_durations(tmp_path: Path) -> None:
     cache = DurationCache(tmp_path / "durations.json")
-    cache.record(7, "A1", 500_000, at=NOW)  # disagrees with Discogs
-    cache.record(7, "A2", 180_000, at=NOW)  # Discogs has none
+    cache.record(7, "A1", 500_000, at=NOW)
+    cache.record(7, "A2", 180_000, at=NOW)
 
     [overlaid] = cache.overlay([RELEASE])
 
-    assert overlaid.tracks[0].duration_ms == 200_000  # Discogs stays authoritative
+    assert overlaid.tracks[0].duration_ms == 200_000
     assert overlaid.tracks[1].duration_ms == 180_000
 
 
 def test_report_lists_missing_and_mismatched_only(tmp_path: Path) -> None:
     cache = DurationCache(tmp_path / "durations.json")
-    cache.record(7, "A1", 202_000, at=NOW)  # within tolerance: agreement
-    cache.record(7, "A2", 180_000, at=NOW)  # missing on Discogs
+    cache.record(7, "A1", 202_000, at=NOW)
+    cache.record(7, "A2", 180_000, at=NOW)
 
     report = build_report(AsPublished([RELEASE]), cache)
 
@@ -71,7 +69,7 @@ def test_report_lists_missing_and_mismatched_only(tmp_path: Path) -> None:
     assert [(r.position, r.discogs_ms) for r in rows] == [("A2", None)]
 
     cache.record(7, "A1", 90_000, at=NOW)
-    cache.record(7, "A1", 90_000, at=NOW)  # median now far off Discogs
+    cache.record(7, "A1", 90_000, at=NOW)
     [(release, rows)] = build_report(AsPublished([RELEASE]), cache)
     assert [r.position for r in rows] == ["A1", "A2"]
 
@@ -102,9 +100,6 @@ def test_corrupt_cache_file_starts_empty(tmp_path: Path) -> None:
 
 
 async def test_kind_of_blue_session_yields_observed_durations(tmp_path: Path) -> None:
-    # End-to-end: the recorded session must observe every gap/segue-bounded
-    # track close to its true length, and skip the sides' last tracks,
-    # whose run-out anchors under-measure deep fades.
     loaded = example.load(EXAMPLES / "kind-of-blue/data.jsonl")
     cache = DurationCache(tmp_path / "durations.json")
 
@@ -117,11 +112,11 @@ async def test_kind_of_blue_session_yields_observed_durations(tmp_path: Path) ->
         assert measured is not None
         return measured
 
-    assert 555_000 <= observed("A1") <= 570_000  # ~9:22
-    assert 570_000 <= observed("A2") <= 590_000  # ~9:46
-    assert 550_000 <= observed("B1") <= 570_000  # ~9:26
-    assert cache.observed_ms(release_id, "A3") is None  # side-A closer
-    assert cache.observed_ms(release_id, "B2") is None  # side-B closer
+    assert 555_000 <= observed("A1") <= 570_000
+    assert 570_000 <= observed("A2") <= 590_000
+    assert 550_000 <= observed("B1") <= 570_000
+    assert cache.observed_ms(release_id, "A3") is None
+    assert cache.observed_ms(release_id, "B2") is None
 
 
 def test_a_track_played_many_times_keeps_only_recent_observations(
@@ -142,10 +137,10 @@ def test_observations_that_age_out_stop_counting_toward_the_median(
 ) -> None:
     cache = DurationCache(tmp_path / "durations.json")
     for _ in range(9):
-        cache.record(7, "A2", 300_000, at=NOW)  # an old, wrong pressing
+        cache.record(7, "A2", 300_000, at=NOW)
 
     for _ in range(9):
-        cache.record(7, "A2", 180_000, at=NOW)  # the record actually on the shelf now
+        cache.record(7, "A2", 180_000, at=NOW)
 
     assert cache.observed_ms(7, "A2") == 180_000
 
@@ -159,7 +154,7 @@ def test_an_oversized_cache_from_an_older_version_is_trimmed_on_load(
 
     cache = DurationCache(path)
 
-    assert cache.observed_ms(7, "A2") == 180_035  # median of the last nine
+    assert cache.observed_ms(7, "A2") == 180_035
 
 
 def unwritable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -177,10 +172,7 @@ def test_an_unwritable_cache_does_not_stop_the_session(
 
     cache.record(7, "A2", 180_000, at=NOW)
 
-    assert cache.observed_ms(7, "A2") == 180_000  # still known for this session
-
-
-# -- the collection read through what sessions measured -------------------------
+    assert cache.observed_ms(7, "A2") == 180_000
 
 
 BLANK = Release(
@@ -189,8 +181,6 @@ BLANK = Release(
     artist="Artist",
     tracks=(Track(position="A1", title="One", duration_ms=None),),
 )
-# Something for a fetch to find, so that a pass moves the generation without
-# touching the release the overlay is being watched on.
 OTHER = Release(
     discogs_id=10,
     title="Other",
@@ -222,10 +212,6 @@ def test_a_blank_duration_is_filled_from_what_was_observed(tmp_path: Path) -> No
 
 
 def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
-    # Two tracks the query scores identically; the tie breaks on how close
-    # each duration sits to the identified recording's length. Against blanks there is
-    # nothing to break the tie with and the first wins, so this only passes
-    # if the overlay reached the releases the match was made over.
     two_takes = Release(
         discogs_id=11,
         title="Takes",
@@ -238,6 +224,7 @@ def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
     cache = DurationCache(tmp_path / "durations.json")
     cache.record(two_takes.discogs_id, "A2", 190_000, at=NOW)
 
+    # Both tracks match the title, so only the filled duration can pick A2.
     matches = timed(cache, two_takes).match(QUERY, threshold=0.7)
 
     assert matches
@@ -247,8 +234,6 @@ def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
 async def test_an_observation_reaches_the_tracklist_only_once_the_collection_swaps(
     tmp_path: Path,
 ) -> None:
-    # Never mid-side: a duration measured under the record now playing would
-    # otherwise arm the timing model beneath it.
     config = DiscogsConfig(cache_path=tmp_path / "cache.json")
     cache = DurationCache(tmp_path / "durations.json")
     collection = LiveCollection(
@@ -275,8 +260,6 @@ async def test_an_observed_duration_is_written_off_the_loop(tmp_path: Path) -> N
 
     async with collection:
         collection.observe_duration(BLANK.discogs_id, "A1", 190_000)
-        # The write is fire-and-forget: a track boundary does not stop for an
-        # fsync, so nothing has reached the cache yet.
         assert cache.observed_ms(BLANK.discogs_id, "A1") is None
 
     assert cache.observed_ms(BLANK.discogs_id, "A1") == 190_000
@@ -285,10 +268,6 @@ async def test_an_observed_duration_is_written_off_the_loop(tmp_path: Path) -> N
 async def test_a_fetch_does_not_write_observed_durations_to_the_collection_cache(
     tmp_path: Path,
 ) -> None:
-    # The fetch sits beneath the overlay, so what it caches is the raw
-    # Discogs view. A measured duration written there would come back on the
-    # next startup looking like one Discogs published, and the report whose
-    # job is spotting that disagreement would call it agreement.
     config = DiscogsConfig(cache_path=tmp_path / "cache.json")
     cache = DurationCache(tmp_path / "durations.json")
     cache.record(BLANK.discogs_id, "A1", 190_000, at=NOW)

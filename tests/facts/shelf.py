@@ -1,9 +1,5 @@
-"""Records to build a shelf out of, for the shapes that compare against one.
-
-A test names the positions, titles and lengths its own case turns on, and
-nothing else: every default here is chosen to fire no shape, so a record
-built with one field set says one thing.
-"""
+"""Every default here fires no shape, so a record built with one field set says
+one thing."""
 
 from __future__ import annotations
 
@@ -11,8 +7,6 @@ from collections.abc import Mapping, Sequence
 
 from now_spinning.collection.release import Company, Credit, Release, Track
 
-# A track spec: its position, its title, and how long it runs in seconds.
-# None where the release publishes no duration for it.
 TrackSpec = tuple[str, str, int | None]
 
 
@@ -31,12 +25,6 @@ def release(
     added: str | None = None,
     release_credits: Sequence[Credit] = (),
 ) -> Release:
-    """A release with the tracklist a test names.
-
-    ``guests`` credits a track to someone other than the act, by position,
-    the way Discogs does on the records where the release credit misleads.
-    ``credits`` names who played on a track, also by position.
-    """
     by = guests or {}
     played = credits or {}
     return Release(
@@ -63,14 +51,9 @@ def release(
 
 
 def filler(count: int, *, seconds: int = 120) -> list[Release]:
-    """Records that exist to give the shelf a size, and say nothing.
-
-    Their ids start well above the ones a test names, so padding a shelf
-    cannot collide with the record under test.
-    """
     return [
         release(
-            1000 + n,
+            1000 + n,  # above any id a test names, so padding never collides
             artist=f"Filler {n}",
             tracks=[("A1", f"Filler track {n}", seconds)],
         )

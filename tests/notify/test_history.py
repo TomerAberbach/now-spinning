@@ -1,6 +1,3 @@
-"""The listening history: what a played track leaves on disk, and what the
-events come to before anything is written."""
-
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -89,7 +86,6 @@ async def play(
     identified: Sequence[tuple[float, NowPlayingSnapshot, bool]] = (),
     side_ended: bool = False,
 ) -> None:
-    """One track, from its start through whatever named it to its end."""
     await sink.handle(TrackStarted(occurred_at=moment(started)))
     for at, playing, corrects in identified:
         await sink.handle(
@@ -98,9 +94,6 @@ async def play(
             )
         )
     await sink.handle(TrackEnded(occurred_at=moment(ended), side_ended=side_ended))
-
-
-# -- what a line contains -----------------------------------------------------
 
 
 async def test_a_played_track_is_written_when_it_ends(tmp_path: Path) -> None:
@@ -174,14 +167,9 @@ async def test_the_side_ending_is_carried_onto_its_last_track(tmp_path: Path) ->
     assert listens(tmp_path)[0]["ended_side"] is True
 
 
-# -- where a track starts -----------------------------------------------------
-
-
 async def test_a_fingerprint_anchors_the_start_before_the_answer_arrived(
     tmp_path: Path,
 ) -> None:
-    """The offset is measured against the clip, so the start is where the
-    identification puts it, never the moment it came back."""
     sink = a_sink(tmp_path)
 
     await play(
@@ -212,12 +200,7 @@ async def test_the_tracklist_does_not_move_a_start_a_fingerprint_measured(
     assert listens(tmp_path)[0]["started_at"] == "2026-08-08T20:14:02Z"
 
 
-# -- corrections --------------------------------------------------------------
-
-
 async def test_a_missed_segue_becomes_two_tracks(tmp_path: Path) -> None:
-    """The overrun check identifies again mid-track and gets back the next
-    track, started 30s ago: the boundary nothing detected."""
     sink = a_sink(tmp_path)
 
     await play(
@@ -270,8 +253,6 @@ async def test_an_identification_landing_after_the_track_ended_corrects_it(
 async def test_a_correction_reaching_past_the_track_it_names_is_left_alone(
     tmp_path: Path,
 ) -> None:
-    """An answer about a moment outside the written track is about some
-    other track, and rewriting this one would name it wrongly."""
     sink = a_sink(tmp_path)
     await play(sink, started=0, ended=100)
 
@@ -280,9 +261,6 @@ async def test_a_correction_reaching_past_the_track_it_names_is_left_alone(
     )
 
     assert listens(tmp_path)[0]["release"] is None
-
-
-# -- sides --------------------------------------------------------------------
 
 
 async def test_a_side_is_recorded_with_the_tracks_it_held(tmp_path: Path) -> None:
@@ -320,9 +298,6 @@ async def test_a_side_nothing_identified_is_still_recorded(tmp_path: Path) -> No
     assert playback["listens"] == 1
 
 
-# -- files --------------------------------------------------------------------
-
-
 async def test_lines_go_to_the_month_the_track_started_in(tmp_path: Path) -> None:
     sink = a_sink(tmp_path)
 
@@ -349,9 +324,6 @@ async def test_a_shutdown_writes_down_the_side_still_playing(
     (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
     assert playback["listens"] == 1
     assert playback["ended_at"] == "2026-08-08T20:14:05Z"
-
-
-# -- what the events come to, before any file --------------------------------
 
 
 def test_nothing_settles_until_a_track_ends() -> None:

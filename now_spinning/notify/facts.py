@@ -1,23 +1,3 @@
-"""Finding the sentence a side ending is worth.
-
-Not a sink: what it produces is included in the ending itself, so every
-sink receives it without one sink having to make events for the others.
-The ending enricher asks, once, on every side ending (see docs/facts.md).
-
-The ranking is :mod:`now_spinning.facts`, which reads nothing and decides
-everything. What is here is the reading around it: the shelf from the
-collection, the record that just played found in it, and where the places
-it names are.
-
-The geocoding happens on the loop and everything else on a thread, which
-is the opposite of how it looks. The lookups are HTTP and so are already
-coroutines that yield while they wait. The ranking is title comparisons
-against every record on the shelf, which yields to nothing and would hold
-the loop for as long as it takes, and the files around it (the places
-remembered, the archive read, the choice written down) each fsync. Both
-run at a side ending, with the needle up.
-"""
-
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -37,30 +17,12 @@ from ..playback import Fact
 
 
 class FactFinder(ABC):
-    """Whatever answers "what is worth saying" when a side ends."""
-
     @abstractmethod
     async def find(self, release_id: int, side: str, at: datetime) -> Fact | None:
-        """A sentence for this side ending, or None where there is none.
-
-        ``release_id`` is the record that just played.
-
-        ``at`` is when the side ended, which is what "said lately" and the
-        play still going are measured against. It comes off the event, so
-        a replay ranks as the session did.
-        """
-        ...
+        """``at`` is when the side ended. None where nothing is worth saying."""
 
 
 class Locator:
-    """What it takes to say how far off a record was made.
-
-    Where the turntable is, the places looked up so far, and where to look
-    up the rest: a company's page for its address, and a geocoder for the
-    point. One value, because none of the four is any use without the
-    others, and an install that configured no location has none of it.
-    """
-
     def __init__(
         self,
         home: Home,
@@ -75,12 +37,6 @@ class Locator:
         self._geocoder = geocoder
 
     async def look_up(self, companies: list[Company]) -> list[tuple[int, Place | None]]:
-        """Where the companies nothing has asked about are.
-
-        Once ever per company: a company that could not be placed is
-        remembered as unplaceable, so a plant with no usable address is
-        asked about once rather than at the end of every side it presses.
-        """
         return [
             (company.discogs_id, await self._locate(company))
             for company in companies
@@ -97,7 +53,6 @@ class Locator:
     def geography(
         self, companies: list[Company], looked_up: list[tuple[int, Place | None]]
     ) -> Geography:
-        """Write down what was looked up, and answer where these companies are."""
         for company_id, place in looked_up:
             self._book.remember(company_id, place)
         return Geography(
@@ -106,8 +61,6 @@ class Locator:
 
 
 class CollectionFactFinder(FactFinder):
-    """Ranks the catalog against the record on the platter and the shelf."""
-
     def __init__(
         self,
         collection: Collection,
@@ -125,6 +78,9 @@ class CollectionFactFinder(FactFinder):
         if release is None:
             journal.write(entries.NoSideFact(reason="not_on_shelf"))
             return None
+        # The lookups are HTTP coroutines and yield while they wait. The
+        # ranking compares titles across the whole shelf and the files around
+        # it fsync, so that goes to a thread.
         looked_up = (
             []
             if self._locator is None
@@ -145,7 +101,6 @@ class CollectionFactFinder(FactFinder):
         looked_up: list[tuple[int, Place | None]],
         at: datetime,
     ) -> Fact | None:
-        """Rank the catalog over the shelf, and write down what it chose."""
         geography = (
             None
             if self._locator is None
@@ -161,8 +116,8 @@ class CollectionFactFinder(FactFinder):
                 plays=archive.records,
                 began_at=archive.began_at,
                 now=at,
-                # The zone the machine playing the record is set to, so a
-                # shape that says "after noon" means the listener's noon.
+                # The machine's zone, so a shape reading the clock reads the
+                # listener's.
                 zone=at.astimezone().tzinfo,
             ),
             told=archive.told,
@@ -173,7 +128,6 @@ class CollectionFactFinder(FactFinder):
         return ranked[0]
 
     def _record(self, release: Release, ranked: list[Fact], at: datetime) -> None:
-        """Write down the fact chosen and what it beat."""
         chosen = ranked[0]
         journal.write(
             entries.SideFact(

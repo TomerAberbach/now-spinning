@@ -1,5 +1,3 @@
-"""Where a company is, how far that is, and what a failed lookup costs."""
-
 import json
 from pathlib import Path
 
@@ -17,9 +15,6 @@ NASHVILLE = Place(latitude=36.1627, longitude=-86.7816)
 AMSTERDAM = Home(latitude=52.3676, longitude=4.9041)
 
 
-# -- how far off a place is -----------------------------------------------------
-
-
 def test_a_place_down_the_road_is_a_few_miles_off() -> None:
     assert miles_between(HAARLEM, AMSTERDAM) == 11
 
@@ -35,9 +30,6 @@ def test_a_geography_measures_to_the_companies_it_has_placed() -> None:
     assert geography.miles_to(8) is None
 
 
-# -- what the book remembers ----------------------------------------------------
-
-
 def test_a_place_looked_up_once_is_read_back_by_the_next_session(
     tmp_path: Path,
 ) -> None:
@@ -50,8 +42,6 @@ def test_a_place_looked_up_once_is_read_back_by_the_next_session(
 def test_a_company_that_could_not_be_placed_is_not_asked_about_again(
     tmp_path: Path,
 ) -> None:
-    """Held as a looked-up nothing rather than as a gap, or a plant with no
-    usable address is asked about at the end of every side it pressed."""
     path = tmp_path / "places.json"
     PlaceBook(path).remember(7, None)
 
@@ -79,7 +69,6 @@ def test_a_missing_book_is_an_empty_one_rather_than_an_error(tmp_path: Path) -> 
 def test_an_unreadable_book_is_an_empty_one_rather_than_an_error(
     tmp_path: Path,
 ) -> None:
-    """Losing it costs the lookups again. Raising costs the session."""
     path = tmp_path / "places.json"
     path.write_text("{not json", encoding="utf-8")
 

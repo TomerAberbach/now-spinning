@@ -1,12 +1,3 @@
-"""Facts about this record against the rest of the shelf.
-
-A record says nothing about the records either side of it, so everything
-here is knowable only to something holding the whole collection. The catch
-is size: over a shelf of fifty, a superlative is a superlative about almost
-nothing, and half the styles are on one record each. So the shapes that
-rank the shelf need it to be a shelf first.
-"""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -15,22 +6,17 @@ from datetime import timedelta
 from ..collection.release import Release
 from .fact import MIN_SHELF, Context, Group, Shape, possessive
 
-# How close two purchases have to be to have been one.
 _TOGETHER = timedelta(days=7)
 
-# What the oldest recording has to beat the runner-up by. A year apart is
-# two records from the same era, and calling one of them the oldest invites
-# the reply that the other is the same age.
+# A year apart is two records from the same era.
 _CLEAR_YEARS = 2
 
 
 def _made_in(release: Release) -> int | None:
-    """When the record was made, rather than when this copy was pressed."""
     return release.original_year or release.year
 
 
 def style_isolate(context: Context) -> str | None:
-    """D1. Nothing else on the shelf is filed under this style."""
     if len(context.shelf) < MIN_SHELF:
         return None
     counts = Counter(style for r in context.shelf for style in r.styles)
@@ -39,7 +25,6 @@ def style_isolate(context: Context) -> str | None:
 
 
 def oldest(context: Context) -> str | None:
-    """D2. The oldest recording here, by a clear margin."""
     if len(context.shelf) < MIN_SHELF:
         return None
     made = _made_in(context.release)
@@ -57,12 +42,6 @@ def oldest(context: Context) -> str | None:
 
 
 def artist_depth(context: Context) -> str | None:
-    """D3. How much of this act the shelf holds.
-
-    A count rather than an ordinal: nothing makes this the fourth record by
-    an artist rather than the second, so an ordinal would be reporting the
-    order the collection happened to be fetched in.
-    """
     artist = context.release.artist
     if not artist:
         return None
@@ -73,11 +52,6 @@ def artist_depth(context: Context) -> str | None:
 
 
 def arrived_together(context: Context) -> str | None:
-    """D4. One other record came home the same week as this one.
-
-    Discogs shelf tenure predates the listening history, so this is the one
-    shape here that may speak about a time before anything was watching.
-    """
     added = context.release.added_at
     if added is None:
         return None

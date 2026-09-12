@@ -1,6 +1,3 @@
-"""The refresh schedule, as pure functions of a panel state and a moment: no
-panel, no clock, no worker."""
-
 from typing import Any
 
 import pytest
@@ -40,7 +37,6 @@ SIX_MINUTES_MS = 360_000
 def card(
     elapsed_ms: int = 90_000, duration_ms: int | None = SIX_MINUTES_MS, **overrides: Any
 ) -> Card:
-    """A now-playing card, with a bar wherever it has a running time."""
     fields: dict[str, Any] = dict(
         title="Gloria's Step",
         artist="Bill Evans",
@@ -62,7 +58,6 @@ NEEDLE_DOWN = Status(StatusKind.NEEDLE_DOWN)
 
 
 def showing(screen: Drawable, at: float = 0.0, **fields: Any) -> PanelState:
-    """A state whose panel drew ``screen`` at ``at``."""
     return PanelState(painted=Timed(screen, at), awake_since=at, **fields)
 
 
@@ -79,14 +74,10 @@ def timers(state: PanelState, now: float = 0.0) -> list[Timer]:
 
 
 def ticked_to_ms(timer: Timer) -> int:
-    """How far the bar on a tick's screen has run."""
     assert isinstance(timer.job, Draw) and timer.job.ticks
     progress = bar(timer.job.screen)
     assert progress is not None
     return progress.elapsed_ms
-
-
-# -- which refresh --------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -166,9 +157,6 @@ def test_a_status_that_reports_a_state_does_not_stand() -> None:
     assert refresh_for(state, Blank(), now=0.0) == Full()
 
 
-# -- transitions ----------------------------------------------------------------
-
-
 def test_a_paint_counts_partials_until_a_full_one_clears_them() -> None:
     state = PanelState()
 
@@ -208,9 +196,6 @@ def test_a_refused_blank_leaves_the_held_screen_held() -> None:
     assert state.after_skip(refresh).deferred == Timed(UNIDENTIFIED, 5.0)
 
 
-# -- running a held bar out -----------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "drawn,completed",
     [
@@ -232,9 +217,6 @@ def test_music_returning_unidentified_runs_a_nearly_finished_bar_out(
     drawn: Drawable, completed: Card | None
 ) -> None:
     assert showing(drawn).bar_completion() == completed
-
-
-# -- timers ---------------------------------------------------------------------
 
 
 def test_a_blank_panel_that_slept_waits_for_an_event_alone() -> None:
@@ -283,8 +265,6 @@ def test_a_standing_screen_is_followed_by_a_blank_when_its_hold_elapses() -> Non
 
 
 def test_timers_take_precedence_in_a_fixed_order() -> None:
-    """A held screen's grace before a standing screen's hold, before the
-    bar's tick, before the sleep, whatever order they come due in."""
     state = (
         showing(card(0), at=0.0)
         .arrived(card(0), 0.0)
@@ -310,9 +290,6 @@ def test_the_due_timer_is_the_first_in_precedence_whose_moment_has_come() -> Non
 
     assert before is None
     assert due is not None and due.job == Draw(UNIDENTIFIED, cause="grace", force=True)
-
-
-# -- the bar's ticks ------------------------------------------------------------
 
 
 def test_the_bar_ticks_an_interval_after_it_arrived_with_the_bar_as_it_will_stand() -> (
@@ -344,8 +321,6 @@ def test_a_turn_that_comes_late_ticks_the_bar_to_where_it_is_now() -> None:
 
 
 def test_a_tick_that_drew_nothing_still_moves_the_cadence_on() -> None:
-    """Otherwise the worker would turn without pause on a tick that is due
-    and changes nothing."""
     arrived = card(0)
     state = (
         PanelState().arrived(arrived, 100.0).after_paint(arrived, 100.0, in_part=False)
@@ -380,16 +355,13 @@ def test_a_bar_switched_off_never_ticks() -> None:
     ] == [Sleep]
 
 
-# -- bar pacing -----------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "showing,config,advancing",
     [
         (card(), EinkConfig(), True),
         (Blank(), EinkConfig(), False),
-        (card(duration_ms=None), EinkConfig(), False),  # no running time, no bar
-        (card(), EinkConfig(min_progress_refresh_s=0), False),  # bar disabled
+        (card(duration_ms=None), EinkConfig(), False),
+        (card(), EinkConfig(min_progress_refresh_s=0), False),
     ],
     ids=["a bar", "no bar", "no running time", "disabled"],
 )
@@ -405,14 +377,10 @@ def test_a_bar_drawn_full_stops_ticking_so_the_panel_can_sleep() -> None:
     at_the_end = card(200_000, 200_000)
 
     assert bar_advancing(config=EinkConfig(), showing=playing, painted=halfway)
-    # Elapsed is clamped into the running time, so every later tick renders the
-    # identical screen. Ticking on would hold the panel awake for the rest of
-    # the track redrawing what cannot change.
     assert not bar_advancing(config=EinkConfig(), showing=playing, painted=at_the_end)
 
 
 def interval_for(duration_ms: int, *, partials: int = 0) -> float:
-    """How often a track of this length ticks, that many partials in."""
     return bar_interval_s(
         config=CONFIG,
         policy=POLICY,
@@ -431,7 +399,6 @@ def test_a_long_track_stretches_its_ticks_to_fit_the_partial_budget() -> None:
 
     interval = interval_for(twenty_minutes_s * 1000)
 
-    # The fixed cadence would spend the budget partway in and flash mid-track.
     assert interval > 30
     assert twenty_minutes_s / interval <= POLICY.max_partials
 

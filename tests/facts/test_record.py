@@ -1,5 +1,3 @@
-"""Facts about where and when the record was made."""
-
 from now_spinning.collection.places import Geography, Home, Place
 from now_spinning.collection.release import Company
 from now_spinning.facts import Context
@@ -19,9 +17,6 @@ SOUND_CITY = Company(discogs_id=9, name="Sound City", role="Recorded At")
 THE_BUNKER = Company(discogs_id=10, name="The Bunker", role="Recorded At")
 
 
-# -- when it was made ---------------------------------------------------------
-
-
 def test_a_reissue_names_both_years() -> None:
     here = release(year=2023, original_year=1956)
 
@@ -36,9 +31,6 @@ def test_a_pressing_with_no_recording_year_names_neither() -> None:
     assert recorded_then_pressed(Context(here, "A")) is None
 
 
-# -- where it was made --------------------------------------------------------
-
-
 def test_the_plant_that_pressed_the_copy_is_named() -> None:
     here = release(companies=[URP])
 
@@ -46,7 +38,6 @@ def test_the_plant_that_pressed_the_copy_is_named() -> None:
 
 
 def test_a_record_naming_two_plants_names_neither_as_the_plant() -> None:
-    """It was pressed at one of them and nothing says which."""
     here = release(companies=[URP, GZ])
 
     assert plant(Context(here, "A")) is None
@@ -56,9 +47,6 @@ def test_the_studio_the_record_was_made_in_is_named() -> None:
     here = release(companies=[SOUND_CITY])
 
     assert studio(Context(here, "A")) == "Recorded at Sound City"
-
-
-# -- where else the shelf has been ---------------------------------------------
 
 
 def test_one_other_record_out_of_the_same_plant_is_named() -> None:
@@ -82,7 +70,6 @@ def test_an_act_whose_name_ends_in_s_takes_an_apostrophe_alone() -> None:
 
 
 def test_two_other_records_out_of_the_same_plant_name_neither() -> None:
-    """Naming the first says nothing about the second."""
     here = release(1, companies=[URP])
     shelf = [here, release(2, companies=[URP]), release(3, companies=[URP])]
 
@@ -90,8 +77,6 @@ def test_two_other_records_out_of_the_same_plant_name_neither() -> None:
 
 
 def test_a_studio_shared_with_one_record_counts_though_others_were_used() -> None:
-    """Which of two studios a record was made in is a question this cannot
-    answer. Whether two records passed through the same one is not it."""
     here = release(1, companies=[SOUND_CITY, THE_BUNKER])
     other = release(2, artist="Couch", title="Gravy", companies=[THE_BUNKER])
 
@@ -106,8 +91,6 @@ def test_a_record_sharing_a_plant_with_nothing_here_says_nothing() -> None:
 
     assert same_plant(Context(here, "A", [here, other])) is None
 
-
-# -- how far off it was made ----------------------------------------------------
 
 HAARLEM = Place(latitude=52.3874, longitude=4.6462)
 AMSTERDAM = Home(latitude=52.3676, longitude=4.9041)
@@ -125,7 +108,6 @@ def test_a_plant_that_has_been_placed_is_named_with_the_distance() -> None:
 
 
 def test_a_plant_with_nowhere_to_measure_from_names_no_distance() -> None:
-    """An install that configured no location: the plain sentence stands."""
     here = release(companies=[RECORD_INDUSTRY])
 
     context = Context(here, "A")

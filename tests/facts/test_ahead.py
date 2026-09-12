@@ -1,5 +1,3 @@
-"""Facts about the side ahead, at the moment before someone flips."""
-
 from datetime import UTC, datetime, timedelta
 
 from now_spinning.facts import Context
@@ -14,8 +12,6 @@ from now_spinning.facts.ahead import (
 )
 from now_spinning.history import Played
 from tests.facts.shelf import filler, release
-
-# -- a song that comes back ---------------------------------------------------
 
 
 def test_a_song_returning_on_a_later_side_names_that_side() -> None:
@@ -40,9 +36,6 @@ def test_a_title_naming_a_track_s_job_is_not_a_song_coming_back() -> None:
     assert reprise_ahead(Context(here, "A")) is None
 
 
-# -- someone who turns up later -----------------------------------------------
-
-
 def test_a_guest_credited_only_on_a_later_side_is_named() -> None:
     here = release(
         tracks=[("A1", "Opener", 300), ("B1", "Duet", 300)],
@@ -63,9 +56,6 @@ def test_a_guest_already_heard_is_not_someone_who_turns_up() -> None:
     assert guest_ahead(Context(here, "A")) is None
 
 
-# -- the record's longest track, still to come --------------------------------
-
-
 def test_a_long_track_still_to_come_is_named_with_its_side_and_length() -> None:
     here = release(tracks=[("A1", "Opener", 300), ("B1", "Sister Ray", 17 * 60 + 29)])
 
@@ -84,9 +74,6 @@ def test_two_tracks_tied_for_longest_leave_neither_the_longest() -> None:
     here = release(tracks=[("A1", "Opener", 400), ("B1", "Closer", 400)])
 
     assert long_track_ahead(Context(here, "A")) is None
-
-
-# -- how the sides compare ----------------------------------------------------
 
 
 def test_a_longer_side_ahead_is_named_with_the_difference() -> None:
@@ -117,9 +104,6 @@ def test_the_last_side_has_no_side_ahead_of_it() -> None:
     assert side_shape_ahead(Context(here, "B")) is None
 
 
-# -- a song still to come that is on another record ---------------------------
-
-
 def test_a_song_still_to_come_that_is_on_another_record_names_both() -> None:
     here = release(1, tracks=[("A1", "Opener", 300), ("B1", "Caravan Nights", 300)])
     other = release(2, artist="Ellington", tracks=[("A1", "Caravan Nights", 320)])
@@ -135,14 +119,11 @@ def test_a_song_still_to_come_on_no_other_record_says_nothing() -> None:
     assert shared_title_ahead(Context(here, "A", [here, *filler(12)])) is None
 
 
-# -- what the archive knows about the side ahead ---------------------------------
-
 BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
 TWO_SIDES = [("A1", "One", 300), ("B1", "Two", 300)]
 
 
 def watched(**sides: tuple[datetime, ...]) -> Context:
-    """A side A ending on record 1, whose sides the archive saw play as given."""
     every = tuple(sorted(at for moments in sides.values() for at in moments))
     return Context(
         release(1, tracks=TWO_SIDES),
@@ -153,8 +134,6 @@ def watched(**sides: tuple[datetime, ...]) -> Context:
 
 
 def test_a_side_that_has_not_come_round_in_months_says_when_it_last_did() -> None:
-    """Never "you have never played it": the archive cannot tell a side it
-    did not watch from one that did not play."""
     context = watched(A=(BEGAN + timedelta(days=400),), B=(BEGAN + timedelta(days=10),))
 
     said = side_gone_cold(context)

@@ -1,18 +1,3 @@
-"""Layer 2: the playback state machine.
-
-Reads the classified blocks layer 1 produces as states a turntable can be in,
-returning at most one :class:`TurntableTransition` per step. Hysteresis (separate
-silence and music thresholds) and per-condition debounce timers keep expected
-silences (lead-in grooves, inter-track gaps, run-out) from firing spurious
-transitions.
-
-The machine drives its layer 1 rather than being handed classifications, because the
-noise floor must learn only while nothing is playing and only this layer holds
-the state that determines when that is (:data:`_FLOOR_LEARN_STATES`). How far
-into a track and a side the needle has got cannot be determined here, so it
-arrives as a :class:`SideExpectation` from the layer above.
-"""
-
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -28,16 +13,9 @@ from .audio import AudioSignal, Classification
 
 
 class TurntableState(StrEnum):
-    """Playback states the turntable can be in.
-
-    A ``StrEnum`` serializes to JSON and both compares against and emits the
-    plain lowercase name used in webhook payloads.
-    """
-
     IDLE = "idle"
     NEEDLE_DOWN = "needle_down"
     PLAYING = "playing"
-    # Quiet during playback: between tracks, or after the side's last track.
     SILENCE = "silence"
     RUN_OUT_GROOVE = "run_out_groove"
     STOPPED = "stopped"
@@ -45,17 +23,8 @@ class TurntableState(StrEnum):
 
 @dataclass(frozen=True)
 class TurntableTransition:
-    """An accepted move between two states.
-
-    It holds no clock reading. Timing here is monotonic and arrives as a
-    parameter, and the calendar instant a sink reports is stamped where sink
-    vocabulary begins.
-
-    ``music_since`` is a moment on the time base. A transition into
-    ``playing`` is reported a debounce after the music started, and whatever
-    anchors a moment to music requires the start rather than the
-    confirmation, so the transition records where the machine measured it.
-    None on every other transition.
+    """``music_since`` is on the time base and set only into ``playing``: where
+    the run of music that confirmed it began, a debounce before the transition.
     """
 
     prev: TurntableState
@@ -65,73 +34,42 @@ class TurntableTransition:
 
 @dataclass(frozen=True)
 class _Concluded:
-    """A transition and the rule that concluded it.
-
-    Several rules reach the same state (three find a gap, and a side ends by
-    two), so the pair of states alone cannot record what the machine
-    concluded from. ``rule`` is what the journal records.
-    """
-
     transition: TurntableTransition
     rule: str
 
 
-# The noise floor is what the system sounds like when nothing is playing, so it
-# learns only in these states. Otherwise inter-track gaps would inflate it
-# until they no longer read as above-floor. run_out_groove learns too: a lifted
-# needle's residual noise must become the floor or run-out never settles to
-# idle, and a stylus left looping merely inflates the floor toward the groove
-# noise until the run-out reads as silence and settles, which is what an
-# unattended side end should do.
+# run_out_groove learns too: a lifted needle's residual noise must become the
+# floor, or the run-out never reads as silence and never settles to idle.
 _FLOOR_LEARN_STATES = {
     TurntableState.IDLE,
     TurntableState.STOPPED,
     TurntableState.RUN_OUT_GROOVE,
 }
 
-# Classify a gap by the density of noisy blocks over the whole quiet stretch,
-# never by the lone block at a timeout: one click must not turn a stop into a
-# run-out groove, nor keep a run-out from settling to idle.
-_SURFACE_NOISE_MIN_FRACTION = 0.5  # ≥ this noisy → run-out groove
-_TRUE_SILENCE_MAX_FRACTION = 0.2  # ≤ this noisy → genuinely silent
+_SURFACE_NOISE_MIN_FRACTION = 0.5
+_TRUE_SILENCE_MAX_FRACTION = 0.2
 
-# Near the track's expected end, a collapse in music-block density is a gap
-# even when groove noise stays loud and crackle pops above the music threshold;
-# the strict mid-side rules can't see short, noisy gaps. Armed only near the
-# expected end, and layer 3's gap holding catches a false fire, so
-# this catches tight transitions at no cost to correctness.
-_TRACK_END_GAP_WINDOW = 2.5  # judge music density over windows this long
-# Real gaps measure ≤ ~0.04 music density; quiet endings still playing stay
-# ≥ ~0.2. Sit near the gap side so soft ballad tails don't misread as gaps.
+_TRACK_END_GAP_WINDOW = 2.5
+# Measured: gaps run at most ~0.04 music density, quiet endings still playing
+# at least ~0.2. Set near the gap side so a soft tail is not read as a gap.
 _TRACK_END_MUSIC_MAX_FRACTION = 0.08
 
-# Separate quiet playing from gap/run-out groove noise by how often the level
-# pokes above the groove-noise bound, not by any single block: quiet passages
-# run ≥ ~0.25 of blocks above it, while real gaps and run-out grooves (with
-# their click spikes and swish) stay ≤ ~0.15.
+# Measured: quiet passages keep at least ~0.25 of blocks above the groove-noise
+# bound, while gaps and run-out grooves, clicks included, stay at or under ~0.15.
 _QUIET_MUSIC_MAX_FRACTION = 0.2
 
 
 class _Rejected(Enum):
-    """Why the input was sent back to idle, and what it takes to believe again.
-
-    Both are inputs that never stopped: the machine cannot wait them out, so it
-    gives up and records what it gave up on. They differ in what would change
-    its mind, which is the difference between the two timeouts.
+    """Why idle is refusing an input that never went quiet. ``SIGNAL`` is sound
+    that never became music, and music clears it. ``MUSIC`` outlasted any side,
+    and only quiet clears it.
     """
 
-    # Sound that never became music. Real music is still a needle drop, so a
-    # record put on over the hum plays one music debounce later than usual.
     SIGNAL = auto()
-    # Music that outlasted any real side. It is a locked groove or a line input
-    # left connected to something else, and more of it is not evidence: only
-    # quiet clears this.
     MUSIC = auto()
 
 
 class _DensityMeter:
-    """Fraction of blocks matching a condition over the current window."""
-
     def __init__(self):
         self.restart(None)
 
@@ -151,8 +89,8 @@ class _DensityMeter:
         return self._hits / self._blocks if self._blocks else 0.0
 
     def settled(self, now: float, window_s: float) -> float | None:
-        """The window's hit fraction once it has run ``window_s``, starting
-        the next window; ``None`` while it is still running."""
+        """None until the window has run ``window_s``, then its fraction, and
+        the next window starts."""
         if self._window_start is None or now - self._window_start < window_s:
             return None
         fraction = self.fraction()
@@ -161,36 +99,20 @@ class _DensityMeter:
 
 
 class _RollingDensity:
-    """Hit fraction over the trailing window of time, judged every block.
-
-    Unlike :class:`_DensityMeter`'s consecutive windows, this can't miss a
-    short dip that straddles a window boundary.
-
-    The window is half-open, ``(now - window_s, now]``, so it holds
-    ``window_s`` divided by the block stride and no more. A closed one held a
-    block longer: 2.5 s over 100 ms blocks kept 26 of them, and a gap the
-    session judged at exactly the 0.2 bound replayed at 0.231 and went unseen.
-
-    Ages are compared in whole milliseconds, because ``now`` accumulates a
-    block at a time and the drift in the last bits is enough to decide
-    whether the oldest block is inside a window it falls exactly on. Compared
-    as floats the count moved between 25 and 26 within one side, so the same
-    audio judged the same gap differently depending on how far into the
-    record it fell.
-    """
-
     def __init__(self, window_s: float):
         self._window_s = window_s
         self._entries: deque[tuple[float, bool]] = deque()
 
     def count(self, hit: bool, now: float) -> None:
         self._entries.append((now, hit))
+        # Half-open window, compared in whole milliseconds: ``now`` accumulates a
+        # block at a time, and compared as floats the oldest block fell in or out
+        # by how far into the record it was, so one gap replayed at two densities.
         window_ms = round(self._window_s * 1000)
         while self._entries and round((now - self._entries[0][0]) * 1000) >= window_ms:
             self._entries.popleft()
 
     def full(self, now: float) -> bool:
-        """True once the trailing window is fully populated."""
         return bool(self._entries) and self._entries[0][0] <= now - self._window_s * 0.9
 
     def fraction(self) -> float:
@@ -204,26 +126,15 @@ class _RollingDensity:
 
 @dataclass(frozen=True)
 class SideExpectation:
-    """Where the layer above expects the needle to be.
-
-    Neither can be derived from the signal: distinguishing a run-out groove
-    from an inter-track gap takes the tracklist, and so does determining that
-    a track is due to end. The machine takes them as input rather than
-    reaching for them.
-    """
-
     at_end_of_side: bool = False
     near_track_end: bool = False
 
 
 class _Timer:
-    """Time elapsed since a condition started holding; off until started."""
-
     def __init__(self):
         self._since: float | None = None
 
     def elapsed(self, now: float) -> float:
-        """Elapsed time since the condition started, starting it if needed."""
         if self._since is None:
             self._since = now
         return now - self._since
@@ -233,23 +144,14 @@ class _Timer:
 
 
 class _MusicClock:
-    """Sustained-music detection.
-
-    A single loud block (needle-drop thump, crackle) must not read as
-    playback. Dips below the music threshold within ``max_music_gap_s`` keep
-    the clock running, since quiet music crosses the threshold only in sparse
-    peaks; longer lapses or true silence restart it.
-    """
-
     def __init__(self, config: TurntableConfig):
         self._config = config
-        self._since: float | None = None  # onset start; None outside onsets
-        # Last music block seen, tracked even outside onsets (when _since is
-        # None).
+        self._since: float | None = None
         self._last_at: float | None = None
 
     def update(self, classification: Classification, now: float) -> bool:
-        """Feed one classification; True once music has persisted for the debounce."""
+        """True once music has held ``min_playing_music_s``, dips shorter than
+        ``max_music_gap_s`` allowed."""
         if classification.quiet:
             self.reset()
             return False
@@ -258,7 +160,6 @@ class _MusicClock:
             and now - self._last_at > self._config.max_music_gap_s
         )
         if not classification.music:
-            # Deadband (lead-in, surface noise): abandon a stale onset.
             if stale:
                 self.reset()
             return False
@@ -269,15 +170,12 @@ class _MusicClock:
 
     @property
     def onset_at(self) -> float | None:
-        """When the run of music being timed began, if one is."""
         return self._since
 
     def mark_music(self, now: float) -> None:
-        """Record a music block outside onset detection (while playing)."""
         self._last_at = now
 
     def music_absent_for(self, now: float) -> float:
-        """Seconds since the last music block (0 when none seen yet)."""
         if self._last_at is None:
             return 0.0
         return now - self._last_at
@@ -288,31 +186,20 @@ class _MusicClock:
 
 
 class Turntable(ABC):
-    """This layer, as the layer above drives it.
-
-    ``step`` is what the album reads, and ``state`` is the machine's own
-    conclusion, which a replay records. The rest is forwarded from the layer
-    below: the clip identification is made from, and the lifecycle.
-    """
-
     state: TurntableState
 
     @abstractmethod
     def step(
         self, now: float, *, expect: SideExpectation
     ) -> TurntableTransition | None:
-        """Advance the machine by one block. Returns a transition or ``None``."""
+        """Advance one block. At most one transition per step, or None."""
         ...
 
     @abstractmethod
-    def clip(self, seconds: float) -> Clip:
-        """The last ``seconds`` of audio as a WAV, for identification."""
-        ...
+    def clip(self, seconds: float) -> Clip: ...
 
     @abstractmethod
-    def flush(self) -> None:
-        """Write out whatever the trace has accumulated."""
-        ...
+    def flush(self) -> None: ...
 
     @abstractmethod
     def start(self) -> None: ...
@@ -332,33 +219,21 @@ class StateMachine(Turntable):
         self._config = config
         self._signal = signal
         self.state = initial
-        self._state_since: float | None = None  # when the current state began
-        self._onset = _Timer()  # sustained non-silence (needle-drop debounce)
-        self._quiet = _Timer()  # sustained quiet (gap/stop/idle debounces)
+        self._state_since: float | None = None
+        self._onset = _Timer()
+        self._quiet = _Timer()
         self._music = _MusicClock(config)
-        self._gap = _DensityMeter()  # noisy-block density of a quiet stretch
-        # Music-block density near a track's end; rolling, so a short gap
-        # can't hide across a window boundary.
+        self._gap = _DensityMeter()
         self._end_gap = _RollingDensity(_TRACK_END_GAP_WINDOW)
-        # Musicish density over the same window as ``_end_gap``: the wider
-        # ``_quiet_music`` window still holds the music before the collapse.
+        # Not ``_quiet_music``: its wider window still holds the music from
+        # before the collapse.
         self._end_quiet_music = _RollingDensity(_TRACK_END_GAP_WINDOW)
-        # Musicish-block density while playing: tells quiet passages (which
-        # keep poking above the groove-noise bound) from real gaps/run-out.
         self._quiet_music = _RollingDensity(config.max_gap_silence_s)
-        # Set when a state times out on an input that never ends; cleared when
-        # the input finally goes quiet.
         self._rejected: _Rejected | None = None
 
     def step(
         self, now: float, *, expect: SideExpectation
     ) -> TurntableTransition | None:
-        """Advance the machine by one block. Returns a transition or ``None``.
-
-        The block is measured and classified here rather than passed in, so
-        that the floor learns against the state in force while the block was
-        captured, which is the state this step may be about to leave.
-        """
         if self._state_since is None:
             self._state_since = now
 
@@ -398,30 +273,19 @@ class StateMachine(Turntable):
             return self._step_stopped(classification, now)
         return None
 
-    # -- per-state handling ---------------------------------------------------
-
     def _step_idle(
         self, classification: Classification, now: float
     ) -> _Concluded | None:
         if classification.quiet:
-            # The input fell quiet, so whatever the machine gave up on is gone
-            # and the next onset is worth believing again.
             self._onset.reset()
             self._rejected = None
             return None
         if self._rejected is _Rejected.MUSIC:
-            # Music already ran past the length of any side without a single
-            # gap. More of it says the same thing, so nothing but quiet gets
-            # out of idle.
             return None
         if self._rejected is _Rejected.SIGNAL:
-            # This signal already sat out a whole needle_down without becoming
-            # music, so it is the system humming, not a needle in a groove.
-            # Only real music gets out of idle until the input goes quiet.
             if self._music.update(classification, now):
                 return self._to(TurntableState.NEEDLE_DOWN, now, "sustained_music")
             return None
-        # A signal onset after idle, debounced, is a needle drop.
         if self._onset.elapsed(now) >= self._config.min_needle_down_signal_s:
             return self._to(TurntableState.NEEDLE_DOWN, now, "sustained_signal")
         return None
@@ -435,14 +299,9 @@ class StateMachine(Turntable):
         if not classification.quiet:
             self._quiet.reset()
             if self._state_elapsed(now) >= cfg.max_needle_down_s:
-                # Sound that never became music and never went quiet either:
-                # hum, a ground loop, a turntable left running. Quiet is
-                # otherwise the only way out, so without this needle_down
-                # would hold for as long as the noise lasts.
                 self._rejected = _Rejected.SIGNAL
                 return self._to(TurntableState.IDLE, now, "no_music_in_time")
         elif self._quiet.elapsed(now) >= cfg.min_idle_silence_s:
-            # Onset was a false alarm; settle back to idle.
             return self._to(TurntableState.IDLE, now, "quiet_after_onset")
         return None
 
@@ -455,20 +314,10 @@ class StateMachine(Turntable):
     ) -> _Concluded | None:
         cfg = self._config
         if self._state_elapsed(now) >= cfg.max_playing_s:
-            # Music running this long with no gap at all is not a side: it is a
-            # locked groove, or a line input left connected to something that
-            # is not the turntable. Every other exit from playing needs the
-            # music to stop, and this one never does, so without this the
-            # state would hold for as long as the source lasts.
             self._rejected = _Rejected.MUSIC
             return self._to(TurntableState.IDLE, now, "played_too_long")
         self._quiet_music.count(classification.musicish, now)
         if near_track_end and not at_end_of_side:
-            # The track should end soon: a window where music-block density
-            # collapses is a gap, even one too short and noisy for the strict
-            # rules below (tight transitions with loud groove noise/crackle).
-            # A collapse that stays above the groove-noise bound is a quiet
-            # passage, not a gap, so the same guard as the strict rules applies.
             self._end_gap.count(classification.music, now)
             self._end_quiet_music.count(classification.musicish, now)
             if (
@@ -481,21 +330,13 @@ class StateMachine(Turntable):
             self._end_gap.reset()
             self._end_quiet_music.reset()
         if classification.music:
-            # Music breaks any gap / run-out accounting.
             self._music.mark_music(now)
             self._quiet.reset()
             return None
         if at_end_of_side:
-            # Last track of the side: once music stops we enter the run-out
-            # groove (low-level surface noise above the floor) or true silence.
-            # Both read as "not music", including deadband-level groove noise
-            # that never crosses the silence threshold, so accumulate from the
-            # first such classification and confirm here.
-            #
-            # Both are held to the musicish density too. A long decrescendo
-            # sits in the deadband for its whole length, which the quiet timer
-            # counts as if it were groove noise, and one dip below the floor
-            # then ends the side while the orchestra is still playing.
+            # The musicish bound holds for the true-silence exit too: a long
+            # decrescendo sits in the deadband, which the quiet timer counts,
+            # and one dip below the floor would end the side mid-orchestra.
             quiet_elapsed = self._quiet.elapsed(now)
             if (
                 quiet_elapsed >= cfg.min_run_out_silence_s
@@ -514,10 +355,6 @@ class StateMachine(Turntable):
                     TurntableState.STOPPED, now, "true_silence_after_last_track"
                 )
             return None
-        # Mid-side: a deadband-level quiet passage is still the track playing,
-        # but only briefly. On records whose groove noise never reaches true
-        # silence, a gap reads as a long music-free deadband stretch, so a
-        # sustained absence of music blocks is also a gap.
         if not classification.quiet:
             if (
                 self._music.music_absent_for(now) >= cfg.max_gap_silence_s
@@ -526,7 +363,6 @@ class StateMachine(Turntable):
                 return self._to(TurntableState.SILENCE, now, "no_music_in_deadband")
             self._quiet.reset()
             return None
-        # Debounce so a momentary dip (a fade or drum break) doesn't trip a gap.
         if self._quiet.elapsed(now) >= cfg.min_gap_silence_s:
             return self._to(TurntableState.SILENCE, now, "sustained_quiet")
         return None
@@ -536,19 +372,15 @@ class StateMachine(Turntable):
     ) -> _Concluded | None:
         cfg = self._config
         if self._music.update(classification, now):
-            # Resume within the gap window: next track is playing.
             return self._to(TurntableState.PLAYING, now, "music_resumed")
         if classification.music:
-            # Music onset still accumulating toward the debounce; the gap
-            # timeout must not read these loud blocks as a gap.
+            # Loud blocks short of the music debounce count toward neither the
+            # noisy fraction nor the timeout below.
             return None
         self._gap.count(classification.noisy, now)
         quiet_elapsed = self._state_elapsed(now)
         if quiet_elapsed < cfg.max_gap_silence_s:
             return None
-        # Gap has outlasted a normal track gap. Run-out is plausible only at
-        # the end of the side; a noisy gap mid-side (a quiet track tail, a long
-        # band) stays a gap until music resumes or true silence confirms a stop.
         surface_noise = self._gap.fraction() >= _SURFACE_NOISE_MIN_FRACTION
         if (
             at_end_of_side
@@ -558,10 +390,9 @@ class StateMachine(Turntable):
             return self._to(TurntableState.RUN_OUT_GROOVE, now, "run_out_after_gap")
         if quiet_elapsed >= cfg.min_idle_silence_s:
             if not surface_noise:
-                # True silence: the needle lifted or stopped.
                 return self._to(TurntableState.STOPPED, now, "true_silence_after_gap")
-            # Undecided: judge window by window so a later change of
-            # character (needle lifted after a noisy stretch) is still seen.
+            # Restarts the window, so a needle lifted after a noisy stretch is
+            # still seen.
             self._gap.settled(now, cfg.min_idle_silence_s)
         return None
 
@@ -569,11 +400,7 @@ class StateMachine(Turntable):
         self, classification: Classification, now: float
     ) -> _Concluded | None:
         if self._music.update(classification, now):
-            # Unexpected music (e.g. a flipped side): re-evaluate.
             return self._to(TurntableState.PLAYING, now, "music_resumed")
-        # Judge windows of min_idle_silence_s: a mostly-silent window means
-        # the needle was lifted; a noisy one (surface noise still looping)
-        # starts a fresh window rather than waiting forever.
         self._gap.count(classification.noisy, now)
         noisy = self._gap.settled(now, self._config.min_idle_silence_s)
         if noisy is not None and noisy <= _TRUE_SILENCE_MAX_FRACTION:
@@ -585,8 +412,6 @@ class StateMachine(Turntable):
     ) -> _Concluded | None:
         cfg = self._config
         if not classification.quiet:
-            # Renewed signal (music included): treat as a fresh needle drop;
-            # needle_down then confirms sustained music before playing.
             if self._onset.elapsed(now) >= cfg.min_needle_down_signal_s:
                 return self._to(TurntableState.NEEDLE_DOWN, now, "sustained_signal")
             return None
@@ -596,16 +421,9 @@ class StateMachine(Turntable):
         return None
 
     def _state_elapsed(self, now: float) -> float:
-        """How long the machine has held the current state."""
         if self._state_since is None:
             return 0.0
         return now - self._state_since
-
-    # -- forwarded to the signal ----------------------------------------------
-    #
-    # Forwarding keeps each layer reading only its neighbour rather than
-    # handing out the signal itself. Only ``clip`` passes data, and adding a
-    # second of those is a design decision, not a patch.
 
     def clip(self, seconds: float) -> Clip:
         return self._signal.clip(seconds)
@@ -620,10 +438,7 @@ class StateMachine(Turntable):
         self._signal.stop()
 
     def _to(self, target: TurntableState, now: float, rule: str) -> _Concluded:
-        """Move to ``target``, concluded by ``rule``."""
-        # Read before the clocks are reset below: the run of music that
-        # confirmed a playing state began min_playing_music_s before this
-        # moment, and nothing else records where.
+        # Built before the resets below, which discard the music onset.
         transition = TurntableTransition(
             prev=self.state,
             next=target,

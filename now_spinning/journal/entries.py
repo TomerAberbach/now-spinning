@@ -1,16 +1,3 @@
-"""One entry type per thing that can happen in a session.
-
-Each declares its ``kind`` (the journal's dotted namespace), the log ``level``
-its rendering goes out at, and a ``message`` — the terminal line. Keeping the
-data and its rendering on the same object is what stops the log and the
-journal from drifting apart.
-
-Messages follow one shape: ``Statement[; consequence] [(key=value, ...)]``,
-sentence case, no trailing period. Numbers and flags belong in the
-trailing group, never in the prose. A release renders as ``Artist — "Title"``
-and a track as ``A1 "Title"``. See docs/journal.md.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -18,27 +5,17 @@ import traceback
 from dataclasses import MISSING, dataclass, field, fields
 from typing import Any, ClassVar, NewType, Self, cast, get_origin, get_type_hints
 
-# Journal schema version, written on session.started. Bumped only when an
-# existing kind changes incompatibly; new kinds and new optional fields are
-# additive and readers skip what they don't know.
+# Moves only when an existing kind changes incompatibly. A new kind or a new
+# optional field is additive, and readers skip what they do not know.
 SCHEMA = 2
 
-# A moment on the journal's time base: seconds of audio since the process
-# began, the ``t`` every entry is stamped with. The analysis runs on the
-# monotonic clock, and a monotonic moment is a float too, so a field typed
-# float admitted one and a journal read 1032601.767 beside a t of 945922.
-# Only ``journal.elapsed`` produces an Elapsed, so a field typed with it
-# cannot take a moment off the wrong clock.
+# Seconds on the journal's time base, the ``t`` every entry is stamped with.
+# A monotonic moment is a float too, and a field typed float once took one, so
+# only ``journal.elapsed`` produces an Elapsed.
 Elapsed = NewType("Elapsed", float)
 
 
 def time_base_keys() -> frozenset[str]:
-    """Every entry field on the time base, by name, plus ``t`` itself.
-
-    What a reader laying one journal onto another's origin must shift, read
-    off the entry types rather than listed by hand, so a new Elapsed field
-    is shifted without anyone remembering to add it.
-    """
     keys = {"t"}
     for entry in _every_entry(Entry):
         hints = get_type_hints(entry)
@@ -56,18 +33,12 @@ def _every_entry(base: type[Entry]) -> list[type[Entry]]:
 
 @dataclass(frozen=True)
 class Unknown:
-    """A line of a kind this reader predates, kept as it was read.
-
-    The schema grows, and a reader that understands some kinds must still
-    get those out of a journal written by a later version.
-    """
-
     kind: str
     raw: dict[str, Any]
 
 
-# Every kind, by name. Rebuilt when a kind is missing, because an entry type
-# declared outside this module registers only once its module is imported.
+# Rebuilt on a miss, because an entry type declared in another module registers
+# only once that module is imported.
 _by_kind: dict[str, type[Entry]] = {}
 
 
@@ -82,16 +53,6 @@ def _type_of(kind: str) -> type[Entry] | None:
 
 
 def parse(raw: dict[str, Any]) -> Entry | Unknown:
-    """The entry a journal line holds, of the type its ``kind`` declares.
-
-    The line is built from the type's declared fields alone. A key the type
-    does not declare is ignored, and a field the line lacks takes the type's
-    default, so a journal written before a field was added still reads. A
-    missing field with no default is a malformed line, and raises.
-
-    JSON holds no tuples, so a field declared as one is read back as one,
-    and an entry parsed from its own line compares equal to the one written.
-    """
     kind = raw.get("kind")
     entry_type = _type_of(kind) if isinstance(kind, str) else None
     if entry_type is None:
@@ -113,11 +74,6 @@ def parse(raw: dict[str, Any]) -> Entry | Unknown:
 
 
 def detail(**items: Any) -> str:
-    """Render the trailing ``(key=value, ...)`` group, dropping empty values.
-
-    A bool renders lowercase, because a caller that forgets renders Python's
-    ``True`` into a group every other flag spells ``true``.
-    """
     parts = [
         f"{key}={_rendered(value)}" for key, value in items.items() if value is not None
     ]
@@ -144,8 +100,6 @@ def track_label(position: str, title: str) -> str:
 
 @dataclass(frozen=True)
 class Entry:
-    """Base for every journal entry."""
-
     kind: ClassVar[str]
     level: ClassVar[int] = logging.INFO
 
@@ -154,23 +108,14 @@ class Entry:
 
     @classmethod
     def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
-        """The line as this version writes it, from one an earlier version
-        wrote.
-
-        A kind whose field was renamed overrides this to read the old key,
-        so the rename is applied where the line is parsed and nowhere else.
-        """
+        """Override to read a line an earlier version wrote under a renamed
+        key, so the rename is applied where the line is parsed and nowhere
+        else."""
         return raw
 
 
 @dataclass(frozen=True, kw_only=True)
 class Failure(Entry):
-    """Base for an entry reporting something that raised.
-
-    ``of`` renders the exception the same way everywhere, so a new entry of
-    this kind cannot spell the pair differently from the nine beside it.
-    """
-
     error: str
     traceback: str | None = None
 
@@ -183,18 +128,8 @@ class Failure(Entry):
         )
 
 
-# -- session ------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class SessionStarted(Entry):
-    """The header every journal file opens with.
-
-    A process writes a succession of files, and each contains this so that any one
-    of them reads, and replays, on its own. ``previous`` names the file
-    before it, absent only on the first.
-    """
-
     kind = "session.started"
     version: str
     started_at: str
@@ -238,9 +173,6 @@ class SessionSignal(Entry):
         return "Received a signal; shutting down" + detail(signum=self.signum)
 
 
-# -- journal files ------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class JournalHeld(Entry):
     kind = "journal.held"
@@ -265,8 +197,6 @@ class JournalContinued(Entry):
 
 @dataclass(frozen=True)
 class JournalSplit(Entry):
-    """Written last in the file being left, naming the one taking over."""
-
     kind = "journal.split"
     path: str
     reason: str
@@ -313,11 +243,8 @@ class RecordingStarted(Entry):
 
 @dataclass(frozen=True)
 class RecordingFirstBlock(Entry):
-    """Anchors the WAV's sample 0 against the journal's clock.
-
-    The recorder starts before the analysis loop, so the file's first sample
-    is not ``t=0``; a replay aligning the two reads the offset from here.
-    """
+    """Anchors the WAV's sample 0 on the time base: the recorder starts
+    before the analysis loop, so the file's first sample is not ``t=0``."""
 
     kind = "recording.first_block"
     level = logging.DEBUG
@@ -338,12 +265,6 @@ class RecordingStopped(Entry):
 
 @dataclass(frozen=True)
 class RecordingFailed(Entry):
-    """The recorder's thread raised, so the WAV is missing or cut short.
-
-    The session ran on regardless: a recording is a debugging aid, and its
-    failure is not worth the session that would have been recorded.
-    """
-
     kind = "recording.failed"
     level = logging.ERROR
     path: str
@@ -397,9 +318,6 @@ class AudioDroppedBlocks(Entry):
         )
 
 
-# -- offloaded work -----------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class WorkTimedOut(Entry):
     kind = "work.timed_out"
@@ -448,26 +366,12 @@ class LoopBehind(Entry):
         )
 
 
-# -- levels and state ---------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class Levels(Entry):
-    """One second of the level trace: ten 100 ms blocks.
-
-    The floor is sampled once, at the last block, because it moves far slower
-    than a block and per-block copies would double the journal for nothing.
-    The state is not here: it is a conclusion drawn a layer above the
-    measurement, and joining the ``state.transition`` entries on ``t``
-    recovers it.
-    """
-
     kind = "levels"
     level = logging.DEBUG
     block_ms: int
     dbfs: tuple[float, ...]
-    # Telemetry, and absent from a trace recovered from audio rather than
-    # observed live.
     floor: float | None = None
 
     def message(self) -> str:
@@ -484,8 +388,6 @@ class StateTransition(Entry):
     next: str
     level_dbfs: float
     floor: float | None
-    # Which rule concluded it. Three rules find a gap and two end a side, so
-    # the states alone don't say what the machine read the signal as.
     rule: str = ""
 
     def message(self) -> str:
@@ -571,9 +473,6 @@ class RunOutConfirmed(Entry):
         return "Run-out persisted; announcing it"
 
 
-# -- identification -----------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class IdentifyScheduled(Entry):
     kind = "identify.scheduled"
@@ -602,23 +501,11 @@ class IdentifyDeferred(Entry):
 
 @dataclass(frozen=True)
 class IdentifyRequest(Entry):
-    """The clip handed to the identifier, located in the recorded audio, and
-    what it measures.
-
-    ``clip_start_t``/``clip_end_t`` are journal time, so the exact audio it
-    was given can be cut back out of the WAV.
-
-    The rest is the clip itself, measured after every step that shaped it, so
-    a fingerprint that missed can be told from a clip this process damaged.
-    ``samples`` at ``rate`` is how much audio the ring held, which is short of
-    ``seconds`` when the request came early. ``rms_dbfs`` and ``peak_dbfs``
-    are of the clip as sent, whose band is neither the trace's nor the whole
-    spectrum, so the two are not comparable.
-    ``clamped`` counts the samples that would not fit int16, and the last two
-    are what the anti-alias filter removed and what sat above its cutoff. A
-    loss near zero beside a high ``above_cutoff_db`` is a filter that did not
-    run.
-    """
+    """``rms_dbfs`` and ``peak_dbfs`` are of the clip as sent, in a band that
+    is neither the trace's nor the whole spectrum, so they compare with
+    neither. ``antialias_loss_db`` is what the filter removed and
+    ``above_cutoff_db`` what sat above its cutoff, so a loss near zero beside
+    a high cutoff reading is a filter that did not run."""
 
     kind = "identify.request"
     level = logging.DEBUG
@@ -627,8 +514,6 @@ class IdentifyRequest(Entry):
     clip_start_t: Elapsed
     clip_end_t: Elapsed
     bytes: int
-    # Absent on a journal written before the clip was measured, so None
-    # rather than a zero that reads as a measurement.
     rate: int | None = None
     samples: int | None = None
     channel_imbalance_db: float | None = None
@@ -674,22 +559,11 @@ class IdentifyNoMatch(Entry):
 
 @dataclass(frozen=True)
 class IdentifyBelowMinConfidence(Entry):
-    """A guess held back by the confidence bar.
-
-    Journaled with the guess itself: a correct one argues for a lower bar, a
-    wrong one means the bar is working and the pressing is at fault.
-    """
-
     kind = "identify.below_min_confidence"
     artist: str
     title: str
     confidence: float
     min_confidence: float
-    # Whether a release answered to it at all, which is the plain fact a
-    # reader needs. What bar that bought is a separate question:
-    # ``dropped_qualifier`` is why a match in the collection can still be
-    # held to the full bar, and folding the two together would have this say
-    # nothing matched when something did.
     in_collection: bool
     dropped_qualifier: bool = False
 
@@ -744,15 +618,6 @@ class IdentifyRejectedUnreachable(Entry):
 
 @dataclass(frozen=True)
 class IdentifyRejectedCredit(Entry):
-    """A match on the in-collection floor whose credit does not agree.
-
-    Owning the record is what lets a weak identification through, and a
-    record credited to someone else is not the record it named.
-
-    ``required`` is the bar the agreement was held to, which rises where the
-    playhead constrains nothing and the credit is the whole of the check.
-    """
-
     kind = "identify.rejected_credit"
     level = logging.DEBUG
     confidence: float
@@ -793,10 +658,8 @@ class IdentifyAccepted(Entry):
     title: str
     confidence: float | None = None
     play_offset_ms: int | None = None
-    # How far into the clip the matched region ended, which the play offset is
-    # measured against. Without it the anchor behind every start this seeds
-    # cannot be checked against the audio, only re-derived from an assumption
-    # about which end of the clip the offset refers to.
+    # How far into the clip the matched region ended, which play_offset_ms is
+    # measured against.
     sample_end_ms: int | None = None
 
     def message(self) -> str:
@@ -834,22 +697,12 @@ class IdentifyRefused(Entry):
         )
 
 
-# -- playhead and durations ----------------------------------------------------
-
-
 @dataclass(frozen=True)
 class PlayheadUnsettled(Entry):
-    """More than one record on the shelf answers to what was identified.
-
-    The likeliest is what the sinks are told; the rest are kept until a track
-    only one of them has settles it. Every boundary until then asks for an
-    identification, because reading a tracklist is what is in question.
-    """
-
     kind = "playhead.unsettled"
     level = logging.DEBUG
     readings: int
-    boundaries: int  # resumes spent so far waiting for one to be ruled out
+    boundaries: int  # resumes spent waiting for a reading to be ruled out
 
     def message(self) -> str:
         return "Several records answer to this track; holding them" + detail(
@@ -859,8 +712,6 @@ class PlayheadUnsettled(Entry):
 
 @dataclass(frozen=True)
 class PlayheadSettled(Entry):
-    """The readings were given up on, and the likeliest taken as right."""
-
     kind = "playhead.settled"
     level = logging.DEBUG
 
@@ -870,27 +721,15 @@ class PlayheadSettled(Entry):
 
 @dataclass(frozen=True)
 class PlayheadSeeded(Entry):
-    """Where the playhead was placed, and what its duration is worth.
-
-    ``duration_source`` decides whether the verify bands, the near-end gap
-    rule and the overrun check are armed at all, and which of them may
-    advance the playhead locally.
-
-    ``before_music_ms`` is how far inside the quiet the anchor fell, absent
-    where it fell on music. The anchor is not moved for it, because the
-    moment it would be moved to is a level crossing and a debounce later than
-    the attack. A large one on every track of a record says its offsets are
-    being measured against a different edit.
-    """
-
     kind = "playhead.seeded"
     level = logging.DEBUG
     release_id: int
     position: str
     title: str
-    started_t: Elapsed  # the track's start
+    started_t: Elapsed
     duration_ms: int | None
     duration_source: str  # tracklist | fingerprint | none
+    # How far inside the quiet the anchor fell. Absent where it fell on music.
     before_music_ms: int | None = None
 
     def message(self) -> str:
@@ -954,13 +793,6 @@ class PlayheadReset(Entry):
 
 @dataclass(frozen=True)
 class DurationDiscarded(Entry):
-    """A track's playing time was measured and then thrown away.
-
-    Journaled beside the observations that are kept, because a duration that
-    never arrives is otherwise indistinguishable from one nobody measured,
-    and the reasons are what say whether the timing model is working.
-    """
-
     kind = "duration.discarded"
     level = logging.DEBUG
     position: str
@@ -1008,30 +840,16 @@ class DurationCacheWritable(Entry):
         return "Writing the durations cache again" + detail(path=self.path)
 
 
-# -- collection ---------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class CollectionRelease(Entry):
-    """The tracklist in force for a release that has started playing.
-
-    Which tracklist was in force decides the whole timing model, and a
-    Discogs edit or an observed-duration overlay changes it under sessions
-    that otherwise look alike. It is also everything an example needs to
-    replay the session without reaching Discogs.
-    """
-
     kind = "collection.release"
     level = logging.DEBUG
     discogs_id: int
     artist: str
     title: str
-    # Parsed tracks, not raw Discogs entries: position, side, index, title,
-    # duration_ms.
+    # Parsed tracks: position, side, index, title, duration_ms.
     tracklist: tuple[dict[str, Any], ...]
     cover_image: str | None = None
-    # How Discogs files the record, and what the collection knows about this
-    # copy of it: what a recommendation ranks on.
     genres: tuple[str, ...] = ()
     styles: tuple[str, ...] = ()
     date_added: str | None = None
@@ -1142,20 +960,8 @@ class CollectionCacheStale(Failure):
         )
 
 
-# -- output -------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class EventDispatched(Entry):
-    """What the sinks received, as against the machine's raw transition.
-
-    The two differ whenever a gap or run-out is held, which is most of the
-    interesting cases, so both are journaled. This is the entry for an event
-    that contains nothing but its name and its moment: a playback started
-    and a track started. An event that contains more has an entry of its
-    own below, with the fields that exist for it.
-    """
-
     kind = "event.dispatched"
     event: str
     at: str
@@ -1166,15 +972,6 @@ class EventDispatched(Entry):
 
 @dataclass(frozen=True)
 class TrackIdentifiedDispatched(Entry):
-    """A track identified reached the sinks, with the track it named.
-
-    ``corrects`` is whether the identification replaced an earlier
-    conclusion rather than naming the track a start had already been
-    reported for. It is the one break in the ordinary sequence of events,
-    and a journal without it shows a boundary the sinks had to derive as a
-    bare identification.
-    """
-
     kind = "event.track_identified"
     at: str
     track_position: str
@@ -1191,10 +988,6 @@ class TrackIdentifiedDispatched(Entry):
 
 @dataclass(frozen=True)
 class TrackEndedDispatched(Entry):
-    """A track ended reached the sinks, and whether it also ended the side,
-    so a journal says what the sinks were told rather than only that they
-    were told something."""
-
     kind = "event.track_ended"
     at: str
     side_ended: bool
@@ -1205,12 +998,6 @@ class TrackEndedDispatched(Entry):
 
 @dataclass(frozen=True)
 class PlaybackEndedDispatched(Entry):
-    """A playback ended reached the sinks, with what the ending included:
-    whether the record itself was over, the release suggested next, and the
-    shape of the fact. A display draws an ending with any of these as the
-    end of the side, so a journal without them shows the screen and not
-    what put it there."""
-
     kind = "event.playback_ended"
     at: str
     record_ended: bool
@@ -1263,7 +1050,6 @@ class WebhookDropped(Entry):
 
 
 def _listened(position: str | None, title: str | None) -> str:
-    """The track a history line is of, or a label where nothing named it."""
     if position is None or title is None:
         return "an unidentified track"
     return track_label(position, title)
@@ -1348,17 +1134,6 @@ class PlaceUnresolved(Entry):
 
 @dataclass(frozen=True)
 class SideFact(Entry):
-    """What a side ended with, and what it beat.
-
-    ``passed_over`` is every other shape that fired, in the order the
-    ranking put them, each with its group. The ranking holds a shape said
-    lately about this record behind everything else, then prefers the group
-    used least recently, then the rarest shape, and a count alone leaves
-    every one of those unanswerable: two archive facts in a row are a
-    rotation that failed if a played shape was available and are the whole
-    field if it was not.
-    """
-
     kind = "facts.told"
     text: str
     shape: str
@@ -1375,17 +1150,6 @@ class SideFact(Entry):
 
 @dataclass(frozen=True)
 class NoSideFact(Entry):
-    """Why a side ending got no sentence.
-
-    A silence has two causes and they are not the same finding. The record
-    is absent from the shelf the catalog reads, which is a collection that
-    has not caught up. Or every shape was asked and every one declined,
-    which is the catalog being too narrow for this record. An ending
-    nothing identified is never asked about, so it leaves no entry.
-    ``shapes`` is how many were asked, so a catalog that ran and found
-    nothing is distinguishable from one that was never reached.
-    """
-
     kind = "facts.nothing"
     level = logging.DEBUG
     reason: str
@@ -1420,32 +1184,15 @@ class EinkUnshapedText(Entry):
 
 @dataclass(frozen=True)
 class EinkPainted(Entry):
-    """What reached the panel, and how it was drawn.
-
-    A session otherwise records what the sinks were told and nothing about
-    what any of them did with it, so a panel showing the wrong thing can only
-    be diagnosed from what someone watching it reports.
-    """
-
     kind = "eink.painted"
     level = logging.DEBUG
     screen: str  # card | status | blank, and a status's kind
-    # The refresh the panel made, not the one it was asked for: a panel that
-    # cannot refresh in part right now flashes instead, and a journal calling
-    # that a partial leaves a flash nobody reading it can account for.
+    # The refresh the panel made, not the one asked for: a panel that cannot
+    # refresh in part right now flashes instead.
     refresh: str  # full | partial
-    # Whether the panel was asleep until this refresh, which is what makes a
-    # full one clear the screen to white before it draws.
     woke: bool = False
-    # What asked for the draw. An event the sinks received, or one of the
-    # sink's own timers: a grace elapsing on a held screen, a standing
-    # screen's hold elapsing, a progress tick, the anti-burn-in pass, or a
-    # held bar run out as music returned. A screen drawn a second after the
-    # event that should have replaced it reads as the sink ignoring the
-    # event unless the entry says a timer drew it.
-    cause: str = (
-        "event"  # event | grace | hold_elapsed | tick | anti_burn_in | bar_completed
-    )
+    # event | grace | hold_elapsed | tick | anti_burn_in | bar_completed
+    cause: str = "event"
 
     def message(self) -> str:
         return "Drew the display" + detail(
@@ -1458,15 +1205,6 @@ class EinkPainted(Entry):
 
 @dataclass(frozen=True)
 class EinkStanding(Entry):
-    """A screen asking to be read was drawn, and the panel must blank after
-    its hold.
-
-    No event follows an ending, so the blank comes from the sink's own
-    timer or not at all. Without this entry a screen that never blanked is
-    an absence in the journal, which reads the same as a hold that was never
-    meant to end.
-    """
-
     kind = "eink.standing"
     level = logging.DEBUG
     screen: str
@@ -1480,12 +1218,6 @@ class EinkStanding(Entry):
 
 @dataclass(frozen=True)
 class EinkSlept(Entry):
-    """The panel powered down after a screen stood untouched.
-
-    A journal otherwise shows a stretch of nothing, which reads the same as a
-    display with nothing to draw and a display that stopped drawing.
-    """
-
     kind = "eink.slept"
     level = logging.DEBUG
 

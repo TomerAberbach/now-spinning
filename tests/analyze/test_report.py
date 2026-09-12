@@ -1,5 +1,3 @@
-"""Turning states into what the sinks are told, and when a side is over."""
-
 from datetime import UTC, datetime
 
 import pytest
@@ -47,11 +45,6 @@ IDENT = Identification(
 async def reporting_from(
     track: Track | None,
 ) -> tuple[PlaybackReporter, fakes.FakeSink]:
-    """A reporter with a track open, reached the way a session reaches it.
-
-    ``track`` is where the playhead sits; None is the record nothing
-    identified, which leaves the playhead empty as a live session would.
-    """
     events, sink = fakes.dispatcher_with_sink()
     playhead = Playhead()
     if track is not None:
@@ -73,7 +66,6 @@ async def reporting_from(
 
 
 def side_ended(sink: fakes.FakeSink) -> bool:
-    """Whether the one track ending the sink saw called the side over."""
     endings = [e for e in sink.received if isinstance(e, TrackEnded)]
     assert len(endings) == 1, endings
     return endings[0].side_ended
@@ -98,8 +90,6 @@ TRACK_ALL_BUT_OVER_S = 195.0
 async def test_a_side_is_over_only_where_the_playhead_says_the_side_ran_out(
     track: Track | None, now: float, expected: bool, ending: TurntableState
 ) -> None:
-    """A stop is a lifted needle and a silence is a gap, and neither is the end
-    of a side on its own: where the playhead sits is what tells them apart."""
     reporter, sink = await reporting_from(track)
 
     await reporter.report(TurntableTransition(TurntableState.PLAYING, ending), now)
@@ -108,8 +98,6 @@ async def test_a_side_is_over_only_where_the_playhead_says_the_side_ran_out(
 
 
 async def test_the_run_out_groove_ends_the_side_wherever_the_playhead_sits() -> None:
-    """The needle only reaches a run-out by playing off the last track, so the
-    state says so itself rather than asking."""
     reporter, sink = await reporting_from(FIRST_TRACK)
 
     await reporter.report(
@@ -121,9 +109,6 @@ async def test_the_run_out_groove_ends_the_side_wherever_the_playhead_sits() -> 
 
 
 async def test_a_gap_that_was_the_end_of_the_side_says_so_without_the_run_out() -> None:
-    """The gap into the run-out ends the track, so a run-out confirmed after it
-    has no ending left to report, and a side that reported nothing there would
-    report nothing at all."""
     reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE)
 
     await reporter.report(
@@ -139,7 +124,6 @@ async def test_a_gap_that_was_the_end_of_the_side_says_so_without_the_run_out() 
 
 
 def record_ended(sink: fakes.FakeSink) -> bool:
-    """Whether the one playback ending the sink saw called the record over."""
     endings = [e for e in sink.received if isinstance(e, PlaybackEnded)]
     assert len(endings) == 1, endings
     return isinstance(endings[0].ending, RecordEnded)
@@ -156,8 +140,6 @@ LAST_TRACK_OF_RECORD = RELEASE.tracks[2]
 async def test_a_record_is_over_only_where_its_last_side_ran_out(
     track: Track | None, expected: bool
 ) -> None:
-    """The needle lifting after side A is a flip, and after side B is the end
-    of the record. Only the tracklist tells the two apart."""
     reporter, sink = await reporting_from(track)
 
     await reporter.report(
@@ -169,8 +151,6 @@ async def test_a_record_is_over_only_where_its_last_side_ran_out(
 
 
 async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> None:
-    """The album stamps the transition before it resets the playhead, so what
-    the stamp recorded stands where asking again would answer no."""
     events, sink = fakes.dispatcher_with_sink()
     playhead = Playhead()
     playhead.seed(
@@ -190,7 +170,6 @@ async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> No
         TRACK_ALL_BUT_OVER_S,
     )
 
-    # The record is forgotten, so the playhead itself would now answer no.
     playhead.reset()
     await reporter.emit(observed, TRACK_ALL_BUT_OVER_S)
 
@@ -217,10 +196,6 @@ def ended(sink: fakes.FakeSink) -> Ending:
 
 
 async def test_an_ending_says_which_record_and_side_it_was_of() -> None:
-    """The playhead is reset before the ending is reported, so the record
-    the ending is about is what the reporter remembers rather than what it
-    could ask for. What the ending is worth beyond that is filled in on the
-    way to the sinks, and it needs that much to ask."""
     reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE)
 
     await reporter.report(
@@ -243,8 +218,6 @@ async def test_a_finished_record_ends_as_the_record() -> None:
 
 
 async def test_a_needle_lifted_mid_side_ends_as_a_lift() -> None:
-    """The side it would be about is mostly tracks that never played, and
-    a sink draws an ending with a fact as the side's end."""
     reporter, sink = await reporting_from(FIRST_TRACK)
 
     await reporter.report(

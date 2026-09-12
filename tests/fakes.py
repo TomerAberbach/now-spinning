@@ -1,11 +1,3 @@
-"""The stubs a process is built from, and a builder that holds them.
-
-An album is composed of a state machine, a playhead, an identify schedule and
-a collection. A test that wants to start from the middle of a side has to say
-where those are, so it builds them itself and keeps the references, rather
-than reaching into the album for what it just handed in.
-"""
-
 from __future__ import annotations
 
 from collections import deque
@@ -59,8 +51,6 @@ from now_spinning.process import build_album
 
 
 class FakeSink(EventSink):
-    """Captures dispatched events, whole and as (type, now_playing) pairs."""
-
     def __init__(self) -> None:
         self.received: list[PlaybackEvent] = []
 
@@ -79,8 +69,6 @@ class FakeSink(EventSink):
 
 
 def clip_of(wav: bytes = b"wav") -> Clip:
-    """A clip whose measurement is of a healthy one: a 20 s clip of music
-    well under full scale, with the anti-alias filter working."""
     return Clip(
         wav=wav,
         measurement=ClipMeasurement(
@@ -112,11 +100,6 @@ _TRACK_OVERRIDES = {
 
 
 def snapshot_with(snapshot: NowPlayingSnapshot, **overrides: Any) -> NowPlayingSnapshot:
-    """``snapshot`` with ``overrides`` applied, each to the part that holds it.
-
-    Keyed by the flat names a test reads naturally (``track_title``,
-    ``release_title``), routed to the release, the track or the snapshot.
-    """
     release = replace(
         snapshot.release,
         **{
@@ -142,15 +125,12 @@ def snapshot_with(snapshot: NowPlayingSnapshot, **overrides: Any) -> NowPlayingS
 
 
 def now_playing_of(sink: FakeSink, index: int) -> NowPlayingSnapshot:
-    """The now_playing of the event the sink captured at ``index``."""
     now_playing = sink.sent[index][1]
     assert now_playing is not None
     return now_playing
 
 
 class FakeSource(AudioSource):
-    """An AudioSource whose audio only has to exist."""
-
     sample_rate = 8_000
     channels = 1
 
@@ -168,9 +148,6 @@ class FakeSource(AudioSource):
 
 
 class BufferSource(FakeSource):
-    """A source that answers with one fixed mono buffer, for measuring what a
-    clip built from known audio comes out as."""
-
     def __init__(self, mono: Pcm, sample_rate: int = 44_100):
         self._mono = mono
         self.sample_rate = sample_rate
@@ -183,8 +160,6 @@ class BufferSource(FakeSource):
 
 
 class ClipLoggingSource(FakeSource):
-    """A source that logs how long a clip it was asked for."""
-
     def __init__(self) -> None:
         self.requested: list[float] = []
 
@@ -194,9 +169,6 @@ class ClipLoggingSource(FakeSource):
 
 
 class SilentSource(FakeSource):
-    """A source whose ``stalled`` is the test's lever, and which records
-    being stopped."""
-
     def __init__(self, *, stalled: bool):
         self._stalled = stalled
         self.stopped = False
@@ -210,16 +182,6 @@ class SilentSource(FakeSource):
 
 
 class ScriptedMachine(Turntable):
-    """A turntable whose transitions the test queues rather than measures.
-
-    What the rules conclude from a signal is covered in test_turntable.py.
-    What an album test needs is a chosen transition at a chosen moment, so
-    the album can be driven through its own :meth:`Album.step`.
-
-    ``source`` is where a clip comes from and what the lifecycle reaches,
-    for a test about either. Without one a clip is a healthy stand-in.
-    """
-
     def __init__(
         self,
         *,
@@ -237,12 +199,6 @@ class ScriptedMachine(Turntable):
         *,
         music_since: float | None = None,
     ) -> None:
-        """Queue the transition the next step reports.
-
-        ``music_since`` is the onset the real machine would have measured a
-        debounce before a transition into ``playing``, which a caller gives
-        where it is what the test is about.
-        """
         self._queued.append(TurntableTransition(before, after, music_since))
 
     def step(
@@ -272,12 +228,6 @@ class ScriptedMachine(Turntable):
 
 
 class FakeIdentifier(Identifier):
-    """An identifier that answers with the one identification it was given.
-
-    ``None`` means the service answered and nothing matched, which is the
-    ordinary way a clip fails to be recognized.
-    """
-
     def __init__(self, ident: Identification | None):
         self.ident = ident
 
@@ -289,8 +239,6 @@ class FakeIdentifier(Identifier):
 
 
 class FakeAcrEndpoint:
-    """Stands in for the ACR HTTP endpoint; counts the requests it serves."""
-
     def __init__(self, payload: dict[str, Any]):
         self._payload = payload
         self.requests = 0
@@ -308,7 +256,6 @@ class FakeAcrEndpoint:
 
 
 def acr_client_against(payload: dict[str, Any]) -> tuple[AcrClient, FakeAcrEndpoint]:
-    """A real client answering out of one canned ACR payload."""
     endpoint = FakeAcrEndpoint(payload)
     client = AcrClient(
         IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
@@ -316,20 +263,10 @@ def acr_client_against(payload: dict[str, Any]) -> tuple[AcrClient, FakeAcrEndpo
     return client, endpoint
 
 
-# When a fake collection says an observation was taken. Fixed, because no
-# test here asks when.
 OBSERVED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class FakeCollection(InMemoryCollection):
-    """A collection that answers every query with the one match it was given.
-
-    LiveCollection cannot stand in for this: it matches against the releases
-    it holds, while these tests need an answer fixed regardless of the ident.
-    So an observed duration is written straight through to the cache, and the
-    off-loop write is covered where it lives, in test_durations.py.
-    """
-
     def __init__(
         self,
         match: Match | None,
@@ -370,8 +307,6 @@ class FakeCollection(InMemoryCollection):
 
 @dataclass
 class AlbumUnderTest:
-    """An album and the collaborators it was composed from."""
-
     album: Album
     machine: ScriptedMachine
     playhead: Playhead
@@ -398,12 +333,6 @@ def album(
     sink: FakeSink | None = None,
     wall_clock: Callable[[], datetime] | None = None,
 ) -> AlbumUnderTest:
-    """Compose an album from stubs, keeping every piece.
-
-    Composed by ``process.build_album`` itself, over a scripted turntable,
-    so what a test drives is the production wiring and not a second one
-    that resembles it.
-    """
     if events is None:
         events, sink = dispatcher_with_sink()
     assert sink is not None

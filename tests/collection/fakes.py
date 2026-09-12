@@ -1,12 +1,8 @@
-"""The stubs a collection test is built from."""
-
 from now_spinning.collection.release import Release
 from now_spinning.collection.source import AsPublished, ReleaseSource
 
 
 class FakeLibrary(ReleaseSource):
-    """A release source answering with what a test set."""
-
     def __init__(
         self,
         *,
@@ -26,7 +22,6 @@ class FakeLibrary(ReleaseSource):
 
 
 def answer(answer: list[Release] | Exception | None) -> AsPublished:
-    """What a fake source was told to answer, raised where it is an error."""
     if isinstance(answer, Exception):
         raise answer
     return AsPublished(answer or ())

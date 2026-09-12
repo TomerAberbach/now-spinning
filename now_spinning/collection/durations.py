@@ -1,20 +1,7 @@
-"""Observed track durations: cache, overlay, and mismatch report.
-
-Discogs tracklists often lack durations or list a different edit's; a
-played session measures the real thing (a fingerprint-anchored track start
-to the gap that ended it). Observations accumulate in a JSON cache, fill
-duration-less tracks on the next play of the same release, and appear in
-a report so the Discogs entries can be corrected at the source. Where
-Discogs *does* list a duration it stays authoritative for the timing
-model; the report only makes the disagreement visible.
-
-Two threads reach this, and the argument that they may is worth stating
-because nothing enforces it. A duration observed at a track boundary is
-written on a worker while the identify task is overlaying the cache onto a
-tracklist on a thread of its own. Both cross on a single attribute store, the
-cache's ``_data`` mapping, so a reader sees either the old value whole or the
-new one, never half of each. Anything added here has to hold to that:
-compound updates need a lock, and there isn't one.
+"""Two threads reach the cache: a track boundary records an observation on a
+worker while the identify task overlays the cache on a thread of its own. There
+is no lock, so keep every update here to one attribute store or one list
+append.
 """
 
 from __future__ import annotations
@@ -31,27 +18,23 @@ from ..journal import entries
 from .release import Release
 from .source import AsPublished
 
-# Observed spans end at the detected gap, which trails the music by up to a
-# few seconds, and start anchors include play-offset noise; only a larger
-# disagreement with Discogs is worth reporting.
+# An observed span ends at the detected gap, a few seconds after the music, and
+# starts on a play offset with its own noise.
 _MISMATCH_TOLERANCE_MS = 10_000
 
-# Observations kept per track, newest last. A median wants a handful, not a
-# running log of every play the record has ever had: unbounded, a favourite
-# album's entry grows for as long as the program runs, and observations from
-# a pressing or a Discogs entry since corrected outvote current ones forever.
-# Odd, so the median is an observation rather than the mean of two.
+# Odd, so the median is an observation. Bounded, so observations of a pressing
+# or a Discogs entry since corrected are outvoted.
 _MAX_OBSERVATIONS = 9
 
 
 @dataclass(frozen=True)
 class _Observation:
     observed_ms: int
-    at: str  # ISO timestamp of the session that measured it
+    at: str
+    """ISO 8601, when it was measured."""
 
 
 def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
-    """Parse the cache file, dropping malformed entries."""
     data: dict[str, dict[str, list[_Observation]]] = {}
     for release_id, positions in as_object(raw).items():
         for position, observations in as_object(positions).items():
@@ -72,22 +55,14 @@ def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
 
 
 class DurationCache:
-    """Per-track duration observations, persisted as JSON."""
-
     def __init__(self, path: Path):
         self._path = path
-        self._unwritable = False  # whether the last save failed
+        self._unwritable = False
         self._data = _parse(read_json(path))
 
     def record(
         self, release_id: int, position: str, observed_ms: int, *, at: datetime
     ) -> None:
-        """Keep one measurement, stamped with the moment it was taken.
-
-        ``at`` comes from the caller because nothing below the reporter reads
-        a wall clock: a replay stamps every observation from its own fixed
-        one, so its output is reproducible.
-        """
         observations = self._data.setdefault(str(release_id), {}).setdefault(
             position, []
         )
@@ -103,10 +78,6 @@ class DurationCache:
             }
             for release_id, positions in self._data.items()
         }
-        # An SD card gone read-only is how a Pi's storage usually ends, and it
-        # would otherwise raise from a track boundary, through the analysis
-        # loop, and out of the program. Measuring durations is an optimization;
-        # it may not cost the session that was playing.
         try:
             write_json(self._path, serialized)
         except OSError as error:
@@ -121,19 +92,12 @@ class DurationCache:
             self._unwritable = False
 
     def observed_ms(self, release_id: int, position: str) -> int | None:
-        """Consensus (median) of the recorded observations, or ``None``."""
         observations = self._data.get(str(release_id), {}).get(position, [])
         if not observations:
             return None
         return int(median(o.observed_ms for o in observations))
 
     def overlay(self, releases: Sequence[Release]) -> list[Release]:
-        """Fill duration-less tracks from observations.
-
-        Only blanks are filled: a Discogs-listed duration stays
-        authoritative, so a bad observation can't silently degrade tracking.
-        The report shows the disagreements.
-        """
         result: list[Release] = []
         for release in releases:
             tracks = tuple(
@@ -155,18 +119,12 @@ class ReportRow:
     position: str
     title: str
     observed_ms: int
-    discogs_ms: int | None  # None: Discogs lists no duration at all
+    discogs_ms: int | None
 
 
 def build_report(
     releases: AsPublished, cache: DurationCache
 ) -> list[tuple[Release, list[ReportRow]]]:
-    """Tracks whose observed duration is missing from or contradicts Discogs.
-
-    Against the published tracklists rather than the overlaid ones: a blank
-    an observation already filled in would read as agreement, which is the
-    disagreement this exists to report.
-    """
     report: list[tuple[Release, list[ReportRow]]] = []
     for release in releases:
         rows: list[ReportRow] = []

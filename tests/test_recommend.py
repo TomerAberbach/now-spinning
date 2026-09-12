@@ -1,5 +1,3 @@
-"""What to put on next: what decides it, and what breaks a tie."""
-
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -30,11 +28,6 @@ def release(
 
 
 def history(*, began: datetime | None = BEGAN, **played: str) -> History:
-    """A history that began at ``began`` and last saw each record when said.
-
-    Keyword names are release ids, since a test reads better naming the
-    record than building a line.
-    """
     return History(
         began_at=began,
         records={
@@ -46,9 +39,6 @@ def history(*, began: datetime | None = BEGAN, **played: str) -> History:
 
 def order(suggestions: Sequence[Suggestion]) -> list[int]:
     return [s.release.discogs_id for s in suggestions]
-
-
-# -- what decides it ----------------------------------------------------------
 
 
 def test_the_record_longest_unplayed_comes_first() -> None:
@@ -67,8 +57,6 @@ def test_the_record_longest_unplayed_comes_first() -> None:
 
 
 def test_a_record_the_history_never_saw_comes_before_one_it_did() -> None:
-    """It was played before anything was watching, or never, and either way
-    that is longer ago than anything the history holds."""
     shelf = [release(1), release(2)]
 
     ranked = rank(shelf, history(r1="2026-06-01T20:00:00Z"))
@@ -77,9 +65,6 @@ def test_a_record_the_history_never_saw_comes_before_one_it_did() -> None:
 
 
 def test_a_record_bought_after_a_play_is_not_the_longer_unplayed_one() -> None:
-    """Owning it since Tuesday is no reason to think it has waited longer
-    than a record played in March: it could not have been played before it
-    was on the shelf."""
     shelf = [release(1, added="2026-07-01T00:00:00+00:00"), release(2)]
 
     ranked = rank(shelf, history(r2="2026-03-01T20:00:00Z"))
@@ -95,12 +80,7 @@ def test_the_record_just_played_is_not_suggested() -> None:
     assert order(ranked) == [2]
 
 
-# -- how alike is measured ----------------------------------------------------
-
-
 def test_a_rare_shared_style_beats_a_common_one() -> None:
-    """Sharing a style three records have says far more than sharing one
-    half the shelf has."""
     playing = release(1, styles=("Neo Soul", "Pop Rock"))
     shelf = [
         playing,
@@ -115,8 +95,6 @@ def test_a_rare_shared_style_beats_a_common_one() -> None:
 
 
 def test_a_shared_genre_ranks_a_record_that_shares_no_style() -> None:
-    """Nothing is filtered out, so the shelf still answers when what just
-    played shares a style with none of it."""
     playing = release(1, genres=("Jazz",), styles=("Modal",))
     shelf = [playing, release(2, genres=("Jazz",)), release(3, genres=("Rock",))]
 
@@ -126,9 +104,6 @@ def test_a_shared_genre_ranks_a_record_that_shares_no_style() -> None:
 
 
 def test_records_played_the_same_day_are_separated_by_what_just_played() -> None:
-    """The day orders them and the moment does not, or every record would
-    sit in a bucket of its own and being alike could never decide anything.
-    Here the Jazz record played later in the same afternoon."""
     playing = release(1, genres=("Jazz",))
     shelf = [playing, release(2, genres=("Rock",)), release(3, genres=("Jazz",))]
 
@@ -142,8 +117,6 @@ def test_records_played_the_same_day_are_separated_by_what_just_played() -> None
 
 
 def test_a_record_played_a_day_earlier_still_comes_first() -> None:
-    """The day is coarse, not ignored: being alike breaks a tie rather than
-    outranking a record that has waited longer."""
     playing = release(1, genres=("Jazz",))
     shelf = [playing, release(2, genres=("Rock",)), release(3, genres=("Jazz",))]
 
@@ -176,9 +149,6 @@ def test_a_record_sharing_nothing_is_still_suggested() -> None:
     assert suggestion.affinity == 0
 
 
-# -- ties ---------------------------------------------------------------------
-
-
 def test_a_better_rated_record_wins_a_tie() -> None:
     shelf = [release(1, rating=2), release(2, rating=5)]
 
@@ -186,16 +156,12 @@ def test_a_better_rated_record_wins_a_tie() -> None:
 
 
 def test_an_unrated_record_beats_a_middling_one_and_loses_to_a_favourite() -> None:
-    """Unrated is no opinion, and about half this shelf has no rating,
-    so ranking it last would bury half of it under every 1-star record."""
     shelf = [release(1, rating=2), release(2), release(3, rating=5)]
 
     assert order(rank(shelf, history())) == [3, 2, 1]
 
 
 def test_the_seed_decides_what_nothing_else_does() -> None:
-    """A fixed order would suggest the same record every night until
-    someone gave in and played it."""
     shelf = [release(i) for i in range(1, 8)]
 
     monday = order(rank(shelf, history(), seed="2026-08-10"))
@@ -217,9 +183,6 @@ def test_an_empty_shelf_suggests_nothing() -> None:
     assert rank([], history()) == []
 
 
-# -- suggesting the same record forever ---------------------------------------
-
-
 NOW = datetime(2026, 8, 8, 21, tzinfo=UTC)
 FORTNIGHT = timedelta(days=14)
 
@@ -232,8 +195,6 @@ def suggested(**at: str) -> dict[int, datetime]:
 
 
 def test_a_record_suggested_lately_waits_its_turn() -> None:
-    """Declining a suggestion changes nothing about when the record last
-    played, so without this it is put forward every night."""
     shelf = [release(1), release(2)]
     seen = History(began_at=BEGAN, suggested=suggested(r1="2026-08-06T21:00:00Z"))
 
@@ -252,8 +213,6 @@ def test_a_record_suggested_long_ago_is_suggested_again() -> None:
 
 
 def test_a_shelf_suggested_end_to_end_still_answers() -> None:
-    """Held back rather than dropped, so a suppression window longer than the
-    shelf does not leave nothing to say."""
     shelf = [release(1), release(2)]
     seen = History(
         began_at=BEGAN,
@@ -275,9 +234,6 @@ def test_nothing_is_held_back_without_a_window() -> None:
     assert not any(s.held_back for s in ranked)
 
 
-# -- what plays at this hour ---------------------------------------------------
-
-
 def at(*moments: str) -> Played:
     return Played(at=tuple(datetime.fromisoformat(m) for m in moments))
 
@@ -286,12 +242,9 @@ EVENING = datetime(2026, 8, 8, 21, 0, tzinfo=UTC)
 
 
 def test_what_usually_plays_at_this_hour_breaks_a_tie() -> None:
-    """Two records equally overdue and alike in nothing else: the one whose
-    kind turns up in the evenings goes first."""
     shelf = [
         release(1, genres=("Jazz",)),
         release(2, genres=("Rock",)),
-        # Played two evenings running, which is what makes the evenings jazz.
         release(3, genres=("Jazz",)),
     ]
     evenings = History(
@@ -315,8 +268,6 @@ def test_a_morning_habit_says_nothing_about_the_evening() -> None:
 
 
 def test_the_hour_wraps_around_midnight() -> None:
-    """Half past eleven is an hour before half past midnight, not
-    twenty-three of them."""
     shelf = [release(1, genres=("Jazz",)), release(2, genres=("Jazz",))]
     late = History(began_at=BEGAN, records={2: at("2026-07-01T23:30:00Z")})
 
@@ -326,8 +277,6 @@ def test_the_hour_wraps_around_midnight() -> None:
 
 
 def test_the_hour_is_read_in_the_zone_the_caller_carries() -> None:
-    """A record played at nine in the evening local time is an evening
-    record, whatever hour that is in UTC."""
     pacific = timezone(timedelta(hours=-8))
     evenings = History(began_at=BEGAN, records={2: at("2026-07-02T05:00:00Z")})
     shelf = [release(1, genres=("Jazz",)), release(2, genres=("Jazz",))]

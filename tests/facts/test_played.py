@@ -1,5 +1,3 @@
-"""Facts about the side that just played: what fires, and what stays quiet."""
-
 from now_spinning.collection.release import Credit
 from now_spinning.facts import Context
 from now_spinning.facts.played import (
@@ -12,11 +10,7 @@ from now_spinning.facts.played import (
 )
 from tests.facts.shelf import filler, release
 
-# What a superlative about the shelf needs before it means anything.
 BIG_ENOUGH = 24
-
-
-# -- the shelf's longest side -------------------------------------------------
 
 
 def test_the_longest_side_on_the_shelf_is_named() -> None:
@@ -49,9 +43,6 @@ def test_a_side_with_one_undurationed_track_is_not_measured() -> None:
     assert longest_side(Context(here, "A", shelf)) is None
 
 
-# -- the shelf's longest track ------------------------------------------------
-
-
 def test_the_longest_track_on_the_shelf_is_named_with_its_length() -> None:
     here = release(tracks=[("A1", "Sister Ray", 17 * 60 + 29)])
     shelf = [here, *filler(BIG_ENOUGH, seconds=240)]
@@ -66,9 +57,6 @@ def test_the_longest_track_being_on_a_later_side_is_not_this_side_s_claim() -> N
     shelf = [here, *filler(BIG_ENOUGH)]
 
     assert longest_track(Context(here, "A", shelf)) is None
-
-
-# -- a song that is on another record too -------------------------------------
 
 
 def test_a_song_on_another_record_names_the_record_it_is_also_on() -> None:
@@ -91,9 +79,6 @@ def test_a_song_on_no_other_record_says_nothing() -> None:
     here = release(tracks=[("A1", "Caravan Nights", 300)])
 
     assert shared_title(Context(here, "A", [here, *filler(BIG_ENOUGH)])) is None
-
-
-# -- who is on the side --------------------------------------------------------
 
 
 def wrote(name: str) -> Credit:

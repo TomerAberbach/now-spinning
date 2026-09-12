@@ -1,11 +1,3 @@
-"""What every offline script reads from an install: the shelf and the archive.
-
-Both come from the install by default (the config's collection cache and
-history directory), or from paths named on the command line. The config is
-optional, because nothing here needs a configured install once both are
-named.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -27,8 +19,6 @@ def add_install_arguments(parser: argparse.ArgumentParser) -> None:
 def read_install(
     args: argparse.Namespace,
 ) -> tuple[Config, Path, list[Release], History] | None:
-    """The config, the cache the shelf came from, the shelf and the archive,
-    or None, having said so, where there is no cache to read."""
     config = _config(args.config)
     cache: Path = args.collection or config.discogs.cache_path
     if not cache.exists():

@@ -1,5 +1,3 @@
-"""Liveness reporting to the service manager."""
-
 import asyncio
 import socket
 import tempfile
@@ -13,14 +11,13 @@ from now_spinning.service import ServiceNotifier
 
 @pytest.fixture
 def short_tmp_path() -> Iterator[Path]:
-    """A temp dir short enough for a unix socket path (~100 char limit)."""
+    # A unix socket path is capped near 100 bytes, which pytest's tmp_path exceeds.
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
         yield Path(directory)
 
 
 @pytest.fixture
 def manager(short_tmp_path: Path) -> Iterator[socket.socket]:
-    """A socket standing in for the service manager's notify socket."""
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     sock.bind(str(short_tmp_path / "notify"))
     sock.settimeout(0.5)
@@ -95,14 +92,12 @@ async def test_nothing_extends_the_deadline_once_the_step_is_done(
 def test_pings_are_rationed_to_a_quarter_of_the_watchdog_deadline(
     manager: socket.socket,
 ) -> None:
-    notifier = notifier_for(manager, watchdog_us="60000000")  # 60 s deadline
+    notifier = notifier_for(manager, watchdog_us="60000000")
 
     notifier.ping(now=1000.0)
-    notifier.ping(now=1010.0)  # too soon
+    notifier.ping(now=1010.0)
     notifier.ping(now=1016.0)
 
-    # A quarter, not the protocol's half: at half, the second ping falls due
-    # exactly at the deadline, so one stretched step is enough to be killed.
     assert messages(manager) == ["WATCHDOG=1", "WATCHDOG=1"]
 
 
@@ -118,7 +113,6 @@ def test_no_watchdog_configured_sends_no_pings(manager: socket.socket) -> None:
 def test_running_outside_a_service_manager_is_a_no_op() -> None:
     notifier = ServiceNotifier({})
 
-    # Each reports to a manager that is not there, and none of them raises.
     notifier.ready()
     notifier.ping(now=1000.0)
     notifier.stopping()
@@ -131,7 +125,6 @@ def test_a_manager_that_stopped_listening_does_not_take_the_process_down(
         {"NOTIFY_SOCKET": str(short_tmp_path / "nobody-is-here")}
     )
 
-    # The socket is addressed but nothing is bound to it.
     notifier.ready()
 
 
@@ -142,7 +135,7 @@ def test_pings_are_left_to_the_process_the_deadline_names(
         {
             "NOTIFY_SOCKET": manager.getsockname(),
             "WATCHDOG_USEC": "60000000",
-            "WATCHDOG_PID": "1",  # not us; we only inherited the environment
+            "WATCHDOG_PID": "1",
         }
     )
 
@@ -156,7 +149,7 @@ def test_shutdown_is_announced_once_however_often_it_is_reported(
 ) -> None:
     notifier = notifier_for(manager)
 
-    notifier.stopping()  # from the signal handler, before teardown
-    notifier.stopping()  # and again on the way out
+    notifier.stopping()
+    notifier.stopping()
 
     assert messages(manager) == ["STOPPING=1"]

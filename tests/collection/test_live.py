@@ -1,5 +1,3 @@
-"""Keeping the collection current without restarting."""
-
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -34,8 +32,6 @@ def config(tmp_path: Path) -> DiscogsConfig:
 
 
 def fetcher_over(config: DiscogsConfig, library: FakeLibrary) -> LiveCollection:
-    """A one-release collection, fetching more from ``library`` and keeping
-    what it fetched in the config's cache file."""
     return LiveCollection(
         [OWNED],
         source=library,
@@ -83,14 +79,9 @@ async def test_fetch_rewrites_the_cache_for_the_next_startup(
     assert "Bought Later" in config.cache_path.read_text(encoding="utf-8")
 
 
-# -- the targeted pass, for a record bought since startup ----------------------
-
-
 def fetcher_finding_additions(
     config: DiscogsConfig, additions: list[Release] | Exception
 ) -> tuple[LiveCollection, list[set[int]]]:
-    """A fetcher over a one-release collection whose additions fetch returns
-    ``additions``, and the known-id sets it was asked about."""
     library = FakeLibrary(additions=additions)
     return fetcher_over(config, library), library.asked_about
 
@@ -163,8 +154,6 @@ def test_a_request_is_refused_while_nothing_is_fetching(
     config.min_additions_interval_s = 0.0
     fetcher, _ = fetcher_finding_additions(config, [])
 
-    # Never entered, so no worker will service the request. Saying yes would
-    # have the caller hold an identification for a fetch nobody makes.
     assert fetcher.request_additions() is None
 
 
@@ -198,8 +187,6 @@ def test_a_failed_pass_retries_well_inside_the_ttl(config: DiscogsConfig) -> Non
     config.cache_ttl_hours = 24.0
     fetcher = fetcher_fetching(config, ConnectionError("discogs is down"))
 
-    # A nightly network blip clears in minutes; treating it as "nothing
-    # changed today" costs a day of a stale collection for no reason.
     assert fetcher.next_full_delay(succeeded=True) == 24 * 3600.0
     assert fetcher.next_full_delay(succeeded=False) <= 3600.0
 
@@ -207,7 +194,7 @@ def test_a_failed_pass_retries_well_inside_the_ttl(config: DiscogsConfig) -> Non
 def test_a_ttl_shorter_than_the_retry_is_not_made_less_frequent(
     config: DiscogsConfig,
 ) -> None:
-    config.cache_ttl_hours = 0.05  # 3 minutes
+    config.cache_ttl_hours = 0.05
     fetcher = fetcher_fetching(config, [])
 
     assert fetcher.next_full_delay(succeeded=False) == pytest.approx(180.0)

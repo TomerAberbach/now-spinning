@@ -1,5 +1,3 @@
-"""Gap webhook suppression: spurious gaps are silent, real gaps are emitted."""
-
 import json
 from collections.abc import Callable
 from dataclasses import replace
@@ -52,20 +50,17 @@ IDENT = Identification(
 
 
 def tracked(t: AlbumUnderTest) -> NowPlaying:
-    """Where the album's playhead is."""
     now_playing = t.playhead.now_playing
     assert now_playing is not None
     return now_playing
 
 
 def pending(t: AlbumUnderTest) -> PendingIdentify:
-    """The identification the album has scheduled."""
     assert t.identify.pending is not None
     return t.identify.pending
 
 
 def first_track_of(release: Release) -> Match:
-    """A match on the release's first track."""
     return Match(release=release, track=release.tracks[0], similarity=0.9)
 
 
@@ -75,7 +70,6 @@ async def seeded_album(
     match: Match | None = None,
     wall_clock: Callable[[], datetime] | None = None,
 ) -> AlbumUnderTest:
-    """An album mid-track, its playhead seeded on the release's first track."""
     t = fakes.album(match=match, wall_clock=wall_clock)
     t.playhead.seed(Readings(first_track_of(release)), IDENT, now=0.0)
     await _already_playing(t)
@@ -83,13 +77,6 @@ async def seeded_album(
 
 
 async def _already_playing(t: AlbumUnderTest) -> None:
-    """Put the album where a seeded playhead implies it is: mid-track.
-
-    A live session reaches here through the transitions that open a side and
-    a track, which is what tells an ending it has something to end. So these
-    tests go through them too, then forget what the setup produced: the side
-    opening is not what any of them is about.
-    """
     await transition_at(t, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=0.0)
     await transition_at(t, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=0.0)
     t.sink.sent.clear()
@@ -105,7 +92,6 @@ async def transition_at(
     now: float,
     music_since: float | None = None,
 ) -> None:
-    """Step the album on the transition the turntable would have reported."""
     t.machine.emit(before, after, music_since=music_since)
     await t.album.step(now)
 
@@ -127,10 +113,6 @@ async def resume_at(
 
 
 async def rematch_at(t: AlbumUnderTest, now: float) -> None:
-    """Offer a held identification to the collection, and take the answer.
-
-    The second look runs off the loop like the first, so a test driving the
-    album step by step has to let it arrive before asking what came of it."""
     await t.album.step(now)
     await t.held.wait_for_answer()
     await t.album.step(now)
@@ -139,7 +121,6 @@ async def rematch_at(t: AlbumUnderTest, now: float) -> None:
 async def test_spurious_gap_within_track_emits_nothing() -> None:
     t = await seeded_album()
 
-    # Quiet passage early in the track: gap + resume well before 50% played.
     await gap_at(t, now=10.0)
     await resume_at(t, now=15.0)
 
@@ -150,20 +131,17 @@ async def test_spurious_gap_within_track_emits_nothing() -> None:
 async def test_ambiguous_resume_is_suppressed_and_verified_by_identifying() -> None:
     t = await seeded_album()
 
-    # Resume in the ambiguous band (50-95% of expected duration): could be a
-    # quiet tail or the next track. Nothing is emitted; an identification arbitrates.
     await gap_at(t, now=145.0)
-    await resume_at(t, now=150.0)
+    await resume_at(t, now=150.0)  # 75% in: inside the 0.5 to 0.95 band
 
     assert t.sink.sent == []
-    assert tracked(t).track.index == 1  # not advanced
-    assert t.identify.pending is not None  # verification scheduled
+    assert tracked(t).track.index == 1
+    assert t.identify.pending is not None
 
 
 async def test_real_gap_advancing_track_emits_gap_then_playing() -> None:
     t = await seeded_album()
 
-    # Resume past the track's expected end: a genuine track boundary.
     await gap_at(t, now=201.0)
     await resume_at(t, now=205.0)
 
@@ -175,13 +153,11 @@ async def test_real_gap_advancing_track_emits_gap_then_playing() -> None:
 async def test_overrun_with_no_gap_triggers_one_reidentify() -> None:
     t = await seeded_album()
 
-    # Track 1 is 200s; playhead far past it with no gap seen.
     await t.album.step(215.0)
 
     assert pending(t).due == 215.0
 
-    # A long outro must not retrigger for the same track.
-    t.identify.stop_asking()  # as if the attempt gave up
+    t.identify.stop_asking()  # so a retrigger at 230 would show as pending
     await t.album.step(230.0)
 
     assert t.identify.pending is None
@@ -190,7 +166,7 @@ async def test_overrun_with_no_gap_triggers_one_reidentify() -> None:
 async def test_no_overrun_before_expected_end_plus_grace() -> None:
     t = await seeded_album()
 
-    await t.album.step(205.0)  # within the 10s grace
+    await t.album.step(205.0)  # 5 s over, under max_overrun_s (10)
 
     assert t.identify.pending is None
 
@@ -206,12 +182,7 @@ async def test_gap_escalating_to_stopped_emits_gap_first() -> None:
 
 
 async def identify_once(t: AlbumUnderTest, now: float = 0.0) -> bool:
-    """Run one identification end to end; returns whether it was accepted.
-
-    Production splits this across two steps, the clip going out in one and the
-    answer arriving in a later one, so a test that wants a whole identification
-    has to drive both.
-    """
+    """Run one identification end to end. True where it was accepted."""
     generation = t.generation.value
     t.identify.schedule(now, "test", delay=0.0)
     await poll_identify(t, now)
@@ -219,23 +190,15 @@ async def identify_once(t: AlbumUnderTest, now: float = 0.0) -> bool:
 
 
 async def settle(t: AlbumUnderTest) -> None:
-    """Wait for an identification already on its way, if there is one."""
     await t.identify.wait_for_answer()
 
 
 async def poll_identify(t: AlbumUnderTest, now: float) -> None:
-    """Send a due identification and let its answer arrive: two steps, as a
-    live session takes them."""
     await t.album.step(now)
     await settle(t)
     await t.album.step(now)
 
 
-# The confidence bars and the playhead-reachability rule are weighed in
-# analyze/acceptance.py and tested there. What is here is the one thing that
-# needs a whole album: that a rejection leaves the session's playhead alone.
-
-# Four tracks, so a match can miss the playhead in either direction.
 _SUITE = Release(
     discogs_id=1,
     title="Album",
@@ -245,8 +208,7 @@ _SUITE = Release(
         for i in range(1, 5)
     ),
 )
-# Below min_confidence (50) but above min_confidence_in_collection (25): the band
-# where owning the record is what carries the match.
+# Above min_confidence_in_collection (25), below min_confidence (50)
 _WEAK = 31
 
 
@@ -273,8 +235,6 @@ def _strip_durations(t: AlbumUnderTest) -> None:
 
 
 async def test_verified_same_guard_skipped_without_a_timing_model() -> None:
-    # With no durations every resume is VERIFY; a stale verified-same must
-    # not suppress identification forever (it swallowed half a side on Marbled).
     t = await seeded_album()
     _strip_durations(t)
     t.playhead.mark_verified(t.playhead.context())
@@ -286,9 +246,6 @@ async def test_verified_same_guard_skipped_without_a_timing_model() -> None:
 
 
 async def test_advance_into_durationless_track_spends_its_identify() -> None:
-    # Track One has a duration (so the resume advances confidently) but
-    # track Two has none: the advance must schedule the one identify that
-    # seeds the identified duration.
     release = replace(
         RELEASE,
         tracks=(RELEASE.tracks[0], replace(RELEASE.tracks[1], duration_ms=None)),
@@ -310,10 +267,6 @@ async def test_advance_into_durationless_track_spends_its_identify() -> None:
 
 
 async def test_identified_duration_on_the_tracked_track_reaches_the_sinks() -> None:
-    # The advance into track Two reported a track the sinks cannot time, and
-    # the identify it spends supplies the duration. That has to go out even
-    # though the track is the one they were already told about: a display's
-    # progress bar has nothing to advance until it does.
     release = replace(
         RELEASE,
         tracks=(RELEASE.tracks[0], replace(RELEASE.tracks[1], duration_ms=None)),
@@ -339,7 +292,6 @@ async def test_identified_duration_on_the_tracked_track_reaches_the_sinks() -> N
     assert now_playing_of(t.sink, 0).track.duration_ms == 180_000
     event = t.sink.received[0]
     assert isinstance(event, TrackIdentified)
-    # The track is the one the advance already reported, so this fulfils it.
     assert not event.corrects
 
 
@@ -357,7 +309,6 @@ async def test_identification_confirming_a_timed_track_tells_the_sinks_nothing()
 
 
 def failing_album(source: AudioSource | None = None) -> AlbumUnderTest:
-    """An album whose every identify attempt fails."""
     return fakes.album(ident=None, source=source)
 
 
@@ -365,17 +316,14 @@ async def test_identify_retries_back_off_and_send_longer_samples() -> None:
     source = fakes.ClipLoggingSource()
     t = failing_album(source=source)
     t.machine.state = TurntableState.PLAYING
-    t.identify.schedule(0.0, "needle_down")  # due at clip_s = 12
+    t.identify.schedule(0.0, "needle_down")
 
     attempted: list[float] = []
     while (scheduled := t.identify.pending) is not None:
         attempted.append(scheduled.due)
         await poll_identify(t, attempted[-1])
 
-    # Spacing grows off clip_s, capped, spanning a whole track rather than
-    # only its first minute.
     assert attempted == [12.0, 30.0, 54.0, 84.0, 120.0, 162.0]
-    # First attempt samples clip_s; retries send the whole ring.
     assert source.requested == [12.0] + [20.0] * 5
 
 
@@ -393,7 +341,7 @@ async def test_retry_spacing_stops_growing_at_the_cap() -> None:
         if following is not None:
             gaps.append(following.due - due)
 
-    assert max(gaps) == 45.0  # _RETRY_MAX_S
+    assert max(gaps) == 45.0
     assert gaps[-1] == 45.0
 
 
@@ -404,12 +352,11 @@ async def test_resume_defers_an_identification_that_came_due_during_the_gap() ->
         IDENT,
         now=0.0,
     )
-    t.identify.schedule(0.0, "needle_down")  # due at 12
+    t.identify.schedule(0.0, "needle_down")
 
     await gap_at(t, now=5.0)
     await resume_at(t, now=40.0)
 
-    # Firing at the resume would clip the 35 s of silence the ring now holds.
     assert pending(t).due == 40.0 + 12.0
 
 
@@ -423,8 +370,6 @@ async def test_flapping_quiet_cannot_keep_re_spending_identify_attempts() -> Non
     t.machine.state = TurntableState.PLAYING
     t.identify.schedule(0.0, "needle_down")
 
-    # Each flap drops a clip already on the network and re-schedules against
-    # post-gap audio. The call was still made, so it costs an attempt.
     calls = 0
     while t.identify.pending is not None and calls < 20:
         now = pending(t).due
@@ -437,8 +382,6 @@ async def test_flapping_quiet_cannot_keep_re_spending_identify_attempts() -> Non
 
 
 class _BrokenIdentifier(FakeIdentifier):
-    """A client that raises rather than answering."""
-
     def __init__(self) -> None:
         super().__init__(None)
 
@@ -461,8 +404,6 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
         for line in journal_file.read_text().splitlines()
         if json.loads(line)["kind"] == "work.failed"
     ]
-    # Cancelling a task that already returned never reads its exception, so
-    # without this the only trace is asyncio's own warning at collection.
     assert [f["work"] for f in failures] == ["identify"]
 
 
@@ -475,13 +416,8 @@ async def test_repeated_flapping_stops_deferring_the_identification() -> None:
         await gap_at(t, now=start)
         await resume_at(t, now=start + 10.0)
 
-    # Deferred three times, then left alone: a quiet track must not postpone
-    # its identification for the whole side.
     assert pending(t).deferrals == 3
-    assert pending(t).due == 75.0 + 12.0  # the third resume
-
-
-# -- gaps held before any identification ---------------------------------------
+    assert pending(t).due == 75.0 + 12.0
 
 
 async def unseeded_album(
@@ -499,34 +435,18 @@ async def unseeded_album(
 
 
 async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken() -> None:
-    """The round trip must not push the track's start later by its own length.
-
-    The play offset is measured against the clip that was sent, so the only
-    moment it can be subtracted from is the moment that clip was captured.
-    Subtracting it from the moment the answer arrived instead would slide
-    every start later by the whole round trip — and with it the playhead,
-    the end-of-side signal, the overrun check, and every observed duration.
-    """
     captured_at, round_trip_s = 40.0, 9.0
     t = await unseeded_album(replace(IDENT, play_offset_ms=30_000))
 
     t.identify.schedule(captured_at, "test", delay=0.0)
     await t.album.step(captured_at)
     await settle(t)
-    # The answer lands nine seconds of loop later, as a real one would.
     await t.album.step(captured_at + round_trip_s)
 
     assert tracked(t).started_at == captured_at - 30.0
 
 
 async def test_the_seed_lands_where_the_match_ended_not_where_the_clip_did() -> None:
-    """The identifier matches a region of the clip, and stops short of its end.
-
-    The offset it reports is measured against the end of that region, so
-    subtracting it from the clip's end instead starts the track late by
-    whatever went unmatched — a second or more, varying per call, under
-    everything the playhead times.
-    """
     captured_at, unmatched_s = 40.0, 2.5
     clip_s = Config().audio.clip_s
     t = await unseeded_album(
@@ -546,13 +466,11 @@ async def test_the_seed_lands_where_the_match_ended_not_where_the_clip_did() -> 
 
 
 async def test_contextless_gap_dropped_when_identified_track_predates_it() -> None:
-    # The play offset puts the track's start before the gap began: the gap
-    # was a quiet passage, so only the context update goes out.
     t = await unseeded_album(replace(IDENT, play_offset_ms=27_000))
 
     await gap_at(t, now=27.0)
     await resume_at(t, now=37.0)
-    await poll_identify(t, 50.0)  # seeds started_at = 50 - 27 = 23
+    await poll_identify(t, 50.0)  # starts the track at 50 - 27 = 23, before the gap
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_identified"]
@@ -560,12 +478,11 @@ async def test_contextless_gap_dropped_when_identified_track_predates_it() -> No
 
 
 async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -> None:
-    # The identified track started around the resume: the gap was real.
     t = await unseeded_album(replace(IDENT, play_offset_ms=12_000))
 
     await gap_at(t, now=27.0)
     await resume_at(t, now=37.0)
-    await poll_identify(t, 50.0)  # seeds started_at = 50 - 12 = 38
+    await poll_identify(t, 50.0)  # starts the track at 50 - 12 = 38, after the gap
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
@@ -573,32 +490,25 @@ async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -
 
 
 async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience() -> None:
-    t = await unseeded_album(None)  # every attempt fails
+    t = await unseeded_album(None)
 
     await gap_at(t, now=27.0)
-    await resume_at(t, now=37.0)  # identify due at 49
+    await resume_at(t, now=37.0)
     await poll_identify(t, 49.0)
     await poll_identify(t, 67.0)
-    await poll_identify(t, 91.0)  # third attempt: stop withholding
+    await poll_identify(t, 91.0)  # the third attempt ends the withholding
 
     states = [kind for kind, _ in t.sink.sent]
-    # Nothing ever named the track, so the start goes out unaccompanied;
-    # the panel waits out its grace and says so.
     assert states == ["track_ended", "track_started"]
-    # Identification carries on with whatever attempts remain.
     assert t.identify.pending is not None
 
 
-# A tracklist Discogs left blank, so a seed adopts the identification's own
-# duration: the band where the timing model is armed but must not advance the
-# playhead locally, because the identification may have matched another edit.
 _UNTIMED = replace(
     RELEASE, tracks=tuple(replace(track, duration_ms=None) for track in RELEASE.tracks)
 )
 
 
 def _seeded_from_the_fingerprint(playhead: Playhead, index: int = 1) -> None:
-    """Seed a track whose only duration came from the identification."""
     track = _UNTIMED.tracks[index - 1]
     playhead.seed(
         Readings(Match(release=_UNTIMED, track=track, similarity=0.9)),
@@ -608,10 +518,6 @@ def _seeded_from_the_fingerprint(playhead: Playhead, index: int = 1) -> None:
 
 
 async def test_seeded_boundary_gap_dropped_when_the_same_track_is_confirmed() -> None:
-    # The identification seeded the duration, so a resume past its expected end can't be
-    # trusted to advance locally, even after a prior same-track verify.
-    # The fingerprint confirms the same track: a wrong-edit duration, not
-    # a boundary, so nothing goes out.
     t = await unseeded_album(IDENT)
     _seeded_from_the_fingerprint(t.playhead)
     t.playhead.mark_verified(t.playhead.context())
@@ -642,10 +548,8 @@ async def test_spurious_gap_resumes_the_paused_identify_with_remaining_attempts(
 ):
     t = await seeded_album()
     t.identify.schedule(0.0, "needle_down")
-    t.identify.rejected(0.0)  # one attempt spent
+    t.identify.rejected(0.0)
 
-    # A quiet passage misread as a gap pauses the identification; the
-    # same-track resume restarts it against post-gap audio.
     await gap_at(t, now=10.0)
     await resume_at(t, now=15.0)
 
@@ -659,10 +563,8 @@ async def test_boundary_identification_records_observed_duration(
     cache = DurationCache(tmp_path / "durations.json")
     t = await unseeded_album(replace(IDENT, play_offset_ms=12_000), durations=cache)
     t.identify.schedule(0.0, "needle_down")
-    await poll_identify(t, 12.0)  # seeds track One, started at 0
+    await poll_identify(t, 12.0)
 
-    # The next identification lands on track Two: One's span closes at the
-    # boundary the identification anchors for Two.
     t.identifier.ident = replace(IDENT, title="Two", play_offset_ms=0)
     t.collection.answer = (
         Match(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
@@ -676,12 +578,10 @@ async def test_boundary_identification_records_observed_duration(
 async def test_a_local_advance_measures_the_track_without_the_gap_after_it(
     tmp_path: Path,
 ) -> None:
-    """Closing the span at the resume put the whole inter-track silence
-    inside the track, and a published duration counts it on neither."""
     cache = DurationCache(tmp_path / "durations.json")
     t = await unseeded_album(replace(IDENT, play_offset_ms=12_000), durations=cache)
     t.identify.schedule(0.0, "needle_down")
-    await poll_identify(t, 12.0)  # seeds track One, started at 0
+    await poll_identify(t, 12.0)
 
     await gap_at(t, now=199.0)
     await resume_at(t, now=204.0)
@@ -692,7 +592,6 @@ async def test_a_local_advance_measures_the_track_without_the_gap_after_it(
 async def test_run_out_blip_reverting_to_playing_emits_nothing() -> None:
     t = await seeded_album()
 
-    # A quiet fade can blip into run-out and right back: suppress both.
     await transition_at(
         t, TurntableState.PLAYING, TurntableState.RUN_OUT_GROOVE, now=100.0
     )
@@ -709,7 +608,7 @@ async def test_run_out_surviving_its_window_is_announced() -> None:
     await transition_at(
         t, TurntableState.PLAYING, TurntableState.RUN_OUT_GROOVE, now=100.0
     )
-    await t.album.step(111.0)  # within the window: still held
+    await t.album.step(111.0)  # 11 s in, under RUN_OUT_CONFIRM_S (12)
     await t.album.step(112.5)
 
     states = [kind for kind, _ in t.sink.sent]
@@ -721,28 +620,21 @@ async def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap() -> 
 
     await gap_at(t, now=27.0)
     await resume_at(t, now=37.0)
-    await gap_at(t, now=40.0)  # quiet again: one continuous gap
+    await gap_at(t, now=40.0)
     await transition_at(t, TurntableState.SILENCE, TurntableState.STOPPED, now=50.0)
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "playback_ended"]
 
 
-# -- a record bought since startup ---------------------------------------------
-
-
 class _GrowingCollection(FakeCollection):
-    """A collection with nothing in it until a fetch turns the record up."""
-
     def __init__(self, *, accepts_requests: bool = True):
         super().__init__(None, accepts_requests=accepts_requests)
 
     def add(self, match: Match) -> None:
-        """The record arrives, with nothing announcing it."""
         self.answer = (match,)
 
     def finds_the_record(self, match: Match) -> None:
-        """A fetch pass turns the record up and says so."""
         self.add(match)
         self._generation += 1
 
@@ -794,10 +686,6 @@ async def test_a_record_the_fetch_turns_up_is_matched_without_identifying_again(
 
 
 async def test_a_record_the_fetch_turns_up_starts_where_the_clip_was_taken() -> None:
-    """The second look arrives long after the clip, and the track's start is
-    measured against the clip rather than against the step the answer arrived
-    on, exactly as it would have been had the collection held the record the
-    first time."""
     collection, identifier = _GrowingCollection(), _CountingIdentifier(IDENT)
     t = album_over(collection, identifier)
     await identify_once(t, 0.0)
@@ -816,7 +704,7 @@ async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
     t = album_over(collection, _CountingIdentifier(IDENT))
     await identify_once(t, 0.0)
 
-    collection.add(BOUGHT_TODAY)  # arrived, but no fetch announced it
+    collection.add(BOUGHT_TODAY)
     await rematch_at(t, now=5.0)
 
     assert t.playhead.now_playing is None
@@ -824,8 +712,6 @@ async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
 
 
 async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
-    """The record it was about is off the platter, so a collection that
-    grows into it afterwards has nothing to name."""
     collection = _GrowingCollection()
     t = album_over(collection, _CountingIdentifier(IDENT))
     await identify_once(t, 0.0)
@@ -850,19 +736,13 @@ async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
     assert t.sink.sent == []
 
 
-# -- a service that turns the request away ----------------------------------------
-
-
 class _RefusingIdentifier(FakeIdentifier):
-    """A service refusing to serve us, for as long as it says."""
-
     def __init__(self, retry_after_s: float):
         super().__init__(None)
         self.retry_after_s = retry_after_s
         self.calls = 0
 
     def answers_again(self) -> None:
-        """The quota resets, the key is fixed: back to ordinary answers."""
         self.retry_after_s = 0.0
 
     async def identify(self, wav: bytes, /) -> IdentifyOutcome:
@@ -888,8 +768,6 @@ async def test_a_refusal_spends_no_identify_attempts() -> None:
     for now in (12.0, 700.0, 1400.0):
         await poll_identify(t, now)
 
-    # The request reached no fingerprint, so an attempt spent on it would
-    # leave the track unidentified once the refusal lifts.
     assert pending(t).attempts == 0
 
 
@@ -899,7 +777,7 @@ async def test_a_refusal_waits_out_what_the_service_asked_for() -> None:
 
     await poll_identify(t, 12.0)
 
-    assert pending(t).due == 72.0  # the far side of it
+    assert pending(t).due == 72.0
 
 
 async def test_identification_resumes_once_the_service_answers_again() -> None:
@@ -910,14 +788,10 @@ async def test_identification_resumes_once_the_service_answers_again() -> None:
     identifier.answers_again()
     await poll_identify(t, 72.0)
 
-    # Two calls made, but only the one that reached a fingerprint is charged.
     assert identifier.calls == 2
     assert pending(t).attempts == 1
 
 
-# A side whose last track carries no duration, which is the record the
-# playhead cannot time: it counts as end of side from its first second, so
-# that a run-out is detectable at all.
 _UNTIMED_LAST = Release(
     discogs_id=2,
     title="EP",
@@ -930,13 +804,8 @@ _UNTIMED_LAST = Release(
 
 
 async def test_advancing_onto_the_last_track_does_not_end_the_side() -> None:
-    # A real session: the gap between A6 and A7 was held, the resume advanced
-    # the playhead onto A7 — the side's last track, and duration-less — and
-    # the held gap was then reported against a playhead that had already
-    # moved. The panel showed "end of side" until the next track drew over it.
     t = await seeded_album(release=_UNTIMED_LAST, match=first_track_of(_UNTIMED_LAST))
 
-    # The first track plays out, and the resume steps onto the last one.
     await gap_at(t, now=199.0)
     await resume_at(t, now=203.0)
 
@@ -946,17 +815,14 @@ async def test_advancing_onto_the_last_track_does_not_end_the_side() -> None:
 
 
 async def test_a_held_gap_is_reported_as_of_when_the_track_ended() -> None:
-    # A gap is held until a resume proves it real, which took up to 24 s in a
-    # real session. A sink builds its timeline from occurred_at, so the track
-    # has to end when the quiet began rather than when the hold settled.
     ended_at = datetime(2026, 8, 8, 1, 0, 0, tzinfo=UTC)
     settled_at = datetime(2026, 8, 8, 1, 0, 24, tzinfo=UTC)
     clock = SimpleNamespace(now=ended_at)
     t = await seeded_album(match=first_track_of(RELEASE), wall_clock=lambda: clock.now)
 
-    await gap_at(t, now=199.0)  # the track ends here
+    await gap_at(t, now=199.0)
     clock.now = settled_at
-    await resume_at(t, now=203.0)  # and only here is the gap proven real
+    await resume_at(t, now=203.0)
 
     endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
     assert endings
@@ -964,11 +830,6 @@ async def test_a_held_gap_is_reported_as_of_when_the_track_ended() -> None:
 
 
 async def test_a_held_resume_starts_the_track_when_the_music_came_back() -> None:
-    # With no context, both the gap and the resume are held while an
-    # identification arbitrates, which took 63 s in a real session. The gap
-    # already carried the moment the quiet began; the resume was stamped at
-    # the flush, so a sink was told the next track began a minute after its
-    # music did.
     quiet_at = datetime(2026, 9, 11, 17, 21, 5, tzinfo=UTC)
     music_at = datetime(2026, 9, 11, 17, 21, 9, tzinfo=UTC)
     settled_at = datetime(2026, 9, 11, 17, 22, 12, tzinfo=UTC)
@@ -982,9 +843,9 @@ async def test_a_held_resume_starts_the_track_when_the_music_came_back() -> None
 
     await gap_at(t, now=27.0)
     clock.now = music_at
-    await resume_at(t, now=37.0)  # held: nothing is tracked to judge it
+    await resume_at(t, now=37.0)
     clock.now = settled_at
-    await poll_identify(t, 50.0)  # and only here does the answer arbitrate
+    await poll_identify(t, 50.0)
 
     endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
     starts = [e for e in t.sink.received if isinstance(e, TrackStarted)]
@@ -995,17 +856,11 @@ async def test_a_held_resume_starts_the_track_when_the_music_came_back() -> None
 async def test_a_seed_landing_in_the_quiet_keeps_its_anchor_and_is_measured(
     journal_file: Path,
 ) -> None:
-    # A real session: the play offset put A2's start 2.6 s into the silence
-    # the music resumed from. The anchor stands, because every moment the
-    # signal offers to correct it to is a threshold crossing that a soft
-    # attack reaches later than it begins. What the journal gains is the
-    # distance, measured to the attack the machine reports a debounce before
-    # the resume, so a record matching another edit can be seen.
     t = await unseeded_album(replace(IDENT, play_offset_ms=20_000))
 
     await gap_at(t, now=27.0)
     await resume_at(t, now=37.0, music_since=33.5)
-    await poll_identify(t, 50.0)  # the offset puts the start at 30
+    await poll_identify(t, 50.0)  # start at 30, 3.5 s before the attack
 
     assert tracked(t).started_at == 30.0
     seeded = [
@@ -1019,18 +874,12 @@ async def test_a_seed_landing_in_the_quiet_keeps_its_anchor_and_is_measured(
 async def test_a_quiet_stretch_is_measured_only_against_its_own_playback(
     journal_file: Path,
 ) -> None:
-    # The distance from a seed's anchor to the music is journaled, and the
-    # quiet it is measured against belongs to the playback that ended. Kept
-    # past that, it would be measured against the next side's first anchor,
-    # minutes of idle away.
     t = await unseeded_album(replace(IDENT, play_offset_ms=20_000))
 
     await gap_at(t, now=27.0)
     await resume_at(t, now=37.0)
-    await poll_identify(t, 50.0)  # the offset puts the start at 30, in the quiet
+    await poll_identify(t, 50.0)
 
-    # The side ends, and another goes on, whose own answer is anchored at 30
-    # too. The ended side's quiet says nothing about this one.
     t.identifier.ident = replace(IDENT, play_offset_ms=65_000)
     await transition_at(t, TurntableState.PLAYING, TurntableState.STOPPED, now=60.0)
     await transition_at(t, TurntableState.STOPPED, TurntableState.IDLE, now=70.0)
@@ -1049,10 +898,6 @@ async def test_a_quiet_stretch_is_measured_only_against_its_own_playback(
 
 
 async def test_a_gap_settling_into_the_run_out_ends_the_side() -> None:
-    # A last track whose duration runs long leaves the playhead short of the
-    # end when the quiet begins, so the hold records that no side ended. The
-    # run-out that follows proves otherwise, and its own ending is dropped
-    # behind the gap's, which closed the track.
     t = await seeded_album()
     t.sink.received.clear()
 
@@ -1060,7 +905,7 @@ async def test_a_gap_settling_into_the_run_out_ends_the_side() -> None:
     await transition_at(
         t, TurntableState.SILENCE, TurntableState.RUN_OUT_GROOVE, now=216.0
     )
-    await t.album.step(229.0)  # past the confirmation window
+    await t.album.step(229.0)  # past RUN_OUT_CONFIRM_S (12) after 216
 
     endings = [e for e in t.sink.received if isinstance(e, TrackEnded)]
     assert [e.side_ended for e in endings] == [True]

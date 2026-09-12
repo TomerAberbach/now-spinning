@@ -1,10 +1,3 @@
-"""Replay a recorded WAV through the AudioSource interface for offline testing.
-
-The analysis loop's reads advance the file in real time, so a recorded
-side-of-vinyl plays through the whole pipeline exactly as a live device would,
-minus the hardware.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -19,13 +12,6 @@ from .capture import AudioSource
 
 
 class FileSource(AudioSource):
-    """An :class:`AudioSource` backed by a WAV file, advanced by wall-clock time.
-
-    ``read_latest`` / ``read_seconds`` return the audio window that *would* have
-    arrived by now, per a virtual playhead started by ``start``. Reading past
-    the end yields silence.
-    """
-
     def __init__(
         self,
         path: str,
@@ -60,7 +46,6 @@ class FileSource(AudioSource):
 
     @property
     def finished(self) -> bool:
-        """True once the virtual playhead has passed the end (no-loop only)."""
         with self._lock:
             return self._playhead() >= self._total and not self._loop
 
@@ -80,14 +65,12 @@ class FileSource(AudioSource):
             start = (head - frames) % self._total
             if start < head:
                 return self._data[start:head].copy()
-            # The window straddles the loop point: file tail, then the head.
-            # vstack returns a fresh array, so it needs no extra copy.
+            # vstack allocates, so no copy is needed here or for the pad below.
             return np.vstack([self._data[start:], self._data[:head]])
         end = min(head, self._total)
         start = max(0, end - frames)
         window = self._data[start:end]
         if window.shape[0] < frames:
             pad = np.zeros((frames - window.shape[0], self.channels), dtype=np.int16)
-            # vstack/pad are freshly allocated; copy only the plain-slice case below.
             return np.vstack([pad, window]) if window.size else pad
         return window.copy()

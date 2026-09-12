@@ -1,19 +1,11 @@
-"""Render a session journal as a timeline a person can read.
+"""Render a session journal as a timeline.
 
 Usage:
     uv run python scripts/read_journal.py <journal.jsonl> [--levels] [--raw]
                                           [--from T] [--to T]
 
-`scripts/journal` is the front door; this is what it runs once the file is
-local. The level trace is dropped by default, because it is most of a journal's
-bulk and a timeline is read for the decisions between the levels. Everything
-else is one line per entry on the audio's own time base.
-
-Two entries are expanded rather than printed as JSON, because they are what a
-session is usually read for. An `identify.response` becomes the candidates the
-identifier ranked, which is the evidence behind every acceptance. A
-`collection.release` becomes its tracklist, so a position elsewhere in the
-timeline resolves to a title without scrolling back.
+The level trace is dropped unless --levels is given. An identify.response is
+expanded into its ranked candidates and a collection.release into its tracklist.
 """
 
 from __future__ import annotations
@@ -35,7 +27,6 @@ from now_spinning.journal.entries import (
 from now_spinning.journal.reader import read
 from now_spinning.journal.writer import RESERVED
 
-# Dropped unless asked for: per-block levels are ~90% of a journal's lines.
 _BULK = {Levels.kind}
 
 
@@ -63,9 +54,6 @@ def _render_release(entry: CollectionRelease) -> list[str]:
 
 
 def _expanded(entry: dict[str, Any]) -> list[str]:
-    """The block printed under the line, for the two kinds a session is read
-    for. Only those two are parsed, because a level trace is most of a
-    journal and is printed as it was written."""
     match parse(entry):
         case IdentifyResponse() as response:
             return _render_response(response)
@@ -78,8 +66,6 @@ def _expanded(entry: dict[str, Any]) -> list[str]:
 def _rest(entry: dict[str, Any], *, raw: bool) -> str:
     fields = {k: v for k, v in entry.items() if k not in RESERVED}
     if not raw:
-        # The config blob and the whole ACR body are pages long and are what
-        # the expansions above summarize.
         fields = {k: v for k, v in fields.items() if k not in ("config", "raw")}
     rendered = json.dumps(fields, ensure_ascii=False)
     return "" if rendered == "{}" else f" {rendered}"

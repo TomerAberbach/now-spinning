@@ -1,5 +1,3 @@
-"""``python -m now_spinning.notify.eink``: draw one test frame to the panel."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -26,7 +24,6 @@ _SELFTEST_CARD = Card(
 
 
 def selftest(argv: list[str] | None = None) -> int:
-    """Open the configured panel and draw one test frame; report what happened."""
     args = _parse_args(argv)
     config = _eink_config(args.config, args.driver)
 
@@ -44,8 +41,7 @@ def selftest(argv: list[str] | None = None) -> int:
         print("Deep-cleaned the panel — it should now be blank and ghost-free.")
         return 0
 
-    # Sleep rather than close: the panel keeps showing what it was given, so
-    # there is as long as it takes to look at it. `--clear` blanks it again.
+    # Sleep, not close: close blanks the panel.
     if args.gray:
         display.render_full(_ramp(display.width, display.height))
         display.sleep()
@@ -64,11 +60,6 @@ def selftest(argv: list[str] | None = None) -> int:
 
 
 def _ramp(width: int, height: int) -> Image:
-    """A labelled step wedge through the four gray levels, darkest last.
-
-    The two middle levels are the pair whose order the driver never states: it
-    is in the panel's own lookup table, so only the panel can settle it.
-    """
     from PIL import Image, ImageDraw, ImageFont
 
     image = Image.new("L", (width, height), 255)
@@ -112,7 +103,6 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def _eink_config(path: str, driver: str | None) -> EinkConfig:
-    """The [eink] settings, defaulted if there is no config file."""
     from ...config import load_config
 
     try:
@@ -126,5 +116,4 @@ def _eink_config(path: str, driver: str | None) -> EinkConfig:
 
 
 def _test_frame(config: EinkConfig, width: int, height: int) -> Image:
-    """A now-playing card for the self-test track, in reading orientation."""
     return Renderer(width, height, config=config).frame(_SELFTEST_CARD).image

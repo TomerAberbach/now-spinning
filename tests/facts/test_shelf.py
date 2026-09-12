@@ -1,5 +1,3 @@
-"""Facts about this record against the rest of the shelf."""
-
 from now_spinning.facts import Context
 from now_spinning.facts.shelf import (
     arrived_together,
@@ -9,11 +7,7 @@ from now_spinning.facts.shelf import (
 )
 from tests.facts.shelf import filler, release
 
-# What the shapes that rank the shelf need before they say anything.
 A_SHELF = 24
-
-
-# -- the only one of its kind --------------------------------------------------
 
 
 def test_a_style_nothing_else_here_carries_is_named() -> None:
@@ -38,9 +32,6 @@ def test_a_shelf_too_small_to_rank_ranks_nothing() -> None:
     assert style_isolate(Context(here, "A", [here, *filler(4)])) is None
 
 
-# -- the oldest thing here ------------------------------------------------------
-
-
 def test_the_oldest_recording_is_named_with_its_margin() -> None:
     here = release(1, original_year=1956)
     shelf = [here, release(2, original_year=1963), *filler(A_SHELF)]
@@ -58,15 +49,10 @@ def test_a_recording_a_year_older_than_the_next_is_not_clearly_the_oldest() -> N
 
 
 def test_a_reissue_is_dated_by_the_recording_and_not_by_the_pressing() -> None:
-    """Ranking on the pressing year would make a 2023 cut of a 1956 session
-    the newest thing on the shelf."""
     here = release(1, year=2023, original_year=1956)
     shelf = [here, release(2, year=1970, original_year=1970), *filler(A_SHELF)]
 
     assert oldest(Context(here, "A", shelf)) is not None
-
-
-# -- how much of the act the shelf holds ----------------------------------------
 
 
 def test_a_shelf_holding_several_records_by_the_act_counts_them() -> None:
@@ -83,9 +69,6 @@ def test_a_shelf_holding_two_records_by_the_act_says_nothing() -> None:
     shelf = [here, release(2, artist="The Beatles")]
 
     assert artist_depth(Context(here, "A", shelf)) is None
-
-
-# -- what came home with it ------------------------------------------------------
 
 
 def test_the_one_record_bought_the_same_week_is_named() -> None:

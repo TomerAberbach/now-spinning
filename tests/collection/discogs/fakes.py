@@ -1,5 +1,3 @@
-"""A Discogs to fetch from, answering out of what a test set."""
-
 from typing import Any
 
 import httpx2
@@ -17,12 +15,10 @@ than anything these tests are about.
 
 
 def listing_entry(release_id: int, *, format_name: str = "Vinyl") -> dict[str, Any]:
-    """One entry of a collection listing, as Discogs describes it."""
     return {"basic_information": {"id": release_id, "formats": [{"name": format_name}]}}
 
 
 def release_document(release_id: int, title: str) -> dict[str, Any]:
-    """One release document, as Discogs serves it."""
     return {
         "id": release_id,
         "title": title,
@@ -34,8 +30,6 @@ def release_document(release_id: int, title: str) -> dict[str, Any]:
 
 
 class FakeDiscogs:
-    """Discogs answering out of the collections and releases a test set."""
-
     def __init__(
         self,
         *,
@@ -104,8 +98,6 @@ class FakeDiscogs:
 def source_over(
     fake: FakeDiscogs, config: DiscogsConfig | None = None
 ) -> DiscogsSource:
-    """A source fetching out of ``fake``, as closely spaced as a test will
-    wait for."""
     return DiscogsSource(
         config or DiscogsConfig(usernames=["tomer"]),
         "token",
@@ -115,5 +107,4 @@ def source_over(
 
 
 async def fetch_all(fake: FakeDiscogs) -> list[Release]:
-    """Fetch one collection out of the fake."""
     return list(await source_over(fake).fetch_all())

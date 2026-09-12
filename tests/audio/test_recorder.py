@@ -1,5 +1,3 @@
-"""WavRecorder: blocks in on one thread, a valid gapless WAV out."""
-
 import logging
 import wave
 from pathlib import Path
@@ -41,8 +39,6 @@ async def test_mono_blocks_reshaped(tmp_path: Path) -> None:
 async def test_exit_drains_queued_blocks(tmp_path: Path) -> None:
     path = tmp_path / "drain.wav"
     recorder = WavRecorder(path, sample_rate=8000, channels=1)
-    # Enqueue before the writer task starts, then stop immediately:
-    # everything queued must still land in the file.
     recorder.on_block(np.ones(10, dtype=np.int16))
     recorder.on_block(np.ones(10, dtype=np.int16))
     async with recorder:

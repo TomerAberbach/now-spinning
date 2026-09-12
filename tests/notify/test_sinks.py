@@ -1,5 +1,3 @@
-"""Event fan-out: previous-event chaining and sink failure isolation."""
-
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -80,16 +78,10 @@ async def test_sink_that_cannot_start_does_not_take_the_session_with_it() -> Non
     async with dispatcher:
         await dispatcher.dispatch(track_started())
 
-    # A panel that fails to initialize is one output missing. Left to
-    # propagate it kills the process before the loop starts, and the service
-    # manager restarts into the same failure for as long as the hardware is
-    # broken.
     assert healthy.seen == ["track_started"]
 
 
 async def test_sink_that_never_opened_receives_nothing() -> None:
-    """It has nothing to deliver through: an event handed to it anyway
-    queues behind a worker that never started, for the life of the process."""
     broken = UnstartableSink()
 
     async with EventDispatcher([broken]) as dispatcher:
@@ -104,7 +96,6 @@ async def test_sink_that_never_opened_is_not_asked_to_close() -> None:
     async with EventDispatcher([broken]):
         pass
 
-    # Closing something never opened is how one failure becomes two.
     assert not broken.stopped
 
 
@@ -137,9 +128,6 @@ def _identified(*, corrects: bool) -> TrackIdentified:
 async def test_the_journal_says_which_identification_replaced_a_conclusion(
     journal_file: Path,
 ) -> None:
-    """A segue the overrun check caught reaches the sinks as a correction and
-    as no boundary of its own, so without the flag the journal shows a track
-    change as a bare identification."""
     dispatcher = EventDispatcher([])
 
     await dispatcher.dispatch(_identified(corrects=False))
@@ -157,8 +145,6 @@ async def test_the_journal_says_which_identification_replaced_a_conclusion(
 async def test_the_journal_says_what_a_playback_ending_carried(
     journal_file: Path,
 ) -> None:
-    """A display draws an ending with a suggestion or a fact as the end of
-    the side, so the journal has to show what put that screen there."""
     dispatcher = EventDispatcher([])
     at = datetime(2026, 1, 1, tzinfo=UTC)
 

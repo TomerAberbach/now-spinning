@@ -1,5 +1,3 @@
-"""The transport and its pacing: the rate limit, the token, and an error."""
-
 import time
 
 import httpx2
@@ -43,7 +41,6 @@ async def test_requests_are_spaced_to_stay_inside_the_rate_limit() -> None:
         rate_limit=RateLimit(min_request_interval_s=0.05),
     ).fetch_all()
 
-    # Three requests: the listing and one per release, spaced after the first.
     assert time.monotonic() - started >= 0.1
 
 
@@ -67,14 +64,11 @@ async def test_a_rate_limited_request_is_made_again_after_the_wait() -> None:
 
 
 async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
-    """The wait buys a slot for another request, and after the last one there
-    is no other request to make."""
     refusals = 0
 
     def _always_refuse(request: httpx2.Request) -> httpx2.Response:
         nonlocal refusals
         refusals += 1
-        # No Retry-After, so the wait is the configured default.
         return httpx2.Response(429)
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(_always_refuse))
@@ -89,8 +83,6 @@ async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
             ),
         ).fetch_all()
 
-    # Two waits buy two more requests, and the third refusal is raised rather
-    # than waited out.
     assert refusals == 3
 
 

@@ -63,8 +63,6 @@ def test_match_picks_correct_release_among_many() -> None:
 
 
 def test_featured_artist_list_still_matches_the_primary_credit() -> None:
-    # An identification credits every featured artist; the Discogs release credits only
-    # the primary. A real miss scored 0.67 against a 0.7 bar.
     matches = _collection().match(
         _ident("Pink Floyd, Harrison Sands, Tyler Coolidge, Hooligan Lou", "Money"),
         threshold=0.7,
@@ -74,8 +72,6 @@ def test_featured_artist_list_still_matches_the_primary_credit() -> None:
 
 
 def test_containment_requires_whole_words() -> None:
-    # "Pink" inside another credit must not read as a full artist match
-    # ("Pink Floydian Slip" is not Pink Floyd).
     matches = _collection().match(
         _ident("Pink Floydian Slip Collective", "Unrelated Song"), threshold=0.7
     )
@@ -83,7 +79,6 @@ def test_containment_requires_whole_words() -> None:
 
 
 def _at(collection: InMemoryCollection, position: str) -> TrackRef:
-    """Where the playhead would be, sitting on ``position``."""
     release = collection.releases[0]
     track = next(t for t in release.tracks if t.position == position)
     return release.ref(track)
@@ -113,13 +108,11 @@ def _ident_with_duration(title: str, duration_ms: int | None) -> Query:
 
 
 def test_title_variant_resolved_by_identified_duration() -> None:
-    # The 53s intro recording matched but is titled without "(Intro)".
     matches = _submarine(durations=True).match(
         _ident_with_duration("Stuck on the puzzle", 53000), threshold=0.7
     )
     assert matches
     assert matches[0].track.position == "A1"
-    # The full-length recording still resolves to the full track.
     matches = _submarine(durations=True).match(
         _ident_with_duration("Stuck on the puzzle", 201000), threshold=0.7
     )
@@ -128,8 +121,6 @@ def test_title_variant_resolved_by_identified_duration() -> None:
 
 
 def test_title_variant_tie_without_durations_prefers_earliest() -> None:
-    # The real Submarine EP has no Discogs durations: the tie falls back to
-    # tracklist order (intros precede their full siblings).
     matches = _submarine().match(
         _ident_with_duration("Stuck on the puzzle", 53000), threshold=0.7
     )
@@ -151,7 +142,6 @@ def test_explicit_variant_title_beats_the_base_track() -> None:
 
 
 def test_tie_defers_to_the_current_tracking_context() -> None:
-    # Confirming B5 mid-side: the title tie must not flip context to A1.
     collection = _submarine()
     matches = collection.match(
         _ident_with_duration("Stuck On The Puzzle", 210000),
@@ -163,7 +153,6 @@ def test_tie_defers_to_the_current_tracking_context() -> None:
 
 
 def test_duration_evidence_beats_the_context_hint() -> None:
-    # A 53s recording is the intro no matter where the playhead thinks it is.
     collection = _submarine(durations=True)
     matches = collection.match(
         _ident_with_duration("Stuck on the puzzle", 53000),
@@ -186,7 +175,6 @@ def test_duration_evidence_beats_the_context_hint() -> None:
             "One Summer's Day (The Name of Life) "
             "(Japanese Version / from 'Spirited Away')",
             "D1",
-            # The credit set off by parentheses, beside a second qualifier.
             id="parenthesized",
         ),
         pytest.param(
@@ -196,7 +184,6 @@ def test_duration_evidence_beats_the_context_hint() -> None:
             ),
             "The Legend of the Wind - from 'Nausicaä of the Valley of the Wind'",
             "A1",
-            # The same credit, set off by a spaced dash.
             id="after-a-dash",
         ),
     ],
@@ -204,7 +191,6 @@ def test_duration_evidence_beats_the_context_hint() -> None:
 def test_a_credited_source_work_matches_the_compilation_track(
     tracks: tuple[Track, ...], query: str, position: str
 ) -> None:
-    # The identification names the cue; the compilation lists the film it comes from.
     collection = InMemoryCollection(
         [
             Release(
@@ -233,8 +219,6 @@ def test_a_credited_source_work_matches_the_compilation_track(
     ids=["after-a-dash", "parenthesized"],
 )
 def test_a_venue_qualifier_is_not_a_source_work(query: str) -> None:
-    # "Live from Wembley" credits where the recording was made, in either
-    # spelling; only a qualifier that is itself the credit names a work.
     collection = InMemoryCollection(
         [
             Release(
@@ -251,11 +235,7 @@ def test_a_venue_qualifier_is_not_a_source_work(query: str) -> None:
     assert not matches
 
 
-# -- a soundtrack's two credits disagree ---------------------------------------
-
-
 def _la_la_land() -> InMemoryCollection:
-    # Discogs credits the composer; the identifier credits each cue's singers.
     tracks = (
         Track("A1", "Another Day Of Sun", None),
         Track("A2", "Someone In The Crowd", None),
@@ -274,8 +254,6 @@ def _la_la_land() -> InMemoryCollection:
 
 
 def test_the_performers_credit_still_matches_the_composers_release() -> None:
-    # A real session: a confident (100) identification of A2 credited to the
-    # four singers, against a release credited to the composer.
     matches = _la_la_land().match(
         _ident(
             "Emma Stone, Callie Hernandez, Sonoya Mizuno, Jessica Rothe",
@@ -289,9 +267,6 @@ def test_the_performers_credit_still_matches_the_composers_release() -> None:
 
 
 def test_an_exact_artist_does_not_carry_a_title_naming_no_track() -> None:
-    # The same session: a cue titled "Credits", from a deluxe edition of the
-    # same score, whose composer credit is exact. Averaged with the artist it
-    # scored 0.70 against "City Of Stars" and seeded the wrong track.
     matches = _la_la_land().match(_ident("Justin Hurwitz", "Credits"), threshold=0.7)
 
     assert not matches
@@ -313,11 +288,6 @@ def test_artist_agreement_separates_releases_sharing_a_title() -> None:
 
 
 def test_a_title_ties_its_own_spelling_without_parentheses() -> None:
-    # A real session: two records on the shelf list the same standard, one
-    # as "I Got It Bad (And That Ain't Good)" and the other without the
-    # parentheses. The identifier wrote it without them, and the exact
-    # spelling on the record that was not playing outscored the record that
-    # was by three hundredths, before artist agreement could choose.
     night_train = Release(
         discogs_id=5179490,
         title="Night Train",
@@ -338,7 +308,6 @@ def test_a_title_ties_its_own_spelling_without_parentheses() -> None:
     assert matches[0].release.discogs_id == 5179490
     assert matches[0].similarity == 1.0
 
-    # And with the spellings the other way round.
     parenthesized = _ident("Duke Ellington", "I Got It Bad (And That Ain't Good)")
     matches = collection.match(parenthesized, threshold=0.7)
     assert matches
@@ -347,9 +316,6 @@ def test_a_title_ties_its_own_spelling_without_parentheses() -> None:
 
 
 def test_a_medley_matches_when_either_side_names_one_part() -> None:
-    # A real session: the identifier answered "Epilogue" at confidence 100
-    # against a tracklist listing "Epilogue / The End", and scored whole the
-    # two miss each other (0.62 against a 0.7 bar).
     medley = InMemoryCollection(
         [
             Release(
@@ -364,13 +330,10 @@ def test_a_medley_matches_when_either_side_names_one_part() -> None:
         ]
     )
 
-    # The tracklist names the medley, the identifier one part of it.
     matches = medley.match(_ident("Justin Hurwitz", "Epilogue"), threshold=0.7)
     assert matches
     assert matches[0].track.position == "B6"
 
-    # And the other way round: the identifier names the medley, Discogs one
-    # part. This one scraped over the bar at 0.73 before.
     matches = medley.match(
         _ident("Justin Hurwitz", "It's Over / Engagement Party"), threshold=0.7
     )
@@ -379,8 +342,6 @@ def test_a_medley_matches_when_either_side_names_one_part() -> None:
 
 
 def test_a_slash_inside_a_word_does_not_split_a_title() -> None:
-    # Only a spaced slash joins a medley's parts, so a title that merely
-    # contains one stays whole.
     collection = InMemoryCollection(
         [
             Release(
@@ -403,7 +364,6 @@ def test_a_slash_inside_a_word_does_not_split_a_title() -> None:
             "Herman's Habit",
             "Justin Hurwitz",
             "Herman’s Habit",
-            # On a short title the quote alone cost 0.07 of similarity.
             id="in-the-title",
         ),
         pytest.param(
@@ -411,8 +371,6 @@ def test_a_slash_inside_a_word_does_not_split_a_title() -> None:
             "Troy",
             "Sinead O’Connor",
             "Troy",
-            # A credit is written either way too, and the title is exact
-            # here, so the quote is all that could keep the two apart.
             id="in-the-artist",
         ),
     ],
@@ -420,8 +378,6 @@ def test_a_slash_inside_a_word_does_not_split_a_title() -> None:
 def test_a_typographic_apostrophe_matches_an_ascii_one(
     credited: str, listed: str, query_artist: str, query_title: str
 ) -> None:
-    # Discogs and the identifier each write a title with whichever quote
-    # their source preferred, for a character nobody hears.
     collection = InMemoryCollection(
         [
             Release(
@@ -447,17 +403,12 @@ def test_a_typographic_apostrophe_matches_an_ascii_one(
         ("The Faster the Treadmill", "The Faster The Treadmill... - EP Version"),
     ],
     ids=[
-        # A real session: the identifier answered at confidence 100 against
-        # a tracklist that truncates the title before the qualifier.
         "parenthesized-on-the-query",
         "dashed-on-the-query",
         "dashed-on-the-track",
     ],
 )
 def test_a_qualifier_is_dropped_on_either_side(query: str, listed: str) -> None:
-    # One grammar for a qualifier, wherever it is read: a spaced dash sets
-    # one off like parentheses do, so the relaxed pass drops it from a query
-    # and a tracklist title answers to its base without it.
     collection = InMemoryCollection(
         [
             Release(
@@ -475,12 +426,7 @@ def test_a_qualifier_is_dropped_on_either_side(query: str, listed: str) -> None:
     assert matches[0].track.position == "A3"
 
 
-# -- one recording, two releases on the shelf ---------------------------------
-
-
 def _owned_twice() -> InMemoryCollection:
-    # A real pair: the same recording on an EP that publishes no durations
-    # and on an album that does.
     ep = Release(
         discogs_id=17542006,
         title="Cool Is Just A Number",
@@ -503,9 +449,7 @@ def _owned_twice() -> InMemoryCollection:
 
 
 def test_a_published_duration_does_not_outrank_a_blank_one() -> None:
-    # The album's 225 s agrees with the identified 219 s, but so would the
-    # EP's if Discogs listed it: it is the same recording. Ranking by
-    # duration hands the tie to whichever release publishes them.
+    # Close enough to the album's 225 s that a ranking by duration would pick it.
     ident = Query(artist="I Fight Dragons", title="Don't You", duration_ms=219_000)
 
     matches = _owned_twice().match(ident, threshold=0.8)
@@ -516,8 +460,6 @@ def test_a_published_duration_does_not_outrank_a_blank_one() -> None:
 
 
 def test_an_untied_tie_prefers_the_earlier_position_across_releases() -> None:
-    # A side is played from its top, so A2 is likelier under the needle than
-    # B3 — and the album is listed first, so scan order would say otherwise.
     matches = _owned_twice().match(
         _ident("I Fight Dragons", "Don't You?"), threshold=0.8
     )
@@ -527,9 +469,6 @@ def test_an_untied_tie_prefers_the_earlier_position_across_releases() -> None:
 
 
 def test_a_duration_too_far_off_decides_nothing() -> None:
-    # Both contenders publish a duration, and neither is near the identified
-    # recording's, so the position decides rather than the closer of two
-    # wrong answers.
     a = Release(
         discogs_id=8,
         title="Later",
@@ -551,18 +490,12 @@ def test_a_duration_too_far_off_decides_nothing() -> None:
 
 
 def test_two_records_with_the_song_are_both_returned() -> None:
-    # Neither the artist nor the duration separates them, and only what plays
-    # next will, so the caller is handed both rather than one guess.
     matches = _owned_twice().match(_ident("I Fight Dragons", "Don't You?"), 0.8)
 
     assert [m.release.discogs_id for m in matches] == [17542006, 25144504]
 
 
 def test_two_tracks_of_one_record_are_one_reading() -> None:
-    # A title variant is scored against its base on purpose, so a record with
-    # the studio takes on one side and the live takes on the other ties every
-    # track with its twin. Holding those apart would leave the record
-    # permanently undecided, with nothing able to decide it.
     sunshower = InMemoryCollection(
         [
             Release(
@@ -583,10 +516,6 @@ def test_two_tracks_of_one_record_are_one_reading() -> None:
 
 
 def test_a_match_needing_the_qualifier_dropped_says_so() -> None:
-    # The relaxed pass is what lets a truncated tracklist entry match, and it
-    # also turns any title ending in a qualifier into a match for the plain
-    # one. Acceptance holds such a match to the full confidence bar, so the
-    # match has to say it was made that way.
     collection = InMemoryCollection(
         [
             Release(
@@ -602,15 +531,12 @@ def test_a_match_needing_the_qualifier_dropped_says_so() -> None:
 
     assert matches
     assert matches[0].dropped_qualifier
-    # And a title that matched as given does not claim it.
     plain = collection.match(_ident("I Fight Dragons", "Money"), 0.8)
     assert plain
     assert not plain[0].dropped_qualifier
 
 
 def test_a_track_is_matched_against_its_own_credit() -> None:
-    # Discogs credits a soundtrack to its composer and each cue to the
-    # singers on it, which is who the identifier names.
     soundtrack = InMemoryCollection(
         [
             Release(
@@ -629,15 +555,12 @@ def test_a_track_is_matched_against_its_own_credit() -> None:
     assert performers
     assert performers[0].artist_similarity == 1.0
 
-    # A track Discogs credits to nobody in particular falls back to the
-    # release's own credit.
     composer = soundtrack.match(_ident("Justin Hurwitz", "Herman's Habit"), 0.8)
     assert composer
     assert composer[0].artist_similarity == 1.0
 
 
 def test_a_track_credit_never_loses_to_the_release_credit() -> None:
-    # A track naming a guest, where the identifier names the act.
     release = Release(
         discogs_id=12,
         title="Album",
@@ -652,10 +575,6 @@ def test_a_track_credit_never_loses_to_the_release_credit() -> None:
 
 
 def test_a_credit_agrees_across_the_forms_a_catalogue_writes_it_in() -> None:
-    # The two catalogues pick differently between an ampersand and the word it
-    # stands for, and one writes the accent the other omits. Neither is
-    # audible, and a weak match with no playhead behind it rests on how well
-    # the credit agrees, so a full agreement has to survive the spelling.
     for written, credited in [
         ("Simon & Garfunkel", "Simon and Garfunkel"),
         ("Sly & The Family Stone", "Sly and the Family Stone"),

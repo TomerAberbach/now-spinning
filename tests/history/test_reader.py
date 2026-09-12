@@ -1,5 +1,3 @@
-"""Reading a listening history back: what it says, and what it can't."""
-
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,7 +15,6 @@ def played(
     side: str | None = None,
     until: str | None = None,
 ) -> dict[str, Any]:
-    """A playback line: one side of a record going on."""
     release = None if release_id is None else {"discogs_id": release_id}
     return {
         "v": 1,
@@ -30,7 +27,6 @@ def played(
 
 
 def listen(*, at: str, release_id: int | None = 12345) -> dict[str, Any]:
-    """A listen line: one track of one of those playbacks."""
     release = None if release_id is None else {"discogs_id": release_id}
     return {"v": 1, "kind": "listen", "started_at": at, "release": release}
 
@@ -48,7 +44,6 @@ def written(directory: Path, month: str, *lines: dict[str, Any] | str) -> Path:
 
 
 def test_an_unwritten_history_is_empty_rather_than_missing(tmp_path: Path) -> None:
-    """A fresh install has played nothing, which is an answer."""
     history = read(tmp_path / "history")
 
     assert history.began_at is None
@@ -89,8 +84,6 @@ def test_months_are_read_together(tmp_path: Path) -> None:
 
 
 def test_the_history_begins_at_the_earliest_thing_it_holds(tmp_path: Path) -> None:
-    """What it knows nothing before, which is what a record with no line of
-    its own is measured against."""
     written(
         tmp_path,
         "2026-07",
@@ -117,8 +110,6 @@ def test_a_side_nothing_identified_dates_the_history_and_nothing_else(
 def test_a_torn_last_line_costs_the_line_and_not_the_archive(
     tmp_path: Path,
 ) -> None:
-    """The Pi loses power when its plug is pulled, and the line being
-    appended is what a reader finds half of."""
     written(
         tmp_path,
         "2026-07",
@@ -134,8 +125,6 @@ def test_a_torn_last_line_costs_the_line_and_not_the_archive(
 def test_a_record_is_counted_once_a_side_rather_than_once_a_track(
     tmp_path: Path,
 ) -> None:
-    """Counting the tracks answers how many a record has as much as how
-    often it goes on, and everything asked here is the second question."""
     written(
         tmp_path,
         "2026-07",
@@ -154,8 +143,6 @@ def test_a_record_is_counted_once_a_side_rather_than_once_a_track(
 
 
 def test_the_sides_of_one_play_are_counted_once(tmp_path: Path) -> None:
-    """A playback is a side, and a record played through in an afternoon
-    went on once, however many sides it has."""
     written(
         tmp_path,
         "2026-09",
@@ -185,9 +172,6 @@ def test_a_side_put_on_again_hours_later_is_another_play(tmp_path: Path) -> None
 
 
 def test_before_leaves_out_the_play_still_going(tmp_path: Path) -> None:
-    """The sides played so far tonight are in the archive by the time the
-    side ending is asked about, and they are not what the archive has
-    watched of this record."""
     written(
         tmp_path,
         "2026-09",

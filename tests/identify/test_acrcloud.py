@@ -21,8 +21,6 @@ from tests.fakes import acr_client_against
 
 
 def test_signature_matches_precomputed_hmac() -> None:
-    # Independently computed: base64(HMAC-SHA1("POST\n/v1/identify\ntest_key\n
-    # audio\n1\n1700000000", "test_secret")).
     expected = "J+NymOC5ws+MG/Y3eey+bTchzOo="
     assert build_signature("test_key", "test_secret", "1700000000") == expected
 
@@ -72,9 +70,9 @@ def test_parse_response_empty_music() -> None:
 @pytest.mark.parametrize(
     "code",
     [
-        0,  # success
-        1001,  # no result: the audio just didn't match
-        2004,  # unable to generate a fingerprint from this clip
+        0,  # matched
+        1001,  # no result
+        2004,  # no fingerprint could be made of the clip
     ],
 )
 def test_answers_about_the_audio_are_not_refusals(code: int) -> None:
@@ -99,8 +97,6 @@ async def test_a_refused_request_stops_further_calls() -> None:
 
     outcomes = [await client.identify(b"wav") for _ in range(5)]
 
-    # Every one says it was refused, including the four that never left the
-    # process: a call not made is not a clip that matched nothing.
     assert all(isinstance(outcome, Refused) for outcome in outcomes)
     assert endpoint.requests == 1
 
@@ -116,7 +112,6 @@ async def test_a_no_match_keeps_the_client_calling() -> None:
 
 
 async def test_a_clip_the_service_cannot_use_is_not_a_no_match() -> None:
-    # Ours to fix by sampling again, unlike a no-match and unlike a refusal.
     client, endpoint = acr_client_against({"status": {"code": 2004, "msg": "bad"}})
 
     outcomes = [await client.identify(b"wav") for _ in range(2)]
@@ -126,8 +121,6 @@ async def test_a_clip_the_service_cannot_use_is_not_a_no_match() -> None:
 
 
 class _FailingAcrEndpoint:
-    """An endpoint answering at the protocol level rather than in a body."""
-
     def __init__(self, status: int):
         self._status = status
         self.requests = 0
@@ -158,8 +151,6 @@ def _client_over(status: int) -> tuple[AcrClient, _FailingAcrEndpoint]:
 
 @pytest.mark.parametrize("status", [401, 403, 429])
 async def test_a_status_that_turns_us_away_stops_the_calls(status: int) -> None:
-    # A rotated key or a spent quota answered at the protocol level is the
-    # same refusal as one in the body, and used to cost a request per attempt.
     client, endpoint = _client_over(status)
 
     outcomes = [await client.identify(b"wav") for _ in range(4)]
@@ -179,8 +170,6 @@ async def test_a_server_error_is_worth_trying_again_sooner(status: int) -> None:
 
 
 async def test_a_response_with_no_status_code_is_not_a_refusal() -> None:
-    # A garbled body is a response we cannot read, not a service turning us
-    # away, and treating it as one stopped identification for ten minutes.
     client, endpoint = acr_client_against({"status": {"msg": "???"}})
 
     outcomes = [await client.identify(b"wav") for _ in range(3)]
@@ -194,8 +183,6 @@ async def test_a_refusal_reports_how_long_identification_is_paused() -> None:
 
     outcome = await client.identify(b"wav")
 
-    # The caller rations identify attempts and needs to know how long a call
-    # would reach nothing for.
     assert isinstance(outcome, Refused)
     assert outcome.retry_after_s > 0
     assert (outcome.code, outcome.detail) == (3003, "limit exceeded")

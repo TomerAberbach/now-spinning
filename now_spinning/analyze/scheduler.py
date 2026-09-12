@@ -1,28 +1,3 @@
-"""When to ask the identifier, and whether the answer still applies.
-
-An :class:`~now_spinning.identify.identification.Identifier` is how to ask.
-This is when: a due time, retries that grow their spacing, a deferral when
-playback resumes into a clip that would be mostly the quiet stretch before it,
-and a cancellation when the session moves past what a clip was taken from.
-
-A peer of the analysis layers rather than one of them: it requires PCM rather
-than states, and it sits here because the lookup behind a fingerprint is a
-question about the shelf. ``identify/`` stays the identifier and nothing else.
-
-The call is submit/apply, never inline. A synchronous POST stopped the loop
-measuring audio, and a stall as long as an inter-track gap made that gap
-vanish: no silence, no resume, no boundary, no webhook. So the clip goes out
-in one step and the answer is weighed in a later one, on the loop.
-
-What crosses into the task is a copy (the clip, the attempt, the moment it was
-captured), never anything the loop can change while it runs. Two things guard
-the answer on the way back. ``Recognized.measured_at`` is what the caller
-must anchor the result in time by, because the play offset is measured against
-the clip that was sent, so anchoring to the reply slides every track start
-later by the whole round trip. The session's generation says whether the
-record the clip was taken from is still the one the session is playing.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -50,48 +25,31 @@ from ..offload import Answered, Dropped, Failed, Offloaded, Stale
 from ..thread import to_thread
 from .resolve import Resolution, Resolve
 
-# Each retry waits this much longer than the last (fractions of clip_s):
-# back-to-back retries would all clip the same generic intro that just
-# failed to fingerprint, but drifting too deep costs context latency.
+# Each retry waits this much longer than the last, as a fraction of clip_s,
+# so later clips drift past an intro that failed to fingerprint. The cap
+# keeps a long run of attempts sampling the track regularly.
 _RETRY_GROWTH = 0.5
-# Ceiling on that growth, so enough attempts to span a whole track still take
-# clips from it regularly rather than leaving minutes unexamined at the end.
 _RETRY_MAX_S = 45.0
 
-# How many times a resumed playback may push a due identification back before
-# it fires anyway. Sampling the moment music returns would clip the quiet
-# stretch that just interrupted it, but a track flapping in and out of quiet
-# must not defer its identification forever: a clip with some of that quiet
-# still in it probably fails, but that beats never asking.
+# A track flapping in and out of quiet must not defer its identification
+# for the whole side. A clip with some quiet in it can still fail.
 _MAX_DEFERRALS = 3
 
-# A backstop, not the request's deadline: the identifier bounds its own call.
-# What this catches is the half behind it — a fuzzy match on a thread, which
-# cannot be interrupted — wedging identification for the rest of the side,
-# because nothing else would ever clear the flight. Far enough out that the
-# identifier's own deadline is what normally fires.
+# Not the request's deadline: the identifier bounds its own call. This
+# catches the fuzzy match behind it, which runs on a thread and cannot be
+# interrupted, so nothing else would ever clear the flight.
 _TASK_BACKSTOP_S = 120.0
 
 
 @dataclass(frozen=True)
 class PendingIdentify:
-    """An identification waiting to run: when it's due and attempts so far.
-
-    Frozen, and replaced rather than edited, because the caller is handed one
-    whenever it asks what is scheduled and holds one across a suspension. A
-    field written from out there would move a due time or erase a counted
-    attempt with nothing to say it had happened.
-    """
-
     due: float
     attempts: int = 0
-    deferrals: int = 0  # times a resume pushed `due` back off a quiet stretch
+    deferrals: int = 0
 
 
 @dataclass
 class _InFlight:
-    """An identification out on the network, and what it was asked about."""
-
     work: Offloaded[tuple[IdentifyOutcome, Resolution | None]]
     attempt: int
     captured_at: float
@@ -100,45 +58,25 @@ class _InFlight:
 
 @dataclass(frozen=True)
 class Retrying:
-    """Attempts remain, and the next one is due."""
-
     attempts: int
     due: float
 
 
 @dataclass(frozen=True)
 class GaveUp:
-    """Every attempt is used. Nothing further is coming for this track."""
-
     attempts: int
 
 
 @dataclass(frozen=True)
 class Waiting:
-    """The service turned the request away; nothing until it lifts."""
-
     until: float
 
 
-# What became of a rejected answer. A caller withholding anything on the
-# verdict decides for itself what each of these is worth waiting through.
 Rejection = Retrying | GaveUp | Waiting
 
 
 @dataclass(frozen=True)
 class Recognized:
-    """The clip was recognized, and what it was asked about.
-
-    ``ident`` is the recording the answer is about: the one the lookup took,
-    or the identifier's own first where it took none. ``readings`` is
-    whatever the lookup made of it, and ``None`` where no release on the
-    shelf matched; the schedule holds it without reading it. ``candidates``
-    is every recording the clip was recognized as, for a caller that keeps
-    the answer for a second look against a collection that has since grown.
-    ``captured_at`` is when the clip was taken, and the moment it arrived is
-    a round trip too late to anchor anything to.
-    """
-
     ident: Identification
     readings: Readings | None
     candidates: tuple[Identification, ...]
@@ -147,11 +85,10 @@ class Recognized:
     clip_s: float
 
     def measured_at(self) -> float:
-        """When ``ident.play_offset_ms`` was measured, on the session's clock.
+        """When ``ident.play_offset_ms`` was measured, on the time base.
 
-        The anchor for anything the answer places in time. The identifier
-        matched a region of the clip, so the clip's end is a different moment
-        from the end of what matched.
+        The identifier matched a region of the clip, so the end of the clip
+        differs from the end of what matched.
         """
         if self.ident.sample_end_ms is None:
             return self.captured_at
@@ -160,12 +97,6 @@ class Recognized:
 
 @dataclass(frozen=True)
 class Unrecognized:
-    """The clip was not recognized, and how the call ended instead.
-
-    Nothing here places anything in time, so the moment the clip was taken
-    is not kept. ``attempt`` is which attempt the call was.
-    """
-
     outcome: NoMatch | ClipUnusable | Refused | Unreachable
     attempt: int
 
@@ -176,14 +107,9 @@ IdentifyAnswer = Recognized | Unrecognized
 def _answer(
     flight: _InFlight, outcome: IdentifyOutcome, resolved: Resolution | None
 ) -> IdentifyAnswer:
-    """What came back, beside what it was asked about."""
     if not isinstance(outcome, Matched):
         return Unrecognized(outcome=outcome, attempt=flight.attempt)
     return Recognized(
-        # The candidate the lookup took, or the identifier's own first where
-        # it took none: an answer nothing resolved is still an answer about a
-        # recording, and the caller holds it for a collection that may yet
-        # grow into it.
         ident=outcome.best if resolved is None else resolved.identification,
         readings=None if resolved is None else resolved.readings,
         candidates=outcome.identifications,
@@ -194,8 +120,6 @@ def _answer(
 
 
 class IdentifyScheduler:
-    """An identify call's lifecycle: due, in flight, retried, given up on."""
-
     def __init__(
         self,
         audio: AudioConfig,
@@ -215,13 +139,9 @@ class IdentifyScheduler:
         self._pending: PendingIdentify | None = None
         self._in_flight: _InFlight | None = None
 
-    # -- what the caller can ask -----------------------------------------------
-
     @property
     def pending(self) -> PendingIdentify | None:
         return self._pending
-
-    # -- scheduling ------------------------------------------------------------
 
     def schedule(self, now: float, reason: str, *, delay: float | None = None) -> None:
         if delay is None:
@@ -230,14 +150,6 @@ class IdentifyScheduler:
         self._pending = PendingIdentify(due=now + delay)
 
     def defer(self, now: float) -> None:
-        """Hold a due identification back until the ring refills with music.
-
-        A pending identification keeps its due time across the quiet stretch
-        that interrupted it, so by the time playback resumes the clip it would
-        send is mostly that silence and the audio before it. Wait a full
-        clip length instead, but only so many times, or a flapping track could
-        defer its identification for the whole side.
-        """
         pending = self._pending
         if pending is None or pending.deferrals >= _MAX_DEFERRALS:
             return
@@ -253,35 +165,15 @@ class IdentifyScheduler:
         )
 
     def interrupt(self, reason: str) -> PendingIdentify | None:
-        """Stop mid-identification, keeping the attempts that remain.
-
-        The clip already sent cannot be recalled, so it is dropped and its
-        attempt counted; what comes back would describe audio from before
-        whatever interrupted it. What is handed back is the remaining
-        attempts, to resume against fresh audio or to drop — the caller does
-        not learn anything about it either way.
-        """
         self._cancel(reason)
         pending, self._pending = self._pending, None
         return pending
 
     def abandon(self, reason: str) -> None:
-        """Drop everything: the call that is out and the schedule behind it.
-
-        For when there is nothing left to identify — the needle lifted, the
-        side ran out — as opposed to :meth:`interrupt`, which expects to come
-        back to it.
-        """
         self._cancel(reason)
         self._pending = None
 
     async def aclose(self) -> None:
-        """Drop what is outstanding and wait for it to actually stop.
-
-        Shutdown, and the one place that waits: :meth:`_cancel` asks the task
-        to stop and does not watch it go, which is right on a loop that keeps
-        running and wrong on one about to end.
-        """
         flight = self._in_flight
         self._cancel("shutdown")
         self._pending = None
@@ -289,7 +181,6 @@ class IdentifyScheduler:
             await flight.work.wait()
 
     def resume(self, now: float, pending: PendingIdentify) -> None:
-        """Put a suspended identification back on the attempts it has left."""
         if pending.attempts >= self._identify.max_attempts:
             journal.write(entries.IdentifyGaveUp(attempts=pending.attempts))
             return
@@ -301,39 +192,22 @@ class IdentifyScheduler:
         )
 
     def _count_attempt(self, flight: _InFlight) -> None:
-        """Count the attempt for a call whose answer is not being used.
-
-        It went out, whether it was dropped, arrived about a record the
-        session has moved past, or came back unusable. Leaving it uncounted
-        would let a side that keeps interrupting identification call forever
-        without ever reaching the cap that bounds those calls.
-        """
         if self._pending is not None:
             self._pending = replace(self._pending, attempts=flight.attempt + 1)
 
     def _cancel(self, reason: str) -> None:
-        """Drop an identification the session has moved past.
-
-        A clip already sent cannot be recalled or paused, and what comes back
-        describes audio from before whatever just happened. Cancelling costs
-        the one identify call, and keeping it risks seeding from the wrong side
-        of a track boundary.
-        """
         flight = self._in_flight
         if flight is None:
             return
         self._in_flight = None
-        # Cancelling a task that already came back does nothing, so an error
-        # it holds would go unretrieved and appear only as a stray warning at
-        # collection, with no entry behind it.
+        # Cancelling a task that has already finished does nothing, so an
+        # error it holds would only ever appear as a stray warning.
         error = flight.work.error()
         if error is not None:
             journal.write(entries.WorkFailed.of(error, work="identify"))
         flight.work.cancel()
         journal.write(entries.WorkStale(work="identify", reason=reason))
         self._count_attempt(flight)
-
-    # -- going out -------------------------------------------------------------
 
     async def poll(
         self,
@@ -342,7 +216,6 @@ class IdentifyScheduler:
         playing: bool,
         prefer: TrackRef | None,
     ) -> None:
-        """Send a due identification, if one isn't already out."""
         pending = self._pending
         if pending is None or self._in_flight is not None or not playing:
             return
@@ -357,11 +230,9 @@ class IdentifyScheduler:
         prefer: TrackRef | None,
         attempt: int = 0,
     ) -> None:
-        """Take a clip and send it, leaving the answer to :meth:`take`."""
-        # Retries send the whole ring: a longer clip gives the identifier more
-        # melodic structure to discriminate with, and by retry time the ring holds
-        # only music. The first attempt stays at clip_s, because a longer
-        # clip that early would reach back into the needle drop.
+        # By retry time the ring holds only music, and a longer clip gives
+        # the identifier more to discriminate with. On the first attempt it
+        # would reach back into the needle drop.
         seconds = self._audio.clip_s if attempt == 0 else self._audio.ring_s
         clip = await to_thread(self._clip, seconds)
         measured = clip.measurement
@@ -396,14 +267,6 @@ class IdentifyScheduler:
     async def _ask(
         self, wav: bytes, prefer: TrackRef | None
     ) -> tuple[IdentifyOutcome, Resolution | None]:
-        """The whole round trip: fingerprint the clip, then resolve it.
-
-        Both halves are slow, one on the network and one a fuzzy match over
-        the collection, and neither touches anything the loop owns. Only a
-        clip that was recognized is worth resolving, and every candidate it
-        was recognized as goes to the lookup: which of them is the record on
-        the platter is a question about the shelf, not about the audio.
-        """
         outcome = await asyncio.wait_for(
             self._identifier.identify(wav), _TASK_BACKSTOP_S
         )
@@ -411,21 +274,12 @@ class IdentifyScheduler:
             return outcome, await self._resolve(outcome.identifications, prefer)
         return outcome, None
 
-    # -- coming back -----------------------------------------------------------
-
     async def wait_for_answer(self) -> None:
-        """Wait for the call that is out, if there is one.
-
-        For a caller driving the schedule by hand rather than on the loop's
-        own cadence: ``take`` only ever reports an answer that has already
-        arrived, so without this there is nothing to wait on.
-        """
         flight = self._in_flight
         if flight is not None:
             await flight.work.wait()
 
     def take(self) -> IdentifyAnswer | None:
-        """The answer to an identification that has come back, if any."""
         flight = self._in_flight
         if flight is None or not flight.work.done:
             return None
@@ -439,30 +293,13 @@ class IdentifyScheduler:
             case Dropped():
                 return None
             case Failed(error=error):
-                # Anything the round trip raised. Left to propagate it would
-                # come out of `take` and into the analysis loop, taking the
-                # session down over one failed call; the loop has no more idea
-                # what to do with it here than it would there.
                 outcome, resolved = _unreachable(error), None
         return _answer(flight, outcome, resolved)
 
     def stop_asking(self) -> None:
-        """Nothing more is wanted from the identifier about this track.
-
-        The answer settled it, or something else did — a collection that grew
-        into the record, playback ending. Either way there is no longer
-        anything for the schedule to be counting down to.
-        """
         self._pending = None
 
     def refused(self, now: float, refusal: Refused) -> Waiting | None:
-        """Wait out a refusal, and say until when.
-
-        The service turned the request away rather than answering it, so no
-        attempt is counted: one counted against a call that reached no
-        fingerprint leaves the track unidentified once the refusal lifts.
-        ``None`` when nothing was waiting on this any more.
-        """
         pending = self._pending
         if pending is None:
             return None
@@ -473,12 +310,6 @@ class IdentifyScheduler:
         return Waiting(until=self._pending.due)
 
     def rejected(self, now: float) -> Rejection | None:
-        """Count a rejected answer, and say what is left to expect.
-
-        ``None`` when nothing was waiting on this any more. What the caller
-        does with the rest — how long it is prepared to withhold something on
-        an arbitration that may never arrive — is the caller's to decide.
-        """
         pending = self._pending
         if pending is None:
             return None
@@ -487,9 +318,6 @@ class IdentifyScheduler:
             journal.write(entries.IdentifyGaveUp(attempts=attempts))
             self._pending = None
             return GaveUp(attempts=attempts)
-        # Growing spacing drifts later attempts past an intro that won't
-        # fingerprint and into the track proper. The cap keeps the tail of
-        # many attempts taking clips regularly rather than trailing off.
         due = now + min(
             self._audio.clip_s * (1 + _RETRY_GROWTH * attempts),
             _RETRY_MAX_S,
@@ -500,9 +328,6 @@ class IdentifyScheduler:
 
 
 def _unreachable(error: BaseException) -> Unreachable:
-    """Journal what the round trip raised, and say the identifier was not
-    reached. The backstop timing out is its own entry: what it reports is the
-    wait, and there is no exception behind it worth printing."""
     if isinstance(error, TimeoutError):
         journal.write(entries.WorkTimedOut(work="identify", waited_s=_TASK_BACKSTOP_S))
         return Unreachable(error="timed out")

@@ -1,9 +1,3 @@
-"""Replay every recorded example; the pipeline must reproduce expected.json.
-
-scripts/export_example.py creates examples from real session WAVs;
-see examples/readme.md.
-"""
-
 import json
 from pathlib import Path
 from typing import Any
@@ -59,11 +53,10 @@ async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> N
 
     outcomes = [await identifier.identify(b"") for _ in range(3)]
 
-    assert isinstance(outcomes[0], NoMatch)  # nothing matched that time
+    assert isinstance(outcomes[0], NoMatch)
     named = [o.best for o in outcomes[1:] if isinstance(o, Matched)]
     assert [a.confidence for a in named] == [31, 88]
     assert named[1].album == "Marbled Remixes"
-    # Asked once more than the session was, the last answer stands.
     again = await identifier.identify(b"")
     assert isinstance(again, Matched)
     assert again.best.confidence == 88
@@ -94,19 +87,12 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
 BLOCK_MS = 100
 QUIET_DBFS = -85.0
 MUSIC_DBFS = -30.0
-# What a 190 KB upload from a Pi and a fingerprint lookup cost, and squarely
-# inside the 2-5 s an inter-track gap runs for.
-IDENTIFY_LATENCY_S = 4.0
+IDENTIFY_LATENCY_S = 4.0  # a Pi's upload and the lookup, as long as a gap runs
 
 
 def _side_with_its_gap_under_the_identify() -> Example:
-    """A side whose first inter-track gap opens as the identify goes out.
-
-    Identification is scheduled a sample after playback is confirmed, so a
-    first track that ends a sample in puts the gap and the round trip on top
-    of each other — which is the one alignment where a blocking identify
-    costs a gap rather than a little latency.
-    """
+    # The first track ends about a clip after playback confirms, so the gap
+    # opens while the identify is out.
     lead_s, first_s, gap_s, second_s, tail_s = 5.0, 14.0, 4.0, 60.0, 30.0
 
     def blocks(seconds: float, level: float) -> list[float]:
@@ -138,7 +124,6 @@ def _side_with_its_gap_under_the_identify() -> Example:
 
 
 def _boundary(result: dict[str, Any]) -> list[tuple[str, str | None]]:
-    """The gap and the track it led into, as the sinks were told about them."""
     return [
         (event["event"], event.get("track"))
         for event in result["events"]
@@ -148,22 +133,6 @@ def _boundary(result: dict[str, Any]) -> list[tuple[str, str | None]]:
 
 
 async def test_a_gap_under_an_identify_is_still_seen() -> None:
-    """A round trip must not cost the gap it happens to span.
-
-    While an identification blocked the loop no audio was measured at all,
-    so a gap that fitted inside the round trip left no trace: no silence,
-    no resume, no track boundary, no webhook — the side simply appeared to
-    play straight through. The identification is a task now, the blocks go
-    on being measured while it is out, and the boundary lands where it
-    always did.
-
-    What the wait does still cost is the answer it was holding. The clip
-    was captured before the gap, so once the gap is held the identification
-    is dropped rather than seeded into a side that has moved on (see
-    ``_cancel_identify``); the first track goes unnamed and the
-    arbitration after the resume names the second. One track's context
-    against the whole boundary is the trade this makes deliberately.
-    """
     loaded = _side_with_its_gap_under_the_identify()
 
     prompt = await simulate(loaded)
@@ -174,9 +143,6 @@ async def test_a_gap_under_an_identify_is_still_seen() -> None:
 
 
 async def test_scripted_identify_failures_are_survived_by_retries() -> None:
-    # Same session, but the identifier misses the first two calls and answers
-    # the third low-but-in-collection (the real Marbled session): the retries
-    # and the collection-confidence rescue must still identify track one.
     example = _EXAMPLES_DIR / "marbled"
     if not example.exists():
         pytest.skip("marbled example not recorded")

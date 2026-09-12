@@ -1,5 +1,3 @@
-"""What a side ending is answered with, and when it is answered at all."""
-
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,10 +37,6 @@ async def test_a_fact_names_the_shape_and_group_that_made_it() -> None:
 async def test_the_journal_says_what_the_fact_that_was_told_beat(
     journal_file: Path,
 ) -> None:
-    """The ranking prefers the group used least recently and then the rarest
-    shape, and a count of what fired leaves both unanswerable: two facts from
-    one group in a row is a rotation that failed only if another group had
-    something to say."""
     finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
 
     await finder.find(HERE.discogs_id, "A", AT)
@@ -80,9 +74,6 @@ async def test_a_side_ending_no_shape_can_speak_about_is_answered_with_nothing()
 async def test_the_journal_says_why_a_side_ending_got_nothing(
     journal_file: Path,
 ) -> None:
-    """Two silences look alike from outside and are different findings: a
-    record the shelf has not caught up with, and a catalog that ran and
-    declined."""
     quiet = release(3, tracks=[("A1", "Opener", 300)])
     finder = CollectionFactFinder(InMemoryCollection([quiet]))
 
@@ -101,8 +92,6 @@ async def test_the_journal_says_why_a_side_ending_got_nothing(
     ]
     assert nothing[1]["shapes"] == len(facts.CATALOG)
 
-
-# -- how far off it was made ----------------------------------------------------
 
 HAARLEM = Place(latitude=52.3874, longitude=4.6462)
 AMSTERDAM = Home(latitude=52.3676, longitude=4.9041)

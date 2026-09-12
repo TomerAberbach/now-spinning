@@ -1,5 +1,3 @@
-"""Webhook payload contract: event objects with previous-event chaining."""
-
 import json
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -35,8 +33,6 @@ TRACK_CONTEXT = NowPlayingSnapshot(
         side="A", position="A5", index=5, title="Daybreak", duration_ms=None
     ),
 )
-# The documented wire format, in full: every snapshot field lands in the
-# event object, nulls included, with next_track nested.
 TRACK_CONTEXT_WIRE: dict[str, Any] = {
     "artist": "Chet Baker",
     "release_title": "Chet Baker Sings",
@@ -58,7 +54,6 @@ TRACK_CONTEXT_WIRE: dict[str, Any] = {
         "duration_ms": None,
     },
 }
-# A sink is only ever built for an enabled webhook, which always has a url.
 ENABLED = WebhookConfig(enabled=True, url=HttpUrl("https://example.com/now-playing"))
 
 
@@ -124,12 +119,10 @@ async def test_stop_leaves_a_borrowed_client_open() -> None:
 
     await sink.stop()
 
-    assert not client.closed  # the caller's to share and to close
+    assert not client.closed
 
 
 def test_a_record_ending_carries_what_to_play_next() -> None:
-    """A receiver keeping a shelf of its own gets the suggestion without
-    ranking anything itself."""
     payload = build_payload(
         PlaybackEnded(
             occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
@@ -164,7 +157,6 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
 
 
 def test_a_side_ending_carries_neither() -> None:
-    """The needle lifting after side A is a flip, and nothing is decided."""
     payload = build_payload(
         PlaybackEnded(occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC)), None
     )

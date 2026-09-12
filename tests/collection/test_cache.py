@@ -1,5 +1,3 @@
-"""The collection kept between processes, and a startup that reads it first."""
-
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -34,9 +32,6 @@ def _release() -> Release:
     )
 
 
-# -- the file ------------------------------------------------------------------
-
-
 def store_at(path: Path, usernames: list[str] | None = None) -> JsonReleaseStore:
     return JsonReleaseStore(path, usernames or [])
 
@@ -62,8 +57,6 @@ def test_a_cached_release_comes_back_filed_as_it_was(tmp_path: Path) -> None:
 def test_a_cache_written_before_records_were_filed_still_loads(
     tmp_path: Path,
 ) -> None:
-    """An upgrade must not throw a whole collection away and fetch it again,
-    which is a request per release."""
     path = tmp_path / "cache.json"
     store = store_at(path)
     store.save(AsPublished([_release()]))
@@ -87,7 +80,6 @@ def test_a_missing_or_unreadable_file_is_no_cache(tmp_path: Path) -> None:
 
 
 def test_the_whole_cache_is_read_back_whatever_its_age(tmp_path: Path) -> None:
-    """For the offline scripts, which have no session to ask."""
     path = tmp_path / "cache.json"
     store_at(path, ["tomer"]).save(AsPublished([_release()]))
 
@@ -108,9 +100,6 @@ def test_a_store_loads_what_it_saved(tmp_path: Path) -> None:
 
     assert store.load(ttl_hours=24.0) == (_release(),)
     assert store.load(ttl_hours=0.0) is None
-
-
-# -- a startup that reads the store before fetching ----------------------------
 
 
 async def test_a_fresh_store_saves_the_startup_a_fetch(tmp_path: Path) -> None:

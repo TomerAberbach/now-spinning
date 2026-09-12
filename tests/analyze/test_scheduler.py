@@ -1,12 +1,3 @@
-"""An identify call's lifecycle, driven without a session around it.
-
-The retries, deferrals, cool-off and cancellation are exercised through
-a whole session in ``tests/analyze/test_album.py``; what is here is the
-scheduler's own contract — that the schedule holds a clip's own moment and the
-generation it was stamped with, and hands back an answer only while the
-session still believes in the record it was asked about.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -88,15 +79,12 @@ def scheduler(
 
 
 def recognized(sched: IdentifyScheduler) -> Recognized:
-    """The answer waiting on the scheduler, where a test knows it named a
-    recording."""
     answer = sched.take()
     assert isinstance(answer, Recognized)
     return answer
 
 
 def scheduled(sched: IdentifyScheduler) -> PendingIdentify:
-    """The identification the scheduler is holding."""
     assert sched.pending is not None
     return sched.pending
 
@@ -106,8 +94,6 @@ async def settle(sched: IdentifyScheduler) -> None:
 
 
 async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
-    """Never the moment it came back: the offset is measured against the clip it was
-    sent, so the reply's own time would slide every track start later."""
     sched = scheduler()
     await sched.submit(100.0, prefer=None)
     await settle(sched)
@@ -118,7 +104,6 @@ async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
 
 
 async def test_the_anchor_backs_off_the_clip_the_identifier_left_unmatched() -> None:
-    """A 12 s clip matched to 9.5 s in was measured 2.5 s before it ended."""
     matched_to_ms = 9_500
     sched = scheduler(_Identifier(replace(IDENT, sample_end_ms=matched_to_ms)))
     await sched.submit(100.0, prefer=None)
@@ -130,8 +115,6 @@ async def test_the_anchor_backs_off_the_clip_the_identifier_left_unmatched() -> 
 
 
 async def test_the_clip_ends_the_anchor_when_the_matched_region_is_unknown() -> None:
-    """An identifier that reports no region leaves the clip's end the closest
-    moment there is."""
     sched = scheduler(_Identifier(replace(IDENT, sample_end_ms=None)))
     await sched.submit(100.0, prefer=None)
     await settle(sched)
@@ -141,8 +124,6 @@ async def test_the_clip_ends_the_anchor_when_the_matched_region_is_unknown() -> 
 
 
 async def test_a_retry_over_the_whole_ring_anchors_where_the_match_ended() -> None:
-    """The clip a retry sends is the ring, not ``clip_s``, so an anchor taken
-    from the clip's length would move with the attempt rather than the music."""
     matched_to_ms = 9_500
     sched = scheduler(_Identifier(replace(IDENT, sample_end_ms=matched_to_ms)))
     await sched.submit(100.0, prefer=None, attempt=1)
@@ -159,14 +140,12 @@ async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:
     await sched.submit(100.0, prefer=None)
     await settle(sched)
 
-    generation.bump()  # a needle drop, a seed: whatever was asked about is gone
+    generation.bump()
 
     assert sched.take() is None
 
 
 async def test_an_answer_about_a_replaced_belief_still_costs_its_call() -> None:
-    # It went out, so its attempt counts. Leaving it uncounted would let a side
-    # that keeps moving the needle identify forever without reaching the cap.
     generation = SessionGeneration()
     sched = scheduler(generation=generation)
     sched.schedule(0.0, "needle_down")
@@ -180,8 +159,6 @@ async def test_an_answer_about_a_replaced_belief_still_costs_its_call() -> None:
 
 
 async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
-    # Left to propagate it comes out of take() and into the analysis loop,
-    # ending the session over one failed call.
     class _Exploding(_Identifier):
         async def identify(self, wav: bytes, /) -> IdentifyOutcome:
             raise RuntimeError("boom")
@@ -193,7 +170,6 @@ async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
 
     answer = sched.take()
 
-    # Nothing was identified, and nothing crashed.
     assert isinstance(answer, Unrecognized)
     assert isinstance(answer.outcome, Unreachable)
 
@@ -202,7 +178,7 @@ async def test_nothing_comes_back_before_the_call_does() -> None:
     sched = scheduler()
     await sched.submit(0.0, prefer=None)
 
-    assert sched.take() is None  # still on the network
+    assert sched.take() is None
     await settle(sched)
     assert sched.take() is not None
 
@@ -237,7 +213,7 @@ async def test_a_rejection_with_nothing_waiting_says_so() -> None:
 async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
-    sched.rejected(now=10.0)  # one attempt spent
+    sched.rejected(now=10.0)
 
     interrupted = sched.interrupt("gap")
     assert sched.pending is None
@@ -249,8 +225,6 @@ async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
 
 
 async def test_an_interrupted_call_counts_its_attempt() -> None:
-    # It went out, so its attempt counts: a side flapping in and out of quiet
-    # cannot interrupt and re-schedule forever without reaching the cap.
     sched = scheduler()
     sched.schedule(0.0, "needle_down")
     await sched.submit(12.0, prefer=None)

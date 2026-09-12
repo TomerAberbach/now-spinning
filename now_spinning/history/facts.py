@@ -1,16 +1,3 @@
-"""The line a fact leaves in the history.
-
-What was said at the end of a side is part of the account of the session,
-and it is also the only thing that stops the same sentence being said every
-time a record goes on: a fact repeats until something remembers it was
-already told.
-
-The line records the shape and the group rather than the sentence alone.
-The sentence is what someone read; the shape and the group are what the
-ranking needs back, and a catalog whose wording changes must not look like
-a different fact to the thing avoiding repeats.
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -31,7 +18,6 @@ def write(
     group: str,
     at: datetime,
 ) -> Path:
-    """Record what a side ending was said to be worth."""
     return append(
         directory,
         {

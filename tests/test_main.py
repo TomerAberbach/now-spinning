@@ -1,5 +1,3 @@
-"""The subcommands that run instead of a session, and the startup checks."""
-
 import logging
 import os
 import time

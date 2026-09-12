@@ -1,19 +1,3 @@
-"""What a session journal says was playing, derived for an example.
-
-Everything the session measured is used, and nothing is invented where a
-measurement exists. A track's start comes from a fingerprint where the
-identifier named it (exact, to a tenth of a second), from the moment music
-rose out of the gap before it where it never did (as sharp as the level
-trace), and only from running tracklist durations out where the session
-recorded neither. Every answer is copied over too, with its confidence, the
-album it named and a title that isn't the tracklist's, so a replay is
-answered as the session was answered rather than by an invented confident
-match.
-
-This is what every committed example asserts, so it is here rather than in
-the script that prints it, where a test can reach it.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -36,36 +20,22 @@ from ..journal.entries import (
 from ..journal.reader import Line, Span, parsed, trace
 from .example import Anchor, Example, TrackStart, TruthIdentification, by_t, playing_at
 
-# Two identifications of the same track this far apart are the record being
-# played twice in one session, not two measurements of one playing.
+# Two fingerprints of one track further apart than this are the side being
+# played twice in one session.
 _SAME_PLAY_TOLERANCE_S = 60.0
 
-# How far a measured music onset may sit from where the durations expect a
-# track to begin and still be taken for that track's start. Beyond it the
-# onset is a quiet passage inside a track rather than the start of one.
+# A music onset further than this from where the durations expect a track is
+# a quiet passage inside one rather than the start of one.
 _ONSET_TOLERANCE_S = 30.0
 
-# Where the level trace is walked back to when locating a music onset: the
-# groove noise of a gap sits below this, every playing passage above it. The
-# session's own threshold, so an example is cut where the pipeline that
-# replays it draws the line.
 _GROOVE_NOISE_MAX_DBFS = Config().turntable.max_groove_noise_dbfs
 
-# How alike an identification's title and a tracklist title must be for the
-# title to name the track: the bar a session matches at.
 _SAME_TITLE = Config().discogs.min_match_ratio
 
 _TIME_KEYS = entries.time_base_keys()
 
 
 def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Shift the time base so the level trace starts at zero.
-
-    ``t`` counts from the moment the process started, and a process writes a
-    succession of journals (see docs/journal.md), so a file opened hours in
-    starts hours in. Everything below reads ``t`` as an offset into the
-    trace, which needs the file's own origin.
-    """
     origin = min(
         (
             Span.ending_at(raw["t"], raw["block_ms"], raw["dbfs"]).start_t
@@ -87,23 +57,14 @@ def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 @dataclass(frozen=True)
 class Session:
-    """A journal read for export: what the session played, and its trace."""
-
     lines: list[Line]
-    # The ``session.started`` lines, copied into the example verbatim.
     header: list[dict[str, Any]]
-    # The record on the platter.
     release: Release
     block_ms: int
     levels: list[float]
 
 
 def read_session(raws: list[dict[str, Any]]) -> Session:
-    """Read a journal's lines for export.
-
-    Raises ``ValueError`` where no example can be made: nothing was
-    identified, more than one record played, or the levels were not traced.
-    """
     raws = rebase(raws)
     lines = list(parsed(raws))
     header = [raw for raw in raws if raw.get("kind") == entries.SessionStarted.kind]
@@ -121,14 +82,6 @@ def read_session(raws: list[dict[str, Any]]) -> Session:
 
 
 def played_release(lines: list[Line]) -> Release:
-    """Which record played, from what the session accepted rather than from
-    how many tracklists it journaled.
-
-    A song pressed on two records that are both on the shelf leaves the
-    playhead holding a reading of each, and both tracklists are written down,
-    because a replay needs them to narrow the same way. Only one of them is
-    the record on the platter.
-    """
     releases: dict[int, Release] = {}
     played: set[int] = set()
     for line in lines:
@@ -154,23 +107,16 @@ def played_release(lines: list[Line]) -> Release:
 
 @dataclass(frozen=True)
 class Answer:
-    """One identify answer, paired with the request that drew it."""
-
     clip_start_t: float
     clip_end_t: float
     t: float
-    # The candidate the identifier ranked first, or None for no match.
     recording: Identification | None
-    # The track the session accepted the answer as, where it did.
     position: str | None = None
 
 
 def answers(lines: list[Line]) -> list[Answer]:
-    """Every identify answer, paired with the request that drew it.
-
-    A response is written straight after its own request, and an acceptance
-    straight after the response it acted on, so the three read off in order.
-    """
+    """Relies on a response being written straight after its own request and
+    an acceptance straight after the response it acted on."""
     paired: list[Answer] = []
     request: IdentifyRequest | None = None
     for line in lines:
@@ -196,15 +142,6 @@ def answers(lines: list[Line]) -> list[Answer]:
 
 
 def fingerprinted_start(answer: Answer) -> float | None:
-    """When the matched recording began, in journal time.
-
-    ``play_offset_ms`` is the position the recording had reached by
-    ``sample_end_ms`` into the clip, and neither by the end of the clip nor
-    by the time the response came back. Reading it as either stretches every
-    start by the seconds the identifier spent thinking, and disagrees with
-    itself across a track's own retries. Read this way the retries agree to
-    a tenth of a second.
-    """
     recording = answer.recording
     if recording is None or recording.play_offset_ms is None:
         return None
@@ -213,7 +150,6 @@ def fingerprinted_start(answer: Answer) -> float | None:
 
 
 def _track_named(release: Release, title: str) -> str | None:
-    """The position of the track ``title`` names, where one does."""
     scored = [(similar_titles(title, t.title), t.position) for t in release.tracks]
     best = max(scored, default=None)
     if best is None or best[0] < _SAME_TITLE:
@@ -224,14 +160,6 @@ def _track_named(release: Release, title: str) -> str | None:
 def measured_starts(
     answers: list[Answer], release: Release
 ) -> tuple[dict[str, float], list[tuple[float, str]]]:
-    """Group the fingerprints into one measurement per recording.
-
-    Retries measure the same start over again, so a cluster collapses to its
-    median. A cluster given a title the tracklist lacks is kept, because a
-    hidden or untitled track is exactly the one nothing else can place, but
-    it can't name its own track, so it comes back separately for the
-    tracklist order to attribute.
-    """
     clusters: dict[tuple[str, str], list[float]] = {}
     for answer in answers:
         start = fingerprinted_start(answer)
@@ -245,8 +173,6 @@ def measured_starts(
     unnamed: list[tuple[float, str]] = []
     for (position, title), times in clusters.items():
         times.sort()
-        # Keep the first cluster; a second one is a replay of the same side,
-        # which an example doesn't try to represent.
         first = [t for t in times if t - times[0] <= _SAME_PLAY_TOLERANCE_S]
         measured = round(first[len(first) // 2], 1)
         if position:
@@ -257,14 +183,6 @@ def measured_starts(
 
 
 def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[float]:
-    """When music rose out of each gap, from the level trace itself.
-
-    The state machine's own resume is a debounce late and moves with the
-    thresholds in force at the time. Walking the trace back from it to the
-    last groove-quiet block puts the onset where the music is, and it falls
-    within a tenth of a second of a fingerprint that measures the same track
-    independently.
-    """
     block_s = block_ms / 1000.0
     onsets: list[float] = []
     for line in lines:
@@ -278,14 +196,6 @@ def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[
 
 
 def noise_floor(lines: list[Line]) -> float | None:
-    """What the noise floor had reached by the time the journal opened.
-
-    A journal opens on a needle drop, so its level trace holds none of the
-    idle the floor was learned over, and a replay left to learn one from the
-    trace holds the unlearned default through the first side. Every
-    transition records the floor in force, and the first of them is the
-    earliest reading there is.
-    """
     for line in lines:
         if isinstance(line.entry, StateTransition) and line.entry.floor is not None:
             return round(line.entry.floor, 1)
@@ -298,22 +208,10 @@ def place_tracks(
     unnamed: list[tuple[float, str]],
     onsets: list[float],
 ) -> list[TrackStart]:
-    """Give every track a start, preferring the sharpest evidence there is.
-
-    A fingerprint names its own track and times it exactly. Failing that, the
-    tracklist says which track comes next and the session says when music
-    came back: the onset nearest where the durations expect the track, which
-    keeps a quiet passage mid-track from being read as the next track's
-    start. Failing that, a fingerprint that named a title the tracklist
-    lacks, which times the track exactly but takes its identity from the
-    tracklist order. Only a track with none of these is extrapolated.
-    """
     starts: list[TrackStart] = []
     spare_onsets = list(onsets)
     spare_unnamed = list(unnamed)
     previous: float | None = None
-    # Nothing precedes the first track, so the first onset is where the
-    # durations expect it: the needle came down and music started.
     expected: float | None = onsets[0] if onsets else None
 
     for track in release.tracks:
@@ -349,13 +247,6 @@ def place_tracks(
 def keep_reviewed_starts(
     previous: Example | None, starts: list[TrackStart]
 ) -> list[TrackStart]:
-    """Keep the committed example's reviewed starts through a re-export.
-
-    A fingerprint may overwrite anything: a measurement of where a recording
-    had got to is better evidence than any guess and better than a stale
-    correction. Nothing else may overwrite what someone has already looked
-    at, which is what makes re-exporting an existing example safe.
-    """
     if previous is None:
         return starts
     reviewed = {
@@ -369,7 +260,6 @@ def keep_reviewed_starts(
         kept[start.position] = (
             earlier if earlier is not None and not start.anchor.fingerprinted else start
         )
-    # A track this export couldn't place at all keeps whatever it had.
     for position, start in reviewed.items():
         kept.setdefault(position, start)
     return sorted(kept.values(), key=by_t)
@@ -378,14 +268,6 @@ def keep_reviewed_starts(
 def identifications(
     answers: list[Answer], release: Release, starts: list[TrackStart]
 ) -> list[tuple[float, TruthIdentification]]:
-    """What the identifier said, in order, against what was playing.
-
-    Each answer is filed under the track the finished truth says was playing
-    when the clip was taken, which is the only way to file the ones named
-    something else or matched nothing at all. A field equal to the
-    tracklist's is left out: a report that differs in nothing but confidence
-    says only that.
-    """
     by_position = {t.position: t for t in release.tracks}
     reports: list[tuple[float, TruthIdentification]] = []
     for answer in answers:
@@ -421,20 +303,11 @@ def identifications(
 
 @dataclass(frozen=True)
 class Export:
-    """An example derived from a session, and what could not be derived."""
-
     example: Example
-    # Tracks on the release nothing could place: nothing identified them, no
-    # gap was seen before them and there was no duration to run out from.
     unplaced: tuple[str, ...]
 
 
 def derive(session: Session, previous: Example | None = None) -> Export:
-    """The example a session's journal supports.
-
-    ``previous`` is the example already committed under the same name, whose
-    reviewed starts a re-export keeps.
-    """
     heard = answers(session.lines)
     named, unnamed = measured_starts(heard, session.release)
     starts = keep_reviewed_starts(

@@ -1,5 +1,3 @@
-"""What a finished record is answered with, and what it leaves behind."""
-
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -90,8 +88,6 @@ async def test_a_shelf_of_one_record_has_nothing_to_say(tmp_path: Path) -> None:
 async def test_a_record_the_shelf_no_longer_holds_is_answered_by_the_history_alone(
     tmp_path: Path,
 ) -> None:
-    """The record is off the shelf, so there is nothing to be like, and the
-    shelf is still ranked by what has waited longest."""
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
 
     suggested = await recommender.suggest(ROCK.discogs_id, AT)
@@ -104,7 +100,6 @@ async def test_a_record_the_shelf_no_longer_holds_is_answered_by_the_history_alo
 async def test_what_was_suggested_is_written_down_beside_what_was_played(
     tmp_path: Path,
 ) -> None:
-    """A suggestion nobody took is the only trace that it was made."""
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
 
     await recommender.suggest(JAZZ.discogs_id, AT)
@@ -118,8 +113,6 @@ async def test_what_was_suggested_is_written_down_beside_what_was_played(
 async def test_a_record_suggested_and_declined_is_not_suggested_again(
     tmp_path: Path,
 ) -> None:
-    """Nothing about a declined record moves, so without the suggestion it
-    left behind the shelf would answer the same way every night."""
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ, ROCK)
 
     first = await recommender.suggest(JAZZ.discogs_id, AT)

@@ -5,17 +5,11 @@ Usage:
 
 Writes examples/<name>/ (default: the release's title, slugified):
     data.jsonl     the journal's own entries, plus the ground truth
-    expected.json  the events the current pipeline emits; REVIEW THIS
+    expected.json  the events the current pipeline emits; review it
 
-How the truth is derived is `now_spinning/replay/export.py`'s business. Each
-start is printed with the anchor it got. Check the ones that aren't
-`fingerprint`; correct one by editing its `truth.track_start` line and setting
-its anchor to `manual`. Re-exporting is safe: a measurement may overwrite
-anything, but a guess never overwrites a start someone has already reviewed.
-
-To make an example from a session recorded before journals, or from a WAV,
-replay it through the app first. `now-spinning --file side-a.wav` writes a
-journal like any other process.
+Each start is printed with its anchor. Check the ones that are not
+`fingerprint`, and correct one by editing its `truth.track_start` line and
+setting its anchor to `manual`. Re-exporting never overwrites a reviewed start.
 """
 
 from __future__ import annotations

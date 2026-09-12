@@ -1,5 +1,3 @@
-"""What Discogs's documents mean, read through a fetch of them."""
-
 from typing import Any
 
 import pytest
@@ -13,14 +11,10 @@ from tests.collection.discogs.fakes import (
     release_document,
 )
 
-# -- what Discogs's documents mean ---------------------------------------------
-
 
 @pytest.mark.parametrize(
     "listed,artist",
     [
-        # Discogs disambiguates a repeated name with a number, which is its
-        # bookkeeping rather than part of the name.
         ("Couch (15)", "Couch"),
         ("Sunny Day (Real Estate)", "Sunny Day (Real Estate)"),
     ],
@@ -54,8 +48,6 @@ async def test_the_artist_is_taken_from_the_document_without_its_suffix(
 async def test_how_discogs_files_the_record_comes_back_with_it(
     filing: dict[str, Any], genres: tuple[str, ...], styles: tuple[str, ...]
 ) -> None:
-    """Discogs leaves both out on a release nobody has filed, which is
-    common on classical pressings."""
     document = release_document(1, "Album") | filing
     fake = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]}, releases={1: document}
@@ -68,8 +60,6 @@ async def test_how_discogs_files_the_record_comes_back_with_it(
 
 
 async def test_when_a_record_was_shelved_comes_from_the_listing_in_utc() -> None:
-    """Discogs answers in the offset its owner was in, and two of those sort
-    by their digits rather than by their moments."""
     listed = listing_entry(1) | {"date_added": "2025-12-31T09:54:39-08:00"}
     fake = FakeDiscogs(
         collections={"tomer": [listed]}, releases={1: release_document(1, "Album")}
@@ -88,8 +78,6 @@ async def test_when_a_record_was_shelved_comes_from_the_listing_in_utc() -> None
 async def test_an_unrated_record_is_rated_nothing_rather_than_zero(
     listed: Any, rating: int | None
 ) -> None:
-    """Zero is Discogs's answer for a record nobody rated, and it would rank
-    below every real rating rather than beside them."""
     entry = listing_entry(1) | {"rating": listed}
     fake = FakeDiscogs(
         collections={"tomer": [entry]}, releases={1: release_document(1, "Album")}
@@ -101,9 +89,6 @@ async def test_an_unrated_record_is_rated_nothing_rather_than_zero(
 
 
 async def test_a_cd_pressing_of_the_same_album_is_left_out_unfetched() -> None:
-    """A CD ties the fuzzy match, and its tracklist is sideless and often
-    duration-less, so the timing model would lack what it depends on. The
-    listing already says which format it is, so it costs no request."""
     fake = FakeDiscogs(
         collections={"tomer": [listing_entry(1), listing_entry(2, format_name="CD")]},
         releases={
@@ -118,9 +103,6 @@ async def test_a_cd_pressing_of_the_same_album_is_left_out_unfetched() -> None:
     assert fake.releases_fetched == [1]
 
 
-# -- where and when a record was made ------------------------------------------
-
-
 async def test_the_year_a_pressing_was_made_comes_back_with_it() -> None:
     document = release_document(1, "Album") | {"year": 1978, "country": "US"}
     fake = FakeDiscogs(
@@ -133,8 +115,6 @@ async def test_the_year_a_pressing_was_made_comes_back_with_it() -> None:
 
 
 async def test_a_reissue_carries_the_year_the_recording_came_out() -> None:
-    """`year` on a release is the pressing's. Half a shelf of reissues dates
-    from the last ten years whatever is on them, so the master is asked."""
     document = release_document(1, "Album") | {"year": 2023, "master_id": 55}
     fake = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]},
@@ -148,8 +128,6 @@ async def test_a_reissue_carries_the_year_the_recording_came_out() -> None:
 
 
 async def test_an_original_pressing_carries_no_second_year() -> None:
-    """A master dated the same year as the pressing in front of it says
-    nothing the pressing year did not."""
     document = release_document(1, "Album") | {"year": 1977, "master_id": 55}
     fake = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]},
@@ -196,8 +174,6 @@ async def test_the_plant_and_the_studio_come_back_with_the_record() -> None:
 
 
 async def test_someone_credited_for_several_things_is_credited_once_each() -> None:
-    """Discogs joins a person's roles with commas, and a question about who
-    played bass should not have to scan a string for it."""
     document = release_document(1, "Album") | {
         "extraartists": [{"name": "Paul McCartney", "role": "Bass, Vocals"}]
     }
@@ -249,8 +225,6 @@ async def test_a_track_carries_the_people_credited_on_it_alone() -> None:
 
 
 async def test_a_credited_name_loses_its_same_name_suffix_like_an_artist() -> None:
-    """It is Discogs bookkeeping, and a fact naming "Mick Jones (2)" puts it
-    on a panel someone reads."""
     document = release_document(1, "Album") | {
         "extraartists": [{"name": "Mick Jones (2)", "role": "Guitar"}]
     }
@@ -261,9 +235,6 @@ async def test_a_credited_name_loses_its_same_name_suffix_like_an_artist() -> No
     (release,) = await fetch_all(fake)
 
     assert [c.name for c in release.credits] == ["Mick Jones"]
-
-
-# -- tracklists ----------------------------------------------------------------
 
 
 def release_with_tracklist(tracklist: list[dict[str, Any]]) -> Release:

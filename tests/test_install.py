@@ -1,5 +1,3 @@
-"""What an install from an index amounts to: a config directory and a unit."""
-
 import shlex
 import tomllib
 from pathlib import Path
@@ -7,9 +5,6 @@ from pathlib import Path
 from now_spinning.config import Config, load_config
 from now_spinning.install import service_unit, write_starting_files
 
-# What the starting config sets to something other than the code's default:
-# the device is the one a Pi is wired to, the URL is an example, and the
-# `enabled` flags are the recommendation the file exists to make.
 _RECOMMENDATIONS = {"audio.device", "webhook.url"}
 
 
@@ -44,8 +39,6 @@ def test_settings_someone_edited_are_kept(tmp_path: Path) -> None:
 
 
 def test_the_starting_config_repeats_the_defaults(tmp_path: Path) -> None:
-    """The template writes every setting out beside its explanation, which
-    leaves each value free to drift from the default in the code."""
     path = tmp_path / "config.toml"
     write_starting_files(path)
     template = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -99,11 +92,9 @@ def test_an_install_directory_with_a_space_is_left_unquoted(tmp_path: Path) -> N
 
 
 def _exec_start(unit: str) -> list[str]:
-    """The unit's ExecStart, split the way systemd splits it."""
     return shlex.split(_setting(unit, "ExecStart"))
 
 
 def _setting(unit: str, name: str) -> str:
-    """The unit's ``name=`` value, taken the way systemd takes a whole line."""
     [line] = [line for line in unit.splitlines() if line.startswith(f"{name}=")]
     return line.removeprefix(f"{name}=")

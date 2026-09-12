@@ -1,5 +1,3 @@
-"""Deriving an example's truth from a session journal."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -63,7 +61,6 @@ def release_line(release: Release = RELEASE, t: float = 0.0) -> dict[str, Any]:
 
 
 def levels_line(t: float, dbfs: list[float], block_ms: int = 100) -> dict[str, Any]:
-    """A session's levels entry, written after its last block."""
     return {"t": t, "kind": "levels", "block_ms": block_ms, "dbfs": dbfs}
 
 
@@ -103,7 +100,6 @@ NO_RESULT = {"status": {"code": 1001}}
 def identify(
     t: float, raw: dict[str, Any], *, accepted: str | None = None, clip_s: float = 10.0
 ) -> list[dict[str, Any]]:
-    """The request, the response and the acceptance, as a session writes them."""
     lines = [
         {
             "t": t,
@@ -142,9 +138,6 @@ def read(*raws: dict[str, Any]) -> list[Line]:
     return list(parsed(list(raws)))
 
 
-# -- the time base ------------------------------------------------------------
-
-
 def test_rebase_shifts_every_time_base_key_to_the_traces_own_origin() -> None:
     shifted = rebase(
         [
@@ -171,9 +164,6 @@ def test_rebase_shifts_every_time_base_key_to_the_traces_own_origin() -> None:
 def test_rebase_leaves_a_trace_already_at_zero_alone() -> None:
     raws = [levels_line(1.0, [-50.0] * 10)]
     assert rebase(raws) is raws
-
-
-# -- reading the session ------------------------------------------------------
 
 
 def test_the_record_played_is_the_one_the_session_accepted() -> None:
@@ -226,9 +216,6 @@ def test_a_session_with_no_levels_makes_no_example() -> None:
         read_session([release_line()])
 
 
-# -- the answers --------------------------------------------------------------
-
-
 def test_answers_pair_each_response_with_its_request_and_acceptance() -> None:
     lines = read(
         *identify(20.0, acr("Mama Bling", 3000), accepted="A1"),
@@ -246,8 +233,6 @@ def test_answers_pair_each_response_with_its_request_and_acceptance() -> None:
 
 
 def test_a_fingerprint_times_the_start_against_the_clip_it_measured() -> None:
-    """The offset is where the recording had got to ``sample_end_ms`` into
-    the clip, and neither the clip's end nor the response's moment."""
     (answer,) = answers(
         read(*identify(20.0, acr("Mama Bling", 3000, sample_end_ms=5000)))
     )
@@ -298,9 +283,6 @@ def _recording(title: str, play_offset_ms: int) -> Any:
     return parse_response(acr(title, play_offset_ms))[0]
 
 
-# -- the trace ----------------------------------------------------------------
-
-
 def test_a_music_onset_is_walked_back_to_the_last_quiet_block() -> None:
     levels = [-85.0] * 10 + [-30.0] * 10
     lines = read(transition(1.5, "playing"))
@@ -316,9 +298,6 @@ def test_the_noise_floor_is_the_first_transitions() -> None:
 
 def test_no_transition_means_no_floor() -> None:
     assert noise_floor([]) is None
-
-
-# -- placing ------------------------------------------------------------------
 
 
 def test_a_fingerprint_names_its_own_track() -> None:
@@ -352,9 +331,6 @@ def test_a_fingerprint_given_another_title_times_the_next_unplaced_track() -> No
 
 def test_a_track_with_nothing_to_place_it_is_left_out() -> None:
     assert place_tracks(RELEASE, {}, [], []) == []
-
-
-# -- re-export ----------------------------------------------------------------
 
 
 def previous_example(a1: Anchor, a2: Anchor) -> Example:
@@ -410,9 +386,6 @@ def test_with_nothing_committed_the_starts_stand() -> None:
     assert keep_reviewed_starts(None, starts) == starts
 
 
-# -- the answers as truth -----------------------------------------------------
-
-
 def test_an_answer_is_filed_under_the_track_playing_when_the_clip_ended() -> None:
     heard = [
         Answer(10.0, 20.0, 21.0, _recording("Mama Bling", 3000), "A1"),
@@ -438,9 +411,6 @@ def test_only_what_differs_from_the_tracklist_is_recorded() -> None:
 def test_an_answer_before_the_first_track_is_dropped() -> None:
     heard = [Answer(0.0, 2.0, 3.0, _recording("Mama Bling", 3000), "A1")]
     assert identifications(heard, RELEASE, [TrackStart(5.0, "A1")]) == []
-
-
-# -- the whole derivation -----------------------------------------------------
 
 
 def test_derive_builds_the_example_a_session_supports() -> None:

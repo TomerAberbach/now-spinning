@@ -1,5 +1,3 @@
-"""Ring buffer reads and detection of a capture device that has died."""
-
 import numpy as np
 import pytest
 
@@ -9,8 +7,6 @@ from now_spinning.config import AudioConfig
 
 
 class FakeClock:
-    """Stands in for the monotonic clock the stall detector reads."""
-
     def __init__(self) -> None:
         self.now = 1000.0
 
@@ -28,9 +24,6 @@ def block(frames: int, channels: int = 2) -> Pcm:
 
 
 class FakeStream:
-    """Stands in for the PortAudio input stream, the one thing here that needs
-    hardware."""
-
     def __init__(self, **settings: object) -> None:
         self.settings = settings
         self.started = False
@@ -46,7 +39,6 @@ class FakeStream:
 
 
 def started_capture(clock: FakeClock) -> DeviceCapture:
-    """A capture whose stream is up but has delivered nothing yet."""
     device = DeviceCapture(AudioConfig(), clock=clock, open_stream=FakeStream)
     device.start()
     return device

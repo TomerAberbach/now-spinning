@@ -1,5 +1,3 @@
-"""Entry point: load config, wire components, run, handle signals."""
-
 from __future__ import annotations
 
 import asyncio
@@ -48,11 +46,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run_command(args: Command) -> int:
-    """Run a subcommand: what someone does to an install, not with one.
-
-    None of them touches a session, so none of them starts a loop or opens
-    a journal.
-    """
     config_path = Path(args.config)
     if args.name == "init":
         return _init(config_path)
@@ -64,13 +57,6 @@ def _run_command(args: Command) -> int:
 
 
 def _service_unit(config_path: Path) -> int:
-    """Print the systemd unit for the install at ``config_path``.
-
-    The config must already be there. The unit restarts the service forever
-    under no start limit, so a unit naming a path nobody wrote a config to
-    crash-loops on startup. Refusing here reports that before the unit is
-    installed.
-    """
     if not config_path.exists():
         print(
             f"No config at {config_path.resolve()}. "
@@ -97,12 +83,6 @@ def _init(config_path: Path) -> int:
 
 
 def _how_to_run(config_path: Path) -> str:
-    """The command that starts a session against this config.
-
-    A config file under its default name is found by running from its own
-    directory, and that is how the docs have it. A file under any other name
-    must be named on the command line.
-    """
     if config_path.name != DEFAULT_CONFIG_NAME:
         return f"now-spinning --config {config_path}"
     return f"cd {config_path.parent} && now-spinning"
@@ -147,13 +127,6 @@ def _configure_logging(verbose: bool) -> None:
 
 
 def _open_journal(config: Config, args: Session, started_at: datetime) -> None:
-    """Start this process's journal (see docs/journal.md).
-
-    Without the files it renders to the terminal alone.
-
-    Verbosity is ignored here, because ``-v`` controls only what reaches the
-    terminal while the journal keeps everything.
-    """
     if not config.journal.enabled:
         journal.configure()
         return
@@ -168,23 +141,11 @@ def _open_journal(config: Config, args: Session, started_at: datetime) -> None:
 
 
 async def _durations_report(config: Config) -> str:
-    """Render what the observed durations say about the Discogs tracklists.
-
-    The comparison is against the raw Discogs view rather than the collection,
-    so an observation the overlay would have filled in still reads as the gap
-    it is.
-    """
     durations = DurationCache(config.discogs.durations_cache_path)
     return format_report(build_report(await _fetch_collection(config), durations))
 
 
 async def _build_collection(config: Config) -> Collection:
-    """Load the collection, and say where more of it would come from.
-
-    A WAV replay reads the same collection as live capture, because it is a
-    session in every respect but the audio: an example replay is what runs
-    offline, and it builds a collection of its own.
-    """
     source, store = _discogs(config)
     releases = await load_or_fetch_collection(
         source, store, ttl_hours=config.discogs.cache_ttl_hours
@@ -200,7 +161,6 @@ async def _build_collection(config: Config) -> Collection:
 
 
 async def _fetch_collection(config: Config) -> AsPublished:
-    """Return the raw Discogs view, before anything overlays it."""
     source, store = _discogs(config)
     return await load_or_fetch_collection(
         source, store, ttl_hours=config.discogs.cache_ttl_hours
@@ -208,7 +168,6 @@ async def _fetch_collection(config: Config) -> AsPublished:
 
 
 def _discogs(config: Config) -> tuple[DiscogsSource, JsonReleaseStore]:
-    """Where releases come from, and where a fetch of them is kept."""
     return (
         DiscogsSource(config.discogs, config.secrets.discogs_token),
         JsonReleaseStore(config.discogs.cache_path, config.discogs.usernames),
@@ -225,11 +184,6 @@ def _build_identifier(config: Config) -> Identifier:
 
 
 def _build_sinks(config: Config) -> list[EventSink]:
-    """Return one sink per enabled feature.
-
-    Event sinks are the plugin point: anything reacting to playback events (a
-    now-playing display, a scrobbler) implements EventSink and joins this list.
-    """
     sinks: list[EventSink] = []
     if config.webhook.enabled:
         sinks.append(WebhookSink(config.webhook))
@@ -243,11 +197,6 @@ def _build_sinks(config: Config) -> list[EventSink]:
 
 
 def _build_recommender(config: Config, collection: Collection) -> Recommender | None:
-    """What answers "what now" when a record finishes, where it is turned on.
-
-    Not a sink: what it produces rides on the ending itself, so every sink
-    receives it. Absent rather than present and silent when it is off.
-    """
     if not config.recommend.enabled:
         return None
     return HistoryRecommender(
@@ -256,16 +205,6 @@ def _build_recommender(config: Config, collection: Collection) -> Recommender | 
 
 
 def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | None:
-    """What answers "what is worth saying" when a side ends, where it is on.
-
-    Not a sink, for the same reason the recommender is not: what it produces
-    rides on the ending itself. Absent rather than present and silent when
-    it is off.
-
-    A location left unset is a distance nobody can measure rather than one
-    nobody wants, so the shapes that would name one name the place instead
-    and everything else is unaffected.
-    """
     if not config.facts.enabled:
         return None
     location = config.facts.location
@@ -289,7 +228,6 @@ def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | N
 def _build_audio_source(
     source: Source, config: Config
 ) -> tuple[AudioSource, WavRecorder | None]:
-    """Return (source, recorder). The recorder is None unless --record is set."""
     if isinstance(source, Replay):
         from .audio.source_file import FileSource
 
@@ -311,11 +249,6 @@ def _install_signal_handlers(
     notifier: ServiceNotifier,
     collection: Collection,
 ) -> None:
-    """Route the signals a service receives to the components that handle them.
-
-    Handled on the loop rather than between bytecodes, so a signal cannot arrive
-    in the middle of a step and leave half of one behind.
-    """
 
     def _handle_signal(signum: int) -> None:
         journal.write(entries.SessionSignal(signum=signum))
@@ -329,8 +262,6 @@ def _install_signal_handlers(
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, _handle_signal, signum)
-    # A full pass on demand, for pulling a Discogs metadata edit through
-    # without waiting out the TTL or restarting the service.
     loop.add_signal_handler(signal.SIGHUP, _handle_fetch_signal, signal.SIGHUP)
 
 
@@ -342,17 +273,15 @@ async def _run_process(
     collection: Collection,
     event_dispatcher: EventDispatcher,
 ) -> int:
-    """Start the background pieces, run until stopped, then tear everything down."""
     try:
         async with AsyncExitStack() as stack:
-            # What outlives a single step, each released on the way back out.
             stack.push_async_callback(identifier.aclose)
             if recorder is not None:
                 await stack.enter_async_context(recorder)
             await stack.enter_async_context(collection)
-            # The sinks, after the collection they read from and before the
-            # process that reports to them, so what the process reports on
-            # its way down still goes out.
+            # Entered after the collection the sinks read and before the
+            # process, so what the process reports while stopping still
+            # reaches them.
             await stack.enter_async_context(event_dispatcher)
             notifier.ready()
             try:
@@ -361,14 +290,11 @@ async def _run_process(
                 journal.write(entries.AudioStalled(detail=str(stall)))
                 raise
             finally:
-                # Before the teardown rather than after it: stopping the sinks
-                # can take longer than the watchdog deadline, and until the
-                # manager is told this is a shutdown it reads the silence as a
-                # hung loop and kills the process.
+                # Before the teardown, because stopping the sinks can outlast
+                # the watchdog deadline, and the manager kills a process that
+                # goes quiet without saying it is shutting down.
                 notifier.stopping()
     except AudioStalledError:
-        # The device is gone, and a restart re-opens it. Report failure so
-        # the service manager restarts the service.
         _close_journal(reason="audio_stalled")
         return 1
     except BaseException:

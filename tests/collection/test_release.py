@@ -1,5 +1,3 @@
-"""A release on disk and back: both codecs, and what a position says."""
-
 from dataclasses import fields
 
 from now_spinning.collection.release import (
@@ -28,7 +26,6 @@ def test_parse_side_missing() -> None:
 
 
 def _release_with_every_field() -> Release:
-    """A release with no field left at its default, tracks included."""
     return Release(
         discogs_id=123456,
         title="The Dark Side of the Moon",
@@ -65,8 +62,6 @@ def test_the_cache_codec_round_trips_every_field() -> None:
 
 
 def test_a_cache_entry_from_before_a_field_existed_still_reads() -> None:
-    """An upgrade must not throw a whole collection away and fetch it again,
-    which is a request per release."""
     cached = as_cached(_release_with_every_field())
     for field in ("genres", "styles", "year", "original_year", "companies"):
         del cached[field]

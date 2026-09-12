@@ -1,18 +1,3 @@
-"""What a playback ending is worth, filled in on its way out.
-
-A side ending is worth a fact, and a record ending a suggestion too. Both
-are reads of the archive and the shelf, and both are included in the ending
-itself rather than arriving as events of their own, so every sink has them
-without one sink having to produce events for the others (see docs/facts.md
-and docs/recommend.md).
-
-The asking happens here, between the reporter and the sinks, rather than in
-the reporter: it is a read of files and, for a fact, of a geocoder, and the
-analysis loop must not wait on either. The dispatcher runs it on a task and
-holds whatever follows behind it, so the sinks still hear the ending before
-the needle drop that comes next.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Coroutine
@@ -29,17 +14,6 @@ from .sinks import Enricher
 
 
 class EndingEnricher(Enricher):
-    """Fills in the fact and the suggestion an ending is worth.
-
-    Which ending it is decides what is asked. A needle lifted mid-side ended
-    no side, so nothing is asked: a fact is for a listener holding the
-    record. A side that will be flipped is worth a fact, because the side
-    ahead is most of what there is to say. Only a finished record is worth a
-    suggestion, since a side A about to be flipped is not a record
-    finishing. An ending with nobody to ask is declined, so the dispatcher
-    spawns no task to fill in nothing.
-    """
-
     def __init__(
         self,
         *,
@@ -61,10 +35,6 @@ class EndingEnricher(Enricher):
                 return None
 
     async def _side_ended(self, event: PlaybackEnded) -> PlaybackEnded:
-        """A lookup that fails costs the ending its fact or its suggestion and
-        nothing else: the ending still goes out, bare, rather than the
-        failure taking the events behind it down with it.
-        """
         ending = event.ending
         assert isinstance(ending, SideEnded)
         fact = await self._fact(ending.release_id, ending.side, event.occurred_at)

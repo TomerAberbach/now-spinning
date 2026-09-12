@@ -1,5 +1,3 @@
-"""Which of the identifier's candidates the shelf takes."""
-
 from now_spinning.analyze.resolve import collection_resolver
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track
@@ -33,8 +31,6 @@ _LA_LA_LAND = Release(
 
 
 async def test_a_lower_ranked_candidate_wins_when_it_is_the_record_owned() -> None:
-    # A real response: a cue from a deluxe edition of the same score outranked
-    # the pressing on the shelf by three points.
     resolve = collection_resolver(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
 
     resolution = await resolve(
@@ -47,13 +43,10 @@ async def test_a_lower_ranked_candidate_wins_when_it_is_the_record_owned() -> No
 
     assert resolution is not None
     assert resolution.readings.likeliest.track.position == "A1"
-    # The taken candidate's own timing, not the one ranked above it.
     assert resolution.identification.confidence == 49
 
 
 async def test_candidates_matching_alike_are_separated_by_confidence() -> None:
-    # Two pressings of one track: the identifier's score is what says which
-    # edit is playing, and so where in the track the needle is.
     resolve = collection_resolver(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
 
     resolution = await resolve(
@@ -69,11 +62,6 @@ async def test_candidates_matching_alike_are_separated_by_confidence() -> None:
 
 
 async def test_candidates_matching_different_records_are_separated_by_credit() -> None:
-    # A real session: the identifier's first candidate named a title exactly
-    # as one record on the shelf lists it and its second as another does, at
-    # equal confidence. Each matches its record perfectly, so the title says
-    # nothing about which is on the platter, and the identifier's order
-    # between them is not evidence either. The credit is.
     night_train = Release(
         discogs_id=5179490,
         title="Night Train",

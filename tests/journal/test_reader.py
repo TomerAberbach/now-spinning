@@ -1,5 +1,3 @@
-"""Reading a journal back: parsed lines, and the level trace laid out."""
-
 from __future__ import annotations
 
 import json
@@ -35,9 +33,6 @@ def test_lines_are_parsed_with_their_coordinates(tmp_path: Path) -> None:
     ]
 
 
-# -- the level trace ----------------------------------------------------------
-
-
 def test_an_empty_trace_is_at_the_default_resolution() -> None:
     assert trace([]) == (100, [])
 
@@ -53,14 +48,11 @@ def test_a_coarse_span_holds_its_level_for_the_blocks_it_stands_in_for() -> None
 
 
 def test_a_hole_in_the_trace_holds_the_level_before_it() -> None:
-    """The loop measures nothing while it waits on an identify response, and
-    the needle was still where it was."""
     laid = trace([Span(0.0, 100, (-50.0, -49.0)), Span(0.5, 100, (-80.0,))])
     assert laid == (100, [-50.0, -49.0, -49.0, -49.0, -49.0, -80.0])
 
 
 def test_a_session_entry_spans_the_blocks_ending_at_its_t() -> None:
-    """A session writes a levels entry after its last block."""
     span = Span.ending_at(1.0, 100, (-50.0,) * 10)
     assert span.start_t == 0.0
     assert trace([span]) == (100, [-50.0] * 10)

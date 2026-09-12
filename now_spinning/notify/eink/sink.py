@@ -1,15 +1,3 @@
-"""The event sink: the queue, the worker, and the panel.
-
-What to draw and when is the schedule's (:mod:`.schedule`), decided from a
-:class:`PanelState` the sink holds between turns. This module is what the
-schedule leaves out: the queue events arrive on, the worker that turns, the
-clock it turns on, the thread hops, the journal and the panel itself.
-
-Rendering and the multi-second refresh happen on a worker task of the sink's
-own, never in the analysis loop's own step. Pillow and the panel's SPI both
-block, so the worker hands them to a thread rather than running them itself.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -50,12 +38,10 @@ from .typeset import shaping_available
 
 
 class PanelUnavailable(RuntimeError):
-    """No panel could be opened, so the sink has nothing to draw on."""
+    pass
 
 
 class EinkSink(EventSink):
-    """Renders playback events to an e-ink panel on a background worker."""
-
     def __init__(
         self,
         config: EinkConfig,
@@ -66,23 +52,11 @@ class EinkSink(EventSink):
     ):
         self._config = config
         self._policy = policy or RefreshPolicy()
-        # Everything here is timed against how long a screen has stood, and
-        # there is no caller to take a ``now`` from: the worker wakes on its
-        # own.
         self._clock = clock
         self._display = display
         self._renderer: Renderer | None = None
-        # Screens waiting to be drawn, oldest first. A queue rather than one
-        # slot, because one analysis step can produce two, a side ending and
-        # the playback ending behind it, and ``handle`` never yields, so the
-        # worker sees them only once both have arrived. Superseding the first
-        # is what let the end-of-side screen be dropped every time the needle
-        # was lifted promptly. What a screen is worth showing for is the
-        # panel's own judgement, made when it comes off the queue.
         self._queue: deque[Screen] = deque()
         self._state = PanelState(awake_since=self._clock())
-        # The last track named, so a screen that follows a contextless event
-        # (run-out after a gap) can still say what just played.
         self._last_played: LastPlayed | None = None
         self._wake = asyncio.Event()
         self._stopping = asyncio.Event()
@@ -90,14 +64,12 @@ class EinkSink(EventSink):
 
     @property
     def _panel(self) -> Display:
-        """The open panel. Set before the worker that reads it is started."""
         if self._display is None:
             raise RuntimeError("the panel is not open")
         return self._display
 
     @property
     def _frames(self) -> Renderer:
-        """The renderer sized to the open panel."""
         if self._renderer is None:
             self._renderer = Renderer(
                 self._panel.width, self._panel.height, config=self._config
@@ -106,21 +78,9 @@ class EinkSink(EventSink):
 
     @property
     def showing(self) -> Drawable | None:
-        """The screen the panel holds, or None while it is blank.
-
-        Not every screen reaches the panel (a gap is held through, an
-        unidentified track is deferred), so this is what was drawn rather than
-        what last arrived.
-        """
         return self._state.showing
 
     async def start(self) -> None:
-        """Open the panel and start the worker.
-
-        Raises :class:`PanelUnavailable` where no panel can be opened, so the
-        dispatcher leaves the sink out. A sink started anyway would queue
-        every event for the life of the process with no worker to drain it.
-        """
         if self._worker is not None:
             return
         if self._display is None:
@@ -139,33 +99,26 @@ class EinkSink(EventSink):
     async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
         panel_is_ours = True
         if self._worker is not None:
-            # Ask the worker to finish rather than cancelling it outright: a
-            # refresh already under way is seconds of SPI, and the closing
-            # flush that follows drives the same panel. Cancelling only
-            # abandons the await, so the two would overlap on the bus.
+            # Asked to finish rather than cancelled: a refresh under way is
+            # seconds of SPI, and cancelling the await leaves it writing while
+            # the closing flush drives the same bus.
             self._stopping.set()
             self._wake.set()
             try:
                 await asyncio.wait_for(self._worker, deadline_s)
             except TimeoutError:
-                # The refresh outlasted the grace, and cancelling the await
-                # left it writing. Leave the panel showing whatever that
-                # refresh ends up drawing rather than closing across it.
+                # Still refreshing: the panel keeps whatever that draws.
                 panel_is_ours = False
                 journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
             except Exception:
-                pass  # the worker was already dead; the panel is ours
+                pass  # the worker died on its own, and the bus is free
             self._worker = None
         if self._display is not None and panel_is_ours:
-            # The closing flush cycles the panel black and white; it is
-            # seconds of SPI and belongs nowhere near the loop.
             await to_thread(self._display.close)
 
     async def handle(self, event: PlaybackEvent) -> None:
-        """Queue the screen this event puts on the panel."""
-        # The screen is built before the event is remembered, because the
-        # ending that clears what last played is also the one that names it
-        # for the last time.
+        # The screen is built before the memory moves on: the ending that
+        # clears what last played is also the last event to name it.
         self._queue.append(screen_for(event, self._last_played))
         self._last_played = last_played_after(event, self._last_played)
         self._wake.set()
@@ -173,26 +126,16 @@ class EinkSink(EventSink):
     async def _run(self) -> None:
         while not self._stopping.is_set():
             if not self._queue:
-                # Nothing queued: wait for a screen to arrive, or for whichever
-                # timer comes due first. A queue with more in it is drawn a
-                # screen per turn, so each one reaches the panel, and is
-                # judged against what the one before it left there.
                 try:
                     await asyncio.wait_for(self._wake.wait(), self._wake_interval())
                 except TimeoutError:
-                    pass  # nothing arrived; a timer has come due instead
+                    pass
             self._wake.clear()
             if self._stopping.is_set():
                 break
             await self.step()
 
     async def step(self) -> None:
-        """Draw the queued screen, or do whatever timer has come due.
-
-        One turn of the worker. Public so a caller can drive the panel on its
-        own cadence rather than the worker's, as ``Process`` and ``Album`` are
-        driven.
-        """
         now = self._clock()
         if (job := self._next_queued()) is not None:
             self._state = self._state.arrived(job, now)
@@ -204,13 +147,6 @@ class EinkSink(EventSink):
             await self._do(timer.job)
 
     def _next_queued(self) -> Screen | None:
-        """The screen to draw from the queue, if one arrived.
-
-        A screen behind it that is the same one with more on it replaces it,
-        because a refresh is seconds of flashing SPI: the end of a record
-        arrives as a bare side ending and then the same screen with the
-        record to play next added. Draw the later one only.
-        """
         job = self._queue.popleft() if self._queue else None
         while job is not None and self._queue and _supersedes(self._queue[0], job):
             job = self._queue.popleft()
@@ -220,17 +156,11 @@ class EinkSink(EventSink):
         return self._state.due(now, policy=self._policy, config=self._config)
 
     def _wake_interval(self) -> float | None:
-        """How long the worker may wait for an event before a timer needs it.
-
-        None where nothing is pending: a sleeping panel that has drawn
-        nothing yet waits for the next event alone.
-        """
         now = self._clock()
         timers = self._state.timers(now, policy=self._policy, config=self._config)
         return max(0.0, timers[0].at - now) if timers else None
 
     async def _do(self, job: Draw | Sleep) -> None:
-        """Run a timer's job."""
         if isinstance(job, Sleep):
             await to_thread(self._panel.sleep)
             self._state = self._state.after_sleep()
@@ -243,14 +173,6 @@ class EinkSink(EventSink):
     async def _paint(
         self, screen: Drawable, *, cause: str, force: bool = False
     ) -> None:
-        """Draw the screen: render, decide, drive, record, transition.
-
-        ``cause`` is what asked for the draw, for the journal: an event, a
-        grace elapsing on a held screen, a standing screen's hold elapsing,
-        a progress tick, the anti-burn-in pass, or a held bar run out.
-        ``force`` redraws (full) even if nothing changed, for the anti-burn-in
-        pass, or to show a deferred unidentified track.
-        """
         try:
             frame = await to_thread(self._frames.frame, screen)
             state = self._state
@@ -264,8 +186,6 @@ class EinkSink(EventSink):
             if isinstance(refresh, Skip):
                 self._state = state.after_skip(refresh)
                 return
-            # Read before the panel is driven, because driving it is what
-            # wakes it.
             woke = state.asleep
             in_part = await self._drive(frame, refresh)
             at = self._clock()
@@ -275,12 +195,6 @@ class EinkSink(EventSink):
             journal.write(entries.EinkRenderFailed.of(error))
 
     async def _drive(self, frame: Frame, refresh: Partial | Full) -> bool:
-        """Put the frame on the panel; whether it went on in part.
-
-        What the panel drove, not what it was asked for: a panel that cannot
-        refresh in part right now flashes instead, and a journal calling that
-        a partial leaves a flash nobody can account for.
-        """
         if isinstance(refresh, Partial) and frame.strip is not None:
             return await to_thread(self._panel.render_partial, frame.image, frame.strip)
         await to_thread(self._panel.render_full, frame.image)
@@ -296,7 +210,6 @@ class EinkSink(EventSink):
         woke: bool,
         cause: str,
     ) -> None:
-        """Journal the paint, and the hold if the screen stands."""
         journal.write(
             entries.EinkPainted(
                 screen=_screen_name(screen),
@@ -306,10 +219,6 @@ class EinkSink(EventSink):
             )
         )
         if (until := state.standing_until(self._policy)) is not None:
-            # Nothing else will blank a standing screen: it is drawn by the
-            # ending that would have, and no event follows an ending. The
-            # blank that follows is read off the painted screen and its hold,
-            # rather than kept in a slot something has to remember to fill.
             journal.write(
                 entries.EinkStanding(
                     screen=_screen_name(screen), hold_s=round(until - at, 3)
@@ -317,13 +226,6 @@ class EinkSink(EventSink):
             )
 
     async def _hold(self, fallback: Status | None) -> None:
-        """Keep the screen a held event can't replace.
-
-        A just-started playing event with no track yet holds the prior screen
-        (needle down) but contains the "unknown track" screen a timer falls
-        back on if identification never arrives, and the held bar is run out
-        first. A gap contains none and leaves the panel alone.
-        """
         if fallback is None:
             return
         if (completed := self._state.bar_completion()) is not None:
@@ -332,24 +234,16 @@ class EinkSink(EventSink):
 
 
 def _screen_name(screen: Drawable) -> str:
-    """What a screen is, in a word, for the journal."""
     if isinstance(screen, Status):
         return f"status:{screen.kind.value}"
     return "card" if isinstance(screen, Card) else "blank"
 
 
 def _supersedes(newer: Screen, older: Screen) -> bool:
-    """Whether the newer screen replaces the older rather than following it.
-
-    Only a status screen replacing the same status screen, which is what the
-    end of a record produces: the side ending holds it back, and the ending
-    behind it contains the same screen with the record to play next added. A
-    blank never supersedes, or a needle lifted promptly would take the end
-    of side down with it before anyone read it.
-
-    A held screen is compared as what it holds, so an ending that arrives
-    before the worker has turned needs no hold at all.
-    """
+    """Only a status replacing the same kind of status, which is how a record
+    ends: a bare side ending, then the same screen with the record to play
+    next. A blank never supersedes, or a prompt lift would take the end of
+    side down before anyone read it."""
     if isinstance(older, Held) and older.fallback is not None:
         older = older.fallback
     return (

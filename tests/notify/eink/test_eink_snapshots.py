@@ -1,22 +1,3 @@
-"""Image snapshot tests for the e-ink renderer.
-
-Renders every screen the panel would actually show while replaying each
-``examples/*/data.jsonl`` and compares it to a committed golden PNG under
-``examples/<album>/eink/``. The first run writes the goldens; a committed
-golden the replay no longer renders fails the run rather than lingering.
-Regenerate after an intended change with ``UPDATE_SNAPSHOTS=1 uv run pytest
-tests/notify/eink/test_eink_snapshots.py``, which also prunes the goldens that
-are no longer rendered.
-
-"What the panel shows" comes from parsing each event into its screen exactly as
-the sink does. A screen that holds the panel is skipped here as it is on
-hardware, until something resolves the hold: a gap and a pre-identify frame
-reach the panel in none of these sessions, while a side ending is drawn by the
-blank behind it. Add one frame every couple of minutes of a playing track, so
-the bar's advance is captured too. A small pixel tolerance absorbs sub-pixel
-font rasterisation across machines while still catching layout regressions.
-"""
-
 from __future__ import annotations
 
 import random
@@ -50,7 +31,7 @@ from tests import goldens
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 
 _W, _H = 960, 680
-_BAR_TICK_S = 120  # sample a playing track's bar this often, to show it advance
+_BAR_TICK_S = 120
 
 EXAMPLES = sorted(p.parent for p in _EXAMPLES_DIR.glob("*/data.jsonl"))
 
@@ -59,7 +40,6 @@ Captured = list[tuple[PlaybackEvent, PlaybackEvent | None, float]]
 
 
 async def _capture(data: Example) -> Captured:
-    """Every (event, previous, wall-clock t) the pipeline dispatches."""
     captured: Captured = []
 
     class _Sink(EventSink):
@@ -91,42 +71,25 @@ def _at(offset_ms: int) -> str:
 
 
 def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
-    """Yield (label, PIL image) for every screen the panel would show.
-
-    Labels start with a running index, so lexicographic order is chronological.
-    """
-    # Seeded: the needle-down label is picked at random, so the goldens would
-    # otherwise differ run to run.
+    # Seeded, because the needle-down headline is a verb picked at random.
     renderer = Renderer(_W, _H, config=EinkConfig(), rng=random.Random(0))
     n = 0
-    # What a status screen names as last played: the last track named stands
-    # until another is, exactly as the sink remembers it.
     context = None
     for i, (event, previous, t) in enumerate(captured):
-        # Built before the event is remembered, as the sink does: the ending
-        # that clears what last played is also the one that names it last.
         screen = screen_for(event, context)
         context = last_played_after(event, context)
         if isinstance(screen, Held):
-            # The panel keeps what it has until something resolves it. A
-            # track that has not identified yet is dropped where it does, so
-            # the unknown-track screen reaches the panel in no session here,
-            # and a side ending is superseded by the ending behind it, which
-            # contains the same screen filled in.
             continue
         desc = _desc(event, previous)
         yield f"{n:03d}__{desc}", renderer.frame(screen).image
         n += 1
         if is_end_of_side(screen):
-            # The screen stands for its hold, then the panel blanks itself.
             yield f"{n:03d}__{desc}__blanked", renderer.frame(Blank()).image
             n += 1
 
         progress = bar(screen)
         if progress is None:
             continue
-        # Advance the bar every couple of minutes until the next event (the
-        # track ends / a gap starts) or the bar fills, whichever comes first.
         end = captured[i + 1][2] if i + 1 < len(captured) else t + _BAR_TICK_S
         shown = progress.elapsed_ms
         k = 1
@@ -137,7 +100,7 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
             )
             assert ticked.progress is not None
             if ticked.progress.elapsed_ms <= shown:
-                break  # bar is full; no more movement to show
+                break
             yield (
                 f"{n:03d}__{desc}{_at(ticked.progress.elapsed_ms)}",
                 renderer.frame(ticked).image,
@@ -155,9 +118,6 @@ async def test_transition_snapshots(example: Path | None) -> None:
         pytest.skip("no examples recorded yet")
     captured = await _capture(load_example(example / "data.jsonl"))
 
-    # A golden the replay no longer renders is a behavior change as much as a
-    # changed pixel is: screens the panel used to show it now skips, or shows
-    # under a different label.
     stale = goldens.compare(example / "eink", _screens(captured))
 
     assert not stale, (

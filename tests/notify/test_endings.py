@@ -1,5 +1,3 @@
-"""What an ending is worth is filled in on its way out, holding what follows."""
-
 import asyncio
 from datetime import UTC, datetime
 
@@ -25,8 +23,6 @@ RELEASE_ID = 1
 
 
 class ScriptedRecommender(Recommender):
-    """Answers with one record, and records what it was asked."""
-
     def __init__(self, answer: Suggested | None = None) -> None:
         self.answer = answer
         self.asked: list[int] = []
@@ -45,8 +41,6 @@ PLAY_NEXT = Suggested(
 
 
 class ScriptedFactFinder(FactFinder):
-    """Answers with one fact, and records the side it was asked about."""
-
     def __init__(self, answer: Fact | None = None) -> None:
         self.answer = answer
         self.asked: list[tuple[int, str]] = []
@@ -57,8 +51,6 @@ class ScriptedFactFinder(FactFinder):
 
 
 class SlowFactFinder(FactFinder):
-    """Answers once it is let, the way a read of the archive takes its time."""
-
     def __init__(self, answer: Fact) -> None:
         self.answer = answer
         self.let = asyncio.Event()
@@ -105,8 +97,6 @@ def ended(sink: fakes.FakeSink) -> Ending:
 
 
 async def test_a_finished_record_is_reported_with_what_to_play_next() -> None:
-    """It rides on the ending rather than arriving as an event of its own, so
-    every sink has it without a sink having to produce events."""
     recommender = ScriptedRecommender(PLAY_NEXT)
 
     ending = await ending_with(
@@ -118,8 +108,6 @@ async def test_a_finished_record_is_reported_with_what_to_play_next() -> None:
 
 
 async def test_a_side_ending_asks_for_no_suggestion() -> None:
-    """A side has no suggestion to make, and a session with no fact finder has
-    no fact, so the ending is as it was."""
     recommender = ScriptedRecommender(PLAY_NEXT)
 
     ending = await ending_with(
@@ -131,8 +119,6 @@ async def test_a_side_ending_asks_for_no_suggestion() -> None:
 
 
 async def test_a_side_ending_is_reported_with_a_fact_about_the_record() -> None:
-    """A side that will be flipped is still worth one, unlike a suggestion,
-    which only a finished record earns."""
     finder = ScriptedFactFinder(SIDE_FACT)
 
     ending = await ending_with(
@@ -156,8 +142,6 @@ async def test_a_finished_record_is_worth_a_fact_too() -> None:
 
 
 async def test_a_lift_asks_for_nothing() -> None:
-    """A fact is for a listener holding the record, and a needle lifted
-    mid-side left it on the platter."""
     finder = ScriptedFactFinder(SIDE_FACT)
     recommender = ScriptedRecommender(PLAY_NEXT)
 
@@ -169,9 +153,6 @@ async def test_a_lift_asks_for_nothing() -> None:
 
 
 async def test_the_caller_is_not_held_up_while_the_ending_is_asked_about() -> None:
-    """The fact is a read of the archive, and the record is off the platter
-    while it is read: the dispatch returns and the ending goes out once the
-    answer is in."""
     finder = SlowFactFinder(SIDE_FACT)
     events, sink = dispatching_through(finder)
 
@@ -186,9 +167,6 @@ async def test_the_caller_is_not_held_up_while_the_ending_is_asked_about() -> No
 
 
 async def test_what_follows_waits_for_the_ending_before_it() -> None:
-    """The sinks hear the ending before the needle drop that follows it,
-    however long the archive took to answer, and the caller waits for
-    neither."""
     finder = SlowFactFinder(SIDE_FACT)
     events, sink = dispatching_through(finder)
     await events.dispatch(
@@ -218,8 +196,6 @@ async def test_closing_the_dispatcher_lets_the_ending_out_first() -> None:
 
 
 async def test_a_lookup_that_fails_costs_the_ending_its_fact_and_nothing_else() -> None:
-    """The ending still goes out, bare, rather than the failure taking the
-    events behind it down with it."""
     events, sink = dispatching_through(
         BrokenFactFinder(), ScriptedRecommender(PLAY_NEXT)
     )

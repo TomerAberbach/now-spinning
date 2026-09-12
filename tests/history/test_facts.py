@@ -1,5 +1,3 @@
-"""What the history remembers about the facts it has already told."""
-
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -10,7 +8,6 @@ from tests.facts.shelf import release
 
 
 def _told(directory: Path) -> Told:
-    """What the archive says has already been said, from one read of it."""
     return read(directory).told
 
 
@@ -55,8 +52,6 @@ def test_a_shape_told_about_a_record_is_read_back_against_that_record(
 
 
 def test_a_group_is_remembered_whatever_record_it_was_about(tmp_path: Path) -> None:
-    """A group used a moment ago should stand aside for another group
-    however the shelf moved on."""
     a_fact(tmp_path, release_id=1, group="ahead")
 
     assert _told(tmp_path).group_told("ahead") == AT

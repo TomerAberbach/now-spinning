@@ -1,12 +1,3 @@
-"""Facts about the side ahead.
-
-A side ending mid-record is the moment before someone decides whether to
-flip, so what is coming is worth more here than what is past. Every shape
-names the side it is talking about, because the next side in tracklist
-order is not always the one on the other face: a double LP runs A and D on
-one record and B and C on the other.
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -14,18 +5,13 @@ from datetime import datetime
 from .fact import DAYS_PER_MONTH, Context, Group, Shape, clock, length, possessive
 from .titles import repeats_within, same, shared_with_shelf
 
-# Below this a track is not long enough for its length to be the news.
 _LONG_TRACK_MS = 6 * 60 * 1000
-# Below this two sides are near enough the same length to say nothing.
 _SIDE_DIFFERENCE_MS = 3 * 60 * 1000
 
 
-# How long the side ahead has to have sat before its absence is the news.
 _COLD_MONTHS = 3
-# How many times over the side ahead's count this side's has to be before
-# the difference is worth naming, and how many plays the favoured side needs
-# before the ratio means anything. Two against one clears the ratio and is a
-# coin landing the same way twice.
+# Two plays against one clears the ratio and is a coin landing the same way
+# twice, so the favoured side needs more before the ratio means anything.
 _MIN_PLAY_RATIO = 2
 _MIN_SIDE_PLAYBACKS = 3
 
@@ -33,7 +19,6 @@ _MIN_SIDE_PLAYBACKS = 3
 def _side_history(
     context: Context,
 ) -> tuple[tuple[datetime, ...], tuple[datetime, ...]] | None:
-    """Every moment this side and the one ahead were each seen playing."""
     played = context.watched()
     after = context.next_side
     if played is None or after is None:
@@ -42,12 +27,6 @@ def _side_history(
 
 
 def side_gone_cold(context: Context) -> str | None:
-    """B1. The side ahead has not come round in a long time.
-
-    Never "you have never played it": the archive cannot tell a side it has
-    not watched from one that has not played, so this says when it last saw
-    the side and nothing about before that.
-    """
     seen = _side_history(context)
     if seen is None:
         return None
@@ -63,7 +42,6 @@ def side_gone_cold(context: Context) -> str | None:
 
 
 def side_imbalance(context: Context) -> str | None:
-    """B2. One side of this record goes on far more than the other."""
     seen = _side_history(context)
     window = context.window
     if seen is None or window is None:
@@ -80,7 +58,6 @@ def side_imbalance(context: Context) -> str | None:
 
 
 def reprise_ahead(context: Context) -> str | None:
-    """B4. A song from this side comes back later on the record."""
     for track in context.played:
         if not repeats_within(track.title):
             continue
@@ -91,7 +68,6 @@ def reprise_ahead(context: Context) -> str | None:
 
 
 def guest_ahead(context: Context) -> str | None:
-    """B5. Someone credited on a later side and on none before it."""
     later = {track.index for track in context.later}
     already = {
         name
@@ -107,7 +83,6 @@ def guest_ahead(context: Context) -> str | None:
 
 
 def long_track_ahead(context: Context) -> str | None:
-    """B6. The record's longest track is still to come."""
     timed = [t for t in context.release.tracks if t.duration_ms is not None]
     if not timed:
         return None
@@ -126,7 +101,6 @@ def long_track_ahead(context: Context) -> str | None:
 
 
 def side_shape_ahead(context: Context) -> str | None:
-    """B7. The side ahead is meaningfully longer or shorter than this one."""
     after = context.next_side
     played, ahead = length(context.played), length(context.ahead)
     if after is None or played is None or ahead is None:
@@ -139,7 +113,6 @@ def side_shape_ahead(context: Context) -> str | None:
 
 
 def shared_title_ahead(context: Context) -> str | None:
-    """B8. A song still to come is on another record here."""
     found = shared_with_shelf(context.later, context.others)
     if found is None:
         return None

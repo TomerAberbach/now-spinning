@@ -9,15 +9,11 @@ from .config import DEFAULT_CONFIG_NAME
 
 @dataclass(frozen=True)
 class Live:
-    """Capture from the device, saving a copy where ``record`` names one."""
-
     record: str | None = None
 
 
 @dataclass(frozen=True)
 class Replay:
-    """Replay a recorded WAV, over again where ``loop`` is set."""
-
     file: str
     loop: bool = False
 
@@ -27,8 +23,6 @@ Source = Live | Replay
 
 @dataclass(frozen=True)
 class Session:
-    """A run of the analysis over one source."""
-
     source: Source
     config: str = DEFAULT_CONFIG_NAME
     verbose: bool = False
@@ -36,8 +30,6 @@ class Session:
 
 @dataclass(frozen=True)
 class Command:
-    """A subcommand: something done to an install rather than with one."""
-
     name: str
     config: str = DEFAULT_CONFIG_NAME
     verbose: bool = False
@@ -65,6 +57,8 @@ def parse_args(argv: list[str] | None = None) -> Args:
     )
 
     commands = parser.add_subparsers(dest="command")
+    # A subcommand's namespace is copied over the outer one, so any default
+    # but SUPPRESS would overwrite a --config given before the subcommand.
     _add_config_argument(
         commands.add_parser(
             "init", help="Write a starting config file and .env, then exit"
@@ -95,12 +89,6 @@ def parse_args(argv: list[str] | None = None) -> Args:
 
 
 def _source(parser: argparse.ArgumentParser, given: argparse.Namespace) -> Source:
-    """Which source the flags describe, refusing a flag of the other one.
-
-    The parser cannot state that ``--loop`` requires ``--file`` and
-    ``--record`` excludes it, so this is where those are checked, and the
-    type constructed here is what makes them unrepresentable after it.
-    """
     if given.file is None:
         if given.loop:
             parser.error("--loop only applies to --file replay, not live capture")
@@ -113,12 +101,6 @@ def _source(parser: argparse.ArgumentParser, given: argparse.Namespace) -> Sourc
 def _reject_session_flags(
     parser: argparse.ArgumentParser, given: argparse.Namespace
 ) -> None:
-    """Refuse a flag that describes a session, beside a subcommand that runs none.
-
-    Accepting one and dropping it is the same failure the session flags are
-    checked against each other to avoid. ``--verbose`` is not one of them: it
-    sets the log level, which a subcommand uses as a session does.
-    """
     flags = [
         flag
         for flag, value in (
@@ -133,12 +115,6 @@ def _reject_session_flags(
 
 
 def _add_config_argument(parser: argparse.ArgumentParser, default: str | Any) -> None:
-    """Give ``parser`` the ``--config`` every command takes.
-
-    A subcommand parses into a namespace of its own that is copied over the
-    outer one afterwards, so a subcommand's default is ``SUPPRESS``. Any other
-    default would overwrite a ``--config`` given before the subcommand.
-    """
     parser.add_argument(
         "-c",
         "--config",

@@ -1,5 +1,3 @@
-"""The loop: a source that stopped delivering."""
-
 import pytest
 
 from now_spinning.audio.capture import AudioStalledError

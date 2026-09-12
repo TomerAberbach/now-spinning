@@ -1,13 +1,3 @@
-"""Webhook delivery: build the payload and POST it away from the analysis loop.
-
-An :class:`~now_spinning.notify.sinks.EventSink` whose background task
-delivers events with exponential backoff, so a flaky network or slow
-webhook never stalls the audio/analysis loop. Payload shape: an ``event``
-object (``type`` plus, for ``track_identified``, the track context spread
-inline, and for a ``playback_ended`` that finished a record, what to play
-next), the previously dispatched ``previous_event``, and ``occurred_at``.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -41,9 +31,6 @@ def _event_object(event: PlaybackEvent) -> dict[str, Any]:
     if isinstance(event, TrackIdentified):
         body |= _now_playing_object(event.now_playing)
         if event.corrects:
-            # This is a different track than the track_started before it, at a
-            # start time in the past: a segue, or an arbitration that came back
-            # late.
             body["corrects"] = True
     if isinstance(event, TrackEnded) and event.side_ended:
         body["side_ended"] = True
@@ -53,7 +40,6 @@ def _event_object(event: PlaybackEvent) -> dict[str, Any]:
 
 
 def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
-    """The track context flattened to the wire, in the documented shape."""
     release, track, nxt = now_playing.release, now_playing.track, now_playing.next_track
     return {
         "artist": release.artist,
@@ -94,15 +80,12 @@ def _play_next_object(play_next: Suggested) -> dict[str, Any]:
 
 
 def _ending_object(ending: Ending) -> dict[str, Any]:
-    """A playback ending flattened to the wire: flags and optional objects."""
     match ending:
         case Lifted():
             return {}
         case SideEnded(fact=fact):
             return _fact_field(fact)
         case RecordEnded(fact=fact, play_next=play_next):
-            # The whole record is over rather than a side, so this ending is
-            # the one a receiver counts as a record played and not a flip.
             body: dict[str, Any] = {"record_ended": True, **_fact_field(fact)}
             if play_next is not None:
                 body["play_next"] = _play_next_object(play_next)
@@ -110,15 +93,12 @@ def _ending_object(ending: Ending) -> dict[str, Any]:
 
 
 def _fact_field(fact: Fact | None) -> dict[str, Any]:
-    """One sentence about the record, on any side ending: unlike play_next,
-    a side about to be flipped is the one with most to say."""
     return {} if fact is None else {"fact": asdict(fact)}
 
 
 def build_payload(
     event: PlaybackEvent, previous: PlaybackEvent | None
 ) -> dict[str, Any]:
-    """Assemble the JSON body for one event."""
     return {
         "event": _event_object(event),
         "previous_event": _event_object(previous) if previous is not None else None,
@@ -128,25 +108,11 @@ def build_payload(
 
 @dataclass(frozen=True)
 class _Delivery:
-    """A body waiting to go out, and what it is about.
-
-    The kind is stored beside the payload rather than being read back out of
-    it: it is known when the body is built, and a journal record about a
-    delivery that failed should not depend on parsing the thing that failed.
-    """
-
     event: str
     payload: dict[str, Any]
 
 
 class WebhookSink(EventSink):
-    """Background, retrying webhook poster.
-
-    Built only for an enabled config, which is the one guaranteed to contain
-    a ``url``; a disabled webhook is absent from the dispatcher rather than
-    present and silent.
-    """
-
     def __init__(
         self, config: WebhookConfig, *, client: httpx2.AsyncClient | None = None
     ):
@@ -154,8 +120,6 @@ class WebhookSink(EventSink):
         self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
         self._queue: asyncio.Queue[_Delivery] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
-        # The payload names the event before this one, so the sink that wants
-        # it is the one that keeps it.
         self._previous: PlaybackEvent | None = None
 
     async def start(self) -> None:
@@ -164,10 +128,8 @@ class WebhookSink(EventSink):
         self._worker = asyncio.create_task(self._run(), name="webhook-notifier")
 
     async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
-        # Give the worker a bounded grace period to flush queued payloads
-        # before cancelling it. queue.join() cannot time out and would wait
-        # out the full backoff, so wait on it with a deadline instead.
         if self._worker is not None:
+            # join() alone would wait out a retry's whole backoff.
             try:
                 await asyncio.wait_for(self._queue.join(), deadline_s)
             except TimeoutError:
@@ -179,7 +141,6 @@ class WebhookSink(EventSink):
         await self._http.aclose()
 
     async def handle(self, event: PlaybackEvent) -> None:
-        """Queue an event for delivery, without waiting for it to go out."""
         self._queue.put_nowait(
             _Delivery(event.type, build_payload(event, self._previous))
         )
@@ -200,7 +161,6 @@ class WebhookSink(EventSink):
                 self._queue.task_done()
 
     async def _deliver(self, delivery: _Delivery) -> bool:
-        """POST with exponential backoff; give up after ``max_retries``."""
         url = str(self._config.url)
         delay = self._config.backoff_base_s
         for attempt in range(1, self._config.max_retries + 1):
@@ -214,8 +174,6 @@ class WebhookSink(EventSink):
             except httpx2.HTTPError:
                 if attempt >= self._config.max_retries:
                     return False
-                # Exponential backoff. Cancelling the worker interrupts it,
-                # so a shutdown never waits out a retry schedule.
                 await asyncio.sleep(delay)
                 delay *= 2
         return False

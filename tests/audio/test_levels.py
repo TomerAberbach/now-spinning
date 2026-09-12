@@ -15,34 +15,24 @@ def _sine(hz: float, amplitude: int = 32767, seconds: float = 1.0) -> np.ndarray
 
 
 def _broadband_dbfs(frame: np.ndarray) -> float:
-    """The plain RMS level of an int16 frame, over the whole spectrum.
-
-    What the band measurement is compared against. Nothing in the program
-    measures broadband, because rumble and warp make it read a gap as music.
-    """
     samples = frame.reshape(-1).astype(np.float64) / 32768.0
     return 20.0 * float(np.log10(np.sqrt(np.mean(samples**2))))
 
 
 def test_full_scale_sine_in_the_band_is_near_minus_three_dbfs() -> None:
-    # A full-amplitude sine has RMS = 1/sqrt(2) ≈ -3.01 dBFS.
     assert -3.2 < band_rms_dbfs(_sine(1000), RATE) < -2.8
 
 
 def test_half_scale_is_about_minus_nine_dbfs() -> None:
-    # Half amplitude is ~6 dB quieter than full → ~-9 dBFS.
     assert -9.5 < band_rms_dbfs(_sine(1000, amplitude=16384), RATE) < -8.5
 
 
 def test_band_level_matches_plain_rms_inside_the_band() -> None:
-    # A tone in the middle of the band loses nothing, so the band measurement
-    # is directly comparable to a plain RMS reading.
     sine = _sine(1000)
     assert abs(band_rms_dbfs(sine, RATE) - _broadband_dbfs(sine)) < 0.1
 
 
 def test_band_level_rejects_rumble_below_the_band() -> None:
-    # Turntable rumble and warp live here and say nothing about playback.
     assert band_rms_dbfs(_sine(40), RATE) < -60.0
 
 
@@ -51,10 +41,8 @@ def test_band_level_rejects_hiss_above_the_band() -> None:
 
 
 def test_rumble_hides_a_quiet_passage_from_plain_rms_but_not_the_band() -> None:
-    # The Ghibli failure in miniature: pianissimo music 30 dB down, under
-    # rumble loud enough that broadband reads it as though nothing changed.
-    # Amplitudes stay clear of full scale: clipping their sum would splatter
-    # harmonics across the band and the rumble would no longer be out of it.
+    # Summed, the two stay under full scale: clipping would put harmonics in
+    # the band.
     quiet_music = _sine(1000, amplitude=600)
     rumble = _sine(40, amplitude=20000)
     both = (quiet_music.astype(np.int32) + rumble).astype(np.int16)
@@ -80,10 +68,8 @@ def test_band_level_of_empty_frame_returns_floor() -> None:
 def test_noise_floor_drops_quickly_to_quiet_minimum() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0, attack=0.5)
     tracker.update(-60.0)
-    # First quiet level initializes the floor exactly.
     assert tracker.floor_dbfs == -60.0
     tracker.update(-70.0)
-    # A lower quiet level pulls the floor down fast (attack).
     assert -70.0 < tracker.floor_dbfs < -60.0
 
 
@@ -91,15 +77,14 @@ def test_noise_floor_ignores_music() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
     tracker.update(-60.0)
     before = tracker.floor_dbfs
-    tracker.update(-10.0)  # music, above the quiet threshold
+    tracker.update(-10.0)
     assert tracker.floor_dbfs == before
 
 
 def test_noise_floor_rises_only_slowly() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0, attack=0.5, decay=0.001)
     tracker.update(-80.0)
-    tracker.update(-50.0)  # still quiet, but higher than the floor
-    # Decay is tiny, so the floor barely moves up.
+    tracker.update(-50.0)
     assert tracker.floor_dbfs < -79.0
 
 
@@ -115,14 +100,12 @@ def test_seeded_floor_is_learned_and_decays_from_where_it_was_seeded() -> None:
 
     assert tracker.learned
     assert tracker.floor_dbfs == -95.0
-    # A quieter level after the seed is a new minimum, not the first reading.
     tracker.update(-99.0)
     assert -99.0 < tracker.floor_dbfs < -95.0
 
 
 def test_floor_stays_unlearned_on_digitally_dead_input() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
-    # Digital zero reports the silence sentinel, not a measured floor.
     tracker.update(SILENCE_FLOOR_DBFS)
     assert not tracker.learned
 
@@ -135,8 +118,6 @@ def test_floor_learns_once_real_noise_follows_digital_silence() -> None:
 
 
 def test_band_level_follows_the_band_it_is_given_for_one_frame_length() -> None:
-    # The window and band mask are cached per (length, rate, band); a cache
-    # that missed part of that key would report the same level for both.
     sine = _sine(1000)
 
     in_band = band_rms_dbfs(sine, RATE, band=(300.0, 5000.0))
@@ -147,7 +128,6 @@ def test_band_level_follows_the_band_it_is_given_for_one_frame_length() -> None:
 
 
 def test_band_level_follows_the_sample_rate_it_is_given() -> None:
-    # Reading a 44.1 kHz tone as if it were 8 kHz moves it out of the band.
     sine = _sine(1000)
 
     assert band_rms_dbfs(sine, RATE) > -10.0
