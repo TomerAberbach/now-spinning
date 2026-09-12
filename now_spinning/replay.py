@@ -46,7 +46,7 @@ from .identify.identification import (
 from .journal.example import Example, TruthIdentification, playing_at
 from .notify.sinks import EventDispatcher, EventSink
 from .playback import PlaybackEnded, PlaybackEvent, RecordEnded, TrackIdentified
-from .process import Process, build_album
+from .process import Process, build_album, build_machine
 
 # The replay clock: one mutable cell the driver advances and the stubs read.
 Clock: TypeAlias = "dict[str, float]"
@@ -298,16 +298,19 @@ async def drive(
         return levels[_index()]
 
     events = EventDispatcher([sink])
-    album = build_album(
+    stack = build_album(
         config,
-        source,
+        build_machine(
+            config,
+            source,
+            measure=traced_level,
+            noise_floor_dbfs=example.noise_floor_dbfs,
+        ),
         collection,
         identifier,
         events,
-        measure=traced_level,
-        noise_floor_dbfs=example.noise_floor_dbfs,
     )
-    process = Process(config, source, album)
+    process = Process(source, stack.album, block_ms=config.audio.block_ms)
 
     with thread.on_the_calling_thread():
         async with collection, events, process:
@@ -318,7 +321,7 @@ async def drive(
                 if source.finished:
                     break
 
-    return sink, identifier, album.turntable_state
+    return sink, identifier, stack.album.turntable_state
 
 
 async def simulate(

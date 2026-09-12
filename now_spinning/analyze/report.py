@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
 from ..playback import (
     Ending,
@@ -69,7 +69,7 @@ class PlaybackReporter:
         events: EventOutlet,
         playhead: Playhead,
         *,
-        wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        wall_clock: Callable[[], datetime],
     ):
         self._events = events
         self._playhead = playhead

@@ -40,6 +40,7 @@ RELEASE = Release(
         Track(position="A2", title="Two", duration_ms=200_000),
     ),
 )
+MIN_MATCH_RATIO = Config().discogs.min_match_ratio
 IDENT = Identification(
     title="One",
     artist="Artist",
@@ -945,7 +946,7 @@ _LA_LA_LAND = Release(
 async def test_a_lower_ranked_candidate_wins_when_it_is_the_record_owned() -> None:
     # A real response: a cue from a deluxe edition of the same score outranked
     # the pressing on the shelf by three points.
-    resolve = collection_resolver(InMemoryCollection([_LA_LA_LAND]), Config())
+    resolve = collection_resolver(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
 
     resolution = await resolve(
         (
@@ -964,7 +965,7 @@ async def test_a_lower_ranked_candidate_wins_when_it_is_the_record_owned() -> No
 async def test_candidates_matching_alike_are_separated_by_confidence() -> None:
     # Two pressings of one track: the identifier's score is what says which
     # edit is playing, and so where in the track the needle is.
-    resolve = collection_resolver(InMemoryCollection([_LA_LA_LAND]), Config())
+    resolve = collection_resolver(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
 
     resolution = await resolve(
         (
@@ -997,7 +998,7 @@ async def test_candidates_matching_different_records_are_separated_by_credit() -
         tracks=(Track("D2", "Caravan", None),),
     )
     resolve = collection_resolver(
-        InMemoryCollection([ellington, night_train]), Config()
+        InMemoryCollection([ellington, night_train]), MIN_MATCH_RATIO
     )
 
     resolution = await resolve(

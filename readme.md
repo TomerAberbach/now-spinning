@@ -29,7 +29,7 @@
     resolve the exact record, side, and track, and re-fetches the collection
     when a record that matches nothing in it turns up
 05. Measures how long each track plays, fills in tracklists that list no
-    durations, and reports what to fix on Discogs (`--durations-report`)
+    durations, and reports what to fix on Discogs (`durations-report`)
 06. POSTs a JSON payload to a webhook on every state transition (optional)
 07. Shows now-playing (track, album, artist, side/track, next track, progress)
     on a Waveshare e-ink panel (optional)

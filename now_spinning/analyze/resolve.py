@@ -12,21 +12,19 @@ from collections.abc import Sequence
 
 from ..collection.collection import Collection, Readings
 from ..collection.release import TrackRef
-from ..config import Config
 from ..identify.identification import Identification
 from ..thread import to_thread
 from .scheduler import Resolution, Resolve
 
 
-def collection_resolver(collection: Collection, config: Config) -> Resolve:
+def collection_resolver(collection: Collection, min_match_ratio: float) -> Resolve:
     """How the identify task turns a fingerprint into a release and a track.
 
     Runs inside that task rather than on the loop, because the fuzzy match is
     slow enough to cost a session an inter-track gap. So an ambiguous
     fingerprint (a title-variant tie) defers to where local tracking put the
     needle when the clip was taken, not to where the playhead has since got
-    to. The threshold is read per call, not bound here, so a configuration
-    changed after the wiring still takes effect.
+    to. ``min_match_ratio`` is the bar a title has to clear.
 
     This is where identification meets the collection, and the only place the
     two are composed: the schedule below knows nothing about a collection, and
@@ -40,7 +38,7 @@ def collection_resolver(collection: Collection, config: Config) -> Resolve:
             _best_resolution,
             collection,
             idents,
-            config.discogs.min_match_ratio,
+            min_match_ratio,
             prefer,
         )
 

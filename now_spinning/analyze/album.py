@@ -26,7 +26,7 @@ from typing import Self
 from .. import journal
 from ..collection.collection import Readings
 from ..collection.release import TrackRef, as_entry
-from ..config import Config
+from ..config import IdentifyConfig
 from ..generation import SessionGeneration
 from ..identify.identification import Identification
 from ..journal import entries
@@ -45,7 +45,7 @@ from .scheduler import (
 from .spans import DurationObserver
 from .turntable import (
     SideExpectation,
-    StateMachine,
+    Turntable,
     TurntableState,
     TurntableTransition,
 )
@@ -88,8 +88,8 @@ class _HeldGap:
 class Album:
     def __init__(
         self,
-        config: Config,
-        machine: StateMachine,
+        config: IdentifyConfig,
+        machine: Turntable,
         playhead: Playhead,
         identify: IdentifyScheduler,
         held_identification: HeldIdentification,
@@ -137,7 +137,7 @@ class Album:
         """
         verdict = verdict_for(
             answer,
-            config=self._config.identify,
+            config=self._config,
             playhead=self._playhead.now_playing,
         )
         match verdict:
@@ -308,7 +308,7 @@ class Album:
         key = self._playhead.context()
         if self._overrun_checked == key:
             return
-        overrun_ms = self._config.identify.max_overrun_s * 1000
+        overrun_ms = self._config.max_overrun_s * 1000
         if (
             self._playhead.playhead_ms(now=now)
             > now_playing.track.duration_ms + overrun_ms
@@ -319,7 +319,7 @@ class Album:
                     title=now_playing.track.title,
                     playhead_ms=self._playhead.playhead_ms(now=now),
                     duration_ms=now_playing.track.duration_ms,
-                    overrun_s=self._config.identify.max_overrun_s,
+                    overrun_s=self._config.max_overrun_s,
                 )
             )
             self._overrun_checked = key
@@ -438,7 +438,7 @@ class Album:
         arbitration, or let it and the resume out."""
         gap = self._pending_gap
         interrupted = None if gap is None else gap.take_interrupted()
-        self._close_quiet_window(now)
+        self._close_quiet_window(now, onset=transition.music_since)
         resume = self._advance_playhead(now)
         if gap is not None:
             if resume.gap is GapProven.UNDECIDED:
@@ -457,18 +457,17 @@ class Album:
             self._identify.schedule(now, resume.ask)
         await self._reporter.report(transition, now)
 
-    def _close_quiet_window(self, now: float) -> None:
+    def _close_quiet_window(self, now: float, *, onset: float | None) -> None:
         """Record the quiet the music has just come back from.
 
         Kept past the gap's own flush: an arbitration seeds the playhead long
         after the events went out, and the anchor it seeds is still the one
         being measured against this quiet. The quiet ends where the music
-        began rather than at this transition, which the debounce puts seconds
-        later.
+        began (``onset``, where the transition measured it) rather than at
+        the transition, which the debounce puts seconds later.
         """
         if self._quiet_since is None:
             return
-        onset = self._machine.music_since
         self._last_quiet = QuietWindow(
             since=self._quiet_since, until=now if onset is None else onset
         )
@@ -684,7 +683,6 @@ class Album:
         await self._held_identification.poll()
         self._check_overrun(now)
         await self._poll_run_out(now)
-        journal.poll(now)
 
     async def __aenter__(self) -> Self:
         """Open the source, ready for the first :meth:`step`."""

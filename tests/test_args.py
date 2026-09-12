@@ -10,7 +10,6 @@ def test_defaults_come_from_the_dataclass() -> None:
     assert args.file is None
     assert not args.loop
     assert not args.record
-    assert not args.durations_report
     assert not args.verbose
 
 
@@ -53,7 +52,6 @@ def test_record_applies_to_live_capture_only() -> None:
     [
         ["--file", "side-a.wav"],
         ["--record", "out.wav"],
-        ["--durations-report"],
     ],
 )
 def test_a_session_flag_is_refused_beside_a_subcommand(flags: list[str]) -> None:
@@ -66,3 +64,10 @@ def test_verbose_is_taken_by_a_subcommand() -> None:
 
     assert args.command == "init"
     assert args.verbose
+
+
+def test_the_durations_report_is_a_subcommand() -> None:
+    args = parse_args(["durations-report", "-c", "other/config.toml"])
+
+    assert args.command == "durations-report"
+    assert args.config == "other/config.toml"

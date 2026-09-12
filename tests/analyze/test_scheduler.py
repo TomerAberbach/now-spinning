@@ -74,8 +74,10 @@ def scheduler(
     def clip(seconds: float) -> Clip:
         return clip_of()
 
+    config = Config()
     return IdentifyScheduler(
-        Config(),
+        config.audio,
+        config.identify,
         identifier or _Identifier(),
         clip=clip,
         resolve=resolve,

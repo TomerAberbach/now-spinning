@@ -10,6 +10,7 @@ from __future__ import annotations
 import threading
 import time
 import wave
+from collections.abc import Callable
 
 import numpy as np
 
@@ -25,7 +26,14 @@ class FileSource(AudioSource):
     the end yields silence.
     """
 
-    def __init__(self, path: str, *, loop: bool = False):
+    def __init__(
+        self,
+        path: str,
+        *,
+        loop: bool = False,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self._clock = clock
         with wave.open(path, "rb") as wav:
             self.sample_rate = wav.getframerate()
             self.channels = wav.getnchannels()
@@ -36,7 +44,7 @@ class FileSource(AudioSource):
             raise ValueError(f"Only 16-bit WAV is supported (got {sampwidth * 8}-bit)")
 
         data = np.frombuffer(raw, dtype="<i2").reshape(-1, self.channels)
-        self._data = data.astype(np.int16)
+        self._data = data
         self._total = data.shape[0]
         self._loop = loop
         self._start_time: float | None = None
@@ -44,7 +52,7 @@ class FileSource(AudioSource):
 
     def start(self) -> None:
         with self._lock:
-            self._start_time = time.monotonic()
+            self._start_time = self._clock()
 
     def stop(self) -> None:
         with self._lock:
@@ -59,7 +67,7 @@ class FileSource(AudioSource):
     def _playhead(self) -> int:
         if self._start_time is None:
             return 0
-        elapsed = time.monotonic() - self._start_time
+        elapsed = self._clock() - self._start_time
         return int(elapsed * self.sample_rate)
 
     def read_latest(self, frames: int) -> Pcm:

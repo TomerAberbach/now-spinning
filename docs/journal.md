@@ -491,7 +491,7 @@ never takes it twice.
 The journal is a module-level singleton, installed once in `__main__`, mirroring
 how `logging` is used everywhere in this codebase: `journal.start` for a process
 that writes files, `journal.configure` for one that renders to the terminal
-alone, which is what tests and `--durations-report` get. The clock is injected
+alone, which is what tests and `durations-report` get. The clock is injected
 there so a replay driving a virtual clock produces coherent `t` values.
 
 **The journal is never filtered by log level**, which is what it exists for.

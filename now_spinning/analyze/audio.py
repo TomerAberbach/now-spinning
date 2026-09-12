@@ -24,7 +24,7 @@ from ..audio import Pcm, frames_for
 from ..audio.capture import AudioSource
 from ..audio.clips import Clip, build_clip
 from ..audio.levels import NoiseFloorTracker, band_rms_dbfs
-from ..config import Config, TurntableConfig
+from ..config import AudioConfig, TurntableConfig
 from ..journal import entries
 
 # Levels per journaled entry while the trace is coarse: one line a minute at
@@ -123,14 +123,21 @@ class AudioSourceSignal(AudioSignal):
 
     def __init__(
         self,
-        config: Config,
+        audio: AudioConfig,
+        turntable: TurntableConfig,
         source: AudioSource,
         *,
+        trace: LevelTrace,
         measure: Callable[[Pcm, int], float] = band_rms_dbfs,
         noise_floor_dbfs: float | None = None,
     ):
-        self._config = config
+        self._audio = audio
+        self._turntable = turntable
         self._source = source
+        # What of the levels reaches the journal, and at what resolution:
+        # journal policy, built where the journal's settings are read and
+        # handed in like ``measure``.
+        self._trace = trace
         # How a block becomes a level. A parameter because the whole
         # example-replay mechanism is a recorded level trace standing in for
         # this one call, and it should not rest on a module attribute
@@ -141,7 +148,7 @@ class AudioSourceSignal(AudioSignal):
         self._dropped_blocks_reported_at = 0.0
         # A floor to start from, for a caller replaying a trace that opens
         # after the quiet the floor was learned over.
-        max_quiet_dbfs = config.turntable.max_quiet_dbfs
+        max_quiet_dbfs = turntable.max_quiet_dbfs
         self._floor = (
             NoiseFloorTracker(max_quiet_dbfs=max_quiet_dbfs)
             if noise_floor_dbfs is None
@@ -149,18 +156,6 @@ class AudioSourceSignal(AudioSignal):
                 noise_floor_dbfs, max_quiet_dbfs=max_quiet_dbfs
             )
         )
-        # Levels accumulate into one journal entry per second, because
-        # per-block entries would be most of the file's size for no added
-        # fidelity.
-        self._batch: list[float] = []
-        # Blocks awaiting aggregation into one journaled level, and how many
-        # of them go into each (one, except while the trace is coarse).
-        self._group: list[float] = []
-        self._stride = 1
-        self._blocks_per_entry = max(1, round(1000 / config.audio.block_ms))
-        # How long the input has been continuously quiet, which is what the
-        # trace's resolution turns on.
-        self._quiet_since: float | None = None
 
     # -- driving --------------------------------------------------------------
 
@@ -174,14 +169,14 @@ class AudioSourceSignal(AudioSignal):
         """
         self._report_dropped_blocks(now)
         block = self._source.read_latest(
-            frames_for(self._config.audio.block_ms / 1000, self._source.sample_rate)
+            frames_for(self._audio.block_ms / 1000, self._source.sample_rate)
         )
-        level = self._measure(block, self._config.audio.sample_rate)
+        level = self._measure(block, self._audio.sample_rate)
         if learning:
             self._floor.update(level)
         floor = self._floor.floor_dbfs if self._floor.learned else None
-        self._trace(level, floor, now)
-        return classify(level, floor, self._config.turntable)
+        self._trace.note(level, floor, now)
+        return classify(level, floor, self._turntable)
 
     # -- forwarded to the source ----------------------------------------------
 
@@ -214,26 +209,80 @@ class AudioSourceSignal(AudioSignal):
         self._dropped_blocks_reported = total
         self._dropped_blocks_reported_at = now
 
-    # -- the level trace ------------------------------------------------------
+    def flush(self) -> None:
+        """Write out whatever the trace has accumulated."""
+        self._trace.flush(floor=self._floor.floor_dbfs if self._floor.learned else None)
 
-    def _trace(self, level: float, floor: float | None, now: float) -> None:
-        """Accumulate the level trace, journaling one entry per second.
+
+def coarsen_after_s(turntable: TurntableConfig) -> float:
+    """How long quiet must hold before the trace collapses to one level per
+    ``idle_level_period_s``.
+
+    :data:`_COARSEN_QUIET_MULTIPLE` times the longest window any rule judges
+    quiet over, so a stretch a rule is still evaluating is never sampled
+    coarsely. Anything reading a trace has to lay each entry out at its own
+    stride, so what decides that stride is part of what the trace is.
+    """
+    return _COARSEN_QUIET_MULTIPLE * max(
+        turntable.min_idle_silence_s,
+        turntable.max_gap_silence_s,
+        turntable.min_run_out_silence_s,
+    )
+
+
+class LevelTrace:
+    """The level trace: what of the levels reaches the journal, and how finely.
+
+    Levels accumulate into one journal entry per second, because per-block
+    entries would be most of the file's size for no added fidelity. Long
+    quiet is traced coarsely (see :meth:`_shape`), so the record on the
+    turntable is what a journal's size is spent on rather than the days of
+    quiet either side of it.
+
+    ``levels`` off traces nothing. ``idle_period_s`` is how much quiet each
+    journaled level covers once quiet has held for ``coarsen_after_s``, and
+    ``max_quiet_dbfs`` is the level at or below which a block counts as
+    quiet.
+    """
+
+    def __init__(
+        self,
+        *,
+        levels: bool,
+        block_ms: int,
+        idle_period_s: float,
+        coarsen_after_s: float,
+        max_quiet_dbfs: float,
+    ):
+        self._levels = levels
+        self._block_ms = block_ms
+        self._idle_period_s = idle_period_s
+        self.coarsen_after_s = coarsen_after_s
+        self._max_quiet_dbfs = max_quiet_dbfs
+        self._batch: list[float] = []
+        # Blocks awaiting aggregation into one journaled level, and how many
+        # of them go into each (one, except while the trace is coarse).
+        self._group: list[float] = []
+        self._stride = 1
+        self._blocks_per_entry = max(1, round(1000 / block_ms))
+        # How long the input has been continuously quiet, which is what the
+        # trace's resolution turns on.
+        self._quiet_since: float | None = None
+
+    def note(self, level: float, floor: float | None, now: float) -> None:
+        """Take one block's level, journaling an entry once enough are in.
 
         The floor is sampled at the batch's last block: it moves far slower
         than a block, and per-block copies would double the file.
-
-        Long quiet is traced coarsely (see :meth:`_trace_shape`), so the entry
-        on the turntable is what a journal's size is spent on rather than the
-        days of quiet either side of it.
         """
-        if not self._config.journal.levels:
+        if not self._levels:
             return
         self._note_quiet(level, now)
-        stride, per_entry = self._trace_shape(now)
+        stride, per_entry = self._shape(now)
         if stride != self._stride:
             # The resolution changed: close the batch off at the old one
             # rather than write an entry whose block_ms fits half of it.
-            self._write_trace(floor)
+            self._write(floor)
             self._stride = stride
         self._group.append(level)
         if len(self._group) < stride:
@@ -244,64 +293,39 @@ class AudioSourceSignal(AudioSignal):
         self._batch.append(round(max(self._group), 1))
         self._group.clear()
         if len(self._batch) >= per_entry:
-            self._write_trace(floor)
+            self._write(floor)
 
     def _note_quiet(self, level: float, now: float) -> None:
-        if level <= self._config.turntable.max_quiet_dbfs:
+        if level <= self._max_quiet_dbfs:
             if self._quiet_since is None:
                 self._quiet_since = now
         else:
             self._quiet_since = None
 
-    def _trace_shape(self, now: float) -> tuple[int, int]:
+    def _shape(self, now: float) -> tuple[int, int]:
         """Blocks per journaled level, and levels per entry.
 
         Playback is traced at full resolution, one entry per second. A
         turntable spends its months quiet, and tracing that per block costs
         ~12 MB a day to record that the room was silent, so quiet that has
-        held long enough collapses to one level per ``idle_level_period_s``.
+        held long enough collapses to one level per ``idle_period_s``.
 
         The rule is the duration of quiet, never the instantaneous level:
         inter-track gaps and run-out grooves are quiet too, and they are the
-        stretches a journal is read for. Waiting out
-        :data:`_COARSEN_QUIET_MULTIPLE` times the longest window any rule
-        judges quiet over means a stretch a rule is still evaluating is never
-        sampled coarsely. A signal that never goes quiet (a locked groove, a
-        line input left connected to something else) keeps full resolution for
-        as long as it lasts.
+        stretches a journal is read for. A signal that never goes quiet (a
+        locked groove, a line input left connected to something else) keeps
+        full resolution for as long as it lasts.
         """
         if self._quiet_since is None or now - self._quiet_since < self.coarsen_after_s:
             return 1, self._blocks_per_entry
-        stride = max(
-            1,
-            round(
-                self._config.journal.idle_level_period_s
-                * 1000
-                / self._config.audio.block_ms
-            ),
-        )
+        stride = max(1, round(self._idle_period_s * 1000 / self._block_ms))
         return stride, _COARSE_LEVELS_PER_RECORD
 
-    @property
-    def coarsen_after_s(self) -> float:
-        """How long quiet must hold before the trace collapses to one level per
-        ``idle_level_period_s``.
+    def flush(self, *, floor: float | None = None) -> None:
+        """Write out whatever has accumulated, against ``floor`` if known."""
+        self._write(floor)
 
-        Anything reading a trace has to lay each entry out at its own stride,
-        so what decides that stride is part of what the trace is.
-        """
-        cfg = self._config.turntable
-        return _COARSEN_QUIET_MULTIPLE * max(
-            cfg.min_idle_silence_s,
-            cfg.max_gap_silence_s,
-            cfg.min_run_out_silence_s,
-        )
-
-    def flush(self) -> None:
-        """Write out whatever the trace has accumulated."""
-        self._write_trace(None)
-
-    def _write_trace(self, floor: float | None) -> None:
+    def _write(self, floor: float | None) -> None:
         """The same, with the floor the level being traced was measured against.
 
         Separate from :meth:`flush` because ``floor`` is a reading the tracing
@@ -314,13 +338,11 @@ class AudioSourceSignal(AudioSignal):
             self._group.clear()
         if not self._batch:
             return
-        if floor is None and self._floor.learned:
-            floor = self._floor.floor_dbfs
         journal.write(
             entries.Levels(
                 # The record's own resolution, so a reader needs nothing else
                 # to lay its levels back on the process's time base.
-                block_ms=self._config.audio.block_ms * self._stride,
+                block_ms=self._block_ms * self._stride,
                 dbfs=tuple(self._batch),
                 floor=None if floor is None else round(floor, 1),
             )

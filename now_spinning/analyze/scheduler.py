@@ -34,7 +34,7 @@ from .. import journal
 from ..audio.clips import Clip
 from ..collection.collection import Readings
 from ..collection.release import TrackRef
-from ..config import Config
+from ..config import AudioConfig, IdentifyConfig
 from ..generation import SessionGeneration
 from ..identify.identification import (
     Identification,
@@ -207,14 +207,16 @@ class IdentifyScheduler:
 
     def __init__(
         self,
-        config: Config,
+        audio: AudioConfig,
+        identify: IdentifyConfig,
         identifier: Identifier,
         *,
         clip: Callable[[float], Clip],
         resolve: Resolve,
         generation: SessionGeneration,
     ):
-        self._config = config
+        self._audio = audio
+        self._identify = identify
         self._identifier = identifier
         self._clip = clip
         self._resolve = resolve
@@ -235,7 +237,7 @@ class IdentifyScheduler:
 
     def schedule(self, now: float, reason: str, *, delay: float | None = None) -> None:
         if delay is None:
-            delay = self._config.audio.clip_s
+            delay = self._audio.clip_s
         journal.write(entries.IdentifyScheduled(reason=reason, delay_s=delay))
         self._pending = PendingIdentify(due=now + delay)
 
@@ -251,14 +253,14 @@ class IdentifyScheduler:
         pending = self._pending
         if pending is None or pending.deferrals >= _MAX_DEFERRALS:
             return
-        deferred = now + self._config.audio.clip_s
+        deferred = now + self._audio.clip_s
         if deferred <= pending.due:
             return
         self._pending = replace(pending, due=deferred, deferrals=pending.deferrals + 1)
         journal.write(
             entries.IdentifyDeferred(
                 deferrals=self._pending.deferrals,
-                delay_s=self._config.audio.clip_s,
+                delay_s=self._audio.clip_s,
             )
         )
 
@@ -304,16 +306,14 @@ class IdentifyScheduler:
 
     def resume(self, now: float, pending: PendingIdentify) -> None:
         """Put a suspended identification back on the attempts it has left."""
-        if pending.attempts >= self._config.identify.max_attempts:
+        if pending.attempts >= self._identify.max_attempts:
             journal.write(entries.IdentifyGaveUp(attempts=pending.attempts))
             return
         journal.write(
-            entries.IdentifyScheduled(
-                reason="resumed", delay_s=self._config.audio.clip_s
-            )
+            entries.IdentifyScheduled(reason="resumed", delay_s=self._audio.clip_s)
         )
         self._pending = PendingIdentify(
-            due=now + self._config.audio.clip_s, attempts=pending.attempts
+            due=now + self._audio.clip_s, attempts=pending.attempts
         )
 
     def _count_attempt(self, flight: _InFlight) -> None:
@@ -382,9 +382,7 @@ class IdentifyScheduler:
         # melodic structure to discriminate with, and by retry time the ring holds
         # only music. The first attempt stays at clip_s, because a longer
         # clip that early would reach back into the needle drop.
-        seconds = (
-            self._config.audio.clip_s if attempt == 0 else self._config.audio.ring_s
-        )
+        seconds = self._audio.clip_s if attempt == 0 else self._audio.ring_s
         clip = await to_thread(self._clip, seconds)
         measured = clip.measurement
         journal.write(
@@ -509,7 +507,7 @@ class IdentifyScheduler:
             )
             return Waiting(until=self._pending.due)
         attempts = pending.attempts + 1
-        if attempts >= self._config.identify.max_attempts:
+        if attempts >= self._identify.max_attempts:
             journal.write(entries.IdentifyGaveUp(attempts=attempts))
             self._pending = None
             return GaveUp(attempts=attempts)
@@ -517,7 +515,7 @@ class IdentifyScheduler:
         # fingerprint and into the track proper. The cap keeps the tail of
         # many attempts taking clips regularly rather than trailing off.
         due = now + min(
-            self._config.audio.clip_s * (1 + _RETRY_GROWTH * attempts),
+            self._audio.clip_s * (1 + _RETRY_GROWTH * attempts),
             _RETRY_MAX_S,
         )
         self._pending = replace(pending, attempts=attempts, due=due)

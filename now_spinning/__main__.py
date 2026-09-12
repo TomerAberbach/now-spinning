@@ -30,7 +30,7 @@ from .notify.history import HistorySink
 from .notify.recommend import HistoryRecommender, Recommender
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
-from .process import Process, build_album
+from .process import Process, build_album, build_machine
 from .service import ServiceNotifier, warn_if_clock_is_unset
 
 if TYPE_CHECKING:
@@ -47,12 +47,16 @@ def main(argv: list[str] | None = None) -> int:
 def _run_command(args: Args) -> int:
     """Run a subcommand: what someone does to an install, not with one.
 
-    None of them touches a session, so none of them starts a loop, opens a
-    journal or reads a config.
+    None of them touches a session, so none of them starts a loop or opens
+    a journal.
     """
     config_path = Path(args.config)
     if args.command == "init":
         return _init(config_path)
+    if args.command == "durations-report":
+        _configure_logging(args.verbose)
+        print(asyncio.run(_durations_report(load_config(args.config))))
+        return 0
     return _service_unit(config_path)
 
 
@@ -110,9 +114,6 @@ async def _main(args: Args) -> int:
     _open_journal(config, args, started_at)
     warn_if_clock_is_unset(args.config)
 
-    if args.durations_report:
-        print(await _durations_report(config))
-        return 0
     notifier = ServiceNotifier()
     async with notifier.starting_slowly():
         collection = await _build_collection(args, config)
@@ -126,11 +127,10 @@ async def _main(args: Args) -> int:
         ),
     )
     source, recorder = _build_audio_source(args, config)
-    process = Process(
-        config,
-        source,
-        build_album(config, source, collection, identifier, event_dispatcher),
+    stack = build_album(
+        config, build_machine(config, source), collection, identifier, event_dispatcher
     )
+    process = Process(source, stack.album, block_ms=config.audio.block_ms)
 
     _install_signal_handlers(process, notifier, collection)
     return await _run_process(
@@ -148,13 +148,12 @@ def _configure_logging(verbose: bool) -> None:
 def _open_journal(config: Config, args: Args, started_at: datetime) -> None:
     """Start this process's journal (see docs/journal.md).
 
-    Without the files it renders to the terminal alone, which is all a
-    durations report wants.
+    Without the files it renders to the terminal alone.
 
     Verbosity is ignored here, because ``-v`` controls only what reaches the
     terminal while the journal keeps everything.
     """
-    if not config.journal.enabled or args.durations_report:
+    if not config.journal.enabled:
         journal.configure()
         return
     journal.start(

@@ -15,6 +15,7 @@ arrives as a :class:`SideExpectation` from the layer above.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
@@ -49,10 +50,18 @@ class TurntableTransition:
     It carries no moment of its own. Timing here is monotonic and arrives as
     a parameter, and the wall-clock instant a sink reports is stamped where
     sink vocabulary begins — so no layer reads a clock to make one of these.
+
+    ``music_since`` is the exception that proves it: a moment on the time
+    base rather than a clock reading. A transition into ``playing`` is
+    reported a debounce after the music started, and everything that anchors
+    a moment to music wants the start rather than the confirmation, so the
+    transition carries where the machine measured it. None on every other
+    transition.
     """
 
     prev: TurntableState
     next: TurntableState
+    music_since: float | None = None
 
 
 # The noise floor is what the system sounds like when nothing is playing, so it
@@ -260,7 +269,42 @@ class _MusicClock:
         self._last_at = None
 
 
-class StateMachine:
+class Turntable(ABC):
+    """This layer, as the layer above drives it.
+
+    ``step`` is what the album reads, and ``state`` is the machine's own
+    conclusion, which a replay records. The rest is forwarded from the layer
+    below: the clip identification is made from, and the lifecycle the stack
+    is opened and closed by.
+    """
+
+    state: TurntableState
+
+    @abstractmethod
+    def step(
+        self, now: float, *, expect: SideExpectation
+    ) -> TurntableTransition | None:
+        """Advance the machine by one block. Returns a transition or ``None``."""
+        ...
+
+    @abstractmethod
+    def clip(self, seconds: float) -> Clip:
+        """The last ``seconds`` of audio as a WAV, for identification."""
+        ...
+
+    @abstractmethod
+    def flush(self) -> None:
+        """Write out whatever the trace has accumulated."""
+        ...
+
+    @abstractmethod
+    def start(self) -> None: ...
+
+    @abstractmethod
+    def stop(self) -> None: ...
+
+
+class StateMachine(Turntable):
     def __init__(
         self,
         config: TurntableConfig,
@@ -272,9 +316,6 @@ class StateMachine:
         self._signal = signal
         self.state = initial
         self._state_since: float | None = None  # when the current state began
-        # When the music that put the machine in ``playing`` began, which is
-        # the debounce earlier than the transition that reports it.
-        self._music_since: float | None = None
         self._onset = _Timer()  # sustained non-silence (needle-drop debounce)
         self._quiet = _Timer()  # sustained quiet (gap/stop/idle debounces)
         # Which rule concluded the last transition, for the journal.
@@ -542,17 +583,6 @@ class StateMachine:
             return self._to(TurntableState.IDLE, now, "quiet_after_stop")
         return None
 
-    @property
-    def music_since(self) -> float | None:
-        """When the music that confirmed the current playing state began.
-
-        The machine's own conclusion, not the signal's: the transition to
-        ``playing`` is reported a debounce after the music started, and
-        everything that anchors a moment to music wants the start rather than
-        the confirmation. None in every other state.
-        """
-        return self._music_since
-
     def _state_elapsed(self, now: float) -> float:
         """How long the machine has held the current state."""
         if self._state_since is None:
@@ -592,10 +622,13 @@ class StateMachine:
         # Read before the clocks are reset below: the run of music that
         # confirmed a playing state began min_playing_music_s before this
         # moment, and nothing else records where.
-        self._music_since = (
-            self._music.onset_at if target is TurntableState.PLAYING else None
+        transition = TurntableTransition(
+            prev=self.state,
+            next=target,
+            music_since=(
+                self._music.onset_at if target is TurntableState.PLAYING else None
+            ),
         )
-        transition = TurntableTransition(prev=self.state, next=target)
         self.state = target
         self._state_since = now
         self._onset.reset()

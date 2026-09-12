@@ -11,7 +11,7 @@ uv run now-spinning                    # live capture (config.toml in this direc
 uv run now-spinning --file side-a.wav -v      # offline WAV replay
 uv run now-spinning --file side-a.wav --loop  # replay, looping the file
 uv run now-spinning --record side-a.wav       # live capture, also saved to WAV
-uv run now-spinning --durations-report        # observed vs Discogs durations
+uv run now-spinning durations-report          # observed vs Discogs durations
 scripts/journal                               # the newest session on the Pi, as a timeline
 scripts/journal --list                        # what journals the Pi has
 scripts/rematch.py <journal.jsonl>            # re-run matching over its recorded answers
@@ -662,8 +662,8 @@ docs/                # everything readme.md's "Docs" section links out to:
   skipped over played unmeasured inside it. Sides' last tracks are excluded,
   because run-out anchors under-measure fades. Cached medians fill duration-less
   tracklists on the next play as trusted durations. Where Discogs lists a
-  duration it stays authoritative, and `--durations-report` prints what to fix
-  on Discogs.
+  duration it stays authoritative, and `durations-report` prints what to fix on
+  Discogs.
 - **There is one collection interface, and everything upstream depends only on
   it** (`collection/collection.py`). `Collection` is an ABC over two
   implementations: `InMemoryCollection`, a list of releases and nothing else,

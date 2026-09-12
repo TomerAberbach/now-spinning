@@ -1,5 +1,7 @@
 """Turning states into what the sinks are told, and when a side is over."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from now_spinning.analyze.playhead import Playhead
@@ -58,7 +60,7 @@ async def reporting_from(
             IDENT,
             now=0.0,
         )
-    reporter = PlaybackReporter(events, playhead)
+    reporter = PlaybackReporter(events, playhead, wall_clock=lambda: datetime.now(UTC))
     await reporter.report(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
@@ -176,7 +178,7 @@ async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> No
         IDENT,
         now=0.0,
     )
-    reporter = PlaybackReporter(events, playhead)
+    reporter = PlaybackReporter(events, playhead, wall_clock=lambda: datetime.now(UTC))
     await reporter.report(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )

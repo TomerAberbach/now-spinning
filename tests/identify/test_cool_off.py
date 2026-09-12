@@ -35,8 +35,10 @@ def _scheduler_over(client: object) -> IdentifyScheduler:
     def clip(seconds: float) -> Clip:
         return clip_of()
 
+    config = Config()
     return IdentifyScheduler(
-        Config(),
+        config.audio,
+        config.identify,
         client,  # pyright: ignore[reportArgumentType]
         clip=clip,
         resolve=resolve,

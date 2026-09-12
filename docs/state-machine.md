@@ -314,7 +314,7 @@ Identification itself ("identify once per track, then track locally"):
   fill duration-less tracklists on the next play as trusted durations (sides'
   last tracks are never measured: run-out anchors under-measure fades; a
   same-track re-seed that moves the start anchor > 10 s distrusts the whole
-  span). `--durations-report` lists observations missing from or contradicting
+  span). `durations-report` lists observations missing from or contradicting
   Discogs.
 
 - A playhead running `max_overrun_s` past the track's expected end with no gap

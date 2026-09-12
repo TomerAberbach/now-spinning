@@ -119,9 +119,7 @@ async def test_a_finished_record_is_reported_with_what_to_play_next() -> None:
         RecordEnded(release_id=RELEASE_ID, side="B"), recommender=recommender
     )
 
-    assert ending == RecordEnded(
-        release_id=RELEASE_ID, side="B", play_next=PLAY_NEXT
-    )
+    assert ending == RecordEnded(release_id=RELEASE_ID, side="B", play_next=PLAY_NEXT)
     assert recommender.asked == [RELEASE_ID]
 
 
@@ -235,9 +233,7 @@ async def test_closing_the_dispatcher_lets_the_ending_out_first() -> None:
     assert ended(sink) == SideEnded(release_id=RELEASE_ID, side="A", fact=SIDE_FACT)
 
 
-async def test_a_lookup_that_fails_costs_the_ending_its_fact_and_nothing_else() -> (
-    None
-):
+async def test_a_lookup_that_fails_costs_the_ending_its_fact_and_nothing_else() -> None:
     """The ending still goes out, bare, rather than the failure taking the
     events behind it down with it."""
     events, sink = dispatching_through(

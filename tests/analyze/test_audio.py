@@ -10,10 +10,11 @@ from typing import Any
 import numpy as np
 
 from now_spinning import journal
-from now_spinning.analyze.audio import AudioSourceSignal, classify
+from now_spinning.analyze.audio import AudioSourceSignal, classify, coarsen_after_s
 from now_spinning.audio import Pcm
 from now_spinning.audio.capture import AudioSource
 from now_spinning.config import Config, TurntableConfig
+from now_spinning.process import build_signal
 
 DT = 0.1  # 100 ms analysis frames
 
@@ -50,7 +51,7 @@ def trace(journal_file: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
     def traced_level(frame: Pcm, rate: int) -> float:
         return current["level"]
 
-    signal = AudioSourceSignal(Config(), _Blocks(), measure=traced_level)
+    signal = build_signal(Config(), _Blocks(), measure=traced_level)
     for tick, level in enumerate(levels):
         current["level"] = level
         signal.observe(tick * DT, learning=False)
@@ -88,7 +89,7 @@ def test_a_seeded_floor_classifies_the_first_block_it_ever_sees() -> None:
     def traced_level(frame: Pcm, rate: int) -> float:
         return -83.0
 
-    signal = AudioSourceSignal(
+    signal = build_signal(
         Config(), _Blocks(), measure=traced_level, noise_floor_dbfs=-95.0
     )
 
@@ -170,7 +171,7 @@ def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over(
 def _coarsen_blocks() -> int:
     """Blocks of quiet before the trace coarsens, at the default block_ms."""
     config = Config()
-    after = AudioSourceSignal(config, _Blocks()).coarsen_after_s
+    after = coarsen_after_s(config.turntable)
     return round(after * 1000 / config.audio.block_ms)
 
 
@@ -198,7 +199,7 @@ def journaled_dropped_blocks(journal_file: Path) -> list[dict[str, Any]]:
 
 
 def observing_signal(source: _Blocks) -> AudioSourceSignal:
-    return AudioSourceSignal(Config(), source)
+    return build_signal(Config(), source)
 
 
 def test_dropped_blocks_are_journaled_as_the_count_grows(journal_file: Path) -> None:

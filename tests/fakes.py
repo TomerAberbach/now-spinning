@@ -19,26 +19,22 @@ import httpx2
 import numpy as np
 
 from now_spinning.analyze.album import Album
-from now_spinning.analyze.audio import AudioSignal, AudioSourceSignal
 from now_spinning.analyze.playhead import Playhead
 from now_spinning.analyze.rematch import HeldIdentification
-from now_spinning.analyze.report import PlaybackReporter
-from now_spinning.analyze.resolve import collection_resolver
 from now_spinning.analyze.scheduler import IdentifyScheduler
-from now_spinning.analyze.spans import DurationObserver
 from now_spinning.analyze.turntable import (
     SideExpectation,
-    StateMachine,
+    Turntable,
     TurntableState,
     TurntableTransition,
 )
 from now_spinning.audio import Pcm
 from now_spinning.audio.capture import AudioSource
-from now_spinning.audio.clips import Clip, ClipMeasurement
+from now_spinning.audio.clips import Clip, ClipMeasurement, build_clip
 from now_spinning.collection.collection import InMemoryCollection, Match, Matches
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.release import TrackRef
-from now_spinning.config import Config, IdentifyConfig, TurntableConfig
+from now_spinning.config import Config, IdentifyConfig
 from now_spinning.generation import SessionGeneration
 from now_spinning.identify.acrcloud import AcrClient
 from now_spinning.identify.identification import (
@@ -55,6 +51,7 @@ from now_spinning.playback import (
     PlaybackEvent,
     TrackIdentified,
 )
+from now_spinning.process import build_album
 
 
 class FakeSink(EventSink):
@@ -179,18 +176,26 @@ class SilentSource(AudioSource):
         return np.zeros((10, self.channels), dtype=np.int16)
 
 
-class ScriptedMachine(StateMachine):
-    """A state machine whose transitions the test queues rather than measures.
+class ScriptedMachine(Turntable):
+    """A turntable whose transitions the test queues rather than measures.
 
     What the rules conclude from a signal is covered in test_turntable.py.
     What an album test needs is a chosen transition at a chosen moment, so
     the album can be driven through its own :meth:`Album.step`.
+
+    ``source`` is where a clip comes from and what the lifecycle reaches,
+    for a test about either. Without one a clip is a healthy stand-in.
     """
 
-    def __init__(self, config: TurntableConfig, signal: AudioSignal):
-        super().__init__(config, signal)
-        self._queued: deque[tuple[TurntableTransition, float | None]] = deque()
-        self._onset: float | None = None
+    def __init__(
+        self,
+        *,
+        initial: TurntableState = TurntableState.IDLE,
+        source: AudioSource | None = None,
+    ):
+        self.state = initial
+        self._source = source
+        self._queued: deque[TurntableTransition] = deque()
 
     def emit(
         self,
@@ -205,21 +210,32 @@ class ScriptedMachine(StateMachine):
         debounce before a transition into ``playing``, which a caller gives
         where it is what the test is about.
         """
-        self._queued.append((TurntableTransition(before, after), music_since))
-
-    @property
-    def music_since(self) -> float | None:
-        return self._onset
+        self._queued.append(TurntableTransition(before, after, music_since))
 
     def step(
         self, now: float, *, expect: SideExpectation | None = None
     ) -> TurntableTransition | None:
         if not self._queued:
             return None
-        transition, onset = self._queued.popleft()
+        transition = self._queued.popleft()
         self.state = transition.next
-        self._onset = onset if transition.next is TurntableState.PLAYING else None
         return transition
+
+    def clip(self, seconds: float) -> Clip:
+        if self._source is None:
+            return clip_of()
+        return build_clip(self._source, seconds=seconds)
+
+    def flush(self) -> None:
+        pass
+
+    def start(self) -> None:
+        if self._source is not None:
+            self._source.start()
+
+    def stop(self) -> None:
+        if self._source is not None:
+            self._source.stop()
 
 
 class FakeIdentifier(Identifier):
@@ -340,8 +356,9 @@ def album(
 ) -> AlbumUnderTest:
     """Compose an album from stubs, keeping every piece.
 
-    Mirrors ``process.build_album``, but built out rather than called, because
-    what a test needs is the collaborators and not just the album.
+    Composed by ``process.build_album`` itself, over a scripted turntable,
+    so what a test drives is the production wiring and not a second one
+    that resembles it.
     """
     if events is None:
         events, sink = dispatcher_with_sink()
@@ -350,37 +367,22 @@ def album(
     collection = collection or FakeCollection(match, durations)
     identifier = identifier or FakeIdentifier(ident)
     source = source or FakeSource()
-    machine = ScriptedMachine(config.turntable, AudioSourceSignal(config, source))
-    playhead = Playhead()
-    generation = SessionGeneration()
-    resolve = collection_resolver(collection, config)
-    identify = IdentifyScheduler(
-        config,
-        identifier,
-        clip=machine.clip,
-        resolve=resolve,
-        generation=generation,
-    )
-    held = HeldIdentification(collection, resolve=resolve, generation=generation)
-    album = Album(
+    machine = ScriptedMachine(source=source)
+    stack = build_album(
         config,
         machine,
-        playhead,
-        identify,
-        held,
-        DurationObserver(collection),
-        PlaybackReporter(events, playhead, wall_clock=wall_clock)
-        if wall_clock is not None
-        else PlaybackReporter(events, playhead),
-        generation,
+        collection,
+        identifier,
+        events,
+        **({} if wall_clock is None else {"wall_clock": wall_clock}),
     )
     return AlbumUnderTest(
-        album=album,
+        album=stack.album,
         machine=machine,
-        playhead=playhead,
-        identify=identify,
-        held=held,
-        generation=generation,
+        playhead=stack.playhead,
+        identify=stack.identify,
+        held=stack.held,
+        generation=stack.generation,
         collection=collection,
         identifier=identifier,
         source=source,

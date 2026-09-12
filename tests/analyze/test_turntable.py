@@ -99,25 +99,31 @@ class Turntable:
         )
 
 
-def drive(
+def drive_transitions(
     machine: Turntable,
     segments: Sequence[tuple[float, float, bool]],
     floor: float | None = FLOOR,
-) -> list[TurntableState]:
-    """Feed (level, seconds, at_end_of_side) segments; collect transitions.
-
-    Returns the target states the machine entered, in order.
-    """
-    transitions: list[TurntableState] = []
+) -> list[TurntableTransition]:
+    """Feed (level, seconds, at_end_of_side) segments; collect transitions."""
+    transitions: list[TurntableTransition] = []
     t = 0.0
     for level, seconds, at_end in segments:
         steps = max(1, round(seconds / DT))
         for _ in range(steps):
             transition = machine.step(level, floor, t, at_end_of_side=at_end)
             if transition is not None:
-                transitions.append(transition.next)
+                transitions.append(transition)
             t += DT
     return transitions
+
+
+def drive(
+    machine: Turntable,
+    segments: Sequence[tuple[float, float, bool]],
+    floor: float | None = FLOOR,
+) -> list[TurntableState]:
+    """Like :func:`drive_transitions`, keeping the states entered, in order."""
+    return [t.next for t in drive_transitions(machine, segments, floor)]
 
 
 def test_full_session_transition_order() -> None:
@@ -540,17 +546,23 @@ def test_music_since_is_the_attack_not_the_confirmation() -> None:
         t += DT
 
     assert machine.state is TurntableState.PLAYING
-    assert machine.machine.music_since == pytest.approx(attack)
+    assert transition.music_since == pytest.approx(attack)
     # Which is the debounce earlier than the moment the machine concluded it.
     assert t - DT - attack >= TurntableConfig().min_playing_music_s
 
 
-def test_music_since_is_absent_outside_playing() -> None:
+def test_only_a_transition_into_playing_carries_where_the_music_began() -> None:
     machine = Turntable(TurntableConfig())
 
-    assert machine.machine.music_since is None
-    drive(machine, [(LEAD_IN, 0.8, False), (MUSIC, 2.0, False)])
-    assert machine.machine.music_since is not None
-    drive(machine, [(SILENCE, 30.0, False)])
+    transitions = drive_transitions(
+        machine, [(LEAD_IN, 0.8, False), (MUSIC, 2.0, False), (SILENCE, 30.0, False)]
+    )
+
     assert machine.state is TurntableState.IDLE
-    assert machine.machine.music_since is None
+    assert [(t.next, t.music_since is not None) for t in transitions] == [
+        (TurntableState.NEEDLE_DOWN, False),
+        (TurntableState.PLAYING, True),
+        (TurntableState.SILENCE, False),
+        (TurntableState.STOPPED, False),
+        (TurntableState.IDLE, False),
+    ]

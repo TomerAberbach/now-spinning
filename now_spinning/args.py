@@ -14,7 +14,6 @@ class Args:
     file: str | None = None
     loop: bool = False
     record: str | None = None
-    durations_report: bool = False
     verbose: bool = False
 
 
@@ -33,12 +32,6 @@ def parse_args(argv: list[str] | None = None) -> Args:
         help="Also save the live capture to a WAV file (for offline replay/debugging)",
     )
     parser.add_argument(
-        "--durations-report",
-        action="store_true",
-        help="Print observed track durations that are missing from or "
-        "contradict Discogs, then exit",
-    )
-    parser.add_argument(
         "-v", "--verbose", action="store_true", help="Enable debug logging"
     )
 
@@ -53,6 +46,14 @@ def parse_args(argv: list[str] | None = None) -> Args:
         commands.add_parser(
             "service-unit",
             help="Print a systemd unit that runs this install, then exit",
+        ),
+        default=argparse.SUPPRESS,
+    )
+    _add_config_argument(
+        commands.add_parser(
+            "durations-report",
+            help="Print observed track durations that are missing from or "
+            "contradict Discogs, then exit",
         ),
         default=argparse.SUPPRESS,
     )
@@ -82,7 +83,6 @@ def _reject_session_flags(parser: argparse.ArgumentParser, args: Args) -> None:
             ("--file", args.file),
             ("--loop", args.loop),
             ("--record", args.record),
-            ("--durations-report", args.durations_report),
         )
         if value
     ]
