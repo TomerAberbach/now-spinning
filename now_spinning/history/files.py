@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from ..files import fsync_directory, replace_durably
+from ..files import moment as moment
 
 SCHEMA = 1
 
@@ -71,12 +72,3 @@ def lines(directory: Path) -> Iterator[dict[str, Any]]:
                 continue
             if isinstance(line, dict):
                 yield line
-
-
-def moment(value: Any) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        return None

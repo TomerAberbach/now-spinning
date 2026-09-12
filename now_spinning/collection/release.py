@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from ..files import as_array
+from ..files import as_array, moment
 from ..journal.entries import CollectionRelease
 
 _SIDE_RE = re.compile(r"^([A-Za-z]+)")
@@ -86,12 +86,7 @@ class Release:
 
     @property
     def added_at(self) -> datetime | None:
-        if self.date_added is None:
-            return None
-        try:
-            return datetime.fromisoformat(self.date_added)
-        except ValueError:
-            return None
+        return moment(self.date_added)
 
     @property
     def sides(self) -> tuple[str, ...]:
@@ -130,59 +125,47 @@ def by_id(releases: Iterable[Release], release_id: int) -> Release | None:
     )
 
 
-def _track_fields(track: Track) -> dict[str, Any]:
-    return {
-        "position": track.position,
-        "title": track.title,
-        "duration_ms": track.duration_ms,
-        "artists": list(track.artists),
-    }
-
-
-def _track_from(fields: dict[str, Any], *, credits: tuple[Credit, ...] = ()) -> Track:
+def _track_from(fields: dict[str, Any]) -> Track:
     return Track(
         position=fields["position"],
         title=fields["title"],
         duration_ms=fields["duration_ms"],
         artists=tuple(fields.get("artists") or ()),
-        credits=credits,
+        credits=_credits_from_cached(fields.get("credits")),
     )
 
 
+# The journal entry is the cache document less the fields the journal has no
+# use for, in the key order each format was first written in.
+_ENTRY_FIELDS = (
+    "discogs_id",
+    "artist",
+    "title",
+    "cover_image",
+    "genres",
+    "styles",
+    "date_added",
+    "rating",
+)
+_ENTRY_TRACK_FIELDS = ("position", "side", "index", "title", "duration_ms", "artists")
+
+
 def as_entry(release: Release) -> dict[str, Any]:
+    cached = as_cached(release)
     return {
-        "discogs_id": release.discogs_id,
-        "artist": release.artist,
-        "title": release.title,
+        **{name: cached[name] for name in _ENTRY_FIELDS},
+        # An entry holds tuples where the cache document holds lists.
+        "genres": tuple(cached["genres"]),
+        "styles": tuple(cached["styles"]),
         "tracklist": tuple(
-            {
-                "position": track.position,
-                "side": track.side,
-                "index": track.index,
-                **_track_fields(track),
-            }
-            for track in release.tracks
+            {name: track[name] for name in _ENTRY_TRACK_FIELDS}
+            for track in cached["tracks"]
         ),
-        "cover_image": release.cover_image,
-        "genres": release.genres,
-        "styles": release.styles,
-        "date_added": release.date_added,
-        "rating": release.rating,
     }
 
 
 def from_entry(entry: dict[str, Any]) -> Release:
-    return Release(
-        discogs_id=entry["discogs_id"],
-        title=entry["title"],
-        artist=entry["artist"],
-        tracks=tuple(_track_from(track) for track in entry["tracklist"]),
-        cover_image=entry.get("cover_image"),
-        genres=tuple(entry.get("genres") or ()),
-        styles=tuple(entry.get("styles") or ()),
-        date_added=entry.get("date_added"),
-        rating=entry.get("rating"),
-    )
+    return from_cached({**entry, "tracks": entry["tracklist"]})
 
 
 def release_of(entry: CollectionRelease) -> Release:
@@ -196,7 +179,10 @@ def as_cached(release: Release) -> dict[str, Any]:
         "artist": release.artist,
         "tracks": [
             {
-                **_track_fields(track),
+                "position": track.position,
+                "title": track.title,
+                "duration_ms": track.duration_ms,
+                "artists": list(track.artists),
                 "credits": [asdict(credit) for credit in track.credits],
                 "index": track.index,
                 "side": track.side,
@@ -230,17 +216,11 @@ def _credits_from_cached(listed: Any) -> tuple[Credit, ...]:
 def from_cached(cached: dict[str, Any]) -> Release:
     """A field the entry lacks is its default, so a cache written before the
     field existed still loads."""
-    tracks = tuple(
-        _track_from(
-            cached_track, credits=_credits_from_cached(cached_track.get("credits"))
-        )
-        for cached_track in cached["tracks"]
-    )
     return Release(
         discogs_id=cached["discogs_id"],
         title=cached["title"],
         artist=cached["artist"],
-        tracks=tracks,
+        tracks=tuple(_track_from(cached_track) for cached_track in cached["tracks"]),
         cover_image=cached.get("cover_image"),
         genres=tuple(cached.get("genres") or ()),
         styles=tuple(cached.get("styles") or ()),

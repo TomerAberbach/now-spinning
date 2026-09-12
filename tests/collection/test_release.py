@@ -1,4 +1,6 @@
-from dataclasses import fields
+import json
+from dataclasses import asdict, fields
+from typing import Any
 
 from now_spinning.collection.release import (
     Company,
@@ -10,7 +12,9 @@ from now_spinning.collection.release import (
     from_cached,
     from_entry,
     parse_side,
+    release_of,
 )
+from now_spinning.journal.entries import CollectionRelease
 
 
 def test_parse_side_letter_positions() -> None:
@@ -90,3 +94,104 @@ def test_the_journal_codec_round_trips_what_a_journal_records() -> None:
         ("Prog Rock",),
         5,
     )
+
+
+# Both documents as they were first written, key order included, so a cache
+# or a journal already on disk still reads and re-serializes the same.
+CACHED: dict[str, Any] = {
+    "discogs_id": 123456,
+    "title": "The Dark Side of the Moon",
+    "artist": "Pink Floyd",
+    "tracks": [
+        {
+            "position": "A1",
+            "title": "Speak to Me",
+            "duration_ms": 67000,
+            "artists": ["Nick Mason"],
+            "credits": [{"name": "Nick Mason", "role": "Tape", "uncredited": True}],
+            "index": 1,
+            "side": "A",
+        },
+        {
+            "position": "B1",
+            "title": "Money",
+            "duration_ms": 382000,
+            "artists": [],
+            "credits": [],
+            "index": 2,
+            "side": "B",
+        },
+    ],
+    "cover_image": "https://example.invalid/cover.jpg",
+    "genres": ["Rock"],
+    "styles": ["Prog Rock"],
+    "date_added": "2025-12-31T17:54:39+00:00",
+    "rating": 5,
+    "year": 2016,
+    "original_year": 1973,
+    "country": "UK",
+    "companies": [{"discogs_id": 7, "name": "EMI", "role": "Pressed By"}],
+    "credits": [{"name": "Alan Parsons", "role": "Engineer", "uncredited": False}],
+}
+
+ENTRY: dict[str, Any] = {
+    "discogs_id": 123456,
+    "artist": "Pink Floyd",
+    "title": "The Dark Side of the Moon",
+    "tracklist": [
+        {
+            "position": "A1",
+            "side": "A",
+            "index": 1,
+            "title": "Speak to Me",
+            "duration_ms": 67000,
+            "artists": ["Nick Mason"],
+        },
+        {
+            "position": "B1",
+            "side": "B",
+            "index": 2,
+            "title": "Money",
+            "duration_ms": 382000,
+            "artists": [],
+        },
+    ],
+    "cover_image": "https://example.invalid/cover.jpg",
+    "genres": ["Rock"],
+    "styles": ["Prog Rock"],
+    "date_added": "2025-12-31T17:54:39+00:00",
+    "rating": 5,
+}
+
+
+def test_the_cache_document_is_written_as_it_always_was() -> None:
+    assert json.dumps(as_cached(_release_with_every_field())) == json.dumps(CACHED)
+
+
+def test_the_cache_document_on_disk_reads_and_rewrites_the_same() -> None:
+    assert as_cached(from_cached(json.loads(json.dumps(CACHED)))) == CACHED
+
+
+def test_the_journal_entry_is_written_as_it_always_was() -> None:
+    entry = CollectionRelease(**as_entry(_release_with_every_field()))
+
+    assert json.dumps(asdict(entry)) == json.dumps(ENTRY)
+    assert entry.genres == ("Rock",)
+
+
+def test_the_journal_entry_on_disk_reads_and_rewrites_the_same() -> None:
+    read = release_of(CollectionRelease(**json.loads(json.dumps(ENTRY))))
+
+    rewritten = asdict(CollectionRelease(**as_entry(read)))
+
+    assert json.dumps(rewritten) == json.dumps(ENTRY)
+
+
+def test_a_release_read_from_a_journal_has_only_what_the_journal_holds() -> None:
+    release = _release_with_every_field()
+
+    read = from_entry(as_entry(release))
+
+    assert read.tracks[0].credits == ()
+    assert (read.year, read.companies, read.credits) == (None, (), ())
+    assert read.added_at == release.added_at
