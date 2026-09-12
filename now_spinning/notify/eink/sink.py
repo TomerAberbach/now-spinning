@@ -36,7 +36,7 @@ from ...config import EinkConfig
 from ...journal import entries
 from ...playback import PlaybackEnded, PlaybackEvent, TrackIdentified
 from ...thread import to_thread
-from ..sinks import EventSink
+from ..sinks import STOP_DEADLINE_S, EventSink
 from .display import Display, RotatedDisplay, WaveshareDisplay
 from .render import Frame, Renderer
 from .screen import (
@@ -306,7 +306,7 @@ class EinkSink(EventSink):
         self._awake_since = self._clock()
         self._worker = asyncio.create_task(self._run(), name="eink-display")
 
-    async def stop(self, *, timeout: float = 30.0) -> None:
+    async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
         panel_is_ours = True
         if self._worker is not None:
             # Ask the worker to finish rather than cancelling it outright: a
@@ -316,13 +316,13 @@ class EinkSink(EventSink):
             self._stopping.set()
             self._wake.set()
             try:
-                await asyncio.wait_for(self._worker, timeout)
+                await asyncio.wait_for(self._worker, deadline_s)
             except TimeoutError:
                 # The refresh outlasted the grace, and cancelling the await
                 # left it writing. Leave the panel showing whatever that
                 # refresh ends up drawing rather than closing across it.
                 panel_is_ours = False
-                journal.write(entries.EinkCloseSkipped(waited_s=timeout))
+                journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
             except Exception:
                 pass  # the worker was already dead; the panel is ours
             self._worker = None

@@ -1385,7 +1385,7 @@ async def test_a_refresh_outlasting_the_grace_leaves_the_panel_unclosed() -> Non
     try:
         await sink.handle(playing_event())
         assert await _wait(display.refreshing.is_set)
-        await sink.stop(timeout=0.01)
+        await sink.stop(deadline_s=0.01)
 
         # Cancelling the wait abandons the refresh rather than stopping it, and
         # the closing flush drives the same panel: closing now would put a

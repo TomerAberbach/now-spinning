@@ -67,7 +67,7 @@ class UnstartableSink(CapturingSink):
     async def start(self) -> None:
         raise RuntimeError("no panel on the bus")
 
-    async def stop(self) -> None:
+    async def stop(self, *, deadline_s: float = 0.0) -> None:
         self.stopped = True
 
 

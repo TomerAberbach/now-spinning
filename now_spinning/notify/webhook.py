@@ -30,7 +30,7 @@ from ..playback import (
     TrackEnded,
     TrackIdentified,
 )
-from .sinks import EventSink
+from .sinks import STOP_DEADLINE_S, EventSink
 
 
 def _event_object(event: PlaybackEvent) -> dict[str, Any]:
@@ -118,13 +118,13 @@ class WebhookSink(EventSink):
             return
         self._worker = asyncio.create_task(self._run(), name="webhook-notifier")
 
-    async def stop(self, *, timeout: float = 5.0) -> None:
+    async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
         # Give the worker a bounded grace period to flush queued payloads
         # before cancelling it. queue.join() cannot time out and would wait
         # out the full backoff, so wait on it with a deadline instead.
         if self._worker is not None:
             try:
-                await asyncio.wait_for(self._queue.join(), timeout)
+                await asyncio.wait_for(self._queue.join(), deadline_s)
             except TimeoutError:
                 pass
         if self._worker is not None:

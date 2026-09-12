@@ -38,7 +38,7 @@ from ...playback import (
     TrackIdentified,
     TrackStarted,
 )
-from ..sinks import EventSink
+from ..sinks import STOP_DEADLINE_S, EventSink
 from .files import SCHEMA, append, replace_line, stamp
 
 
@@ -179,7 +179,7 @@ class HistorySink(EventSink):
         # of one example write the same history.
         self._latest: datetime | None = None
 
-    async def stop(self) -> None:
+    async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
         """Write down the side still playing, rather than losing it.
 
         A restart mid-side is ordinary, a deploy or a reboot, and the record

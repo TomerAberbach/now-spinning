@@ -44,6 +44,12 @@ from ..playback import (
     TrackIdentified,
 )
 
+# How long the sinks are given, together, to finish what they had in flight
+# when the session closes. One budget rather than one per sink, because the
+# service manager's stop timeout is one number and what it bounds is the
+# whole shutdown.
+STOP_DEADLINE_S = 30.0
+
 
 class EventSink(ABC):
     """A destination for playback events.
@@ -54,10 +60,18 @@ class EventSink(ABC):
     """
 
     async def start(self) -> None:  # noqa: B027
-        """Open whatever this sink delivers through."""
+        """Open whatever this sink delivers through.
 
-    async def stop(self) -> None:  # noqa: B027
-        """Close it, and finish what it had in flight."""
+        Raise where it cannot be opened: the dispatcher then leaves this sink
+        out rather than handing it events it has nothing to deliver through.
+        """
+
+    async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:  # noqa: B027
+        """Close it, finishing what it had in flight within ``deadline_s``.
+
+        A sink whose work outlasts the deadline abandons it rather than
+        holding the shutdown, which the service manager would end anyway.
+        """
 
     @abstractmethod
     async def handle(self, event: PlaybackEvent) -> None:
@@ -91,9 +105,16 @@ class Enricher(ABC):
 class EventDispatcher(EventOutlet):
     """Fans events out to sinks, isolating each from the others' failures."""
 
-    def __init__(self, sinks: Sequence[EventSink], *, enrich: Enricher | None = None):
+    def __init__(
+        self,
+        sinks: Sequence[EventSink],
+        *,
+        enrich: Enricher | None = None,
+        stop_deadline_s: float = STOP_DEADLINE_S,
+    ):
         self._sinks = list(sinks)
         self._enrich = enrich
+        self._stop_deadline_s = stop_deadline_s
         # The sinks that opened, in the order they did, so the exit closes
         # those and only those. A sink whose start raised owns nothing to
         # release, and asking it to close something it never opened is how a
@@ -131,12 +152,16 @@ class EventDispatcher(EventOutlet):
         traceback: TracebackType | None,
     ) -> None:
         await self.drain()
-        while self._opened:
-            sink = self._opened.pop()
-            try:
-                await sink.stop()
-            except Exception as error:
-                self._failed(sink, "stop", error)
+        # Together, under one deadline: one after another, each with a grace
+        # of its own, adds up to a shutdown nobody budgeted for.
+        opened, self._opened = self._opened, []
+        await asyncio.gather(*(self._stop(sink) for sink in opened))
+
+    async def _stop(self, sink: EventSink) -> None:
+        try:
+            await sink.stop(deadline_s=self._stop_deadline_s)
+        except Exception as error:
+            self._failed(sink, "stop", error)
 
     async def dispatch(self, event: PlaybackEvent) -> None:
         enrich = self._enrich
