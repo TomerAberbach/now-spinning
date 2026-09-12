@@ -464,25 +464,25 @@ docs/                # everything readme.md's "Docs" section links out to:
   threshold decision by a block.
 - **Identification is a peer, not a layer** (`analyze/scheduler.py`). It
   requires PCM rather than states, so it is beside the stack, holding the clip
-  it was forwarded. It contains nothing about what a collection is: the caller
-  supplies `resolve` and the schedule is generic over whatever that produces, so
-  `identify/` names `collection/` nowhere. The fuzzy match still happens inside
-  the identify task, off the loop, without Discogs entering the layering. **The
-  identifier says how a call ended, and the schedule decides what that costs**
-  (`identify/identification.py`): `Matched`, `NoMatch`, `ClipUnusable`,
-  `Refused` or `Unreachable`. One `None` for all five is what let attempts leak
-  — an attempt counted for a call that reached no fingerprint leaves the track
-  unidentified once the refusal lifts — and what forced the rule to be enforced
-  half in the client and half in a pre-check that could not see it. A refusal
-  costs no attempt and releases whatever the album was withholding, because
-  nothing is arbitrating for as long as it lasts. The client keeps its own
-  cool-off deadline even so: a refusal reaches the schedule as an answer, and an
-  answer can be dropped by a gap or a needle drop, but the client has still been
-  told no. **What the album does to the schedule is one call per intent**:
-  `interrupt` keeps the attempt count, `abandon` discards it, `aclose` waits for
-  the call to stop. Each replaced a pair whose order was load-bearing and
-  unstated — dropping the call is what counts the attempt, so suspending first
-  forgot it.
+  it was forwarded. The caller supplies `resolve`, where identification meets
+  the collection (`analyze/resolve.py`), and the schedule carries what it
+  produced without reading it, so `identify/` names `collection/` nowhere. The
+  fuzzy match still happens inside the identify task, off the loop, without
+  Discogs entering the layering. **The identifier says how a call ended, and the
+  schedule decides what that costs** (`identify/identification.py`): `Matched`,
+  `NoMatch`, `ClipUnusable`, `Refused` or `Unreachable`. One `None` for all five
+  is what let attempts leak — an attempt counted for a call that reached no
+  fingerprint leaves the track unidentified once the refusal lifts — and what
+  forced the rule to be enforced half in the client and half in a pre-check that
+  could not see it. A refusal costs no attempt and releases whatever the album
+  was withholding, because nothing is arbitrating for as long as it lasts. The
+  client keeps its own cool-off deadline even so: a refusal reaches the schedule
+  as an answer, and an answer can be dropped by a gap or a needle drop, but the
+  client has still been told no. **What the album does to the schedule is one
+  call per intent**: `interrupt` keeps the attempt count, `abandon` discards it,
+  `aclose` waits for the call to stop. Each replaced a pair whose order was
+  load-bearing and unstated — dropping the call is what counts the attempt, so
+  suspending first forgot it.
 - **No layer reads the clock. `now` is always a parameter.** The examples replay
   on a virtual clock injected at `Process.step`, so a layer object calling
   `time.monotonic()` itself silently produces plausible, wrong example output

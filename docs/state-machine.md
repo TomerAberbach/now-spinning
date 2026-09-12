@@ -327,8 +327,13 @@ Identification itself ("identify once per track, then track locally"):
   past. If the record turns up, the seed comes from that held identification
   rather than from another ACR call, while the side is still playing. Looking
   again is the same fuzzy match, so it goes out to a thread and lands in a later
-  step under the same staleness rules as an identify. The identification is
-  dropped once anything else matches or playback leaves `playing`.
+  step under the same staleness rules as an identify, and what comes back is
+  judged and anchored exactly as the first answer would have been: the same
+  confidence bars, the same reach from the playhead, and the track's start at
+  the moment the clip was taken rather than the step the second look landed on.
+  The identification is dropped once the session's generation moves: another
+  answer seeded the playhead, or playback returned to idle. An inter-track gap
+  keeps it.
 
 - "Nothing matched" and "the service is refusing the client" both arrive as a
   status code in a 200 response, and only the first is a normal part of playing

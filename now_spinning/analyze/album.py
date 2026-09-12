@@ -2,13 +2,12 @@
 
 Reads the playback states layer 2 produces as a record being played: which
 track, where the needle is in it, and which of those changes are worth
-reporting. What is here is the deciding — a gap held until a resume proves it
-real, a run-out held until it survives its window, whether the playhead has
-overrun its track — composed over the pieces that hold what a decision needs:
-whether an answer stands (``acceptance``), the track being timed
-(``spans``), the identification waiting on a collection (``rematch``), and
-what the sinks have been told (``announce``). Drives layer 2, handing it the
-side geometry it cannot determine itself.
+reporting. What is here is the sequencing of decisions, composed over the
+pieces that each hold one: whether an answer stands (``acceptance``), the
+gap and the run-out held until what follows settles them (``holds``), the
+track being timed (``spans``), the identification waiting on a collection
+(``rematch``), and what the sinks have been told (``report``). Drives layer
+2, handing it the side geometry it cannot determine itself.
 
 Everything offloaded follows the same four rules, because the session moves
 while the work runs: the coroutine closes over copies, anything compared
@@ -19,7 +18,6 @@ result is allowed to land.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import Self
 
@@ -31,6 +29,7 @@ from ..generation import SessionGeneration
 from ..identify.identification import Identification
 from ..journal import entries
 from .acceptance import Accepted, NotInCollection, Rejected, verdict_for
+from .holds import GapHold, RunOutHold
 from .playhead import GapProven, Playhead, QuietWindow, Resume, Seeded
 from .rematch import HeldIdentification
 from .report import Observation, PlaybackReporter
@@ -50,39 +49,11 @@ from .turntable import (
     TurntableTransition,
 )
 
-# A run_out_groove must survive this long before it is announced: a last
-# track's quiet fade can blip into run-out and right back (real blips revert
-# within ~6 s), while a genuine run-out persists until the needle lifts
-# (16 s+ across recorded sessions).
-_RUN_OUT_CONFIRM_S = 12.0
-
 # Identify attempts a held gap waits through for its arbitration before going
 # out anyway. Identification keeps trying past this, but the events cannot be
 # withheld for every remaining attempt: a webhook minutes late is worse than
 # one a later match corrects.
 _ARBITRATION_MAX_ATTEMPTS = 3
-
-
-@dataclass
-class _HeldGap:
-    """A gap held back until it proves real.
-
-    Quiet passages can misread as gaps, and if the same track resumes, neither
-    the gap nor the resume goes to the sinks.
-    """
-
-    observed: Observation
-    # The resume held with the gap when local tracking can't judge it, for
-    # the identification to arbitrate.
-    resume: Observation | None = None
-    # An identification the hold paused, until the gap proves real (drop it)
-    # or spurious (resume it).
-    interrupted: PendingIdentify | None = None
-
-    def take_interrupted(self) -> PendingIdentify | None:
-        """Take the paused identification off the hold, if it paused one."""
-        interrupted, self.interrupted = self.interrupted, None
-        return interrupted
 
 
 class Album:
@@ -104,10 +75,8 @@ class Album:
         self._held_identification = held_identification
         self._durations = durations
         self._reporter = reporter
-        self._pending_gap: _HeldGap | None = None
-        # A run-out held until it survives its confirmation window. A
-        # reversion to playing within it was a quiet fade, not the run-out.
-        self._pending_run_out: Observation | None = None
+        self._gaps = GapHold(reporter)
+        self._run_outs = RunOutHold()
         # The quiet music is currently in, and the last one it came back
         # from. A seed is measured against the second, because a fingerprint
         # offset measured against another edit puts a track's start before the
@@ -279,14 +248,14 @@ class Album:
             case Retrying(attempts=attempts):
                 # Still arbitrating, but not for every remaining attempt.
                 if attempts >= _ARBITRATION_MAX_ATTEMPTS:
-                    await self._flush_pending_gap(now)
+                    await self._gaps.flush(now)
             case GaveUp():
                 # Nothing more is coming about this track at all.
                 journal.unidentified()
-                await self._flush_pending_gap(now)
+                await self._gaps.flush(now)
             case Waiting():
                 # None for a long while; the events cannot wait it out.
-                await self._flush_pending_gap(now)
+                await self._gaps.flush(now)
             case None:
                 pass
 
@@ -335,7 +304,7 @@ class Album:
             # A needle went down on something. Hold the journal until an
             # identification determines whether it is the next side of the
             # record the open file already holds, or a different record.
-            journal.playback_began(now)
+            journal.playback_began()
 
         if target is TurntableState.PLAYING:
             # Music is back. Any identification still carrying a due time from
@@ -366,7 +335,7 @@ class Album:
             return
 
         # Any other transition means a held gap was real, so emit it first.
-        await self._flush_pending_gap(now)
+        await self._gaps.flush(now)
         if target is TurntableState.PLAYING:
             # Fresh needle drop / side flip: identify once music is captured.
             self._identify.schedule(now, "needle_down")
@@ -408,48 +377,43 @@ class Album:
     # -- held gaps -------------------------------------------------------------
 
     def _hold_gap(self, transition: TurntableTransition, now: float) -> None:
-        """Withhold a gap until a resume settles whether it was real."""
-        if self._pending_gap is not None:
-            # Quiet again while a held gap is being arbitrated: the brief
-            # music burst wasn't worth reporting, so the new quiet
-            # continues the original held gap. The arbitrating
-            # identification keeps its schedule, or a very quiet next
-            # track (each flap re-deferring it) could starve it forever.
-            self._pending_gap.resume = None
-            journal.write(entries.GapContinued())
+        """Withhold a gap until a resume settles whether it was real.
+
+        An in-flight identification pauses with the gap, since a real gap
+        makes the clip stale and a spurious one resumes it against fresh
+        audio. An identification already on the network sent pre-gap audio
+        and cannot be paused with the rest. Drop it, and count the attempt,
+        because the call went out. A spurious gap resumes the schedule
+        against fresh audio, on whatever attempts remain.
+        """
+        if not self._gaps.holding:
+            self._quiet_since = now
+            self._gaps.hold(
+                self._reporter.observe(transition, now),
+                interrupted=self._identify.interrupt("gap"),
+            )
             return
-        # An in-flight identification pauses with the gap, since a real gap
-        # makes the clip stale and a spurious one resumes it against fresh
-        # audio. An identification already on the network sent pre-gap
-        # audio and cannot be paused with the rest. Drop it, and count the
-        # attempt, because the call went out. A spurious gap resumes the
-        # schedule against fresh audio, on whatever attempts remain.
-        self._quiet_since = now
-        self._pending_gap = _HeldGap(
-            observed=self._reporter.observe(transition, now),
-            interrupted=self._identify.interrupt("gap"),
-        )
-        journal.write(entries.GapHeld())
+        self._gaps.hold(self._reporter.observe(transition, now), interrupted=None)
 
     async def _resume_from_gap(
         self, transition: TurntableTransition, now: float
     ) -> None:
         """Music again after quiet: suppress the held gap, hold it for
         arbitration, or let it and the resume out."""
-        gap = self._pending_gap
-        interrupted = None if gap is None else gap.take_interrupted()
+        holding = self._gaps.holding
+        interrupted = self._gaps.take_interrupted()
         self._close_quiet_window(now, onset=transition.music_since)
         resume = self._advance_playhead(now)
-        if gap is not None:
+        if holding:
             if resume.gap is GapProven.UNDECIDED:
-                self._hold_for_arbitration(gap, transition, resume, now)
+                self._hold_for_arbitration(transition, resume, now)
                 return
             if resume.gap is GapProven.SPURIOUS:
                 self._suppress_spurious_gap(resume, interrupted, now)
                 return
         if resume.advanced:
-            self._advance_span(gap, now)
-        await self._flush_pending_gap(now)
+            self._advance_span(now)
+        await self._gaps.flush(now)
         if resume.gap is GapProven.REAL and resume.ask is not None:
             # Only a resume the playhead called real asks here. With no gap
             # held there is nothing to suppress or arbitrate, and whatever
@@ -473,7 +437,7 @@ class Album:
         )
         self._quiet_since = None
 
-    def _advance_span(self, gap: _HeldGap | None, now: float) -> None:
+    def _advance_span(self, now: float) -> None:
         """Close the track's measurement where its music stopped, and open
         the next one's where the resume anchored it.
 
@@ -481,8 +445,9 @@ class Album:
         duration is cut. Closing at the resume instead put the whole gap
         inside the track, and every observed duration ran seconds long.
         """
+        gap_began_at = self._gaps.began_at
         self._durations.finish_at(
-            now if gap is None else gap.observed.now, self._playhead.context()
+            now if gap_began_at is None else gap_began_at, self._playhead.context()
         )
         self._durations.start(self._playhead.now_playing)
 
@@ -503,19 +468,14 @@ class Album:
         return resume
 
     def _hold_for_arbitration(
-        self,
-        gap: _HeldGap,
-        transition: TurntableTransition,
-        resume: Resume,
-        now: float,
+        self, transition: TurntableTransition, resume: Resume, now: float
     ) -> None:
         """Keep holding both events until an identification judges the resume.
 
         No context at all, or a boundary-looking resume against a seeded
         duration that may belong to a different edit.
         """
-        gap.resume = self._reporter.observe(transition, now)
-        journal.write(entries.GapArbitrating())
+        self._gaps.arbitrate(self._reporter.observe(transition, now))
         # An arbitration already scheduled before a quiet flap keeps its due
         # time.
         if resume.ask is not None and self._identify.pending is None:
@@ -526,36 +486,17 @@ class Album:
     ) -> None:
         """Drop the held gap: the same track is (probably) still playing.
 
-        Externally nothing happened, so neither the gap nor the resume is
-        emitted. Where it is only probable the playhead asks for an
-        identification, and a confirmed track change then goes out as an
-        ordinary playing update.
+        Where it is only probable the playhead asks for an identification,
+        and a confirmed track change then goes out as an ordinary playing
+        update.
         """
-        self._pending_gap = None
+        self._gaps.suppress()
         if resume.ask is not None:
             self._identify.schedule(now, resume.ask)
         elif interrupted is not None:
             # The spurious gap paused an identification: resume it against
             # post-gap audio, on whatever attempts remain.
             self._identify.resume(now, interrupted)
-        journal.write(entries.GapSuppressed())
-
-    async def _flush_pending_gap(
-        self, now: float, *, side_ended: bool | None = None
-    ) -> None:
-        """Report a held gap. ``side_ended`` overrides what the hold stamped,
-        for a caller that has since learned the quiet ended the side."""
-        gap = self._pending_gap
-        if gap is None:
-            return
-        self._pending_gap = None
-        journal.write(entries.GapFlushed(with_resume=gap.resume is not None))
-        observed = gap.observed
-        if side_ended is not None:
-            observed = replace(observed, side_ended=side_ended)
-        await self._reporter.emit(observed, now)
-        if gap.resume is not None:
-            await self._reporter.emit(gap.resume, now)
 
     async def _resolve_held_resume(
         self, now: float, context_before: TrackRef | None
@@ -571,34 +512,30 @@ class Album:
         out as an ordinary playing update. Returns True when the held events
         went out.
         """
-        gap = self._pending_gap
-        if gap is None or gap.resume is None:
+        gap_began_at = self._gaps.began_at
+        if not self._gaps.arbitrating or gap_began_at is None:
             return False
         if context_before is not None:
             spurious = self._playhead.context() == context_before
         else:
             now_playing = self._playhead.now_playing
             spurious = (
-                now_playing is not None and now_playing.started_at <= gap.observed.now
+                now_playing is not None and now_playing.started_at <= gap_began_at
             )
         if spurious:
-            self._pending_gap = None
-            journal.write(entries.GapSuppressed(held=True))
+            self._gaps.suppress(held=True)
             return False
         if context_before is not None:
             # The fingerprint just confirmed the new track: further
             # ambiguous resumes on it are same-track without asking again.
             self._playhead.mark_verified(self._playhead.context())
-        await self._flush_pending_gap(now)
+        await self._gaps.flush(now)
         return True
 
     # -- held run-outs ---------------------------------------------------------
 
     def _hold_run_out(self, transition: TurntableTransition, now: float) -> None:
-        """Withhold a run-out until it survives its confirmation window: a
-        last track's quiet fade can blip into run-out and right back."""
-        self._pending_run_out = self._reporter.observe(transition, now)
-        journal.write(entries.RunOutHeld())
+        self._run_outs.hold(self._reporter.observe(transition, now))
 
     async def _settle_held_run_out(self, target: TurntableState, now: float) -> bool:
         """Judge a held run-out by where the needle went next.
@@ -606,41 +543,37 @@ class Album:
         Returns whether the move was the reversion that suppressed it, which
         is the one that leaves nothing else for the transition to mean.
         """
-        if self._pending_run_out is None:
+        if not self._run_outs.holding:
             return False
         if target is TurntableState.PLAYING:
             # Reverted within the window: a quiet fade still playing.
             # Externally nothing happened, so the context stands and the
             # in-flight identification (if any) keeps polling.
-            self._pending_run_out = None
-            journal.write(entries.RunOutSuppressed())
+            self._run_outs.suppress()
             return True
         # Leaving run-out any other way confirms it was real.
-        await self._flush_pending_run_out(now)
+        await self._confirm_run_out(self._run_outs.take(), now)
         return False
 
     async def _poll_run_out(self, now: float) -> None:
         """Announce a held run-out once it has survived its window."""
-        run_out = self._pending_run_out
-        if run_out is None or now - run_out.now < _RUN_OUT_CONFIRM_S:
+        run_out = self._run_outs.take_confirmed(now)
+        if run_out is None:
             return
-        await self._flush_pending_run_out(now)
+        await self._confirm_run_out(run_out, now)
         # Playback context is over, so abandon any pending identification.
         self._identify.abandon("run_out")
 
-    async def _flush_pending_run_out(self, now: float) -> None:
-        run_out = self._pending_run_out
+    async def _confirm_run_out(self, run_out: Observation | None, now: float) -> None:
         if run_out is None:
             return
-        self._pending_run_out = None
-        journal.write(entries.RunOutConfirmed())
         # The gap that led into the run-out was real, so it goes first. It
         # ended the side, whatever the playhead said when the quiet began:
         # the run-out is reached by playing off the last track, and a
         # duration running long leaves the playhead short of the end. The
         # gap's own ending is the one the sinks receive, since it closes the
         # track and the run-out's is dropped behind it.
-        await self._flush_pending_gap(now, side_ended=True)
+        await self._gaps.flush(now, side_ended=True)
         await self._reporter.emit(run_out, now)
         # The side is over, and its last track gets no observed duration:
         # run-out anchors under-measure deep fades.
@@ -655,8 +588,7 @@ class Album:
         answer is the next track, not the one whose expected end the
         playhead just crossed.
         """
-        gap = self._pending_gap
-        if gap is not None and gap.resume is not None:
+        if self._gaps.arbitrating:
             return self._playhead.next_context()
         return self._playhead.context()
 
