@@ -291,3 +291,28 @@ async def test_a_fetch_does_not_write_observed_durations_to_the_collection_cache
 
     assert collection.releases[0].tracks[0].duration_ms == 190_000
     assert '"duration_ms": null' in config.cache_path.read_text(encoding="utf-8")
+
+
+def test_a_median_being_read_is_unmoved_by_an_observation_recorded_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The identify thread reads the median while a worker records, and the
+    list it is reading is never edited under it."""
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    for _ in range(9):
+        duration_cache.record(7, "A2", 300_000, at=NOW)
+    seen: list[int] = []
+
+    def _median_while_recording(observed: Any) -> int:
+        for observed_ms in observed:
+            if not seen:
+                duration_cache.record(7, "A2", 180_000, at=NOW)
+            seen.append(observed_ms)
+        return seen[len(seen) // 2]
+
+    monkeypatch.setattr(
+        "now_spinning.collection.durations.median", _median_while_recording
+    )
+
+    assert duration_cache.observed_ms(7, "A2") == 300_000
+    assert seen == [300_000] * 9

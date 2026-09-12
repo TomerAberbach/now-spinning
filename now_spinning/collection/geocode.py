@@ -54,9 +54,10 @@ def address_queries(contact: str) -> list[str]:
         if (line := raw.strip())
         and not _NOTE_RE.match(line)
         and not _CONTACT_RE.search(line)
-    ][:_ADDRESS_LINES]
+    ]
     while lines and not any(character.isdigit() for character in lines[0]):
         lines.pop(0)
+    lines = lines[:_ADDRESS_LINES]
     return [", ".join(lines[start:]) for start in range(len(lines)) if lines[start:]]
 
 

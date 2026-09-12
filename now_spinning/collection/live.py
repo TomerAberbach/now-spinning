@@ -42,8 +42,14 @@ class LiveCollection(Collection):
         duration_cache: DurationCache,
         config: DiscogsConfig,
         wall_clock: Callable[[], datetime],
+        cache_age_s: float = 0.0,
     ):
+        """``cache_age_s`` is how long ago ``releases`` were fetched, so the
+        first full pass falls due on the TTL from that fetch rather than from
+        this start. A process restarted more often than the TTL would
+        otherwise never run one."""
         self._source = source
+        self._cache_age_s = cache_age_s
         self._release_cache = release_cache
         self._duration_cache = duration_cache
         self._config = config
@@ -159,8 +165,13 @@ class LiveCollection(Collection):
             return interval_s
         return min(_RETRY_AFTER_FAILURE_S, interval_s)
 
+    def first_full_delay(self) -> float:
+        """The TTL less the age of what was loaded, and no delay once it has
+        expired."""
+        return max(0.0, self.next_full_delay(succeeded=True) - self._cache_age_s)
+
     async def _run(self) -> None:
-        next_full = time.monotonic() + self.next_full_delay(succeeded=True)
+        next_full = time.monotonic() + self.first_full_delay()
         while True:
             woken = True
             try:

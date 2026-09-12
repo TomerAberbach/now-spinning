@@ -180,6 +180,7 @@ async def _build_collection(
         duration_cache=DurationCache(config.discogs.durations_cache_path),
         config=config.discogs,
         wall_clock=utc_now,
+        cache_age_s=release_cache.age_s(),
     )
 
 

@@ -23,6 +23,15 @@ def test_a_broader_query_follows_the_precise_one() -> None:
     ]
 
 
+def test_several_lines_naming_the_company_are_not_where_it_is() -> None:
+    contact = (
+        "Pallas Group\nPallas GmbH\nMastering Department\n"
+        "Zum Panrepel 44\n28307 Bremen\nGermany"
+    )
+
+    assert address_queries(contact)[0] == "Zum Panrepel 44, 28307 Bremen, Germany"
+
+
 def test_a_contact_block_with_no_address_in_it_is_asked_nothing() -> None:
     assert address_queries("(defunct)\ninfo@example.com") == []
 

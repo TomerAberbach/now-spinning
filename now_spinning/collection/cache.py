@@ -8,6 +8,7 @@ from pathlib import Path
 from .. import journal
 from ..files import as_array, as_object, read_json, write_json
 from ..journal import entries
+from ..thread import to_thread
 from .release import Release, as_cached, from_cached
 from .source import AsPublished, ReleaseSource
 
@@ -52,6 +53,15 @@ class JsonReleaseCache(ReleaseCache):
         except (KeyError, TypeError):
             return None
 
+    def age_s(self) -> float:
+        """How long ago the kept releases were fetched, or zero where nothing
+        is kept."""
+        payload = as_object(read_json(self._path))
+        fetched_at = payload.get("fetched_at")
+        if not isinstance(fetched_at, (int, float)):
+            return 0.0
+        return max(0.0, time.time() - fetched_at)
+
     def save(self, published: AsPublished) -> None:
         payload = {
             "version": _CACHE_VERSION,
@@ -92,6 +102,6 @@ async def load_or_fetch_collection(
                 entries.CollectionCacheStale.of(error, releases=len(published))
             )
         else:
-            release_cache.save(published)
+            await to_thread(release_cache.save, published)
     journal.write(entries.CollectionLoaded(releases=len(published)))
     return published

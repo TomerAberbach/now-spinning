@@ -202,3 +202,42 @@ def test_a_ttl_shorter_than_the_retry_is_not_made_less_frequent(
     collection = collection_fetching(config, [])
 
     assert collection.next_full_delay(succeeded=False) == pytest.approx(180.0)
+
+
+def test_the_first_pass_falls_due_on_the_ttl_from_the_cached_fetch(
+    config: DiscogsConfig,
+) -> None:
+    config.cache_ttl_hours = 24.0
+    collection = LiveCollection(
+        [OWNED],
+        source=FakeReleaseSource(all_releases=[]),
+        release_cache=None,
+        duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
+        config=config,
+        wall_clock=lambda: NOW,
+        cache_age_s=20 * 3600.0,
+    )
+
+    assert collection.first_full_delay() == pytest.approx(4 * 3600.0)
+
+
+def test_a_cache_past_the_ttl_is_fetched_at_once(config: DiscogsConfig) -> None:
+    config.cache_ttl_hours = 24.0
+    collection = LiveCollection(
+        [OWNED],
+        source=FakeReleaseSource(all_releases=[]),
+        release_cache=None,
+        duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
+        config=config,
+        wall_clock=lambda: NOW,
+        cache_age_s=30 * 3600.0,
+    )
+
+    assert collection.first_full_delay() == 0.0
+
+
+def test_a_fresh_fetch_waits_the_whole_ttl(config: DiscogsConfig) -> None:
+    config.cache_ttl_hours = 24.0
+    collection = collection_fetching(config, [])
+
+    assert collection.first_full_delay() == 24 * 3600.0

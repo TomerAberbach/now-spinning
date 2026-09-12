@@ -1,4 +1,5 @@
 import json
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -8,6 +9,7 @@ import pytest
 import now_spinning.collection.cache as cache_module
 from now_spinning.collection.cache import (
     JsonReleaseCache,
+    ReleaseCache,
     load_or_fetch_collection,
     read_cache,
 )
@@ -123,6 +125,27 @@ async def test_a_fetch_is_kept_for_the_next_startup(tmp_path: Path) -> None:
     await load_or_fetch_collection(release_source, release_cache, ttl_hours=24.0)
 
     assert release_cache.load(ttl_hours=24.0) == (_release(),)
+
+
+class ThreadRecordingCache(ReleaseCache):
+    def __init__(self) -> None:
+        self.saved_on: list[threading.Thread] = []
+
+    def load(self, ttl_hours: float) -> AsPublished | None:
+        return None
+
+    def save(self, published: AsPublished) -> None:
+        self.saved_on.append(threading.current_thread())
+
+
+async def test_a_fetch_is_saved_off_the_loop(tmp_path: Path) -> None:
+    release_cache = ThreadRecordingCache()
+    release_source = FakeReleaseSource(all_releases=[_release()])
+
+    await load_or_fetch_collection(release_source, release_cache, ttl_hours=24.0)
+
+    assert release_cache.saved_on != [threading.current_thread()]
+    assert len(release_cache.saved_on) == 1
 
 
 async def test_expired_cache_is_used_when_discogs_cannot_be_reached(

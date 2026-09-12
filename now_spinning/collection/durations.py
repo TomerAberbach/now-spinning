@@ -65,11 +65,12 @@ class DurationCache:
     def record(
         self, release_id: int, position: str, observed_ms: int, *, at: datetime
     ) -> None:
-        observations = self._observations_by_release.setdefault(
-            str(release_id), {}
-        ).setdefault(position, [])
-        observations.append(_Observation(observed_ms=observed_ms, at=at.isoformat()))
-        del observations[:-_MAX_OBSERVATIONS]
+        positions = self._observations_by_release.setdefault(str(release_id), {})
+        observation = _Observation(observed_ms=observed_ms, at=at.isoformat())
+        # A new list stored once, because the median may be reading the old one.
+        positions[position] = [*positions.get(position, []), observation][
+            -_MAX_OBSERVATIONS:
+        ]
         self._save()
 
     def _save(self) -> None:
