@@ -218,8 +218,8 @@ later still.
 | `state.transition`                                       | debug | `prev`, `next`, `level_dbfs`, `floor`, `rule` |
 | `gap.held`                                               | debug | —                                             |
 | `gap.continued`                                          | debug | —                                             |
-| `gap.arbitrating`                                        | debug | `resume`                                      |
-| `gap.suppressed`                                         | debug | `resume`, `held`                              |
+| `gap.arbitrating`                                        | debug | —                                             |
+| `gap.suppressed`                                         | debug | `held`                                        |
 | `gap.flushed`                                            | debug | `with_resume`                                 |
 | `runout.held` / `runout.suppressed` / `runout.confirmed` | debug | —                                             |
 
@@ -287,7 +287,7 @@ misplaced needle.
 | kind                                                    | level          | payload                                                                                             |
 | ------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------- |
 | `playhead.seeded`                                       | debug          | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source`, `before_music_ms` |
-| `playhead.resume`                                       | debug          | `result`, `playhead_ms`, `duration_ms`                                                              |
+| `playhead.resume`                                       | debug          | `gap`, `advanced`, `ask`, `playhead_ms`, `duration_ms`                                              |
 | `playhead.overrun`                                      | info           | `position`, `title`, `playhead_ms`, `duration_ms`, `overrun_s`                                      |
 | `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                                            |
 | `playhead.settled`                                      | debug          | `reason`                                                                                            |

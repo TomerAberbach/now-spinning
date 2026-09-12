@@ -6,21 +6,19 @@ from typing import Any
 
 import pytest
 
-from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.discogs import AsPublished
 from now_spinning.collection.durations import (
     DurationCache,
-    TimedCollection,
     build_report,
     format_report,
 )
-from now_spinning.collection.fetch import FetchingCollection
+from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import DiscogsConfig
 from now_spinning.identify.identification import Identification
 from now_spinning.journal import example
 from now_spinning.replay import simulate
-from tests.collection.test_fetch import FakeLibrary
+from tests.collection.test_live import FakeLibrary
 from tests.paths import EXAMPLES
 
 RELEASE = Release(
@@ -179,6 +177,14 @@ BLANK = Release(
     artist="Artist",
     tracks=(Track(position="A1", title="One", duration_ms=None),),
 )
+# Something for a fetch to find, so that a pass moves the generation without
+# touching the release the overlay is being watched on.
+OTHER = Release(
+    discogs_id=10,
+    title="Other",
+    artist="Artist",
+    tracks=(Track(position="A1", title="Two", duration_ms=200_000),),
+)
 
 QUERY = Identification(
     title="One",
@@ -191,8 +197,10 @@ QUERY = Identification(
 )
 
 
-def timed(cache: DurationCache, *releases: Release) -> TimedCollection:
-    return TimedCollection(InMemoryCollection(releases), cache)
+def timed(cache: DurationCache, *releases: Release) -> LiveCollection:
+    return LiveCollection(
+        releases, source=None, durations=cache, config=DiscogsConfig()
+    )
 
 
 def test_a_blank_duration_is_filled_from_what_was_observed(tmp_path: Path) -> None:
@@ -227,37 +235,27 @@ def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
     assert matches[0].track.position == "A2"
 
 
-def test_an_observation_reaches_the_tracklist_only_once_the_collection_swaps(
+async def test_an_observation_reaches_the_tracklist_only_once_the_collection_swaps(
     tmp_path: Path,
 ) -> None:
     # Never mid-side: a duration measured under the record now playing would
     # otherwise arm the timing model beneath it.
+    config = DiscogsConfig(cache_path=tmp_path / "cache.json")
     cache = DurationCache(tmp_path / "durations.json")
-    inner = _SwappableCollection(BLANK)
-    collection = TimedCollection(inner, cache)
+    collection = LiveCollection(
+        [BLANK],
+        source=FakeLibrary(config, additions=[OTHER]),
+        durations=cache,
+        config=config,
+    )
 
     cache.record(BLANK.discogs_id, "A1", 190_000)
 
     assert collection.releases[0].tracks[0].duration_ms is None
 
-    inner.swap()
+    await collection.fetch_additions()
 
     assert collection.releases[0].tracks[0].duration_ms == 190_000
-
-
-class _SwappableCollection(InMemoryCollection):
-    """A collection whose generation moves on demand."""
-
-    def __init__(self, *releases: Release):
-        super().__init__(releases)
-        self._generation = 0
-
-    @property
-    def generation(self) -> int:
-        return self._generation
-
-    def swap(self) -> None:
-        self._generation += 1
 
 
 async def test_an_observed_duration_is_written_off_the_loop(tmp_path: Path) -> None:
@@ -283,12 +281,14 @@ async def test_a_fetch_does_not_write_observed_durations_to_the_collection_cache
     config = DiscogsConfig(cache_path=tmp_path / "cache.json")
     cache = DurationCache(tmp_path / "durations.json")
     cache.record(BLANK.discogs_id, "A1", 190_000)
-    fetching = FetchingCollection(
-        InMemoryCollection([]), FakeLibrary(config, additions=[BLANK]), config
+    collection = LiveCollection(
+        [],
+        source=FakeLibrary(config, additions=[BLANK]),
+        durations=cache,
+        config=config,
     )
-    collection = TimedCollection(fetching, cache)
 
-    await fetching.fetch_additions()
+    await collection.fetch_additions()
 
     assert collection.releases[0].tracks[0].duration_ms == 190_000
     assert '"duration_ms": null' in config.cache_path.read_text(encoding="utf-8")

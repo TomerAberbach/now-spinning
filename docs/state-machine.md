@@ -4,7 +4,7 @@ Three layers cooperate, each composed over the one below. **`analyze/audio.py`**
 measures the signal and classifies each frame against the level bounds and the
 noise floor. **`analyze/turntable.py`** reads those frames as the playback
 states below. **`analyze/album.py`** determines what each transition means:
-which events to send, when to call ACRCloud (through `identify/scheduler.py`),
+which events to send, when to call ACRCloud (through `analyze/scheduler.py`),
 whether an answer stands (`analyze/acceptance.py`), and where the playhead is
 (`analyze/playhead.py`).
 
@@ -178,10 +178,10 @@ flowchart TD
     HOLD -->|"same track was already playing"| DROP["quiet passage: drop both events"]
     HOLD -->|"different track / started after the gap"| REAL["emit silence + playing<br/>with the fresh context"]
     HOLD -->|"identification gives up"| REAL
-    R -->|"past last track"| REID["REIDENTIFY<br/>emit silence + playing, ask ACR"]
-    R -->|"&lt; 50%"| SAME["same track<br/>suppress both events"]
-    R -->|"50–95% (ambiguous)"| V["VERIFY<br/>suppress events, ask ACR once per track"]
-    R -->|"≥ 95% of a Discogs duration"| ADV["advance locally<br/>emit silence + playing, no ACR"]
+    R -->|"past last track"| REID["gap real<br/>emit silence + playing, ask ACR"]
+    R -->|"&lt; 50%"| SAME["gap spurious<br/>suppress both events"]
+    R -->|"50–95% (ambiguous)"| V["gap spurious, ask ACR<br/>suppress events, once per track"]
+    R -->|"≥ 95% of a Discogs duration"| ADV["gap real, advanced<br/>emit silence + playing, no ACR"]
     V -->|"ACR says different track"| UPD["emit playing update"]
     V -->|"ACR confirms same"| NONE["no events; further ambiguity free"]
     ADV -->|"next track has no duration"| SEED["one identify to seed ACR's duration"]

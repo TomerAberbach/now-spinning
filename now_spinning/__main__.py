@@ -14,15 +14,10 @@ from typing import TYPE_CHECKING
 from . import __version__, journal
 from .args import Args, parse_args
 from .audio.capture import AudioSource, AudioStalledError
-from .collection.collection import Collection, InMemoryCollection
+from .collection.collection import Collection
 from .collection.discogs import AsPublished, DiscogsSource, load_or_fetch_collection
-from .collection.durations import (
-    DurationCache,
-    TimedCollection,
-    build_report,
-    format_report,
-)
-from .collection.fetch import FetchingCollection
+from .collection.durations import DurationCache, build_report, format_report
+from .collection.live import LiveCollection
 from .collection.places import Home, PlaceBook
 from .config import DEFAULT_CONFIG_NAME, Config, load_config
 from .identify.acrcloud import AcrClient
@@ -183,15 +178,23 @@ async def _durations_report(config: Config) -> str:
 
 
 async def _build_collection(args: Args, config: Config) -> Collection:
-    """Fetch the collection and stack the wrappers that make it one.
+    """Load the collection, and say where more of it would come from.
 
-    The order is fixed: the fetching sits below the overlay, so what it fetches
-    is what gets written to the collection cache, and a measured duration never
-    returns from it looking like one Discogs published.
+    A replay is offline and its collection is whatever the example fixed, so
+    it is given no source: nothing is fetched, and a request for additions is
+    refused rather than having a caller hold an identification for a fetch
+    nobody makes.
     """
-    durations = DurationCache(config.discogs.durations_cache_path)
-    published = InMemoryCollection(list(await _fetch_collection(config)))
-    return TimedCollection(_kept_current(published, args, config), durations)
+    return LiveCollection(
+        await _fetch_collection(config),
+        source=(
+            None
+            if args.file
+            else DiscogsSource(config.discogs, config.secrets.discogs_token)
+        ),
+        durations=DurationCache(config.discogs.durations_cache_path),
+        config=config.discogs,
+    )
 
 
 async def _fetch_collection(config: Config) -> AsPublished:
@@ -201,25 +204,6 @@ async def _fetch_collection(config: Config) -> AsPublished:
     )
     journal.write(entries.CollectionLoaded(releases=len(fetched)))
     return fetched
-
-
-def _kept_current(
-    collection: InMemoryCollection, args: Args, config: Config
-) -> Collection:
-    """Wrap the collection in whatever keeps it current.
-
-    A replay is offline and its collection is whatever the example fixed, so
-    there is nothing to keep current: the collection is handed back as it is,
-    and refuses a request for additions rather than having a caller hold an
-    identification for a fetch nobody makes.
-    """
-    if args.file:
-        return collection
-    return FetchingCollection(
-        collection,
-        DiscogsSource(config.discogs, config.secrets.discogs_token),
-        config.discogs,
-    )
 
 
 def _build_identifier(config: Config) -> Identifier:

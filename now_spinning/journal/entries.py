@@ -431,26 +431,20 @@ class GapContinued(Entry):
 class GapArbitrating(Entry):
     kind = "gap.arbitrating"
     level = logging.DEBUG
-    resume: str
 
     def message(self) -> str:
-        return "Holding the gap and its resume until identification arbitrates" + (
-            detail(resume=self.resume)
-        )
+        return "Holding the gap and its resume until identification arbitrates"
 
 
 @dataclass(frozen=True)
 class GapSuppressed(Entry):
     kind = "gap.suppressed"
     level = logging.DEBUG
-    resume: str | None
     held: bool = False
 
     def message(self) -> str:
         which = "held gap" if self.held else "gap"
-        return f"Suppressed the {which}; the same track is still playing" + detail(
-            resume=self.resume
-        )
+        return f"Suppressed the {which}; the same track is still playing"
 
 
 @dataclass(frozen=True)
@@ -828,13 +822,17 @@ class PlayheadSeeded(Entry):
 class PlayheadResume(Entry):
     kind = "playhead.resume"
     level = logging.DEBUG
-    result: str
+    gap: str
+    advanced: bool
+    ask: str | None
     playhead_ms: int
     duration_ms: int | None
 
     def message(self) -> str:
         return "Judged the resume" + detail(
-            result=self.result,
+            gap=self.gap,
+            advanced=self.advanced,
+            ask=self.ask,
             playhead_ms=self.playhead_ms,
             duration_ms=self.duration_ms,
         )

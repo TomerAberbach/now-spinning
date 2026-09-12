@@ -12,8 +12,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
+from now_spinning.analyze.scheduler import (
+    GaveUp,
+    IdentifyAnswer,
+    IdentifyScheduler,
+    PendingIdentify,
+    Resolution,
+    Retrying,
+)
 from now_spinning.audio.clips import Clip
-from now_spinning.collection.collection import Match
+from now_spinning.collection.collection import Match, Readings
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config
 from now_spinning.generation import SessionGeneration
@@ -23,14 +31,6 @@ from now_spinning.identify.identification import (
     IdentifyOutcome,
     Matched,
     NoMatch,
-)
-from now_spinning.identify.scheduler import (
-    GaveUp,
-    IdentifyAnswer,
-    IdentifyScheduler,
-    PendingIdentify,
-    Resolution,
-    Retrying,
 )
 from tests.fakes import clip_of
 
@@ -63,18 +63,18 @@ def scheduler(
     *,
     match: Match | None = None,
     generation: SessionGeneration | None = None,
-) -> IdentifyScheduler[TrackRef, Match]:
+) -> IdentifyScheduler:
     async def resolve(
         idents: Sequence[Identification], prefer: TrackRef | None
-    ) -> Resolution[Match] | None:
+    ) -> Resolution | None:
         if match is None:
             return None
-        return Resolution(identification=idents[0], resolved=match)
+        return Resolution(identification=idents[0], resolved=Readings(match))
 
     def clip(seconds: float) -> Clip:
         return clip_of()
 
-    return IdentifyScheduler[TrackRef, Match](
+    return IdentifyScheduler(
         Config(),
         identifier or _Identifier(),
         clip=clip,
@@ -83,7 +83,7 @@ def scheduler(
     )
 
 
-def answered(sched: IdentifyScheduler[TrackRef, Match]) -> IdentifyAnswer[Match]:
+def answered(sched: IdentifyScheduler) -> IdentifyAnswer:
     """The answer waiting on the scheduler."""
     answer = sched.take()
     assert answer is not None
@@ -96,13 +96,13 @@ def nonnull(ident: Identification | None) -> Identification:
     return ident
 
 
-def scheduled(sched: IdentifyScheduler[TrackRef, Match]) -> PendingIdentify:
+def scheduled(sched: IdentifyScheduler) -> PendingIdentify:
     """The identification the scheduler is holding."""
     assert sched.pending is not None
     return sched.pending
 
 
-async def settle(sched: IdentifyScheduler[TrackRef, Match]) -> None:
+async def settle(sched: IdentifyScheduler) -> None:
     await sched.wait_for_answer()
 
 

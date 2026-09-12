@@ -4,11 +4,11 @@ from dataclasses import replace
 
 from now_spinning.analyze.acceptance import Accepted, NotInCollection, verdict_for
 from now_spinning.analyze.playhead import NowPlaying
-from now_spinning.collection.collection import Match, Matches
+from now_spinning.analyze.scheduler import IdentifyAnswer
+from now_spinning.collection.collection import Match, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import Config
 from now_spinning.identify.identification import Identification
-from now_spinning.identify.scheduler import IdentifyAnswer
 
 RELEASE = Release(
     discogs_id=1,
@@ -32,12 +32,15 @@ _CONFIG = Config().identify
 
 
 def _verdict(
-    confidence: float, *, matches: Matches, playhead: NowPlaying | None = None
+    confidence: float,
+    *,
+    readings: Readings | None,
+    playhead: NowPlaying | None = None,
 ) -> Accepted | NotInCollection | object:
     ident = replace(IDENT, confidence=confidence)
     answer = IdentifyAnswer(
         ident=ident,
-        resolved=matches,
+        resolved=readings,
         candidates=(ident,),
         attempt=0,
         captured_at=0.0,
@@ -50,8 +53,8 @@ def _verdict(
 
 
 def _accepts(confidence: float, *, in_collection: bool) -> bool:
-    matches = (
-        (
+    readings = (
+        Readings(
             Match(
                 release=RELEASE,
                 track=RELEASE.tracks[0],
@@ -60,9 +63,9 @@ def _accepts(confidence: float, *, in_collection: bool) -> bool:
             ),
         )
         if in_collection
-        else ()
+        else None
     )
-    return isinstance(_verdict(confidence, matches=matches), Accepted)
+    return isinstance(_verdict(confidence, readings=readings), Accepted)
 
 
 def test_low_confidence_accepted_when_release_is_in_the_collection() -> None:
@@ -85,13 +88,13 @@ def test_confident_identification_still_accepted() -> None:
 def test_a_confident_fingerprint_no_release_matched_is_not_in_collection() -> None:
     # The one verdict that is neither: the caller holds it for a collection
     # that might yet grow into it.
-    assert isinstance(_verdict(90, matches=()), NotInCollection)
+    assert isinstance(_verdict(90, readings=None), NotInCollection)
 
 
 def test_no_fingerprint_at_all_is_rejected() -> None:
-    answer: IdentifyAnswer[Matches] = IdentifyAnswer(
+    answer: IdentifyAnswer = IdentifyAnswer(
         ident=None,
-        resolved=(),
+        resolved=None,
         candidates=(),
         attempt=0,
         captured_at=0.0,
@@ -117,8 +120,8 @@ _SUITE = Release(
 _WEAK = 31
 
 
-def _match(index: int) -> Matches:
-    return (
+def _match(index: int) -> Readings:
+    return Readings(
         Match(
             release=_SUITE,
             track=_SUITE.tracks[index - 1],
@@ -138,7 +141,7 @@ def _lands_on(index: int, *, confidence: float, playhead: int | None = None) -> 
         )
     )
     return isinstance(
-        _verdict(confidence, matches=_match(index), playhead=tracked), Accepted
+        _verdict(confidence, readings=_match(index), playhead=tracked), Accepted
     )
 
 
@@ -173,7 +176,7 @@ def test_a_weak_acceptance_on_another_release_is_unconstrained() -> None:
     # A different record went on, so the playhead constrains nothing.
     other = replace(_SUITE, discogs_id=2)
     tracked = NowPlaying(release=other, track=other.tracks[3], started_at=0.0)
-    assert isinstance(_verdict(_WEAK, matches=_match(1), playhead=tracked), Accepted)
+    assert isinstance(_verdict(_WEAK, readings=_match(1), playhead=tracked), Accepted)
 
 
 def test_a_weak_match_with_no_playhead_is_held_to_a_higher_credit_bar() -> None:
@@ -181,7 +184,7 @@ def test_a_weak_match_with_no_playhead_is_held_to_a_higher_credit_bar() -> None:
     # second one's answer, at the floor confidence of 25, arrived with no
     # playhead to hold it to a position. The credit is then the whole of the
     # check.
-    partly = (
+    partly = Readings(
         Match(
             release=_SUITE,
             track=_SUITE.tracks[3],
@@ -190,11 +193,11 @@ def test_a_weak_match_with_no_playhead_is_held_to_a_higher_credit_bar() -> None:
         ),
     )
 
-    assert not isinstance(_verdict(_WEAK, matches=partly, playhead=None), Accepted)
+    assert not isinstance(_verdict(_WEAK, readings=partly, playhead=None), Accepted)
     # The same credit stands while the playhead holds the match to the track
     # beside the needle.
     tracked = NowPlaying(release=_SUITE, track=_SUITE.tracks[2], started_at=0.0)
-    assert isinstance(_verdict(_WEAK, matches=partly, playhead=tracked), Accepted)
+    assert isinstance(_verdict(_WEAK, readings=partly, playhead=tracked), Accepted)
 
 
 def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() -> None:
@@ -202,7 +205,7 @@ def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() 
     # genuine credit can miss that: "Armstrong, Ella Fitzgerald" against
     # "Ella Fitzgerald & Louis Armstrong" scores 0.49, and dropping a correct
     # answer costs the attempt and can leave the side unidentified.
-    spelled = (
+    spelled = Readings(
         Match(
             release=_SUITE,
             track=_SUITE.tracks[3],
@@ -211,7 +214,7 @@ def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() 
         ),
     )
 
-    assert isinstance(_verdict(_WEAK, matches=spelled, playhead=None), Accepted)
+    assert isinstance(_verdict(_WEAK, readings=spelled, playhead=None), Accepted)
 
 
 def test_a_dropped_qualifier_match_must_clear_the_full_bar() -> None:
@@ -219,7 +222,7 @@ def test_a_dropped_qualifier_match_must_clear_the_full_bar() -> None:
     # record's "Money" once its qualifier was thrown away, and the
     # in-collection floor is 25. The title it matched is not one the
     # identification claimed, so owning the record buys it nothing.
-    relaxed = (
+    relaxed = Readings(
         Match(
             release=RELEASE,
             track=RELEASE.tracks[0],
@@ -228,16 +231,16 @@ def test_a_dropped_qualifier_match_must_clear_the_full_bar() -> None:
         ),
     )
 
-    assert not isinstance(_verdict(25, matches=relaxed), Accepted)
+    assert not isinstance(_verdict(25, readings=relaxed), Accepted)
     # Confident enough on its own, it still stands.
-    assert isinstance(_verdict(90, matches=relaxed), Accepted)
+    assert isinstance(_verdict(90, readings=relaxed), Accepted)
 
 
 def test_a_weak_match_credited_to_someone_else_is_dropped() -> None:
     # A real session: a live Doors recording at confidence 25 matched a
     # record's "Money". Owning the record is what lets a weak match through,
     # and a record credited to someone else is not the one it named.
-    wrong_act = (
+    wrong_act = Readings(
         Match(
             release=RELEASE,
             track=RELEASE.tracks[0],
@@ -246,7 +249,7 @@ def test_a_weak_match_credited_to_someone_else_is_dropped() -> None:
         ),
     )
 
-    assert not isinstance(_verdict(25, matches=wrong_act), Accepted)
+    assert not isinstance(_verdict(25, readings=wrong_act), Accepted)
     # A confident fingerprint outweighs a credit either catalogue may have
     # entered differently.
-    assert isinstance(_verdict(90, matches=wrong_act), Accepted)
+    assert isinstance(_verdict(90, readings=wrong_act), Accepted)

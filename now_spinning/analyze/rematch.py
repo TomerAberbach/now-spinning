@@ -29,12 +29,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .. import journal
-from ..collection.collection import Collection, Matches
+from ..collection.collection import Collection, Readings
 from ..collection.release import TrackRef
 from ..generation import SessionGeneration
 from ..identify.identification import Identification
-from ..identify.scheduler import Resolution, Resolve
 from ..journal import entries
+from ..offload import Answered, Failed, Offloaded
+from .scheduler import Resolution, Resolve
 
 
 @dataclass
@@ -52,14 +53,6 @@ class _Unmatched:
     prefer: TrackRef | None
 
 
-@dataclass
-class _Rematching:
-    """A second look out on a thread, and what the session believed when it left."""
-
-    task: asyncio.Task[Resolution[Matches] | None]
-    session_generation: int
-
-
 class HeldIdentification:
     """The one unrecognized identification worth re-matching, if there is one."""
 
@@ -67,14 +60,14 @@ class HeldIdentification:
         self,
         collection: Collection,
         *,
-        resolve: Resolve[TrackRef, Matches],
+        resolve: Resolve,
         generation: SessionGeneration,
     ):
         self._collection = collection
         self._resolve = resolve
         self._session_generation = generation
         self._held: _Unmatched | None = None
-        self._looking: _Rematching | None = None
+        self._looking: Offloaded[Resolution | None] | None = None
 
     def hold(
         self, idents: Sequence[Identification], prefer: TrackRef | None = None
@@ -114,36 +107,27 @@ class HeldIdentification:
         self._held = None
         task = asyncio.ensure_future(self._resolve(held.idents, held.prefer))
         task.set_name("rematch-held")
-        self._looking = _Rematching(
-            task=task,
-            # The value, not the counter: a copy of what the session believed
-            # when the second look went out.
-            session_generation=self._session_generation.value,
+        self._looking = Offloaded(
+            task, work="rematch", generation=self._session_generation
         )
 
-    def take(self) -> tuple[Identification, Matches] | None:
+    def take(self) -> tuple[Identification, Readings] | None:
         """What the grown collection made of it, once that has come back."""
         looking = self._looking
-        if looking is None or not looking.task.done():
+        if looking is None or not looking.done:
             return None
         self._looking = None
-        if not self._session_generation.still_current(looking.session_generation):
-            # The needle moved while this was out: the answer is about a record
-            # the session has already moved past.
-            journal.write(entries.WorkStale(work="rematch", reason="generation"))
-            return None
-        try:
-            resolution = looking.task.result()
-        except asyncio.CancelledError:
-            return None
-        except Exception as error:
-            # A failed match costs one release its name. Left to propagate it
-            # would come out of the analysis loop and take the session down.
-            journal.write(entries.WorkFailed.of(error, work="rematch"))
-            return None
-        if resolution is None:
-            return None
-        return (resolution.identification, resolution.resolved)
+        match looking.collect():
+            case Answered(value=Resolution() as resolution):
+                return (resolution.identification, resolution.resolved)
+            case Failed(error=error):
+                # A failed match costs one release its name. Left to propagate
+                # it would come out of the analysis loop and take the session
+                # down.
+                journal.write(entries.WorkFailed.of(error, work="rematch"))
+                return None
+            case _:
+                return None
 
     async def wait_for_answer(self) -> None:
         """Wait for the second look that is out, if there is one.
@@ -154,18 +138,18 @@ class HeldIdentification:
         """
         looking = self._looking
         if looking is not None:
-            await asyncio.gather(looking.task, return_exceptions=True)
+            await looking.wait()
 
     def cancel(self) -> None:
         """Drop the hold: something else settled what is playing."""
         self._held = None
         looking, self._looking = self._looking, None
-        if looking is not None and not looking.task.done():
-            looking.task.cancel()
+        if looking is not None:
+            looking.cancel()
 
     async def aclose(self) -> None:
         """Drop what is outstanding and wait for it to actually stop."""
         looking = self._looking
         self.cancel()
         if looking is not None:
-            await asyncio.gather(looking.task, return_exceptions=True)
+            await looking.wait()

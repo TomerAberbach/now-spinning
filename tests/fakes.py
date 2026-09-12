@@ -24,7 +24,7 @@ from now_spinning.analyze.playhead import Playhead
 from now_spinning.analyze.rematch import HeldIdentification
 from now_spinning.analyze.report import PlaybackReporter
 from now_spinning.analyze.resolve import collection_resolver
-from now_spinning.analyze.settling import SettlingPlayhead
+from now_spinning.analyze.scheduler import IdentifyScheduler
 from now_spinning.analyze.spans import DurationObserver
 from now_spinning.analyze.turntable import (
     SideExpectation,
@@ -48,7 +48,6 @@ from now_spinning.identify.identification import (
     Matched,
     NoMatch,
 )
-from now_spinning.identify.scheduler import IdentifyScheduler
 from now_spinning.notify.eink.screen import LastPlayed, last_played
 from now_spinning.notify.sinks import EventDispatcher, EventSink
 from now_spinning.playback import (
@@ -271,7 +270,7 @@ def acr_client_against(payload: dict[str, Any]) -> tuple[AcrClient, FakeAcrEndpo
 class FakeCollection(InMemoryCollection):
     """A collection that answers every query with the one match it was given.
 
-    TimedCollection cannot stand in for this: it matches against the releases
+    LiveCollection cannot stand in for this: it matches against the releases
     it holds, while these tests need an answer fixed regardless of the ident.
     So an observed duration is written straight through to the cache, and the
     off-loop write is covered where it lives, in test_durations.py.
@@ -316,7 +315,7 @@ class AlbumUnderTest:
     album: Album
     machine: ScriptedMachine
     playhead: Playhead
-    identify: IdentifyScheduler[TrackRef, Matches]
+    identify: IdentifyScheduler
     held: HeldIdentification
     generation: SessionGeneration
     collection: FakeCollection
@@ -352,10 +351,10 @@ def album(
     identifier = identifier or FakeIdentifier(ident)
     source = source or FakeSource()
     machine = ScriptedMachine(config.turntable, AudioSourceSignal(config, source))
-    playhead = SettlingPlayhead()
+    playhead = Playhead()
     generation = SessionGeneration()
     resolve = collection_resolver(collection, config)
-    identify = IdentifyScheduler[TrackRef, Matches](
+    identify = IdentifyScheduler(
         config,
         identifier,
         clip=machine.clip,

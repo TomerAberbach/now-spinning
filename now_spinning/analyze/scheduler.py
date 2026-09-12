@@ -1,9 +1,13 @@
 """When to ask the identifier, and whether the answer still applies.
 
-An :class:`~.identification.Identifier` is how to ask. This is when: a due
-time, retries that grow their spacing, a deferral when playback resumes
-into a clip that would be mostly the quiet stretch before it, and a
-cancellation when the session moves past what a clip was taken from.
+An :class:`~now_spinning.identify.identification.Identifier` is how to ask.
+This is when: a due time, retries that grow their spacing, a deferral when
+playback resumes into a clip that would be mostly the quiet stretch before it,
+and a cancellation when the session moves past what a clip was taken from.
+
+A peer of the analysis layers rather than one of them: it requires PCM rather
+than states, and it sits here because the lookup behind a fingerprint is a
+question about the shelf. ``identify/`` stays the identifier and nothing else.
 
 The call is submit/apply, never inline. A synchronous POST stopped the loop
 measuring audio, and a stall as long as an inter-track gap made that gap
@@ -24,15 +28,15 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Generic, TypeAlias, TypeVar, cast
+from typing import TypeAlias
 
 from .. import journal
 from ..audio.clips import Clip
+from ..collection.collection import Readings
+from ..collection.release import TrackRef
 from ..config import Config
 from ..generation import SessionGeneration
-from ..journal import entries
-from ..thread import to_thread
-from .identification import (
+from ..identify.identification import (
     Identification,
     Identifier,
     IdentifyOutcome,
@@ -40,6 +44,9 @@ from .identification import (
     Refused,
     Unreachable,
 )
+from ..journal import entries
+from ..offload import Answered, Dropped, Failed, Offloaded, Stale
+from ..thread import to_thread
 
 # Each retry waits this much longer than the last (fractions of clip_s):
 # back-to-back retries would all clip the same generic intro that just
@@ -63,17 +70,9 @@ _MAX_DEFERRALS = 3
 # identifier's own deadline is what normally fires.
 _TASK_BACKSTOP_S = 120.0
 
-# Where local tracking expects an identification to land, and what a
-# fingerprint is worth looking up against — whatever those turn out to be. The
-# caller supplies the lookup and both types it speaks in, so the schedule can
-# run it inside the task, off the loop, while containing nothing about what it
-# is running or where it thinks the needle is.
-_Context = TypeVar("_Context")
-_Resolved = TypeVar("_Resolved")
-
 
 @dataclass(frozen=True)
-class Resolution(Generic[_Resolved]):
+class Resolution:
     """What a lookup made of a clip's candidates, and which one it took.
 
     The identifier ranks candidates on the audio, and the lookup may take
@@ -84,10 +83,12 @@ class Resolution(Generic[_Resolved]):
     """
 
     identification: Identification
-    resolved: _Resolved
+    resolved: Readings
 
 
-Resolve: TypeAlias = "Callable[[Sequence[Identification], _Context | None], Awaitable[Resolution[_Resolved] | None]]"  # noqa: E501
+Resolve: TypeAlias = Callable[
+    [Sequence[Identification], TrackRef | None], Awaitable["Resolution | None"]
+]
 
 
 @dataclass(frozen=True)
@@ -109,11 +110,10 @@ class PendingIdentify:
 class _InFlight:
     """An identification out on the network, and what it was asked about."""
 
-    task: asyncio.Task[tuple[IdentifyOutcome, Resolution[Any] | None]]
+    work: Offloaded[tuple[IdentifyOutcome, Resolution | None]]
     attempt: int
     captured_at: float
     clip_s: float
-    generation: int
 
 
 @dataclass(frozen=True)
@@ -144,7 +144,7 @@ Rejection = Retrying | GaveUp | Waiting
 
 
 @dataclass(frozen=True)
-class IdentifyAnswer(Generic[_Resolved]):
+class IdentifyAnswer:
     """What came back, and what it was asked about.
 
     ``ident`` is the recording the answer is about: the one the lookup took,
@@ -157,7 +157,7 @@ class IdentifyAnswer(Generic[_Resolved]):
     """
 
     ident: Identification | None
-    resolved: _Resolved | None
+    resolved: Readings | None
     candidates: tuple[Identification, ...]
     attempt: int
     captured_at: float
@@ -176,7 +176,7 @@ class IdentifyAnswer(Generic[_Resolved]):
 
 
 def _candidate(
-    outcome: IdentifyOutcome, resolution: Resolution[Any] | None
+    outcome: IdentifyOutcome, resolution: Resolution | None
 ) -> Identification | None:
     """Which recording an answer is about, if it is about one at all."""
     if resolution is not None:
@@ -184,7 +184,25 @@ def _candidate(
     return outcome.best if isinstance(outcome, Matched) else None
 
 
-class IdentifyScheduler(Generic[_Context, _Resolved]):
+def _answer(
+    flight: _InFlight, outcome: IdentifyOutcome, resolved: Resolution | None
+) -> IdentifyAnswer:
+    """What came back, beside what it was asked about."""
+    return IdentifyAnswer(
+        # The candidate the lookup took, or the identifier's own first where
+        # it took none: an answer nothing resolved is still an answer about a
+        # recording, and the caller holds it for a collection that may yet
+        # grow into it.
+        ident=_candidate(outcome, resolved),
+        resolved=resolved.resolved if resolved is not None else None,
+        candidates=outcome.identifications if isinstance(outcome, Matched) else (),
+        attempt=flight.attempt,
+        captured_at=flight.captured_at,
+        clip_s=flight.clip_s,
+    )
+
+
+class IdentifyScheduler:
     """An identify call's lifecycle: due, in flight, retried, given up on."""
 
     def __init__(
@@ -193,7 +211,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
         identifier: Identifier,
         *,
         clip: Callable[[float], Clip],
-        resolve: Resolve[_Context, _Resolved],
+        resolve: Resolve,
         generation: SessionGeneration,
     ):
         self._config = config
@@ -282,7 +300,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
         self._cancel("shutdown")
         self._pending = None
         if flight is not None:
-            await asyncio.gather(flight.task, return_exceptions=True)
+            await flight.work.wait()
 
     def resume(self, now: float, pending: PendingIdentify) -> None:
         """Put a suspended identification back on the attempts it has left."""
@@ -321,13 +339,13 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
         if flight is None:
             return
         self._in_flight = None
-        if flight.task.done():
-            # Cancelling a task that already came back does nothing, so an
-            # error it holds would go unretrieved and appear only as a
-            # stray warning at collection, with no entry behind it.
-            self._journal_error(flight)
-        else:
-            flight.task.cancel()
+        # Cancelling a task that already came back does nothing, so an error
+        # it holds would go unretrieved and appear only as a stray warning at
+        # collection, with no entry behind it.
+        error = flight.work.error()
+        if error is not None:
+            journal.write(entries.WorkFailed.of(error, work="identify"))
+        flight.work.cancel()
         journal.write(entries.WorkStale(work="identify", reason=reason))
         # The call went out whether or not its answer was any use. Leaving
         # its attempt uncounted would let a side that keeps flapping quiet
@@ -342,7 +360,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
         now: float,
         *,
         playing: bool,
-        prefer: _Context | None,
+        prefer: TrackRef | None,
     ) -> None:
         """Send a due identification, if one isn't already out."""
         pending = self._pending
@@ -356,7 +374,7 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
         self,
         now: float,
         *,
-        prefer: _Context | None,
+        prefer: TrackRef | None,
         attempt: int = 0,
     ) -> None:
         """Take a clip and send it, leaving the answer to :meth:`take`."""
@@ -387,18 +405,19 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
             )
         )
         self._in_flight = _InFlight(
-            task=asyncio.create_task(self._ask(clip.wav, prefer), name="identify"),
+            work=Offloaded(
+                asyncio.create_task(self._ask(clip.wav, prefer), name="identify"),
+                work="identify",
+                generation=self._generation,
+            ),
             attempt=attempt,
             captured_at=now,
             clip_s=seconds,
-            # The value, not the counter: what crosses into the task is a copy
-            # of what the session believed when the clip was taken.
-            generation=self._generation.value,
         )
 
     async def _ask(
-        self, wav: bytes, prefer: _Context | None
-    ) -> tuple[IdentifyOutcome, Resolution[_Resolved] | None]:
+        self, wav: bytes, prefer: TrackRef | None
+    ) -> tuple[IdentifyOutcome, Resolution | None]:
         """The whole round trip: fingerprint the clip, then resolve it.
 
         Both halves are slow, one on the network and one a fuzzy match over
@@ -425,57 +444,35 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
         """
         flight = self._in_flight
         if flight is not None:
-            await asyncio.gather(flight.task, return_exceptions=True)
+            await flight.work.wait()
 
-    def take(self) -> IdentifyAnswer[_Resolved] | None:
+    def take(self) -> IdentifyAnswer | None:
         """The answer to an identification that has come back, if any."""
         flight = self._in_flight
-        if flight is None or not flight.task.done():
+        if flight is None or not flight.work.done:
             return None
         self._in_flight = None
-        if not self._generation.still_current(flight.generation):
-            # The needle moved while this was out: the answer is about a
-            # record the session has already moved past.
-            journal.write(entries.WorkStale(work="identify", reason="generation"))
-            self._count_attempt(flight)
-            return None
-        try:
-            outcome, resolved = flight.task.result()
-        except TimeoutError:
-            journal.write(
-                entries.WorkTimedOut(work="identify", waited_s=_TASK_BACKSTOP_S)
-            )
-            outcome, resolved = Unreachable(error="timed out"), None
-        except asyncio.CancelledError:
-            return None
-        except Exception as error:
-            # Anything the round trip raised that isn't a timeout. Left to
-            # propagate it would come out of `take` and into the analysis
-            # loop, taking the session down over one failed call; the loop has
-            # no more idea what to do with it here than it would there.
-            journal.write(entries.WorkFailed.of(error, work="identify"))
-            outcome, resolved = Unreachable(error=repr(error)), None
+        match flight.work.collect():
+            case Answered(value=(outcome, resolved)):
+                pass
+            case Stale():
+                self._count_attempt(flight)
+                return None
+            case Dropped():
+                return None
+            case Failed(error=error):
+                # Anything the round trip raised. Left to propagate it would
+                # come out of `take` and into the analysis loop, taking the
+                # session down over one failed call; the loop has no more idea
+                # what to do with it here than it would there.
+                outcome, resolved = _unreachable(error), None
         if isinstance(outcome, Refused):
             # Nothing is coming from this service for a while. Remembered
             # rather than acted on here, because whether it counts an attempt
             # and what it means for the caller's held events are both settled
             # when the answer is book-kept.
             self._refusal = outcome
-        resolution = cast("Resolution[_Resolved] | None", resolved)
-        return IdentifyAnswer(
-            # The candidate the lookup took, or the identifier's own first
-            # where it took none: an answer nothing resolved is still an
-            # answer about a recording, and the caller holds it for a
-            # collection that may yet grow into it.
-            ident=_candidate(outcome, resolution),
-            resolved=resolution.resolved if resolution is not None else None,
-            candidates=(
-                outcome.identifications if isinstance(outcome, Matched) else ()
-            ),
-            attempt=flight.attempt,
-            captured_at=flight.captured_at,
-            clip_s=flight.clip_s,
-        )
+        return _answer(flight, outcome, resolved)
 
     def stop_asking(self) -> None:
         """Nothing more is wanted from the identifier about this track.
@@ -527,11 +524,13 @@ class IdentifyScheduler(Generic[_Context, _Resolved]):
         journal.write(entries.IdentifyScheduled(reason="retry", delay_s=due - now))
         return Retrying(attempts=attempts, due=due)
 
-    @staticmethod
-    def _journal_error(flight: _InFlight) -> None:
-        if flight.task.cancelled():
-            return
-        error = flight.task.exception()
-        if error is None:
-            return
-        journal.write(entries.WorkFailed.of(error, work="identify"))
+
+def _unreachable(error: BaseException) -> Unreachable:
+    """Journal what the round trip raised, and say the identifier was not
+    reached. The backstop timing out is its own entry: what it reports is the
+    wait, and there is no exception behind it worth printing."""
+    if isinstance(error, TimeoutError):
+        journal.write(entries.WorkTimedOut(work="identify", waited_s=_TASK_BACKSTOP_S))
+        return Unreachable(error="timed out")
+    journal.write(entries.WorkFailed.of(error, work="identify"))
+    return Unreachable(error=repr(error))

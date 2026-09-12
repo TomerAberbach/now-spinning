@@ -10,8 +10,9 @@ from types import SimpleNamespace
 from now_spinning import journal
 from now_spinning.analyze.playhead import NowPlaying, Playhead
 from now_spinning.analyze.resolve import collection_resolver
+from now_spinning.analyze.scheduler import PendingIdentify
 from now_spinning.analyze.turntable import TurntableState
-from now_spinning.collection.collection import InMemoryCollection, Match
+from now_spinning.collection.collection import InMemoryCollection, Match, Readings
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import Config
@@ -20,7 +21,6 @@ from now_spinning.identify.identification import (
     IdentifyOutcome,
     Refused,
 )
-from now_spinning.identify.scheduler import PendingIdentify
 from now_spinning.journal.reader import of_kind
 from now_spinning.playback import TrackEnded, TrackIdentified, TrackStarted
 from tests import fakes
@@ -77,7 +77,7 @@ async def seeded_album(
 ) -> AlbumUnderTest:
     """An album mid-track, its playhead seeded on the release's first track."""
     t = fakes.album(match=match, wall_clock=wall_clock)
-    t.playhead.seed((first_track_of(release),), IDENT, now=0.0)
+    t.playhead.seed(Readings(first_track_of(release)), IDENT, now=0.0)
     await _already_playing(t)
     return t
 
@@ -255,7 +255,7 @@ async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:
         return Match(release=_SUITE, track=_SUITE.tracks[i - 1], similarity=0.9)
 
     t = fakes.album(match=_match(2), ident=replace(IDENT, confidence=_WEAK))
-    t.playhead.seed((_match(4),), IDENT, now=0.0)
+    t.playhead.seed(Readings(_match(4)), IDENT, now=0.0)
 
     assert not await identify_once(t, 0.0)
     assert tracked(t).track.position == "A4"
@@ -266,7 +266,7 @@ def _strip_durations(t: AlbumUnderTest) -> None:
         RELEASE, tracks=tuple(replace(x, duration_ms=None) for x in RELEASE.tracks)
     )
     t.playhead.seed(
-        (Match(release=release, track=release.tracks[0], similarity=0.9),),
+        Readings(Match(release=release, track=release.tracks[0], similarity=0.9)),
         replace(IDENT, duration_ms=None),
         now=0.0,
     )
@@ -295,7 +295,7 @@ async def test_advance_into_durationless_track_spends_its_identify() -> None:
     )
     t = await seeded_album()
     t.playhead.seed(
-        (Match(release=release, track=release.tracks[0], similarity=0.9),),
+        Readings(Match(release=release, track=release.tracks[0], similarity=0.9)),
         IDENT,
         now=0.0,
     )
@@ -323,7 +323,7 @@ async def test_identified_duration_on_the_tracked_track_reaches_the_sinks() -> N
         ident=replace(IDENT, title="Two", duration_ms=180_000, play_offset_ms=12_000),
     )
     t.playhead.seed(
-        (Match(release=release, track=release.tracks[0], similarity=0.9),),
+        Readings(Match(release=release, track=release.tracks[0], similarity=0.9)),
         IDENT,
         now=0.0,
     )
@@ -348,7 +348,7 @@ async def test_identification_confirming_a_timed_track_tells_the_sinks_nothing()
 ):
     match = Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)
     t = fakes.album(match=match, ident=IDENT)
-    t.playhead.seed((match,), IDENT, now=0.0)
+    t.playhead.seed(Readings(match), IDENT, now=0.0)
     await _already_playing(t)
 
     assert await identify_once(t, now=100.0)
@@ -400,7 +400,7 @@ async def test_retry_spacing_stops_growing_at_the_cap() -> None:
 async def test_resume_defers_an_identification_that_came_due_during_the_gap() -> None:
     t = failing_album()
     t.playhead.seed(
-        (Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),),
+        Readings(Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)),
         IDENT,
         now=0.0,
     )
@@ -416,7 +416,7 @@ async def test_resume_defers_an_identification_that_came_due_during_the_gap() ->
 async def test_flapping_quiet_cannot_keep_re_spending_identify_attempts() -> None:
     t = failing_album()
     t.playhead.seed(
-        (Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),),
+        Readings(Match(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)),
         IDENT,
         now=0.0,
     )
@@ -601,7 +601,7 @@ def _seeded_from_the_fingerprint(playhead: Playhead, index: int = 1) -> None:
     """Seed a track whose only duration came from the identification."""
     track = _UNTIMED.tracks[index - 1]
     playhead.seed(
-        (Match(release=_UNTIMED, track=track, similarity=0.9),),
+        Readings(Match(release=_UNTIMED, track=track, similarity=0.9)),
         replace(IDENT, duration_ms=200_000),
         now=0.0,
     )
@@ -936,7 +936,7 @@ async def test_a_lower_ranked_candidate_wins_when_it_is_the_record_owned() -> No
     )
 
     assert resolution is not None
-    assert resolution.resolved[0].track.position == "A1"
+    assert resolution.resolved.likeliest.track.position == "A1"
     # The taken candidate's own timing, not the one ranked above it.
     assert resolution.identification.confidence == 49
 
@@ -989,7 +989,7 @@ async def test_candidates_matching_different_records_are_separated_by_credit() -
     )
 
     assert resolution is not None
-    assert resolution.resolved[0].release.discogs_id == 5179490
+    assert resolution.resolved.likeliest.release.discogs_id == 5179490
     assert resolution.identification.title == "Band Call"
 
 

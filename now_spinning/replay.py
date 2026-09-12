@@ -33,7 +33,8 @@ from .analyze.turntable import TurntableState
 from .audio import Pcm
 from .audio.capture import AudioSource
 from .collection.collection import InMemoryCollection
-from .collection.durations import DurationCache, TimedCollection
+from .collection.durations import DurationCache
+from .collection.live import LiveCollection
 from .config import Config
 from .identify.identification import (
     Identification,
@@ -276,9 +277,18 @@ async def drive(
     source = _LevelSource()
     # With no cache to write to, exactly the object a session composes without
     # one — so the examples that pass none can't drift from their goldens.
-    base = InMemoryCollection([example.release])
-    collection = base if durations is None else TimedCollection(base, durations)
     config = Config()
+    base = InMemoryCollection([example.release])
+    collection = (
+        base
+        if durations is None
+        else LiveCollection(
+            [example.release],
+            source=None,
+            durations=durations,
+            config=config.discogs,
+        )
+    )
 
     # Composed exactly as __main__ composes it, so what the examples pin is
     # the production wiring and not a second one that resembles it.

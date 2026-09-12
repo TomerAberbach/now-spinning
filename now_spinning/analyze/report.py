@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self
@@ -45,6 +46,25 @@ from ..playback import (
 )
 from .playhead import Playhead
 from .turntable import TurntableState, TurntableTransition
+
+
+@dataclass(frozen=True)
+class Observation:
+    """A transition, and what was true about the record when it happened.
+
+    The session moves while an event is withheld. A gap is reported once a
+    resume settles it, which is seconds to half a minute later, and by then
+    the playhead has advanced across the resume and a record that ended has
+    been forgotten. So the calendar instant and the two answers only the
+    tracklist can give are read where the transition happened and travel with
+    it, rather than being asked for again at the moment it goes out.
+    """
+
+    transition: TurntableTransition
+    now: float  # the monotonic moment it happened, for a caller timing the hold
+    occurred_at: datetime
+    side_ended: bool
+    record_ended: bool
 
 
 class PlaybackReporter:
@@ -101,31 +121,35 @@ class PlaybackReporter:
         await self._settle_ending()
         await self._events.__aexit__(exc_type, exc_value, traceback)
 
-    async def report(
-        self,
-        transition: TurntableTransition,
-        now: float,
-        *,
-        side_ended: bool | None = None,
-        record_ended: bool | None = None,
-        occurred_at: datetime | None = None,
-    ) -> None:
+    def observe(self, transition: TurntableTransition, now: float) -> Observation:
+        """Stamp a transition with what is true about the record right now.
+
+        For a caller that may withhold it: what a sink is told rides on
+        answers the session moves past while the event waits.
+        """
+        return Observation(
+            transition=transition,
+            now=now,
+            occurred_at=self._wall_clock(),
+            side_ended=self._playhead.at_end_of_side(now=now),
+            record_ended=self._playhead.at_end_of_record(now=now),
+        )
+
+    async def report(self, transition: TurntableTransition, now: float) -> None:
+        """Report a transition as it happens."""
+        await self.emit(self.observe(transition, now), now)
+
+    async def emit(self, observed: Observation, now: float) -> None:
         """Report what a transition means, in the vocabulary the sinks use.
 
-        Every keyword argument is for a caller that held the answer back,
-        because the session moves while it waits. ``side_ended`` is what the
-        playhead said when the track ended, which it has moved on from by
-        the time the gap is reported. ``record_ended`` is the same answer
-        about the record, which the caller reads before it forgets what was
-        playing. ``occurred_at`` is when the transition happened, which is
-        what a sink builds a timeline from: a gap held until a resume proves
-        it real was measured up to half a minute before it goes out. Left
-        out, each is read here, which is right for a transition reported as
-        it happens.
+        ``now`` is the moment it is going out, which is the moment a held
+        event is let out rather than the one it is stamped with: what the
+        sinks are told happened is the stamp, and how far into the track the
+        needle has got by the time they hear it is ``now``.
         """
         await self._settle_ending()
-        target = transition.next
-        at = occurred_at or self._wall_clock()
+        target = observed.transition.next
+        at = observed.occurred_at
         if target is TurntableState.NEEDLE_DOWN:
             self._playing = True
             await self._events.dispatch(PlaybackStarted(occurred_at=at))
@@ -134,31 +158,18 @@ class PlaybackReporter:
             await self._events.dispatch(TrackStarted(occurred_at=at))
             await self._now_playing_at(at, now)
         elif target is TurntableState.SILENCE:
-            await self._report_track_ended(
-                at, side_ended=self._ended_side(side_ended, now)
-            )
+            await self._report_track_ended(at, side_ended=observed.side_ended)
         elif target is TurntableState.RUN_OUT_GROOVE:
             # The run-out groove is the end of the side by definition: it is
             # the one state the needle reaches by playing off the last track.
             await self._report_track_ended(at, side_ended=True)
         else:  # stopped, idle: the needle is off the record
-            await self._report_track_ended(
-                at, side_ended=self._ended_side(side_ended, now)
-            )
+            await self._report_track_ended(at, side_ended=observed.side_ended)
             if self._playing:
                 self._playing = False
                 await self._report_playback_ended(
-                    at, record_ended=self._ended_record(record_ended, now)
+                    at, record_ended=observed.record_ended
                 )
-
-    def now_wall(self) -> datetime:
-        """The calendar instant now, for a caller about to hold something back.
-
-        The wall clock lives here, so a caller that must stamp a moment it
-        will report later asks for it rather than reaching for a clock of
-        its own.
-        """
-        return self._wall_clock()
 
     async def report_now_playing(self, now: float, *, corrects: bool = False) -> None:
         """Report what is playing, if it has been determined yet.
@@ -180,34 +191,6 @@ class PlaybackReporter:
         await self._events.dispatch(
             TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
         )
-
-    def _ended_side(self, held: bool | None, now: float) -> bool:
-        """What a caller held back, or the playhead where nothing did.
-
-        Lifting the needle ends a track wherever it sits, and only the
-        tracklist tells a lift mid-side from the same lift after the last
-        track. So the playhead answers this, and answers no for a record
-        nothing identified — which is also the record whose run-out goes
-        undetected, so the two stay consistent.
-
-        Taken as the track ends rather than when a run-out later confirms it,
-        because a gap that turns out to be the end of the side is still the
-        end of the side, and the events go out in that order. A caller that
-        holds a gap back must answer it at that moment and hand the answer
-        in, since the playhead has moved by the time the gap is reported.
-        """
-        return self._playhead.at_end_of_side(now=now) if held is None else held
-
-    def _ended_record(self, held: bool | None, now: float) -> bool:
-        """The same, for whether the record itself is over.
-
-        A caller that forgets the record before it reports the ending has to
-        answer this before it forgets, because the playhead reset that
-        follows leaves nothing to ask.
-        """
-        if held is not None:
-            return held
-        return self._playhead.at_end_of_record(now=now)
 
     async def _report_playback_ended(self, at: datetime, *, record_ended: bool) -> None:
         """End the playback, asking what to put on next and what to say.

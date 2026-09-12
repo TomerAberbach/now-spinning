@@ -1,8 +1,9 @@
 """The collection, as everything that plays a record sees it.
 
 The interface every caller depends on, the fuzzy match that answers it, and
-the list-backed implementation the other two wrap. Nothing here knows where
-the releases came from; ``discogs.py`` is what fetches them.
+the plain list-backed implementation. Nothing here knows where the releases
+came from; ``discogs.py`` is what fetches them and ``live.py`` is what keeps
+them current.
 """
 
 from __future__ import annotations
@@ -50,25 +51,55 @@ class Match:
     dropped_qualifier: bool = False
 
 
-# What an identification could be, likeliest first. Empty when nothing
+# What a search of the shelf turned up, likeliest first. Empty when nothing
 # matched; longer than one when the collection cannot yet tell which.
 Matches: TypeAlias = tuple[Match, ...]
+
+
+@dataclass(frozen=True)
+class Readings:
+    """What an identification could be: at least one release and track.
+
+    The same thing :data:`Matches` holds, once something has been found. A
+    search answers with nothing often, and everything downstream of the one
+    place that checks was reading the first element on the strength of that
+    check having happened somewhere. Holding the likeliest apart from the rest
+    is what makes "nothing" unrepresentable here, so a caller that has one of
+    these has a release and a track without asking.
+
+    More than one means the collection cannot tell them apart: a song pressed
+    on two records that are both on the shelf, or twice on one record. What
+    separates them is what plays next.
+    """
+
+    likeliest: Match
+    alternatives: tuple[Match, ...] = ()
+
+    @classmethod
+    def of(cls, matches: Matches) -> Readings | None:
+        """Read a search's answer, or None where it found nothing."""
+        if not matches:
+            return None
+        return cls(likeliest=matches[0], alternatives=matches[1:])
+
+    @property
+    def all(self) -> tuple[Match, ...]:
+        """Every reading, likeliest first."""
+        return (self.likeliest, *self.alternatives)
 
 
 class Collection(AbstractAsyncContextManager["Collection"], ABC):
     """The records on the shelf, as a session uses them.
 
-    One interface over implementations composed as wrappers: a list-backed
-    base, a fetch that replaces the list beneath it while the program runs,
-    and an overlay of the durations sessions have measured. A caller depends
-    on this and never on which of them it was handed.
+    Two implementations: a plain list, and the one a running session reads,
+    which fetches more and fills blank durations from what sessions have
+    measured. A caller depends on this and never on which it was handed.
 
-    Two invariants hold across all of them. ``match`` answers from
-    ``releases``, so a wrapper that changes the releases changes the matching
-    with them: a match made against blank durations and patched afterwards is
-    a different match. And nothing outside an implementation replaces
-    ``releases``; a collection whose membership changed says so by moving
-    ``generation``.
+    Two invariants hold across both. ``match`` answers from ``releases``, so
+    anything that changes the releases changes the matching with them: a match
+    made against blank durations and patched afterwards is a different match.
+    And nothing outside an implementation replaces ``releases``; a collection
+    whose membership changed says so by moving ``generation``.
     """
 
     @property
@@ -419,10 +450,10 @@ def similar_titles(a: str, b: str) -> float:
 
 
 class InMemoryCollection(Collection):
-    """A list of releases, matchable. The base every wrapper wraps.
+    """A list of releases, matchable, and nothing else.
 
-    Nothing here changes: the list is whatever the cache or the fetch
-    produced, the generation never moves, and there is no worker to start.
+    Nothing here changes: the list is whatever it was built from, the
+    generation never moves, and there is no worker to start.
     """
 
     def __init__(self, releases: Sequence[Release]):

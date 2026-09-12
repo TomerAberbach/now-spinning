@@ -16,26 +16,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .. import journal
-from ..collection.collection import Match, Matches
+from ..collection.collection import Match, Readings
 from ..config import IdentifyConfig
 from ..identify.identification import Identification
-from ..identify.scheduler import IdentifyAnswer
 from ..journal import entries
 from .playhead import NowPlaying, reachable_from
+from .scheduler import IdentifyAnswer
 
 
 @dataclass(frozen=True)
 class Accepted:
-    """The answer stands: seed the playhead from this match.
+    """The answer stands: seed the playhead from these readings.
 
-    ``matches`` is every release/track the answer could still be, likeliest
-    first: an accepted verdict is what establishes it is not empty. More than
-    one means the collection cannot tell them apart, and what plays next is
-    what will. ``captured_at`` is not repeated here, because the answer
-    always carries one.
+    ``captured_at`` is not repeated here, because the answer always carries
+    one.
     """
 
-    matches: Matches
+    readings: Readings
     ident: Identification
 
 
@@ -62,35 +59,35 @@ Verdict = Accepted | NotInCollection | Rejected
 
 
 def verdict_for(
-    answer: IdentifyAnswer[Matches],
+    answer: IdentifyAnswer,
     *,
     config: IdentifyConfig,
     playhead: NowPlaying | None,
 ) -> Verdict:
     """What an identification amounts to, given where the needle is."""
-    ident, matches = answer.ident, answer.resolved or ()
+    ident, readings = answer.ident, answer.resolved
     if ident is None:
         journal.write(entries.IdentifyNoMatch(attempt=answer.attempt + 1))
         return Rejected()
-    if not _meets_min_confidence(ident, matches, config):
+    if not _meets_min_confidence(ident, readings, config):
         return Rejected()
-    if not matches:
+    if readings is None:
         journal.write(
             entries.IdentifyNoCollectionMatch(
                 artist=ident.artist, title=ident.title, confidence=ident.confidence
             )
         )
         return NotInCollection(candidates=answer.candidates)
-    if not _credit_agrees(ident, matches, config, playhead):
+    if not _credit_agrees(ident, readings, config, playhead):
         return Rejected()
-    allowed = _allowed_by_playhead(ident, matches, config, playhead)
-    if not allowed:
+    allowed = _allowed_by_playhead(ident, readings, config, playhead)
+    if allowed is None:
         return Rejected()
-    return Accepted(matches=allowed, ident=ident)
+    return Accepted(readings=allowed, ident=ident)
 
 
 def _meets_min_confidence(
-    ident: Identification, matches: Matches, config: IdentifyConfig
+    ident: Identification, readings: Readings | None, config: IdentifyConfig
 ) -> bool:
     """Whether the identification is confident enough to act on.
 
@@ -103,10 +100,10 @@ def _meets_min_confidence(
     the in-collection floor, on a title the identification had not claimed.
     A match resting on that must clear the full bar on its own.
     """
-    in_collection = bool(matches)
+    in_collection = readings is not None
     # A match made only by throwing the identification's qualifier away is
     # held to the full bar even though the release is on the shelf.
-    dropped_qualifier = in_collection and matches[0].dropped_qualifier
+    dropped_qualifier = readings is not None and readings.likeliest.dropped_qualifier
     min_confidence = (
         config.min_confidence
         if dropped_qualifier or not in_collection
@@ -146,7 +143,7 @@ _UNCORROBORATED_CREDIT_AGREEMENT = 0.8
 
 def _credit_agrees(
     ident: Identification,
-    matches: Matches,
+    readings: Readings,
     config: IdentifyConfig,
     playhead: NowPlaying | None,
 ) -> bool:
@@ -166,20 +163,21 @@ def _credit_agrees(
     """
     if ident.confidence is None or ident.confidence >= config.min_confidence:
         return True
+    match = readings.likeliest
     bar = (
         _MIN_CREDIT_AGREEMENT
-        if _constrains(matches[0], playhead)
+        if _constrains(match, playhead)
         else _UNCORROBORATED_CREDIT_AGREEMENT
     )
-    if matches[0].artist_similarity >= bar:
+    if match.artist_similarity >= bar:
         return True
-    credited = matches[0].track.artists or (matches[0].release.artist,)
+    credited = match.track.artists or (match.release.artist,)
     journal.write(
         entries.IdentifyRejectedCredit(
             confidence=ident.confidence,
             identified=ident.artist,
             credited=", ".join(credited),
-            agreement=round(matches[0].artist_similarity, 2),
+            agreement=round(match.artist_similarity, 2),
             required=bar,
         )
     )
@@ -188,11 +186,11 @@ def _credit_agrees(
 
 def _allowed_by_playhead(
     ident: Identification,
-    matches: Matches,
+    readings: Readings,
     config: IdentifyConfig,
     playhead: NowPlaying | None,
-) -> Matches:
-    """The matches let through on the collection's strength, if any.
+) -> Readings | None:
+    """The readings let through on the collection's strength, if any.
 
     An identification clearing the full confidence bar is unconstrained; a weak
     acceptance — one clearing only the in-collection bar — must land where the
@@ -203,22 +201,22 @@ def _allowed_by_playhead(
     the playhead drops the ones its own readings cannot reach.
     """
     if ident.confidence is None or ident.confidence >= config.min_confidence:
-        return matches
-    if not _reachable_from_playhead(matches[0], playhead):
+        return readings
+    if not _reachable_from_playhead(readings.likeliest, playhead):
         journal.write(
             entries.IdentifyRejectedUnreachable(
                 confidence=ident.confidence,
-                matched=matches[0].track.position,
+                matched=readings.likeliest.track.position,
                 playhead=playhead.track.position if playhead else "",
             )
         )
-        return ()
+        return None
     journal.write(
         entries.IdentifyAcceptedLowConfidence(
-            confidence=ident.confidence, position=matches[0].track.position
+            confidence=ident.confidence, position=readings.likeliest.track.position
         )
     )
-    return matches
+    return readings
 
 
 def _reachable_from_playhead(match: Match, playhead: NowPlaying | None) -> bool:

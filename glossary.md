@@ -81,6 +81,7 @@
 | **Track**              | One entry on a release's tracklist, with a position (A1) and possibly a duration                                                                                                                     | Song                     |
 | **Fetch**              | Pulling releases from Discogs into the collection: full (every release, on the cache TTL, including edits and removals) or targeted (newest additions only, when a record goes unrecognized)         | Refresh (for this), sync |
 | **Match**              | The fuzzy pairing of an identification to a release in the collection                                                                                                                                | Hit                      |
+| **Reading**            | One release and track an identification could be. A search answers with one per release, likeliest first and possibly none; the readings it found are held together and narrowed by what plays next  | Interpretation, guess    |
 | **Published duration** | A track length Discogs lists; authoritative wherever present                                                                                                                                         | Official duration        |
 | **Observed duration**  | A track length measured from a track's anchored start to where its music stopped, and cached, filling a duration the release never published, never overriding one, and never taking effect mid-play | Measured length          |
 
@@ -153,6 +154,9 @@
   music ever confirmed
 - A **Clip** produces one **Identification**; an accepted one **Seeds** the
   **Playhead** at an **Anchor**
+- An **Identification** matched against the **Collection** gives one **Reading**
+  per **Release** it could be; the **Playhead** holds them all against one
+  **Anchor** until a **Track** only one of them has settles it
 - An **Identification** costs at most one **Attempt**, counted per **Track**
   against the max-attempts bound, and a **Match** ties it to a **Release** in
   the **Collection**

@@ -10,17 +10,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ..collection.collection import Collection, Matches
+from ..collection.collection import Collection, Readings
 from ..collection.release import TrackRef
 from ..config import Config
 from ..identify.identification import Identification
-from ..identify.scheduler import Resolution, Resolve
 from ..thread import to_thread
+from .scheduler import Resolution, Resolve
 
 
-def collection_resolver(
-    collection: Collection, config: Config
-) -> Resolve[TrackRef, Matches]:
+def collection_resolver(collection: Collection, config: Config) -> Resolve:
     """How the identify task turns a fingerprint into a release and a track.
 
     Runs inside that task rather than on the loop, because the fuzzy match is
@@ -37,7 +35,7 @@ def collection_resolver(
 
     async def resolve(
         idents: Sequence[Identification], prefer: TrackRef | None
-    ) -> Resolution[Matches] | None:
+    ) -> Resolution | None:
         return await to_thread(
             _best_resolution,
             collection,
@@ -54,7 +52,7 @@ def _best_resolution(
     idents: Sequence[Identification],
     threshold: float,
     prefer: TrackRef | None,
-) -> Resolution[Matches] | None:
+) -> Resolution | None:
     """The candidate that best matches a release on the shelf.
 
     Ranked by how well it matches, then by how well its credit agrees with
@@ -74,16 +72,20 @@ def _best_resolution(
     One thread hop for every candidate together, because this runs inside
     the identify task and each match is a pass over the whole collection.
     """
-    resolutions = [
-        Resolution(identification=ident, resolved=matches)
+    found = (
+        (ident, Readings.of(collection.match(ident, threshold, prefer=prefer)))
         for ident in idents
-        if (matches := collection.match(ident, threshold, prefer=prefer))
+    )
+    resolutions = [
+        Resolution(identification=ident, resolved=readings)
+        for ident, readings in found
+        if readings is not None
     ]
     if not resolutions:
         return None
 
-    def rank(resolution: Resolution[Matches]) -> tuple[float, float, bool, float]:
-        match = resolution.resolved[0]
+    def rank(resolution: Resolution) -> tuple[float, float, bool, float]:
+        match = resolution.resolved.likeliest
         return (
             match.similarity,
             match.artist_similarity,

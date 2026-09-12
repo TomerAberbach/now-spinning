@@ -79,6 +79,9 @@ now_spinning/
   generation.py      # SessionGeneration: what the session believes is playing,
                      # as a number offloaded work stamps and checks before it
                      # lands
+  offload.py         # Offloaded: one task, stamped with what the session
+                     # believed when it went out. The staleness rule, written
+                     # once; what a failure is worth stays with each caller
   recommend.py       # what to put on next, ranked: a pure function of the
                      # shelf, the history and the record that just played, so
                      # an ordering can be checked offline (scripts/recommend.py)
@@ -94,17 +97,19 @@ now_spinning/
                      #   is named nowhere else
                      # + acrcloud.py: HMAC-signed multipart identify request (no SDK),
                      #   the one Identifier, built in __main__
-                     # + scheduler.py (when to ask, retries/deferrals/cancellation,
-                     #   and whether an answer still applies)
   collection/           # collection.py (the Collection ABC every caller depends on,
-                     #   Match, the fuzzy match, and InMemoryCollection: the
-                     #   list-backed base the other two wrap) + the wrappers:
-                     # fetch.py (FetchingCollection: background fetch, full on
-                     #   the cache TTL, targeted when a record goes unrecognized)
+                     #   Match and Matches: what a search of the shelf found,
+                     #   Readings: what it found once it found something, the
+                     #   fuzzy match, and InMemoryCollection: a list of
+                     #   releases and nothing else)
+                     # + live.py (LiveCollection: the collection a running
+                     #   session reads — the background fetch, full on the
+                     #   cache TTL and targeted when a record goes
+                     #   unrecognized, and the observed durations laid over
+                     #   the tracklists matching runs against)
                      # + source.py (the ReleaseSource ABC: where releases come
                      #   from and where they are kept, naming no service)
-                     # + durations.py (observed-duration cache, mismatch report, and
-                     #   TimedCollection: the overlay and where a measurement is taken)
+                     # + durations.py (observed-duration cache and mismatch report)
                      # discogs.py is the Discogs API alone (fetch/cache), and knows
                      #   nothing about matching + tracklist.py (parse positions/durations)
                      # + release.py (Release/Track, what a collection holds)
@@ -132,7 +137,10 @@ now_spinning/
                      # album.py (layer 3: the deciding — held gaps/run-outs,
                      #   the overrun check, the playhead context — composed
                      #   over the four modules below that hold what a decision
-                     #   needs) + playhead.py (local playhead, NowPlaying)
+                     #   needs) + playhead.py (the local playhead: NowPlaying,
+                     #   and the readings a match could still be, held against
+                     #   one anchor until a track only one of them has settles
+                     #   it)
                      # + acceptance.py (whether an identification stands: the
                      #   confidence bars and the playhead's reach. Stateless and
                      #   clockless, so a verdict depends on nothing but the
@@ -140,9 +148,9 @@ now_spinning/
                      # + spans.py (DurationObserver: the track being timed toward
                      #   an observed duration, and which anchors are trusted.
                      #   Album says which moment is which; the span holds it)
-                     # + settling.py (SettlingPlayhead: the readings a match
-                     #   could still be, held until a track only one of them
-                     #   has settles it)
+                     # + scheduler.py (when to ask the identifier,
+                     #   retries/deferrals/cancellation, and whether an answer
+                     #   still applies. A peer of the layers, not one of them)
                      # + resolve.py (where identification meets the collection:
                      #   the fuzzy match, run off the loop, and the only place
                      #   the two are composed)
@@ -152,7 +160,8 @@ now_spinning/
                      # + report.py (PlaybackReporter: state vocabulary
                      #   in, sink vocabulary out, and the memory of what the
                      #   sinks have already been told that the translation
-                     #   needs)
+                     #   needs. Observation: a transition stamped with what was
+                     #   true when it happened, for an event held back)
   facts/             # what a side can end with, ranked: fact.py (Fact, Shape,
                      # Group and the Context a shape reads), titles.py (which
                      # titles count as the same piece, at two bars), and a
@@ -453,7 +462,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   current level before that level is compared against it. An ordering split
   across two calls would be a convention someone tidies away, shifting every
   threshold decision by a block.
-- **Identification is a peer, not a layer** (`identify/scheduler.py`). It
+- **Identification is a peer, not a layer** (`analyze/scheduler.py`). It
   requires PCM rather than states, so it is beside the stack, holding the clip
   it was forwarded. It contains nothing about what a collection is: the caller
   supplies `resolve` and the schedule is generic over whatever that produces, so
@@ -564,7 +573,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   once `playing` is confirmed, deferred `clip_s` so the ring buffer holds music
   rather than the needle drop, retried up to `max_attempts`, then re-emits the
   `playing` webhook with the track context. The call is **submit/apply, never
-  inline** (`identify/scheduler.py`'s `poll` and the album's `_apply_identify`).
+  inline** (`analyze/scheduler.py`'s `poll` and the album's `_apply_identify`).
   A synchronous POST stopped the loop measuring audio, and a stall as long as an
   inter-track gap made that gap vanish: no silence, no resume, no boundary, no
   webhook. The clip goes out in one step and the answer is evaluated in a later
@@ -596,22 +605,35 @@ docs/                # everything readme.md's "Docs" section links out to:
   rejected an exact title at confidence 100 whose performers the release does
   not name — the same side of the same record, both ways.
 - **A match is every reading it could be, and the playhead narrows them**
-  (`collection/collection.py`'s `Matches`, `analyze/settling.py`). One recording
+  (`collection/collection.py`'s `Matches`, `analyze/playhead.py`). One recording
   pressed on two records that are both on the shelf gives the collection nothing
   to choose with, and the identifier cannot help: it names recordings, not
   pressings. So `match` answers with one reading per release, likeliest first,
-  and `SettlingPlayhead` holds them until a track only one of them has settles
-  it. **One reading per release, never two of one record**: a title variant is
-  scored against its base title on purpose, so a record with the studio takes on
-  one side and the live takes on the other ties every track with its twin, and
-  holding those apart leaves it permanently undecided with nothing able to
-  decide it. Above the playhead nothing learns a record was ever in doubt: the
-  ABC answers as the likeliest reading. Two rules follow. An unsettled resume is
-  never advanced locally — it returns `REIDENTIFY`, because advancing reads a
-  tracklist and which one is the question — and it gives up after
-  `_MAX_UNSETTLED_BOUNDARIES`, or two releases sharing several titles would
-  spend an identify call at every boundary left in the side. And `settled` is
-  what says whether anything may be written down against the reading.
+  and the playhead holds them until a track only one of them has settles it. The
+  search's answer is a `Matches`, which is empty where nothing matched, and
+  `Readings.of` turns one into a `Readings` at the two places that check: the
+  resolver and `verdict_for`. Everything from there to the seed holds a
+  `Readings` and reads its `likeliest` without asking, rather than indexing a
+  tuple on the strength of a check made somewhere upstream. **One reading per
+  release, never two of one record**: a title variant is scored against its base
+  title on purpose, so a record with the studio takes on one side and the live
+  takes on the other ties every track with its twin, and holding those apart
+  leaves it permanently undecided with nothing able to decide it. **The readings
+  share one anchor**, because one identification seeds them all at one moment
+  and none of them advances while more than one survives, so a `_Reading` is a
+  record and a track and nothing that could drift from its siblings. The anchor
+  and the readings are one value (`_Anchored`), holding the likeliest apart from
+  the rest, so nothing playing is one state rather than a start time left over
+  from a record that is no longer on. Above the playhead nothing learns a record
+  was ever in doubt: every query answers as the likeliest reading, except
+  `at_end_of_side` and `at_end_of_record`, which answer only where every reading
+  agrees, because a wrong answer there cuts a side off mid-play. Two rules
+  follow. An unsettled resume is never advanced locally — it asks for an
+  identification, because advancing reads a tracklist and which one is the
+  question — and it gives up after `_MAX_UNSETTLED_BOUNDARIES`, or two releases
+  sharing several titles would spend an identify call at every boundary left in
+  the side. And `settled` is what says whether anything may be written down
+  against the reading.
 - **Weak acceptance must be reachable from the playhead**
   (`analyze/acceptance.py`): `min_confidence_in_collection` lets a match below
   the full bar through on the strength of owning the record, but that only
@@ -643,30 +665,47 @@ docs/                # everything readme.md's "Docs" section links out to:
   duration it stays authoritative, and `--durations-report` prints what to fix
   on Discogs.
 - **There is one collection interface, and everything upstream depends only on
-  it** (`collection/collection.py`). `Collection` is an ABC; the three
-  implementations compose as wrappers,
-  `TimedCollection(FetchingCollection( InMemoryCollection(...)))`, and
-  `__main__` is the only place that knows which is which. So `Album` takes one
+  it** (`collection/collection.py`). `Collection` is an ABC over two
+  implementations: `InMemoryCollection`, a list of releases and nothing else,
+  and `LiveCollection` (`collection/live.py`), what a running session reads.
+  `__main__` is the only place that knows which is which, so `Album` takes one
   collection rather than a collection, a duration cache and a fetcher, and
-  nothing downstream carries an `is None` branch for the two that used to be
-  optional. Four things fix the order and must not be rearranged; the first two
-  are now structural, and the types will stop you. **Nothing outside an
-  implementation replaces `releases`**; a collection whose membership changed
-  says so by moving `generation`, which is what an unmatched identification
-  waits on. **The overlay is inside matching, not applied to the match**,
-  because `_break_tie` ranks by how close a track's duration sits to ACR's
-  recording length, so patching a match afterwards silently picks a different
-  track. **The overlay is rebuilt on the inner `generation` and nothing else**,
-  so an observation reaches the tracklists at the next fetch pass rather than
-  mid-side, where a duration measured under the record now playing would arm
-  `near_track_end`, `at_end_of_side` and the overrun check beneath it. And **the
-  fetch sits below the overlay**, because what it fetches is what gets written
-  to the collection cache and what `--durations-report` compares against; a
-  measured duration cached there returns on the next startup looking like one
-  Discogs published, and the report whose job is spotting that disagreement
-  calls it agreement. `FetchingCollection` takes an `InMemoryCollection` and
-  `build_report` takes an `AsPublished` — a type only a Discogs fetch produces —
-  so neither can be handed the overlaid view.
+  nothing downstream carries an `is None` branch. The fetch and the observed
+  durations are one class rather than collections wrapped around each other,
+  because three things about their order had to be got right and none of them
+  was visible from a call site. `LiveCollection` holds the fetched view, the
+  overlaid view built from it, and the generation that ties them together.
+  **Nothing outside an implementation replaces `releases`**; a collection whose
+  membership changed says so by moving `generation`, which is what an unmatched
+  identification waits on. **The overlay is inside matching, not applied to the
+  match**, because `_break_tie` ranks by how close a track's duration sits to
+  ACR's recording length, so patching a match afterwards silently picks a
+  different track. **The overlay is rebuilt when the fetch replaces the list and
+  at no other time**, so an observation reaches the tracklists at the next fetch
+  pass rather than mid-side, where a duration measured under the record now
+  playing would arm `near_track_end`, `at_end_of_side` and the overrun check
+  beneath it. And **what is written back to the collection cache is the fetched
+  view**, never the overlaid one; a measured duration cached there returns on
+  the next startup looking like one Discogs published, and the report whose job
+  is spotting that disagreement calls it agreement. `build_report` takes an
+  `AsPublished` — a type only a Discogs fetch produces — so it cannot be handed
+  the overlaid view. A replay is given no `ReleaseSource`, because it is offline
+  and its collection is whatever the example fixed.
+- **A held event is stamped where it happens, not where it goes out**
+  (`analyze/report.py`'s `Observation`). A gap is reported once a resume settles
+  it, which is seconds to half a minute later, and by then the playhead has
+  advanced across the resume and a record that ended has been forgotten. So
+  `reporter.observe` stamps the transition with the calendar instant and the two
+  answers only the tracklist can give, and `reporter.emit` takes that object
+  plus the moment it is going out. The pair is what keeps a timeline built from
+  `occurred_at` right while the progress a sink draws is still current. Don't
+  add a back-dating parameter to `emit`; put the answer on the `Observation`.
+- **Offloaded work is stamped once, in one place** (`offload.py`). `Offloaded`
+  holds a task and the session generation it left under, and `collect` answers
+  `Answered`, `Stale`, `Failed` or `Dropped`. Staleness is journaled there
+  because the rule is the same wherever work is offloaded. What a failure is
+  worth is not: an identify call that raised is an identifier that could not be
+  reached, and a second look that raised costs one record its name.
 - **A scoped lifetime is entered, not started** (`__aenter__`/`__aexit__`,
   joined by `__main__`'s `AsyncExitStack`). `stop()` is a coroutine and Python
   has no async destructor, so a worker started in `__init__` would still need
@@ -696,16 +735,16 @@ docs/                # everything readme.md's "Docs" section links out to:
   duration ever observed. `write_json` writes beside the target, fsyncs, and
   renames over it, so the file is only ever the old contents or the new. Any new
   state a session keeps across restarts goes out the same way.
-- **An unrecognized record triggers a collection fetch**
-  (`collection/fetch.py`): a full fetch costs one request per release, so the
-  TTL pass answers "did anything change" but is too slow to answer "is this a
-  record I bought this afternoon". A confident ACR match that no release
-  fuzzy-matches triggers a targeted pass instead (the collection listing sorted
-  newest-first, one request plus one per new record). The album layer holds the
-  identification, re-matching it when `Collection.generation` moves rather than
-  spending another ACR call. The targeted pass is additive only. Removals wait
-  for the TTL. Keep the full pass on the TTL, because only it pulls Discogs
-  metadata edits (a corrected duration) through. `SIGHUP` forces one on demand.
+- **An unrecognized record triggers a collection fetch** (`collection/live.py`):
+  a full fetch costs one request per release, so the TTL pass answers "did
+  anything change" but is too slow to answer "is this a record I bought this
+  afternoon". A confident ACR match that no release fuzzy-matches triggers a
+  targeted pass instead (the collection listing sorted newest-first, one request
+  plus one per new record). The album layer holds the identification,
+  re-matching it when `Collection.generation` moves rather than spending another
+  ACR call. The targeted pass is additive only. Removals wait for the TTL. Keep
+  the full pass on the TTL, because only it pulls Discogs metadata edits (a
+  corrected duration) through. `SIGHUP` forces one on demand.
 - **The collection fetch keeps only vinyl** (`_is_vinyl`): a CD entry of the
   same album ties the fuzzy match, and its tracklist is sideless and often
   duration-less, so the timing model lacks the sides and durations it depends
@@ -806,7 +845,7 @@ docs/                # everything readme.md's "Docs" section links out to:
 - **`docs/state-machine.md` mirrors the detection code.** When changing
   transition rules in `analyze/turntable.py`, frame classification in
   `analyze/audio.py`, resume/identify behavior in `analyze/album.py`,
-  `analyze/playhead.py` or `identify/scheduler.py`, match acceptance in
+  `analyze/playhead.py` or `analyze/scheduler.py`, match acceptance in
   `analyze/acceptance.py`, or their config keys, update the diagrams and tables
   there in the same change.
 - Targets Python ≥3.11 (uses `StrEnum`, `datetime.UTC`, stdlib `tomllib`).

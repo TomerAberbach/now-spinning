@@ -30,13 +30,13 @@ from typing import Any
 
 from now_spinning.analyze.acceptance import Accepted, NotInCollection, verdict_for
 from now_spinning.analyze.playhead import NowPlaying
-from now_spinning.collection.collection import InMemoryCollection, Matches
+from now_spinning.analyze.scheduler import IdentifyAnswer
+from now_spinning.collection.collection import InMemoryCollection, Readings
 from now_spinning.collection.discogs import read_cache
 from now_spinning.collection.release import Release, from_entry
 from now_spinning.config import Config, load_config
 from now_spinning.identify.acrcloud import parse_response
 from now_spinning.identify.identification import Identification
-from now_spinning.identify.scheduler import IdentifyAnswer
 from now_spinning.journal.reader import read
 
 
@@ -54,18 +54,18 @@ def _best(
     collection: InMemoryCollection,
     candidates: tuple[Identification, ...],
     threshold: float,
-) -> tuple[Identification, Matches] | None:
+) -> tuple[Identification, Readings] | None:
     """What the identify task would resolve these candidates to."""
-    best: tuple[Identification, Matches] | None = None
+    best: tuple[Identification, Readings] | None = None
     for candidate in candidates:
-        matches = collection.match(candidate, threshold)
-        if not matches:
+        readings = Readings.of(collection.match(candidate, threshold))
+        if readings is None:
             continue
-        if best is None or (matches[0].similarity, candidate.confidence or 0.0) > (
-            best[1][0].similarity,
-            best[0].confidence or 0.0,
-        ):
-            best = (candidate, matches)
+        if best is None or (
+            readings.likeliest.similarity,
+            candidate.confidence or 0.0,
+        ) > (best[1].likeliest.similarity, best[0].confidence or 0.0):
+            best = (candidate, readings)
     return best
 
 
@@ -161,11 +161,11 @@ def main() -> int:
         if resolved is None:
             print(f"{head} -> no collection match")
             continue
-        ident, matches = resolved
+        ident, resolved_readings = resolved
         verdict = verdict_for(
             IdentifyAnswer(
                 ident=ident,
-                resolved=matches,
+                resolved=resolved_readings,
                 candidates=candidates,
                 attempt=0,
                 captured_at=0.0,
@@ -175,7 +175,7 @@ def main() -> int:
             playhead=_seeded_playhead(seed, releases),
         )
         readings = " | ".join(
-            f"{m.release.title[:24]} {m.track.position}" for m in matches
+            f"{m.release.title[:24]} {m.track.position}" for m in resolved_readings.all
         )
         name = (
             "ACCEPTED"

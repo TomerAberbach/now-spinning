@@ -18,21 +18,20 @@ from typing import Self
 from . import journal
 from .analyze.album import Album
 from .analyze.audio import AudioSourceSignal
+from .analyze.playhead import Playhead
 from .analyze.rematch import HeldIdentification
 from .analyze.report import PlaybackReporter
 from .analyze.resolve import collection_resolver
-from .analyze.settling import SettlingPlayhead
+from .analyze.scheduler import IdentifyScheduler
 from .analyze.spans import DurationObserver
 from .analyze.turntable import StateMachine
 from .audio import Pcm
 from .audio.capture import AudioSource, AudioStalledError
 from .audio.levels import band_rms_dbfs
-from .collection.collection import Collection, Matches
-from .collection.release import TrackRef
+from .collection.collection import Collection
 from .config import Config
 from .generation import SessionGeneration
 from .identify.identification import Identifier
-from .identify.scheduler import IdentifyScheduler
 from .journal import entries
 from .notify.facts import FactFinder
 from .notify.recommend import Recommender
@@ -74,7 +73,7 @@ def build_album(
         ),
     )
     generation = SessionGeneration()
-    playhead = SettlingPlayhead()
+    playhead = Playhead()
     resolve = collection_resolver(collection, config)
     return Album(
         config,
@@ -83,7 +82,7 @@ def build_album(
         # Identification waits until the ring buffer holds a full clip of
         # music. Identifying at the playing transition would send mostly
         # pre-music audio (lead-in groove, needle drop).
-        IdentifyScheduler[TrackRef, Matches](
+        IdentifyScheduler(
             config,
             identifier,
             clip=machine.clip,

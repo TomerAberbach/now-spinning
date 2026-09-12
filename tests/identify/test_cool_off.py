@@ -14,29 +14,28 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from now_spinning.analyze.scheduler import IdentifyScheduler, Resolution
 from now_spinning.audio.clips import Clip
-from now_spinning.collection.collection import Match
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config
 from now_spinning.generation import SessionGeneration
 from now_spinning.identify.identification import Identification
-from now_spinning.identify.scheduler import IdentifyScheduler, Resolution
 from tests.fakes import FakeAcrEndpoint, acr_client_against, clip_of
 
 _QUOTA_EXCEEDED = {"status": {"code": 3003, "msg": "limit exceeded"}}
 _NO_RESULT = {"status": {"code": 1001, "msg": "No result"}}
 
 
-def _scheduler_over(client: object) -> IdentifyScheduler[TrackRef, Match]:
+def _scheduler_over(client: object) -> IdentifyScheduler:
     async def resolve(
         idents: Sequence[Identification], prefer: TrackRef | None
-    ) -> Resolution[Match] | None:
+    ) -> Resolution | None:
         return None
 
     def clip(seconds: float) -> Clip:
         return clip_of()
 
-    return IdentifyScheduler[TrackRef, Match](
+    return IdentifyScheduler(
         Config(),
         client,  # pyright: ignore[reportArgumentType]
         clip=clip,
@@ -45,7 +44,7 @@ def _scheduler_over(client: object) -> IdentifyScheduler[TrackRef, Match]:
     )
 
 
-async def _attempt(sched: IdentifyScheduler[TrackRef, Match], now: float) -> None:
+async def _attempt(sched: IdentifyScheduler, now: float) -> None:
     """One whole attempt: the clip out, the answer back, the book-keeping."""
     await sched.poll(now, playing=True, prefer=None)
     await sched.wait_for_answer()
@@ -53,12 +52,12 @@ async def _attempt(sched: IdentifyScheduler[TrackRef, Match], now: float) -> Non
         sched.rejected(now)
 
 
-def _due(sched: IdentifyScheduler[TrackRef, Match]) -> float:
+def _due(sched: IdentifyScheduler) -> float:
     assert sched.pending is not None
     return sched.pending.due
 
 
-def _attempts(sched: IdentifyScheduler[TrackRef, Match]) -> int:
+def _attempts(sched: IdentifyScheduler) -> int:
     assert sched.pending is not None
     return sched.pending.attempts
 
@@ -67,7 +66,7 @@ def _attempts(sched: IdentifyScheduler[TrackRef, Match]) -> int:
 _REFUSED_AT = Config().audio.clip_s
 
 
-async def _refused_once() -> tuple[IdentifyScheduler[TrackRef, Match], FakeAcrEndpoint]:
+async def _refused_once() -> tuple[IdentifyScheduler, FakeAcrEndpoint]:
     client, endpoint = acr_client_against(_QUOTA_EXCEEDED)
     sched = _scheduler_over(client)
     sched.schedule(0.0, "needle_down")

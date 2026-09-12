@@ -1,12 +1,12 @@
-"""Keeping the in-memory collection current without restarting."""
+"""Keeping the collection current without restarting."""
 
 from pathlib import Path
 
 import pytest
 
-from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.discogs import save_cache
-from now_spinning.collection.fetch import FetchingCollection
+from now_spinning.collection.durations import DurationCache
+from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import ReleaseSource
 from now_spinning.config import DiscogsConfig
@@ -62,14 +62,19 @@ def _answer(answer: list[Release] | Exception | None) -> list[Release]:
     return answer or []
 
 
-def fetcher_over(config: DiscogsConfig, library: FakeLibrary) -> FetchingCollection:
-    """A fetcher over a one-release collection, fetching from ``library``."""
-    return FetchingCollection(InMemoryCollection([OWNED]), library, config)
+def fetcher_over(config: DiscogsConfig, library: FakeLibrary) -> LiveCollection:
+    """A one-release collection, fetching more from ``library``."""
+    return LiveCollection(
+        [OWNED],
+        source=library,
+        durations=DurationCache(config.cache_path.parent / "durations.json"),
+        config=config,
+    )
 
 
 def fetcher_fetching(
     config: DiscogsConfig, releases: list[Release] | Exception
-) -> FetchingCollection:
+) -> LiveCollection:
     return fetcher_over(config, FakeLibrary(config, all_releases=releases))
 
 
@@ -109,7 +114,7 @@ async def test_fetch_rewrites_the_cache_for_the_next_startup(
 
 def fetcher_finding_additions(
     config: DiscogsConfig, additions: list[Release] | Exception
-) -> tuple[FetchingCollection, list[set[int]]]:
+) -> tuple[LiveCollection, list[set[int]]]:
     """A fetcher over a one-release collection whose additions fetch returns
     ``additions``, and the known-id sets it was asked about."""
     library = FakeLibrary(config, additions=additions)

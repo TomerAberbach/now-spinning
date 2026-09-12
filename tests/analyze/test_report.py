@@ -5,10 +5,10 @@ from datetime import datetime
 
 import pytest
 
-from now_spinning.analyze.playhead import ReleasePlayhead
+from now_spinning.analyze.playhead import Playhead
 from now_spinning.analyze.report import PlaybackReporter
 from now_spinning.analyze.turntable import TurntableState, TurntableTransition
-from now_spinning.collection.collection import Match
+from now_spinning.collection.collection import Match, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
 from now_spinning.notify.facts import FactFinder
@@ -58,10 +58,12 @@ async def reporting_from(
     identified, which leaves the playhead empty as a live session would.
     """
     events, sink = fakes.dispatcher_with_sink()
-    playhead = ReleasePlayhead()
+    playhead = Playhead()
     if track is not None:
         playhead.seed(
-            (Match(release=RELEASE, track=track, similarity=0.9),), IDENT, now=0.0
+            Readings(Match(release=RELEASE, track=track, similarity=0.9)),
+            IDENT,
+            now=0.0,
         )
     reporter = PlaybackReporter(events, playhead, fact_finder=fact_finder)
     await reporter.report(
@@ -178,17 +180,31 @@ async def test_a_record_is_over_only_where_its_last_side_ran_out(
     assert record_ended(sink) is expected
 
 
-async def test_a_caller_that_forgot_the_record_is_believed_about_it() -> None:
-    """The album reads the answer before it resets the playhead, so what it
-    hands in stands where asking again would answer no."""
-    # Nothing playing, so the playhead itself would answer no.
-    reporter, sink = await reporting_from(None)
-
+async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> None:
+    """The album stamps the transition before it resets the playhead, so what
+    the stamp recorded stands where asking again would answer no."""
+    events, sink = fakes.dispatcher_with_sink()
+    playhead = Playhead()
+    playhead.seed(
+        Readings(Match(release=RELEASE, track=LAST_TRACK_OF_RECORD, similarity=0.9)),
+        IDENT,
+        now=0.0,
+    )
+    reporter = PlaybackReporter(events, playhead)
     await reporter.report(
+        TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
+    )
+    await reporter.report(
+        TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.PLAYING), 0.0
+    )
+    observed = reporter.observe(
         TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
         TRACK_ALL_BUT_OVER_S,
-        record_ended=True,
     )
+
+    # The record is forgotten, so the playhead itself would now answer no.
+    playhead.reset()
+    await reporter.emit(observed, TRACK_ALL_BUT_OVER_S)
     await closed(reporter)
 
     assert record_ended(sink) is True
@@ -257,9 +273,9 @@ async def ending_a_record(
     fact_finder: FactFinder | None = None,
 ) -> tuple[PlaybackReporter, fakes.FakeSink]:
     events, sink = fakes.dispatcher_with_sink()
-    playhead = ReleasePlayhead()
+    playhead = Playhead()
     playhead.seed(
-        (Match(release=RELEASE, track=track, similarity=0.9),), IDENT, now=0.0
+        Readings(Match(release=RELEASE, track=track, similarity=0.9)), IDENT, now=0.0
     )
     reporter = PlaybackReporter(
         events, playhead, recommender=recommender, fact_finder=fact_finder
