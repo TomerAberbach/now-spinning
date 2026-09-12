@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from .fact import (
-    MIN_SHELF,
-    Context,
-    Group,
-    Shape,
+    MIN_COLLECTION,
+    FactContext,
+    FactGroup,
+    FactShape,
     clock,
     length,
     possessive,
@@ -13,8 +13,8 @@ from .fact import (
 from .titles import shared_with_shelf
 
 
-def longest_side(context: Context) -> str | None:
-    if len(context.shelf) < MIN_SHELF:
+def longest_side(context: FactContext) -> str | None:
+    if len(context.shelf) < MIN_COLLECTION:
         return None
     played = length(context.played)
     if played is None:
@@ -32,8 +32,8 @@ def longest_side(context: Context) -> str | None:
     return "You just heard the longest side on the shelf"
 
 
-def longest_track(context: Context) -> str | None:
-    if len(context.shelf) < MIN_SHELF:
+def longest_track(context: FactContext) -> str | None:
+    if len(context.shelf) < MIN_COLLECTION:
         return None
     timed = [t for t in context.played if t.duration_ms is not None]
     if not timed:
@@ -53,7 +53,7 @@ def longest_track(context: Context) -> str | None:
     return f'"{here.title}" is the longest track on the shelf, at {clock(longest)}'
 
 
-def shared_title(context: Context) -> str | None:
+def shared_title(context: FactContext) -> str | None:
     found = shared_with_shelf(context.played, context.others)
     if found is None:
         return None
@@ -66,7 +66,7 @@ _WRITING = frozenset(
 )
 
 
-def one_writer(context: Context) -> str | None:
+def one_writer(context: FactContext) -> str | None:
     wrote: set[str] | None = None
     for track in context.played:
         writers = {c.name for c in track.credits if c.role in _WRITING}
@@ -84,7 +84,7 @@ def one_writer(context: Context) -> str | None:
     )
 
 
-def side_scoped_player(context: Context) -> str | None:
+def side_scoped_player(context: FactContext) -> str | None:
     here = {
         c.name
         for track in context.played
@@ -107,7 +107,7 @@ def side_scoped_player(context: Context) -> str | None:
     return f"{only_here[0]} played on that side alone" if only_here else None
 
 
-def uncredited(context: Context) -> str | None:
+def uncredited(context: FactContext) -> str | None:
     for track in context.played:
         for credit in track.credits:
             if credit.uncredited:
@@ -119,10 +119,12 @@ def uncredited(context: Context) -> str | None:
 
 
 SHAPES = (
-    Shape("longest_side", Group.PLAYED, rarity=0.99, find=longest_side),
-    Shape("longest_track", Group.PLAYED, rarity=0.99, find=longest_track),
-    Shape("shared_title", Group.PLAYED, rarity=0.91, find=shared_title),
-    Shape("one_writer", Group.PLAYED, rarity=0.97, find=one_writer),
-    Shape("side_scoped_player", Group.PLAYED, rarity=0.86, find=side_scoped_player),
-    Shape("uncredited", Group.PLAYED, rarity=0.98, find=uncredited),
+    FactShape("longest_side", FactGroup.PLAYED, rarity=0.99, find=longest_side),
+    FactShape("longest_track", FactGroup.PLAYED, rarity=0.99, find=longest_track),
+    FactShape("shared_title", FactGroup.PLAYED, rarity=0.91, find=shared_title),
+    FactShape("one_writer", FactGroup.PLAYED, rarity=0.97, find=one_writer),
+    FactShape(
+        "side_scoped_player", FactGroup.PLAYED, rarity=0.86, find=side_scoped_player
+    ),
+    FactShape("uncredited", FactGroup.PLAYED, rarity=0.98, find=uncredited),
 )

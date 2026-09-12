@@ -19,11 +19,11 @@ import json
 import sys
 from pathlib import Path
 
+from now_spinning.example import Anchor, load, write
+from now_spinning.example.export import derive, read_journal
+from now_spinning.example.replay import simulate
 from now_spinning.journal.reader import read
 from now_spinning.journal.segments import slug_or_id
-from now_spinning.replay import simulate
-from now_spinning.replay.example import Anchor, load, write
-from now_spinning.replay.export import derive, read_session
 
 _NOTES = {
     Anchor.FINGERPRINT: "",
@@ -41,7 +41,7 @@ def main() -> int:
         return 2
     journal_path = Path(sys.argv[1])
     try:
-        session = read_session(list(read(journal_path)))
+        session = read_journal(list(read(journal_path)))
     except ValueError as error:
         raise SystemExit(f"{journal_path}: {error}") from None
 

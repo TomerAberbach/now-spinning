@@ -2,18 +2,18 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from ..history import Told
+from ..history import ToldFacts
 from ..playback import Fact
-from . import ahead, archive, played, record, shelf
-from .fact import Context, Group, Shape
+from . import ahead, collection, history, played, record
+from .fact import FactContext, FactGroup, FactShape
 from .record import PLACED_ROLES
 
-CATALOG: tuple[Shape, ...] = (
+CATALOG: tuple[FactShape, ...] = (
     *played.SHAPES,
     *ahead.SHAPES,
     *record.SHAPES,
-    *shelf.SHAPES,
-    *archive.SHAPES,
+    *collection.SHAPES,
+    *history.SHAPES,
 )
 
 
@@ -24,12 +24,12 @@ REPEAT_AFTER = timedelta(days=180)
 
 
 def rank(
-    context: Context,
+    context: FactContext,
     *,
-    told: Told | None = None,
-    catalog: tuple[Shape, ...] = CATALOG,
+    told: ToldFacts | None = None,
+    catalog: tuple[FactShape, ...] = CATALOG,
 ) -> list[Fact]:
-    said = told or Told({}, {})
+    said = told or ToldFacts({}, {})
     rarity = {shape.id: shape.rarity for shape in catalog}
     facts = [fact for shape in catalog if (fact := shape(context)) is not None]
     return sorted(
@@ -38,7 +38,7 @@ def rank(
 
 
 def _order(
-    fact: Fact, context: Context, told: Told, rarity: float
+    fact: Fact, context: FactContext, told: ToldFacts, rarity: float
 ) -> tuple[object, ...]:
     return (
         _said_before(fact, context, told),
@@ -48,15 +48,23 @@ def _order(
     )
 
 
-def _said_before(fact: Fact, context: Context, told: Told) -> bool:
+def _said_before(fact: Fact, context: FactContext, told: ToldFacts) -> bool:
     said = told.shape_told(context.release.discogs_id, fact.shape)
     if said is None or context.now is None:
         return False
     return context.now - said < REPEAT_AFTER
 
 
-def _group_used(fact: Fact, told: Told) -> datetime:
+def _group_used(fact: Fact, told: ToldFacts) -> datetime:
     return told.group_told(fact.group) or datetime.min.replace(tzinfo=UTC)
 
 
-__all__ = ["CATALOG", "PLACED_ROLES", "Context", "Fact", "Group", "Shape", "rank"]
+__all__ = [
+    "CATALOG",
+    "PLACED_ROLES",
+    "FactContext",
+    "Fact",
+    "FactGroup",
+    "FactShape",
+    "rank",
+]

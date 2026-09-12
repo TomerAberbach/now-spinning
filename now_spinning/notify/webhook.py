@@ -19,7 +19,7 @@ from ..playback import (
     PlaybackEvent,
     RecordEnded,
     SideEnded,
-    Suggested,
+    SuggestedRelease,
     TrackEnded,
     TrackIdentified,
 )
@@ -68,14 +68,14 @@ def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
     }
 
 
-def _play_next_object(play_next: Suggested) -> dict[str, Any]:
-    release = play_next.release
+def _play_next_object(suggestion: SuggestedRelease) -> dict[str, Any]:
+    release = suggestion.release
     return {
         "artist": release.artist,
         "title": release.title,
         "discogs_release_id": release.discogs_id,
         "cover_image": release.cover_image,
-        "shared": play_next.shared,
+        "shared": suggestion.shared,
     }
 
 
@@ -85,10 +85,10 @@ def _ending_object(ending: Ending) -> dict[str, Any]:
             return {}
         case SideEnded(fact=fact):
             return _fact_field(fact)
-        case RecordEnded(fact=fact, play_next=play_next):
+        case RecordEnded(fact=fact, suggestion=suggestion):
             body: dict[str, Any] = {"record_ended": True, **_fact_field(fact)}
-            if play_next is not None:
-                body["play_next"] = _play_next_object(play_next)
+            if suggestion is not None:
+                body["suggestion"] = _play_next_object(suggestion)
             return body
 
 

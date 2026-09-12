@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from . import entries
-from .writer import Journal
+from .writer import JournalFile
 
 _STAMP = "%Y%m%d-%H%M%S"
 # Must be as long as what _STAMP formats to.
@@ -18,7 +18,7 @@ _UNSLUGGABLE = re.compile(r"[^a-z0-9]+")
 
 
 @dataclass(frozen=True)
-class NamedRecord:
+class NamedRelease:
     """Not a Release: the journal package imports nothing of ours."""
 
     release_id: int
@@ -37,7 +37,7 @@ def slug_or_id(text: str, release_id: int) -> str:
     return slug(text) or f"release-{release_id}"
 
 
-def _record_slug(record: NamedRecord) -> str:
+def _record_slug(record: NamedRelease) -> str:
     return slug_or_id(f"{record.artist} {record.title}", record.release_id)
 
 
@@ -91,16 +91,16 @@ class _Unnamed: ...
 
 
 @dataclass(frozen=True)
-class _Record:
+class _Identified:
     release_id: int
     side: str
     track_index: int
 
 
-_Holding = _Empty | _Unnamed | _Record
+_Holding = _Empty | _Unnamed | _Identified
 
 
-def _placed_against(held: _Record, playing: NamedRecord) -> _Placement:
+def _placed_against(held: _Identified, playing: NamedRelease) -> _Placement:
     if held.release_id != playing.release_id:
         return _Split("different_record")
     step = _side_step(held.side, playing.side)
@@ -116,7 +116,7 @@ def _placed_against(held: _Record, playing: NamedRecord) -> _Placement:
 class JournalSegmenter:
     def __init__(
         self,
-        journal: Journal,
+        journal: JournalFile,
         directory: Path,
         *,
         keep: int,
@@ -148,7 +148,7 @@ class JournalSegmenter:
         self._journal.hold()
         self._journal.write(entries.JournalHeld())
 
-    def identified(self, playing: NamedRecord) -> None:
+    def identified(self, playing: NamedRelease) -> None:
         if self._holding:
             self._holding = False
             match self._verdict(playing):
@@ -161,7 +161,7 @@ class JournalSegmenter:
                             reason=reason, side=playing.side or None
                         )
                     )
-        self._holds = _Record(playing.release_id, playing.side, playing.track_index)
+        self._holds = _Identified(playing.release_id, playing.side, playing.track_index)
         if self._current is not None and not named(self._current):
             self._name_for(playing)
 
@@ -181,16 +181,16 @@ class JournalSegmenter:
             self._journal.commit()
             self._journal.write(entries.JournalContinued(reason="false_start"))
 
-    def _verdict(self, playing: NamedRecord) -> _Placement:
+    def _verdict(self, playing: NamedRelease) -> _Placement:
         match self._holds:
             case _Empty():
                 return _Continue("first_record")
             case _Unnamed():
                 return _Split("different_record")
-            case _Record() as held:
+            case _Identified() as held:
                 return _placed_against(held, playing)
 
-    def _split(self, playing: NamedRecord | None = None, *, reason: str) -> None:
+    def _split(self, playing: NamedRelease | None = None, *, reason: str) -> None:
         prune(self._directory, self._keep - 1)
         at = self._wall_clock()
         path = self._path(at, playing)
@@ -202,7 +202,7 @@ class JournalSegmenter:
         )
         self._holds = _Unnamed() if playing is None else _Empty()
 
-    def _name_for(self, playing: NamedRecord) -> None:
+    def _name_for(self, playing: NamedRelease) -> None:
         path = self._current
         if path is None:
             return
@@ -212,14 +212,14 @@ class JournalSegmenter:
         self._journal.rename(self._current)
         self._journal.write(entries.JournalNamed(path=self._current.name))
 
-    def _path(self, at: datetime, playing: NamedRecord | None = None) -> Path:
+    def _path(self, at: datetime, playing: NamedRelease | None = None) -> Path:
         stem = at.strftime(_STAMP)
         if playing is not None:
             stem = f"{stem}-{_record_slug(playing)}"
         return self._directory / f"{stem}.jsonl"
 
     def _header(self, at: datetime, *, previous: str | None = None) -> entries.Entry:
-        return entries.SessionStarted(
+        return entries.ProcessStarted(
             version=self._version,
             started_at=at.isoformat(),
             config=self._config,

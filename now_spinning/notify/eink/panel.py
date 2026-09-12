@@ -1,0 +1,401 @@
+"""The panel, and the rule it is driven under: it sleeps whenever it is not
+refreshing. Per Waveshare's manual, a panel held powered between refreshes
+sits in a high-voltage state that damages it. The image stays visible asleep.
+
+https://www.waveshare.com/wiki/13.3inch_e-Paper_HAT_(K)_Manual
+"""
+
+from __future__ import annotations
+
+import subprocess
+from abc import ABC, abstractmethod
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from ... import journal
+from ...config import EinkConfig
+from ...journal import entries
+
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+    from PIL.Image import Image
+
+    # One level index per pixel, row-major.
+    Levels = NDArray[np.integer[Any]]
+
+# Four levels spaced evenly over the byte, so a byte's top two bits are its level.
+GRAY_LEVELS = (0, 85, 170, 255)
+_LEVEL_BITS = 6
+# Levels below this flatten to ink, the rest to paper.
+_PAPER_LEVEL = len(GRAY_LEVELS) // 2
+MID_GRAY = _PAPER_LEVEL << _LEVEL_BITS
+
+# One black/white pass leaves a ghost that deepens as the unpowered panel settles.
+_CLEAR_CYCLES = 3
+
+# The kernel's SPI driver owns the chip select, so the GPIO character device
+# cannot claim it. These tools write the pin registers behind the driver.
+_PIN_TOOLS = ("pinctrl", "raspi-gpio")
+
+# SPI0_CE0 is alt function 0 on every Pi model.
+_CS_ALT = "a0"
+
+# The 4-gray bank bits per level, darkest first, as the driver's display_4Gray
+# writes them. Only the panel's own lookup table orders the middle two, and the
+# self-test's --gray ramp checks them.
+_GRAY_NEW = (1, 0, 1, 0)
+_GRAY_OLD = (1, 1, 0, 0)
+
+# Border Waveform Control (0x3C): A[7:6]=01 holds the margin at a fixed level,
+# A[5:4]=10 makes that level VSL, the pole the waveform's white-holding row
+# drives to.
+_BORDER_WHITE = 0x60
+
+# The partial waveform is five ten-byte rows, one per old/new bit transition
+# then VCOM. Rows 0 and 3 are black holding black and white holding white.
+_LUT_ROW = 10
+_LUT_HELD_ROWS = (0, 3)
+
+
+def _set_pin(pin: int, *options: str) -> bool:
+    """False where no tool could set the pin."""
+    for tool in _PIN_TOOLS:
+        try:
+            subprocess.run(
+                [tool, "set", str(pin), *options],
+                check=True,
+                capture_output=True,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        return True
+    return False
+
+
+def levels_of(image: Image) -> Levels:
+    import numpy as np
+
+    return np.asarray(image.convert("L"), dtype=np.uint8) >> _LEVEL_BITS
+
+
+def _pack_mono(levels: Levels) -> bytes:
+    import numpy as np
+
+    return np.packbits(levels >= _PAPER_LEVEL, axis=1).tobytes()
+
+
+def _pack_gray(levels: Levels) -> tuple[bytes, bytes]:
+    import numpy as np
+
+    new = np.array(_GRAY_NEW, dtype=np.uint8)[levels]
+    old = np.array(_GRAY_OLD, dtype=np.uint8)[levels]
+    return np.packbits(new, axis=1).tobytes(), np.packbits(old, axis=1).tobytes()
+
+
+def _white_border(epd: Any) -> None:
+    """Hold the margin at paper.
+
+    Every driver init sets the border mode, and none leaves it white: bilevel
+    follows the black-to-white row and flashes it, 4-gray follows
+    black-to-black and drives it solid, partial holds VCOM and drifts. So this
+    follows every init except the closing flush's.
+    """
+    epd.send_command(0x3C)
+    epd.send_data(_BORDER_WHITE)
+
+
+def _holding_lut(epd: Any) -> list[int] | None:
+    """The partial waveform with its two no-change rows zeroed.
+
+    Stock, those rows still apply drive (0x15 and 0x08), which is invisible on
+    a pure black-and-white panel and takes a held midtone the rest of the way
+    to its pole on the first tick. Zeroed, a held pixel keeps its charge.
+    """
+    stock = getattr(epd, "Lut_Partial", None)
+    if stock is None:
+        return None
+    lut = list(stock)
+    for row in _LUT_HELD_ROWS:
+        lut[row * _LUT_ROW : (row + 1) * _LUT_ROW] = [0x00] * _LUT_ROW
+    return lut
+
+
+@dataclass(frozen=True)
+class Strip:
+    """Rows a partial refresh may redraw: full width, black and white only,
+    and ink that only grows.
+
+    A partial write goes into one RAM bank a row's stride at a time, the
+    bilevel waveform reads a midtone there as a change to drive, and white to
+    black is the one transition it resolves without a ghost.
+    """
+
+    top: int
+    bottom: int
+
+    def crop(self, width: int) -> tuple[int, int, int, int]:
+        return (0, self.top, width, self.bottom)
+
+
+class Panel(ABC):
+    width: int
+    height: int
+
+    @abstractmethod
+    def render_full(self, image: Image) -> None: ...
+
+    @abstractmethod
+    def render_partial(self, image: Image, strip: Strip) -> bool:
+        """Whether the strip alone was refreshed. A panel that cannot refresh
+        in part draws the frame in full and answers False."""
+
+    @abstractmethod
+    def sleep(self) -> None:
+        """Power down. The image stays visible, and the next refresh is full."""
+
+    @abstractmethod
+    def close(self) -> None: ...
+
+
+class RotatedPanel(Panel):
+    def __init__(self, panel: Panel, degrees: int):
+        self._panel = panel
+        self._degrees = degrees
+        swapped = degrees in (90, 270)
+        self.width = panel.height if swapped else panel.width
+        self.height = panel.width if swapped else panel.height
+
+    def render_full(self, image: Image) -> None:
+        self._panel.render_full(self._turned(image))
+
+    def render_partial(self, image: Image, strip: Strip) -> bool:
+        turned = self._turned(image)
+        if self._degrees == 0:
+            return self._panel.render_partial(turned, strip)
+        if self._degrees == 180:
+            return self._panel.render_partial(
+                turned, Strip(self.height - strip.bottom, self.height - strip.top)
+            )
+        # A quarter turn puts the strip down one side, and a strip is rows.
+        self._panel.render_full(turned)
+        return False
+
+    def sleep(self) -> None:
+        self._panel.sleep()
+
+    def close(self) -> None:
+        self._panel.close()
+
+    def _turned(self, image: Image) -> Image:
+        return image.rotate(self._degrees, expand=True) if self._degrees else image
+
+
+def open_panel(config: EinkConfig) -> Panel | None:
+    panel = WavesharePanel.open(config.driver)
+    return None if panel is None else RotatedPanel(panel, config.rotate)
+
+
+class WavesharePanel(Panel):
+    def __init__(
+        self,
+        epd: Any,
+        epdconfig: Any,
+        *,
+        set_pin: Callable[..., bool] = _set_pin,
+    ):
+        self._epd = epd
+        self._epdconfig = epdconfig
+        self._set_pin = set_pin
+        self.width: int = epd.width
+        self.height: int = epd.height
+        self._partial_armed = False
+        self._slept = False
+        self._bus_open = True
+        cs_pin = getattr(epd, "cs_pin", None)
+        self._cs_pin: int | None = cs_pin if isinstance(cs_pin, int) else None
+        self._cs_parked = False
+
+    @classmethod
+    def open(cls, driver: str) -> WavesharePanel | None:
+        try:
+            import epaper  # pyright: ignore[reportMissingModuleSource]
+
+            module = epaper.epaper(driver)
+            epd = module.EPD()
+            epd.init()
+            _white_border(epd)
+            epd.Clear()
+        except Exception:
+            journal.write(entries.EinkUnavailable(driver=driver))
+            return None
+        return cls(epd, module.epdconfig)
+
+    def _park_cs(self) -> None:
+        """Hold the chip select low while the panel is unpowered.
+
+        SleepJob cuts the panel's supply, and the SPI driver leaves its chip
+        select high. That 3.3V flows through the pin's protection diode into
+        the supply rail and half-powers the controller, and the screen drifts
+        to a mottled gray over the following minutes.
+        """
+        if self._cs_pin is None or self._cs_parked:
+            return
+        if self._set_pin(self._cs_pin, "op", "dl"):
+            self._cs_parked = True
+        else:
+            self._cs_pin = None
+            journal.write(entries.EinkCsUnparkable())
+
+    def _wake_bus(self) -> None:
+        """Reopen the SPI device and hand the chip select back to it.
+
+        The driver's sleep ends in module_exit, which closes the SPI device
+        and cuts the module's power pin, and no later init() reopens either.
+        A parked chip select is an ordinary output the SPI controller cannot
+        assert, so it goes back to its alt function rather than to a level.
+        """
+        if not self._bus_open:
+            self._epdconfig.module_init()
+            self._bus_open = True
+        if self._cs_parked and self._cs_pin is not None:
+            self._set_pin(self._cs_pin, _CS_ALT)
+            self._cs_parked = False
+
+    def _levels(self, image: Image) -> Levels:
+        if image.size != (self.width, self.height):
+            raise ValueError(
+                f"frame is {image.size[0]}x{image.size[1]}, "
+                f"panel is {self.width}x{self.height}"
+            )
+        return levels_of(image)
+
+    def _arm_partials(self) -> None:
+        self._epd.init_Part()
+        _white_border(self._epd)
+
+    def render_full(self, image: Image) -> None:
+        levels = self._levels(image)
+        self._wake_bus()
+        self._epd.init()
+        _white_border(self._epd)
+        if self._slept:
+            # The manual: the first refresh after deep sleep may be unclean.
+            self._epd.Clear()
+            self._slept = False
+        # Levels 1 and 2 are the midtones, and only they need the 4-gray waveform.
+        if bool((levels % 3).any()):
+            self._render_gray(levels)
+        else:
+            # display_Base writes both banks: the base later partials compare to.
+            self._epd.display_Base(_pack_mono(levels))
+            self._arm_partials()
+        self._partial_armed = True
+
+    def _render_gray(self, levels: Levels) -> None:
+        """DrawJob through the 4-gray waveform, then re-arm partials on it.
+
+        A partial refresh drives the whole panel, not the addressed rows, and
+        holds a pixel only where both banks agree in the bilevel polarity.
+        The 4-gray pair has the opposite polarity, so left as written, paper
+        (0, 0) reads as black holding black and is driven dark on the first
+        tick. So both banks are rewritten with the frame flattened to one
+        bit, RAM only, and the partial waveform's held rows are zeroed, or
+        the stock drive on an "unchanged" pixel would flatten every gray.
+        """
+        new, old = _pack_gray(levels)
+        self._epd.init_4GRAY()
+        _white_border(self._epd)
+        self._epd.send_command(0x24)  # new-image RAM
+        self._epd.send_data2(new)
+        self._epd.send_command(0x26)  # old-image RAM
+        self._epd.send_data2(old)
+        self._epd.TurnOnDisplay_4GRAY()
+        self._arm_partials()
+        held = _holding_lut(self._epd)
+        if held is not None:
+            # init_Part loads the stock table, so this must follow it.
+            self._epd.Lut(held)
+        flattened = _pack_mono(levels)
+        for command in (0x24, 0x26):
+            self._address_strip(0, self.height)
+            self._epd.send_command(command)
+            self._epd.send_data2(flattened)
+
+    def render_partial(self, image: Image, strip: Strip) -> bool:
+        if not self._partial_armed:
+            self.render_full(image)
+            return False
+        y0, y1 = strip.top, strip.bottom
+        buffer = _pack_mono(self._levels(image))
+        self._wake_bus()
+        epd = self._epd
+        stride = self.width // 8
+        self._address_strip(y0, y1)
+        epd.send_command(0x24)  # new-image RAM
+        epd.send_data2(buffer[y0 * stride : y1 * stride])
+        epd.TurnOnDisplay_Part()
+        return True
+
+    def _address_strip(self, y0: int, y1: int) -> None:
+        """Point the RAM window and cursor at rows ``y0`` to ``y1``.
+
+        Not the driver's display_Partial: it masks the address high byte with
+        0x01, so a row at or past 512 lands 512 rows up. The window is set
+        with the full high byte, as the driver's own init() sets it.
+        """
+        epd = self._epd
+        x_end, y_end = self.width - 1, y1 - 1
+        epd.send_command(0x44)  # RAM X start/end
+        epd.send_data(0x00)
+        epd.send_data(0x00)
+        epd.send_data(x_end & 0xFF)
+        epd.send_data((x_end >> 8) & 0xFF)
+        epd.send_command(0x45)  # RAM Y start/end
+        epd.send_data(y0 & 0xFF)
+        epd.send_data((y0 >> 8) & 0xFF)
+        epd.send_data(y_end & 0xFF)
+        epd.send_data((y_end >> 8) & 0xFF)
+        epd.send_command(0x4E)  # X cursor
+        epd.send_data(0x00)
+        epd.send_data(0x00)
+        epd.send_command(0x4F)  # Y cursor
+        epd.send_data(y0 & 0xFF)
+        epd.send_data((y0 >> 8) & 0xFF)
+
+    def sleep(self) -> None:
+        try:
+            self._epd.sleep()
+        except Exception as error:
+            journal.write(entries.EinkPanelFailed.of(error, action="sleep"))
+        # Cleared even when sleep raised: a sleep that failed part-way is a bus
+        # already gone, and reopening it is what recovers.
+        self._bus_open = False
+        self._park_cs()
+        self._partial_armed = False
+        self._slept = True
+
+    def _flush(self, cycles: int) -> None:
+        self._wake_bus()
+        black = bytes(self.width // 8 * self.height)  # no bit set: ink everywhere
+        # No _white_border after this init. A held margin is never driven back
+        # from the black frames below; the init's own black-to-white row
+        # flashes it with each cycle and leaves it at paper with the screen.
+        self._epd.init()
+        for _ in range(cycles):
+            self._epd.display(black)
+            self._epd.Clear()
+        self.sleep()
+
+    def close(self) -> None:
+        try:
+            self._flush(_CLEAR_CYCLES)
+        except Exception as error:
+            journal.write(entries.EinkPanelFailed.of(error, action="clear"))
+            # A flush that raised left the panel powered and the chip select high.
+            self.sleep()
+
+    def deep_clean(self, cycles: int = 8) -> None:
+        self._flush(cycles)

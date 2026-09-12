@@ -5,10 +5,10 @@ from typing import Any
 import pytest
 
 from now_spinning.collection.release import Release, Track
-from now_spinning.identify.identification import Matched, NoMatch
-from now_spinning.replay import Clock, Scripted, TruthIdentifier, simulate
-from now_spinning.replay.example import Example, TrackStart, TruthIdentification
-from now_spinning.replay.example import load as load_example
+from now_spinning.example import Example, TrackStart, TruthIdentification
+from now_spinning.example import load as load_example
+from now_spinning.example.replay import Clock, Scripted, TruthIdentifier, simulate
+from now_spinning.identify.identification import Recognized, Unrecognized
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 
 EXAMPLES = sorted(path.parent for path in _EXAMPLES_DIR.glob("*/data.jsonl"))
@@ -53,12 +53,12 @@ async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> N
 
     outcomes = [await identifier.identify(b"") for _ in range(3)]
 
-    assert isinstance(outcomes[0], NoMatch)
-    named = [o.best for o in outcomes[1:] if isinstance(o, Matched)]
+    assert isinstance(outcomes[0], Unrecognized)
+    named = [o.best for o in outcomes[1:] if isinstance(o, Recognized)]
     assert [a.confidence for a in named] == [31, 88]
     assert named[1].album == "Marbled Remixes"
     again = await identifier.identify(b"")
-    assert isinstance(again, Matched)
+    assert isinstance(again, Recognized)
     assert again.best.confidence == 88
 
 
@@ -77,7 +77,7 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
 
     outcome = await TruthIdentifier(Clock(now=12.0), loaded).identify(b"")
 
-    assert isinstance(outcome, Matched)
+    assert isinstance(outcome, Recognized)
     answer = outcome.best
     assert (answer.title, answer.album) == ("Mama Bling", "Marbled")
     assert answer.confidence == 95

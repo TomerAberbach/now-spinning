@@ -2,15 +2,18 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from now_spinning.facts import CATALOG, Context, rank
-from now_spinning.facts.fact import Group, Shape, clock
-from now_spinning.history import Told
+from now_spinning.facts import CATALOG, FactContext, rank
+from now_spinning.facts.fact import FactGroup, FactShape, clock
+from now_spinning.history import ToldFacts
 from now_spinning.playback import Fact
-from tests.facts.shelf import release
+from tests.facts.releases import release
 
 
 def _best(
-    context: Context, *, catalog: tuple[Shape, ...], told: Told | None = None
+    context: FactContext,
+    *,
+    catalog: tuple[FactShape, ...],
+    told: ToldFacts | None = None,
 ) -> Fact | None:
     ranked = rank(context, told=told, catalog=catalog)
     return ranked[0] if ranked else None
@@ -19,23 +22,23 @@ def _best(
 DOUBLE = [("A1", "One", 300), ("B1", "Two", 300), ("C1", "Three", 300)]
 
 
-def always(text: str, *, rarity: float, id: str = "shape") -> Shape:
-    return Shape(id, Group.PLAYED, rarity, lambda _: text)
+def always(text: str, *, rarity: float, id: str = "shape") -> FactShape:
+    return FactShape(id, FactGroup.PLAYED, rarity, lambda _: text)
 
 
-def never(*, id: str = "quiet") -> Shape:
-    return Shape(id, Group.PLAYED, 1.0, lambda _: None)
+def never(*, id: str = "quiet") -> FactShape:
+    return FactShape(id, FactGroup.PLAYED, 1.0, lambda _: None)
 
 
 @pytest.mark.parametrize(("side", "expected"), [("A", "B"), ("B", "C"), ("C", None)])
 def test_the_side_ahead_is_the_next_one_in_tracklist_order(
     side: str, expected: str | None
 ) -> None:
-    assert Context(release(tracks=DOUBLE), side).next_side == expected
+    assert FactContext(release(tracks=DOUBLE), side).next_side == expected
 
 
 def test_every_side_after_this_one_is_still_to_come() -> None:
-    context = Context(release(tracks=DOUBLE), "A")
+    context = FactContext(release(tracks=DOUBLE), "A")
 
     assert [track.title for track in context.later] == ["Two", "Three"]
 
@@ -43,14 +46,14 @@ def test_every_side_after_this_one_is_still_to_come() -> None:
 def test_a_tracklist_naming_no_sides_has_nothing_ahead_of_it() -> None:
     numbered = release(tracks=[("1", "One", 300), ("2", "Two", 300)])
 
-    assert Context(numbered, "").next_side is None
+    assert FactContext(numbered, "").next_side is None
 
 
 def test_the_record_on_the_platter_is_not_part_of_the_shelf_it_is_compared_to() -> None:
     here = release(1)
     other = release(2)
 
-    assert Context(here, "A", [here, other]).others == [other]
+    assert FactContext(here, "A", [here, other]).others == [other]
 
 
 def test_the_rarest_fact_that_fired_is_the_one_to_show() -> None:
@@ -59,7 +62,7 @@ def test_the_rarest_fact_that_fired_is_the_one_to_show() -> None:
         always("rare", rarity=0.99, id="rare"),
     )
 
-    chosen = _best(Context(release(), "A"), catalog=catalog)
+    chosen = _best(FactContext(release(), "A"), catalog=catalog)
 
     assert chosen is not None
     assert chosen.text == "rare"
@@ -68,22 +71,22 @@ def test_the_rarest_fact_that_fired_is_the_one_to_show() -> None:
 def test_a_shape_that_did_not_fire_is_not_ranked() -> None:
     catalog = (always("said", rarity=0.5), never())
 
-    assert [fact.shape for fact in rank(Context(release(), "A"), catalog=catalog)] == [
-        "shape"
-    ]
+    assert [
+        fact.shape for fact in rank(FactContext(release(), "A"), catalog=catalog)
+    ] == ["shape"]
 
 
 def test_a_side_ending_nothing_can_speak_about_is_answered_with_nothing() -> None:
-    assert _best(Context(release(), "A"), catalog=(never(),)) is None
+    assert _best(FactContext(release(), "A"), catalog=(never(),)) is None
 
 
 def test_a_fact_carries_the_shape_and_group_that_made_it() -> None:
     catalog = (always("said", rarity=0.5, id="longest_side"),)
 
-    chosen = _best(Context(release(), "A"), catalog=catalog)
+    chosen = _best(FactContext(release(), "A"), catalog=catalog)
 
     assert chosen is not None
-    assert (chosen.shape, chosen.group) == ("longest_side", Group.PLAYED)
+    assert (chosen.shape, chosen.group) == ("longest_side", FactGroup.PLAYED)
 
 
 def test_no_two_shapes_answer_to_the_same_name() -> None:
@@ -111,12 +114,12 @@ def told(
     *,
     shapes: dict[tuple[int, str], datetime] | None = None,
     groups: dict[str, datetime] | None = None,
-) -> Told:
-    return Told(shapes or {}, groups or {})
+) -> ToldFacts:
+    return ToldFacts(shapes or {}, groups or {})
 
 
-def in_group(text: str, group: Group, *, rarity: float, id: str) -> Shape:
-    return Shape(id, group, rarity, lambda _: text)
+def in_group(text: str, group: FactGroup, *, rarity: float, id: str) -> FactShape:
+    return FactShape(id, group, rarity, lambda _: text)
 
 
 def test_a_shape_said_about_this_record_lately_is_held_behind_the_rest() -> None:
@@ -124,7 +127,7 @@ def test_a_shape_said_about_this_record_lately_is_held_behind_the_rest() -> None
         always("said before", rarity=0.99, id="rare"),
         always("new", rarity=0.5, id="common"),
     )
-    context = Context(release(1), "A", now=NOW)
+    context = FactContext(release(1), "A", now=NOW)
 
     chosen = _best(
         context,
@@ -141,7 +144,7 @@ def test_a_shape_said_long_enough_ago_may_be_said_again() -> None:
         always("said before", rarity=0.99, id="rare"),
         always("new", rarity=0.5, id="common"),
     )
-    context = Context(release(1), "A", now=NOW)
+    context = FactContext(release(1), "A", now=NOW)
 
     chosen = _best(
         context,
@@ -158,7 +161,7 @@ def test_a_shape_said_about_a_different_record_says_nothing_about_this_one() -> 
         always("rare", rarity=0.99, id="rare"),
         always("common", rarity=0.5, id="common"),
     )
-    context = Context(release(1), "A", now=NOW)
+    context = FactContext(release(1), "A", now=NOW)
 
     chosen = _best(
         context,
@@ -172,10 +175,10 @@ def test_a_shape_said_about_a_different_record_says_nothing_about_this_one() -> 
 
 def test_the_group_used_least_recently_wins_over_the_rarer_shape() -> None:
     catalog = (
-        in_group("about the side just played", Group.PLAYED, rarity=0.99, id="a"),
-        in_group("about the side ahead", Group.AHEAD, rarity=0.5, id="b"),
+        in_group("about the side just played", FactGroup.PLAYED, rarity=0.99, id="a"),
+        in_group("about the side ahead", FactGroup.AHEAD, rarity=0.5, id="b"),
     )
-    context = Context(release(1), "A", now=NOW)
+    context = FactContext(release(1), "A", now=NOW)
 
     chosen = _best(
         context,
@@ -189,10 +192,10 @@ def test_the_group_used_least_recently_wins_over_the_rarer_shape() -> None:
 
 def test_a_group_never_used_comes_before_every_group_that_has_been() -> None:
     catalog = (
-        in_group("used lately", Group.PLAYED, rarity=0.99, id="a"),
-        in_group("never used", Group.SHELF, rarity=0.5, id="b"),
+        in_group("used lately", FactGroup.PLAYED, rarity=0.99, id="a"),
+        in_group("never used", FactGroup.COLLECTION, rarity=0.5, id="b"),
     )
-    context = Context(release(1), "A", now=NOW)
+    context = FactContext(release(1), "A", now=NOW)
 
     chosen = _best(
         context,
@@ -210,7 +213,7 @@ def test_an_install_with_nothing_said_before_ranks_on_rarity_alone() -> None:
         always("rare", rarity=0.99, id="rare"),
     )
 
-    chosen = _best(Context(release(1), "A"), catalog=catalog)
+    chosen = _best(FactContext(release(1), "A"), catalog=catalog)
 
     assert chosen is not None
     assert chosen.text == "rare"

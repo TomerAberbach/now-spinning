@@ -17,7 +17,7 @@ from .. import journal
 from ..config import DiscogsConfig
 from ..journal import entries
 from ..thread import to_thread
-from .cache import ReleaseStore
+from .cache import ReleaseCache
 from .collection import Collection, Matches, Query
 from .durations import DurationCache
 from .matching import find
@@ -38,7 +38,7 @@ class LiveCollection(Collection):
         releases: Sequence[Release],
         *,
         source: ReleaseSource | None,
-        store: ReleaseStore | None,
+        store: ReleaseCache | None,
         durations: DurationCache,
         config: DiscogsConfig,
         wall_clock: Callable[[], datetime],
@@ -157,12 +157,12 @@ class LiveCollection(Collection):
             self._wake.clear()
             if time.monotonic() >= next_full or self._full_requested:
                 self._full_requested = False
-                succeeded = await self.fetch_once()
+                succeeded = await self.fetch_full()
                 next_full = time.monotonic() + self.next_full_delay(succeeded=succeeded)
             elif woken:
                 await self.fetch_additions()
 
-    async def fetch_once(self) -> bool:
+    async def fetch_full(self) -> bool:
         """Never run beside another pass: two would swap their collections in
         whichever order they finished."""
         source = self._source
@@ -179,7 +179,7 @@ class LiveCollection(Collection):
         return True
 
     async def fetch_additions(self) -> bool:
-        """Never run beside another pass, like :meth:`fetch_once`."""
+        """Never run beside another pass, like :meth:`fetch_full`."""
         source = self._source
         if source is None:
             return False

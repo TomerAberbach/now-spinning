@@ -3,12 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .. import journal
-from ..collection.collection import Match, Readings
+from ..collection.collection import Reading, Readings
 from ..config import IdentifyConfig
 from ..identify.identification import Identification
 from ..journal import entries
+from .identify_scheduler import Identified
 from .playhead import NowPlaying, reachable_from
-from .scheduler import Recognized
 
 
 @dataclass(frozen=True)
@@ -26,15 +26,15 @@ class Rejected:
     """The reason is already journaled."""
 
 
-Verdict = Accepted | NotInCollection | Rejected
+Acceptance = Accepted | NotInCollection | Rejected
 
 
-def verdict_for(
-    answer: Recognized,
+def accept(
+    answer: Identified,
     *,
     config: IdentifyConfig,
     playhead: NowPlaying | None,
-) -> Verdict:
+) -> Acceptance:
     ident, readings = answer.ident, answer.readings
     if not _meets_min_confidence(ident, readings, config):
         return Rejected()
@@ -153,13 +153,13 @@ def _allowed_by_playhead(
     return readings
 
 
-def _reachable_from_playhead(match: Match, playhead: NowPlaying | None) -> bool:
+def _reachable_from_playhead(match: Reading, playhead: NowPlaying | None) -> bool:
     if playhead is None or not _constrains(match, playhead):
         return True
     return reachable_from(match, playhead)
 
 
-def _constrains(match: Match, playhead: NowPlaying | None) -> bool:
+def _constrains(match: Reading, playhead: NowPlaying | None) -> bool:
     return (
         playhead is not None and match.release.discogs_id == playhead.release.discogs_id
     )

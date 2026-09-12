@@ -8,49 +8,51 @@ from .config import DEFAULT_CONFIG_NAME
 
 
 @dataclass(frozen=True)
-class Live:
-    record: str | None = None
+class LiveRun:
+    wav_path: str | None = None
 
 
 @dataclass(frozen=True)
-class Replay:
-    file: str
+class ReplayRun:
+    path: str
     loop: bool = False
 
 
-Source = Live | Replay
+RunSource = LiveRun | ReplayRun
 
 
 @dataclass(frozen=True)
-class Session:
-    source: Source
-    config: str = DEFAULT_CONFIG_NAME
+class Run:
+    source: RunSource
+    config_path: str = DEFAULT_CONFIG_NAME
     verbose: bool = False
 
 
 @dataclass(frozen=True)
 class Command:
     name: str
-    config: str = DEFAULT_CONFIG_NAME
+    config_path: str = DEFAULT_CONFIG_NAME
     verbose: bool = False
 
 
-Args = Session | Command
+Args = Run | Command
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
     parser = argparse.ArgumentParser(prog="now-spinning")
     _add_config_argument(parser, default=DEFAULT_CONFIG_NAME)
     parser.add_argument(
-        "--file", help="Replay a recorded WAV instead of capturing from the device"
-    )
-    parser.add_argument(
-        "--loop", action="store_true", help="Loop the replay file (with --file)"
-    )
-    parser.add_argument(
-        "--record",
+        "--replay",
         metavar="PATH",
-        help="Also save the live capture to a WAV file (for offline replay/debugging)",
+        help="Replay a recorded WAV instead of capturing from the device",
+    )
+    parser.add_argument(
+        "--loop", action="store_true", help="Loop the replayed WAV (with --replay)"
+    )
+    parser.add_argument(
+        "--wav",
+        metavar="PATH",
+        help="Also save the live capture to a WAV file, for a later --replay",
     )
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="Enable debug logging"
@@ -83,35 +85,39 @@ def parse_args(argv: list[str] | None = None) -> Args:
 
     given = parser.parse_args(argv)
     if given.command is not None:
-        _reject_session_flags(parser, given)
-        return Command(given.command, config=given.config, verbose=given.verbose)
-    return Session(_source(parser, given), config=given.config, verbose=given.verbose)
+        _reject_run_flags(parser, given)
+        return Command(given.command, config_path=given.config, verbose=given.verbose)
+    return Run(
+        _run_source(parser, given), config_path=given.config, verbose=given.verbose
+    )
 
 
-def _source(parser: argparse.ArgumentParser, given: argparse.Namespace) -> Source:
-    if given.file is None:
+def _run_source(
+    parser: argparse.ArgumentParser, given: argparse.Namespace
+) -> RunSource:
+    if given.replay is None:
         if given.loop:
-            parser.error("--loop only applies to --file replay, not live capture")
-        return Live(record=given.record)
-    if given.record:
-        parser.error("--record only applies to live capture, not --file replay")
-    return Replay(given.file, loop=given.loop)
+            parser.error("--loop only applies to --replay, not live capture")
+        return LiveRun(wav_path=given.wav)
+    if given.wav:
+        parser.error("--wav only applies to live capture, not --replay")
+    return ReplayRun(given.replay, loop=given.loop)
 
 
-def _reject_session_flags(
+def _reject_run_flags(
     parser: argparse.ArgumentParser, given: argparse.Namespace
 ) -> None:
     flags = [
         flag
         for flag, value in (
-            ("--file", given.file),
+            ("--replay", given.replay),
             ("--loop", given.loop),
-            ("--record", given.record),
+            ("--wav", given.wav),
         )
         if value
     ]
     if flags:
-        parser.error(f"{', '.join(flags)} applies to a session, not to {given.command}")
+        parser.error(f"{', '.join(flags)} applies to a run, not to {given.command}")
 
 
 def _add_config_argument(parser: argparse.ArgumentParser, default: str | Any) -> None:

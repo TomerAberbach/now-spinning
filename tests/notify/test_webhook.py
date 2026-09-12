@@ -14,7 +14,7 @@ from now_spinning.playback import (
     RecordEnded,
     ReleaseInfo,
     SideEnded,
-    Suggested,
+    SuggestedRelease,
     TrackIdentified,
     TrackInfo,
 )
@@ -129,7 +129,7 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
             ending=RecordEnded(
                 release_id=1,
                 side="B",
-                play_next=Suggested(
+                suggestion=SuggestedRelease(
                     release=ReleaseInfo(
                         discogs_id=2,
                         artist="Chet Baker",
@@ -146,7 +146,7 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
     assert payload["event"] == {
         "type": "playback_ended",
         "record_ended": True,
-        "play_next": {
+        "suggestion": {
             "artist": "Chet Baker",
             "title": "Chet Baker Sings",
             "discogs_release_id": 2,

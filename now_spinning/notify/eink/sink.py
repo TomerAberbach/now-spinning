@@ -12,25 +12,25 @@ from ...journal import entries
 from ...playback import PlaybackEvent
 from ...thread import to_thread
 from ..sinks import STOP_DEADLINE_S, EventSink
-from .display import Display, open_panel
-from .render import Frame, Renderer
+from .panel import Panel, open_panel
+from .render import Frame, FrameRenderer
 from .schedule import (
-    Draw,
-    Full,
+    DrawJob,
+    FullRefresh,
     PanelState,
-    Partial,
+    PanelTimer,
+    PartialRefresh,
     RefreshPolicy,
-    Skip,
-    Sleep,
-    Timer,
+    SkippedRefresh,
+    SleepJob,
 )
 from .screen import (
-    Card,
+    CardScreen,
     Drawable,
-    Held,
-    LastPlayed,
+    HeldScreen,
+    LastTrackLine,
     Screen,
-    Status,
+    StatusScreen,
     last_played_after,
     screen_for,
 )
@@ -46,7 +46,7 @@ class EinkSink(EventSink):
         self,
         config: EinkConfig,
         *,
-        display: Display | None = None,
+        display: Panel | None = None,
         policy: RefreshPolicy | None = None,
         clock: Callable[[], float] = time.monotonic,
     ):
@@ -54,24 +54,24 @@ class EinkSink(EventSink):
         self._policy = policy or RefreshPolicy()
         self._clock = clock
         self._display = display
-        self._renderer: Renderer | None = None
+        self._renderer: FrameRenderer | None = None
         self._queue: deque[Screen] = deque()
         self._state = PanelState(awake_since=self._clock())
-        self._last_played: LastPlayed | None = None
+        self._last_played: LastTrackLine | None = None
         self._wake = asyncio.Event()
         self._stopping = asyncio.Event()
         self._worker: asyncio.Task[None] | None = None
 
     @property
-    def _panel(self) -> Display:
+    def _panel(self) -> Panel:
         if self._display is None:
             raise RuntimeError("the panel is not open")
         return self._display
 
     @property
-    def _frames(self) -> Renderer:
+    def _frames(self) -> FrameRenderer:
         if self._renderer is None:
-            self._renderer = Renderer(
+            self._renderer = FrameRenderer(
                 self._panel.width, self._panel.height, config=self._config
             )
         return self._renderer
@@ -139,7 +139,7 @@ class EinkSink(EventSink):
         now = self._clock()
         if (job := self._next_queued()) is not None:
             self._state = self._state.arrived(job, now)
-            if isinstance(job, Held):
+            if isinstance(job, HeldScreen):
                 await self._hold(job.fallback)
             else:
                 await self._paint(job, cause="event")
@@ -152,7 +152,7 @@ class EinkSink(EventSink):
             job = self._queue.popleft()
         return job
 
-    def _due(self, now: float) -> Timer | None:
+    def _due(self, now: float) -> PanelTimer | None:
         return self._state.due(now, policy=self._policy, config=self._config)
 
     def _wake_interval(self) -> float | None:
@@ -160,8 +160,8 @@ class EinkSink(EventSink):
         timers = self._state.timers(now, policy=self._policy, config=self._config)
         return max(0.0, timers[0].at - now) if timers else None
 
-    async def _do(self, job: Draw | Sleep) -> None:
-        if isinstance(job, Sleep):
+    async def _do(self, job: DrawJob | SleepJob) -> None:
+        if isinstance(job, SleepJob):
             await to_thread(self._panel.sleep)
             self._state = self._state.after_sleep()
             journal.write(entries.EinkSlept())
@@ -183,7 +183,7 @@ class EinkSink(EventSink):
                 frame_has_strip=frame.strip is not None,
                 policy=self._policy,
             )
-            if isinstance(refresh, Skip):
+            if isinstance(refresh, SkippedRefresh):
                 self._state = state.after_skip(refresh)
                 return
             woke = state.asleep
@@ -194,8 +194,8 @@ class EinkSink(EventSink):
         except Exception as error:
             journal.write(entries.EinkRenderFailed.of(error))
 
-    async def _drive(self, frame: Frame, refresh: Partial | Full) -> bool:
-        if isinstance(refresh, Partial) and frame.strip is not None:
+    async def _drive(self, frame: Frame, refresh: PartialRefresh | FullRefresh) -> bool:
+        if isinstance(refresh, PartialRefresh) and frame.strip is not None:
             return await to_thread(self._panel.render_partial, frame.image, frame.strip)
         await to_thread(self._panel.render_full, frame.image)
         return False
@@ -225,7 +225,7 @@ class EinkSink(EventSink):
                 )
             )
 
-    async def _hold(self, fallback: Status | None) -> None:
+    async def _hold(self, fallback: StatusScreen | None) -> None:
         if fallback is None:
             return
         if (completed := self._state.bar_completion()) is not None:
@@ -234,9 +234,9 @@ class EinkSink(EventSink):
 
 
 def _screen_name(screen: Drawable) -> str:
-    if isinstance(screen, Status):
+    if isinstance(screen, StatusScreen):
         return f"status:{screen.kind.value}"
-    return "card" if isinstance(screen, Card) else "blank"
+    return "card" if isinstance(screen, CardScreen) else "blank"
 
 
 def _supersedes(newer: Screen, older: Screen) -> bool:
@@ -244,10 +244,10 @@ def _supersedes(newer: Screen, older: Screen) -> bool:
     ends: a bare side ending, then the same screen with the record to play
     next. A blank never supersedes, or a prompt lift would take the end of
     side down before anyone read it."""
-    if isinstance(older, Held) and older.fallback is not None:
+    if isinstance(older, HeldScreen) and older.fallback is not None:
         older = older.fallback
     return (
-        isinstance(newer, Status)
-        and isinstance(older, Status)
+        isinstance(newer, StatusScreen)
+        and isinstance(older, StatusScreen)
         and newer.kind is older.kind
     )

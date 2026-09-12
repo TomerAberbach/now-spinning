@@ -4,7 +4,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .display import MID_GRAY
+from .panel import MID_GRAY
 
 if TYPE_CHECKING:
     from PIL.Image import Image

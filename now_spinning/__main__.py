@@ -10,32 +10,32 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import __version__, journal
-from .args import Command, Live, Replay, Session, Source, parse_args
-from .audio.capture import AudioSource, AudioStalledError
-from .collection.cache import JsonReleaseStore, load_or_fetch_collection
+from .args import Command, LiveRun, ReplayRun, Run, RunSource, parse_args
+from .audio.source import AudioSource, AudioStalledError
+from .collection.cache import JsonReleaseCache, load_or_fetch_collection
 from .collection.collection import Collection
 from .collection.discogs import DiscogsSource
 from .collection.durations import DurationCache, build_report, format_report
-from .collection.geocode import Nominatim
+from .collection.geocode import NominatimGeocoder
 from .collection.live import LiveCollection
-from .collection.places import Home, PlaceBook
+from .collection.places import Place, PlaceCache
 from .collection.source import AsPublished
 from .config import DEFAULT_CONFIG_NAME, Config, load_config
-from .identify.acrcloud import AcrClient
+from .identify.acrcloud import AcrCloudIdentifier
 from .identify.identification import Identifier
 from .install import service_unit, write_starting_files
 from .journal import entries
 from .notify.endings import EndingEnricher
-from .notify.facts import CollectionFactFinder, FactFinder, Locator
+from .notify.fact_finder import CollectionFactFinder, FactFinder, PlaceLocator
 from .notify.history import HistorySink
-from .notify.recommend import HistoryRecommender, Recommender
+from .notify.recommender import HistoryRecommender, Recommender
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
-from .process import Process, build_album, build_machine, utc_now
+from .process import Process, build_album_session, build_turntable, utc_now
 from .service import ServiceNotifier, warn_if_clock_is_unset
 
 if TYPE_CHECKING:
-    from .audio.recorder import WavRecorder
+    from .audio.wav import WavWriter
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -46,12 +46,12 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run_command(args: Command) -> int:
-    config_path = Path(args.config)
+    config_path = Path(args.config_path)
     if args.name == "init":
         return _init(config_path)
     if args.name == "durations-report":
         _configure_logging(args.verbose)
-        print(asyncio.run(_durations_report(load_config(args.config))))
+        print(asyncio.run(_durations_report(load_config(args.config_path))))
         return 0
     return _service_unit(config_path)
 
@@ -88,12 +88,12 @@ def _how_to_run(config_path: Path) -> str:
     return f"cd {config_path.parent} && now-spinning"
 
 
-async def _main(args: Session) -> int:
+async def _main(args: Run) -> int:
     _configure_logging(args.verbose)
     started_at = datetime.now(UTC)
-    config = load_config(args.config)
+    config = load_config(args.config_path)
     _open_journal(config, args, started_at)
-    warn_if_clock_is_unset(args.config)
+    warn_if_clock_is_unset(args.config_path)
 
     notifier = ServiceNotifier()
     async with notifier.starting_slowly():
@@ -108,8 +108,12 @@ async def _main(args: Session) -> int:
         ),
     )
     source, recorder = _build_audio_source(args.source, config)
-    stack = build_album(
-        config, build_machine(config, source), collection, identifier, event_dispatcher
+    stack = build_album_session(
+        config,
+        build_turntable(config, source),
+        collection,
+        identifier,
+        event_dispatcher,
     )
     process = Process(source, stack.album, block_ms=config.audio.block_ms)
 
@@ -126,7 +130,7 @@ def _configure_logging(verbose: bool) -> None:
     )
 
 
-def _open_journal(config: Config, args: Session, started_at: datetime) -> None:
+def _open_journal(config: Config, args: Run, started_at: datetime) -> None:
     if not config.journal.enabled:
         journal.configure()
         return
@@ -136,7 +140,7 @@ def _open_journal(config: Config, args: Session, started_at: datetime) -> None:
         keep=config.journal.max_sessions,
         version=__version__,
         config=config.snapshot(),
-        wav=args.source.record if isinstance(args.source, Live) else None,
+        wav=args.source.wav_path if isinstance(args.source, LiveRun) else None,
     )
 
 
@@ -167,15 +171,15 @@ async def _fetch_collection(config: Config) -> AsPublished:
     )
 
 
-def _discogs(config: Config) -> tuple[DiscogsSource, JsonReleaseStore]:
+def _discogs(config: Config) -> tuple[DiscogsSource, JsonReleaseCache]:
     return (
         DiscogsSource(config.discogs, config.secrets.discogs_token),
-        JsonReleaseStore(config.discogs.cache_path, config.discogs.usernames),
+        JsonReleaseCache(config.discogs.cache_path, config.discogs.usernames),
     )
 
 
 def _build_identifier(config: Config) -> Identifier:
-    return AcrClient(
+    return AcrCloudIdentifier(
         config.identify,
         config.secrets.acr_access_key,
         config.secrets.acr_access_secret,
@@ -211,11 +215,11 @@ def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | N
     locator = (
         None
         if location is None
-        else Locator(
-            Home(*location),
-            PlaceBook.read(config.facts.places_cache),
+        else PlaceLocator(
+            Place(*location),
+            PlaceCache.read(config.facts.places_cache),
             contacts=DiscogsSource(config.discogs, config.secrets.discogs_token),
-            geocoder=Nominatim(),
+            geocoder=NominatimGeocoder(),
         )
     )
     return CollectionFactFinder(
@@ -226,22 +230,22 @@ def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | N
 
 
 def _build_audio_source(
-    source: Source, config: Config
-) -> tuple[AudioSource, WavRecorder | None]:
-    if isinstance(source, Replay):
-        from .audio.source_file import FileSource
+    source: RunSource, config: Config
+) -> tuple[AudioSource, WavWriter | None]:
+    if isinstance(source, ReplayRun):
+        from .audio.wav import WavAudioSource
 
-        return FileSource(source.file, loop=source.loop), None
-    from .audio.capture import DeviceCapture
+        return WavAudioSource(source.path, loop=source.loop), None
+    from .audio.device import DeviceAudioSource
 
-    if source.record is not None:
-        from .audio.recorder import WavRecorder
+    if source.wav_path is not None:
+        from .audio.wav import WavWriter
 
-        recorder = WavRecorder(
-            source.record, config.audio.sample_rate, config.audio.channels
+        recorder = WavWriter(
+            source.wav_path, config.audio.sample_rate, config.audio.channels
         )
-        return DeviceCapture(config.audio, on_block=recorder.on_block), recorder
-    return DeviceCapture(config.audio), None
+        return DeviceAudioSource(config.audio, on_block=recorder.on_block), recorder
+    return DeviceAudioSource(config.audio), None
 
 
 def _install_signal_handlers(
@@ -251,7 +255,7 @@ def _install_signal_handlers(
 ) -> None:
 
     def _handle_signal(signum: int) -> None:
-        journal.write(entries.SessionSignal(signum=signum))
+        journal.write(entries.ProcessSignal(signum=signum))
         notifier.stopping()
         process.stop()
 
@@ -269,7 +273,7 @@ async def _run_process(
     process: Process,
     notifier: ServiceNotifier,
     identifier: Identifier,
-    recorder: WavRecorder | None,
+    recorder: WavWriter | None,
     collection: Collection,
     event_dispatcher: EventDispatcher,
 ) -> int:
@@ -305,7 +309,7 @@ async def _run_process(
 
 
 def _close_journal(*, reason: str) -> None:
-    journal.write(entries.SessionStopped(reason=reason))
+    journal.write(entries.ProcessStopped(reason=reason))
     journal.close()
 
 

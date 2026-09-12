@@ -16,15 +16,8 @@ from PIL.ImageDraw import ImageDraw
 
 from now_spinning import journal
 from now_spinning.config import EinkConfig
-from now_spinning.notify.eink import playing, status
-from now_spinning.notify.eink.display import (
-    Display,
-    RotatedDisplay,
-    Strip,
-    WaveshareDisplay,
-    levels_of,
-)
-from now_spinning.notify.eink.playing import (
+from now_spinning.notify.eink import card, status
+from now_spinning.notify.eink.card import (
     ALBUM_SIZES,
     ARTIST_SIZES,
     ARTIST_TRACKING,
@@ -32,17 +25,24 @@ from now_spinning.notify.eink.playing import (
     PAIR_MAX_LINES,
     TITLE_SIZES,
 )
-from now_spinning.notify.eink.render import Frame, Renderer
+from now_spinning.notify.eink.panel import (
+    Panel,
+    RotatedPanel,
+    Strip,
+    WavesharePanel,
+    levels_of,
+)
+from now_spinning.notify.eink.render import Frame, FrameRenderer
 from now_spinning.notify.eink.schedule import RefreshPolicy, bar_interval_s
 from now_spinning.notify.eink.screen import (
-    Blank,
-    Card,
-    Held,
-    LastPlayed,
-    PlayNext,
+    BlankScreen,
+    CardScreen,
+    HeldScreen,
+    LastTrackLine,
     Screen,
-    Status,
     StatusKind,
+    StatusScreen,
+    SuggestionLine,
     bar,
     last_played_after,
     screen_for,
@@ -74,7 +74,7 @@ from now_spinning.playback import (
     RecordEnded,
     ReleaseInfo,
     SideEnded,
-    Suggested,
+    SuggestedRelease,
     TrackEnded,
     TrackIdentified,
     TrackInfo,
@@ -138,9 +138,9 @@ def lifted() -> PlaybackEnded:
     return PlaybackEnded(occurred_at=datetime.now(UTC))
 
 
-def card(**overrides: Any) -> Card:
+def card_screen(**overrides: Any) -> CardScreen:
     screen = screen_for(playing_event(**overrides), None)
-    assert isinstance(screen, Card)
+    assert isinstance(screen, CardScreen)
     return screen
 
 
@@ -152,7 +152,7 @@ def progress_strip(frame: Frame) -> Strip:
 def screen(event: PlaybackEvent, previous: PlaybackEvent | None = None) -> Screen:
     context = None if previous is None else last_played_after(previous, None)
     drawn = screen_for(event, context)
-    if isinstance(drawn, Held) and drawn.fallback is not None:
+    if isinstance(drawn, HeldScreen) and drawn.fallback is not None:
         return drawn.fallback
     return drawn
 
@@ -162,9 +162,9 @@ def painted(sink: EinkSink) -> Screen:
     return sink.showing
 
 
-def shown_status(sink: EinkSink) -> Status:
+def shown_status(sink: EinkSink) -> StatusScreen:
     screen = painted(sink)
-    assert isinstance(screen, Status)
+    assert isinstance(screen, StatusScreen)
     return screen
 
 
@@ -174,7 +174,7 @@ def elapsed_ms(screen: Screen) -> int:
     return progress.elapsed_ms
 
 
-class FakeDisplay(Display):
+class FakeDisplay(Panel):
     def __init__(
         self, width: int = 480, height: int = 320, *, refuses_partials: bool = False
     ):
@@ -215,7 +215,7 @@ class Clock:
 
 
 def sink_with(
-    display: Display,
+    display: Panel,
     config: EinkConfig | None = None,
     policy: RefreshPolicy | None = None,
     clock: Clock | None = None,
@@ -250,7 +250,7 @@ def test_playing_frame_is_panel_sized_with_a_full_width_band(
     grayscale: bool, mode: str, ink: tuple[int, int]
 ) -> None:
     config = EinkConfig(grayscale=grayscale)
-    frame = Renderer(480, 320, config=config).frame(card())
+    frame = FrameRenderer(480, 320, config=config).frame(card_screen())
 
     assert frame.image.mode == mode
     assert frame.image.size == (480, 320)
@@ -264,7 +264,7 @@ def test_playing_frame_is_panel_sized_with_a_full_width_band(
 
 
 def test_a_grayscale_frame_is_antialiased_everywhere_but_the_progress_band() -> None:
-    frame = Renderer(960, 680, config=EinkConfig()).frame(card())
+    frame = FrameRenderer(960, 680, config=EinkConfig()).frame(card_screen())
     levels = levels_of(frame.image)
     strip = progress_strip(frame)
 
@@ -273,11 +273,11 @@ def test_a_grayscale_frame_is_antialiased_everywhere_but_the_progress_band() -> 
 
 
 def test_the_running_time_sits_clear_of_the_band_so_it_keeps_its_antialiasing() -> None:
-    render = Renderer(960, 680, config=EinkConfig()).frame
+    render = FrameRenderer(960, 680, config=EinkConfig()).frame
     # The same fraction on both, so the bar is drawn alike and only the numeral
     # differs between the two frames.
-    a = render(card(play_offset_ms=91_000, duration_ms=182_000))
-    b = render(card(play_offset_ms=301_000, duration_ms=602_000))
+    a = render(card_screen(play_offset_ms=91_000, duration_ms=182_000))
+    b = render(card_screen(play_offset_ms=301_000, duration_ms=602_000))
     changed = np.where((np.asarray(a.image) != np.asarray(b.image)).any(axis=1))[0]
     y0 = progress_strip(a).top
 
@@ -288,7 +288,7 @@ def test_the_running_time_sits_clear_of_the_band_so_it_keeps_its_antialiasing() 
 
 
 def test_the_band_holds_the_bar_and_nothing_else() -> None:
-    frame = Renderer(960, 680, config=EinkConfig()).frame(card())
+    frame = FrameRenderer(960, 680, config=EinkConfig()).frame(card_screen())
     rows = progress_strip(frame)
     strip = np.asarray(frame.image)[rows.top : rows.bottom]
     margin = Typesetter(960, 680).margin
@@ -304,7 +304,7 @@ def test_an_icon_is_as_smooth_as_the_type_beside_it(
     grayscale: bool, levels: set[int]
 ) -> None:
     config = EinkConfig(grayscale=grayscale)
-    image = Renderer(960, 680, config=config).frame(card()).image
+    image = FrameRenderer(960, 680, config=config).frame(card_screen()).image
     disc = levels_of(image.crop((820, 40, 940, 160)))
 
     assert set(np.unique(disc).tolist()) == levels
@@ -317,8 +317,8 @@ def test_no_field_can_overrun_the_margin(field: str) -> None:
     long = "Nick Cave and the Bad Seeds featuring the London Session Orchestra"
     value = replace(UP_NEXT, title=long)
     image = (
-        Renderer(960, 680, config=EinkConfig())
-        .frame(card(**{field: long if field != "next_track" else value}))
+        FrameRenderer(960, 680, config=EinkConfig())
+        .frame(card_screen(**{field: long if field != "next_track" else value}))
         .image
     )
 
@@ -329,12 +329,14 @@ def test_no_field_can_overrun_the_margin(field: str) -> None:
 
 _LABELLED = set(StatusKind) - {StatusKind.NEEDLE_DOWN}
 
-_LAST = LastPlayed("A2", "Gloria's Step", "Bill Evans")
+_LAST = LastTrackLine("A2", "Gloria's Step", "Bill Evans")
 
 
 @pytest.mark.parametrize("kind", sorted(StatusKind))
 def test_status_screens_render_without_a_band(kind: StatusKind) -> None:
-    frame = Renderer(480, 320, config=EinkConfig()).frame(Status(kind, _LAST))
+    frame = FrameRenderer(480, 320, config=EinkConfig()).frame(
+        StatusScreen(kind, _LAST)
+    )
 
     assert frame.image.size == (480, 320)
     assert frame.image.getextrema() == (0, 255)
@@ -510,7 +512,7 @@ def test_a_long_last_played_line_wraps_within_the_margins() -> None:
 
     typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
-    last = LastPlayed(
+    last = LastTrackLine(
         "A2",
         "Concerto for Group and Orchestra: Second Movement — Andante",
         "The Royal Philharmonic Orchestra",
@@ -532,7 +534,7 @@ def test_the_last_played_line_is_elided_past_the_line_cap() -> None:
 
     typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
-    last = LastPlayed("", " ".join(["Everything Everywhere All At Once"] * 8), None)
+    last = LastTrackLine("", " ".join(["Everything Everywhere All At Once"] * 8), None)
 
     font = typesetter.font(SERIF_TEXT, TEXT_SIZE)
     lines = status.wrapped(typesetter, draw, last.text, font, 400)
@@ -580,9 +582,9 @@ def test_the_last_tag_sits_against_the_middle_of_the_wrapped_block(
     image = Image.new("1", (960, 680), 1)
     draw = RecordingDraw(ImageDraw.Draw(image))
     title = _title_wrapping_to(typesetter, wanted)
-    last = LastPlayed("A2", title, None)
+    last = LastTrackLine("A2", title, None)
 
-    end_of_side = Status(StatusKind.END_OF_SIDE, last)
+    end_of_side = StatusScreen(StatusKind.END_OF_SIDE, last)
     status.draw_status(
         typesetter, image, cast("ImageDraw", draw), end_of_side, random.Random()
     )
@@ -604,8 +606,8 @@ def test_the_last_tag_sits_against_the_middle_of_the_wrapped_block(
 
 def test_the_resting_state_leaves_the_panel_blank() -> None:
     resting = screen(lifted(), playing_event())
-    assert isinstance(resting, Blank)
-    frame = Renderer(480, 320, config=EinkConfig()).frame(resting)
+    assert isinstance(resting, BlankScreen)
+    frame = FrameRenderer(480, 320, config=EinkConfig()).frame(resting)
 
     assert frame.image.getextrema() == (255, 255)
     assert frame.strip is None
@@ -632,8 +634,8 @@ def test_every_needle_down_word_fits_the_panel() -> None:
 
 
 def test_playing_without_duration_has_no_band() -> None:
-    frame = Renderer(480, 320, config=EinkConfig()).frame(
-        card(duration_ms=None, next_track=None)
+    frame = FrameRenderer(480, 320, config=EinkConfig()).frame(
+        card_screen(duration_ms=None, next_track=None)
     )
 
     assert frame.strip is None
@@ -652,7 +654,7 @@ def test_playing_without_duration_has_no_band() -> None:
     ],
 )
 def test_header_names_the_side_and_track(track: dict[str, Any], expected: str) -> None:
-    assert playing.header_text(card(**track)) == expected
+    assert card.header_text(card_screen(**track)) == expected
 
 
 def _title_wrap(text: str, fraction: float = 0.155) -> list[str]:
@@ -761,7 +763,7 @@ async def test_silence_is_not_shown_so_the_track_screen_holds_through_a_gap() ->
 
     assert len(display.full) == 1
     assert display.partial == []
-    assert painted(sink) == card()
+    assert painted(sink) == card_screen()
 
 
 async def test_anti_burn_in_redraws_what_is_on_screen_not_the_latest_event() -> None:
@@ -775,7 +777,7 @@ async def test_anti_burn_in_redraws_what_is_on_screen_not_the_latest_event() -> 
     clock.advance(RefreshPolicy().anti_burn_in_s)
     await sink.step()
 
-    assert painted(sink) == card()
+    assert painted(sink) == card_screen()
     assert len(display.full) == 2
 
 
@@ -911,7 +913,7 @@ async def test_identification_supersedes_the_deferred_unknown_screen() -> None:
     await sink.step()
 
     assert len(display.full) == 1
-    assert isinstance(painted(sink), Card)
+    assert isinstance(painted(sink), CardScreen)
 
 
 async def test_a_track_change_forces_a_full_refresh() -> None:
@@ -943,7 +945,7 @@ async def test_ghosting_is_cleared_with_a_full_refresh_after_the_partial_cap() -
 
 async def test_a_quarter_turn_draws_the_panel_native_size_in_full() -> None:
     panel = FakeDisplay(width=480, height=320)
-    sink = sink_with(RotatedDisplay(panel, 90))
+    sink = sink_with(RotatedPanel(panel, 90))
 
     await show(
         sink,
@@ -957,7 +959,7 @@ async def test_a_quarter_turn_draws_the_panel_native_size_in_full() -> None:
 
 def test_a_half_turn_puts_the_band_where_the_panel_will_draw_it() -> None:
     panel = FakeDisplay(width=480, height=320)
-    turned = RotatedDisplay(panel, 180)
+    turned = RotatedPanel(panel, 180)
 
     turned.render_partial(ImageModule.new("1", (480, 320), 1), Strip(100, 140))
 
@@ -1052,7 +1054,7 @@ async def test_the_bar_advances_on_its_cadence_and_a_turn_before_it_draws_nothin
     interval = bar_interval_s(
         config=config,
         policy=RefreshPolicy(),
-        showing=card(play_offset_ms=0),
+        showing=card_screen(play_offset_ms=0),
         elapsed_s=0,
         partials=0,
     )
@@ -1250,8 +1252,8 @@ class PinLog(list[tuple[int, tuple[str, ...]]]):
 
 def waveshare(
     epd: Any, epdconfig: Any = None, *, pins: PinLog | None = None
-) -> WaveshareDisplay:
-    return WaveshareDisplay(
+) -> WavesharePanel:
+    return WavesharePanel(
         epd, epdconfig or FakeEpdConfig(), set_pin=PinLog() if pins is None else pins
     )
 
@@ -1287,7 +1289,7 @@ def test_waveshare_full_refresh_sets_a_base_and_arms_partial() -> None:
     assert partials_armed(display, epd)
 
 
-def partials_armed(display: WaveshareDisplay, epd: Any) -> bool:
+def partials_armed(display: WavesharePanel, epd: Any) -> bool:
     epd.calls.clear()
     display.render_partial(panel_image(epd), Strip(0, 8))
     return "TurnOnDisplay_Part" in [name for name, _ in epd.calls]
@@ -1534,7 +1536,7 @@ def _suggested() -> PlaybackEnded:
         ending=RecordEnded(
             release_id=1,
             side="B",
-            play_next=Suggested(
+            suggestion=SuggestedRelease(
                 release=ReleaseInfo(
                     discogs_id=2,
                     artist="Chet Baker",
@@ -1547,7 +1549,7 @@ def _suggested() -> PlaybackEnded:
     )
 
 
-PLAY_NEXT = PlayNext(artist="Chet Baker", title="Chet Baker Sings")
+PLAY_NEXT = SuggestionLine(artist="Chet Baker", title="Chet Baker Sings")
 
 
 async def test_a_side_ending_waits_for_the_ending_a_run_out_puts_behind_it() -> None:
@@ -1562,7 +1564,7 @@ async def test_a_side_ending_waits_for_the_ending_a_run_out_puts_behind_it() -> 
     await show(sink, _suggested())
 
     assert len(display.full) == 2
-    assert shown_status(sink).play_next == PLAY_NEXT
+    assert shown_status(sink).suggestion == PLAY_NEXT
 
 
 async def test_the_end_of_side_screen_is_drawn_once_rather_than_twice() -> None:
@@ -1576,7 +1578,7 @@ async def test_the_end_of_side_screen_is_drawn_once_rather_than_twice() -> None:
     await sink.step()
 
     assert len(display.full) == 2
-    assert shown_status(sink).play_next == PLAY_NEXT
+    assert shown_status(sink).suggestion == PLAY_NEXT
 
 
 async def test_a_blank_never_supersedes_the_screen_in_front_of_it() -> None:
@@ -1599,12 +1601,12 @@ async def test_the_screen_asking_for_a_record_stands_before_the_panel_blanks() -
     )
 
     await show(sink, playing_event(), _suggested())
-    assert shown_status(sink).play_next == PLAY_NEXT
+    assert shown_status(sink).suggestion == PLAY_NEXT
 
     clock.advance(300)
     await sink.step()
 
-    assert painted(sink) == Blank()
+    assert painted(sink) == BlankScreen()
 
 
 async def test_a_record_going_on_replaces_what_to_play_next_at_once() -> None:
@@ -1621,7 +1623,7 @@ async def test_an_ending_with_nothing_to_suggest_blanks_as_before() -> None:
 
     await show(sink, playing_event(), lifted())
 
-    assert painted(sink) == Blank()
+    assert painted(sink) == BlankScreen()
 
 
 def _with_fact(text: str) -> PlaybackEnded:
@@ -1644,7 +1646,7 @@ def _finished_with_a_fact() -> PlaybackEnded:
 
 
 @pytest.mark.parametrize(
-    "ending,play_next,fact",
+    "ending,suggestion,fact",
     [
         (_suggested(), PLAY_NEXT, None),
         (_with_fact(FACT_TEXT), None, FACT_TEXT),
@@ -1653,7 +1655,7 @@ def _finished_with_a_fact() -> PlaybackEnded:
     ids=["a_record_to_put_on_next", "a_fact", "both"],
 )
 async def test_the_end_of_side_screen_shows_what_the_ending_contains(
-    ending: PlaybackEnded, play_next: PlayNext | None, fact: str | None
+    ending: PlaybackEnded, suggestion: SuggestionLine | None, fact: str | None
 ) -> None:
     sink = sink_with(FakeDisplay())
 
@@ -1663,7 +1665,7 @@ async def test_the_end_of_side_screen_shows_what_the_ending_contains(
     shown = shown_status(sink)
     assert shown.kind is StatusKind.END_OF_SIDE
     assert shown.last == _LAST
-    assert (shown.play_next, shown.fact) == (play_next, fact)
+    assert (shown.suggestion, shown.fact) == (suggestion, fact)
 
 
 async def test_a_side_ending_with_a_fact_blanks_once_its_hold_elapses() -> None:
@@ -1675,12 +1677,12 @@ async def test_a_side_ending_with_a_fact_blanks_once_its_hold_elapses() -> None:
     await show(sink, _with_fact(FACT_TEXT))
     clock.advance(59)
     await sink.step()
-    assert isinstance(painted(sink), Status)
+    assert isinstance(painted(sink), StatusScreen)
 
     clock.advance(1)
     await sink.step()
 
-    assert painted(sink) == Blank()
+    assert painted(sink) == BlankScreen()
 
 
 async def test_the_journal_says_a_standing_screen_is_followed_by_a_blank(

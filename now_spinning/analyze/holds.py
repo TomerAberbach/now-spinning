@@ -4,8 +4,8 @@ from dataclasses import dataclass, replace
 
 from .. import journal
 from ..journal import entries
-from .report import Observation, PlaybackReporter
-from .scheduler import PendingIdentify
+from .identify_scheduler import PendingIdentify
+from .playback_reporter import PlaybackReporter, StampedTransition
 
 # Measured: a quiet fade that blips into run-out reverts within ~6 s, and a
 # real run-out lasts 16 s or more, until the needle lifts.
@@ -14,8 +14,8 @@ RUN_OUT_CONFIRM_S = 12.0
 
 @dataclass
 class _HeldGap:
-    observed: Observation
-    resume: Observation | None = None
+    observed: StampedTransition
+    resume: StampedTransition | None = None
     interrupted: PendingIdentify | None = None
 
 
@@ -36,7 +36,9 @@ class GapHold:
     def began_at(self) -> float | None:
         return None if self._gap is None else self._gap.observed.now
 
-    def hold(self, observed: Observation, interrupted: PendingIdentify | None) -> None:
+    def hold(
+        self, observed: StampedTransition, interrupted: PendingIdentify | None
+    ) -> None:
         """A hold while one is held continues it: the resume held with it is
         dropped and ``interrupted`` is ignored, or each flap of a very quiet
         next track would re-defer the arbitrating identification."""
@@ -53,7 +55,7 @@ class GapHold:
         interrupted, self._gap.interrupted = self._gap.interrupted, None
         return interrupted
 
-    def arbitrate(self, resume: Observation) -> None:
+    def arbitrate(self, resume: StampedTransition) -> None:
         assert self._gap is not None
         self._gap.resume = resume
         journal.write(entries.GapArbitrating())
@@ -80,13 +82,13 @@ class GapHold:
 class RunOutHold:
     def __init__(self, *, confirm_s: float = RUN_OUT_CONFIRM_S):
         self._confirm_s = confirm_s
-        self._run_out: Observation | None = None
+        self._run_out: StampedTransition | None = None
 
     @property
     def holding(self) -> bool:
         return self._run_out is not None
 
-    def hold(self, observed: Observation) -> None:
+    def hold(self, observed: StampedTransition) -> None:
         self._run_out = observed
         journal.write(entries.RunOutHeld())
 
@@ -94,13 +96,13 @@ class RunOutHold:
         self._run_out = None
         journal.write(entries.RunOutSuppressed())
 
-    def take_confirmed(self, now: float) -> Observation | None:
+    def take_confirmed(self, now: float) -> StampedTransition | None:
         run_out = self._run_out
         if run_out is None or now - run_out.now < self._confirm_s:
             return None
         return self.take()
 
-    def take(self) -> Observation | None:
+    def take(self) -> StampedTransition | None:
         """Confirmed by what happened next rather than by its window."""
         run_out, self._run_out = self._run_out, None
         if run_out is not None:

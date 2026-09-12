@@ -16,12 +16,12 @@ class Resolution:
     readings: Readings
 
 
-Resolve: TypeAlias = Callable[
+Resolver: TypeAlias = Callable[
     [Sequence[Identification], TrackRef | None], Awaitable["Resolution | None"]
 ]
 
 
-def collection_resolver(collection: Collection, min_match_ratio: float) -> Resolve:
+def resolver_over(collection: Collection, min_match_ratio: float) -> Resolver:
     async def resolve(
         idents: Sequence[Identification], prefer: TrackRef | None
     ) -> Resolution | None:

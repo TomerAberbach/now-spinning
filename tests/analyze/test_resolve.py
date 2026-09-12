@@ -1,4 +1,4 @@
-from now_spinning.analyze.resolve import collection_resolver
+from now_spinning.analyze.resolve import resolver_over
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import Config
@@ -31,7 +31,7 @@ _LA_LA_LAND = Release(
 
 
 async def test_a_lower_ranked_candidate_wins_when_it_is_the_record_owned() -> None:
-    resolve = collection_resolver(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
+    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
 
     resolution = await resolve(
         (
@@ -47,7 +47,7 @@ async def test_a_lower_ranked_candidate_wins_when_it_is_the_record_owned() -> No
 
 
 async def test_candidates_matching_alike_are_separated_by_confidence() -> None:
-    resolve = collection_resolver(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
+    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
 
     resolution = await resolve(
         (
@@ -74,7 +74,7 @@ async def test_candidates_matching_different_records_are_separated_by_credit() -
         artist="Duke Ellington",
         tracks=(Track("D2", "Caravan", None),),
     )
-    resolve = collection_resolver(
+    resolve = resolver_over(
         InMemoryCollection([ellington, night_train]), MIN_MATCH_RATIO
     )
 

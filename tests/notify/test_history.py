@@ -8,8 +8,8 @@ from now_spinning.config import HistoryConfig
 from now_spinning.notify.history import (
     AppendListen,
     AppendPlayback,
+    HistoryLedger,
     HistorySink,
-    Ledger,
     Replace,
 )
 from now_spinning.playback import (
@@ -327,7 +327,7 @@ async def test_a_shutdown_writes_down_the_side_still_playing(
 
 
 def test_nothing_settles_until_a_track_ends() -> None:
-    ledger = Ledger()
+    ledger = HistoryLedger()
 
     writes = ledger.apply(PlaybackStarted(occurred_at=moment(0)))
     writes += ledger.apply(TrackStarted(occurred_at=moment(2)))
@@ -339,7 +339,7 @@ def test_nothing_settles_until_a_track_ends() -> None:
 
 
 def test_a_track_ending_settles_one_listen_from_where_it_started() -> None:
-    ledger = Ledger()
+    ledger = HistoryLedger()
     ledger.apply(TrackStarted(occurred_at=moment(0)))
     ledger.apply(
         TrackIdentified(
@@ -359,7 +359,7 @@ def test_a_track_ending_settles_one_listen_from_where_it_started() -> None:
 
 
 def test_a_late_identification_settles_as_a_replacement_of_what_was_written() -> None:
-    ledger = Ledger()
+    ledger = HistoryLedger()
     ledger.apply(TrackStarted(occurred_at=moment(0)))
     (written,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
 
@@ -380,7 +380,7 @@ def test_a_late_identification_settles_as_a_replacement_of_what_was_written() ->
 
 
 def test_closing_settles_the_track_and_the_side_still_playing() -> None:
-    ledger = Ledger()
+    ledger = HistoryLedger()
     ledger.apply(PlaybackStarted(occurred_at=moment(0)))
     ledger.apply(TrackStarted(occurred_at=moment(2)))
     ledger.apply(

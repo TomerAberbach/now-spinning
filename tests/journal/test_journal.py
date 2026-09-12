@@ -16,15 +16,17 @@ import pytest
 from now_spinning import journal
 from now_spinning.config import Config, Secrets
 from now_spinning.journal import entries
-from now_spinning.journal.writer import Journal, line
+from now_spinning.journal.writer import JournalFile, line
 
 
 def read(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
-def a_journal(path: Path, *, clock: Callable[[], float] = time.monotonic) -> Journal:
-    written = Journal(clock=clock)
+def a_journal(
+    path: Path, *, clock: Callable[[], float] = time.monotonic
+) -> JournalFile:
+    written = JournalFile(clock=clock)
     written.rotate(path)
     return written
 
@@ -132,13 +134,13 @@ def test_a_kind_this_reader_predates_is_kept_as_read() -> None:
 def test_writes_one_line_per_entry_with_seq_and_t(tmp_path: Path) -> None:
     clock = iter([0.0, 1.5, 4.25])
     written = a_journal(tmp_path / "s.jsonl", clock=lambda: next(clock, 9.0))
-    written.write(entries.SessionRunning(state="idle"))
+    written.write(entries.ProcessRunning(state="idle"))
     written.write(entries.SourceExhausted())
     written.close()
 
     lines = read(tmp_path / "s.jsonl")
     assert [entry["seq"] for entry in lines] == [1, 2]
-    assert [entry["kind"] for entry in lines] == ["session.running", "source.exhausted"]
+    assert [entry["kind"] for entry in lines] == ["process.running", "source.exhausted"]
     assert [entry["t"] for entry in lines] == [1.5, 4.25]
     assert lines[0]["state"] == "idle"
 
@@ -187,7 +189,7 @@ def test_non_json_values_are_encoded(tmp_path: Path) -> None:
     from pathlib import Path
 
     written = a_journal(tmp_path / "s.jsonl")
-    written.write(entries.RecordingStarted(path=str(Path("a/b.wav"))))
+    written.write(entries.WavStarted(path=str(Path("a/b.wav"))))
     written.write(entries.Levels(block_ms=100, dbfs=(-52.3, -51.0), floor=None))
     written.close()
 
@@ -215,22 +217,22 @@ def test_held_entries_reach_the_file_only_on_commit(tmp_path: Path) -> None:
 
 def test_rotating_brackets_the_held_entries(tmp_path: Path) -> None:
     written = a_journal(tmp_path / "one.jsonl")
-    written.write(entries.SessionRunning(state="idle"))
+    written.write(entries.ProcessRunning(state="idle"))
     written.hold()
     written.write(entries.GapHeld())
     written.rotate(
         tmp_path / "two.jsonl",
         last=entries.JournalSplit(path="two.jsonl", reason="different_record"),
-        first=entries.SessionRunning(state="playing"),
+        first=entries.ProcessRunning(state="playing"),
     )
     written.close()
 
     assert [entry["kind"] for entry in read(tmp_path / "one.jsonl")] == [
-        "session.running",
+        "process.running",
         "journal.split",
     ]
     two = read(tmp_path / "two.jsonl")
-    assert [entry["kind"] for entry in two] == ["session.running", "gap.held"]
+    assert [entry["kind"] for entry in two] == ["process.running", "gap.held"]
     assert [entry["seq"] for entry in two] == [1, 2]
     assert two[0]["t"] >= read(tmp_path / "one.jsonl")[-1]["t"]
 
@@ -245,7 +247,7 @@ def test_closing_writes_out_what_is_still_held(tmp_path: Path) -> None:
 
 def test_renaming_carries_the_open_file(tmp_path: Path) -> None:
     written = a_journal(tmp_path / "s.jsonl")
-    written.write(entries.SessionRunning(state="idle"))
+    written.write(entries.ProcessRunning(state="idle"))
     written.rename(tmp_path / "s-marbled.jsonl")
     written.write(entries.SourceExhausted())
     written.close()
@@ -267,19 +269,19 @@ def test_a_journal_with_no_files_holds_nothing(
 
 def test_write_once_writes_again_in_the_next_file(tmp_path: Path) -> None:
     written = a_journal(tmp_path / "one.jsonl")
-    written.write_once(1, entries.SessionRunning(state="idle"))
-    written.write_once(1, entries.SessionRunning(state="idle"))
+    written.write_once(1, entries.ProcessRunning(state="idle"))
+    written.write_once(1, entries.ProcessRunning(state="idle"))
     written.write_once(2, entries.SourceExhausted())
     assert [entry["kind"] for entry in read(tmp_path / "one.jsonl")] == [
-        "session.running",
+        "process.running",
         "source.exhausted",
     ]
 
     written.rotate(tmp_path / "two.jsonl")
-    written.write_once(1, entries.SessionRunning(state="idle"))
+    written.write_once(1, entries.ProcessRunning(state="idle"))
     written.close()
     assert [entry["kind"] for entry in read(tmp_path / "two.jsonl")] == [
-        "session.running"
+        "process.running"
     ]
 
 
@@ -288,13 +290,13 @@ def test_a_held_write_once_is_not_taken_twice_by_the_file_it_lands_in(
 ) -> None:
     written = a_journal(tmp_path / "one.jsonl")
     written.hold()
-    written.write_once(1, entries.SessionRunning(state="idle"))
+    written.write_once(1, entries.ProcessRunning(state="idle"))
     written.rotate(tmp_path / "two.jsonl")
-    written.write_once(1, entries.SessionRunning(state="idle"))
+    written.write_once(1, entries.ProcessRunning(state="idle"))
     written.close()
 
     assert [entry["kind"] for entry in read(tmp_path / "two.jsonl")] == [
-        "session.running"
+        "process.running"
     ]
 
 
@@ -308,7 +310,7 @@ def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
     )
     written = a_journal(tmp_path / "s.jsonl")
     written.write(
-        entries.SessionStarted(
+        entries.ProcessStarted(
             version="0.1.0",
             started_at="2026-07-28T00:00:00+00:00",
             config=config.snapshot(),

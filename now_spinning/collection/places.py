@@ -18,13 +18,7 @@ class Place:
     longitude: float
 
 
-@dataclass(frozen=True)
-class Home:
-    latitude: float
-    longitude: float
-
-
-def miles_between(place: Place, home: Home) -> int:
+def miles_between(place: Place, home: Place) -> int:
     lat1, lon1, lat2, lon2 = map(
         math.radians, (home.latitude, home.longitude, place.latitude, place.longitude)
     )
@@ -39,7 +33,7 @@ def miles_between(place: Place, home: Home) -> int:
 @dataclass(frozen=True)
 class Geography:
     places: Mapping[int, Place]
-    home: Home
+    home: Place
 
     def miles_to(self, company_id: int) -> int | None:
         place = self.places.get(company_id)
@@ -51,13 +45,13 @@ class Unplaced(Enum):
     UNPLACEABLE = "unplaceable"
 
 
-class PlaceBook:
+class PlaceCache:
     def __init__(self, path: Path, places: dict[int, Place | None] | None = None):
         self._path = path
         self._places: dict[int, Place | None] = places or {}
 
     @classmethod
-    def read(cls, path: Path) -> PlaceBook:
+    def read(cls, path: Path) -> PlaceCache:
         places: dict[int, Place | None] = {}
         for key, value in as_object(read_json(path)).items():
             try:

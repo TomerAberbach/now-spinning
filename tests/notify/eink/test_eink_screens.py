@@ -12,8 +12,8 @@ pytest.importorskip("PIL")
 from PIL.Image import Image
 
 from now_spinning.config import EinkConfig
-from now_spinning.notify.eink.render import Renderer
-from now_spinning.notify.eink.screen import Held, last_played_after, screen_for
+from now_spinning.notify.eink.render import FrameRenderer
+from now_spinning.notify.eink.screen import HeldScreen, last_played_after, screen_for
 from now_spinning.playback import (
     Fact,
     NowPlayingSnapshot,
@@ -23,7 +23,7 @@ from now_spinning.playback import (
     RecordEnded,
     ReleaseInfo,
     SideEnded,
-    Suggested,
+    SuggestedRelease,
     TrackEnded,
     TrackIdentified,
     TrackInfo,
@@ -256,7 +256,7 @@ def _play_next(artist: str, title: str, fact: str | None = None) -> PlaybackEnde
         ending=RecordEnded(
             release_id=1,
             side="B",
-            play_next=Suggested(
+            suggestion=SuggestedRelease(
                 release=ReleaseInfo(
                     discogs_id=1, artist=artist, title=title, cover_image=None
                 ),
@@ -351,11 +351,13 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
 
 
 def _rendered() -> Iterator[tuple[str, Image]]:
-    renderer = Renderer(_W, _H, config=EinkConfig(), rng=cast("Random", _LongestVerb()))
+    renderer = FrameRenderer(
+        _W, _H, config=EinkConfig(), rng=cast("Random", _LongestVerb())
+    )
     for label, event, previous in _SCREENS:
         context = None if previous is None else last_played_after(previous, None)
         screen = screen_for(event, context)
-        if isinstance(screen, Held):
+        if isinstance(screen, HeldScreen):
             assert screen.fallback is not None
             yield label, renderer.frame(screen.fallback).image
             continue

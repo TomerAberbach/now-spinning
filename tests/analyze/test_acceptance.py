@@ -1,16 +1,16 @@
 from dataclasses import replace
 
-from now_spinning.analyze.acceptance import Accepted, NotInCollection, verdict_for
+from now_spinning.analyze.acceptance import Accepted, NotInCollection, accept
+from now_spinning.analyze.identify_scheduler import Identified
 from now_spinning.analyze.playhead import NowPlaying
-from now_spinning.analyze.scheduler import Recognized
-from now_spinning.collection.collection import Match, Readings
+from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import Config
 from now_spinning.identify.identification import Identification
 
 RELEASE = Release(
     discogs_id=1,
-    title="Album",
+    title="AlbumSession",
     artist="Artist",
     tracks=(
         Track(position="A1", title="One", duration_ms=200_000),
@@ -20,7 +20,7 @@ RELEASE = Release(
 IDENT = Identification(
     title="One",
     artist="Artist",
-    album="Album",
+    album="AlbumSession",
     fingerprint_id="x",
     duration_ms=200_000,
     play_offset_ms=0,
@@ -36,7 +36,7 @@ def _verdict(
     playhead: NowPlaying | None = None,
 ) -> Accepted | NotInCollection | object:
     ident = replace(IDENT, confidence=confidence)
-    answer = Recognized(
+    answer = Identified(
         ident=ident,
         readings=readings,
         candidates=(ident,),
@@ -44,13 +44,13 @@ def _verdict(
         captured_at=0.0,
         clip_s=12.0,
     )
-    return verdict_for(answer, config=_CONFIG, playhead=playhead)
+    return accept(answer, config=_CONFIG, playhead=playhead)
 
 
 def _accepts(confidence: float, *, in_collection: bool) -> bool:
     readings = (
         Readings(
-            Match(
+            Reading(
                 release=RELEASE,
                 track=RELEASE.tracks[0],
                 similarity=0.9,
@@ -85,7 +85,7 @@ def test_a_confident_fingerprint_no_release_matched_is_not_in_collection() -> No
 
 _SUITE = Release(
     discogs_id=1,
-    title="Album",
+    title="AlbumSession",
     artist="Artist",
     tracks=tuple(
         Track(position=f"A{i}", index=i, title=f"T{i}", duration_ms=200_000)
@@ -98,7 +98,7 @@ _WEAK = 31
 
 def _match(index: int) -> Readings:
     return Readings(
-        Match(
+        Reading(
             release=_SUITE,
             track=_SUITE.tracks[index - 1],
             similarity=0.9,
@@ -152,7 +152,7 @@ def test_a_weak_acceptance_on_another_release_is_unconstrained() -> None:
 
 def test_a_weak_match_with_no_playhead_is_held_to_a_higher_credit_bar() -> None:
     partly = Readings(
-        Match(
+        Reading(
             release=_SUITE,
             track=_SUITE.tracks[3],
             similarity=0.9,
@@ -168,7 +168,7 @@ def test_a_weak_match_with_no_playhead_is_held_to_a_higher_credit_bar() -> None:
 
 def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() -> None:
     spelled = Readings(
-        Match(
+        Reading(
             release=_SUITE,
             track=_SUITE.tracks[3],
             similarity=0.9,
@@ -181,7 +181,7 @@ def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() 
 
 def test_a_dropped_qualifier_match_must_clear_the_full_bar() -> None:
     relaxed = Readings(
-        Match(
+        Reading(
             release=RELEASE,
             track=RELEASE.tracks[0],
             similarity=1.0,
@@ -195,7 +195,7 @@ def test_a_dropped_qualifier_match_must_clear_the_full_bar() -> None:
 
 def test_a_weak_match_credited_to_someone_else_is_dropped() -> None:
     wrong_act = Readings(
-        Match(
+        Reading(
             release=RELEASE,
             track=RELEASE.tracks[0],
             similarity=1.0,

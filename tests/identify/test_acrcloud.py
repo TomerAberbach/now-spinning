@@ -6,16 +6,16 @@ import pytest
 
 from now_spinning.config import IdentifyConfig
 from now_spinning.identify.acrcloud import (
-    AcrClient,
+    AcrCloudIdentifier,
     build_signature,
     parse_response,
     refused,
 )
 from now_spinning.identify.identification import (
     ClipUnusable,
-    NoMatch,
     Refused,
     Unreachable,
+    Unrecognized,
 )
 from tests.fakes import acr_client_against
 
@@ -39,7 +39,7 @@ def test_parse_response_success() -> None:
                 {
                     "title": "Test Track",
                     "artists": [{"name": "Test Artist"}],
-                    "album": {"name": "Test Album"},
+                    "album": {"name": "Test AlbumSession"},
                     "acrid": "abc123",
                     "duration_ms": 222000,
                     "play_offset_ms": 45000,
@@ -107,7 +107,7 @@ async def test_a_no_match_keeps_the_client_calling() -> None:
 
     outcomes = [await client.identify(b"wav") for _ in range(5)]
 
-    assert all(isinstance(outcome, NoMatch) for outcome in outcomes)
+    assert all(isinstance(outcome, Unrecognized) for outcome in outcomes)
     assert endpoint.requests == 5
 
 
@@ -142,9 +142,9 @@ class _FailingAcrEndpoint:
         return response
 
 
-def _client_over(status: int) -> tuple[AcrClient, _FailingAcrEndpoint]:
+def _client_over(status: int) -> tuple[AcrCloudIdentifier, _FailingAcrEndpoint]:
     endpoint = _FailingAcrEndpoint(status)
-    return AcrClient(
+    return AcrCloudIdentifier(
         IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
     ), endpoint
 

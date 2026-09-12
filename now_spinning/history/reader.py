@@ -15,7 +15,7 @@ from .files import lines, moment, release_id_of
 SAME_PLAY = timedelta(hours=1)
 
 
-class Told:
+class ToldFacts:
     def __init__(
         self,
         shapes: Mapping[tuple[int, str], datetime],
@@ -32,7 +32,7 @@ class Told:
 
 
 @dataclass(frozen=True)
-class Played:
+class ReleasePlays:
     """``at`` holds one moment per play, oldest first: the record put on, with
     however many of its sides went on within ``SAME_PLAY`` of each other.
     Neither a playback (a side) nor a listen (a track) is a play. A playback
@@ -53,7 +53,7 @@ class Played:
     def on_side(self, side: str) -> tuple[datetime, ...]:
         return self.sides.get(side, ())
 
-    def before(self, now: datetime) -> Played | None:
+    def before(self, now: datetime) -> ReleasePlays | None:
         """What was seen before the play still going at ``now``, or None where
         that play is all of it."""
         ended = self.last_ended_at
@@ -65,7 +65,7 @@ class Played:
         at = self.at[:-1]
         if not at:
             return None
-        return Played(
+        return ReleasePlays(
             at=at,
             sides={
                 side: kept
@@ -79,9 +79,9 @@ class Played:
 @dataclass(frozen=True)
 class History:
     began_at: datetime | None = None
-    records: Mapping[int, Played] = field(default_factory=lambda: {})
+    records: Mapping[int, ReleasePlays] = field(default_factory=lambda: {})
     suggested: Mapping[int, datetime] = field(default_factory=lambda: {})
-    told: Told = field(default_factory=lambda: Told({}, {}))
+    told: ToldFacts = field(default_factory=lambda: ToldFacts({}, {}))
 
     def last_played(self, release_id: int) -> datetime | None:
         played = self.records.get(release_id)
@@ -144,21 +144,21 @@ def read(directory: Path) -> History:
             for release_id, sides_played in went_on.items()
         },
         suggested=suggested,
-        told=Told(shapes=shapes, groups=groups),
+        told=ToldFacts(shapes=shapes, groups=groups),
     )
 
 
 def _played(
     playbacks: list[tuple[datetime, datetime | None]],
     sides: Mapping[str, tuple[datetime, ...]],
-) -> Played:
+) -> ReleasePlays:
     plays: list[datetime] = []
     ended_at: datetime | None = None
     for started, ended in sorted(playbacks, key=lambda playback: playback[0]):
         if ended_at is None or started - ended_at > SAME_PLAY:
             plays.append(started)
         ended_at = ended or started
-    return Played(at=tuple(plays), sides=sides, last_ended_at=ended_at)
+    return ReleasePlays(at=tuple(plays), sides=sides, last_ended_at=ended_at)
 
 
 def _side(line: dict[str, Any]) -> str | None:

@@ -14,10 +14,10 @@ import logging
 import sys
 from pathlib import Path
 
-from now_spinning.analyze.acceptance import Accepted, NotInCollection, verdict_for
+from now_spinning.analyze.acceptance import Accepted, NotInCollection, accept
+from now_spinning.analyze.identify_scheduler import Identified
 from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.analyze.resolve import best_resolution
-from now_spinning.analyze.scheduler import Recognized
 from now_spinning.collection.cache import read_cache
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, release_of
@@ -116,8 +116,8 @@ def main() -> int:
             print(f"{head} -> no collection match")
             continue
         ident, readings = resolved.identification, resolved.readings
-        verdict = verdict_for(
-            Recognized(
+        verdict = accept(
+            Identified(
                 ident=ident,
                 readings=readings,
                 candidates=candidates,

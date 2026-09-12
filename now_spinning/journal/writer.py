@@ -38,7 +38,7 @@ def _log(entry: Entry) -> None:
     log.log(entry.level, "%s", entry.message())
 
 
-class Journal:
+class JournalFile:
     def __init__(
         self,
         *,

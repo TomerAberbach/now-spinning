@@ -129,8 +129,8 @@ class Failure(Entry):
 
 
 @dataclass(frozen=True)
-class SessionStarted(Entry):
-    kind = "session.started"
+class ProcessStarted(Entry):
+    kind = "process.started"
     version: str
     started_at: str
     config: dict[str, Any]
@@ -140,15 +140,15 @@ class SessionStarted(Entry):
 
     def message(self) -> str:
         if self.previous is not None:
-            return "Journal continued from an earlier file" + detail(
+            return "JournalFile continued from an earlier file" + detail(
                 version=self.version, previous=self.previous
             )
         return "Now Spinning starting" + detail(version=self.version, wav=self.wav)
 
 
 @dataclass(frozen=True)
-class SessionRunning(Entry):
-    kind = "session.running"
+class ProcessRunning(Entry):
+    kind = "process.running"
     state: str
 
     def message(self) -> str:
@@ -156,8 +156,8 @@ class SessionRunning(Entry):
 
 
 @dataclass(frozen=True)
-class SessionStopped(Entry):
-    kind = "session.stopped"
+class ProcessStopped(Entry):
+    kind = "process.stopped"
     reason: str
 
     def message(self) -> str:
@@ -165,8 +165,8 @@ class SessionStopped(Entry):
 
 
 @dataclass(frozen=True)
-class SessionSignal(Entry):
-    kind = "session.signal"
+class ProcessSignal(Entry):
+    kind = "process.signal"
     signum: int
 
     def message(self) -> str:
@@ -190,7 +190,7 @@ class JournalContinued(Entry):
     side: str | None = None
 
     def message(self) -> str:
-        return "Journal continuing in the same file" + detail(
+        return "JournalFile continuing in the same file" + detail(
             reason=self.reason, side=self.side
         )
 
@@ -202,7 +202,7 @@ class JournalSplit(Entry):
     reason: str
 
     def message(self) -> str:
-        return "Journal continuing in a new file" + detail(
+        return "JournalFile continuing in a new file" + detail(
             path=self.path, reason=self.reason
         )
 
@@ -233,8 +233,8 @@ class ClockUnset(Entry):
 
 
 @dataclass(frozen=True)
-class RecordingStarted(Entry):
-    kind = "recording.started"
+class WavStarted(Entry):
+    kind = "wav.started"
     path: str
 
     def message(self) -> str:
@@ -242,11 +242,11 @@ class RecordingStarted(Entry):
 
 
 @dataclass(frozen=True)
-class RecordingFirstBlock(Entry):
+class WavFirstBlock(Entry):
     """Anchors the WAV's sample 0 on the time base: the recorder starts
     before the analysis loop, so the file's first sample is not ``t=0``."""
 
-    kind = "recording.first_block"
+    kind = "wav.first_block"
     level = logging.DEBUG
     path: str
 
@@ -255,8 +255,8 @@ class RecordingFirstBlock(Entry):
 
 
 @dataclass(frozen=True)
-class RecordingStopped(Entry):
-    kind = "recording.stopped"
+class WavStopped(Entry):
+    kind = "wav.stopped"
     path: str
 
     def message(self) -> str:
@@ -264,8 +264,8 @@ class RecordingStopped(Entry):
 
 
 @dataclass(frozen=True)
-class RecordingFailed(Entry):
-    kind = "recording.failed"
+class WavFailed(Entry):
+    kind = "wav.failed"
     level = logging.ERROR
     path: str
     detail: str
@@ -381,8 +381,8 @@ class Levels(Entry):
 
 
 @dataclass(frozen=True)
-class StateTransition(Entry):
-    kind = "state.transition"
+class TurntableTransitioned(Entry):
+    kind = "turntable.transitioned"
     level = logging.DEBUG
     prev: str
     next: str
@@ -427,7 +427,7 @@ class GapArbitrating(Entry):
 
 @dataclass(frozen=True)
 class GapSuppressed(Entry):
-    kind = "gap.suppressed"
+    kind = "gap.dropped"
     level = logging.DEBUG
     held: bool = False
 
@@ -448,7 +448,7 @@ class GapFlushed(Entry):
 
 @dataclass(frozen=True)
 class RunOutHeld(Entry):
-    kind = "runout.held"
+    kind = "run_out.held"
     level = logging.DEBUG
 
     def message(self) -> str:
@@ -457,7 +457,7 @@ class RunOutHeld(Entry):
 
 @dataclass(frozen=True)
 class RunOutSuppressed(Entry):
-    kind = "runout.suppressed"
+    kind = "run_out.dropped"
     level = logging.DEBUG
 
     def message(self) -> str:
@@ -466,7 +466,7 @@ class RunOutSuppressed(Entry):
 
 @dataclass(frozen=True)
 class RunOutConfirmed(Entry):
-    kind = "runout.confirmed"
+    kind = "run_out.confirmed"
     level = logging.DEBUG
 
     def message(self) -> str:
@@ -550,7 +550,7 @@ class IdentifyResponse(Entry):
 
 @dataclass(frozen=True)
 class IdentifyNoMatch(Entry):
-    kind = "identify.no_match"
+    kind = "identify.unrecognized"
     attempt: int
 
     def message(self) -> str:
@@ -569,7 +569,7 @@ class IdentifyBelowMinConfidence(Entry):
 
     def message(self) -> str:
         return (
-            "Match below the confidence bar: "
+            "Reading below the confidence bar: "
             + _release(self.artist, self.title)
             + detail(
                 confidence=self.confidence,
@@ -606,7 +606,7 @@ class IdentifyRejectedUnreachable(Entry):
 
     def message(self) -> str:
         return (
-            "Match below the full confidence bar is not reachable from the "
+            "Reading below the full confidence bar is not reachable from the "
             "playhead; rejected"
             + detail(
                 confidence=self.confidence,
@@ -971,7 +971,7 @@ class EventDispatched(Entry):
 
 
 @dataclass(frozen=True)
-class TrackIdentifiedDispatched(Entry):
+class EventTrackIdentified(Entry):
     kind = "event.track_identified"
     at: str
     track_position: str
@@ -987,7 +987,7 @@ class TrackIdentifiedDispatched(Entry):
 
 
 @dataclass(frozen=True)
-class TrackEndedDispatched(Entry):
+class EventTrackEnded(Entry):
     kind = "event.track_ended"
     at: str
     side_ended: bool
@@ -997,17 +997,17 @@ class TrackEndedDispatched(Entry):
 
 
 @dataclass(frozen=True)
-class PlaybackEndedDispatched(Entry):
+class EventPlaybackEnded(Entry):
     kind = "event.playback_ended"
     at: str
     record_ended: bool
-    play_next_release_id: int | None = None
+    suggestion_release_id: int | None = None
     fact_shape: str | None = None
 
     def message(self) -> str:
         return "Event playback_ended" + detail(
             record_ended=self.record_ended,
-            play_next=self.play_next_release_id,
+            suggestion=self.suggestion_release_id,
             fact=self.fact_shape,
         )
 
@@ -1056,8 +1056,8 @@ def _listened(position: str | None, title: str | None) -> str:
 
 
 @dataclass(frozen=True)
-class ListenRecorded(Entry):
-    kind = "history.recorded"
+class HistoryListenRecorded(Entry):
+    kind = "history.listen_recorded"
     level = logging.DEBUG
     path: str
     seconds: float
@@ -1072,8 +1072,8 @@ class ListenRecorded(Entry):
 
 
 @dataclass(frozen=True)
-class ListenCorrected(Entry):
-    kind = "history.corrected"
+class HistoryListenCorrected(Entry):
+    kind = "history.listen_corrected"
     level = logging.INFO
     path: str
     found: bool
@@ -1092,7 +1092,7 @@ class ListenCorrected(Entry):
 
 
 @dataclass(frozen=True)
-class RecordSuggested(Entry):
+class RecommendSuggested(Entry):
     kind = "recommend.suggested"
     release_id: int
     artist: str
@@ -1114,7 +1114,7 @@ class RecordSuggested(Entry):
 
 
 @dataclass(frozen=True)
-class NothingToSuggest(Entry):
+class RecommendNothing(Entry):
     kind = "recommend.nothing"
     level = logging.WARNING
 
@@ -1123,7 +1123,7 @@ class NothingToSuggest(Entry):
 
 
 @dataclass(frozen=True)
-class PlaceUnresolved(Entry):
+class FactsPlaceUnresolved(Entry):
     kind = "facts.place_unresolved"
     level = logging.DEBUG
     company: str
@@ -1133,7 +1133,7 @@ class PlaceUnresolved(Entry):
 
 
 @dataclass(frozen=True)
-class SideFact(Entry):
+class FactsTold(Entry):
     kind = "facts.told"
     text: str
     shape: str
@@ -1149,7 +1149,7 @@ class SideFact(Entry):
 
 
 @dataclass(frozen=True)
-class NoSideFact(Entry):
+class FactsNothing(Entry):
     kind = "facts.nothing"
     level = logging.DEBUG
     reason: str

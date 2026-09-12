@@ -3,12 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from now_spinning.collection.cache import JsonReleaseStore
+from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import DiscogsConfig
-from tests.collection.fakes import FakeLibrary
+from tests.collection.fakes import FakeReleaseSource
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -31,11 +31,11 @@ def config(tmp_path: Path) -> DiscogsConfig:
     return DiscogsConfig(cache_path=tmp_path / "cache.json")
 
 
-def fetcher_over(config: DiscogsConfig, library: FakeLibrary) -> LiveCollection:
+def fetcher_over(config: DiscogsConfig, library: FakeReleaseSource) -> LiveCollection:
     return LiveCollection(
         [OWNED],
         source=library,
-        store=JsonReleaseStore(config.cache_path, config.usernames),
+        store=JsonReleaseCache(config.cache_path, config.usernames),
         durations=DurationCache(config.cache_path.parent / "durations.json"),
         config=config,
         wall_clock=lambda: NOW,
@@ -45,7 +45,7 @@ def fetcher_over(config: DiscogsConfig, library: FakeLibrary) -> LiveCollection:
 def fetcher_fetching(
     config: DiscogsConfig, releases: list[Release] | Exception
 ) -> LiveCollection:
-    return fetcher_over(config, FakeLibrary(all_releases=releases))
+    return fetcher_over(config, FakeReleaseSource(all_releases=releases))
 
 
 async def test_fetch_picks_up_a_release_added_after_startup(
@@ -53,7 +53,7 @@ async def test_fetch_picks_up_a_release_added_after_startup(
 ) -> None:
     fetcher = fetcher_fetching(config, [OWNED, BOUGHT_LATER])
 
-    await fetcher.fetch_once()
+    await fetcher.fetch_full()
 
     assert [r.discogs_id for r in fetcher.releases] == [1, 2]
 
@@ -63,7 +63,7 @@ async def test_failed_fetch_keeps_the_collection_it_already_had(
 ) -> None:
     fetcher = fetcher_fetching(config, ConnectionError("discogs is down"))
 
-    fetched = await fetcher.fetch_once()
+    fetched = await fetcher.fetch_full()
 
     assert not fetched
     assert [r.discogs_id for r in fetcher.releases] == [1]
@@ -74,7 +74,7 @@ async def test_fetch_rewrites_the_cache_for_the_next_startup(
 ) -> None:
     fetcher = fetcher_fetching(config, [OWNED, BOUGHT_LATER])
 
-    await fetcher.fetch_once()
+    await fetcher.fetch_full()
 
     assert "Bought Later" in config.cache_path.read_text(encoding="utf-8")
 
@@ -82,7 +82,7 @@ async def test_fetch_rewrites_the_cache_for_the_next_startup(
 def fetcher_finding_additions(
     config: DiscogsConfig, additions: list[Release] | Exception
 ) -> tuple[LiveCollection, list[set[int]]]:
-    library = FakeLibrary(additions=additions)
+    library = FakeReleaseSource(additions=additions)
     return fetcher_over(config, library), library.asked_about
 
 
@@ -131,7 +131,7 @@ async def test_targeted_pass_rewrites_the_cache_for_the_next_startup(
 
 @pytest.mark.parametrize(
     ("fetch_pass", "additions"),
-    [("fetch_once", [OWNED, BOUGHT_LATER]), ("fetch_additions", [BOUGHT_LATER])],
+    [("fetch_full", [OWNED, BOUGHT_LATER]), ("fetch_additions", [BOUGHT_LATER])],
 )
 async def test_a_swapped_collection_announces_a_new_generation(
     config: DiscogsConfig,
@@ -139,7 +139,7 @@ async def test_a_swapped_collection_announces_a_new_generation(
     additions: list[Release],
 ) -> None:
     fetcher = fetcher_over(
-        config, FakeLibrary(all_releases=additions, additions=additions)
+        config, FakeReleaseSource(all_releases=additions, additions=additions)
     )
     before = fetcher.generation
 

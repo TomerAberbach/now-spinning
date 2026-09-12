@@ -2,12 +2,12 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from now_spinning.history import Told, read
+from now_spinning.history import ToldFacts, read
 from now_spinning.history.facts import write
-from tests.facts.shelf import release
+from tests.facts.releases import release
 
 
-def _told(directory: Path) -> Told:
+def _told(directory: Path) -> ToldFacts:
     return read(directory).told
 
 

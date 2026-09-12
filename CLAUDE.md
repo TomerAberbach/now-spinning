@@ -315,10 +315,6 @@ docs/                # everything readme.md's "Docs" section links out to:
                      # groups, the ranking, and what it refuses to say)
 ```
 
-## Glossary
-
-@glossary.md
-
 ## Conventions & constraints
 
 - **Secrets are stored in `.env` only** (`ACR_*`, `DISCOGS_TOKEN`).

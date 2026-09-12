@@ -9,18 +9,18 @@ from types import TracebackType
 from typing import Self
 
 from . import journal
-from .analyze.album import Album
-from .analyze.audio import AudioSourceSignal, LevelTrace, coarsen_after_s
+from .analyze.album_session import AlbumSession
+from .analyze.audio_signal import AudioSourceSignal, LevelTrace, coarsen_after_s
+from .analyze.duration_observer import DurationObserver
+from .analyze.held_identification import HeldIdentification
+from .analyze.identify_scheduler import IdentifyScheduler
+from .analyze.playback_reporter import PlaybackReporter
 from .analyze.playhead import Playhead
-from .analyze.rematch import HeldIdentification
-from .analyze.report import PlaybackReporter
-from .analyze.resolve import collection_resolver
-from .analyze.scheduler import IdentifyScheduler
-from .analyze.spans import DurationObserver
-from .analyze.turntable import StateMachine, Turntable
+from .analyze.resolve import resolver_over
+from .analyze.turntable import SignalTurntable, Turntable
 from .audio import Pcm
-from .audio.capture import AudioSource, AudioStalledError
 from .audio.levels import band_rms_dbfs
+from .audio.source import AudioSource, AudioStalledError
 from .collection.collection import Collection
 from .config import Config
 from .generation import SessionGeneration
@@ -34,8 +34,8 @@ def utc_now() -> datetime:
 
 
 @dataclass(frozen=True)
-class Stack:
-    album: Album
+class AnalysisStack:
+    album: AlbumSession
     machine: Turntable
     playhead: Playhead
     identify: IdentifyScheduler
@@ -67,14 +67,14 @@ def build_signal(
     )
 
 
-def build_machine(
+def build_turntable(
     config: Config,
     source: AudioSource,
     *,
     measure: Callable[[Pcm, int], float] = band_rms_dbfs,
     noise_floor_dbfs: float | None = None,
-) -> StateMachine:
-    return StateMachine(
+) -> SignalTurntable:
+    return SignalTurntable(
         config.turntable,
         build_signal(
             config, source, measure=measure, noise_floor_dbfs=noise_floor_dbfs
@@ -82,7 +82,7 @@ def build_machine(
     )
 
 
-def build_album(
+def build_album_session(
     config: Config,
     machine: Turntable,
     collection: Collection,
@@ -90,10 +90,10 @@ def build_album(
     events: EventOutlet,
     *,
     wall_clock: Callable[[], datetime] = utc_now,
-) -> Stack:
+) -> AnalysisStack:
     generation = SessionGeneration()
     playhead = Playhead()
-    resolve = collection_resolver(collection, config.discogs.min_match_ratio)
+    resolve = resolver_over(collection, config.discogs.min_match_ratio)
     identify = IdentifyScheduler(
         config.audio,
         config.identify,
@@ -105,7 +105,7 @@ def build_album(
     held = HeldIdentification(collection, resolve=resolve, generation=generation)
     durations = DurationObserver(collection)
     reporter = PlaybackReporter(events, playhead, wall_clock=wall_clock)
-    album = Album(
+    album = AlbumSession(
         config.identify,
         machine,
         playhead,
@@ -115,7 +115,7 @@ def build_album(
         reporter,
         generation,
     )
-    return Stack(
+    return AnalysisStack(
         album=album,
         machine=machine,
         playhead=playhead,
@@ -128,7 +128,7 @@ def build_album(
 
 
 class Process:
-    def __init__(self, source: AudioSource, album: Album, *, block_ms: int):
+    def __init__(self, source: AudioSource, album: AlbumSession, *, block_ms: int):
         self._block_ms = block_ms
         self._source = source
         self._album = album
@@ -155,7 +155,7 @@ class Process:
         await self._album.step(now)
 
     async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
-        pacer = _Pacer(self._block_ms / 1000.0)
+        pacer = _BlockPacer(self._block_ms / 1000.0)
         async with self:
             while self._running:
                 await self.step(time.monotonic())
@@ -170,7 +170,7 @@ class Process:
                 await pacer.wait_for_next_block()
 
 
-class _Pacer:
+class _BlockPacer:
     def __init__(self, period_s: float):
         self._period_s = period_s
         self._deadline = time.monotonic()

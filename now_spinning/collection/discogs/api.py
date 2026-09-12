@@ -33,7 +33,7 @@ class RateLimit:
 _PER_PAGE = 100
 
 
-class Api:
+class DiscogsApi:
     def __init__(
         self,
         config: DiscogsConfig,
@@ -118,8 +118,8 @@ async def opened(
     token: str,
     client: httpx2.AsyncClient | None,
     rate_limit: RateLimit | None = None,
-) -> AsyncGenerator[Api]:
-    api = Api(config, token, client=client, rate_limit=rate_limit)
+) -> AsyncGenerator[DiscogsApi]:
+    api = DiscogsApi(config, token, client=client, rate_limit=rate_limit)
     try:
         yield api
     finally:

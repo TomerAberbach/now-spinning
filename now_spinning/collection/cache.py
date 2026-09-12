@@ -16,7 +16,7 @@ from .source import AsPublished, ReleaseSource
 _CACHE_VERSION = 2
 
 
-class ReleaseStore(ABC):
+class ReleaseCache(ABC):
     """``save`` blocks on an fsync, so it is called on a thread."""
 
     @abstractmethod
@@ -28,7 +28,7 @@ class ReleaseStore(ABC):
     def save(self, releases: AsPublished) -> None: ...
 
 
-class JsonReleaseStore(ReleaseStore):
+class JsonReleaseCache(ReleaseCache):
     def __init__(self, path: Path, usernames: Sequence[str]):
         self._path = path
         self._usernames = list(usernames)
@@ -72,7 +72,7 @@ def read_cache(path: Path) -> list[Release]:
 
 
 async def load_or_fetch_collection(
-    source: ReleaseSource, store: ReleaseStore, *, ttl_hours: float
+    source: ReleaseSource, store: ReleaseCache, *, ttl_hours: float
 ) -> AsPublished:
     releases = store.load(ttl_hours)
     if releases is None:

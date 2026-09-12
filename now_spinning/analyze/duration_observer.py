@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .. import journal
+from ..collection.collection import Collection
+from ..collection.release import TrackRef
+from ..journal import entries
+from .playhead import NowPlaying
+
+# Play offsets are noisy by seconds. A re-seed moving the anchor further
+# than this is a capped or wrong-edit offset.
+_ANCHOR_DRIFT_S = 10.0
+# The lengths a side's track falls in. Outside them the span measured
+# something else.
+_MIN_PLAUSIBLE_TRACK_S = 30.0
+_MAX_PLAUSIBLE_TRACK_S = 40.0 * 60.0
+
+
+@dataclass
+class _TrackSpan:
+    ref: TrackRef
+    position: str
+    started_at: float
+    anchored_by_fingerprint: bool
+    published_ms: int | None
+
+    @property
+    def plausible_range_ms(self) -> tuple[int, int]:
+        floor = _MIN_PLAUSIBLE_TRACK_S * 1000
+        if self.published_ms is not None:
+            # A 22-second intro measured at 22 seconds is the track. The
+            # floor is for a track nothing vouches for.
+            floor = min(floor, self.published_ms / 2)
+        return int(floor), int(_MAX_PLAUSIBLE_TRACK_S * 1000)
+
+
+class DurationObserver:
+    def __init__(self, collection: Collection):
+        self._collection = collection
+        self._span: _TrackSpan | None = None
+
+    def start(self, now_playing: NowPlaying | None) -> None:
+        if now_playing is None:
+            self._span = None
+            return
+        self._span = _TrackSpan(
+            ref=now_playing.release.ref(now_playing.track),
+            position=now_playing.track.position,
+            started_at=now_playing.started_at,
+            anchored_by_fingerprint=now_playing.fingerprint_id is not None,
+            published_ms=now_playing.track.duration_ms,
+        )
+
+    def reanchor(self, now_playing: NowPlaying | None) -> None:
+        span = self._span
+        if span is None or now_playing is None:
+            return
+        drift = abs(now_playing.started_at - span.started_at)
+        if drift > _ANCHOR_DRIFT_S:
+            span.anchored_by_fingerprint = False
+        elif not span.anchored_by_fingerprint:
+            span.started_at = now_playing.started_at
+            span.anchored_by_fingerprint = True
+
+    def finish_at(self, end_anchor: float, ending: TrackRef | None) -> None:
+        span = self._span
+        self._span = None
+        if span is None:
+            return
+        if not span.anchored_by_fingerprint:
+            _discarded(span, "unanchored")
+            return
+        if ending != span.ref.successor():
+            _discarded(span, "not_the_next_track")
+            return
+        observed_ms = int((end_anchor - span.started_at) * 1000)
+        shortest, longest = span.plausible_range_ms
+        if not shortest <= observed_ms <= longest:
+            _discarded(span, "implausible", observed_ms)
+            return
+        self._collection.observe_duration(
+            span.ref.release_id, span.position, observed_ms
+        )
+
+    def discard(self) -> None:
+        span, self._span = self._span, None
+        if span is not None:
+            _discarded(span, "no_boundary")
+
+
+def _discarded(span: _TrackSpan, reason: str, observed_ms: int | None = None) -> None:
+    journal.write(
+        entries.DurationDiscarded(
+            position=span.position, reason=reason, observed_ms=observed_ms
+        )
+    )

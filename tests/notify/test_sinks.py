@@ -12,7 +12,7 @@ from now_spinning.playback import (
     PlaybackStarted,
     RecordEnded,
     ReleaseInfo,
-    Suggested,
+    SuggestedRelease,
     TrackIdentified,
     TrackInfo,
     TrackStarted,
@@ -155,7 +155,7 @@ async def test_the_journal_says_what_a_playback_ending_carried(
             ending=RecordEnded(
                 release_id=1,
                 side="B",
-                play_next=Suggested(
+                suggestion=SuggestedRelease(
                     release=ReleaseInfo(
                         discogs_id=2,
                         artist="Chet Baker",
@@ -174,7 +174,7 @@ async def test_the_journal_says_what_a_playback_ending_carried(
     journal.close()
     written = [json.loads(line) for line in journal_file.read_text().splitlines()]
     assert [
-        (e["record_ended"], e.get("play_next_release_id"), e.get("fact_shape"))
+        (e["record_ended"], e.get("suggestion_release_id"), e.get("fact_shape"))
         for e in written
         if e["kind"] == "event.playback_ended"
     ] == [(False, None, None), (True, 2, "long_side_ahead")]

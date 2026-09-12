@@ -7,9 +7,9 @@ from typing import Any
 
 from .. import journal
 from ..journal import entries
-from ..playback import Fact, PlaybackEnded, RecordEnded, SideEnded, Suggested
-from .facts import FactFinder
-from .recommend import Recommender
+from ..playback import Fact, PlaybackEnded, RecordEnded, SideEnded, SuggestedRelease
+from .fact_finder import FactFinder
+from .recommender import Recommender
 from .sinks import Enricher
 
 
@@ -45,8 +45,8 @@ class EndingEnricher(Enricher):
         assert isinstance(ending, RecordEnded)
         at = event.occurred_at
         fact = await self._fact(ending.release_id, ending.side, at)
-        play_next = await self._suggestion(ending.release_id, at)
-        return replace(event, ending=replace(ending, fact=fact, play_next=play_next))
+        suggestion = await self._suggestion(ending.release_id, at)
+        return replace(event, ending=replace(ending, fact=fact, suggestion=suggestion))
 
     async def _fact(self, release_id: int, side: str, at: datetime) -> Fact | None:
         if self._fact_finder is None:
@@ -57,7 +57,9 @@ class EndingEnricher(Enricher):
             journal.write(entries.WorkFailed.of(error, work="fact"))
             return None
 
-    async def _suggestion(self, release_id: int, at: datetime) -> Suggested | None:
+    async def _suggestion(
+        self, release_id: int, at: datetime
+    ) -> SuggestedRelease | None:
         if self._recommender is None:
             return None
         try:

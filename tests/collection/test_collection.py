@@ -563,7 +563,7 @@ def test_a_track_is_matched_against_its_own_credit() -> None:
 def test_a_track_credit_never_loses_to_the_release_credit() -> None:
     release = Release(
         discogs_id=12,
-        title="Album",
+        title="AlbumSession",
         artist="A Band",
         tracks=(Track("A1", "Song", None, ("A Guest",)),),
     )
@@ -585,7 +585,7 @@ def test_a_credit_agrees_across_the_forms_a_catalogue_writes_it_in() -> None:
             [
                 Release(
                     discogs_id=1,
-                    title="Album",
+                    title="AlbumSession",
                     artist=credited,
                     tracks=(Track("A1", "Song", 180000),),
                 )

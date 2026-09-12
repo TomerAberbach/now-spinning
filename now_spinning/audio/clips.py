@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from . import Pcm
-from .capture import AudioSource
+from .source import AudioSource
 
 _FULL_SCALE = 32768.0
 _INT16_MIN = -32768

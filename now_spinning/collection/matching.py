@@ -20,7 +20,7 @@ class Query:
 
 
 @dataclass(frozen=True)
-class Match:
+class Reading:
     """``similarity`` is the titles' agreement, which admits a match, and
     ``artist_similarity`` the credits', which ranks one. ``dropped_qualifier``
     marks a match found only once the query's trailing qualifier was dropped."""
@@ -32,13 +32,13 @@ class Match:
     dropped_qualifier: bool = False
 
 
-Matches: TypeAlias = tuple[Match, ...]
+Matches: TypeAlias = tuple[Reading, ...]
 
 
 @dataclass(frozen=True)
 class Readings:
-    likeliest: Match
-    alternatives: tuple[Match, ...] = ()
+    likeliest: Reading
+    alternatives: tuple[Reading, ...] = ()
 
     @classmethod
     def of(cls, matches: Matches) -> Readings | None:
@@ -47,7 +47,7 @@ class Readings:
         return cls(likeliest=matches[0], alternatives=matches[1:])
 
     @property
-    def all(self) -> tuple[Match, ...]:
+    def all(self) -> tuple[Reading, ...]:
         return (self.likeliest, *self.alternatives)
 
 
@@ -112,12 +112,12 @@ def _best(
     threshold: float,
     prefer: TrackRef | None,
 ) -> Matches:
-    scored: list[Match] = []
+    scored: list[Reading] = []
     for release in releases:
         release_sim = _artist_similarity(artist_q, normalize(release.artist))
         for track in release.tracks:
             scored.append(
-                Match(
+                Reading(
                     release=release,
                     track=track,
                     similarity=title_similarity(title_qs, parsed_title(track.title)),
@@ -134,7 +134,7 @@ def _best(
 
 
 def _break_tie(
-    contenders: list[Match],
+    contenders: list[Reading],
     query: Query,
     prefer: TrackRef | None,
 ) -> Matches:
@@ -147,12 +147,12 @@ def _break_tie(
     return _ranked(matches, query, prefer)
 
 
-def _position_key(match: Match) -> tuple[str, int]:
+def _position_key(match: Reading) -> tuple[str, int]:
     return (match.track.side, match.track.index)
 
 
 def _ranked(
-    contenders: list[Match],
+    contenders: list[Reading],
     query: Query,
     prefer: TrackRef | None,
 ) -> Matches:
@@ -173,9 +173,9 @@ def _ranked(
     return _one_per_release(ordered)
 
 
-def _one_per_release(ordered: list[Match]) -> Matches:
+def _one_per_release(ordered: list[Reading]) -> Matches:
     seen: set[int] = set()
-    readings: list[Match] = []
+    readings: list[Reading] = []
     for match in ordered:
         if match.release.discogs_id in seen:
             continue

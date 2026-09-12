@@ -1,6 +1,6 @@
 import pytest
 
-from now_spinning.audio.capture import AudioStalledError
+from now_spinning.audio.source import AudioStalledError
 from now_spinning.config import Config
 from now_spinning.process import Process
 from tests import fakes

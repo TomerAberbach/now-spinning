@@ -9,7 +9,7 @@ from .. import journal
 from ..audio.clips import Clip
 from ..config import TurntableConfig
 from ..journal import entries
-from .audio import AudioSignal, Classification
+from .audio_signal import AudioSignal, Classification
 
 
 class TurntableState(StrEnum):
@@ -208,7 +208,7 @@ class Turntable(ABC):
     def stop(self) -> None: ...
 
 
-class StateMachine(Turntable):
+class SignalTurntable(Turntable):
     def __init__(
         self,
         config: TurntableConfig,
@@ -244,7 +244,7 @@ class StateMachine(Turntable):
         if concluded is None:
             return None
         journal.write(
-            entries.StateTransition(
+            entries.TurntableTransitioned(
                 prev=concluded.transition.prev.value,
                 next=concluded.transition.next.value,
                 level_dbfs=classification.level_dbfs,

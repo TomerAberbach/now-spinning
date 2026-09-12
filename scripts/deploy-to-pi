@@ -32,11 +32,11 @@ state="$(ssh "$host" "
   f=\$(ls -t $pi_journals/*.jsonl 2>/dev/null | head -1)
   [ -n \"\$f\" ] && $pi_python - \"\$f\" <<'PY' || echo unknown
 import sys
-from now_spinning.journal.entries import StateTransition
+from now_spinning.journal.entries import TurntableTransitioned
 from now_spinning.journal.reader import lines
 state = 'idle'
 for line in lines(sys.argv[1]):
-    if isinstance(line.entry, StateTransition):
+    if isinstance(line.entry, TurntableTransitioned):
         state = line.entry.next
 print(state)
 PY

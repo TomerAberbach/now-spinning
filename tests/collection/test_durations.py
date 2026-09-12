@@ -5,7 +5,8 @@ from typing import Any
 
 import pytest
 
-from now_spinning.collection.cache import JsonReleaseStore
+from now_spinning import example
+from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.collection import Query
 from now_spinning.collection.durations import (
     DurationCache,
@@ -16,15 +17,15 @@ from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import AsPublished
 from now_spinning.config import DiscogsConfig
-from now_spinning.replay import example, simulate
-from tests.collection.fakes import FakeLibrary
+from now_spinning.example.replay import simulate
+from tests.collection.fakes import FakeReleaseSource
 from tests.paths import EXAMPLES
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 RELEASE = Release(
     discogs_id=7,
-    title="Album",
+    title="AlbumSession",
     artist="Artist",
     tracks=(
         Track(position="A1", title="One", duration_ms=200_000),
@@ -238,7 +239,7 @@ async def test_an_observation_reaches_the_tracklist_only_once_the_collection_swa
     cache = DurationCache(tmp_path / "durations.json")
     collection = LiveCollection(
         [BLANK],
-        source=FakeLibrary(additions=[OTHER]),
+        source=FakeReleaseSource(additions=[OTHER]),
         store=None,
         durations=cache,
         config=config,
@@ -273,8 +274,8 @@ async def test_a_fetch_does_not_write_observed_durations_to_the_collection_cache
     cache.record(BLANK.discogs_id, "A1", 190_000, at=NOW)
     collection = LiveCollection(
         [],
-        source=FakeLibrary(additions=[BLANK]),
-        store=JsonReleaseStore(config.cache_path, config.usernames),
+        source=FakeReleaseSource(additions=[BLANK]),
+        store=JsonReleaseCache(config.cache_path, config.usernames),
         durations=cache,
         config=config,
         wall_clock=lambda: NOW,

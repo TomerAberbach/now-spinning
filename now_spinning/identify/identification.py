@@ -20,7 +20,7 @@ class Identification:
 
 
 @dataclass(frozen=True)
-class Matched:
+class Recognized:
     """``identifications`` is in the service's own ranking, whose confidence
     measures the audio and not the shelf."""
 
@@ -36,7 +36,7 @@ class Matched:
 
 
 @dataclass(frozen=True)
-class NoMatch: ...
+class Unrecognized: ...
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,7 @@ class Unreachable:
     error: str
 
 
-IdentifyOutcome = Matched | NoMatch | ClipUnusable | Refused | Unreachable
+IdentifyOutcome = Recognized | Unrecognized | ClipUnusable | Refused | Unreachable
 
 
 class Identifier(ABC):

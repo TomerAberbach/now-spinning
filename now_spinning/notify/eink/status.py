@@ -4,7 +4,7 @@ import random
 from typing import TYPE_CHECKING, NamedTuple
 
 from .icons import ICON_RECORD, ICON_SLEEVE, paste_icon
-from .screen import Status, StatusKind
+from .screen import StatusKind, StatusScreen
 from .typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
 
 if TYPE_CHECKING:
@@ -57,7 +57,7 @@ def draw_status(
     t: Typesetter,
     image: Image,
     draw: ImageDraw,
-    status: Status,
+    status: StatusScreen,
     rng: random.Random,
 ) -> None:
     W, H = t.width, t.height
@@ -131,11 +131,15 @@ def _group_h(
 
 
 def _tagged(
-    t: Typesetter, draw: ImageDraw, status: Status, font: FreeTypeFont, room: float
+    t: Typesetter,
+    draw: ImageDraw,
+    status: StatusScreen,
+    font: FreeTypeFont,
+    room: float,
 ) -> list[_TaggedLines]:
     said = [
         (LAST_TAG, status.last.text if status.last is not None else None),
-        (_NEXT_TAG, status.play_next.text if status.play_next is not None else None),
+        (_NEXT_TAG, status.suggestion.text if status.suggestion is not None else None),
     ]
     present = [(label, text) for label, text in said if text is not None]
     if not present:

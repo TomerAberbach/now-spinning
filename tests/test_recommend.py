@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
 
 from now_spinning.collection.release import Release
-from now_spinning.history import History, Played
+from now_spinning.history import History, ReleasePlays
 from now_spinning.recommend import Suggestion, rank
 
 BEGAN = datetime(2026, 1, 1, tzinfo=UTC)
@@ -31,7 +31,7 @@ def history(*, began: datetime | None = BEGAN, **played: str) -> History:
     return History(
         began_at=began,
         records={
-            int(release_id.lstrip("r")): Played(at=(datetime.fromisoformat(at),))
+            int(release_id.lstrip("r")): ReleasePlays(at=(datetime.fromisoformat(at),))
             for release_id, at in played.items()
         },
     )
@@ -234,8 +234,8 @@ def test_nothing_is_held_back_without_a_window() -> None:
     assert not any(s.held_back for s in ranked)
 
 
-def at(*moments: str) -> Played:
-    return Played(at=tuple(datetime.fromisoformat(m) for m in moments))
+def at(*moments: str) -> ReleasePlays:
+    return ReleasePlays(at=tuple(datetime.fromisoformat(m) for m in moments))
 
 
 EVENING = datetime(2026, 8, 8, 21, 0, tzinfo=UTC)

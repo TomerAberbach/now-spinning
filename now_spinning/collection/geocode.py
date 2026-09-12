@@ -28,7 +28,7 @@ class Geocoder(ABC):
         ...
 
 
-class Nominatim(Geocoder):
+class NominatimGeocoder(Geocoder):
     """A client per call, because a company is looked up once in the life of
     an install."""
 

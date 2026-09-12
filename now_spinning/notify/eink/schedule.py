@@ -6,11 +6,11 @@ from typing import Generic, TypeVar
 
 from ...config import EinkConfig
 from .screen import (
-    Blank,
-    Card,
+    BlankScreen,
+    CardScreen,
     Drawable,
     Screen,
-    Status,
+    StatusScreen,
     bar,
     content_key,
     is_end_of_side,
@@ -87,7 +87,7 @@ class Timed(Generic[S]):
 
 
 @dataclass(frozen=True)
-class Draw:
+class DrawJob:
     screen: Drawable
     cause: str
     force: bool = False
@@ -96,21 +96,21 @@ class Draw:
 
 
 @dataclass(frozen=True)
-class Sleep: ...
+class SleepJob: ...
 
 
 @dataclass(frozen=True)
-class Timer:
+class PanelTimer:
     at: float
-    job: Draw | Sleep
+    job: DrawJob | SleepJob
 
 
 @dataclass(frozen=True)
-class Partial: ...
+class PartialRefresh: ...
 
 
 @dataclass(frozen=True)
-class Full: ...
+class FullRefresh: ...
 
 
 class SkipReason(StrEnum):
@@ -119,11 +119,11 @@ class SkipReason(StrEnum):
 
 
 @dataclass(frozen=True)
-class Skip:
+class SkippedRefresh:
     reason: SkipReason
 
 
-Refresh = Partial | Full | Skip
+Refresh = PartialRefresh | FullRefresh | SkippedRefresh
 
 
 @dataclass(frozen=True)
@@ -135,7 +135,7 @@ class PanelState:
     # The latest arrival, which the bar advances from.
     current: Timed[Screen] | None = None
     # A hold's fallback, drawn after a grace unless something completes it.
-    deferred: Timed[Status] | None = None
+    deferred: Timed[StatusScreen] | None = None
     partials: int = 0
     asleep: bool = False
     awake_since: float = 0.0
@@ -150,7 +150,7 @@ class PanelState:
     def arrived(self, screen: Screen, at: float) -> PanelState:
         return replace(self, current=Timed(screen, at))
 
-    def deferring(self, fallback: Status, at: float) -> PanelState:
+    def deferring(self, fallback: StatusScreen, at: float) -> PanelState:
         return replace(self, deferred=Timed(fallback, at))
 
     def ticked(self, at: float) -> PanelState:
@@ -166,7 +166,7 @@ class PanelState:
             asleep=False,
         )
 
-    def after_skip(self, skip: Skip) -> PanelState:
+    def after_skip(self, skip: SkippedRefresh) -> PanelState:
         if skip.reason is SkipReason.STANDING:
             return self
         # An unchanged arrival is still what the hold waited for.
@@ -175,7 +175,7 @@ class PanelState:
     def after_sleep(self) -> PanelState:
         return replace(self, asleep=True)
 
-    def bar_completion(self) -> Card | None:
+    def bar_completion(self) -> CardScreen | None:
         """The held card with its bar run out, where the bar is near the end.
 
         The playhead stops where the gap began, seconds short of the listed
@@ -184,7 +184,7 @@ class PanelState:
         just resumed.
         """
         card = self.showing
-        if not isinstance(card, Card) or card.progress is None:
+        if not isinstance(card, CardScreen) or card.progress is None:
             return None
         progress = card.progress
         if progress.elapsed_ms >= progress.duration_ms:
@@ -215,14 +215,14 @@ class PanelState:
         policy: RefreshPolicy,
     ) -> Refresh:
         if force:
-            return Full()
-        if isinstance(screen, Blank) and self._standing(now, policy):
-            return Skip(SkipReason.STANDING)
+            return FullRefresh()
+        if isinstance(screen, BlankScreen) and self._standing(now, policy):
+            return SkippedRefresh(SkipReason.STANDING)
         painted = self.painted
         if painted is not None and signature(screen) == signature(painted.screen):
-            return Skip(SkipReason.UNCHANGED)
+            return SkippedRefresh(SkipReason.UNCHANGED)
         if (
-            # Sleep loses the base image, so the panel would draw in full
+            # SleepJob loses the base image, so the panel would draw in full
             # anyway. Asking for what it will do keeps the journal accurate.
             not self.asleep
             and frame_has_strip
@@ -231,44 +231,46 @@ class PanelState:
             and _bar_grew(screen, painted.screen)
             and self.partials < policy.max_partials
         ):
-            return Partial()
-        return Full()
+            return PartialRefresh()
+        return FullRefresh()
 
     def timers(
         self, now: float, *, policy: RefreshPolicy, config: EinkConfig
-    ) -> list[Timer]:
+    ) -> list[PanelTimer]:
         """In precedence order. The same list gives the turn its job and the
         worker its wake interval, so the two cannot disagree."""
-        timers: list[Timer] = []
+        timers: list[PanelTimer] = []
         if (deferred := self.deferred) is not None:
             timers.append(
-                Timer(
+                PanelTimer(
                     at=deferred.at + _grace_s(policy, deferred.screen),
-                    job=Draw(deferred.screen, cause="grace", force=True),
+                    job=DrawJob(deferred.screen, cause="grace", force=True),
                 )
             )
         if (until := self.standing_until(policy)) is not None:
-            timers.append(Timer(at=until, job=Draw(Blank(), cause="hold_elapsed")))
+            timers.append(
+                PanelTimer(at=until, job=DrawJob(BlankScreen(), cause="hold_elapsed"))
+            )
         if (tick := self._progress_tick(now, policy, config)) is not None:
             timers.append(tick)
         if self.asleep:
             # The redraw wakes the panel, and the grace below sleeps it again.
             if (painted := self.painted) is not None:
                 timers.append(
-                    Timer(
+                    PanelTimer(
                         at=painted.at + policy.anti_burn_in_s,
-                        job=Draw(painted.screen, cause="anti_burn_in", force=True),
+                        job=DrawJob(painted.screen, cause="anti_burn_in", force=True),
                     )
                 )
         else:
             timers.append(
-                Timer(at=self.awake_since + policy.sleep_grace_s, job=Sleep())
+                PanelTimer(at=self.awake_since + policy.sleep_grace_s, job=SleepJob())
             )
         return timers
 
     def due(
         self, now: float, *, policy: RefreshPolicy, config: EinkConfig
-    ) -> Timer | None:
+    ) -> PanelTimer | None:
         return next(
             (t for t in self.timers(now, policy=policy, config=config) if t.at <= now),
             None,
@@ -280,14 +282,14 @@ class PanelState:
 
     def _progress_tick(
         self, now: float, policy: RefreshPolicy, config: EinkConfig
-    ) -> Timer | None:
+    ) -> PanelTimer | None:
         current = self.current
         if current is None or not bar_advancing(
             config=config, showing=current.screen, painted=self.showing
         ):
             return None
         card = current.screen
-        if not isinstance(card, Card) or card.progress is None:
+        if not isinstance(card, CardScreen) or card.progress is None:
             return None
         since = max(
             current.at,
@@ -304,17 +306,17 @@ class PanelState:
         at = since + interval
         elapsed_ms = int((max(now, at) - current.at) * 1000)
         ticked = replace(card, progress=card.progress.advanced_by(elapsed_ms))
-        return Timer(at=at, job=Draw(ticked, cause="tick", ticks=True))
+        return PanelTimer(at=at, job=DrawJob(ticked, cause="tick", ticks=True))
 
 
-def _grace_s(policy: RefreshPolicy, screen: Status) -> float:
+def _grace_s(policy: RefreshPolicy, screen: StatusScreen) -> float:
     if is_end_of_side(screen):
         return policy.side_ending_grace_s
     return policy.unidentified_grace_s
 
 
 def _asks_for_a_record(screen: Drawable) -> bool:
-    return isinstance(screen, Status) and screen.play_next is not None
+    return isinstance(screen, StatusScreen) and screen.suggestion is not None
 
 
 def _bar_grew(screen: Drawable, shown: Drawable) -> bool:

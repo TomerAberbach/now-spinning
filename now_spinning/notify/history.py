@@ -92,7 +92,7 @@ class Replace:
 Write = AppendListen | AppendPlayback | Replace
 
 
-class Ledger:
+class HistoryLedger:
     def __init__(self) -> None:
         self._open: OpenListen | None = None
         self._playback: OpenPlayback | None = None
@@ -199,7 +199,7 @@ def _start_of(
 class HistorySink(EventSink):
     def __init__(self, config: HistoryConfig):
         self._dir = config.dir
-        self._ledger = Ledger()
+        self._ledger = HistoryLedger()
 
     async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
         await self._apply(self._ledger.close())
@@ -220,7 +220,7 @@ class HistorySink(EventSink):
     async def _append(self, listen: Listen) -> None:
         path = await thread.to_thread(listens.write, self._dir, listen)
         journal.write(
-            entries.ListenRecorded(
+            entries.HistoryListenRecorded(
                 path=path.name, seconds=listen.seconds, **_named(listen.identity)
             )
         )
@@ -228,7 +228,9 @@ class HistorySink(EventSink):
     async def _replace(self, old: Listen, new: Listen) -> None:
         path, found = await thread.to_thread(listens.correct, self._dir, old, new)
         journal.write(
-            entries.ListenCorrected(path=path.name, found=found, **_named(new.identity))
+            entries.HistoryListenCorrected(
+                path=path.name, found=found, **_named(new.identity)
+            )
         )
 
 

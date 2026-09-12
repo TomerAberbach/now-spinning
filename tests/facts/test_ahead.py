@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from now_spinning.facts import Context
+from now_spinning.facts import FactContext
 from now_spinning.facts.ahead import (
     guest_ahead,
     long_track_ahead,
@@ -10,8 +10,8 @@ from now_spinning.facts.ahead import (
     side_imbalance,
     side_shape_ahead,
 )
-from now_spinning.history import Played
-from tests.facts.shelf import filler, release
+from now_spinning.history import ReleasePlays
+from tests.facts.releases import filler, release
 
 
 def test_a_song_returning_on_a_later_side_names_that_side() -> None:
@@ -19,7 +19,7 @@ def test_a_song_returning_on_a_later_side_names_that_side() -> None:
         tracks=[("A1", "Family Business", 300), ("C1", "Family Business", 200)]
     )
 
-    said = reprise_ahead(Context(here, "A"))
+    said = reprise_ahead(FactContext(here, "A"))
 
     assert said == '"Family Business" comes back on side C'
 
@@ -27,13 +27,13 @@ def test_a_song_returning_on_a_later_side_names_that_side() -> None:
 def test_a_song_repeated_on_the_side_just_played_is_not_still_to_come() -> None:
     here = release(tracks=[("A1", "Overture", 300), ("A2", "Overture", 200)])
 
-    assert reprise_ahead(Context(here, "A")) is None
+    assert reprise_ahead(FactContext(here, "A")) is None
 
 
 def test_a_title_naming_a_track_s_job_is_not_a_song_coming_back() -> None:
     here = release(tracks=[("A1", "Intro", 30), ("B1", "Intro", 30)])
 
-    assert reprise_ahead(Context(here, "A")) is None
+    assert reprise_ahead(FactContext(here, "A")) is None
 
 
 def test_a_guest_credited_only_on_a_later_side_is_named() -> None:
@@ -42,7 +42,7 @@ def test_a_guest_credited_only_on_a_later_side_is_named() -> None:
         guests={"B1": ["Nina Simone"]},
     )
 
-    said = guest_ahead(Context(here, "A"))
+    said = guest_ahead(FactContext(here, "A"))
 
     assert said == "Nina Simone turns up on side B"
 
@@ -53,13 +53,13 @@ def test_a_guest_already_heard_is_not_someone_who_turns_up() -> None:
         guests={"A1": ["Nina Simone"], "B1": ["Nina Simone"]},
     )
 
-    assert guest_ahead(Context(here, "A")) is None
+    assert guest_ahead(FactContext(here, "A")) is None
 
 
 def test_a_long_track_still_to_come_is_named_with_its_side_and_length() -> None:
     here = release(tracks=[("A1", "Opener", 300), ("B1", "Sister Ray", 17 * 60 + 29)])
 
-    said = long_track_ahead(Context(here, "A"))
+    said = long_track_ahead(FactContext(here, "A"))
 
     assert said == "Side B holds the longest track on the record, at 17:29"
 
@@ -67,19 +67,19 @@ def test_a_long_track_still_to_come_is_named_with_its_side_and_length() -> None:
 def test_a_longest_track_under_the_bar_is_not_worth_its_length() -> None:
     here = release(tracks=[("A1", "Opener", 120), ("B1", "Closer", 200)])
 
-    assert long_track_ahead(Context(here, "A")) is None
+    assert long_track_ahead(FactContext(here, "A")) is None
 
 
 def test_two_tracks_tied_for_longest_leave_neither_the_longest() -> None:
     here = release(tracks=[("A1", "Opener", 400), ("B1", "Closer", 400)])
 
-    assert long_track_ahead(Context(here, "A")) is None
+    assert long_track_ahead(FactContext(here, "A")) is None
 
 
 def test_a_longer_side_ahead_is_named_with_the_difference() -> None:
     here = release(tracks=[("A1", "Short one", 600), ("B1", "Long one", 852)])
 
-    said = side_shape_ahead(Context(here, "A"))
+    said = side_shape_ahead(FactContext(here, "A"))
 
     assert said == "Side B runs 4:12 longer"
 
@@ -87,7 +87,7 @@ def test_a_longer_side_ahead_is_named_with_the_difference() -> None:
 def test_a_shorter_side_ahead_is_named_as_shorter() -> None:
     here = release(tracks=[("A1", "Long one", 852), ("B1", "Short one", 600)])
 
-    said = side_shape_ahead(Context(here, "A"))
+    said = side_shape_ahead(FactContext(here, "A"))
 
     assert said == "Side B runs 4:12 shorter"
 
@@ -95,20 +95,20 @@ def test_a_shorter_side_ahead_is_named_as_shorter() -> None:
 def test_two_sides_of_much_the_same_length_say_nothing() -> None:
     here = release(tracks=[("A1", "One", 600), ("B1", "Another", 630)])
 
-    assert side_shape_ahead(Context(here, "A")) is None
+    assert side_shape_ahead(FactContext(here, "A")) is None
 
 
 def test_the_last_side_has_no_side_ahead_of_it() -> None:
     here = release(tracks=[("A1", "One", 600), ("B1", "Another", 900)])
 
-    assert side_shape_ahead(Context(here, "B")) is None
+    assert side_shape_ahead(FactContext(here, "B")) is None
 
 
 def test_a_song_still_to_come_that_is_on_another_record_names_both() -> None:
     here = release(1, tracks=[("A1", "Opener", 300), ("B1", "Caravan Nights", 300)])
     other = release(2, artist="Ellington", tracks=[("A1", "Caravan Nights", 320)])
 
-    said = shared_title_ahead(Context(here, "A", [here, other]))
+    said = shared_title_ahead(FactContext(here, "A", [here, other]))
 
     assert said == '"Caravan Nights" is on side B and on Ellington\'s "Record 2"'
 
@@ -116,19 +116,19 @@ def test_a_song_still_to_come_that_is_on_another_record_names_both() -> None:
 def test_a_song_still_to_come_on_no_other_record_says_nothing() -> None:
     here = release(tracks=[("A1", "Opener", 300), ("B1", "Caravan Nights", 300)])
 
-    assert shared_title_ahead(Context(here, "A", [here, *filler(12)])) is None
+    assert shared_title_ahead(FactContext(here, "A", [here, *filler(12)])) is None
 
 
 BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
 TWO_SIDES = [("A1", "One", 300), ("B1", "Two", 300)]
 
 
-def watched(**sides: tuple[datetime, ...]) -> Context:
+def watched(**sides: tuple[datetime, ...]) -> FactContext:
     every = tuple(sorted(at for moments in sides.values() for at in moments))
-    return Context(
+    return FactContext(
         release(1, tracks=TWO_SIDES),
         "A",
-        plays={1: Played(at=every, sides=dict(sides))},
+        plays={1: ReleasePlays(at=every, sides=dict(sides))},
         began_at=BEGAN,
     )
 

@@ -3,23 +3,23 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ...config import DEFAULT_CONFIG_NAME, EinkConfig
-from .display import GRAY_LEVELS, MID_GRAY, RotatedDisplay, WaveshareDisplay
-from .render import Renderer
-from .screen import Card, Progress
+from .panel import GRAY_LEVELS, MID_GRAY, RotatedPanel, WavesharePanel
+from .render import FrameRenderer
+from .screen import CardScreen, TrackProgress
 
 if TYPE_CHECKING:
     import argparse
 
     from PIL.Image import Image
 
-_SELFTEST_CARD = Card(
+_SELFTEST_CARD = CardScreen(
     title="If you can read this, the panel works",
     artist="Now Spinning",
-    album="Display self-test",
+    album="Panel self-test",
     side="A",
     number="1",
-    progress=Progress(90_000, 240_000),
-    up_next="Set [eink] driver to match your panel",
+    progress=TrackProgress(90_000, 240_000),
+    next_track="Set [eink] driver to match your panel",
 )
 
 
@@ -27,7 +27,7 @@ def selftest(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     config = _eink_config(args.config, args.driver)
 
-    display = WaveshareDisplay.open(config.driver)
+    display = WavesharePanel.open(config.driver)
     if display is None:
         print(
             f"Could not open the panel (driver {config.driver}). "
@@ -41,7 +41,7 @@ def selftest(argv: list[str] | None = None) -> int:
         print("Deep-cleaned the panel — it should now be blank and ghost-free.")
         return 0
 
-    # Sleep, not close: close blanks the panel.
+    # SleepJob, not close: close blanks the panel.
     if args.gray:
         display.render_full(_ramp(display.width, display.height))
         display.sleep()
@@ -51,7 +51,7 @@ def selftest(argv: list[str] | None = None) -> int:
             "swapped, flip _GRAY_NEW/_GRAY_OLD in display.py."
         )
     else:
-        panel = RotatedDisplay(display, config.rotate)
+        panel = RotatedPanel(display, config.rotate)
         panel.render_full(_test_frame(config, panel.width, panel.height))
         display.sleep()
         print("Drew a test frame — check the panel.")
@@ -83,7 +83,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
     parser = argparse.ArgumentParser(
         prog="python -m now_spinning.notify.eink",
-        description="Draw a test frame to the configured e-ink panel.",
+        description="DrawJob a test frame to the configured e-ink panel.",
     )
     parser.add_argument("-c", "--config", default=DEFAULT_CONFIG_NAME)
     parser.add_argument("--driver", help="Override the [eink] driver module")
@@ -96,7 +96,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--gray",
         action="store_true",
-        help="Draw a four-step gray ramp instead of a test frame, to check the "
+        help="DrawJob a four-step gray ramp instead of a test frame, to check the "
         "panel's level order",
     )
     return parser.parse_args(argv)
@@ -116,4 +116,4 @@ def _eink_config(path: str, driver: str | None) -> EinkConfig:
 
 
 def _test_frame(config: EinkConfig, width: int, height: int) -> Image:
-    return Renderer(width, height, config=config).frame(_SELFTEST_CARD).image
+    return FrameRenderer(width, height, config=config).frame(_SELFTEST_CARD).image

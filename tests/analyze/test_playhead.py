@@ -5,19 +5,19 @@ from pathlib import Path
 
 from now_spinning import journal
 from now_spinning.analyze.playhead import (
-    GapProven,
+    GapVerdict,
     NowPlaying,
     Playhead,
-    QuietWindow,
-    Resume,
+    ResumeVerdict,
+    SilenceWindow,
 )
-from now_spinning.collection.collection import Match, Readings
+from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
 
 RELEASE = Release(
     discogs_id=1,
-    title="Album",
+    title="AlbumSession",
     artist="Artist",
     tracks=(
         Track(position="A1", title="One", duration_ms=200_000),
@@ -27,7 +27,7 @@ RELEASE = Release(
 IDENT = Identification(
     title="Two",
     artist="Artist",
-    album="Album",
+    album="AlbumSession",
     fingerprint_id="x",
     duration_ms=200_000,
     play_offset_ms=0,
@@ -53,13 +53,15 @@ def seeded_playhead(track_index: int, duration_ms: int | None = 200_000) -> Play
             )
             for t in RELEASE.tracks
         )
-        release = Release(discogs_id=1, title="Album", artist="Artist", tracks=tracks)
+        release = Release(
+            discogs_id=1, title="AlbumSession", artist="Artist", tracks=tracks
+        )
     track = release.tracks[track_index - 1]
     # The seed adopts the identified duration where the track has none, so a
     # duration-less track stays so only if the ident is duration-less too.
     ident = replace(IDENT, duration_ms=duration_ms)
     playhead.seed(
-        Readings(Match(release=release, track=track, similarity=0.9)), ident, now=0.0
+        Readings(Reading(release=release, track=track, similarity=0.9)), ident, now=0.0
     )
     return playhead
 
@@ -104,7 +106,7 @@ def playhead_on(release: Release, track_index: int) -> Playhead:
     playhead = Playhead()
     track = release.tracks[track_index - 1]
     playhead.seed(
-        Readings(Match(release=release, track=track, similarity=0.9)), IDENT, now=0.0
+        Readings(Reading(release=release, track=track, similarity=0.9)), IDENT, now=0.0
     )
     return playhead
 
@@ -139,7 +141,7 @@ def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
     ident = Identification(
         title="Two",
         artist="Artist",
-        album="Album",
+        album="AlbumSession",
         fingerprint_id="x",
         duration_ms=180_000,
         play_offset_ms=0,
@@ -147,7 +149,7 @@ def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
     )
     release = playing(playhead).release
     playhead.seed(
-        Readings(Match(release=release, track=release.tracks[1], similarity=0.9)),
+        Readings(Reading(release=release, track=release.tracks[1], similarity=0.9)),
         ident,
         now=0.0,
     )
@@ -166,7 +168,7 @@ def test_seed_keeps_discogs_duration_over_the_identified_one() -> None:
 def test_local_advance_clears_stale_identification_fields() -> None:
     playhead = seeded_playhead(track_index=1)
 
-    assert playhead.advance_on_resume(now=199.0).advanced
+    assert playhead.resume(now=199.0).advanced
     assert playing(playhead).track.position == "A2"
     assert playing(playhead).fingerprint_id is None
     assert playing(playhead).match_similarity is None
@@ -177,7 +179,7 @@ def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
     ident = Identification(
         title="One",
         artist="Artist",
-        album="Album",
+        album="AlbumSession",
         fingerprint_id="x",
         duration_ms=180_000,
         play_offset_ms=0,
@@ -185,13 +187,13 @@ def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
     )
     release = playing(playhead).release
     playhead.seed(
-        Readings(Match(release=release, track=release.tracks[0], similarity=0.9)),
+        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
         ident,
         now=0.0,
     )
 
-    assert playhead.advance_on_resume(now=175.0) == Resume(
-        GapProven.UNDECIDED, ask="arbitrate"
+    assert playhead.resume(now=175.0) == ResumeVerdict(
+        GapVerdict.UNDECIDED, ask="arbitrate"
     )
     assert playing(playhead).track.position == "A1"
 
@@ -223,7 +225,7 @@ def test_the_seed_is_journaled_on_the_time_base(tmp_path: Path) -> None:
     playhead = Playhead()
 
     playhead.seed(
-        Readings(Match(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9)),
+        Readings(Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9)),
         replace(IDENT, play_offset_ms=27_000),
         now=150.0,
     )
@@ -238,7 +240,7 @@ def test_the_seed_is_journaled_on_the_time_base(tmp_path: Path) -> None:
 
 
 def test_a_quiet_window_measures_a_start_that_fell_inside_it() -> None:
-    quiet = QuietWindow(since=27.0, until=37.0)
+    quiet = SilenceWindow(since=27.0, until=37.0)
 
     assert quiet.before_music(30.0) == 7.0
     assert quiet.before_music(23.0) is None
@@ -278,9 +280,9 @@ def _ident(title: str) -> Identification:
     )
 
 
-def _at(release: Release, position: str) -> Match:
+def _at(release: Release, position: str) -> Reading:
     track = next(t for t in release.tracks if t.position == position)
-    return Match(release=release, track=track, similarity=1.0)
+    return Reading(release=release, track=track, similarity=1.0)
 
 
 def _both() -> Readings:
@@ -341,8 +343,8 @@ def test_an_unsettled_resume_asks_for_an_identification() -> None:
     playhead = Playhead()
     playhead.seed(_both(), _ident("Don't You"), now=0.0)
 
-    assert playhead.advance_on_resume(now=220.0) == Resume(
-        GapProven.REAL, ask="reidentify"
+    assert playhead.resume(now=220.0) == ResumeVerdict(
+        GapVerdict.REAL, ask="reidentify"
     )
 
 
@@ -391,10 +393,10 @@ def test_readings_nothing_tells_apart_are_given_up_on() -> None:
     playhead = Playhead()
     playhead.seed(_both(), _ident("Don't You"), now=0.0)
 
-    verdicts = [playhead.advance_on_resume(now=t) for t in (220.0, 440.0, 660.0)]
+    verdicts = [playhead.resume(now=t) for t in (220.0, 440.0, 660.0)]
 
-    assert verdicts == [Resume(GapProven.REAL, ask="reidentify")] * 3
+    assert verdicts == [ResumeVerdict(GapVerdict.REAL, ask="reidentify")] * 3
     assert not playhead.settled
-    playhead.advance_on_resume(now=880.0)
+    playhead.resume(now=880.0)
     assert playhead.settled
     assert playhead.context() is not None

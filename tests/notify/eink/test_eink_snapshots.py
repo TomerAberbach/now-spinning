@@ -12,11 +12,14 @@ pytest.importorskip("PIL")
 from PIL.Image import Image
 
 from now_spinning.config import EinkConfig
-from now_spinning.notify.eink.render import Renderer
+from now_spinning.example import Example
+from now_spinning.example import load as load_example
+from now_spinning.example.replay import Clock, drive
+from now_spinning.notify.eink.render import FrameRenderer
 from now_spinning.notify.eink.screen import (
-    Blank,
-    Card,
-    Held,
+    BlankScreen,
+    CardScreen,
+    HeldScreen,
     bar,
     is_end_of_side,
     last_played_after,
@@ -24,9 +27,6 @@ from now_spinning.notify.eink.screen import (
 )
 from now_spinning.notify.sinks import EventSink
 from now_spinning.playback import PlaybackEvent, TrackIdentified
-from now_spinning.replay import Clock, drive
-from now_spinning.replay.example import Example
-from now_spinning.replay.example import load as load_example
 from tests import goldens
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 
@@ -72,19 +72,19 @@ def _at(offset_ms: int) -> str:
 
 def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
     # Seeded, because the needle-down headline is a verb picked at random.
-    renderer = Renderer(_W, _H, config=EinkConfig(), rng=random.Random(0))
+    renderer = FrameRenderer(_W, _H, config=EinkConfig(), rng=random.Random(0))
     n = 0
     context = None
     for i, (event, previous, t) in enumerate(captured):
         screen = screen_for(event, context)
         context = last_played_after(event, context)
-        if isinstance(screen, Held):
+        if isinstance(screen, HeldScreen):
             continue
         desc = _desc(event, previous)
         yield f"{n:03d}__{desc}", renderer.frame(screen).image
         n += 1
         if is_end_of_side(screen):
-            yield f"{n:03d}__{desc}__blanked", renderer.frame(Blank()).image
+            yield f"{n:03d}__{desc}__blanked", renderer.frame(BlankScreen()).image
             n += 1
 
         progress = bar(screen)
@@ -94,7 +94,7 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
         shown = progress.elapsed_ms
         k = 1
         while t + k * _BAR_TICK_S < end:
-            assert isinstance(screen, Card)
+            assert isinstance(screen, CardScreen)
             ticked = replace(
                 screen, progress=progress.advanced_by(k * _BAR_TICK_S * 1000)
             )

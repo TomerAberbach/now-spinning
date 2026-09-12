@@ -7,15 +7,15 @@ from pathlib import Path
 from typing import Any
 
 from .entries import Elapsed, Entry
-from .segments import JournalSegmenter, NamedRecord
-from .writer import Journal
+from .segments import JournalSegmenter, NamedRelease
+from .writer import JournalFile
 
-_journal = Journal()
+_journal = JournalFile()
 _segments: JournalSegmenter | None = None
 
 __all__ = [
     "Elapsed",
-    "NamedRecord",
+    "NamedRelease",
     "close",
     "configure",
     "elapsed",
@@ -37,7 +37,7 @@ def configure(
 ) -> None:
     global _journal, _segments
     _journal.close()
-    _journal = Journal(clock=clock)
+    _journal = JournalFile(clock=clock)
     _segments = None
 
 
@@ -96,7 +96,7 @@ def playback_began() -> None:
         _segments.playback_began()
 
 
-def identified(playing: NamedRecord) -> None:
+def identified(playing: NamedRelease) -> None:
     if _segments is not None:
         _segments.identified(playing)
 

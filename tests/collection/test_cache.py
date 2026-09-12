@@ -7,14 +7,14 @@ import pytest
 
 import now_spinning.collection.cache as cache
 from now_spinning.collection.cache import (
-    JsonReleaseStore,
+    JsonReleaseCache,
     load_or_fetch_collection,
     read_cache,
 )
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import AsPublished
 from now_spinning.journal.reader import of_kind
-from tests.collection.fakes import FakeLibrary
+from tests.collection.fakes import FakeReleaseSource
 
 
 def _release() -> Release:
@@ -32,8 +32,8 @@ def _release() -> Release:
     )
 
 
-def store_at(path: Path, usernames: list[str] | None = None) -> JsonReleaseStore:
-    return JsonReleaseStore(path, usernames or [])
+def store_at(path: Path, usernames: list[str] | None = None) -> JsonReleaseCache:
+    return JsonReleaseCache(path, usernames or [])
 
 
 def test_cache_is_ignored_when_the_configured_collections_change(
@@ -95,7 +95,7 @@ def test_a_file_that_is_not_a_cache_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_store_loads_what_it_saved(tmp_path: Path) -> None:
-    store = JsonReleaseStore(tmp_path / "cache.json", ["tomer"])
+    store = JsonReleaseCache(tmp_path / "cache.json", ["tomer"])
     store.save(AsPublished([_release()]))
 
     assert store.load(ttl_hours=24.0) == (_release(),)
@@ -103,9 +103,9 @@ def test_a_store_loads_what_it_saved(tmp_path: Path) -> None:
 
 
 async def test_a_fresh_store_saves_the_startup_a_fetch(tmp_path: Path) -> None:
-    store = JsonReleaseStore(tmp_path / "cache.json", [])
+    store = JsonReleaseCache(tmp_path / "cache.json", [])
     store.save(AsPublished([_release()]))
-    library = FakeLibrary(all_releases=ConnectionError("never asked"))
+    library = FakeReleaseSource(all_releases=ConnectionError("never asked"))
 
     releases = await load_or_fetch_collection(library, store, ttl_hours=24.0)
 
@@ -113,8 +113,8 @@ async def test_a_fresh_store_saves_the_startup_a_fetch(tmp_path: Path) -> None:
 
 
 async def test_a_fetch_is_kept_for_the_next_startup(tmp_path: Path) -> None:
-    store = JsonReleaseStore(tmp_path / "cache.json", [])
-    library = FakeLibrary(all_releases=[_release()])
+    store = JsonReleaseCache(tmp_path / "cache.json", [])
+    library = FakeReleaseSource(all_releases=[_release()])
 
     await load_or_fetch_collection(library, store, ttl_hours=24.0)
 
@@ -124,9 +124,9 @@ async def test_a_fetch_is_kept_for_the_next_startup(tmp_path: Path) -> None:
 async def test_expired_cache_is_used_when_discogs_cannot_be_reached(
     tmp_path: Path,
 ) -> None:
-    store = JsonReleaseStore(tmp_path / "cache.json", [])
+    store = JsonReleaseCache(tmp_path / "cache.json", [])
     store.save(AsPublished([_release()]))
-    library = FakeLibrary(all_releases=ConnectionError("discogs is down"))
+    library = FakeReleaseSource(all_releases=ConnectionError("discogs is down"))
 
     releases = await load_or_fetch_collection(library, store, ttl_hours=0.0)
 
@@ -136,8 +136,8 @@ async def test_expired_cache_is_used_when_discogs_cannot_be_reached(
 async def test_unreachable_discogs_with_no_cache_at_all_still_raises(
     tmp_path: Path,
 ) -> None:
-    store = JsonReleaseStore(tmp_path / "missing.json", [])
-    library = FakeLibrary(all_releases=ConnectionError("discogs is down"))
+    store = JsonReleaseCache(tmp_path / "missing.json", [])
+    library = FakeReleaseSource(all_releases=ConnectionError("discogs is down"))
 
     with pytest.raises(ConnectionError):
         await load_or_fetch_collection(library, store, ttl_hours=24.0)
@@ -150,8 +150,8 @@ async def test_an_unwritable_cache_does_not_stop_a_fetched_collection(
         raise OSError("read-only file system")
 
     monkeypatch.setattr(cache, "write_json", _die)
-    store = JsonReleaseStore(tmp_path / "cache.json", [])
-    library = FakeLibrary(all_releases=[_release()])
+    store = JsonReleaseCache(tmp_path / "cache.json", [])
+    library = FakeReleaseSource(all_releases=[_release()])
 
     releases = await load_or_fetch_collection(library, store, ttl_hours=24.0)
 
@@ -161,8 +161,8 @@ async def test_an_unwritable_cache_does_not_stop_a_fetched_collection(
 async def test_loading_the_collection_is_journaled_however_it_was_loaded(
     tmp_path: Path, journal_file: Path
 ) -> None:
-    store = JsonReleaseStore(tmp_path / "cache.json", [])
-    library = FakeLibrary(all_releases=[_release()])
+    store = JsonReleaseCache(tmp_path / "cache.json", [])
+    library = FakeReleaseSource(all_releases=[_release()])
 
     await load_or_fetch_collection(library, store, ttl_hours=24.0)
     await load_or_fetch_collection(library, store, ttl_hours=24.0)

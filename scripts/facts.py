@@ -17,7 +17,7 @@ from collections import Counter
 from install_args import add_install_arguments, read_install
 
 from now_spinning.collection.release import Release, by_id
-from now_spinning.facts import CATALOG, Context, rank
+from now_spinning.facts import CATALOG, FactContext, rank
 from now_spinning.history import History
 from now_spinning.playback import Fact
 
@@ -25,7 +25,7 @@ from now_spinning.playback import Fact
 def _ranked(
     release: Release, side: str, shelf: list[Release], history: History
 ) -> list[Fact]:
-    context = Context(
+    context = FactContext(
         release=release,
         side=side,
         shelf=shelf,

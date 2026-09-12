@@ -2,8 +2,8 @@ import asyncio
 from datetime import UTC, datetime
 
 from now_spinning.notify.endings import EndingEnricher
-from now_spinning.notify.facts import FactFinder
-from now_spinning.notify.recommend import Recommender
+from now_spinning.notify.fact_finder import FactFinder
+from now_spinning.notify.recommender import Recommender
 from now_spinning.notify.sinks import EventDispatcher
 from now_spinning.playback import (
     Ending,
@@ -14,7 +14,7 @@ from now_spinning.playback import (
     RecordEnded,
     ReleaseInfo,
     SideEnded,
-    Suggested,
+    SuggestedRelease,
 )
 from tests import fakes
 
@@ -23,16 +23,16 @@ RELEASE_ID = 1
 
 
 class ScriptedRecommender(Recommender):
-    def __init__(self, answer: Suggested | None = None) -> None:
+    def __init__(self, answer: SuggestedRelease | None = None) -> None:
         self.answer = answer
         self.asked: list[int] = []
 
-    async def suggest(self, after: int, at: datetime) -> Suggested | None:
+    async def suggest(self, after: int, at: datetime) -> SuggestedRelease | None:
         self.asked.append(after)
         return self.answer
 
 
-PLAY_NEXT = Suggested(
+PLAY_NEXT = SuggestedRelease(
     release=ReleaseInfo(
         discogs_id=2, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
     ),
@@ -103,7 +103,7 @@ async def test_a_finished_record_is_reported_with_what_to_play_next() -> None:
         RecordEnded(release_id=RELEASE_ID, side="B"), recommender=recommender
     )
 
-    assert ending == RecordEnded(release_id=RELEASE_ID, side="B", play_next=PLAY_NEXT)
+    assert ending == RecordEnded(release_id=RELEASE_ID, side="B", suggestion=PLAY_NEXT)
     assert recommender.asked == [RELEASE_ID]
 
 
@@ -137,7 +137,7 @@ async def test_a_finished_record_is_worth_a_fact_too() -> None:
     )
 
     assert ending == RecordEnded(
-        release_id=RELEASE_ID, side="B", fact=SIDE_FACT, play_next=PLAY_NEXT
+        release_id=RELEASE_ID, side="B", fact=SIDE_FACT, suggestion=PLAY_NEXT
     )
 
 
@@ -206,6 +206,6 @@ async def test_a_lookup_that_fails_costs_the_ending_its_fact_and_nothing_else() 
     await events.drain()
 
     assert ended(sink) == RecordEnded(
-        release_id=RELEASE_ID, side="B", play_next=PLAY_NEXT
+        release_id=RELEASE_ID, side="B", suggestion=PLAY_NEXT
     )
     assert [kind for kind, _ in sink.sent] == ["playback_ended", "playback_started"]

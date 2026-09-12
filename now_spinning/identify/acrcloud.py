@@ -20,10 +20,10 @@ from .identification import (
     Identification,
     Identifier,
     IdentifyOutcome,
-    Matched,
-    NoMatch,
+    Recognized,
     Refused,
     Unreachable,
+    Unrecognized,
 )
 
 # A project in another region answers only on its own host.
@@ -119,7 +119,7 @@ def parse_response(payload: dict[str, Any]) -> tuple[Identification, ...]:
     return tuple(_recording(music) for music in music_list)
 
 
-class AcrClient(Identifier):
+class AcrCloudIdentifier(Identifier):
     def __init__(
         self,
         config: IdentifyConfig,
@@ -189,9 +189,9 @@ class AcrClient(Identifier):
         candidates = parse_response(payload)
         self._journal_response(started, matched=bool(candidates), raw=payload)
         if candidates:
-            return Matched(identifications=candidates)
+            return Recognized(identifications=candidates)
         unusable = _audio_rejection(payload)
-        return NoMatch() if unusable is None else ClipUnusable(code=unusable)
+        return Unrecognized() if unusable is None else ClipUnusable(code=unusable)
 
     @staticmethod
     def _journal_response(

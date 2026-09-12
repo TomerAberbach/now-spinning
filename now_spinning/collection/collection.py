@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING, Self
 
-from .matching import Match, Matches, Query, Readings, find
+from .matching import Matches, Query, Reading, Readings, find
 from .release import Release, TrackRef
 
 if TYPE_CHECKING:
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 __all__ = [
     "Collection",
     "InMemoryCollection",
-    "Match",
+    "Reading",
     "Matches",
     "Query",
     "Readings",

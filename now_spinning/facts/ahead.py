@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from .fact import DAYS_PER_MONTH, Context, Group, Shape, clock, length, possessive
+from .fact import (
+    DAYS_PER_MONTH,
+    FactContext,
+    FactGroup,
+    FactShape,
+    clock,
+    length,
+    possessive,
+)
 from .titles import repeats_within, same, shared_with_shelf
 
 _LONG_TRACK_MS = 6 * 60 * 1000
@@ -17,7 +25,7 @@ _MIN_SIDE_PLAYBACKS = 3
 
 
 def _side_history(
-    context: Context,
+    context: FactContext,
 ) -> tuple[tuple[datetime, ...], tuple[datetime, ...]] | None:
     played = context.watched()
     after = context.next_side
@@ -26,7 +34,7 @@ def _side_history(
     return played.on_side(context.side), played.on_side(after)
 
 
-def side_gone_cold(context: Context) -> str | None:
+def side_gone_cold(context: FactContext) -> str | None:
     seen = _side_history(context)
     if seen is None:
         return None
@@ -41,7 +49,7 @@ def side_gone_cold(context: Context) -> str | None:
     )
 
 
-def side_imbalance(context: Context) -> str | None:
+def side_imbalance(context: FactContext) -> str | None:
     seen = _side_history(context)
     window = context.window
     if seen is None or window is None:
@@ -57,7 +65,7 @@ def side_imbalance(context: Context) -> str | None:
     )
 
 
-def reprise_ahead(context: Context) -> str | None:
+def reprise_ahead(context: FactContext) -> str | None:
     for track in context.played:
         if not repeats_within(track.title):
             continue
@@ -67,7 +75,7 @@ def reprise_ahead(context: Context) -> str | None:
     return None
 
 
-def guest_ahead(context: Context) -> str | None:
+def guest_ahead(context: FactContext) -> str | None:
     later = {track.index for track in context.later}
     already = {
         name
@@ -82,7 +90,7 @@ def guest_ahead(context: Context) -> str | None:
     return None
 
 
-def long_track_ahead(context: Context) -> str | None:
+def long_track_ahead(context: FactContext) -> str | None:
     timed = [t for t in context.release.tracks if t.duration_ms is not None]
     if not timed:
         return None
@@ -100,7 +108,7 @@ def long_track_ahead(context: Context) -> str | None:
     )
 
 
-def side_shape_ahead(context: Context) -> str | None:
+def side_shape_ahead(context: FactContext) -> str | None:
     after = context.next_side
     played, ahead = length(context.played), length(context.ahead)
     if after is None or played is None or ahead is None:
@@ -112,7 +120,7 @@ def side_shape_ahead(context: Context) -> str | None:
     return f"Side {after} runs {clock(abs(difference))} {how}"
 
 
-def shared_title_ahead(context: Context) -> str | None:
+def shared_title_ahead(context: FactContext) -> str | None:
     found = shared_with_shelf(context.later, context.others)
     if found is None:
         return None
@@ -124,11 +132,13 @@ def shared_title_ahead(context: Context) -> str | None:
 
 
 SHAPES = (
-    Shape("side_gone_cold", Group.AHEAD, rarity=0.9, find=side_gone_cold),
-    Shape("side_imbalance", Group.AHEAD, rarity=0.85, find=side_imbalance),
-    Shape("reprise_ahead", Group.AHEAD, rarity=0.94, find=reprise_ahead),
-    Shape("guest_ahead", Group.AHEAD, rarity=0.98, find=guest_ahead),
-    Shape("long_track_ahead", Group.AHEAD, rarity=0.91, find=long_track_ahead),
-    Shape("side_shape_ahead", Group.AHEAD, rarity=0.89, find=side_shape_ahead),
-    Shape("shared_title_ahead", Group.AHEAD, rarity=0.93, find=shared_title_ahead),
+    FactShape("side_gone_cold", FactGroup.AHEAD, rarity=0.9, find=side_gone_cold),
+    FactShape("side_imbalance", FactGroup.AHEAD, rarity=0.85, find=side_imbalance),
+    FactShape("reprise_ahead", FactGroup.AHEAD, rarity=0.94, find=reprise_ahead),
+    FactShape("guest_ahead", FactGroup.AHEAD, rarity=0.98, find=guest_ahead),
+    FactShape("long_track_ahead", FactGroup.AHEAD, rarity=0.91, find=long_track_ahead),
+    FactShape("side_shape_ahead", FactGroup.AHEAD, rarity=0.89, find=side_shape_ahead),
+    FactShape(
+        "shared_title_ahead", FactGroup.AHEAD, rarity=0.93, find=shared_title_ahead
+    ),
 )

@@ -4,9 +4,9 @@ import random
 from typing import TYPE_CHECKING, NamedTuple
 
 from ...config import EinkConfig
-from .display import GRAY_LEVELS, MID_GRAY, Strip
-from .playing import draw_card
-from .screen import Blank, Card, Drawable, Status
+from .card import draw_card
+from .panel import GRAY_LEVELS, MID_GRAY, Strip
+from .screen import BlankScreen, CardScreen, Drawable, StatusScreen
 from .status import draw_status
 from .typeset import Typesetter
 
@@ -19,7 +19,7 @@ class Frame(NamedTuple):
     strip: Strip | None
 
 
-class Renderer:
+class FrameRenderer:
     def __init__(
         self,
         width: int,
@@ -41,11 +41,11 @@ class Renderer:
         draw = ImageDraw.Draw(image)
         strip = None
         match screen:
-            case Card():
+            case CardScreen():
                 strip = draw_card(self._typeset, image, draw, screen)
-            case Status():
+            case StatusScreen():
                 draw_status(self._typeset, image, draw, screen, self._rng)
-            case Blank():
+            case BlankScreen():
                 pass
         if gray:
             _quantize(image)

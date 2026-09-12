@@ -9,7 +9,7 @@ from ...config import DiscogsConfig
 from ...files import as_object
 from ..release import Release
 from ..source import AsPublished, ContactSource, ReleaseSource
-from .api import Api, RateLimit, opened
+from .api import DiscogsApi, RateLimit, opened
 from .documents import (
     UnexpectedPayload,
     formats_are_vinyl,
@@ -52,7 +52,7 @@ class DiscogsSource(ReleaseSource, ContactSource):
 
     async def _fetch(
         self,
-        listing: Callable[[Api, str], AsyncIterator[dict[str, Any]]],
+        listing: Callable[[DiscogsApi, str], AsyncIterator[dict[str, Any]]],
         seen: set[int],
     ) -> AsPublished:
         async with opened(
@@ -66,12 +66,12 @@ class DiscogsSource(ReleaseSource, ContactSource):
                         releases.append(release)
             return AsPublished(releases)
 
-    async def _usernames(self, api: Api) -> list[str]:
+    async def _usernames(self, api: DiscogsApi) -> list[str]:
         return self._config.usernames or [await api.identity()]
 
 
 async def _release_if_new(
-    api: Api, item: dict[str, Any], seen: set[int]
+    api: DiscogsApi, item: dict[str, Any], seen: set[int]
 ) -> Release | None:
     info = as_object(item.get("basic_information"))
     release_id = info.get("id")
@@ -86,7 +86,7 @@ async def _release_if_new(
     return normalize_release(release, item, await _master(api, release))
 
 
-async def _master(api: Api, release: dict[str, Any]) -> dict[str, Any] | None:
+async def _master(api: DiscogsApi, release: dict[str, Any]) -> dict[str, Any] | None:
     """A second request per release, for the only date that is about the
     recording rather than the pressing."""
     master_id = release.get("master_id")
@@ -95,7 +95,7 @@ async def _master(api: Api, release: dict[str, Any]) -> dict[str, Any] | None:
     return await api.master(master_id)
 
 
-async def _every_page(api: Api, username: str) -> AsyncIterator[dict[str, Any]]:
+async def _every_page(api: DiscogsApi, username: str) -> AsyncIterator[dict[str, Any]]:
     page = 1
     while True:
         payload = await api.collection_page(username, page=page, newest_first=False)
@@ -107,7 +107,7 @@ async def _every_page(api: Api, username: str) -> AsyncIterator[dict[str, Any]]:
         page += 1
 
 
-async def _newest_page(api: Api, username: str) -> AsyncIterator[dict[str, Any]]:
+async def _newest_page(api: DiscogsApi, username: str) -> AsyncIterator[dict[str, Any]]:
     payload = await api.collection_page(username, page=1, newest_first=True)
     for item in required_listing(payload.get("releases"), "the collection page"):
         yield as_object(item)

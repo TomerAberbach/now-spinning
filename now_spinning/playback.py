@@ -86,7 +86,7 @@ class TrackEnded(PlaybackEvent):
 
 
 @dataclass(frozen=True)
-class Suggested:
+class SuggestedRelease:
     release: ReleaseInfo
     # What it has in common with the record that just played. Empty for one
     # suggested on the history alone.
@@ -116,7 +116,7 @@ class RecordEnded:
     release_id: int
     side: str
     fact: Fact | None = None
-    play_next: Suggested | None = None
+    suggestion: SuggestedRelease | None = None
 
 
 Ending = Lifted | SideEnded | RecordEnded

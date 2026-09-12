@@ -24,7 +24,7 @@ def _fmt_ms(ms: int) -> str:
 
 
 @dataclass(frozen=True)
-class Progress:
+class TrackProgress:
     """``elapsed_ms`` is clamped into the running time: the playhead counts on
     past a track whose end it missed."""
 
@@ -50,22 +50,22 @@ class Progress:
     def shown_duration(self) -> str:
         return _fmt_ms(self.duration_ms)
 
-    def advanced_by(self, ms: int) -> Progress:
+    def advanced_by(self, ms: int) -> TrackProgress:
         return replace(self, elapsed_ms=self.elapsed_ms + ms)
 
-    def completed(self) -> Progress:
+    def completed(self) -> TrackProgress:
         return replace(self, elapsed_ms=self.duration_ms)
 
 
 @dataclass(frozen=True)
-class Card:
+class CardScreen:
     title: str
     artist: str | None
     album: str | None
     side: str  # "" on a tracklist numbered straight through
     number: str
-    progress: Progress | None
-    up_next: str | None  # None: the side ends with this track
+    progress: TrackProgress | None
+    next_track: str | None  # None: the side ends with this track
 
 
 class StatusKind(StrEnum):
@@ -75,7 +75,7 @@ class StatusKind(StrEnum):
 
 
 @dataclass(frozen=True)
-class LastPlayed:
+class LastTrackLine:
     position: str
     title: str
     artist: str | None
@@ -91,7 +91,7 @@ class LastPlayed:
 
 
 @dataclass(frozen=True)
-class PlayNext:
+class SuggestionLine:
     artist: str
     title: str
 
@@ -102,57 +102,57 @@ class PlayNext:
 
 
 @dataclass(frozen=True)
-class Status:
+class StatusScreen:
     kind: StatusKind
-    last: LastPlayed | None = None
-    play_next: PlayNext | None = None
+    last: LastTrackLine | None = None
+    suggestion: SuggestionLine | None = None
     fact: str | None = None
 
 
 @dataclass(frozen=True)
-class Blank:
+class BlankScreen:
     """Idle can last days, and a held image burns in."""
 
 
 @dataclass(frozen=True)
-class Held:
+class HeldScreen:
     """The panel keeps what it shows. ``fallback`` is drawn after a grace
     unless an event completes the hold first."""
 
-    fallback: Status | None = None
+    fallback: StatusScreen | None = None
 
 
-Drawable = Card | Status | Blank
-Screen = Drawable | Held
+Drawable = CardScreen | StatusScreen | BlankScreen
+Screen = Drawable | HeldScreen
 
 
-def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
+def screen_for(event: PlaybackEvent, context: LastTrackLine | None) -> Screen:
     match event:
         case TrackIdentified():
             return _card(event.now_playing)
         case TrackStarted():
-            return Held(Status(StatusKind.UNIDENTIFIED, context))
+            return HeldScreen(StatusScreen(StatusKind.UNIDENTIFIED, context))
         case TrackEnded(side_ended=True):
-            # Held for the playback ending behind it, which arrives once the
+            # HeldScreen for the playback ending behind it, which arrives once the
             # run-out settles, with the fact and the record to play next.
-            return Held(Status(StatusKind.END_OF_SIDE, context))
+            return HeldScreen(StatusScreen(StatusKind.END_OF_SIDE, context))
         case TrackEnded():
-            return Held()
+            return HeldScreen()
         case PlaybackStarted():
-            return Status(StatusKind.NEEDLE_DOWN, context)
+            return StatusScreen(StatusKind.NEEDLE_DOWN, context)
         case PlaybackEnded(ending=Lifted()):
-            return Blank()
+            return BlankScreen()
         case PlaybackEnded(ending=SideEnded(fact=fact)):
-            return Status(StatusKind.END_OF_SIDE, context, None, _text(fact))
-        case PlaybackEnded(ending=RecordEnded(fact=fact, play_next=play_next)):
-            return Status(
+            return StatusScreen(StatusKind.END_OF_SIDE, context, None, _text(fact))
+        case PlaybackEnded(ending=RecordEnded(fact=fact, suggestion=suggestion)):
+            return StatusScreen(
                 StatusKind.END_OF_SIDE,
                 context,
                 (
                     None
-                    if play_next is None
-                    else PlayNext(
-                        artist=play_next.release.artist, title=play_next.release.title
+                    if suggestion is None
+                    else SuggestionLine(
+                        artist=suggestion.release.artist, title=suggestion.release.title
                     )
                 ),
                 _text(fact),
@@ -165,12 +165,12 @@ def _text(fact: Fact | None) -> str | None:
     return None if fact is None else fact.text
 
 
-def bar(screen: Screen) -> Progress | None:
-    return screen.progress if isinstance(screen, Card) else None
+def bar(screen: Screen) -> TrackProgress | None:
+    return screen.progress if isinstance(screen, CardScreen) else None
 
 
 def is_end_of_side(screen: Screen | None) -> bool:
-    return isinstance(screen, Status) and screen.kind is StatusKind.END_OF_SIDE
+    return isinstance(screen, StatusScreen) and screen.kind is StatusKind.END_OF_SIDE
 
 
 def content_key(screen: Screen) -> Screen:
@@ -186,18 +186,18 @@ def signature(screen: Screen) -> tuple[Screen, str | None]:
     return (content_key(screen), progress.shown_elapsed if progress else None)
 
 
-def _card(snapshot: NowPlayingSnapshot) -> Card:
+def _card(snapshot: NowPlayingSnapshot) -> CardScreen:
     track = snapshot.track
-    return Card(
+    return CardScreen(
         title=track.title,
         artist=snapshot.release.artist or None,
         album=snapshot.release.title or None,
         side=track.side,
         number=track.number,
-        progress=Progress(snapshot.play_offset_ms, track.duration_ms)
+        progress=TrackProgress(snapshot.play_offset_ms, track.duration_ms)
         if track.duration_ms
         else None,
-        up_next=_up_next(snapshot, track.side),
+        next_track=_up_next(snapshot, track.side),
     )
 
 
@@ -210,10 +210,10 @@ def _up_next(snapshot: NowPlayingSnapshot, side: str) -> str | None:
 
 
 def last_played_after(
-    event: PlaybackEvent, before: LastPlayed | None
-) -> LastPlayed | None:
+    event: PlaybackEvent, before: LastTrackLine | None
+) -> LastTrackLine | None:
     if isinstance(event, TrackIdentified):
-        return LastPlayed(
+        return LastTrackLine(
             position=event.now_playing.track.position,
             title=event.now_playing.track.title,
             artist=event.now_playing.release.artist or None,

@@ -10,10 +10,10 @@ from typing import Any, cast
 import httpx2
 import numpy as np
 
-from now_spinning.analyze.album import Album
+from now_spinning.analyze.album_session import AlbumSession
+from now_spinning.analyze.held_identification import HeldIdentification
+from now_spinning.analyze.identify_scheduler import IdentifyScheduler
 from now_spinning.analyze.playhead import Playhead
-from now_spinning.analyze.rematch import HeldIdentification
-from now_spinning.analyze.scheduler import IdentifyScheduler
 from now_spinning.analyze.turntable import (
     SideExpectation,
     Turntable,
@@ -21,25 +21,25 @@ from now_spinning.analyze.turntable import (
     TurntableTransition,
 )
 from now_spinning.audio import Pcm
-from now_spinning.audio.capture import AudioSource
 from now_spinning.audio.clips import Clip, ClipMeasurement, build_clip
+from now_spinning.audio.source import AudioSource
 from now_spinning.collection.collection import (
     InMemoryCollection,
-    Match,
     Matches,
     Query,
+    Reading,
 )
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config, IdentifyConfig
 from now_spinning.generation import SessionGeneration
-from now_spinning.identify.acrcloud import AcrClient
+from now_spinning.identify.acrcloud import AcrCloudIdentifier
 from now_spinning.identify.identification import (
     Identification,
     Identifier,
     IdentifyOutcome,
-    Matched,
-    NoMatch,
+    Recognized,
+    Unrecognized,
 )
 from now_spinning.notify.sinks import EventDispatcher, EventSink
 from now_spinning.playback import (
@@ -47,7 +47,7 @@ from now_spinning.playback import (
     PlaybackEvent,
     TrackIdentified,
 )
-from now_spinning.process import build_album
+from now_spinning.process import build_album_session
 
 
 class FakeSink(EventSink):
@@ -181,7 +181,7 @@ class SilentSource(FakeSource):
         self.stopped = True
 
 
-class ScriptedMachine(Turntable):
+class ScriptedTurntable(Turntable):
     def __init__(
         self,
         *,
@@ -232,7 +232,7 @@ class FakeIdentifier(Identifier):
         self.ident = ident
 
     async def identify(self, wav: bytes, /) -> IdentifyOutcome:
-        return NoMatch() if self.ident is None else Matched((self.ident,))
+        return Unrecognized() if self.ident is None else Recognized((self.ident,))
 
     async def aclose(self) -> None:
         pass
@@ -255,9 +255,11 @@ class FakeAcrEndpoint:
         )
 
 
-def acr_client_against(payload: dict[str, Any]) -> tuple[AcrClient, FakeAcrEndpoint]:
+def acr_client_against(
+    payload: dict[str, Any],
+) -> tuple[AcrCloudIdentifier, FakeAcrEndpoint]:
     endpoint = FakeAcrEndpoint(payload)
-    client = AcrClient(
+    client = AcrCloudIdentifier(
         IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
     )
     return client, endpoint
@@ -269,7 +271,7 @@ OBSERVED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 class FakeCollection(InMemoryCollection):
     def __init__(
         self,
-        match: Match | None,
+        match: Reading | None,
         durations: DurationCache | None = None,
         *,
         accepts_requests: bool = True,
@@ -306,9 +308,9 @@ class FakeCollection(InMemoryCollection):
 
 
 @dataclass
-class AlbumUnderTest:
-    album: Album
-    machine: ScriptedMachine
+class AlbumSessionUnderTest:
+    album: AlbumSession
+    machine: ScriptedTurntable
     playhead: Playhead
     identify: IdentifyScheduler
     held: HeldIdentification
@@ -323,7 +325,7 @@ class AlbumUnderTest:
 
 def album(
     *,
-    match: Match | None = None,
+    match: Reading | None = None,
     ident: Identification | None = None,
     collection: FakeCollection | None = None,
     identifier: FakeIdentifier | None = None,
@@ -332,7 +334,7 @@ def album(
     events: EventDispatcher | None = None,
     sink: FakeSink | None = None,
     wall_clock: Callable[[], datetime] | None = None,
-) -> AlbumUnderTest:
+) -> AlbumSessionUnderTest:
     if events is None:
         events, sink = dispatcher_with_sink()
     assert sink is not None
@@ -340,8 +342,8 @@ def album(
     collection = collection or FakeCollection(match, durations)
     identifier = identifier or FakeIdentifier(ident)
     source = source or FakeSource()
-    machine = ScriptedMachine(source=source)
-    stack = build_album(
+    machine = ScriptedTurntable(source=source)
+    stack = build_album_session(
         config,
         machine,
         collection,
@@ -349,7 +351,7 @@ def album(
         events,
         **({} if wall_clock is None else {"wall_clock": wall_clock}),
     )
-    return AlbumUnderTest(
+    return AlbumSessionUnderTest(
         album=stack.album,
         machine=machine,
         playhead=stack.playhead,

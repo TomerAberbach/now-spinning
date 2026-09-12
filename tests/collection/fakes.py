@@ -2,7 +2,7 @@ from now_spinning.collection.release import Release
 from now_spinning.collection.source import AsPublished, ReleaseSource
 
 
-class FakeLibrary(ReleaseSource):
+class FakeReleaseSource(ReleaseSource):
     def __init__(
         self,
         *,

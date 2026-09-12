@@ -68,8 +68,8 @@ def a_journal(directory: Path, *, keep: int = 50) -> None:
     )
 
 
-def playing(release: Release, position: str) -> journal.NamedRecord:
-    return journal.NamedRecord(
+def playing(release: Release, position: str) -> journal.NamedRelease:
+    return journal.NamedRelease(
         release_id=release.discogs_id,
         artist=release.artist,
         title=release.title,
@@ -240,7 +240,7 @@ def test_entries_written_while_held_land_in_the_file_that_wins(tmp_path: Path) -
     first, second = (tmp_path / name for name in journals(tmp_path))
     assert kinds(first)[-1] == "journal.split"
     assert "source.exhausted" not in kinds(first)
-    assert kinds(second)[:3] == ["session.started", "journal.held", "source.exhausted"]
+    assert kinds(second)[:3] == ["process.started", "journal.held", "source.exhausted"]
 
 
 def test_a_new_file_says_which_one_it_continues(tmp_path: Path) -> None:
@@ -327,7 +327,8 @@ def test_a_record_with_nothing_to_slug_is_named_by_its_release_id(
 
 
 async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
-    from now_spinning.replay import CapturingSink, drive, example
+    from now_spinning import example
+    from now_spinning.example.replay import CapturingSink, drive
     from tests.paths import EXAMPLES
 
     example = example.load(EXAMPLES / "ghibli" / "data.jsonl")

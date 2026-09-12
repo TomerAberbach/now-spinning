@@ -7,39 +7,39 @@ from enum import StrEnum
 
 from ..collection.places import Geography
 from ..collection.release import Company, Release, Track
-from ..history import Played
+from ..history import ReleasePlays
 from ..playback import Fact
 
 DAYS_PER_MONTH = 30.44
 
-MIN_SHELF = 20
+MIN_COLLECTION = 20
 
 
-class Group(StrEnum):
+class FactGroup(StrEnum):
     PLAYED = "played"
     AHEAD = "ahead"
     RECORD = "record"
-    SHELF = "shelf"
-    ARCHIVE = "archive"
+    COLLECTION = "shelf"
+    HISTORY = "archive"
 
 
 @dataclass(frozen=True)
-class Shape:
+class FactShape:
     """``rarity`` is how few records the shape can speak about, 0 to 1,
     measured with ``scripts/facts.py --rates``."""
 
     id: str
-    group: Group
+    group: FactGroup
     rarity: float
-    find: Callable[[Context], str | None]
+    find: Callable[[FactContext], str | None]
 
-    def __call__(self, context: Context) -> Fact | None:
+    def __call__(self, context: FactContext) -> Fact | None:
         text = self.find(context)
         return None if text is None else Fact(text, self.id, self.group)
 
 
 @dataclass(frozen=True)
-class Context:
+class FactContext:
     """``side`` is the side that just played. ``geography`` is None where no
     location is configured, ``now`` where the archive is read as it stands,
     and ``zone`` where a stored moment stands as stamped. ``next_side`` is
@@ -50,7 +50,7 @@ class Context:
     side: str
     shelf: Sequence[Release] = ()
     geography: Geography | None = None
-    plays: Mapping[int, Played] = field(default_factory=lambda: {})
+    plays: Mapping[int, ReleasePlays] = field(default_factory=lambda: {})
     began_at: datetime | None = None
     now: datetime | None = None
     zone: tzinfo | None = None
@@ -58,7 +58,7 @@ class Context:
     def local(self, at: datetime) -> datetime:
         return at if self.zone is None else at.astimezone(self.zone)
 
-    def watched(self) -> Played | None:
+    def watched(self) -> ReleasePlays | None:
         played = self.plays.get(self.release.discogs_id)
         if played is None or self.now is None:
             return played
@@ -66,7 +66,7 @@ class Context:
         # count taken over them tells the listener what they just heard.
         return played.before(self.now)
 
-    def watched_elsewhere(self) -> Iterator[Played]:
+    def watched_elsewhere(self) -> Iterator[ReleasePlays]:
         for release_id, played in self.plays.items():
             if release_id != self.release.discogs_id:
                 yield played

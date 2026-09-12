@@ -143,34 +143,34 @@ def _dispatched(event: PlaybackEvent) -> entries.Entry:
     at = event.occurred_at.isoformat()
     match event:
         case TrackIdentified(now_playing=now_playing, corrects=corrects):
-            return entries.TrackIdentifiedDispatched(
+            return entries.EventTrackIdentified(
                 at=at,
                 track_position=now_playing.track.position,
                 track_title=now_playing.track.title,
                 corrects=corrects,
             )
         case TrackEnded(side_ended=side_ended):
-            return entries.TrackEndedDispatched(at=at, side_ended=side_ended)
+            return entries.EventTrackEnded(at=at, side_ended=side_ended)
         case PlaybackEnded(ending=ending):
             return _ending_dispatched(at, ending)
         case _:
             return entries.EventDispatched(event=event.type, at=at)
 
 
-def _ending_dispatched(at: str, ending: Ending) -> entries.PlaybackEndedDispatched:
+def _ending_dispatched(at: str, ending: Ending) -> entries.EventPlaybackEnded:
     match ending:
         case Lifted():
-            return entries.PlaybackEndedDispatched(at=at, record_ended=False)
+            return entries.EventPlaybackEnded(at=at, record_ended=False)
         case SideEnded(fact=fact):
-            return entries.PlaybackEndedDispatched(
+            return entries.EventPlaybackEnded(
                 at=at, record_ended=False, fact_shape=fact.shape if fact else None
             )
-        case RecordEnded(fact=fact, play_next=play_next):
-            return entries.PlaybackEndedDispatched(
+        case RecordEnded(fact=fact, suggestion=suggestion):
+            return entries.EventPlaybackEnded(
                 at=at,
                 record_ended=True,
-                play_next_release_id=(
-                    play_next.release.discogs_id if play_next else None
+                suggestion_release_id=(
+                    suggestion.release.discogs_id if suggestion else None
                 ),
                 fact_shape=fact.shape if fact else None,
             )
