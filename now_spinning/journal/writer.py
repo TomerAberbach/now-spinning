@@ -35,7 +35,10 @@ def dumps(raw_line: dict[str, Any]) -> str:
 
 
 def _log(entry: Entry) -> None:
-    logger.log(entry.log_level, "%s", entry.message())
+    # Rendering costs more than the level check, and a production terminal
+    # drops every debug entry.
+    if logger.isEnabledFor(entry.log_level):
+        logger.log(entry.log_level, "%s", entry.message())
 
 
 class JournalFile:

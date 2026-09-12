@@ -47,10 +47,18 @@ def named(path: Path) -> bool:
     return len(path.stem) > len(_STAMP_EXAMPLE)
 
 
-def prune(directory: Path, keep: int) -> None:
+def prune(directory: Path, keep: int, *, open_path: Path | None = None) -> None:
+    """Delete the oldest journals past ``keep``, unnamed ones first. The open
+    file counts toward ``keep`` but is never deleted: an unlinked file still
+    takes the entries written to it, and the next header would name a file
+    that is gone."""
     if not directory.is_dir():
         return
-    journal_paths = sorted(directory.glob("*.jsonl"))
+    journal_paths = sorted(
+        path for path in directory.glob("*.jsonl") if path != open_path
+    )
+    if open_path is not None and open_path.exists():
+        keep -= 1
     excess = len(journal_paths) - keep
     if excess <= 0:
         return
@@ -141,7 +149,7 @@ class JournalSegmenter:
         self._current: Path | None = None
 
     def start(self, at: datetime) -> None:
-        prune(self._directory, self._keep - 1)
+        self._make_room()
         self._current = self._path(at)
         self._journal.rotate(self._current, first_entry=self._header(at))
 
@@ -196,8 +204,12 @@ class JournalSegmenter:
             case _Identified() as identified:
                 return _placed_against(identified, named_release)
 
+    def _make_room(self) -> None:
+        # One of the kept slots is for the file about to open.
+        prune(self._directory, self._keep - 1, open_path=self._current)
+
     def _split(self, named_release: NamedRelease | None = None, *, reason: str) -> None:
-        prune(self._directory, self._keep - 1)
+        self._make_room()
         at = self._wall_clock()
         path = self._path(at, named_release)
         previous_path, self._current = self._current, path

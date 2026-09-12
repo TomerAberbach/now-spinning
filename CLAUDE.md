@@ -466,7 +466,8 @@ docs/                # everything readme.md's "Docs" section links out to:
   `t` beside it, while `seq` restarts per file. Files lead with their timestamp
   so `prune` can sort them chronologically. `prune` deletes unnamed journals
   first, because a restart loop leaves one per boot and would otherwise evict
-  every named journal in minutes.
+  every named journal in minutes, and it never deletes the open file, which an
+  unidentified side leaves unnamed and sorted first.
 - **Where the files divide arrives through `journal.*`, like a record does**
   (`journal/__init__.py`): the boundaries are drawn from playback, so `album`
   calls `journal.playback_began`, `journal.identified` and

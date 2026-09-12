@@ -168,6 +168,31 @@ def test_the_journal_is_not_filtered_by_log_level(
     assert [raw["kind"] for raw in read(tmp_path / "s.jsonl")] == ["gap.held"]
 
 
+@dataclasses.dataclass(frozen=True)
+class _Rendered(entries.Entry):
+    kind = "test.rendered"
+    log_level = logging.DEBUG
+    renderings: list[int]
+
+    def message(self) -> str:
+        self.renderings.append(1)
+        return "Rendered"
+
+
+def test_an_entry_below_the_terminal_level_is_journaled_unrendered(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    journal_file = a_journal_file(tmp_path / "s.jsonl")
+    renderings: list[int] = []
+
+    with caplog.at_level(logging.INFO, logger="now_spinning"):
+        journal_file.write(_Rendered(renderings=renderings))
+    journal_file.close()
+
+    assert renderings == []
+    assert [raw["kind"] for raw in read(tmp_path / "s.jsonl")] == ["test.rendered"]
+
+
 def test_an_unconfigured_journal_logs_without_a_file(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

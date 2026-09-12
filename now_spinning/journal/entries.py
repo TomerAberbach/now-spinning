@@ -140,7 +140,7 @@ class ProcessStarted(Entry):
 
     def message(self) -> str:
         if self.previous is not None:
-            return "JournalFile continued from an earlier file" + detail(
+            return "Journal continued from an earlier file" + detail(
                 version=self.version, previous=self.previous
             )
         return "Now Spinning starting" + detail(version=self.version, wav=self.wav)
@@ -190,7 +190,7 @@ class JournalContinued(Entry):
     side: str | None = None
 
     def message(self) -> str:
-        return "JournalFile continuing in the same file" + detail(
+        return "Journal continuing in the same file" + detail(
             reason=self.reason, side=self.side
         )
 
@@ -202,7 +202,7 @@ class JournalSplit(Entry):
     reason: str
 
     def message(self) -> str:
-        return "JournalFile continuing in a new file" + detail(
+        return "Journal continuing in a new file" + detail(
             path=self.path, reason=self.reason
         )
 
@@ -426,14 +426,14 @@ class GapArbitrating(Entry):
 
 
 @dataclass(frozen=True)
-class GapSuppressed(Entry):
+class GapDropped(Entry):
     kind = "gap.dropped"
     log_level = logging.DEBUG
     held: bool = False
 
     def message(self) -> str:
         which = "held gap" if self.held else "gap"
-        return f"Suppressed the {which}; the same track is still playing"
+        return f"Dropped the {which}; the same track is still playing"
 
 
 @dataclass(frozen=True)
@@ -456,12 +456,12 @@ class RunOutHeld(Entry):
 
 
 @dataclass(frozen=True)
-class RunOutSuppressed(Entry):
+class RunOutDropped(Entry):
     kind = "run_out.dropped"
     log_level = logging.DEBUG
 
     def message(self) -> str:
-        return "Suppressed the run-out blip; playback resumed"
+        return "Dropped the run-out blip; playback resumed"
 
 
 @dataclass(frozen=True)
@@ -1116,7 +1116,7 @@ class RecommendSuggested(Entry):
 @dataclass(frozen=True)
 class RecommendNothing(Entry):
     kind = "recommend.nothing"
-    log_level = logging.WARNING
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Nothing to suggest; the collection holds no other record"
@@ -1168,7 +1168,7 @@ class EinkUnavailable(Entry):
     driver: str
 
     def message(self) -> str:
-        return "e-ink driver unavailable; display disabled" + detail(driver=self.driver)
+        return "e-ink driver unavailable; panel disabled" + detail(driver=self.driver)
 
 
 @dataclass(frozen=True)
@@ -1195,7 +1195,7 @@ class EinkPainted(Entry):
     cause: str = "event"
 
     def message(self) -> str:
-        return "Drew the display" + detail(
+        return "Drew the panel" + detail(
             screen=self.screen,
             refresh=self.refresh,
             woke=self.woke or None,
@@ -1211,7 +1211,7 @@ class EinkStanding(Entry):
     hold_s: float
 
     def message(self) -> str:
-        return "Holding the display before it blanks" + detail(
+        return "Holding the panel before it blanks" + detail(
             screen=self.screen, hold_s=self.hold_s
         )
 
@@ -1222,7 +1222,7 @@ class EinkSlept(Entry):
     log_level = logging.DEBUG
 
     def message(self) -> str:
-        return "Slept the display; waking it clears the panel before it draws"
+        return "Slept the panel; waking it blanks it before it draws"
 
 
 @dataclass(frozen=True, kw_only=True)

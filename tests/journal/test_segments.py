@@ -268,6 +268,26 @@ def test_each_new_file_prunes_the_directory(tmp_path: Path) -> None:
     assert len(journal_names(tmp_path)) == 2
 
 
+def test_the_open_journal_outlives_a_split_at_the_limit(tmp_path: Path) -> None:
+    a_journal(tmp_path, keep=2)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
+    journal.playback_began()
+    journal.playback_ended(played=True)
+    unnamed = "20260728-210100.jsonl"
+    assert unnamed in journal_names(tmp_path)
+
+    plays(UNTOLD, "A1")
+    journal.close()
+
+    assert journal_names(tmp_path) == [unnamed, "20260728-210200-sault-untold.jsonl"]
+    assert kinds(tmp_path / unnamed)[-1] == "journal.split"
+    header = json.loads(
+        (tmp_path / "20260728-210200-sault-untold.jsonl").read_text().splitlines()[0]
+    )
+    assert header["previous"] == unnamed
+
+
 def test_prune_keeps_the_newest_journals(tmp_path: Path) -> None:
     for name in ("20260101-000000", "20260102-000000", "20260103-000000"):
         (tmp_path / f"{name}.jsonl").write_text("{}\n")
@@ -289,6 +309,22 @@ def test_prune_deletes_unnamed_journals_first(tmp_path: Path) -> None:
     assert sorted(p.name for p in tmp_path.glob("*.jsonl")) == [
         "20260101-000000-abhi-the-nomad-marbled.jsonl",
         "20260103-000000.jsonl",
+    ]
+
+
+def test_prune_spares_the_open_journal_however_it_sorts(tmp_path: Path) -> None:
+    for name in (
+        "20260101-000000-abhi-the-nomad-marbled",
+        "20260102-000000",
+        "20260103-000000",
+    ):
+        (tmp_path / f"{name}.jsonl").write_text("{}\n")
+
+    prune(tmp_path, keep=2, open_path=tmp_path / "20260102-000000.jsonl")
+
+    assert sorted(p.name for p in tmp_path.glob("*.jsonl")) == [
+        "20260101-000000-abhi-the-nomad-marbled.jsonl",
+        "20260102-000000.jsonl",
     ]
 
 

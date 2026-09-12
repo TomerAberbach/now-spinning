@@ -135,7 +135,9 @@ over, so the chain reads in either direction.
 `max_sessions` bounds the directory, pruned at startup and at each new file.
 Unnamed journals go first: a boot that fails before the needle goes down leaves
 one, and a restart loop producing dozens of them would otherwise push every
-named journal out within minutes.
+named journal out within minutes. The open file is never pruned, whatever its
+name: an unlinked file still takes the `journal.split` written to it, and the
+new file's `previous` would name a file that is gone.
 
 ## Levels
 

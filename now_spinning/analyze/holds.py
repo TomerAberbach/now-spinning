@@ -70,7 +70,7 @@ class GapHold:
     def drop(self, *, held: bool = False) -> None:
         """``held`` records that an arbitration decided it."""
         self._held_gap = None
-        journal.write(entries.GapSuppressed(held=held))
+        journal.write(entries.GapDropped(held=held))
 
     async def flush(self, now: float, *, side_ended: bool | None = None) -> None:
         held_gap = self._held_gap
@@ -103,7 +103,7 @@ class RunOutHold:
 
     def drop(self) -> None:
         self._run_out_transition = None
-        journal.write(entries.RunOutSuppressed())
+        journal.write(entries.RunOutDropped())
 
     def take_confirmed(self, now: float) -> StampedTransition | None:
         run_out_transition = self._run_out_transition
