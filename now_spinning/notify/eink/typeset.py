@@ -265,11 +265,12 @@ class Typesetter:
         tracking: float = 0.0,
         max_lines: int = 1,
     ) -> tuple[list[str], FreeTypeFont, int]:
+        """At least one line, so an empty text sets as one empty line."""
         for budget in range(1, max_lines + 1):
             for fraction in sizes:
                 font = self.font(name, fraction)
                 spacing = self._spacing(font, tracking)
-                lines = self.wrap(draw, text, font, max_w, spacing)
+                lines = self.wrap(draw, text, font, max_w, spacing) or [""]
                 widest = max(self.measure(draw, line, font, spacing) for line in lines)
                 # A word too long to break sits alone over the width, so the
                 # line count alone does not prove a fit.

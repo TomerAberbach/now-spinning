@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ...config import DEFAULT_CONFIG_NAME, EinkConfig
-from .panel import GRAY_LEVELS, MID_GRAY, RotatedPanel, WavesharePanel
+from .panel import GRAY_LEVELS, MID_GRAY, open_panel
 from .render import FrameRenderer
 from .screen import CardScreen, TrackProgress
 
@@ -26,8 +26,10 @@ _SELFTEST_CARD_SCREEN = CardScreen(
 def selftest(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     config = _eink_config(args.config, args.driver)
+    if config is None:
+        return 2
 
-    panel = WavesharePanel.open(config.driver)
+    panel = open_panel(config)
     if panel is None:
         print(
             f"Could not open the panel (driver {config.driver}). "
@@ -51,10 +53,7 @@ def selftest(argv: list[str] | None = None) -> int:
             "swapped, flip _GRAY_NEW/_GRAY_OLD in panel.py."
         )
     else:
-        rotated_panel = RotatedPanel(panel, config.rotate)
-        rotated_panel.render_full(
-            _test_frame(config, rotated_panel.width, rotated_panel.height)
-        )
+        panel.render_full(_test_frame(config, panel.width, panel.height))
         panel.sleep()
         print("Drew a test frame — check the panel.")
     print("It stays up until something else draws; --clear blanks it.")
@@ -104,7 +103,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _eink_config(path: str, driver: str | None) -> EinkConfig:
+def _eink_config(path: str, driver: str | None) -> EinkConfig | None:
+    """None where the config file is present and refused."""
+    from pydantic import ValidationError
+
     from ...config import load_config
 
     try:
@@ -112,6 +114,9 @@ def _eink_config(path: str, driver: str | None) -> EinkConfig:
     except FileNotFoundError:
         print(f"No {path}; using default e-ink settings")
         config = EinkConfig()
+    except ValidationError as error:
+        print(f"{path} is invalid:\n{error}")
+        return None
     if driver:
         config = config.model_copy(update={"driver": driver})
     return config

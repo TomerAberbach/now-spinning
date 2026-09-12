@@ -34,6 +34,8 @@ MID_GRAY = _PAPER_LEVEL << _LEVEL_BITS
 
 # One black/white pass leaves a ghost that deepens as the unpowered panel settles.
 _CLEAR_CYCLES = 3
+# Enough passes to lift ghosting the clearing flushes have left behind.
+_DEEP_CLEAN_CYCLES = 8
 
 # The kernel's SPI driver owns the chip select, so the GPIO character device
 # cannot claim it. These tools write the pin registers behind the driver.
@@ -159,6 +161,10 @@ class Panel(ABC):
     @abstractmethod
     def close(self) -> None: ...
 
+    def deep_clean(self) -> None:  # noqa: B027
+        """Flush the ghosting a panel retains. A panel that retains none does
+        nothing."""
+
 
 class RotatedPanel(Panel):
     def __init__(self, panel: Panel, degrees: int):
@@ -188,6 +194,9 @@ class RotatedPanel(Panel):
 
     def close(self) -> None:
         self._panel.close()
+
+    def deep_clean(self) -> None:
+        self._panel.deep_clean()
 
     def _turned(self, image: Image) -> Image:
         return image.rotate(self._degrees, expand=True) if self._degrees else image
@@ -397,5 +406,5 @@ class WavesharePanel(Panel):
             # A flush that raised left the panel powered and the chip select high.
             self.sleep()
 
-    def deep_clean(self, cycles: int = 8) -> None:
-        self._flush(cycles)
+    def deep_clean(self) -> None:
+        self._flush(_DEEP_CLEAN_CYCLES)

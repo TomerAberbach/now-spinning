@@ -37,6 +37,7 @@ from now_spinning.notify.eink.schedule import RefreshPolicy, bar_interval_s
 from now_spinning.notify.eink.screen import (
     BlankScreen,
     CardScreen,
+    Drawable,
     HeldScreen,
     LastTrackLine,
     Screen,
@@ -1702,3 +1703,88 @@ async def test_the_journal_says_a_standing_screen_is_followed_by_a_blank(
         for entry in journaled(journal_file)
         if entry["kind"] == "eink.standing"
     ] == [("status:end_of_side", 60.0)]
+
+
+class FailingPanel(FakePanel):
+    def __init__(self) -> None:
+        super().__init__()
+        self.attempts = 0
+        self.failing = True
+
+    def render_full(self, image: Image) -> None:
+        self.attempts += 1
+        if self.failing:
+            raise OSError("SPI bus is closed")
+        super().render_full(image)
+
+
+async def test_a_failing_panel_is_retried_at_a_bounded_rate_and_journaled_once(
+    journal_file: Path,
+) -> None:
+    panel = FailingPanel()
+    clock = Clock()
+    sink = sink_with(
+        panel,
+        policy=RefreshPolicy(unidentified_grace_s=10, retry_after_failure_s=60),
+        clock=clock,
+    )
+    await show(sink, unidentified_event())
+    clock.advance(10)
+    await sink.step()
+    assert panel.attempts == 1
+
+    await sink.step()
+    await sink.step()
+    assert panel.attempts == 1
+    clock.advance(60)
+    await sink.step()
+
+    assert panel.attempts == 2
+    assert [entry["kind"] for entry in journaled(journal_file)] == [
+        "eink.render_failed"
+    ]
+
+
+async def test_a_panel_that_recovers_is_drawn_on_the_next_event() -> None:
+    panel = FailingPanel()
+    clock = Clock()
+    sink = sink_with(panel, policy=RefreshPolicy(retry_after_failure_s=60), clock=clock)
+
+    await show(sink, needle_dropped())
+    assert sink.showing is None
+    panel.failing = False
+    clock.advance(1)
+    await show(sink, playing_event())
+
+    assert sink.showing == screen(playing_event())
+
+
+async def test_a_standing_suggestion_lets_the_panel_sleep_on_the_grace() -> None:
+    panel = FakePanel()
+    sink = EinkSink(
+        EinkConfig(),
+        panel=panel,
+        policy=RefreshPolicy(sleep_grace_s=0.05, suggestion_hold_s=10),
+    )
+
+    await sink.start()
+    try:
+        await sink.handle(playing_event())
+        await sink.handle(_suggested())
+        assert await _wait(lambda: panel.slept >= 1, timeout=2.0)
+    finally:
+        await sink.stop()
+
+
+@pytest.mark.parametrize(
+    "empty_screen",
+    [
+        replace(card_screen(), next_track=""),
+        StatusScreen(StatusKind.UNIDENTIFIED, LastTrackLine("", "", None)),
+    ],
+    ids=["an empty next track", "an empty last played line"],
+)
+def test_a_screen_with_an_empty_line_still_draws(empty_screen: Drawable) -> None:
+    frame = FrameRenderer(480, 320, config=EinkConfig()).frame(empty_screen)
+
+    assert frame.image.size == (480, 320)

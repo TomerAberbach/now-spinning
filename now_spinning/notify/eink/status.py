@@ -230,7 +230,7 @@ def _draw_tagged(
 def wrapped(
     typesetter: Typesetter, draw: ImageDraw, text: str, font: FreeTypeFont, max_w: float
 ) -> list[str]:
-    lines = typesetter.wrap(draw, text, font, max_w)
+    lines = typesetter.wrap(draw, text, font, max_w) or [""]
     if len(lines) > TAGGED_MAX_LINES:
         lines = lines[:TAGGED_MAX_LINES]
         lines[-1] = typesetter.truncate(draw, lines[-1], font, max_w)

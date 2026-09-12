@@ -36,6 +36,10 @@ class RefreshPolicy:
     suggestion_hold_s: float = 300
     # The manual asks for a refresh at least every 24 h against burn-in.
     anti_burn_in_s: float = 12 * 3600
+    # How long a draw that failed waits before the panel is tried again. A
+    # timer that stays due after a failed draw would otherwise be retried
+    # every turn.
+    retry_after_failure_s: float = 60
 
 
 def bar_advancing(
@@ -142,6 +146,9 @@ class PanelState:
     # Moves on every tick, drawn or not, or a tick that changed nothing visible
     # would leave the worker turning without pause.
     ticked_at: float | None = None
+    # When the last draw failed, None once one has succeeded. Every timed
+    # draw waits a retry interval past it.
+    failed_at: float | None = None
 
     @property
     def showing(self) -> Drawable | None:
@@ -164,7 +171,15 @@ class PanelState:
             deferred=None,
             partials=self.partials + 1 if in_part else 0,
             asleep=False,
+            failed_at=None,
         )
+
+    def after_failure(self, at: float) -> PanelState:
+        return replace(self, failed_at=at)
+
+    @property
+    def failing(self) -> bool:
+        return self.failed_at is not None
 
     def after_skip(self, skipped_refresh: SkippedRefresh) -> PanelState:
         if skipped_refresh.reason is SkipReason.STANDING:
@@ -238,7 +253,22 @@ class PanelState:
         self, now: float, *, policy: RefreshPolicy, config: EinkConfig
     ) -> list[PanelTimer]:
         """In precedence order. The same list gives the turn its job and the
-        worker its wake interval, so the two cannot disagree."""
+        worker its wake interval, so the two cannot disagree. After a failed
+        draw, no draw is due until the retry interval has passed."""
+        timers = self._timers(now, policy, config)
+        if self.failed_at is None:
+            return timers
+        retry_at = self.failed_at + policy.retry_after_failure_s
+        return [
+            replace(timer, at=max(timer.at, retry_at))
+            if isinstance(timer.job, DrawJob)
+            else timer
+            for timer in timers
+        ]
+
+    def _timers(
+        self, now: float, policy: RefreshPolicy, config: EinkConfig
+    ) -> list[PanelTimer]:
         timers: list[PanelTimer] = []
         if (deferred := self.deferred) is not None:
             timers.append(

@@ -99,15 +99,16 @@ class EinkSink(EventSink):
     async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
         panel_is_ours = True
         if self._worker is not None:
-            # Asked to finish rather than cancelled: a refresh under way is
-            # seconds of SPI, and cancelling the await leaves it writing while
-            # the closing flush drives the same bus.
+            # Asked to finish, and cancelled only at the deadline: a refresh
+            # under way is seconds of SPI, and cancelling the await leaves it
+            # writing while the closing flush drives the same bus.
             self._stopping.set()
             self._wake.set()
             try:
                 await asyncio.wait_for(self._worker, deadline_s)
             except TimeoutError:
-                # Still refreshing: the panel keeps whatever that draws.
+                # The worker is cancelled, still refreshing on its thread, so
+                # the panel is left unclosed and keeps whatever that draws.
                 panel_is_ours = False
                 journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
             except Exception:
@@ -160,7 +161,9 @@ class EinkSink(EventSink):
     def _wake_interval(self) -> float | None:
         now = self._clock()
         timers = self._state.timers(now, policy=self._policy, config=self._config)
-        return max(0.0, timers[0].at - now) if timers else None
+        if not timers:
+            return None
+        return max(0.0, min(timer.at for timer in timers) - now)
 
     async def _do(self, job: DrawJob | SleepJob) -> None:
         if isinstance(job, SleepJob):
@@ -194,7 +197,11 @@ class EinkSink(EventSink):
             self._state = state = state.after_paint(screen, at, in_part=in_part)
             self._record(screen, state, at, in_part=in_part, woke=woke, cause=cause)
         except Exception as error:
-            journal.write(entries.EinkRenderFailed.of(error))
+            # Once per streak of failures: a panel that stays broken is
+            # retried at a bounded rate, and the first failure says why.
+            if not self._state.failing:
+                journal.write(entries.EinkRenderFailed.of(error))
+            self._state = self._state.after_failure(self._clock())
 
     async def _drive(self, frame: Frame, refresh: PartialRefresh | FullRefresh) -> bool:
         if isinstance(refresh, PartialRefresh) and frame.strip is not None:

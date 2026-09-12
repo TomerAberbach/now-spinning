@@ -453,3 +453,35 @@ def test_ticks_re_pace_around_partials_already_spent() -> None:
     nearly_spent = interval_for(twenty_minutes_ms, partials=POLICY.max_partials - 5)
 
     assert nearly_spent > unspent
+
+
+def test_after_a_failed_draw_no_draw_is_due_until_the_retry_interval() -> None:
+    grace_s = POLICY.unidentified_grace_s
+    state = (
+        showing(card_screen())
+        .deferring(UNIDENTIFIED_SCREEN, 0.0)
+        .after_failure(grace_s)
+    )
+
+    at_once = state.due(grace_s, policy=POLICY, config=CONFIG)
+    retried = state.due(
+        grace_s + POLICY.retry_after_failure_s, policy=POLICY, config=CONFIG
+    )
+
+    assert at_once is None
+    assert retried is not None and retried.job == DrawJob(
+        UNIDENTIFIED_SCREEN, cause="grace", force=True
+    )
+
+
+def test_a_failed_draw_leaves_the_sleep_where_it_was() -> None:
+    state = showing(NEEDLE_DOWN_SCREEN, at=100.0).after_failure(100.0)
+
+    assert PanelTimer(100.0 + POLICY.sleep_grace_s, SleepJob()) in timers(state)
+
+
+def test_a_draw_that_succeeded_ends_the_failure_streak() -> None:
+    state = showing(NEEDLE_DOWN_SCREEN).after_failure(10.0)
+
+    assert state.failing
+    assert not state.after_paint(NEEDLE_DOWN_SCREEN, 70.0, in_part=False).failing
