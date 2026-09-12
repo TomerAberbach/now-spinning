@@ -797,7 +797,8 @@ class DurationDiscarded(Entry):
     kind = "duration.discarded"
     log_level = logging.DEBUG
     position: str
-    reason: str  # unanchored | no_boundary | not_the_next_track | implausible
+    # unanchored | no_boundary | not_the_next_track | implausible | last_of_side
+    reason: str
     observed_ms: int | None = None
 
     def message(self) -> str:

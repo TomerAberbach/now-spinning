@@ -22,11 +22,23 @@ from .turntable import TurntableState, TurntableTransition
 
 @dataclass(frozen=True)
 class StampedTransition:
+    """``now`` is the time-base moment the transition happened, and what the
+    playhead is read at when the event goes out, however much later that is:
+    a sink dates the track's start from the offset and ``occurred_at``
+    together, and the two must be of one moment."""
+
     transition: TurntableTransition
     now: float
     occurred_at: datetime
     side_ended: bool
     record_ended: bool
+
+
+@dataclass(frozen=True)
+class _Told:
+    release_id: int
+    side: str
+    settled: bool
 
 
 class PlaybackReporter:
@@ -44,8 +56,8 @@ class PlaybackReporter:
         self._playing = False
         # The playhead is reset before the ending goes out, so what the
         # ending is of is remembered here rather than asked for then.
-        self._told: tuple[int, str] | None = None
-        self._side_closed: tuple[int, str] | None = None
+        self._told: _Told | None = None
+        self._side_closed: _Told | None = None
 
     def stamp(self, transition: TurntableTransition, now: float) -> StampedTransition:
         return StampedTransition(
@@ -57,11 +69,9 @@ class PlaybackReporter:
         )
 
     async def report(self, transition: TurntableTransition, now: float) -> None:
-        await self.emit(self.stamp(transition, now), now)
+        await self.emit(self.stamp(transition, now))
 
-    async def emit(self, stamped: StampedTransition, now: float) -> None:
-        """``now`` is when the event goes out, which for a held event is
-        later than the moment ``stamped`` was stamped with."""
+    async def emit(self, stamped: StampedTransition) -> None:
         to_state = stamped.transition.to_state
         occurred_at = stamped.occurred_at
         if to_state is TurntableState.NEEDLE_DOWN:
@@ -70,7 +80,7 @@ class PlaybackReporter:
         elif to_state is TurntableState.PLAYING:
             self._track_open = True
             await self._event_outlet.dispatch(TrackStarted(occurred_at=occurred_at))
-            await self._now_playing_at(occurred_at, now)
+            await self._now_playing_at(occurred_at, stamped.now)
         elif to_state is TurntableState.SILENCE:
             await self._report_track_ended(occurred_at, side_ended=stamped.side_ended)
         elif to_state is TurntableState.RUN_OUT:
@@ -94,7 +104,9 @@ class PlaybackReporter:
         snapshot = self._playhead.current_snapshot(now=now)
         if snapshot is None:
             return
-        self._told = (snapshot.release.discogs_id, snapshot.track.side)
+        self._told = _Told(
+            snapshot.release.discogs_id, snapshot.track.side, snapshot.settled
+        )
         await self._event_outlet.dispatch(
             TrackIdentified(
                 occurred_at=occurred_at, now_playing=snapshot, corrects=corrects
@@ -111,9 +123,9 @@ class PlaybackReporter:
         if closed is None:
             ending = Lifted()
         elif record_ended:
-            ending = RecordEnded(*closed)
+            ending = RecordEnded(closed.release_id, closed.side, settled=closed.settled)
         else:
-            ending = SideEnded(*closed)
+            ending = SideEnded(closed.release_id, closed.side, settled=closed.settled)
         await self._event_outlet.dispatch(
             PlaybackEnded(occurred_at=occurred_at, ending=ending)
         )

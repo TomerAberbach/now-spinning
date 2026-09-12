@@ -150,10 +150,12 @@ when identification gives up they are sent rather than dropped. A fresh quiet
 spell while holding folds into the original held gap, but the arbitrating
 identification keeps its schedule (except for the bounded resume deferral), so a
 very quiet next track can't delay the arbitration indefinitely. An
-identification a held gap interrupted resumes with its attempt count intact once
-the gap proves spurious. Held events don't wait out all of `max_attempts`: after
-three failed attempts they go out anyway, and a later match corrects the track
-with a playing update.
+identification a held gap interrupted resumes with its attempt count intact,
+whether the resume proves the gap spurious or asks the identifier to verify or
+arbitrate. Where it has no attempts left, the identification gives up there, and
+the journal hold settles as unidentified. Held events don't wait out all of
+`max_attempts`: after three failed attempts they go out anyway, and a later
+match corrects the track with a playing update.
 
 Whether a track ending also ends the side is the same **end of side** signal,
 read as the track ends. So a gap that turns out to be the side's last says so
@@ -169,6 +171,11 @@ forgets which record it was. So `playback_ended` says which endings are a flip
 and which are a record finished, and a sink suggesting what to put on next has
 what it needs to tell them apart.
 
+A re-drop from `stopped` is a playback boundary like `idle`, though the
+turntable never passed through it: what goes on next may be another record. So
+`stopped → needle_down` resets the playhead, moves the session's generation, and
+holds the journal for what plays next, as a needle leaving `idle` does.
+
 A `→ run_out` is likewise held ~12 s before announcing: a last track's quiet
 fade can blip into run-out and right back (real blips revert within ~6 s), while
 a genuine run-out persists until the needle lifts. Music returning inside the
@@ -182,13 +189,14 @@ flowchart TD
     HOLD -->|"same track was already playing"| DROP["quiet passage: drop both events"]
     HOLD -->|"different track / started after the gap"| REAL["emit silence + playing<br/>with the fresh playhead"]
     HOLD -->|"identification gives up"| REAL
-    R -->|"past last track"| REID["gap real<br/>emit silence + playing, ask the identifier"]
+    R -->|"past the side's last track"| REID["gap real, playhead stays<br/>emit silence + playing, ask the identifier"]
     R -->|"&lt; 50%"| SAME["gap spurious<br/>drop both events"]
     R -->|"50–95% (ambiguous)"| V["gap spurious, ask the identifier<br/>drop events, once per track"]
     R -->|"≥ 95% of a Discogs duration"| ADV["gap real, advanced<br/>emit silence + playing, no identify"]
     V -->|"identifier says different track"| UPD["emit playing update"]
     V -->|"identifier confirms same"| NONE["no events; further ambiguity free"]
     ADV -->|"next track has no duration"| SEED["one identify to seed the identifier's duration"]
+    ADV --> ANCHOR["next track anchored where<br/>the music came back, before the debounce"]
     ESC["silence escalates to<br/>run_out / stopped / idle"] --> FLUSH["held gap is real:<br/>emit it first"]
 ```
 
@@ -209,7 +217,7 @@ Identification itself ("identify once per track, then track locally"):
       CLIP --> TASK["task: POST to the identifier,<br/>then match the collection"]
       CLIP --> LOOP["the loop keeps measuring<br/>levels, gaps, transitions"]
       TASK --> BACK{"back, on a later step"}
-      BACK -->|"generation moved"| STALE["drop; journal work.stale"]
+      BACK -->|"generation moved"| STALE["drop; journal work.stale<br/>charge the attempt"]
       BACK -->|"deadline passed"| TO["journal work.timed_out<br/>count the attempt, retry"]
       BACK -->|"answer"| GATE["confidence gates → accept → seed → events"]
       LOOP -->|"a gap is held"| CANCEL["cancel it; journal work.stale<br/>charge the attempt; the resume re-schedules"]
@@ -232,11 +240,11 @@ Identification itself ("identify once per track, then track locally"):
   forever without ever reaching the cap.
 
 - Identification is deferred `clip_s` after `playing` so the clip is music, not
-  the needle drop. It gets up to `max_attempts` tries, spaced by growing, capped
-  intervals (~12 s, 30 s, 54 s, 84 s, 120 s, 162 s), with full-ring clips on
-  retries. The attempts span a whole track rather than its first minute: an
-  intro that fails to fingerprint must not cost the track, and later attempts
-  sample past it.
+  the needle drop. It gets up to `max_attempts` tries, each retry waiting half a
+  `clip_s` longer than the last (18, 24, 30, 36 and 42 s at the default 12 s
+  clip, capped at 45 s), with full-ring clips on retries. The attempts span a
+  whole track rather than its first minute: an intro that fails to fingerprint
+  must not cost the track, and later attempts sample past it.
 
 - Audio bound for the identifier is filtered before it is downsampled to 8 kHz.
   Interpolation alone barely attenuates anything above the new Nyquist, so
@@ -272,9 +280,12 @@ Identification itself ("identify once per track, then track locally"):
   identification narrows them: a reading that cannot explain the new track is
   dropped. While more than one remains, a resume asks for an identification
   rather than advancing along a tracklist, since which tracklist to read is the
-  question; after three such boundaries the likeliest is taken as right. Two
-  tracks of *one* record are always one reading, because a title variant ties
-  its base title by design.
+  question; after three such boundaries the likeliest is taken as right. An
+  identification naming the same records again narrows nothing, so the
+  boundaries already spent still count. The journal is named only once one
+  reading remains, because a name guessed from the likeliest is split over by
+  the identification that settles on the other. Two tracks of *one* record are
+  always one reading, because a title variant ties its base title by design.
 
 - The identifier answers with every identification a clip fingerprints as, and
   each is matched against the collection. Its score measures the audio and
@@ -293,7 +304,7 @@ Identification itself ("identify once per track, then track locally"):
   match that jumps backwards or skips ahead is dropped and the local playhead
   stands. A match clearing the full `min_confidence` may fall anywhere (a lift
   and re-drop mid-side), as may any match once nothing is tracked, since the
-  playhead resets at `idle`.
+  playhead resets at `idle` and at a re-drop from `stopped`.
 
 - How well the credits must agree for a weak acceptance depends on whether the
   playhead constrains it. A playhead on the record the match names holds it to
@@ -320,10 +331,12 @@ Identification itself ("identify once per track, then track locally"):
   following one is discarded, because whatever played in between went
   unidentified inside it and the span timed those tracks too. Cached medians
   fill duration-less tracklists on the next play as trusted durations (sides'
-  last tracks are never measured: run-out anchors under-measure fades; a
-  same-track re-seed that moves the start anchor > 10 s distrusts the whole
-  span). `durations-report` lists observations missing from or contradicting
-  Discogs.
+  last tracks are never measured, whatever closes the span: run-out anchors
+  under-measure fades; a same-track re-seed that moves the start anchor > 10 s
+  distrusts the whole span). A local advance stops at the side's last track
+  rather than following the tracklist onto the next side, so the run-out stays
+  detectable and the last track stays unmeasured. `durations-report` lists
+  observations missing from or contradicting Discogs.
 
 - A playhead running `max_overrun_s` past the track's expected end with no gap
   seen means a missed segue: one re-identify per track.
@@ -339,9 +352,12 @@ Identification itself ("identify once per track, then track locally"):
   back is judged and anchored exactly as the first answer would have been: the
   same confidence bars, the same reach from the playhead, and the track's start
   at the moment the clip was taken rather than the step the second look arrived
-  on. The identification is dropped once the session's generation moves: another
-  answer seeded the playhead, or playback returned to idle. An inter-track gap
-  keeps it.
+  on. A second look that finds nothing keeps the identification held for the
+  collection's next move, and while that fetch is still promised a later
+  unmatched answer takes the held one's place rather than being dropped for a
+  request the collection would refuse inside its interval. The identification is
+  dropped once the session's generation moves: another answer seeded the
+  playhead, or playback returned to idle. An inter-track gap keeps it.
 
 - "Nothing matched" and "the service is refusing the client" both arrive as a
   status code in a 200 response, and only the first is a normal part of playing

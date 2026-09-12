@@ -813,12 +813,14 @@ docs/                # everything readme.md's "Docs" section links out to:
   (`analyze/playback_reporter.py`'s `StampedTransition`). A gap is reported once
   a resume settles it, which is seconds to half a minute later, and by then the
   playhead has advanced across the resume and a record that ended has been
-  forgotten. So `reporter.observe` stamps the transition with the calendar
-  instant and the two answers only the tracklist can give, and `reporter.emit`
-  takes that object plus the moment it is going out. The pair is what keeps a
-  timeline built from `occurred_at` right while the progress a sink draws is
-  still current. Don't add a back-dating parameter to `emit`; put the answer on
-  the `StampedTransition`.
+  forgotten. So `reporter.stamp` stamps the transition with the time-base
+  moment, the calendar instant and the two answers only the tracklist can give,
+  and `reporter.emit` takes that object alone and reads the playhead at the
+  stamped moment. A sink dates a track's start from `occurred_at` and the offset
+  together, so the two must be of one moment, and a resume held through an
+  arbitration would otherwise report its start early by the whole hold. Don't
+  add a back-dating parameter to `emit`; put the answer on the
+  `StampedTransition`.
 - **Offloaded work is stamped once, in one place** (`offload.py`). `Offloaded`
   holds a task and the session generation it left under, and `take` answers
   `Answered`, `Stale`, `Failed` or `Dropped`. Staleness is journaled there

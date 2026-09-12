@@ -23,6 +23,7 @@ class SpanDiscardReason(StrEnum):
     NOT_THE_NEXT_TRACK = "not_the_next_track"
     IMPLAUSIBLE = "implausible"
     NO_BOUNDARY = "no_boundary"
+    LAST_OF_SIDE = "last_of_side"
 
 
 @dataclass
@@ -32,6 +33,9 @@ class _TrackSpan:
     started_at: float
     anchored_by_fingerprint: bool
     published_ms: int | None
+    # A side's last track ends in the run-out, whose anchors under-measure
+    # a fade, so its span is never observed however it closes.
+    last_of_side: bool
 
     @property
     def plausible_range_ms(self) -> tuple[int, int]:
@@ -58,6 +62,7 @@ class DurationObserver:
             started_at=now_playing.started_at,
             anchored_by_fingerprint=now_playing.fingerprint_id is not None,
             published_ms=now_playing.track.duration_ms,
+            last_of_side=_last_of_side(now_playing),
         )
 
     def reanchor(self, now_playing: NowPlaying | None) -> None:
@@ -75,6 +80,9 @@ class DurationObserver:
         span = self._span
         self._span = None
         if span is None:
+            return
+        if span.last_of_side:
+            _discarded(span, SpanDiscardReason.LAST_OF_SIDE)
             return
         if not span.anchored_by_fingerprint:
             _discarded(span, SpanDiscardReason.UNANCHORED)
@@ -95,6 +103,11 @@ class DurationObserver:
         span, self._span = self._span, None
         if span is not None:
             _discarded(span, SpanDiscardReason.NO_BOUNDARY)
+
+
+def _last_of_side(now_playing: NowPlaying) -> bool:
+    next_track = now_playing.release.track_after(now_playing.track)
+    return next_track is None or next_track.side != now_playing.track.side
 
 
 def _discarded(

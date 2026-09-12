@@ -183,3 +183,25 @@ def test_a_span_closed_by_a_track_behind_it_is_not_observed() -> None:
     observer.finish_at(210.0, _at(1))
 
     assert collection.observations == []
+
+
+def test_a_side_s_last_track_is_not_observed_however_it_closes() -> None:
+    two_sided = Release(
+        discogs_id=1,
+        title="AlbumSession",
+        artist="Artist",
+        tracks=(*RELEASE.tracks, Track(position="B1", title="Three")),
+    )
+    observer, collection = _observer()
+    observer.start(
+        NowPlaying(
+            release=two_sided,
+            track=two_sided.tracks[1],
+            started_at=10.0,
+            fingerprint_id="x",
+        )
+    )
+
+    observer.finish_at(210.0, two_sided.ref(two_sided.tracks[2]))
+
+    assert collection.observations == []

@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+import json
 from collections.abc import Sequence
 from dataclasses import replace
+from pathlib import Path
 
+from now_spinning import journal
 from now_spinning.analyze.identify_scheduler import (
     GaveUp,
     Identified,
@@ -12,7 +16,7 @@ from now_spinning.analyze.identify_scheduler import (
     ScheduleReason,
     Unidentified,
 )
-from now_spinning.analyze.resolve import Resolution
+from now_spinning.analyze.resolve import Resolution, Resolver
 from now_spinning.audio.clips import Clip
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import TrackRef
@@ -59,8 +63,10 @@ def build_scheduler(
     *,
     reading: Reading | None = None,
     session_generation: SessionGeneration | None = None,
+    resolve: Resolver | None = None,
+    backstop_s: float | None = None,
 ) -> IdentifyScheduler:
-    async def resolve(
+    async def resolve_to_reading(
         identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
     ) -> Resolution | None:
         if reading is None:
@@ -76,8 +82,9 @@ def build_scheduler(
         config.identify,
         identifier or _Identifier(),
         make_clip=make_clip,
-        resolve=resolve,
+        resolve=resolve or resolve_to_reading,
         session_generation=session_generation or SessionGeneration(),
+        **({} if backstop_s is None else {"backstop_s": backstop_s}),
     )
 
 
@@ -242,3 +249,45 @@ async def test_an_interrupted_call_counts_its_attempt() -> None:
 
     assert interrupted_identify is not None
     assert interrupted_identify.attempts == 1
+
+
+async def test_a_fuzzy_match_that_never_returns_is_bounded_like_the_call() -> None:
+    async def resolve_forever(
+        identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
+    ) -> Resolution | None:
+        await asyncio.Event().wait()
+        return None
+
+    scheduler = build_scheduler(resolve=resolve_forever, backstop_s=0.01)
+    await scheduler.submit(100.0, preferred_track_ref=None)
+    await settle(scheduler)
+
+    answer = scheduler.take()
+
+    assert isinstance(answer, Unidentified)
+    assert isinstance(answer.outcome, Unreachable)
+
+
+def _failures(journal_file: Path) -> list[str]:
+    journal.close()
+    return [
+        json.loads(line)["work"]
+        for line in journal_file.read_text().splitlines()
+        if json.loads(line)["kind"] == "work.failed"
+    ]
+
+
+async def test_a_stale_answer_that_raised_is_journaled(journal_file: Path) -> None:
+    class _Exploding(_Identifier):
+        async def identify(self, wav: bytes, /) -> IdentifyOutcome:
+            raise RuntimeError("boom")
+
+    session_generation = SessionGeneration()
+    scheduler = build_scheduler(_Exploding(), session_generation=session_generation)
+    await scheduler.submit(100.0, preferred_track_ref=None)
+    await settle(scheduler)
+    session_generation.bump()
+
+    assert scheduler.take() is None
+
+    assert _failures(journal_file) == ["identify"]

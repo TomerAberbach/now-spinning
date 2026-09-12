@@ -72,7 +72,7 @@ class GapHold:
         self._held_gap = None
         journal.write(entries.GapDropped(held=held))
 
-    async def flush(self, now: float, *, side_ended: bool | None = None) -> None:
+    async def flush(self, *, side_ended: bool | None = None) -> None:
         held_gap = self._held_gap
         if held_gap is None:
             return
@@ -83,9 +83,9 @@ class GapHold:
         stamped = held_gap.stamped
         if side_ended is not None:
             stamped = replace(stamped, side_ended=side_ended)
-        await self._playback_reporter.emit(stamped, now)
+        await self._playback_reporter.emit(stamped)
         if held_gap.resume_transition is not None:
-            await self._playback_reporter.emit(held_gap.resume_transition, now)
+            await self._playback_reporter.emit(held_gap.resume_transition)
 
 
 class RunOutHold:

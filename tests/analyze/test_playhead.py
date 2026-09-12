@@ -3,6 +3,8 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from now_spinning import journal
 from now_spinning.analyze.playhead import (
     GapVerdict,
@@ -411,3 +413,66 @@ def test_readings_nothing_tells_apart_are_given_up_on() -> None:
     playhead.resume(now=880.0)
     assert playhead.settled
     assert playhead.track_ref() is not None
+
+
+def test_a_local_advance_stops_at_the_last_track_of_the_side() -> None:
+    playhead = playhead_on(TWO_SIDED, track_index=2)
+
+    verdict = playhead.resume(now=199.0)
+
+    assert not verdict.advanced
+    assert now_playing_of(playhead).track.position == "A2"
+    assert playhead.at_end_of_side(now=199.0)
+
+
+def test_a_local_advance_anchors_where_the_music_came_back() -> None:
+    playhead = seeded_playhead(track_index=1)
+
+    assert playhead.resume(now=199.0, music_since=197.5).advanced
+
+    assert now_playing_of(playhead).started_at == 197.5
+
+
+@pytest.mark.parametrize(
+    "readings,expected",
+    [(Readings(_at(EP, "A2")), True), (_both(), False)],
+    ids=["one-reading", "two-readings"],
+)
+def test_a_snapshot_says_whether_the_reading_is_settled(
+    readings: Readings, expected: bool
+) -> None:
+    playhead = Playhead()
+    playhead.seed(readings, _identification("Don't You"), now=0.0)
+
+    snapshot = playhead.current_snapshot(now=10.0)
+
+    assert snapshot is not None
+    assert snapshot.settled is expected
+
+
+def test_reseeds_that_narrow_nothing_still_count_toward_giving_up() -> None:
+    playhead = Playhead()
+    playhead.seed(_both(), _identification("Don't You"), now=0.0)
+    for boundary in (220.0, 440.0, 660.0):
+        playhead.resume(now=boundary)
+        playhead.seed(_both(), _identification("Don't You"), now=boundary + 12.0)
+
+    playhead.resume(now=880.0)
+
+    assert playhead.settled
+
+
+def test_a_reseed_that_narrows_the_readings_starts_the_count_over() -> None:
+    playhead = Playhead()
+    playhead.seed(
+        Readings(_at(EP, "A2"), (_at(ALBUM, "B3"), _at(DELUXE, "B3"))),
+        _identification("Don't You"),
+        now=0.0,
+    )
+    for boundary in (220.0, 440.0, 660.0):
+        playhead.resume(now=boundary)
+    playhead.seed(_both(), _identification("Don't You"), now=672.0)
+
+    playhead.resume(now=880.0)
+
+    assert not playhead.settled

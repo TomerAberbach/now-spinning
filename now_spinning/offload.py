@@ -51,6 +51,7 @@ class Offloaded(Generic[_Value]):
 
     def take(self) -> Collected[_Value]:
         if not self._session_generation.still_current(self._stamped):
+            self._journal_error()
             journal.write(entries.WorkStale(work=self._label, reason="generation"))
             return Stale()
         try:
@@ -61,13 +62,20 @@ class Offloaded(Generic[_Value]):
             return Failed(error)
 
     def cancel(self) -> None:
-        if not self._task.done():
-            self._task.cancel()
+        """A task that has already finished holds its error until something
+        reads it, and asyncio warns about one nothing read, so the error is
+        journaled here rather than left to that."""
+        if self._task.done():
+            self._journal_error()
+            return
+        self._task.cancel()
 
     async def wait(self) -> None:
         await asyncio.gather(self._task, return_exceptions=True)
 
-    def error(self) -> BaseException | None:
+    def _journal_error(self) -> None:
         if not self._task.done() or self._task.cancelled():
-            return None
-        return self._task.exception()
+            return
+        error = self._task.exception()
+        if error is not None:
+            journal.write(entries.WorkFailed.of(error, work=self._label))

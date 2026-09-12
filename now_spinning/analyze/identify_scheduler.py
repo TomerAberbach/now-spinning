@@ -38,8 +38,9 @@ _RETRY_MAX_S = 45.0
 _MAX_DEFERRALS = 3
 
 # Not the request's deadline: the identifier bounds its own call. This
-# catches the fuzzy match behind it, which runs on a thread and cannot be
-# interrupted, so nothing else would ever clear the flight.
+# bounds the whole task, so it catches the fuzzy match behind the call,
+# which runs on a thread and cannot be interrupted, and nothing else would
+# ever clear the flight.
 _TASK_BACKSTOP_S = 120.0
 
 
@@ -147,6 +148,7 @@ class IdentifyScheduler:
         make_clip: Callable[[float], Clip],
         resolve: Resolver,
         session_generation: SessionGeneration,
+        backstop_s: float = _TASK_BACKSTOP_S,
     ):
         self._audio_config = audio_config
         self._identify_config = identify_config
@@ -154,6 +156,7 @@ class IdentifyScheduler:
         self._make_clip = make_clip
         self._resolve = resolve
         self._session_generation = session_generation
+        self._backstop_s = backstop_s
         self._pending_identify: PendingIdentify | None = None
         self._in_flight: _InFlight | None = None
 
@@ -206,20 +209,25 @@ class IdentifyScheduler:
         if in_flight is not None:
             await in_flight.offloaded.wait()
 
-    def resume(self, now: float, interrupted_identify: PendingIdentify) -> None:
-        if interrupted_identify.attempts >= self._identify_config.max_attempts:
-            journal.write(
-                entries.IdentifyGaveUp(attempts=interrupted_identify.attempts)
-            )
-            return
+    def resume(
+        self,
+        now: float,
+        interrupted_identify: PendingIdentify,
+        reason: ScheduleReason | PlayheadAsk = ScheduleReason.RESUMED,
+    ) -> GaveUp | None:
+        """Schedules again on the attempts the interrupted identification had
+        left, and answers ``GaveUp`` where it had none."""
+        attempts = interrupted_identify.attempts
+        if attempts >= self._identify_config.max_attempts:
+            journal.write(entries.IdentifyGaveUp(attempts=attempts))
+            return GaveUp(attempts=attempts)
         journal.write(
-            entries.IdentifyScheduled(
-                reason=ScheduleReason.RESUMED, delay_s=self._audio_config.clip_s
-            )
+            entries.IdentifyScheduled(reason=reason, delay_s=self._audio_config.clip_s)
         )
         self._pending_identify = PendingIdentify(
-            due=now + self._audio_config.clip_s, attempts=interrupted_identify.attempts
+            due=now + self._audio_config.clip_s, attempts=attempts
         )
+        return None
 
     def _count_attempt(self, in_flight: _InFlight) -> None:
         if self._pending_identify is not None:
@@ -232,11 +240,6 @@ class IdentifyScheduler:
         if in_flight is None:
             return
         self._in_flight = None
-        # Cancelling a task that has already finished does nothing, so an
-        # error it holds would only ever appear as a stray warning.
-        error = in_flight.offloaded.error()
-        if error is not None:
-            journal.write(entries.WorkFailed.of(error, work="identify"))
         in_flight.offloaded.cancel()
         journal.write(entries.WorkStale(work="identify", reason=reason))
         self._count_attempt(in_flight)
@@ -307,9 +310,14 @@ class IdentifyScheduler:
     async def _ask(
         self, wav: bytes, preferred_track_ref: TrackRef | None
     ) -> tuple[IdentifyOutcome, Resolution | None]:
-        outcome = await asyncio.wait_for(
-            self._identifier.identify(wav), _TASK_BACKSTOP_S
+        return await asyncio.wait_for(
+            self._identify_and_resolve(wav, preferred_track_ref), self._backstop_s
         )
+
+    async def _identify_and_resolve(
+        self, wav: bytes, preferred_track_ref: TrackRef | None
+    ) -> tuple[IdentifyOutcome, Resolution | None]:
+        outcome = await self._identifier.identify(wav)
         if isinstance(outcome, Recognized):
             return outcome, await self._resolve(
                 outcome.identifications, preferred_track_ref
@@ -335,7 +343,7 @@ class IdentifyScheduler:
             case Dropped():
                 return None
             case Failed(error=error):
-                outcome, resolution = _unreachable(error), None
+                outcome, resolution = _unreachable(error, self._backstop_s), None
         return _answer(in_flight, outcome, resolution)
 
     def stop_asking(self) -> None:
@@ -375,9 +383,9 @@ class IdentifyScheduler:
         return Retrying(attempts=attempts, due=due)
 
 
-def _unreachable(error: BaseException) -> Unreachable:
+def _unreachable(error: BaseException, waited_s: float) -> Unreachable:
     if isinstance(error, TimeoutError):
-        journal.write(entries.WorkTimedOut(work="identify", waited_s=_TASK_BACKSTOP_S))
+        journal.write(entries.WorkTimedOut(work="identify", waited_s=waited_s))
         return Unreachable(error="timed out")
     journal.write(entries.WorkFailed.of(error, work="identify"))
     return Unreachable(error=repr(error))

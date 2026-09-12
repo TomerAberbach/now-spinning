@@ -36,7 +36,9 @@ class TrackInfo:
 @dataclass(frozen=True)
 class NowPlayingSnapshot:
     """``fingerprint_id`` is None where the tracklist, not a fingerprint,
-    supplied the track."""
+    supplied the track. ``settled`` is False while another record in the
+    collection could equally be the one playing, so what follows names the
+    likeliest."""
 
     release: ReleaseInfo
     track: TrackInfo
@@ -44,6 +46,7 @@ class NowPlayingSnapshot:
     fingerprint_id: str | None
     match_similarity: float | None
     next_track: TrackInfo | None
+    settled: bool = True
 
     def started_at(self, occurred_at: datetime) -> datetime:
         return occurred_at - timedelta(milliseconds=self.play_offset_ms)
@@ -106,17 +109,25 @@ class Lifted: ...
 
 @dataclass(frozen=True)
 class SideEnded:
+    """``settled`` is False where the record named was the likeliest of
+    several the playhead never told apart."""
+
     release_id: int
     side: str
     fact: Fact | None = None
+    settled: bool = True
 
 
 @dataclass(frozen=True)
 class RecordEnded:
+    """``settled`` is False where the record named was the likeliest of
+    several the playhead never told apart."""
+
     release_id: int
     side: str
     fact: Fact | None = None
     suggestion: SuggestedRelease | None = None
+    settled: bool = True
 
 
 Ending = Lifted | SideEnded | RecordEnded

@@ -15,6 +15,7 @@ from now_spinning.playback import (
     RecordEnded,
     SideEnded,
     TrackEnded,
+    TrackIdentified,
 )
 from tests import fakes
 
@@ -179,7 +180,7 @@ async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> No
     )
 
     playhead.reset()
-    await playback_reporter.emit(stamped, TRACK_ALL_BUT_OVER_S)
+    await playback_reporter.emit(stamped)
 
     assert record_ended(sink) is True
 
@@ -237,3 +238,72 @@ async def test_a_needle_lifted_mid_side_ends_as_a_lift() -> None:
     )
 
     assert ended(sink) == Lifted()
+
+
+async def test_a_held_resume_reports_the_offset_as_of_when_the_music_came_back() -> (
+    None
+):
+    playback_reporter, sink = await reporting_from(FIRST_TRACK)
+    resumed_at = 100.0
+    stamped = playback_reporter.stamp(
+        TurntableTransition(TurntableState.SILENCE, TurntableState.PLAYING), resumed_at
+    )
+
+    await playback_reporter.emit(stamped)
+
+    (identified,) = [e for e in sink.received if isinstance(e, TrackIdentified)]
+    assert identified.now_playing.play_offset_ms == 100_000
+
+
+async def test_a_snapshot_of_an_unsettled_playhead_says_so() -> None:
+    event_dispatcher, sink = fakes.dispatcher_with_sink()
+    playhead = Playhead()
+    twin = Release(discogs_id=2, title="Twin", artist="Artist", tracks=RELEASE.tracks)
+    playhead.seed(
+        Readings(
+            Reading(release=RELEASE, track=FIRST_TRACK, similarity=0.9),
+            (Reading(release=twin, track=twin.tracks[0], similarity=0.9),),
+        ),
+        IDENTIFICATION,
+        now=0.0,
+    )
+    playback_reporter = PlaybackReporter(
+        event_dispatcher, playhead, wall_clock=lambda: datetime.now(UTC)
+    )
+
+    await playback_reporter.report_now_playing(10.0)
+
+    (identified,) = [e for e in sink.received if isinstance(e, TrackIdentified)]
+    assert not identified.now_playing.settled
+
+
+async def test_an_ending_says_whether_the_record_was_settled() -> None:
+    event_dispatcher, sink = fakes.dispatcher_with_sink()
+    playhead = Playhead()
+    twin = Release(discogs_id=2, title="Twin", artist="Artist", tracks=RELEASE.tracks)
+    playhead.seed(
+        Readings(
+            Reading(release=RELEASE, track=LAST_TRACK_OF_SIDE, similarity=0.9),
+            (Reading(release=twin, track=twin.tracks[1], similarity=0.9),),
+        ),
+        IDENTIFICATION,
+        now=0.0,
+    )
+    playback_reporter = PlaybackReporter(
+        event_dispatcher, playhead, wall_clock=lambda: datetime.now(UTC)
+    )
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
+    )
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.PLAYING), 0.0
+    )
+
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
+        TRACK_ALL_BUT_OVER_S,
+    )
+
+    assert ended(sink) == SideEnded(
+        release_id=RELEASE.discogs_id, side="A", settled=False
+    )

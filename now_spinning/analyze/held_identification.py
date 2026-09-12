@@ -39,9 +39,17 @@ class HeldIdentification:
         self._rematch_offloaded: Offloaded[Identified | None] | None = None
 
     def hold(self, answer: Identified, *, preferred_track_ref: TrackRef | None) -> None:
+        """Held against the generation the collection promises to move past.
+
+        Where the collection promises nothing, a fetch already promised for
+        an earlier answer still stands, and the newer answer takes its place
+        against that one. With neither, nothing is held.
+        """
         collection_generation = self._collection.request_additions()
         if collection_generation is None:
-            return
+            if self._held_answer is None:
+                return
+            collection_generation = self._held_answer.collection_generation
         best_identification = answer.identifications[0]
         journal.write(
             entries.CollectionAwaitingNew(
@@ -64,7 +72,9 @@ class HeldIdentification:
             return
         if self._collection.generation == held_answer.collection_generation:
             return
-        self._held_answer = None
+        # Kept while the second look is out: one that finds nothing waits
+        # for the next move rather than costing the answer.
+        held_answer.collection_generation = self._collection.generation
         self._rematch_offloaded = Offloaded(
             asyncio.create_task(self._look_again(held_answer), name="rematch-held"),
             label="held_identification",
@@ -90,11 +100,16 @@ class HeldIdentification:
         self._rematch_offloaded = None
         match rematch_offloaded.take():
             case Answered(value=Identified() as answer):
+                self._held_answer = None
                 return answer
+            case Answered(value=None):
+                return None
             case Failed(error=error):
                 journal.write(entries.WorkFailed.of(error, work="held_identification"))
+                self._held_answer = None
                 return None
             case _:
+                self._held_answer = None
                 return None
 
     async def wait_for_answer(self) -> None:

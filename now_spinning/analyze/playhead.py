@@ -24,7 +24,9 @@ class NowPlaying:
     def duration_ms(self) -> int | None:
         return _duration_in_force(self.track, self.seeded_duration_ms)
 
-    def snapshot(self, *, play_offset_ms: int) -> NowPlayingSnapshot:
+    def snapshot(
+        self, *, play_offset_ms: int, settled: bool = True
+    ) -> NowPlayingSnapshot:
         next_track = self.release.track_after(self.track)
         return NowPlayingSnapshot(
             release=ReleaseInfo(
@@ -40,6 +42,7 @@ class NowPlaying:
             next_track=None
             if next_track is None
             else _track_info(next_track, next_track.duration_ms),
+            settled=settled,
         )
 
 
@@ -104,9 +107,13 @@ class GapVerdict(Enum):
 
 @dataclass(frozen=True)
 class ResumeVerdict:
+    """``settled_readings`` records that this resume gave up telling the
+    readings apart and took the likeliest."""
+
     gap: GapVerdict
     advanced: bool = False
     ask: PlayheadAsk | None = None
+    settled_readings: bool = False
 
 
 @dataclass(frozen=True)
@@ -210,9 +217,13 @@ class _Anchored:
 
 @dataclass(frozen=True)
 class Seeded:
+    """``settled_learned`` records that the seed narrowed several readings
+    to one."""
+
     previous_track_ref: TrackRef | None
     changed: bool
     duration_learned: bool
+    settled_learned: bool
 
 
 class Playhead:
@@ -254,7 +265,9 @@ class Playhead:
         now_playing = self.now_playing
         if now_playing is None:
             return None
-        return now_playing.snapshot(play_offset_ms=self.offset_ms(now=now))
+        return now_playing.snapshot(
+            play_offset_ms=self.offset_ms(now=now), settled=self.settled
+        )
 
     def mark_verified(self, track_ref: TrackRef | None) -> None:
         self._verified_same = track_ref
@@ -310,7 +323,9 @@ class Playhead:
         as the error being measured.
         """
         previous_track_ref = self.track_ref()
+        previous_releases = self._release_ids()
         duration_was_known = self._duration_known()
+        was_settled = self.settled
         narrowed_readings = Readings.of(
             tuple(reading for reading in readings.all if self._reaches(reading))
         )
@@ -324,14 +339,24 @@ class Playhead:
                 for reading in kept_readings.alternatives
             ),
         )
-        self._boundaries = 0
+        # A seed that names the same records again narrows nothing, so the
+        # boundaries spent waiting for one to be ruled out still count.
+        if self._release_ids() != previous_releases:
+            self._boundaries = 0
         self._verified_same = None
         self._journal_seed(self._anchored, silence_window)
         return Seeded(
             previous_track_ref=previous_track_ref,
             changed=self.track_ref() != previous_track_ref,
             duration_learned=not duration_was_known and self._duration_known(),
+            settled_learned=not was_settled and self.settled,
         )
+
+    def _release_ids(self) -> frozenset[int]:
+        anchored = self._anchored
+        if anchored is None:
+            return frozenset()
+        return frozenset(reading.release.discogs_id for reading in anchored.readings)
 
     def _reaches(self, reading: Reading) -> bool:
         anchored = self._anchored
@@ -364,19 +389,29 @@ class Playhead:
         )
         if not self.settled:
             journal.write(
-                entries.PlayheadUnsettled(readings=len(anchored.readings), boundaries=0)
+                entries.PlayheadUnsettled(
+                    readings=len(anchored.readings), boundaries=self._boundaries
+                )
             )
 
-    def resume(self, *, now: float) -> ResumeVerdict:
+    def resume(self, *, now: float, music_since: float | None = None) -> ResumeVerdict:
+        """``music_since`` is where the music that proved the resume began,
+        which is where a local advance anchors the next track. ``now`` is the
+        debounce later, and is what the verdict is judged at."""
         anchored = self._anchored
         if anchored is None:
             return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE)
+        settled_readings = False
         if anchored.alternatives:
             verdict = self._ask_to_narrow(anchored)
             if verdict is not None:
                 return verdict
             anchored = self._stop_narrowing(anchored)
-        return self._advance(anchored, now=now)
+            settled_readings = True
+        verdict = self._advance(
+            anchored, now=now, onset=now if music_since is None else music_since
+        )
+        return replace(verdict, settled_readings=settled_readings)
 
     def _ask_to_narrow(self, anchored: _Anchored) -> ResumeVerdict | None:
         self._boundaries += 1
@@ -395,7 +430,9 @@ class Playhead:
         journal.write(entries.PlayheadSettled())
         return anchored
 
-    def _advance(self, anchored: _Anchored, *, now: float) -> ResumeVerdict:
+    def _advance(
+        self, anchored: _Anchored, *, now: float, onset: float
+    ) -> ResumeVerdict:
         reading = anchored.likeliest
         duration_ms = reading.duration_ms
         if duration_ms is None:
@@ -413,12 +450,14 @@ class Playhead:
             # the playhead on its own.
             return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE)
         next_track = reading.release.track_after(reading.track)
-        if next_track is None:
+        if next_track is None or next_track.side != reading.track.side:
+            # The side's last track: past it is the run-out, and a local
+            # advance across the side would leave the run-out undetectable.
             return ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)
         # A local advance is no identification, so nothing of the track
         # before is carried onto this one.
         self._anchored = _Anchored(
-            started_at=now,
+            started_at=onset,
             fingerprint_id=None,
             likeliest=replace(
                 reading,
