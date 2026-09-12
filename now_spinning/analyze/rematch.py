@@ -25,27 +25,31 @@ collection the inter-track gap that design exists to protect.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .. import journal
-from ..collection.collection import Collection, Readings
+from ..collection.collection import Collection
 from ..collection.release import TrackRef
 from ..generation import SessionGeneration
-from ..identify.identification import Identification
 from ..journal import entries
 from ..offload import Answered, Failed, Offloaded
-from .scheduler import Resolution, Resolve
+from .scheduler import IdentifyAnswer, Resolve
 
 
 @dataclass
 class _Unmatched:
     """An identification awaiting a collection that might yet contain it."""
 
-    idents: tuple[Identification, ...]
+    # The whole answer rather than its candidates: the second look is judged
+    # and anchored like the first, and the moment the clip was taken is on
+    # the answer.
+    answer: IdentifyAnswer
     # The collection generation it failed against. A later one is worth
     # re-matching against.
     collection_generation: int
+    # The session's conclusion about what is playing when it was taken. A
+    # move means the record it was about is over, or something else named it.
+    session_generation: int
     # Where local tracking had the needle when the identification was taken.
     # Read here rather than when the second look goes out, because an
     # ambiguous fingerprint defers to where the needle was for the clip that
@@ -67,59 +71,72 @@ class HeldIdentification:
         self._resolve = resolve
         self._session_generation = generation
         self._held: _Unmatched | None = None
-        self._looking: Offloaded[Resolution | None] | None = None
+        self._looking: Offloaded[IdentifyAnswer | None] | None = None
 
-    def hold(
-        self, idents: Sequence[Identification], prefer: TrackRef | None = None
-    ) -> None:
+    def hold(self, answer: IdentifyAnswer, prefer: TrackRef | None = None) -> None:
         """Keep an identification, and ask for the collection's new additions."""
         collection_generation = self._collection.request_additions()
         if collection_generation is None:
             # Nothing will come of the request. Holding an identification for
             # an answer that is not coming would hold it forever.
             return
-        best = idents[0]
+        best = answer.candidates[0]
         journal.write(
             entries.CollectionAwaitingNew(artist=best.artist, title=best.title)
         )
         self._held = _Unmatched(
-            idents=tuple(idents),
+            answer=answer,
             collection_generation=collection_generation,
+            session_generation=self._session_generation.value,
             prefer=prefer,
         )
 
-    async def poll(self, *, playing: bool) -> None:
+    async def poll(self) -> None:
         """Look again, once the collection has moved and nothing is already out.
 
         Taking the hold clears it either way: a collection that grew has had
-        its chance, and one that stopped playing has lost its claim on the
-        answer.
+        its chance, and a session that has concluded something else about
+        what is playing has no use for the answer.
         """
         held = self._held
         if held is None or self._looking is not None:
             return
-        if not playing:
-            # Whatever was playing is over, so the identification is stale.
+        if not self._session_generation.still_current(held.session_generation):
             self._held = None
             return
         if self._collection.generation == held.collection_generation:
             return
         self._held = None
-        task = asyncio.ensure_future(self._resolve(held.idents, held.prefer))
+        task = asyncio.ensure_future(self._look_again(held))
         task.set_name("rematch-held")
         self._looking = Offloaded(
             task, work="rematch", generation=self._session_generation
         )
 
-    def take(self) -> tuple[Identification, Readings] | None:
-        """What the grown collection made of it, once that has come back."""
+    async def _look_again(self, held: _Unmatched) -> IdentifyAnswer | None:
+        """The held answer, resolved against the collection as it now is."""
+        resolution = await self._resolve(held.answer.candidates, held.prefer)
+        if resolution is None:
+            return None
+        return replace(
+            held.answer,
+            ident=resolution.identification,
+            resolved=resolution.resolved,
+        )
+
+    def take(self) -> IdentifyAnswer | None:
+        """What the grown collection made of it, once that has come back.
+
+        An answer like the one the identifier gave, with what the lookup
+        made of it filled in, so it is weighed and anchored the same way.
+        """
         looking = self._looking
         if looking is None or not looking.done:
             return None
         self._looking = None
         match looking.collect():
-            case Answered(value=Resolution() as resolution):
-                return (resolution.identification, resolution.resolved)
+            case Answered(value=IdentifyAnswer() as answer):
+                return answer
             case Failed(error=error):
                 # A failed match costs one release its name. Left to propagate
                 # it would come out of the analysis loop and take the session

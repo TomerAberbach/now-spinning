@@ -31,7 +31,7 @@ from ..generation import SessionGeneration
 from ..identify.identification import Identification
 from ..journal import entries
 from .acceptance import Accepted, NotInCollection, Rejected, verdict_for
-from .playhead import GapProven, Playhead, QuietWindow, Resume
+from .playhead import GapProven, Playhead, QuietWindow, Resume, Seeded
 from .rematch import HeldIdentification
 from .report import Observation, PlaybackReporter
 from .scheduler import (
@@ -85,23 +85,6 @@ class _HeldGap:
         return interrupted
 
 
-@dataclass(frozen=True)
-class _PlayheadBefore:
-    """Where the playhead stood in the instant before a seed landed.
-
-    An identification that lands on the track the playhead already held can
-    still change what the sinks can do with it, so the track alone doesn't say
-    whether the seed is worth reporting.
-    """
-
-    context: TrackRef | None
-    duration_known: bool
-
-    @classmethod
-    def read(cls, playhead: Playhead) -> Self:
-        return cls(context=playhead.context(), duration_known=playhead.duration_known())
-
-
 class Album:
     def __init__(
         self,
@@ -145,8 +128,8 @@ class Album:
 
     # -- identification -------------------------------------------------------
 
-    async def _accept_identification(self, answer: IdentifyAnswer) -> bool:
-        """Weigh the answer and seed the playhead. Returns success.
+    async def _accept_identification(self, answer: IdentifyAnswer) -> Seeded | None:
+        """Weigh the answer and seed the playhead, if it stands.
 
         Runs on the loop, so everything it consults (the playhead, the held
         gap, the journal's own file) is the session's current state, not its
@@ -164,19 +147,18 @@ class Album:
                 # push the track's start later by the whole round trip and drag
                 # the playhead, the end-of-side signal and every observed
                 # duration along with it.
-                self._accept(readings, ident, answer.measured_at(ident))
-                return True
-            case NotInCollection(candidates=candidates):
+                return self._accept(readings, ident, answer.measured_at(ident))
+            case NotInCollection():
                 # A record bought since startup looks like this. Ask for the
                 # collection's new additions and keep the identification: if
                 # the record turns up, it can be matched without spending
                 # another identify call, while this side is still playing.
-                self._held_identification.hold(candidates, self._preferred_context())
-                return False
+                self._held_identification.hold(answer, self._preferred_context())
+                return None
             case Rejected():
-                return False
+                return None
 
-    def _accept(self, readings: Readings, ident: Identification, now: float) -> None:
+    def _accept(self, readings: Readings, ident: Identification, now: float) -> Seeded:
         """Take the answer, and every record on the shelf it could still be.
 
         The likeliest is what names the journal and what the sinks are told.
@@ -206,7 +188,7 @@ class Album:
                 candidate.release.discogs_id,
                 entries.CollectionRelease(**as_entry(candidate.release)),
             )
-        self._playhead.seed(readings, ident, now=now, quiet=self._last_quiet)
+        seeded = self._playhead.seed(readings, ident, now=now, quiet=self._last_quiet)
         journal.write(
             entries.IdentifyAccepted(
                 release_id=match.release.discogs_id,
@@ -218,26 +200,27 @@ class Album:
                 sample_end_ms=ident.sample_end_ms,
             )
         )
+        return seeded
 
-    async def _settle_seed(self, now: float, before: _PlayheadBefore) -> None:
+    async def _settle_seed(self, now: float, seeded: Seeded) -> None:
         """Settle spans and events for a seed that just landed."""
-        self._note_seed(before.context)
-        if await self._resolve_held_resume(now, before.context):
+        self._note_seed(seeded.previous)
+        if await self._resolve_held_resume(now, seeded.previous):
             return
         # Send a playing update when identification changed what's known:
         # first context after a bare playing event, or a corrected track.
-        if self._playhead.context() != before.context:
+        if seeded.changed:
             # A later answer replacing an earlier conclusion is a correction, not
             # the fulfilment of the TrackStarted that opened this track.
             await self._reporter.report_now_playing(
-                now, corrects=before.context is not None
+                now, corrects=seeded.previous is not None
             )
             return
-        if before.context is not None:
+        if seeded.previous is not None:
             # A verify that confirms the current track is not a change, and
             # further ambiguity on that track won't ask again.
-            self._playhead.mark_verified(before.context)
-        if not before.duration_known and self._playhead.duration_known():
+            self._playhead.mark_verified(seeded.previous)
+        if seeded.duration_learned:
             # The identification supplied a duration the tracklist left blank.
             # The sinks hold the right track and cannot time it: a display's
             # progress bar has nothing to advance for as long as the track
@@ -248,18 +231,20 @@ class Album:
     # -- unrecognized records -------------------------------------------------
 
     async def _apply_new_releases(self, now: float) -> None:
-        """Seed from an identification the grown collection did recognize."""
-        found = self._held_identification.take()
-        if found is None:
+        """Seed from an identification the grown collection did recognize.
+
+        Weighed and anchored exactly as the answer would have been had the
+        collection held the record the first time: the same bars, the same
+        reach, and the track's start at the moment the clip was taken.
+        """
+        answer = self._held_identification.take()
+        if answer is None:
             return
-        ident, readings = found
-        # Read here rather than when the second look went out: the state in
-        # the instant before the seed lands is the only one it can be said to
-        # have changed.
-        before = _PlayheadBefore.read(self._playhead)
-        self._accept(readings, ident, now)
+        seeded = await self._accept_identification(answer)
+        if seeded is None:
+            return
         self._identify.stop_asking()
-        await self._settle_seed(now, before)
+        await self._settle_seed(now, seeded)
 
     # -- observed durations ---------------------------------------------------
 
@@ -283,13 +268,10 @@ class Album:
         answer = self._identify.take()
         if answer is None:
             return
-        # Read here rather than at submit: this is the session's state in the
-        # instant before the seed lands, the only reading against which the
-        # identification can be said to have changed anything.
-        before = _PlayheadBefore.read(self._playhead)
-        if await self._accept_identification(answer):
+        seeded = await self._accept_identification(answer)
+        if seeded is not None:
             self._identify.stop_asking()
-            await self._settle_seed(now, before)
+            await self._settle_seed(now, seeded)
             return
         # A held gap cannot be proven spurious once nothing is coming to
         # prove it with, and emitting a real gap late beats dropping it.
@@ -699,7 +681,7 @@ class Album:
         )
         await self._apply_new_releases(now)
         # Ask a grown collection about an identification it didn't recognize.
-        await self._held_identification.poll(playing=playing)
+        await self._held_identification.poll()
         self._check_overrun(now)
         await self._poll_run_out(now)
         journal.poll(now)

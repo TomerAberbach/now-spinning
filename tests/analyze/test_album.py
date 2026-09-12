@@ -794,6 +794,24 @@ async def test_a_record_the_fetch_turns_up_is_matched_without_identifying_again(
     assert identifier.calls == 1
 
 
+async def test_a_record_the_fetch_turns_up_starts_where_the_clip_was_taken() -> None:
+    """The second look lands long after the clip, and the track's start is
+    measured against the clip rather than against the step the answer landed
+    on, exactly as it would have been had the collection held the record the
+    first time."""
+    collection, identifier = _GrowingCollection(), _CountingIdentifier(IDENT)
+    t = album_over(collection, identifier)
+    await identify_once(t, 0.0)
+    first_time = album_over(FakeCollection(BOUGHT_TODAY), _CountingIdentifier(IDENT))
+    await identify_once(first_time, 0.0)
+
+    collection.finds_the_record(BOUGHT_TODAY)
+    await rematch_at(t, now=5.0)
+
+    assert identifier.calls == 1
+    assert tracked(t).started_at == tracked(first_time).started_at
+
+
 async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
     collection = _GrowingCollection()
     t = album_over(collection, _CountingIdentifier(IDENT))
@@ -807,11 +825,13 @@ async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
 
 
 async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
+    """The record it was about is off the platter, so a collection that
+    grows into it afterwards has nothing to name."""
     collection = _GrowingCollection()
     t = album_over(collection, _CountingIdentifier(IDENT))
     await identify_once(t, 0.0)
 
-    t.machine.state = TurntableState.IDLE
+    await transition_at(t, TurntableState.PLAYING, TurntableState.IDLE, now=3.0)
     collection.finds_the_record(BOUGHT_TODAY)
     await rematch_at(t, now=5.0)
 

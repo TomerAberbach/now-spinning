@@ -320,6 +320,22 @@ class _Anchored:
         )
 
 
+@dataclass(frozen=True)
+class Seeded:
+    """What a seed changed.
+
+    ``previous`` is the track the playhead held in the instant before, and
+    ``changed`` whether the seed moved it off that track. ``duration_learned``
+    is whether the seed supplied a duration the track lacked: a seed onto
+    the track already held can still change what a sink can do with it, so
+    the track alone does not say whether the seed is worth reporting.
+    """
+
+    previous: TrackRef | None
+    changed: bool
+    duration_learned: bool
+
+
 class Playhead:
     """Where the needle is, as everything above the tracklist asks it.
 
@@ -465,7 +481,7 @@ class Playhead:
         *,
         now: float,
         quiet: QuietWindow | None = None,
-    ) -> None:
+    ) -> Seeded:
         """Take an identification as the anchor, keeping every reading it
         could still be.
 
@@ -477,7 +493,12 @@ class Playhead:
 
         ``quiet`` is the stretch the music just resumed from, where there is
         one, which the anchor is measured against rather than moved by.
+
+        Returns what the seed changed, read here against the instant before
+        it landed rather than by a caller remembering to look first.
         """
+        previous = self.context()
+        duration_was_known = self.duration_known()
         narrowed = Readings.of(
             tuple(match for match in readings.all if self._reaches(match))
         )
@@ -500,6 +521,11 @@ class Playhead:
         # The caller marks the new one verified where this answer confirmed it.
         self._verified_same = None
         self._journal_seed(self._anchored, quiet)
+        return Seeded(
+            previous=previous,
+            changed=self.context() != previous,
+            duration_learned=not duration_was_known and self.duration_known(),
+        )
 
     def _reaches(self, match: Match) -> bool:
         """Whether any reading could have got the needle to ``match``."""
