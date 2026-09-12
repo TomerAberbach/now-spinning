@@ -217,7 +217,9 @@ def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
                 (
                     None
                     if play_next is None
-                    else PlayNext(artist=play_next.artist, title=play_next.title)
+                    else PlayNext(
+                        artist=play_next.release.artist, title=play_next.release.title
+                    )
                 ),
                 _text(fact),
             )
@@ -265,21 +267,17 @@ def signature(screen: Screen) -> tuple[Screen, str | None]:
 
 
 def _card(np: NowPlayingSnapshot) -> Card:
-    side = np.side
+    track = np.track
     return Card(
-        title=np.track_title,
-        artist=np.artist or None,
-        album=np.release_title or None,
-        side=side,
-        # A tracklist numbered straight through rather than by side carries no
-        # side letter, and the header is then the number alone — it must not
-        # stand in for a side the track never had.
-        number=np.track_position.removeprefix(side)
-        or (str(np.track_index) if np.track_index else ""),
-        progress=Progress(np.play_offset_ms, np.duration_ms)
-        if np.duration_ms
+        title=track.title,
+        artist=np.release.artist or None,
+        album=np.release.title or None,
+        side=track.side,
+        number=track.number,
+        progress=Progress(np.play_offset_ms, track.duration_ms)
+        if track.duration_ms
         else None,
-        up_next=_up_next(np, side),
+        up_next=_up_next(np, track.side),
     )
 
 
@@ -292,13 +290,13 @@ def _up_next(np: NowPlayingSnapshot, side: str) -> str | None:
     nxt = np.next_track
     if nxt is None or (nxt.side or side) != side:
         return None
-    return nxt.track_title
+    return nxt.title
 
 
 def last_played(now_playing: NowPlayingSnapshot) -> LastPlayed:
     """What a status screen names as the track before it."""
     return LastPlayed(
-        position=now_playing.track_position,
-        title=now_playing.track_title,
-        artist=now_playing.artist or None,
+        position=now_playing.track.position,
+        title=now_playing.track.title,
+        artist=now_playing.release.artist or None,
     )

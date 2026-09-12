@@ -23,10 +23,12 @@ from ..journal import entries
 from ..playback import (
     Ending,
     Lifted,
+    NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
     RecordEnded,
     SideEnded,
+    Suggested,
     TrackEnded,
     TrackIdentified,
 )
@@ -36,7 +38,7 @@ from .sinks import STOP_DEADLINE_S, EventSink
 def _event_object(event: PlaybackEvent) -> dict[str, Any]:
     body: dict[str, Any] = {"type": event.type}
     if isinstance(event, TrackIdentified):
-        body |= asdict(event.now_playing)
+        body |= _now_playing_object(event.now_playing)
         if event.corrects:
             # This is a different track than the track_started before it, at a
             # start time in the past: a segue, or an arbitration that came back
@@ -49,6 +51,47 @@ def _event_object(event: PlaybackEvent) -> dict[str, Any]:
     return body
 
 
+def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
+    """The track context flattened to the wire, in the documented shape."""
+    release, track, nxt = now_playing.release, now_playing.track, now_playing.next_track
+    return {
+        "artist": release.artist,
+        "release_title": release.title,
+        "discogs_release_id": release.discogs_id,
+        "side": track.side,
+        "track_position": track.position,
+        "track_index": track.index,
+        "track_title": track.title,
+        "play_offset_ms": now_playing.play_offset_ms,
+        "duration_ms": track.duration_ms,
+        "fingerprint_id": now_playing.fingerprint_id,
+        "match_similarity": now_playing.match_similarity,
+        "cover_image": release.cover_image,
+        "next_track": (
+            None
+            if nxt is None
+            else {
+                "side": nxt.side,
+                "track_position": nxt.position,
+                "track_index": nxt.index,
+                "track_title": nxt.title,
+                "duration_ms": nxt.duration_ms,
+            }
+        ),
+    }
+
+
+def _play_next_object(play_next: Suggested) -> dict[str, Any]:
+    release = play_next.release
+    return {
+        "artist": release.artist,
+        "title": release.title,
+        "discogs_release_id": release.discogs_id,
+        "cover_image": release.cover_image,
+        "shared": play_next.shared,
+    }
+
+
 def _ending_object(ending: Ending) -> dict[str, Any]:
     """A playback ending flattened to the wire: flags and optional objects."""
     body: dict[str, Any] = {}
@@ -58,7 +101,7 @@ def _ending_object(ending: Ending) -> dict[str, Any]:
             # the one a receiver counts as a record played and not a flip.
             body["record_ended"] = True
             if play_next is not None:
-                body["play_next"] = asdict(play_next)
+                body["play_next"] = _play_next_object(play_next)
         case SideEnded(fact=fact):
             pass
         case Lifted():

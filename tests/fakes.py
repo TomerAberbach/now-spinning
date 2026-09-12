@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
@@ -92,6 +92,46 @@ def clip_of(wav: bytes = b"wav") -> Clip:
 def dispatcher_with_sink() -> tuple[EventDispatcher, FakeSink]:
     sink = FakeSink()
     return EventDispatcher([sink]), sink
+
+
+_RELEASE_OVERRIDES = {"artist": "artist", "release_title": "title"}
+_TRACK_OVERRIDES = {
+    "side": "side",
+    "track_position": "position",
+    "track_index": "index",
+    "track_title": "title",
+    "duration_ms": "duration_ms",
+}
+
+
+def snapshot_with(snapshot: NowPlayingSnapshot, **overrides: Any) -> NowPlayingSnapshot:
+    """``snapshot`` with ``overrides`` applied, each to the part that holds it.
+
+    Keyed by the flat names a test reads naturally (``track_title``,
+    ``release_title``), routed to the release, the track or the snapshot.
+    """
+    release = replace(
+        snapshot.release,
+        **{
+            _RELEASE_OVERRIDES[k]: v
+            for k, v in overrides.items()
+            if k in _RELEASE_OVERRIDES
+        },
+    )
+    track = replace(
+        snapshot.track,
+        **{
+            _TRACK_OVERRIDES[k]: v
+            for k, v in overrides.items()
+            if k in _TRACK_OVERRIDES
+        },
+    )
+    rest = {
+        k: v
+        for k, v in overrides.items()
+        if k not in _RELEASE_OVERRIDES and k not in _TRACK_OVERRIDES
+    }
+    return replace(snapshot, release=release, track=track, **rest)
 
 
 def now_playing_of(sink: FakeSink, index: int) -> NowPlayingSnapshot:

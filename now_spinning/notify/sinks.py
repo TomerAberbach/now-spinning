@@ -209,8 +209,8 @@ class EventDispatcher(EventOutlet):
             entries.EventDispatched(
                 event=event.type,
                 at=event.occurred_at.isoformat(),
-                track_position=now_playing.track_position if now_playing else None,
-                track_title=now_playing.track_title if now_playing else None,
+                track_position=now_playing.track.position if now_playing else None,
+                track_title=now_playing.track.title if now_playing else None,
                 side_ended=event.side_ended if isinstance(event, TrackEnded) else None,
                 corrects=identified.corrects if identified else None,
                 **_ending_fields(ending),
@@ -242,7 +242,7 @@ def _ending_fields(ending: Ending | None) -> dict[str, Any]:
             return {
                 "record_ended": True,
                 "play_next_release_id": (
-                    play_next.discogs_release_id if play_next else None
+                    play_next.release.discogs_id if play_next else None
                 ),
                 "fact_shape": fact.shape if fact else None,
             }

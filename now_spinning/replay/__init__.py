@@ -221,8 +221,8 @@ class CapturingSink(EventSink):
     async def handle(self, event: PlaybackEvent) -> None:
         entry = {"t": round(self._clock["now"], 1), "event": event.type}
         if isinstance(event, TrackIdentified):
-            entry["track"] = event.now_playing.track_position
-            entry["title"] = event.now_playing.track_title
+            entry["track"] = event.now_playing.track.position
+            entry["title"] = event.now_playing.track.title
         if getattr(event, "corrects", False):
             entry["corrects"] = True
         if getattr(event, "side_ended", False):

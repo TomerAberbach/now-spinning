@@ -28,7 +28,7 @@ from ..collection.release import Release
 from ..config import RecommendConfig
 from ..history import suggestions
 from ..journal import entries
-from ..playback import Suggested
+from ..playback import ReleaseInfo, Suggested
 
 
 class Recommender(ABC):
@@ -83,10 +83,12 @@ class HistoryRecommender(Recommender):
             )
         )
         return Suggested(
-            artist=release.artist,
-            title=release.title,
-            discogs_release_id=release.discogs_id,
-            cover_image=release.cover_image,
+            release=ReleaseInfo(
+                discogs_id=release.discogs_id,
+                artist=release.artist,
+                title=release.title,
+                cover_image=release.cover_image,
+            ),
             shared=suggestion.shared,
         )
 

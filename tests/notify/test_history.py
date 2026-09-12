@@ -13,9 +13,11 @@ from now_spinning.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackStarted,
+    ReleaseInfo,
     SideEnded,
     TrackEnded,
     TrackIdentified,
+    TrackInfo,
     TrackStarted,
 )
 
@@ -36,18 +38,22 @@ def snapshot(
     duration_ms: int | None = 380_000,
 ) -> NowPlayingSnapshot:
     return NowPlayingSnapshot(
-        artist="Talk Talk",
-        release_title="Spirit of Eden",
-        discogs_release_id=12345,
-        side="A",
-        track_position=position,
-        track_index=track_index,
-        track_title=title,
+        release=ReleaseInfo(
+            discogs_id=12345,
+            artist="Talk Talk",
+            title="Spirit of Eden",
+            cover_image=None,
+        ),
+        track=TrackInfo(
+            side="A",
+            position=position,
+            index=track_index,
+            title=title,
+            duration_ms=duration_ms,
+        ),
         play_offset_ms=play_offset_ms,
-        duration_ms=duration_ms,
         fingerprint_id=fingerprint,
         match_similarity=94.0,
-        cover_image=None,
         next_track=None,
     )
 

@@ -37,7 +37,7 @@ from ..collection.collection import Match, Readings
 from ..collection.release import Release, Track, TrackRef
 from ..identify.identification import Identification
 from ..journal import entries
-from ..playback import NowPlayingSnapshot, UpNext
+from ..playback import NowPlayingSnapshot, ReleaseInfo, TrackInfo
 
 
 @dataclass(frozen=True)
@@ -67,30 +67,28 @@ class NowPlaying:
         """A frozen view of this context at one playhead moment."""
         nxt = self.release.track_after(self.track)
         return NowPlayingSnapshot(
-            artist=self.release.artist,
-            release_title=self.release.title,
-            discogs_release_id=self.release.discogs_id,
-            side=self.track.side,
-            track_position=self.track.position,
-            track_index=self.track.index,
-            track_title=self.track.title,
+            release=ReleaseInfo(
+                discogs_id=self.release.discogs_id,
+                artist=self.release.artist,
+                title=self.release.title,
+                cover_image=self.release.cover_image,
+            ),
+            track=_track_info(self.track),
             play_offset_ms=play_offset_ms,
-            duration_ms=self.track.duration_ms,
             fingerprint_id=self.fingerprint_id,
             match_similarity=self.match_similarity,
-            cover_image=self.release.cover_image,
-            next_track=(
-                UpNext(
-                    side=nxt.side,
-                    track_position=nxt.position,
-                    track_index=nxt.index,
-                    track_title=nxt.title,
-                    duration_ms=nxt.duration_ms,
-                )
-                if nxt is not None
-                else None
-            ),
+            next_track=None if nxt is None else _track_info(nxt),
         )
+
+
+def _track_info(track: Track) -> TrackInfo:
+    return TrackInfo(
+        side=track.side,
+        position=track.position,
+        index=track.index,
+        title=track.title,
+        duration_ms=track.duration_ms,
+    )
 
 
 # Treat a resume before this fraction of the current track's expected duration

@@ -14,31 +14,25 @@ from now_spinning.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     RecordEnded,
+    ReleaseInfo,
     SideEnded,
     Suggested,
     TrackIdentified,
-    UpNext,
+    TrackInfo,
 )
 
 TRACK_CONTEXT = NowPlayingSnapshot(
-    artist="Chet Baker",
-    release_title="Chet Baker Sings",
-    discogs_release_id=1,
-    side="A",
-    track_position="A4",
-    track_index=4,
-    track_title="Let's Get Lost",
+    release=ReleaseInfo(
+        discogs_id=1, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
+    ),
+    track=TrackInfo(
+        side="A", position="A4", index=4, title="Let's Get Lost", duration_ms=210_000
+    ),
     play_offset_ms=15_000,
-    duration_ms=210_000,
     fingerprint_id="acr-1",
     match_similarity=92.0,
-    cover_image=None,
-    next_track=UpNext(
-        side="A",
-        track_position="A5",
-        track_index=5,
-        track_title="Daybreak",
-        duration_ms=None,
+    next_track=TrackInfo(
+        side="A", position="A5", index=5, title="Daybreak", duration_ms=None
     ),
 )
 # The documented wire format, in full: every snapshot field lands in the
@@ -141,10 +135,12 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
             occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
             ending=RecordEnded(
                 play_next=Suggested(
-                    artist="Chet Baker",
-                    title="Chet Baker Sings",
-                    discogs_release_id=2,
-                    cover_image=None,
+                    release=ReleaseInfo(
+                        discogs_id=2,
+                        artist="Chet Baker",
+                        title="Chet Baker Sings",
+                        cover_image=None,
+                    ),
                     shared=("Cool Jazz", "Jazz"),
                 ),
             ),

@@ -19,7 +19,6 @@ one would only prove the layout survives text nobody will ever play.
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from dataclasses import replace
 from datetime import UTC, datetime
 from random import Random
 from typing import Any, cast
@@ -46,14 +45,15 @@ from now_spinning.playback import (
     PlaybackEvent,
     PlaybackStarted,
     RecordEnded,
+    ReleaseInfo,
     SideEnded,
     Suggested,
     TrackEnded,
     TrackIdentified,
+    TrackInfo,
     TrackStarted,
-    UpNext,
 )
-from tests import goldens
+from tests import fakes, goldens
 from tests.paths import EXAMPLES
 
 _W, _H = 960, 680
@@ -77,32 +77,31 @@ def _track(
     title: str,
     duration_ms: int | None,
     *,
-    next_track: UpNext | None = None,
+    next_track: TrackInfo | None = None,
     play_offset_ms: int = 0,
 ) -> NowPlayingSnapshot:
     return NowPlayingSnapshot(
-        artist=artist,
-        release_title=album,
-        discogs_release_id=1,
-        side=position[:1] if position[:1].isalpha() else "",
-        track_position=position,
-        track_index=index,
-        track_title=title,
+        release=ReleaseInfo(discogs_id=1, artist=artist, title=album, cover_image=None),
+        track=TrackInfo(
+            side=position[:1] if position[:1].isalpha() else "",
+            position=position,
+            index=index,
+            title=title,
+            duration_ms=duration_ms,
+        ),
         play_offset_ms=play_offset_ms,
-        duration_ms=duration_ms,
         fingerprint_id=None,
         match_similarity=None,
-        cover_image=None,
         next_track=next_track,
     )
 
 
-def _up_next(position: str, index: int, title: str, duration_ms: int) -> UpNext:
-    return UpNext(
+def _up_next(position: str, index: int, title: str, duration_ms: int) -> TrackInfo:
+    return TrackInfo(
         side=position[:1] if position[:1].isalpha() else "",
-        track_position=position,
-        track_index=index,
-        track_title=title,
+        position=position,
+        index=index,
+        title=title,
         duration_ms=duration_ms,
     )
 
@@ -284,7 +283,8 @@ class _LongestVerb:
 
 def _playing(track: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
     return TrackIdentified(
-        occurred_at=datetime.now(UTC), now_playing=replace(track, **overrides)
+        occurred_at=datetime.now(UTC),
+        now_playing=fakes.snapshot_with(track, **overrides),
     )
 
 
@@ -308,10 +308,9 @@ def _play_next(artist: str, title: str, fact: str | None = None) -> PlaybackEnde
         occurred_at=datetime.now(UTC),
         ending=RecordEnded(
             play_next=Suggested(
-                artist=artist,
-                title=title,
-                discogs_release_id=1,
-                cover_image=None,
+                release=ReleaseInfo(
+                    discogs_id=1, artist=artist, title=title, cover_image=None
+                ),
                 shared=("Cool Jazz",),
             ),
             fact=None
@@ -478,6 +477,6 @@ def test_labels_are_unique() -> None:
 def test_the_straining_releases_are_still_the_long_ones() -> None:
     # Each case is named for the strain it puts on the layout; a release swapped
     # for a shorter one would leave the name describing a screen it no longer is.
-    assert len(_KARN_EVIL.release_title) > len(_COURT_LP) > len(_VANGUARD)
-    assert len(_CHEEK.artist) > len(_FLY_ME.artist) > len(_EVANS)
-    assert len(_BLACK_HAWK.track_title) > len(_COURT.track_title)
+    assert len(_KARN_EVIL.release.title) > len(_COURT_LP) > len(_VANGUARD)
+    assert len(_CHEEK.release.artist) > len(_FLY_ME.release.artist) > len(_EVANS)
+    assert len(_BLACK_HAWK.track.title) > len(_COURT.track.title)

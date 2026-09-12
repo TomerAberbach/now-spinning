@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from .. import journal, thread
@@ -72,14 +72,14 @@ class Identity:
     @staticmethod
     def of(snapshot: NowPlayingSnapshot) -> Identity:
         return Identity(
-            release_id=snapshot.discogs_release_id,
-            artist=snapshot.artist,
-            release_title=snapshot.release_title,
-            side=snapshot.side,
-            position=snapshot.track_position,
-            index=snapshot.track_index,
-            title=snapshot.track_title,
-            duration_ms=snapshot.duration_ms,
+            release_id=snapshot.release.discogs_id,
+            artist=snapshot.release.artist,
+            release_title=snapshot.release.title,
+            side=snapshot.track.side,
+            position=snapshot.track.position,
+            index=snapshot.track.index,
+            title=snapshot.track.title,
+            duration_ms=snapshot.track.duration_ms,
             fingerprint=snapshot.fingerprint_id is not None,
             match_similarity=snapshot.match_similarity,
         )
@@ -321,14 +321,8 @@ class Ledger:
 
 
 def _anchor(event: TrackIdentified) -> datetime:
-    """When the identified track started.
-
-    The playhead's offset is measured against the track, so subtracting it
-    from the moment the event went out lands on the track's start. Taking
-    the event's own moment instead would push every start later by however
-    long the identification took to come back.
-    """
-    return event.occurred_at - timedelta(milliseconds=event.now_playing.play_offset_ms)
+    """When the identified track started."""
+    return event.now_playing.started_at(event.occurred_at)
 
 
 def _start_of(listen: Listen, event: TrackIdentified, identity: Identity) -> datetime:

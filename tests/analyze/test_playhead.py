@@ -329,7 +329,7 @@ def test_two_readings_are_unsettled_and_answer_as_the_likeliest() -> None:
     assert playhead.context() == EP.ref(EP.tracks[1])
     snapshot = playhead.current_snapshot(now=0.0)
     assert snapshot is not None
-    assert snapshot.discogs_release_id == EP.discogs_id
+    assert snapshot.release.discogs_id == EP.discogs_id
 
 
 # The same album pressed across another side, which is what makes the two

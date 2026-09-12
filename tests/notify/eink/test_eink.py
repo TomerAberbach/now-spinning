@@ -67,36 +67,34 @@ from now_spinning.playback import (
     PlaybackEvent,
     PlaybackStarted,
     RecordEnded,
+    ReleaseInfo,
     SideEnded,
     Suggested,
     TrackEnded,
     TrackIdentified,
+    TrackInfo,
     TrackStarted,
-    UpNext,
 )
+from tests import fakes
 
 pytest.importorskip("PIL")
 
-UP_NEXT = UpNext(
-    side="A",
-    track_position="A3",
-    track_index=3,
-    track_title="My Man's Gone Now",
-    duration_ms=380_000,
+UP_NEXT = TrackInfo(
+    side="A", position="A3", index=3, title="My Man's Gone Now", duration_ms=380_000
 )
 PLAYING_CONTEXT = NowPlayingSnapshot(
-    artist="Bill Evans",
-    release_title="Sunday at the Village Vanguard",
-    discogs_release_id=1,
-    side="A",
-    track_position="A2",
-    track_index=2,
-    track_title="Gloria's Step",
+    release=ReleaseInfo(
+        discogs_id=1,
+        artist="Bill Evans",
+        title="Sunday at the Village Vanguard",
+        cover_image=None,
+    ),
+    track=TrackInfo(
+        side="A", position="A2", index=2, title="Gloria's Step", duration_ms=360_000
+    ),
     play_offset_ms=90_000,
-    duration_ms=360_000,
     fingerprint_id=None,
     match_similarity=None,
-    cover_image=None,
     next_track=UP_NEXT,
 )
 
@@ -104,7 +102,7 @@ PLAYING_CONTEXT = NowPlayingSnapshot(
 def playing_event(**overrides: Any) -> TrackIdentified:
     return TrackIdentified(
         occurred_at=datetime.now(UTC),
-        now_playing=replace(PLAYING_CONTEXT, **overrides),
+        now_playing=fakes.snapshot_with(PLAYING_CONTEXT, **overrides),
     )
 
 
@@ -356,7 +354,7 @@ def test_no_field_can_overrun_the_margin(field: str) -> None:
     # The artist is letter-spaced, so measuring it as a plain string
     # under-reads its width and it used to run off the panel.
     long = "Nick Cave and the Bad Seeds featuring the London Session Orchestra"
-    value = replace(UP_NEXT, track_title=long)
+    value = replace(UP_NEXT, title=long)
     image = (
         Renderer(960, 680, config=EinkConfig())
         .frame(card(**{field: long if field != "next_track" else value}))
@@ -1756,10 +1754,12 @@ def _suggested() -> PlaybackEnded:
         occurred_at=datetime.now(UTC),
         ending=RecordEnded(
             play_next=Suggested(
-                artist="Chet Baker",
-                title="Chet Baker Sings",
-                discogs_release_id=2,
-                cover_image=None,
+                release=ReleaseInfo(
+                    discogs_id=2,
+                    artist="Chet Baker",
+                    title="Chet Baker Sings",
+                    cover_image=None,
+                ),
                 shared=("Cool Jazz",),
             ),
         ),

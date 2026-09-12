@@ -13,8 +13,10 @@ from now_spinning.playback import (
     PlaybackEvent,
     PlaybackStarted,
     RecordEnded,
+    ReleaseInfo,
     Suggested,
     TrackIdentified,
+    TrackInfo,
     TrackStarted,
 )
 
@@ -110,18 +112,22 @@ def _identified(*, corrects: bool) -> TrackIdentified:
     return TrackIdentified(
         occurred_at=datetime.now(UTC),
         now_playing=NowPlayingSnapshot(
-            artist="Bill Evans",
-            release_title="Sunday at the Village Vanguard",
-            discogs_release_id=1,
-            side="A",
-            track_position="A2",
-            track_index=2,
-            track_title="Gloria's Step",
+            release=ReleaseInfo(
+                discogs_id=1,
+                artist="Bill Evans",
+                title="Sunday at the Village Vanguard",
+                cover_image=None,
+            ),
+            track=TrackInfo(
+                side="A",
+                position="A2",
+                index=2,
+                title="Gloria's Step",
+                duration_ms=360_000,
+            ),
             play_offset_ms=0,
-            duration_ms=360_000,
             fingerprint_id="x",
             match_similarity=1.0,
-            cover_image=None,
             next_track=None,
         ),
         corrects=corrects,
@@ -162,10 +168,12 @@ async def test_the_journal_says_what_a_playback_ending_carried(
             occurred_at=at,
             ending=RecordEnded(
                 play_next=Suggested(
-                    artist="Chet Baker",
-                    title="Chet Baker Sings",
-                    discogs_release_id=2,
-                    cover_image=None,
+                    release=ReleaseInfo(
+                        discogs_id=2,
+                        artist="Chet Baker",
+                        title="Chet Baker Sings",
+                        cover_image=None,
+                    ),
                     shared=(),
                 ),
                 fact=Fact(

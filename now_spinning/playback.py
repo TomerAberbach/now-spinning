@@ -25,19 +25,43 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import ClassVar
 
 
 @dataclass(frozen=True)
-class UpNext:
-    """The track the tracklist says follows the current one."""
+class ReleaseInfo:
+    """The record, as a sink names it."""
+
+    discogs_id: int
+    artist: str
+    title: str
+    cover_image: str | None
+
+
+@dataclass(frozen=True)
+class TrackInfo:
+    """One track of the record, as a sink names it.
+
+    ``side`` is empty for a tracklist numbered straight through rather than
+    by side, and ``duration_ms`` None where the release publishes none and
+    nothing has been observed.
+    """
 
     side: str
-    track_position: str
-    track_index: int
-    track_title: str
+    position: str
+    index: int
+    title: str
     duration_ms: int | None
+
+    @property
+    def number(self) -> str:
+        """The position without its side letter, or the index where the
+        tracklist has no side to strip. It must not stand in for a side the
+        track never had."""
+        return self.position.removeprefix(self.side) or (
+            str(self.index) if self.index else ""
+        )
 
 
 @dataclass(frozen=True)
@@ -45,22 +69,25 @@ class NowPlayingSnapshot:
     """The resolved music context at one playhead moment.
 
     ``fingerprint_id`` is None when the tracklist, not a fingerprint,
-    supplied the track.
+    supplied the track. ``next_track`` is the track the tracklist says
+    follows, on whichever side it is.
     """
 
-    artist: str
-    release_title: str
-    discogs_release_id: int
-    side: str
-    track_position: str
-    track_index: int
-    track_title: str
+    release: ReleaseInfo
+    track: TrackInfo
     play_offset_ms: int
-    duration_ms: int | None
     fingerprint_id: str | None
     match_similarity: float | None
-    cover_image: str | None
-    next_track: UpNext | None
+    next_track: TrackInfo | None
+
+    def started_at(self, at: datetime) -> datetime:
+        """When the track started, given that the snapshot was taken at ``at``.
+
+        The offset is measured against the track, so subtracting it from the
+        moment lands on the track's start. Taking the moment itself would
+        push every start later by however long the identification took.
+        """
+        return at - timedelta(milliseconds=self.play_offset_ms)
 
 
 @dataclass(frozen=True)
@@ -129,10 +156,7 @@ class Suggested:
     and is empty for one suggested on the history alone.
     """
 
-    artist: str
-    title: str
-    discogs_release_id: int
-    cover_image: str | None
+    release: ReleaseInfo
     shared: tuple[str, ...]
 
 

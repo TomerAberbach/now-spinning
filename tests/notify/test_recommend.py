@@ -9,7 +9,7 @@ from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import RecommendConfig
 from now_spinning.notify.recommend import HistoryRecommender
-from now_spinning.playback import Suggested
+from now_spinning.playback import ReleaseInfo, Suggested
 
 AT = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
 
@@ -61,10 +61,12 @@ async def test_a_finished_record_is_answered_with_one_like_it(tmp_path: Path) ->
     suggested = await recommender.suggest(JAZZ.discogs_id, AT)
 
     assert suggested == Suggested(
-        artist="Chet Baker",
-        title="Chet Baker Sings",
-        discogs_release_id=MORE_JAZZ.discogs_id,
-        cover_image=None,
+        release=ReleaseInfo(
+            discogs_id=MORE_JAZZ.discogs_id,
+            artist="Chet Baker",
+            title="Chet Baker Sings",
+            cover_image=None,
+        ),
         shared=("Jazz", "Modal"),
     )
 
@@ -75,7 +77,7 @@ async def test_the_record_that_just_played_is_not_the_answer(tmp_path: Path) -> 
     suggested = await recommender.suggest(JAZZ.discogs_id, AT)
 
     assert suggested is not None
-    assert suggested.discogs_release_id == MORE_JAZZ.discogs_id
+    assert suggested.release.discogs_id == MORE_JAZZ.discogs_id
 
 
 async def test_a_shelf_of_one_record_has_nothing_to_say(tmp_path: Path) -> None:
@@ -124,5 +126,5 @@ async def test_a_record_suggested_and_declined_is_not_suggested_again(
     second = await recommender.suggest(JAZZ.discogs_id, AT)
 
     assert first is not None and second is not None
-    assert first.discogs_release_id == MORE_JAZZ.discogs_id
-    assert second.discogs_release_id == ROCK.discogs_id
+    assert first.release.discogs_id == MORE_JAZZ.discogs_id
+    assert second.release.discogs_id == ROCK.discogs_id

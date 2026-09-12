@@ -151,8 +151,8 @@ class PlaybackReporter:
         snapshot = self._playhead.current_snapshot(now=now)
         if snapshot is None:
             return
-        self._release_id = snapshot.discogs_release_id
-        self._side = snapshot.side
+        self._release_id = snapshot.release.discogs_id
+        self._side = snapshot.track.side
         await self._events.dispatch(
             TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
         )

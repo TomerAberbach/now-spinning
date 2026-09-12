@@ -170,7 +170,7 @@ async def test_real_gap_advancing_track_emits_gap_then_playing() -> None:
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert now_playing_of(t.sink, 2).track_title == "Two"
+    assert now_playing_of(t.sink, 2).track.title == "Two"
 
 
 async def test_overrun_with_no_gap_triggers_one_reidentify() -> None:
@@ -337,7 +337,7 @@ async def test_identified_duration_on_the_tracked_track_reaches_the_sinks() -> N
     await poll_identify(t, now=215.0)
 
     assert [kind for kind, _ in t.sink.sent] == ["track_identified"]
-    assert now_playing_of(t.sink, 0).duration_ms == 180_000
+    assert now_playing_of(t.sink, 0).track.duration_ms == 180_000
     event = t.sink.received[0]
     assert isinstance(event, TrackIdentified)
     # The track is the one the advance already reported, so this fulfils it.
@@ -557,7 +557,7 @@ async def test_contextless_gap_dropped_when_identified_track_predates_it() -> No
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_identified"]
-    assert now_playing_of(t.sink, 0).track_title == "One"
+    assert now_playing_of(t.sink, 0).track.title == "One"
 
 
 async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -> None:
@@ -570,7 +570,7 @@ async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert now_playing_of(t.sink, 2).track_title == "One"
+    assert now_playing_of(t.sink, 2).track.title == "One"
 
 
 async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience() -> None:
@@ -635,7 +635,7 @@ async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found() -> Non
 
     states = [kind for kind, _ in t.sink.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
-    assert now_playing_of(t.sink, 2).track_title == "Two"
+    assert now_playing_of(t.sink, 2).track.title == "Two"
 
 
 async def test_spurious_gap_resumes_the_paused_identify_with_remaining_attempts() -> (

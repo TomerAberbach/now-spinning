@@ -14,6 +14,7 @@ from now_spinning.playback import (
     PlaybackEnded,
     PlaybackStarted,
     RecordEnded,
+    ReleaseInfo,
     SideEnded,
     Suggested,
 )
@@ -36,10 +37,9 @@ class ScriptedRecommender(Recommender):
 
 
 PLAY_NEXT = Suggested(
-    artist="Chet Baker",
-    title="Chet Baker Sings",
-    discogs_release_id=2,
-    cover_image=None,
+    release=ReleaseInfo(
+        discogs_id=2, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
+    ),
     shared=("Jazz",),
 )
 
