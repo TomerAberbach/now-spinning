@@ -500,3 +500,64 @@ def test_only_a_transition_into_playing_carries_where_the_music_began() -> None:
         (TurntableState.STOPPED, False),
         (TurntableState.IDLE, False),
     ]
+
+
+def test_a_deadband_gap_right_after_a_resume_is_still_a_gap() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+
+    # The music ends on the block that confirms the resume, so the deadband
+    # rule has only that block's moment to measure absence from.
+    order = drive(rig, [(MUSIC, 1.6, False), (LEAD_IN, 60.0, False)])
+
+    assert order == [TurntableState.PLAYING, TurntableState.SILENCE]
+
+
+def test_a_lifted_needle_is_judged_over_a_whole_window() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+
+    # One block at the floor right after the window restarts at
+    # min_idle_silence_s is not a lifted needle.
+    order = drive(
+        rig,
+        [(SURFACE, 8.2, False), (SILENCE, 0.1, False), (SURFACE, 10.0, False)],
+    )
+
+    assert order == []
+    assert rig.state is TurntableState.SILENCE
+
+
+def test_music_over_a_rejected_signal_is_debounced_once() -> None:
+    rig = TurntableRig(TurntableConfig())
+
+    transitions = drive_transitions(rig, [(LEAD_IN, 40.0, False), (MUSIC, 5.0, False)])
+
+    playing = [t for t in transitions if t.to_state is TurntableState.PLAYING]
+    assert len(playing) == 1
+    assert playing[0].music_since == pytest.approx(40.0)
+
+
+def test_a_record_played_over_a_rejected_signal_clears_the_rejection() -> None:
+    rig = TurntableRig(TurntableConfig())
+
+    # The run-out settles to idle on its last quiet block, so no quiet block
+    # reaches idle before the next lead-in.
+    order = drive(
+        rig,
+        [
+            (LEAD_IN, 40.0, False),
+            (MUSIC, 5.0, False),
+            (SURFACE, 7.0, True),
+            (SILENCE, 7.1, True),
+            (LEAD_IN, 2.0, False),
+        ],
+    )
+
+    assert order == [
+        TurntableState.NEEDLE_DOWN,
+        TurntableState.IDLE,
+        TurntableState.NEEDLE_DOWN,
+        TurntableState.PLAYING,
+        TurntableState.RUN_OUT,
+        TurntableState.IDLE,
+        TurntableState.NEEDLE_DOWN,
+    ]

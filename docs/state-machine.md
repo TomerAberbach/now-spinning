@@ -76,7 +76,7 @@ stateDiagram-v2
     playing --> stopped: end of side + true silence ≥ min_idle_silence_s + musicish ≤ 20%
     silence --> playing: sustained music (1) — next track or quiet passage over
     silence --> run_out: end of side + quiet ≥ min_run_out_silence_s + noisy ≥ 50%
-    silence --> stopped: quiet ≥ min_idle_silence_s + true silence
+    silence --> stopped: min_idle_silence_s window < 50% noisy
     run_out --> playing: sustained music (unexpected — re-evaluate)
     run_out --> idle: min_idle_silence_s window ≤ 20% noisy
     stopped --> needle_down: signal ≥ min_needle_down_signal_s
@@ -85,7 +85,9 @@ stateDiagram-v2
 
 **(1) Sustained music**: music blocks persisting `min_playing_music_s`, where
 dips shorter than `max_music_dropout_s` don't restart the clock. A needle-drop
-thump or a lone crackle never reads as playback.
+thump or a lone crackle never reads as playback. The music that gets a rejected
+signal out of `idle` is the same clock `needle_down` finishes, so the debounce
+is paid once.
 
 **(2) Gap detection** while `playing`, three rules:
 
@@ -105,7 +107,9 @@ while the orchestra is still playing.
 level and left only when that level changes, so an unchanging input holds them
 for as long as it lasts. Each has a `max_` back to `idle`. Because `idle`
 records what it gave up on until the input goes quiet, the same noise raises one
-transition rather than one every time the bound is reached.
+transition rather than one every time the bound is reached. Entering `idle` any
+other way forgets it, so a record played over the hum leaves the next lead-in on
+the signal rule.
 
 | State         | Longest it may last        | What it catches                                                                                                 | What gets out of `idle` afterwards                                                                |
 | ------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
