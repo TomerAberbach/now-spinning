@@ -172,23 +172,9 @@ def _ranked(
     query: Query,
     preferred_track_ref: TrackRef | None,
 ) -> tuple[Reading, ...]:
-    duration_ms = query.duration_ms
-    # A blank duration is unmeasured rather than distant, so a duration ranks
-    # only where every reading has one.
-    timed = [
-        (reading, track_ms)
-        for reading in readings
-        if (track_ms := reading.track.duration_ms) is not None
-    ]
-    if duration_ms and len(timed) == len(readings):
-        close = [
-            (reading, track_ms)
-            for reading, track_ms in timed
-            if abs(track_ms - duration_ms) <= _DURATION_AGREEMENT_MS
-        ]
-        if close:
-            by_duration = sorted(close, key=lambda pair: abs(pair[1] - duration_ms))
-            return tuple(reading for reading, _ in by_duration)
+    """Duration agreement rules readings out and orders what agrees, then
+    ``preferred_track_ref`` and position order what duration left tied, and
+    each release keeps its first."""
     ordered_readings = sorted(readings, key=_position_key)
     if preferred_track_ref is not None:
         ordered_readings.sort(
@@ -196,7 +182,31 @@ def _ranked(
                 reading.release.ref(reading.track) != preferred_track_ref
             )
         )
-    return _one_per_release(ordered_readings)
+    return _one_per_release(_by_duration(ordered_readings, query.duration_ms))
+
+
+def _by_duration(
+    ordered_readings: list[Reading], duration_ms: int | None
+) -> list[Reading]:
+    # A blank duration is unmeasured rather than distant, so a duration ranks
+    # only where every reading has one.
+    timed = [
+        (reading, track_ms)
+        for reading in ordered_readings
+        if (track_ms := reading.track.duration_ms) is not None
+    ]
+    if not duration_ms or len(timed) != len(ordered_readings):
+        return ordered_readings
+    close = [
+        (reading, track_ms)
+        for reading, track_ms in timed
+        if abs(track_ms - duration_ms) <= _DURATION_AGREEMENT_MS
+    ]
+    if not close:
+        return ordered_readings
+    # A stable sort, so what duration ties keeps its order.
+    by_duration = sorted(close, key=lambda pair: abs(pair[1] - duration_ms))
+    return [reading for reading, _ in by_duration]
 
 
 def _one_per_release(ordered_readings: list[Reading]) -> tuple[Reading, ...]:

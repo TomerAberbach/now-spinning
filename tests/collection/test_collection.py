@@ -519,6 +519,55 @@ def test_two_tracks_of_one_record_are_one_reading() -> None:
     assert [reading.track.position for reading in readings] == ["A1"]
 
 
+def test_two_timed_tracks_of_one_record_are_one_reading() -> None:
+    sunshower_collection = InMemoryCollection(
+        [
+            Release(
+                discogs_id=10,
+                title="Sunshower",
+                artist="A Band",
+                tracks=(
+                    Track("A1", "Summer With You", 200_000),
+                    Track("B1", "Summer With You (Live)", 205_000),
+                ),
+            )
+        ]
+    )
+
+    readings = sunshower_collection.find(
+        Query(artist="A Band", title="Summer With You", duration_ms=201_000), 0.8
+    )
+
+    assert [
+        (reading.release.discogs_id, reading.track.position) for reading in readings
+    ]
+    assert [reading.track.position for reading in readings] == ["A1"]
+
+
+def test_the_tracking_context_orders_what_duration_ties() -> None:
+    collection = InMemoryCollection(
+        [
+            Release(
+                discogs_id=10,
+                title="Sunshower",
+                artist="A Band",
+                tracks=(
+                    Track("A1", "Summer With You", 200_000),
+                    Track("B1", "Summer With You (Live)", 200_000),
+                ),
+            )
+        ]
+    )
+
+    readings = collection.find(
+        Query(artist="A Band", title="Summer With You", duration_ms=201_000),
+        0.8,
+        preferred_track_ref=_at(collection, "B1"),
+    )
+
+    assert [reading.track.position for reading in readings] == ["B1"]
+
+
 def test_a_match_needing_the_qualifier_dropped_says_so() -> None:
     collection = InMemoryCollection(
         [
