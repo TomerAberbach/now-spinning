@@ -19,8 +19,8 @@ from .history import History
 # enough to say nothing about a Sunday morning.
 _HOUR_WINDOW = 3
 
-# Ratings run 1 to 5 and about half the shelf has none. Ranking the unrated
-# last would bury half the shelf under every 1-star record.
+# Ratings run 1 to 5 and about half the collection has none. Ranking the
+# unrated last would bury half the collection under every 1-star record.
 _UNRATED = 3.5
 
 

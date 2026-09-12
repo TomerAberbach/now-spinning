@@ -31,33 +31,46 @@ def play_count(context: FactContext) -> str | None:
     return f"Played {_times(release_plays.plays)} since {window}"
 
 
+# The play that just ended is not in the history while the side is being
+# spoken about, and the plays of earlier sides tonight are cut, so the gap
+# just closed runs from the last play watched to ``now``.
 def return_after_a_gap(context: FactContext) -> str | None:
     release_plays = context.watched()
-    if release_plays is None or release_plays.plays < 2:
+    now = context.now
+    if release_plays is None or now is None or release_plays.plays == 0:
         return None
-    earlier, later = release_plays.at[-2], release_plays.at[-1]
-    if (later - earlier).days < _MIN_GAP_DAYS:
+    last = release_plays.last_at
+    if (now - last).days < _MIN_GAP_DAYS:
         return None
-    return f"First time in {_months(earlier, later)} months"
+    return f"Back on after {_months(last, now)} months; last played {last:%B %Y}"
 
 
 def longest_gap(context: FactContext) -> str | None:
     release_plays = context.watched()
     window = context.window
-    if release_plays is None or window is None or release_plays.plays < _MIN_PLAYBACKS:
+    now = context.now
+    if release_plays is None or window is None or now is None:
         return None
-    gaps = [
+    if release_plays.plays < 2:
+        return None
+    earlier_gaps = [
         (later - earlier).days
         for earlier, later in zip(release_plays.at, release_plays.at[1:], strict=False)
     ]
-    if gaps[-1] < max(gaps[:-1], default=0) or gaps[-1] < _MIN_GAP_DAYS:
+    just_closed = (now - release_plays.last_at).days
+    if just_closed < max(earlier_gaps) or just_closed < _MIN_GAP_DAYS:
         return None
     return f"The longest this has sat unplayed since {window}"
 
 
 def time_of_day(context: FactContext) -> str | None:
     release_plays = context.watched()
-    if release_plays is None or release_plays.plays < _MIN_TIME_OF_DAY_PLAYBACKS:
+    window = context.window
+    if (
+        release_plays is None
+        or window is None
+        or release_plays.plays < _MIN_TIME_OF_DAY_PLAYBACKS
+    ):
         return None
     mornings = sum(1 for at in release_plays.at if context.local(at).hour < 12)
     for count, half in (
@@ -65,7 +78,10 @@ def time_of_day(context: FactContext) -> str | None:
         (release_plays.plays - mornings, "after noon"),
     ):
         if count / release_plays.plays >= _MIN_HALF_SHARE:
-            return f"{count} of its {release_plays.plays} recorded plays started {half}"
+            return (
+                f"{count} of its {release_plays.plays} plays since {window} "
+                f"started {half}"
+            )
     return None
 
 
@@ -83,10 +99,15 @@ def most_played(context: FactContext) -> str | None:
 
 
 def milestone(context: FactContext) -> str | None:
-    sides = context.sides_watched
-    if sides == 0 or sides % _MILESTONE_EVERY:
+    window = context.window
+    if window is None:
         return None
-    return f"The {sides}th side this turntable has played"
+    # The side that just ended is written after the fact is chosen, so it is
+    # counted here.
+    sides = context.sides_watched + 1
+    if sides % _MILESTONE_EVERY:
+        return None
+    return f"The {sides}th side since {window}"
 
 
 def tenure(context: FactContext) -> str | None:
@@ -103,7 +124,7 @@ def tenure(context: FactContext) -> str | None:
     )
 
 
-# The rarities are estimates: no archive with months in it has been measured
+# The rarities are estimates: no history with months in it has been measured
 # yet.
 SHAPES = (
     FactShape("play_count", FactGroup.HISTORY, rarity=0.7, find=play_count),

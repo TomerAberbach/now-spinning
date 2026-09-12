@@ -45,6 +45,12 @@ the window it was measured over: "Played nine times since March 2024", not
 history younger than a month names the day it began rather than the month, which
 would claim the weeks before it.
 
+A gap is measured from the last play the history holds to the moment the side
+ended. The play in progress is written after the fact is chosen, and the sides
+of it already played tonight are cut, so the last play in the history is the one
+before tonight's. A milestone counts the side that just ended for the same
+reason.
+
 **No verdict on a measurement.** A fact states what was measured. A threshold
 written into a sentence would be wrong for every record it was not tuned on.
 
@@ -128,11 +134,11 @@ A `FactContext` is the record, the side that ended and the collection, plus
 `geography` (where the companies the record names are, and where the turntable
 is, or `None` where no location is configured) and what the history has watched:
 `plays` (what the history saw of each record, by release id), `began_at` (when
-it started watching), `now` (when the side ended, which the play still going and
-the window's width are measured against) and `zone` (the clock in the room, for
-a shape that says "after noon"). A shape reads only those, and never a history
-or a file, so `scripts/facts.py` can build one from a collection cache and a
-history directory.
+it started watching), `now` (when the side ended, which the play still going,
+the gap just closed and the window's width are measured against) and `zone` (the
+clock in the room, for a shape that says "after noon"). A shape reads only
+those, and never a history or a file, so `scripts/facts.py` can build one from a
+collection cache and a history directory.
 
 Two rules. Its "fires when" has to be checkable, so a fact that would be false
 is never built rather than being built and filtered. And it has to fit two

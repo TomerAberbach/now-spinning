@@ -136,18 +136,21 @@ BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
 TWO_SIDES = [("A1", "One", 300), ("B1", "Two", 300)]
 
 
-def watched(**sides: tuple[datetime, ...]) -> FactContext:
+def watched(
+    *, now: datetime | None = None, **sides: tuple[datetime, ...]
+) -> FactContext:
     every = tuple(sorted(at for moments in sides.values() for at in moments))
     return FactContext(
         release(1, tracks=TWO_SIDES),
         "A",
-        plays={1: ReleasePlays(at=every, sides=dict(sides))},
+        plays={1: ReleasePlays(at=every, sides=dict(sides), last_ended_at=every[-1])},
         began_at=BEGAN,
+        now=now,
     )
 
 
 def test_a_side_that_has_not_come_round_in_months_says_when_it_last_did() -> None:
-    context = watched(A=(BEGAN + timedelta(days=400),), B=(BEGAN + timedelta(days=10),))
+    context = watched(B=(BEGAN + timedelta(days=10),), now=BEGAN + timedelta(days=400))
 
     text = side_gone_cold(context)
 
@@ -155,7 +158,16 @@ def test_a_side_that_has_not_come_round_in_months_says_when_it_last_did() -> Non
 
 
 def test_a_side_played_last_month_has_not_gone_cold() -> None:
-    context = watched(A=(BEGAN + timedelta(days=40),), B=(BEGAN + timedelta(days=20),))
+    context = watched(B=(BEGAN + timedelta(days=20),), now=BEGAN + timedelta(days=40))
+
+    assert side_gone_cold(context) is None
+
+
+def test_a_side_already_played_tonight_out_of_order_has_come_round() -> None:
+    tonight = BEGAN + timedelta(days=400)
+    context = watched(
+        B=(BEGAN + timedelta(days=10), tonight), now=tonight + timedelta(minutes=30)
+    )
 
     assert side_gone_cold(context) is None
 

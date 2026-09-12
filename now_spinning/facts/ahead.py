@@ -35,18 +35,20 @@ def _side_history(
 
 
 def side_gone_cold(context: FactContext) -> str | None:
-    seen = _side_history(context)
-    if seen is None:
+    after = context.next_side
+    release_plays = context.plays.get(context.release.discogs_id)
+    now = context.now
+    if after is None or release_plays is None or now is None:
         return None
-    here, ahead = seen
-    if not here or not ahead:
+    # Read uncut, so a side already played tonight, out of order, counts as
+    # come round.
+    ahead = release_plays.on_side(after)
+    if not ahead:
         return None
-    months = (here[-1] - ahead[-1]).days / DAYS_PER_MONTH
+    months = (now - ahead[-1]).days / DAYS_PER_MONTH
     if months < _COLD_MONTHS:
         return None
-    return f"Side {context.next_side} has not come round since " + ahead[-1].strftime(
-        "%B %Y"
-    )
+    return f"Side {after} has not come round since {ahead[-1]:%B %Y}"
 
 
 def side_imbalance(context: FactContext) -> str | None:

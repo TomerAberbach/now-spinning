@@ -87,40 +87,56 @@ def test_a_history_that_began_nowhere_names_no_window_and_no_count() -> None:
     assert play_count(seen(release(1), "A", history)) is None
 
 
-def test_a_return_after_months_is_measured_between_two_watched_plays() -> None:
-    history = watched(r1=ReleasePlays(at=(at(0), at(420))))
+def test_a_return_after_months_is_measured_from_the_last_play_to_tonight() -> None:
+    history = watched(r1=ReleasePlays(at=(at(0),)))
 
-    text = return_after_a_gap(seen(release(1), "A", history))
+    text = return_after_a_gap(seen(release(1), "A", history, now=at(420)))
 
-    assert text == "First time in 13 months"
+    assert text == "Back on after 13 months; last played March 2024"
 
 
 def test_a_return_after_ninety_days_is_a_return_after_two_months() -> None:
-    history = watched(r1=ReleasePlays(at=(at(0), at(90))))
+    history = watched(r1=ReleasePlays(at=(at(0),)))
 
-    assert return_after_a_gap(seen(release(1), "A", history)) == (
-        "First time in 2 months"
+    assert return_after_a_gap(seen(release(1), "A", history, now=at(90))) == (
+        "Back on after 2 months; last played March 2024"
     )
 
 
 def test_a_record_played_last_week_has_not_been_away() -> None:
-    history = watched(r1=ReleasePlays(at=(at(0), at(7))))
+    history = watched(r1=ReleasePlays(at=(at(0),)))
 
-    assert return_after_a_gap(seen(release(1), "A", history)) is None
+    assert return_after_a_gap(seen(release(1), "A", history, now=at(7))) is None
 
 
-def test_the_longest_gap_is_named_only_when_this_gap_is_it() -> None:
-    history = watched(r1=ReleasePlays(at=(at(0), at(100), at(500))))
+def test_the_sides_played_earlier_tonight_are_not_the_last_play() -> None:
+    history = watched(
+        r1=ReleasePlays(at=(at(0), at(420)), last_ended_at=at(420, hour=21))
+    )
 
-    text = longest_gap(seen(release(1), "A", history))
+    text = return_after_a_gap(seen(release(1), "A", history, now=at(420, hour=21)))
+
+    assert text == "Back on after 13 months; last played March 2024"
+
+
+def test_the_longest_gap_is_named_only_when_the_gap_just_closed_is_it() -> None:
+    history = watched(r1=ReleasePlays(at=(at(0), at(100))))
+
+    text = longest_gap(seen(release(1), "A", history, now=at(500)))
 
     assert text == "The longest this has sat unplayed since March 2024"
 
 
 def test_a_gap_shorter_than_an_earlier_one_is_not_the_longest() -> None:
-    history = watched(r1=ReleasePlays(at=(at(0), at(400), at(500))))
+    history = watched(r1=ReleasePlays(at=(at(0), at(400))))
 
-    assert longest_gap(seen(release(1), "A", history)) is None
+    assert longest_gap(seen(release(1), "A", history, now=at(500))) is None
+
+
+def test_a_gap_is_measured_to_tonight_rather_than_between_past_plays() -> None:
+    history = watched(r1=ReleasePlays(at=(at(0), at(400))))
+
+    assert longest_gap(seen(release(1), "A", history, now=at(407))) is None
 
 
 def test_a_record_played_mostly_in_the_morning_says_so_of_its_recorded_plays() -> None:
@@ -129,7 +145,7 @@ def test_a_record_played_mostly_in_the_morning_says_so_of_its_recorded_plays() -
 
     text = time_of_day(seen(release(1), "A", history))
 
-    assert text == "4 of its 5 recorded plays started before noon"
+    assert text == "4 of its 5 plays since March 2024 started before noon"
 
 
 def test_noon_is_the_listeners_and_not_the_one_the_history_stamps_with() -> None:
@@ -139,7 +155,7 @@ def test_noon_is_the_listeners_and_not_the_one_the_history_stamps_with() -> None
 
     text = time_of_day(seen(release(1), "A", history, zone=zone))
 
-    assert text == "4 of its 4 recorded plays started after noon"
+    assert text == "4 of its 4 plays since March 2024 started after noon"
 
 
 def test_a_record_played_at_all_hours_says_nothing_about_the_clock() -> None:
@@ -174,16 +190,16 @@ def sides(count: int) -> ReleasePlays:
     return ReleasePlays(at=moments, sides={"A": moments})
 
 
-def test_a_round_number_of_sides_is_a_milestone() -> None:
-    history = watched(r1=sides(10))
+def test_the_side_that_just_ended_makes_a_round_number_a_milestone() -> None:
+    history = watched(r1=sides(9))
 
     text = milestone(seen(release(1), "A", history))
 
-    assert text == "The 10th side this turntable has played"
+    assert text == "The 10th side since March 2024"
 
 
 def test_a_count_between_milestones_is_not_one() -> None:
-    history = watched(r1=sides(11))
+    history = watched(r1=sides(10))
 
     assert milestone(seen(release(1), "A", history)) is None
 
@@ -192,11 +208,11 @@ def test_a_milestone_counts_sides_rather_than_plays() -> None:
     release_plays = ReleasePlays(
         at=(at(0), at(1)), sides={"A": (at(0), at(1)), "B": (at(0), at(1))}
     )
-    history = watched(r1=release_plays, r2=sides(6))
+    history = watched(r1=release_plays, r2=sides(5))
 
     text = milestone(seen(release(1), "A", history))
 
-    assert text == "The 10th side this turntable has played"
+    assert text == "The 10th side since March 2024"
 
 
 def test_owning_it_and_playing_it_are_two_windows_with_two_dates() -> None:

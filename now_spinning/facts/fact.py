@@ -62,7 +62,7 @@ class FactContext:
         release_plays = self.plays.get(self.release.discogs_id)
         if release_plays is None or self.now is None:
             return release_plays
-        # The sides already played tonight are in the archive by now, and a
+        # The sides already played tonight are in the history by now, and a
         # count taken over them tells the listener what they just heard.
         return release_plays.before(self.now)
 
