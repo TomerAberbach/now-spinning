@@ -33,7 +33,12 @@ from PIL.Image import Image
 from now_spinning.analyze.turntable import TurntableState
 from now_spinning.config import EinkConfig
 from now_spinning.notify.eink.render import Renderer
-from now_spinning.notify.eink.screen import Held, screen_for
+from now_spinning.notify.eink.screen import (
+    Held,
+    LastPlayed,
+    last_played,
+    screen_for,
+)
 from now_spinning.playback import (
     Fact,
     NowPlayingSnapshot,
@@ -49,10 +54,18 @@ from now_spinning.playback import (
     UpNext,
 )
 from tests import goldens
-from tests.fakes import last_played_of
 from tests.paths import EXAMPLES
 
 _W, _H = 960, 680
+
+
+def last_played_of(event: PlaybackEvent | None) -> LastPlayed | None:
+    """What a screen following ``event`` would name as last played."""
+    if not isinstance(event, TrackIdentified):
+        return None
+    return last_played(event.now_playing)
+
+
 _OUT_DIR = EXAMPLES / "screens"
 
 

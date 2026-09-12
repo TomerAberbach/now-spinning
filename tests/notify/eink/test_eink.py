@@ -27,6 +27,7 @@ from now_spinning.notify.eink.display import (
     WaveshareDisplay,
 )
 from now_spinning.notify.eink.render import Frame, Renderer
+from now_spinning.notify.eink.schedule import RefreshPolicy, bar_interval_s
 from now_spinning.notify.eink.screen import (
     Blank,
     Card,
@@ -37,14 +38,10 @@ from now_spinning.notify.eink.screen import (
     Status,
     StatusKind,
     bar,
+    last_played,
     screen_for,
 )
-from now_spinning.notify.eink.sink import (
-    EinkSink,
-    RefreshPolicy,
-    bar_advancing,
-    bar_interval_s,
-)
+from now_spinning.notify.eink.sink import EinkSink, PanelUnavailable
 from now_spinning.notify.eink.status import (
     NEEDLE_DOWN_VERBS,
     STATUS_LABELS,
@@ -77,7 +74,6 @@ from now_spinning.playback import (
     TrackStarted,
     UpNext,
 )
-from tests.fakes import last_played_of
 
 pytest.importorskip("PIL")
 
@@ -110,6 +106,13 @@ def playing_event(**overrides: Any) -> TrackIdentified:
         occurred_at=datetime.now(UTC),
         now_playing=replace(PLAYING_CONTEXT, **overrides),
     )
+
+
+def last_played_of(event: PlaybackEvent | None) -> LastPlayed | None:
+    """What a screen following ``event`` would name as last played."""
+    if not isinstance(event, TrackIdentified):
+        return None
+    return last_played(event.now_playing)
 
 
 def unidentified_event() -> TrackStarted:
@@ -1064,75 +1067,6 @@ def test_a_half_turn_puts_the_band_where_the_panel_will_draw_it() -> None:
     assert panel.partial[0][1] == Strip(180, 220)
 
 
-# -- bar pacing ---------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "showing,config,advancing",
-    [
-        (card(), EinkConfig(), True),
-        (screen(TurntableState.IDLE), EinkConfig(), False),
-        (card(duration_ms=None), EinkConfig(), False),  # no running time, no bar
-        (card(), EinkConfig(min_progress_refresh_s=0), False),  # bar disabled
-    ],
-    ids=["a bar", "no bar", "no running time", "disabled"],
-)
-def test_the_bar_advances_only_on_a_screen_that_has_one(
-    showing: Screen, config: EinkConfig, advancing: bool
-) -> None:
-    assert bar_advancing(config=config, showing=showing, painted=None) is advancing
-
-
-def test_a_bar_drawn_full_stops_ticking_so_the_panel_can_sleep() -> None:
-    playing = card(duration_ms=200_000)
-    halfway = card(play_offset_ms=100_000, duration_ms=200_000)
-    at_the_end = card(play_offset_ms=200_000, duration_ms=200_000)
-
-    assert bar_advancing(config=EinkConfig(), showing=playing, painted=halfway)
-    # Elapsed is clamped into the running time, so every later tick renders the
-    # identical screen. Ticking on would hold the panel awake for the rest of
-    # the track redrawing what cannot change.
-    assert not bar_advancing(config=EinkConfig(), showing=playing, painted=at_the_end)
-
-
-def interval_for(duration_ms: int, *, partials: int = 0) -> float:
-    """How often a track of this length ticks, that many partials in."""
-    return bar_interval_s(
-        config=EinkConfig(min_progress_refresh_s=30),
-        policy=RefreshPolicy(),
-        showing=card(duration_ms=duration_ms, play_offset_ms=0),
-        elapsed_s=0.0,
-        partials=partials,
-    )
-
-
-def test_a_track_that_fits_the_partial_budget_keeps_the_configured_cadence() -> None:
-    six_minutes_ms = 360_000
-
-    assert interval_for(six_minutes_ms) == 30
-
-
-def test_a_long_track_stretches_its_ticks_to_fit_the_partial_budget() -> None:
-    twenty_minutes_s = 1200
-
-    interval = interval_for(twenty_minutes_s * 1000)
-
-    # The fixed cadence would spend the budget partway in and flash mid-track.
-    assert interval > 30
-    assert twenty_minutes_s / interval <= RefreshPolicy().max_partials
-
-
-def test_ticks_re_pace_around_partials_already_spent() -> None:
-    twenty_minutes_ms = 1_200_000
-
-    unspent = interval_for(twenty_minutes_ms)
-    nearly_spent = interval_for(
-        twenty_minutes_ms, partials=RefreshPolicy().max_partials - 5
-    )
-
-    assert nearly_spent > unspent
-
-
 # -- power management (per the panel manual) ----------------------------------
 
 
@@ -1395,13 +1329,15 @@ async def test_a_refresh_outlasting_the_grace_leaves_the_panel_unclosed() -> Non
         display.release.set()
 
 
-async def test_missing_panel_disables_the_sink_without_crashing() -> None:
+async def test_a_missing_panel_fails_the_start_so_the_sink_is_left_out() -> None:
+    """The dispatcher leaves out a sink whose start raised. A start that
+    returned instead queued every event for the life of the process, with no
+    worker to drain it."""
     sink = EinkSink(EinkConfig(driver="does-not-exist"))
 
-    # WaveshareDisplay.open returns None: no worker, no panel, no crash.
-    await sink.start()
-    await sink.handle(playing_event())
-    await sink.stop()
+    with pytest.raises(PanelUnavailable, match="does-not-exist"):
+        await sink.start()
+    await sink.stop()  # nothing was opened, so there is nothing to close
 
     assert sink.showing is None
 

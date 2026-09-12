@@ -193,7 +193,6 @@ class Display(ABC):
         ...
 
     @abstractmethod
-    @abstractmethod
     def sleep(self) -> None: ...
 
     @abstractmethod

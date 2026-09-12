@@ -31,8 +31,6 @@ pytest.importorskip("PIL")
 from PIL.Image import Image
 
 from now_spinning.config import EinkConfig
-from now_spinning.journal.example import Example
-from now_spinning.journal.example import load as load_example
 from now_spinning.notify.eink.render import Renderer
 from now_spinning.notify.eink.screen import (
     Blank,
@@ -40,13 +38,15 @@ from now_spinning.notify.eink.screen import (
     Held,
     bar,
     is_end_of_side,
+    last_played,
     screen_for,
 )
 from now_spinning.notify.sinks import EventSink
 from now_spinning.playback import PlaybackEnded, PlaybackEvent, TrackIdentified
 from now_spinning.replay import Clock, drive
+from now_spinning.replay.example import Example
+from now_spinning.replay.example import load as load_example
 from tests import goldens
-from tests.fakes import last_played_of
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 
 _W, _H = 960, 680
@@ -107,7 +107,7 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
         # that clears what last played is also the one that names it last.
         screen = screen_for(event, context)
         if isinstance(event, TrackIdentified):
-            context = last_played_of(event)
+            context = last_played(event.now_playing)
         elif isinstance(event, PlaybackEnded):
             context = None
         if isinstance(screen, Held):

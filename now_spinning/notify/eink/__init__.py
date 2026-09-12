@@ -12,8 +12,9 @@ disables the display instead of crashing the process.
 The work is split by concern: :mod:`.screen` parses an event into the screen it
 puts on the panel, :mod:`.typeset` measures and fits text to the panel,
 :mod:`.playing` and :mod:`.status` compose the two kinds of screen,
-:mod:`.render` turns a screen into a frame, :mod:`.sink` decides when and how
-the panel is refreshed, and :mod:`.display` drives the hardware.
+:mod:`.render` turns a screen into a frame, :mod:`.schedule` decides when and
+how the panel is refreshed, :mod:`.sink` runs the worker that carries those
+decisions out, and :mod:`.display` drives the hardware.
 """
 
 from .sink import EinkSink
