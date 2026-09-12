@@ -6,6 +6,17 @@ from datetime import datetime, timedelta
 from typing import ClassVar
 
 
+def clock_text(ms: int) -> str:
+    """A length the way a sleeve prints one: ``4:12``, or ``1:02:30`` past an
+    hour."""
+    seconds = max(0, round(ms / 1000))
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
+
+
 @dataclass(frozen=True)
 class ReleaseInfo:
     discogs_id: int

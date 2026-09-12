@@ -15,12 +15,8 @@ from ...playback import (
     TrackEnded,
     TrackIdentified,
     TrackStarted,
+    clock_text,
 )
-
-
-def _fmt_ms(ms: int) -> str:
-    total = max(0, round(ms / 1000))
-    return f"{total // 60}:{total % 60:02d}"
 
 
 @dataclass(frozen=True)
@@ -44,11 +40,11 @@ class TrackProgress:
 
     @property
     def shown_elapsed(self) -> str:
-        return _fmt_ms(self.elapsed_ms)
+        return clock_text(self.elapsed_ms)
 
     @property
     def shown_duration(self) -> str:
-        return _fmt_ms(self.duration_ms)
+        return clock_text(self.duration_ms)
 
     def advanced_by(self, ms: int) -> TrackProgress:
         return replace(self, elapsed_ms=self.elapsed_ms + ms)

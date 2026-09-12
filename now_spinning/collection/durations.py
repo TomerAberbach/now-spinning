@@ -15,6 +15,7 @@ from statistics import median
 from .. import journal
 from ..files import as_array, as_object, read_json, write_json
 from ..journal import entries
+from ..playback import clock_text
 from .release import Release
 from .source import AsPublished
 
@@ -156,13 +157,6 @@ def build_report(
     return report
 
 
-def _mmss(ms: int | None) -> str:
-    if ms is None:
-        return "—"
-    seconds = round(ms / 1000)
-    return f"{seconds // 60}:{seconds % 60:02d}"
-
-
 def format_report(report: list[tuple[Release, list[ReportRow]]]) -> str:
     if not report:
         return "All observed durations agree with Discogs."
@@ -170,11 +164,14 @@ def format_report(report: list[tuple[Release, list[ReportRow]]]) -> str:
     for release, rows in report:
         lines.append(f"{release.artist} — {release.title} ({release.discogs_id})")
         for row in rows:
-            kind = "missing on Discogs" if row.discogs_ms is None else "mismatch"
+            if row.discogs_ms is None:
+                kind, discogs = "missing on Discogs", "—"
+            else:
+                kind, discogs = "mismatch", clock_text(row.discogs_ms)
             lines.append(
                 f"  {row.position:4} {row.title:32} "
-                f"observed {_mmss(row.observed_ms):>6}  "
-                f"Discogs {_mmss(row.discogs_ms):>6}  {kind}"
+                f"observed {clock_text(row.observed_ms):>6}  "
+                f"Discogs {discogs:>6}  {kind}"
             )
     tracks = sum(len(rows) for _, rows in report)
     lines.append(f"{len(report)} release(s), {tracks} track(s) to fix on Discogs")

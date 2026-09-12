@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+from ..playback import clock_text
 from .fact import (
     MIN_COLLECTION,
     FactContext,
     FactGroup,
     FactShape,
-    clock_text,
     length,
     possessive,
     sides_of,

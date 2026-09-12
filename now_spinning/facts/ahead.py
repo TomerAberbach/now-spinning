@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from ..playback import clock_text
 from .fact import (
     DAYS_PER_MONTH,
     FactContext,
     FactGroup,
     FactShape,
-    clock_text,
     length,
     possessive,
 )

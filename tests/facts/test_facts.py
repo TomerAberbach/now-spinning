@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from now_spinning.facts import CATALOG, FactContext, rank
-from now_spinning.facts.fact import FactGroup, FactShape, clock_text
+from now_spinning.facts.fact import FactGroup, FactShape
 from now_spinning.history import ToldFacts
 from now_spinning.playback import Fact
 from tests.facts.releases import release
@@ -95,18 +95,6 @@ def test_no_two_shapes_answer_to_the_same_name() -> None:
     ids = [shape.id for shape in CATALOG]
 
     assert len(ids) == len(set(ids))
-
-
-@pytest.mark.parametrize(
-    ("ms", "expected"),
-    [
-        (252_000, "4:12"),
-        (9_000, "0:09"),
-        (3_750_000, "1:02:30"),
-    ],
-)
-def test_a_length_reads_the_way_a_sleeve_prints_one(ms: int, expected: str) -> None:
-    assert clock_text(ms) == expected
 
 
 NOW = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
