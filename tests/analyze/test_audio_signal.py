@@ -190,6 +190,19 @@ def test_dropped_blocks_are_journaled_as_the_count_grows(journal_file: Path) -> 
     assert [(r["total"], r["since_last"]) for r in reported] == [(3, 3), (5, 2)]
 
 
+def test_drops_in_the_first_interval_are_journaled_at_once(
+    journal_file: Path,
+) -> None:
+    source = _Dropping()
+    signal = observing_signal(source)
+
+    source.dropped = 2
+    signal.classify(1.0, learning=False)
+
+    reported = journaled_dropped_blocks(journal_file)
+    assert [(r["total"], r["since_last"]) for r in reported] == [(2, 2)]
+
+
 def test_a_healthy_interface_journals_nothing(journal_file: Path) -> None:
     signal = observing_signal(_Dropping())
 

@@ -9,9 +9,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from . import Pcm
+from .levels import dbfs
 from .source import AudioSource
 
-_FULL_SCALE = 32768.0
 _INT16_MIN = -32768
 _INT16_MAX = 32767
 # One LSB, the quietest level int16 represents. Reported instead of negative
@@ -120,9 +120,7 @@ def _rms_dbfs(signal: NDArray[np.float64]) -> float:
 
 
 def _dbfs(amplitude: float) -> float:
-    if amplitude <= 0:
-        return _QUIETEST_DBFS
-    return max(_QUIETEST_DBFS, 20 * float(np.log10(amplitude / _FULL_SCALE)))
+    return max(_QUIETEST_DBFS, dbfs(amplitude))
 
 
 def pcm_to_wav_bytes(mono: Pcm, sample_rate: int) -> bytes:

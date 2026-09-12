@@ -7,7 +7,7 @@ from typing import Any, Self
 import numpy as np
 from numpy.typing import NDArray
 
-_FULL_SCALE = 32768.0
+FULL_SCALE = 32768.0
 SILENCE_FLOOR_DBFS = -120.0
 
 # The low edge clears rumble and warp, the high edge the hiss and clicks of a
@@ -26,6 +26,14 @@ def _spectrum_constants(
     return window, (freqs >= low) & (freqs < high), float(np.dot(window, window))
 
 
+def dbfs(amplitude: float) -> float:
+    """A linear amplitude against int16 full scale, floored at the silence
+    floor, which stands in for the negative infinity of a zero."""
+    if amplitude <= 0:
+        return SILENCE_FLOOR_DBFS
+    return max(SILENCE_FLOOR_DBFS, 20.0 * float(np.log10(amplitude / FULL_SCALE)))
+
+
 def band_rms_dbfs(
     pcm: NDArray[Any],
     sample_rate: int,
@@ -39,7 +47,7 @@ def band_rms_dbfs(
     if samples.ndim > 1:
         samples = samples.mean(axis=1)
     if np.issubdtype(pcm.dtype, np.integer):
-        samples = samples / _FULL_SCALE
+        samples = samples / FULL_SCALE
     if samples.size < 2:
         return SILENCE_FLOOR_DBFS
 
@@ -85,6 +93,11 @@ class NoiseFloorTracker:
             return self.floor_dbfs
 
         if not self._initialized:
+            # A source not yet delivering reads as digital silence. Adopting
+            # that as the floor would leave the real one to be approached at
+            # the decay rate instead of adopted.
+            if level_dbfs <= SILENCE_FLOOR_DBFS:
+                return self.floor_dbfs
             self.floor_dbfs = level_dbfs
             self._initialized = True
         elif level_dbfs < self.floor_dbfs:

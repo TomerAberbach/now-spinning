@@ -1,9 +1,12 @@
 import numpy as np
+import pytest
 
 from now_spinning.audio.levels import (
+    FULL_SCALE,
     SILENCE_FLOOR_DBFS,
     NoiseFloorTracker,
     band_rms_dbfs,
+    dbfs,
 )
 
 RATE = 44100
@@ -115,6 +118,30 @@ def test_floor_learns_once_real_noise_follows_digital_silence() -> None:
     tracker.update(SILENCE_FLOOR_DBFS)
     tracker.update(-90.0)
     assert tracker.learned
+
+
+def test_the_first_quiet_block_after_digital_silence_is_adopted_as_the_floor() -> None:
+    tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
+    tracker.update(SILENCE_FLOOR_DBFS)
+
+    tracker.update(-90.0)
+
+    assert tracker.floor_dbfs == -90.0
+
+
+@pytest.mark.parametrize(
+    "amplitude,expected",
+    [
+        (FULL_SCALE, 0.0),
+        (FULL_SCALE / 2, pytest.approx(-6.02, abs=0.01)),
+        (0.0, SILENCE_FLOOR_DBFS),
+    ],
+    ids=["full scale", "half scale", "zero"],
+)
+def test_dbfs_is_measured_against_int16_full_scale(
+    amplitude: float, expected: float
+) -> None:
+    assert dbfs(amplitude) == expected
 
 
 def test_band_level_follows_the_band_it_is_given_for_one_block_length() -> None:

@@ -93,7 +93,7 @@ class AudioSourceSignal(AudioSignal):
         self._level_trace = level_trace
         self._measure = measure
         self._dropped_blocks_reported = 0
-        self._dropped_blocks_reported_at = 0.0
+        self._dropped_blocks_reported_at: float | None = None
         max_quiet_dbfs = turntable_config.max_quiet_dbfs
         self._noise_floor_tracker = (
             NoiseFloorTracker(max_quiet_dbfs=max_quiet_dbfs)
@@ -121,7 +121,11 @@ class AudioSourceSignal(AudioSignal):
         total = self._audio_source.dropped_blocks
         if total == self._dropped_blocks_reported:
             return
-        if now - self._dropped_blocks_reported_at < _DROPPED_BLOCKS_REPORT_INTERVAL_S:
+        reported_at = self._dropped_blocks_reported_at
+        if (
+            reported_at is not None
+            and now - reported_at < _DROPPED_BLOCKS_REPORT_INTERVAL_S
+        ):
             return
         journal.write(
             entries.AudioDroppedBlocks(
