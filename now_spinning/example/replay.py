@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any, ParamSpec, TypeVar
 
 import numpy as np
@@ -30,10 +31,11 @@ from ..playback import (
     TrackEnded,
     TrackIdentified,
 )
-from ..process import Process, build_album_session, build_turntable, utc_now
+from ..process import Process, build_album_session, build_turntable
 from . import Example, TruthIdentification, playing_at
 
 __all__ = [
+    "REPLAY_EPOCH",
     "CapturingSink",
     "Clock",
     "Example",
@@ -44,9 +46,17 @@ __all__ = [
 ]
 
 
+# Where a replay's wall clock starts. Any fixed instant serves, so a replay's
+# calendar stamps are as reproducible as its time base.
+REPLAY_EPOCH = datetime(2000, 1, 1, tzinfo=UTC)
+
+
 @dataclass
 class Clock:
     now: float = 0.0
+
+    def wall(self) -> datetime:
+        return REPLAY_EPOCH + timedelta(seconds=self.now)
 
 
 _P = ParamSpec("_P")
@@ -232,7 +242,7 @@ async def drive(
             release_cache=None,
             duration_cache=duration_cache,
             config=config.discogs,
-            wall_clock=utc_now,
+            wall_clock=clock.wall,
         )
     )
 
@@ -251,6 +261,7 @@ async def drive(
         collection,
         identifier,
         event_dispatcher,
+        wall_clock=clock.wall,
     )
     process = Process(
         source, analysis_stack.album_session, block_ms=config.audio.block_ms

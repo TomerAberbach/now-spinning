@@ -119,19 +119,29 @@ def identify(
         },
     ]
     if accepted is not None:
-        raw_lines.append(
-            {
-                "t": t + 1.0,
-                "kind": "identify.accepted",
-                "release_id": RELEASE.discogs_id,
-                "artist": RELEASE.artist,
-                "position": accepted,
-                "title": "x",
-                "confidence": 90,
-                "play_offset_ms": 0,
-            }
-        )
+        raw_lines.append(accepted_line(t + 1.0, accepted, *seeded_from(raw, 0)))
     return raw_lines
+
+
+def seeded_from(raw: dict[str, Any], rank: int) -> tuple[int, int]:
+    music = raw["metadata"]["music"][rank]
+    return music["play_offset_ms"], music["sample_end_time_offset_ms"]
+
+
+def accepted_line(
+    t: float, position: str, play_offset_ms: int, sample_end_ms: int
+) -> dict[str, Any]:
+    return {
+        "t": t,
+        "kind": "identify.accepted",
+        "release_id": RELEASE.discogs_id,
+        "artist": RELEASE.artist,
+        "position": position,
+        "title": "x",
+        "confidence": 90,
+        "play_offset_ms": play_offset_ms,
+        "sample_end_ms": sample_end_ms,
+    }
 
 
 def read(*raws: dict[str, Any]) -> list[Line]:
@@ -236,6 +246,36 @@ def test_answers_pair_each_response_with_its_request_and_acceptance() -> None:
         and paired_answers[0].identification.title == "Mama Bling"
     )
     assert paired_answers[1].identification is None
+
+
+def test_an_answer_holds_the_identification_the_acceptance_seeded_from() -> None:
+    ranked_first = acr("Mama Bling", 3000)["metadata"]["music"][0]
+    ranked_second = acr("Dogs", 8000)["metadata"]["music"][0]
+    raw = {"status": {"code": 0}, "metadata": {"music": [ranked_first, ranked_second]}}
+    lines = read(
+        *identify(20.0, raw),
+        accepted_line(21.0, "A2", *seeded_from(raw, 1)),
+    )
+
+    (answer,) = answers(lines)
+
+    assert answer.identification is not None
+    assert (answer.identification.title, answer.identification.play_offset_ms) == (
+        "Dogs",
+        8000,
+    )
+
+
+def test_an_acceptance_recording_no_offset_takes_the_first_ranked() -> None:
+    lines = read(*identify(20.0, acr("Mama Bling", 3000)))
+    accepted = accepted_line(21.0, "A1", 0, 0)
+    del accepted["play_offset_ms"], accepted["sample_end_ms"]
+    lines += read(accepted)
+
+    (answer,) = answers(lines)
+
+    assert answer.identification is not None
+    assert answer.identification.title == "Mama Bling"
 
 
 def test_a_fingerprint_times_the_start_against_the_clip_it_measured() -> None:
@@ -377,6 +417,20 @@ def test_a_fingerprint_overwrites_a_reviewed_start() -> None:
     assert track_starts == [
         TrackStart(5.0, "A1", Anchor.FINGERPRINT),
         TrackStart(25.0, "A2", Anchor.FINGERPRINT),
+    ]
+
+
+def test_a_mismatch_leaves_a_reviewed_start_alone() -> None:
+    track_starts = keep_reviewed_starts(
+        previous_example(Anchor.FINGERPRINT, Anchor.MANUAL),
+        [
+            TrackStart(5.0, "A1", Anchor.FINGERPRINT),
+            TrackStart(25.0, "A2", Anchor.MISMATCH),
+        ],
+    )
+    assert track_starts == [
+        TrackStart(5.0, "A1", Anchor.FINGERPRINT),
+        TrackStart(30.0, "A2", Anchor.MANUAL),
     ]
 
 

@@ -24,10 +24,6 @@ class Anchor(StrEnum):
     def reviewed(self) -> bool:
         return self in (Anchor.MANUAL, Anchor.LEGACY)
 
-    @property
-    def fingerprinted(self) -> bool:
-        return self in (Anchor.FINGERPRINT, Anchor.MISMATCH)
-
 
 @dataclass(frozen=True)
 class TruthTrackStart(Entry):

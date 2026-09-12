@@ -38,8 +38,8 @@ recording where its time came from:
 
 Everything but `fingerprint` is worth checking, because everything but
 `fingerprint` assumes no track was skipped. Re-exporting is safe: a
-fingerprint's own measurement may overwrite anything, but nothing worked out
-around it overwrites a start already marked `manual` or `legacy`.
+`fingerprint` start may overwrite anything, but no other anchor, `mismatch`
+included, overwrites a start already marked `manual` or `legacy`.
 
 `truth.identification` is what the identifier actually said, one entry per
 answer, replayed in the order it was said: the confidence it gave, the album it

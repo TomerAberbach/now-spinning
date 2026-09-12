@@ -122,9 +122,12 @@ class Answer:
 
 def answers(lines: list[Line]) -> list[Answer]:
     """Relies on a response being written straight after its own request and
-    an acceptance straight after the response it acted on."""
+    an acceptance straight after the response it acted on. An answer holds
+    the identification the acceptance took, which need not be the first the
+    identifier ranked."""
     answers: list[Answer] = []
     identify_request: IdentifyRequest | None = None
+    identifications: tuple[Identification, ...] = ()
     for line in lines:
         match line.entry:
             case IdentifyRequest() as entry:
@@ -142,11 +145,38 @@ def answers(lines: list[Line]) -> list[Answer]:
                     )
                 )
                 identify_request = None
-            case IdentifyAccepted(position=position) if answers:
-                answers[-1] = replace(answers[-1], position=position)
+            case IdentifyAccepted() as accepted if answers:
+                answers[-1] = replace(
+                    answers[-1],
+                    position=accepted.position,
+                    identification=_accepted_identification(
+                        identifications, accepted, answers[-1].identification
+                    ),
+                )
             case _:
                 pass
     return answers
+
+
+def _accepted_identification(
+    identifications: tuple[Identification, ...],
+    accepted: IdentifyAccepted,
+    ranked_first: Identification | None,
+) -> Identification | None:
+    """The acceptance records the offset it seeded from, which is the one
+    measurement that picks an identification out of the response. A journal
+    written before it was recorded is read as accepting the first."""
+    if accepted.play_offset_ms is None:
+        return ranked_first
+    return next(
+        (
+            identification
+            for identification in identifications
+            if identification.play_offset_ms == accepted.play_offset_ms
+            and identification.sample_end_ms == accepted.sample_end_ms
+        ),
+        ranked_first,
+    )
 
 
 def fingerprinted_start(answer: Answer) -> float | None:
@@ -277,7 +307,10 @@ def keep_reviewed_starts(
         earlier_track_start = reviewed_track_starts.get(track_start.position)
         kept_track_starts[track_start.position] = (
             earlier_track_start
-            if earlier_track_start is not None and not track_start.anchor.fingerprinted
+            # A mismatch is timed by a fingerprint but its identity is an
+            # assumption, so only a fingerprint overwrites a reviewed start.
+            if earlier_track_start is not None
+            and track_start.anchor is not Anchor.FINGERPRINT
             else track_start
         )
     for position, track_start in reviewed_track_starts.items():
