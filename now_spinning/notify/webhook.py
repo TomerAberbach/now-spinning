@@ -40,7 +40,8 @@ def _event_object(event: PlaybackEvent) -> dict[str, Any]:
 
 
 def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
-    release, track, nxt = now_playing.release, now_playing.track, now_playing.next_track
+    release, track = now_playing.release, now_playing.track
+    next_track = now_playing.next_track
     return {
         "artist": release.artist,
         "release_title": release.title,
@@ -56,19 +57,19 @@ def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
         "cover_image": release.cover_image,
         "next_track": (
             None
-            if nxt is None
+            if next_track is None
             else {
-                "side": nxt.side,
-                "track_position": nxt.position,
-                "track_index": nxt.index,
-                "track_title": nxt.title,
-                "duration_ms": nxt.duration_ms,
+                "side": next_track.side,
+                "track_position": next_track.position,
+                "track_index": next_track.index,
+                "track_title": next_track.title,
+                "duration_ms": next_track.duration_ms,
             }
         ),
     }
 
 
-def _play_next_object(suggestion: SuggestedRelease) -> dict[str, Any]:
+def _suggestion_object(suggestion: SuggestedRelease) -> dict[str, Any]:
     release = suggestion.release
     return {
         "artist": release.artist,
@@ -88,7 +89,7 @@ def _ending_object(ending: Ending) -> dict[str, Any]:
         case RecordEnded(fact=fact, suggestion=suggestion):
             body: dict[str, Any] = {"record_ended": True, **_fact_field(fact)}
             if suggestion is not None:
-                body["suggestion"] = _play_next_object(suggestion)
+                body["suggestion"] = _suggestion_object(suggestion)
             return body
 
 
@@ -97,18 +98,20 @@ def _fact_field(fact: Fact | None) -> dict[str, Any]:
 
 
 def build_payload(
-    event: PlaybackEvent, previous: PlaybackEvent | None
+    event: PlaybackEvent, previous_event: PlaybackEvent | None
 ) -> dict[str, Any]:
     return {
         "event": _event_object(event),
-        "previous_event": _event_object(previous) if previous is not None else None,
+        "previous_event": (
+            _event_object(previous_event) if previous_event is not None else None
+        ),
         "occurred_at": event.occurred_at.isoformat().replace("+00:00", "Z"),
     }
 
 
 @dataclass(frozen=True)
 class _Delivery:
-    event: str
+    event_type: str
     payload: dict[str, Any]
 
 
@@ -120,7 +123,7 @@ class WebhookSink(EventSink):
         self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
         self._queue: asyncio.Queue[_Delivery] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
-        self._previous: PlaybackEvent | None = None
+        self._previous_event: PlaybackEvent | None = None
 
     async def start(self) -> None:
         if self._worker is not None:
@@ -142,9 +145,9 @@ class WebhookSink(EventSink):
 
     async def handle(self, event: PlaybackEvent) -> None:
         self._queue.put_nowait(
-            _Delivery(event.type, build_payload(event, self._previous))
+            _Delivery(event.type, build_payload(event, self._previous_event))
         )
-        self._previous = event
+        self._previous_event = event
 
     async def _run(self) -> None:
         while True:
@@ -153,7 +156,7 @@ class WebhookSink(EventSink):
                 if not await self._deliver(delivery):
                     journal.write(
                         entries.WebhookDropped(
-                            event=delivery.event,
+                            event=delivery.event_type,
                             attempts=self._config.max_retries,
                         )
                     )
@@ -168,7 +171,7 @@ class WebhookSink(EventSink):
                 response = await self._http.client.post(url, json=delivery.payload)
                 response.raise_for_status()
                 journal.write(
-                    entries.WebhookPosted(event=delivery.event, attempt=attempt)
+                    entries.WebhookPosted(event=delivery.event_type, attempt=attempt)
                 )
                 return True
             except httpx2.HTTPError:

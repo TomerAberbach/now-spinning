@@ -33,15 +33,15 @@ class NominatimGeocoder(Geocoder):
     an install."""
 
     async def geocode(self, contact: str) -> Place | None:
-        owned = OwnedClient.opened(timeout_s=_TIMEOUT_S)
+        owned_client = OwnedClient.opened(timeout_s=_TIMEOUT_S)
         try:
             for address in address_queries(contact):
-                place = await _geocode(owned.client, address)
+                place = await _geocode(owned_client.client, address)
                 if place is not None:
                     return place
             return None
         finally:
-            await owned.aclose()
+            await owned_client.aclose()
 
 
 def address_queries(contact: str) -> list[str]:

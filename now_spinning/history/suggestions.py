@@ -12,9 +12,9 @@ KIND = "suggestion"
 
 def write(
     directory: Path,
-    suggested: Release,
+    suggested_release: Release,
     *,
-    after: Release | None,
+    after_release: Release | None,
     at: datetime,
 ) -> Path:
     return append(
@@ -23,8 +23,8 @@ def write(
             "v": SCHEMA,
             "kind": KIND,
             "started_at": stamp(at),
-            "release": _named(suggested),
-            "after": _named(after),
+            "release": _named(suggested_release),
+            "after": _named(after_release),
         },
         at=at,
     )

@@ -53,13 +53,13 @@ def is_distinctive(title: str) -> bool:
     return len(folded) >= _MIN_SHARED and folded not in _GENERIC
 
 
-def shared_with_shelf(
-    tracks: Iterable[Track], shelf: Sequence[Release]
+def shared_with_collection(
+    tracks: Iterable[Track], releases: Sequence[Release]
 ) -> tuple[Track, Release] | None:
     for track in tracks:
         if not is_distinctive(track.title):
             continue
-        for release in shelf:
+        for release in releases:
             if any(same(track.title, other.title) for other in release.tracks):
                 return track, release
     return None

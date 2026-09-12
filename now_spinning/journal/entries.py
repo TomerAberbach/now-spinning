@@ -101,7 +101,7 @@ def track_label(position: str, title: str) -> str:
 @dataclass(frozen=True)
 class Entry:
     kind: ClassVar[str]
-    level: ClassVar[int] = logging.INFO
+    log_level: ClassVar[int] = logging.INFO
 
     def message(self) -> str:
         raise NotImplementedError
@@ -176,7 +176,7 @@ class ProcessSignal(Entry):
 @dataclass(frozen=True)
 class JournalHeld(Entry):
     kind = "journal.held"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Holding the journal until the record playing is identified"
@@ -185,7 +185,7 @@ class JournalHeld(Entry):
 @dataclass(frozen=True)
 class JournalContinued(Entry):
     kind = "journal.continued"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     reason: str
     side: str | None = None
 
@@ -210,7 +210,7 @@ class JournalSplit(Entry):
 @dataclass(frozen=True)
 class JournalNamed(Entry):
     kind = "journal.named"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     path: str
 
     def message(self) -> str:
@@ -220,7 +220,7 @@ class JournalNamed(Entry):
 @dataclass(frozen=True)
 class ClockUnset(Entry):
     kind = "clock.unset"
-    level = logging.WARNING
+    log_level = logging.WARNING
     now: str
     config_written_at: str
 
@@ -247,7 +247,7 @@ class WavFirstBlock(Entry):
     before the analysis loop, so the file's first sample is not ``t=0``."""
 
     kind = "wav.first_block"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     path: str
 
     def message(self) -> str:
@@ -266,7 +266,7 @@ class WavStopped(Entry):
 @dataclass(frozen=True)
 class WavFailed(Entry):
     kind = "wav.failed"
-    level = logging.ERROR
+    log_level = logging.ERROR
     path: str
     detail: str
 
@@ -296,7 +296,7 @@ class SourceExhausted(Entry):
 @dataclass(frozen=True)
 class AudioStalled(Entry):
     kind = "audio.stalled"
-    level = logging.ERROR
+    log_level = logging.ERROR
     detail: str
 
     def message(self) -> str:
@@ -308,7 +308,7 @@ class AudioStalled(Entry):
 @dataclass(frozen=True)
 class AudioDroppedBlocks(Entry):
     kind = "audio.dropped_blocks"
-    level = logging.WARNING
+    log_level = logging.WARNING
     total: int
     since_last: int
 
@@ -321,7 +321,7 @@ class AudioDroppedBlocks(Entry):
 @dataclass(frozen=True)
 class WorkTimedOut(Entry):
     kind = "work.timed_out"
-    level = logging.WARNING
+    log_level = logging.WARNING
     work: str
     waited_s: float
 
@@ -334,7 +334,7 @@ class WorkTimedOut(Entry):
 @dataclass(frozen=True, kw_only=True)
 class WorkFailed(Failure):
     kind = "work.failed"
-    level = logging.ERROR
+    log_level = logging.ERROR
     work: str
 
     def message(self) -> str:
@@ -344,7 +344,7 @@ class WorkFailed(Failure):
 @dataclass(frozen=True)
 class WorkStale(Entry):
     kind = "work.stale"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     work: str
     reason: str
 
@@ -357,7 +357,7 @@ class WorkStale(Entry):
 @dataclass(frozen=True)
 class LoopBehind(Entry):
     kind = "loop.behind"
-    level = logging.WARNING
+    log_level = logging.WARNING
     behind_s: float
 
     def message(self) -> str:
@@ -369,7 +369,7 @@ class LoopBehind(Entry):
 @dataclass(frozen=True)
 class Levels(Entry):
     kind = "levels"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     block_ms: int
     dbfs: tuple[float, ...]
     floor: float | None = None
@@ -383,15 +383,15 @@ class Levels(Entry):
 @dataclass(frozen=True)
 class TurntableTransitioned(Entry):
     kind = "turntable.transitioned"
-    level = logging.DEBUG
-    prev: str
-    next: str
+    log_level = logging.DEBUG
+    from_state: str
+    to_state: str
     level_dbfs: float
     floor: float | None
     rule: str = ""
 
     def message(self) -> str:
-        return f"State {self.prev} -> {self.next}" + detail(
+        return f"State {self.from_state} -> {self.to_state}" + detail(
             rule=self.rule or None,
             level=_dbfs(self.level_dbfs),
             floor=_dbfs(self.floor),
@@ -401,7 +401,7 @@ class TurntableTransitioned(Entry):
 @dataclass(frozen=True)
 class GapHeld(Entry):
     kind = "gap.held"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Holding silence until the gap proves real"
@@ -410,7 +410,7 @@ class GapHeld(Entry):
 @dataclass(frozen=True)
 class GapContinued(Entry):
     kind = "gap.continued"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Quiet again while arbitrating; still holding the original gap"
@@ -419,7 +419,7 @@ class GapContinued(Entry):
 @dataclass(frozen=True)
 class GapArbitrating(Entry):
     kind = "gap.arbitrating"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Holding the gap and its resume until identification arbitrates"
@@ -428,7 +428,7 @@ class GapArbitrating(Entry):
 @dataclass(frozen=True)
 class GapSuppressed(Entry):
     kind = "gap.dropped"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     held: bool = False
 
     def message(self) -> str:
@@ -439,7 +439,7 @@ class GapSuppressed(Entry):
 @dataclass(frozen=True)
 class GapFlushed(Entry):
     kind = "gap.flushed"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     with_resume: bool
 
     def message(self) -> str:
@@ -449,7 +449,7 @@ class GapFlushed(Entry):
 @dataclass(frozen=True)
 class RunOutHeld(Entry):
     kind = "run_out.held"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Holding run-out until it persists"
@@ -458,7 +458,7 @@ class RunOutHeld(Entry):
 @dataclass(frozen=True)
 class RunOutSuppressed(Entry):
     kind = "run_out.dropped"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Suppressed the run-out blip; playback resumed"
@@ -467,7 +467,7 @@ class RunOutSuppressed(Entry):
 @dataclass(frozen=True)
 class RunOutConfirmed(Entry):
     kind = "run_out.confirmed"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Run-out persisted; announcing it"
@@ -476,7 +476,7 @@ class RunOutConfirmed(Entry):
 @dataclass(frozen=True)
 class IdentifyScheduled(Entry):
     kind = "identify.scheduled"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     reason: str
     delay_s: float
 
@@ -489,7 +489,7 @@ class IdentifyScheduled(Entry):
 @dataclass(frozen=True)
 class IdentifyDeferred(Entry):
     kind = "identify.deferred"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     deferrals: int
     delay_s: float
 
@@ -508,7 +508,7 @@ class IdentifyRequest(Entry):
     a high cutoff reading is a filter that did not run."""
 
     kind = "identify.request"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     attempt: int
     seconds: float
     clip_start_t: Elapsed
@@ -537,7 +537,7 @@ class IdentifyRequest(Entry):
 @dataclass(frozen=True)
 class IdentifyResponse(Entry):
     kind = "identify.response"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     matched: bool
     latency_ms: int
     raw: dict[str, Any]
@@ -619,7 +619,7 @@ class IdentifyRejectedUnreachable(Entry):
 @dataclass(frozen=True)
 class IdentifyRejectedCredit(Entry):
     kind = "identify.rejected_credit"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     confidence: float
     identified: str  # who the identifier credits the recording to
     credited: str  # who the tracklist credits the track to
@@ -676,7 +676,7 @@ class IdentifyAccepted(Entry):
 @dataclass(frozen=True)
 class IdentifyGaveUp(Entry):
     kind = "identify.gave_up"
-    level = logging.WARNING
+    log_level = logging.WARNING
     attempts: int
 
     def message(self) -> str:
@@ -686,7 +686,7 @@ class IdentifyGaveUp(Entry):
 @dataclass(frozen=True)
 class IdentifyRefused(Entry):
     kind = "identify.refused"
-    level = logging.WARNING
+    log_level = logging.WARNING
     code: int
     detail: str
     cool_off_s: float
@@ -700,7 +700,7 @@ class IdentifyRefused(Entry):
 @dataclass(frozen=True)
 class PlayheadUnsettled(Entry):
     kind = "playhead.unsettled"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     readings: int
     boundaries: int  # resumes spent waiting for a reading to be ruled out
 
@@ -713,7 +713,7 @@ class PlayheadUnsettled(Entry):
 @dataclass(frozen=True)
 class PlayheadSettled(Entry):
     kind = "playhead.settled"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Took the likeliest record; nothing told them apart"
@@ -722,7 +722,7 @@ class PlayheadSettled(Entry):
 @dataclass(frozen=True)
 class PlayheadSeeded(Entry):
     kind = "playhead.seeded"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     release_id: int
     position: str
     title: str
@@ -744,11 +744,11 @@ class PlayheadSeeded(Entry):
 @dataclass(frozen=True)
 class PlayheadResume(Entry):
     kind = "playhead.resume"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     gap: str
     advanced: bool
     ask: str | None
-    playhead_ms: int
+    offset_ms: int
     duration_ms: int | None
 
     def message(self) -> str:
@@ -756,7 +756,7 @@ class PlayheadResume(Entry):
             gap=self.gap,
             advanced=self.advanced,
             ask=self.ask,
-            playhead_ms=self.playhead_ms,
+            offset_ms=self.offset_ms,
             duration_ms=self.duration_ms,
         )
 
@@ -766,7 +766,7 @@ class PlayheadOverrun(Entry):
     kind = "playhead.overrun"
     position: str
     title: str
-    playhead_ms: int
+    offset_ms: int
     duration_ms: int
     overrun_s: float
 
@@ -775,7 +775,7 @@ class PlayheadOverrun(Entry):
             f"{track_label(self.position, self.title)} overran its expected duration "
             "with no gap; re-identifying"
             + detail(
-                playhead_ms=self.playhead_ms,
+                offset_ms=self.offset_ms,
                 duration_ms=self.duration_ms,
                 overrun_s=f"{self.overrun_s:.1f}",
             )
@@ -785,7 +785,7 @@ class PlayheadOverrun(Entry):
 @dataclass(frozen=True)
 class PlayheadReset(Entry):
     kind = "playhead.reset"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Reset the playhead"
@@ -794,7 +794,7 @@ class PlayheadReset(Entry):
 @dataclass(frozen=True)
 class DurationDiscarded(Entry):
     kind = "duration.discarded"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     position: str
     reason: str  # unanchored | no_boundary | not_the_next_track | implausible
     observed_ms: int | None = None
@@ -808,7 +808,7 @@ class DurationDiscarded(Entry):
 @dataclass(frozen=True)
 class DurationObserved(Entry):
     kind = "duration.observed"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     release_id: int
     position: str
     observed_ms: int
@@ -822,11 +822,11 @@ class DurationObserved(Entry):
 @dataclass(frozen=True, kw_only=True)
 class DurationCacheUnwritable(Failure):
     kind = "duration.cache_unwritable"
-    level = logging.WARNING
+    log_level = logging.WARNING
     path: str
 
     def message(self) -> str:
-        return "Cannot write the durations cache; durations are session-only" + detail(
+        return "Cannot write the durations cache; durations are process-only" + detail(
             path=self.path, error=self.error
         )
 
@@ -843,7 +843,7 @@ class DurationCacheWritable(Entry):
 @dataclass(frozen=True)
 class CollectionRelease(Entry):
     kind = "collection.release"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     discogs_id: int
     artist: str
     title: str
@@ -884,7 +884,7 @@ class CollectionFetched(Entry):
 @dataclass(frozen=True, kw_only=True)
 class CollectionFetchFailed(Failure):
     kind = "collection.fetch_failed"
-    level = logging.WARNING
+    log_level = logging.WARNING
 
     def message(self) -> str:
         return "Collection fetch failed; keeping the current one" + detail(
@@ -917,7 +917,7 @@ class CollectionNoAdditions(Entry):
 @dataclass(frozen=True, kw_only=True)
 class CollectionAdditionsFailed(Failure):
     kind = "collection.additions_failed"
-    level = logging.WARNING
+    log_level = logging.WARNING
 
     def message(self) -> str:
         return "Collection additions fetch failed" + detail(error=self.error)
@@ -939,7 +939,7 @@ class CollectionAwaitingNew(Entry):
 @dataclass(frozen=True, kw_only=True)
 class CollectionCacheUnwritable(Failure):
     kind = "collection.cache_unwritable"
-    level = logging.WARNING
+    log_level = logging.WARNING
     path: str
 
     def message(self) -> str:
@@ -951,7 +951,7 @@ class CollectionCacheUnwritable(Failure):
 @dataclass(frozen=True, kw_only=True)
 class CollectionCacheStale(Failure):
     kind = "collection.cache_stale"
-    level = logging.WARNING
+    log_level = logging.WARNING
     releases: int
 
     def message(self) -> str:
@@ -1015,7 +1015,7 @@ class EventPlaybackEnded(Entry):
 @dataclass(frozen=True, kw_only=True)
 class SinkFailed(Failure):
     kind = "sink.failed"
-    level = logging.ERROR
+    log_level = logging.ERROR
     sink: str
     phase: str  # start | handle | stop
 
@@ -1028,7 +1028,7 @@ class SinkFailed(Failure):
 @dataclass(frozen=True)
 class WebhookPosted(Entry):
     kind = "webhook.posted"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     event: str
     attempt: int
 
@@ -1039,7 +1039,7 @@ class WebhookPosted(Entry):
 @dataclass(frozen=True)
 class WebhookDropped(Entry):
     kind = "webhook.dropped"
-    level = logging.WARNING
+    log_level = logging.WARNING
     event: str
     attempts: int
 
@@ -1058,7 +1058,7 @@ def _listened(position: str | None, title: str | None) -> str:
 @dataclass(frozen=True)
 class HistoryListenRecorded(Entry):
     kind = "history.listen_recorded"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     path: str
     seconds: float
     artist: str | None = None
@@ -1074,7 +1074,7 @@ class HistoryListenRecorded(Entry):
 @dataclass(frozen=True)
 class HistoryListenCorrected(Entry):
     kind = "history.listen_corrected"
-    level = logging.INFO
+    log_level = logging.INFO
     path: str
     found: bool
     artist: str | None = None
@@ -1116,7 +1116,7 @@ class RecommendSuggested(Entry):
 @dataclass(frozen=True)
 class RecommendNothing(Entry):
     kind = "recommend.nothing"
-    level = logging.WARNING
+    log_level = logging.WARNING
 
     def message(self) -> str:
         return "Nothing to suggest; the collection holds no other record"
@@ -1125,7 +1125,7 @@ class RecommendNothing(Entry):
 @dataclass(frozen=True)
 class FactsPlaceUnresolved(Entry):
     kind = "facts.place_unresolved"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     company: str
 
     def message(self) -> str:
@@ -1144,14 +1144,14 @@ class FactsTold(Entry):
         return f"Side ends with {self.text}" + detail(
             shape=self.shape,
             group=self.group,
-            candidates=len(self.passed_over) + 1,
+            considered=len(self.passed_over) + 1,
         )
 
 
 @dataclass(frozen=True)
 class FactsNothing(Entry):
     kind = "facts.nothing"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     reason: str
     shapes: int = 0
 
@@ -1164,7 +1164,7 @@ class FactsNothing(Entry):
 @dataclass(frozen=True)
 class EinkUnavailable(Entry):
     kind = "eink.unavailable"
-    level = logging.WARNING
+    log_level = logging.WARNING
     driver: str
 
     def message(self) -> str:
@@ -1174,7 +1174,7 @@ class EinkUnavailable(Entry):
 @dataclass(frozen=True)
 class EinkUnshapedText(Entry):
     kind = "eink.unshaped_text"
-    level = logging.WARNING
+    log_level = logging.WARNING
 
     def message(self) -> str:
         return "Text shaping unavailable; the panel sets type unkerned" + detail(
@@ -1185,7 +1185,7 @@ class EinkUnshapedText(Entry):
 @dataclass(frozen=True)
 class EinkPainted(Entry):
     kind = "eink.painted"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     screen: str  # card | status | blank, and a status's kind
     # The refresh the panel made, not the one asked for: a panel that cannot
     # refresh in part right now flashes instead.
@@ -1206,7 +1206,7 @@ class EinkPainted(Entry):
 @dataclass(frozen=True)
 class EinkStanding(Entry):
     kind = "eink.standing"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     screen: str
     hold_s: float
 
@@ -1219,7 +1219,7 @@ class EinkStanding(Entry):
 @dataclass(frozen=True)
 class EinkSlept(Entry):
     kind = "eink.slept"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Slept the display; waking it clears the panel before it draws"
@@ -1228,7 +1228,7 @@ class EinkSlept(Entry):
 @dataclass(frozen=True, kw_only=True)
 class EinkRenderFailed(Failure):
     kind = "eink.render_failed"
-    level = logging.ERROR
+    log_level = logging.ERROR
 
     def message(self) -> str:
         return "e-ink render failed" + detail(error=self.error)
@@ -1237,7 +1237,7 @@ class EinkRenderFailed(Failure):
 @dataclass(frozen=True, kw_only=True)
 class EinkPanelFailed(Failure):
     kind = "eink.panel_failed"
-    level = logging.ERROR
+    log_level = logging.ERROR
     action: str
 
     def message(self) -> str:
@@ -1249,7 +1249,7 @@ class EinkPanelFailed(Failure):
 @dataclass(frozen=True)
 class EinkCloseSkipped(Entry):
     kind = "eink.close_skipped"
-    level = logging.WARNING
+    log_level = logging.WARNING
     waited_s: float
 
     def message(self) -> str:
@@ -1263,7 +1263,7 @@ class EinkCloseSkipped(Entry):
 @dataclass(frozen=True)
 class EinkCsUnparkable(Entry):
     kind = "eink.cs_unparkable"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
 
     def message(self) -> str:
         return "Cannot park the e-ink chip select; the panel may gray when idle"
@@ -1272,7 +1272,7 @@ class EinkCsUnparkable(Entry):
 @dataclass(frozen=True)
 class ServiceNotifyFailed(Entry):
     kind = "service.notify_failed"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     error: str
 
     def message(self) -> str:

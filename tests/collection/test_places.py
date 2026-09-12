@@ -54,11 +54,11 @@ def test_a_company_nobody_has_looked_up_is_unasked(tmp_path: Path) -> None:
 def test_the_book_answers_the_places_of_the_companies_that_have_one(
     tmp_path: Path,
 ) -> None:
-    book = PlaceCache(tmp_path / "places.json")
-    book.remember(7, HAARLEM)
-    book.remember(8, None)
+    place_cache = PlaceCache(tmp_path / "places.json")
+    place_cache.remember(7, HAARLEM)
+    place_cache.remember(8, None)
 
-    assert book.placed([7, 8, 9]) == {7: HAARLEM}
+    assert place_cache.placed([7, 8, 9]) == {7: HAARLEM}
 
 
 def test_a_missing_book_is_an_empty_one_rather_than_an_error(tmp_path: Path) -> None:
@@ -80,6 +80,6 @@ def test_an_entry_the_book_cannot_read_is_skipped_and_the_rest_kept(
     path = tmp_path / "places.json"
     path.write_text(json.dumps({"7": {"latitude": 1.0}, "8": None}), encoding="utf-8")
 
-    book = PlaceCache.read(path)
-    assert book.get(7) is Unplaced.UNASKED
-    assert book.get(8) is Unplaced.UNPLACEABLE
+    place_cache = PlaceCache.read(path)
+    assert place_cache.get(7) is Unplaced.UNASKED
+    assert place_cache.get(8) is Unplaced.UNPLACEABLE

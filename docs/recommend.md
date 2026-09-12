@@ -34,15 +34,16 @@ does not jump ahead of one last played in March.
 
 **How like the record that just played it is**, most alike first, among the
 records that last played on the same day. A shared genre or style counts for how
-rare it is in your own collection: sharing Rock, which more than half a shelf
-has, says almost nothing, and sharing Cool Jazz says a great deal. Genres and
-styles count the same way rather than being ranked against each other, because
-what separates them is how finely they cut and rarity already measures that.
+rare it is in your own collection: sharing Rock, which more than half a
+collection has, says almost nothing, and sharing Cool Jazz says a great deal.
+Genres and styles count the same way rather than being ranked against each
+other, because what separates them is how finely they cut and rarity already
+measures that.
 
 Nothing is filtered out. Requiring a shared style sounds right and is not: a
-style can easily be on one record alone, and that record would have no
-candidates at all. Scoring instead leaves it with a worse suggestion, which is a
-better answer than none.
+style can easily be on one record alone, and that record would have nothing to
+follow it. Scoring instead leaves it with a worse suggestion, which is a better
+answer than none.
 
 **What you rated it**, best first, among records nothing above separates.
 Unrated ranks between a 3 and a 4, since an unrated record is one you have not
@@ -61,7 +62,7 @@ every night until you give in and play it.
 
 ## On the panel
 
-The e-ink display names one record, under what just finished, on the end-of-side
+The e-ink panel names one record, under what just finished, on the end-of-side
 screen:
 
 ```
@@ -78,12 +79,12 @@ across a room. It is a line on the screen that was already going up rather than
 a screen of its own: the side ending and the record ending arrive within a step
 of each other, and a panel that drew both would flash twice to add one line.
 
-The screen stands for `[eink] play_next_hold_s` (five minutes by default) and
+The screen stands for `[eink] suggestion_hold_s` (five minutes by default) and
 then the panel blanks, because a held image burns in and nothing else would
 clear this one. A needle drop replaces it at once, whether or not it was the
 record suggested.
 
-The suggestion rides on the `playback_ended` event as `play_next`, rather than
+The suggestion rides on the `playback_ended` event as `suggestion`, rather than
 arriving as an event of its own. A record finishing and what to put on next are
 one thing that happened, and putting it there means every sink has it without
 one sink having to produce events for the others.
@@ -97,7 +98,7 @@ ever suggested it is the line it left behind.
 
 A record suggested inside `min_repeat_interval_days` (a fortnight by default) is
 held behind every record that was not. Held back rather than dropped, so a
-window longer than the shelf still leaves something to say. Set it to 0 to
+window longer than the collection still leaves something to say. Set it to 0 to
 suggest whatever ranks first, however lately it was last put forward.
 
 ## What it writes

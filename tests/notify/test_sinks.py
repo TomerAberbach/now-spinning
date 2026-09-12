@@ -51,12 +51,12 @@ async def test_dispatcher_fans_every_event_out_in_order() -> None:
 
 
 async def test_failing_sink_does_not_reach_the_others() -> None:
-    healthy = CapturingSink()
-    dispatcher = EventDispatcher([BrokenSink(), healthy])
+    healthy_sink = CapturingSink()
+    dispatcher = EventDispatcher([BrokenSink(), healthy_sink])
 
     await dispatcher.dispatch(track_started())
 
-    assert healthy.seen == ["track_started"]
+    assert healthy_sink.seen == ["track_started"]
 
 
 class UnstartableSink(CapturingSink):
@@ -72,31 +72,31 @@ class UnstartableSink(CapturingSink):
 
 
 async def test_sink_that_cannot_start_does_not_take_the_session_with_it() -> None:
-    healthy = CapturingSink()
-    dispatcher = EventDispatcher([UnstartableSink(), healthy])
+    healthy_sink = CapturingSink()
+    dispatcher = EventDispatcher([UnstartableSink(), healthy_sink])
 
     async with dispatcher:
         await dispatcher.dispatch(track_started())
 
-    assert healthy.seen == ["track_started"]
+    assert healthy_sink.seen == ["track_started"]
 
 
 async def test_sink_that_never_opened_receives_nothing() -> None:
-    broken = UnstartableSink()
+    broken_sink = UnstartableSink()
 
-    async with EventDispatcher([broken]) as dispatcher:
+    async with EventDispatcher([broken_sink]) as dispatcher:
         await dispatcher.dispatch(track_started())
 
-    assert broken.seen == []
+    assert broken_sink.seen == []
 
 
 async def test_sink_that_never_opened_is_not_asked_to_close() -> None:
-    broken = UnstartableSink()
+    broken_sink = UnstartableSink()
 
-    async with EventDispatcher([broken]):
+    async with EventDispatcher([broken_sink]):
         pass
 
-    assert not broken.stopped
+    assert not broken_sink.stopped
 
 
 def _identified(*, corrects: bool) -> TrackIdentified:
@@ -174,7 +174,11 @@ async def test_the_journal_says_what_a_playback_ending_carried(
     journal.close()
     written = [json.loads(line) for line in journal_file.read_text().splitlines()]
     assert [
-        (e["record_ended"], e.get("suggestion_release_id"), e.get("fact_shape"))
-        for e in written
-        if e["kind"] == "event.playback_ended"
+        (
+            entry["record_ended"],
+            entry.get("suggestion_release_id"),
+            entry.get("fact_shape"),
+        )
+        for entry in written
+        if entry["kind"] == "event.playback_ended"
     ] == [(False, None, None), (True, 2, "long_side_ahead")]

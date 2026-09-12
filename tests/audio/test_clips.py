@@ -58,7 +58,7 @@ def test_resample_is_a_noop_at_the_same_rate() -> None:
     assert np.array_equal(resampled(signal, rate=_DST_RATE), signal)
 
 
-def test_resample_handles_an_empty_frame() -> None:
+def test_resample_handles_empty_pcm() -> None:
     assert resampled(np.zeros(0, dtype=np.int16)).size == 0
 
 
@@ -83,33 +83,45 @@ def test_int16_cast_clamps_the_filter_overshoot() -> None:
 def test_clip_measures_what_went_out() -> None:
     source = BufferSource(tone(1_000))
 
-    measured = build_clip(source, seconds=1.0).measurement
+    measurement = build_clip(source, seconds=1.0).measurement
 
-    assert measured.rate == _DST_RATE
-    assert measured.samples == _DST_RATE
-    assert measured.clamped == 0
-    assert -10 < measured.rms_dbfs < -8
-    assert -7 < measured.peak_dbfs < -5
+    assert measurement.rate == _DST_RATE
+    assert measurement.samples == _DST_RATE
+    assert measurement.clamped == 0
+    assert -10 < measurement.rms_dbfs < -8
+    assert -7 < measurement.peak_dbfs < -5
 
 
 def test_clip_measures_the_antialias_filter() -> None:
-    above = build_clip(BufferSource(tone(15_000)), seconds=1.0).measurement
-    within = build_clip(BufferSource(tone(1_000)), seconds=1.0).measurement
+    above_measurement = build_clip(BufferSource(tone(15_000)), seconds=1.0).measurement
+    within_measurement = build_clip(BufferSource(tone(1_000)), seconds=1.0).measurement
 
-    assert above.above_cutoff_db is not None and above.above_cutoff_db > -1
-    assert above.antialias_loss_db is not None and above.antialias_loss_db > 40
-    assert within.above_cutoff_db is not None and within.above_cutoff_db < -40
-    assert within.antialias_loss_db is not None and within.antialias_loss_db < 1
+    assert (
+        above_measurement.above_cutoff_db is not None
+        and above_measurement.above_cutoff_db > -1
+    )
+    assert (
+        above_measurement.antialias_loss_db is not None
+        and above_measurement.antialias_loss_db > 40
+    )
+    assert (
+        within_measurement.above_cutoff_db is not None
+        and within_measurement.above_cutoff_db < -40
+    )
+    assert (
+        within_measurement.antialias_loss_db is not None
+        and within_measurement.antialias_loss_db < 1
+    )
 
 
 def test_a_clip_no_filter_ran_over_reports_no_filtering() -> None:
-    at_rate = build_clip(
+    at_rate_measurement = build_clip(
         BufferSource(tone(1_000, rate=_DST_RATE), sample_rate=_DST_RATE), seconds=1.0
     ).measurement
 
-    assert at_rate.antialias_loss_db is None
-    assert at_rate.above_cutoff_db is None
-    assert at_rate.rms_dbfs < -8
+    assert at_rate_measurement.antialias_loss_db is None
+    assert at_rate_measurement.above_cutoff_db is None
+    assert at_rate_measurement.rms_dbfs < -8
 
 
 def test_a_clip_at_full_scale_is_not_counted_as_clamped() -> None:
@@ -121,11 +133,11 @@ def test_a_clip_at_full_scale_is_not_counted_as_clamped() -> None:
 
 
 def test_clip_reports_a_short_read() -> None:
-    measured = build_clip(
+    measurement = build_clip(
         BufferSource(tone(1_000, seconds=0.25)), seconds=1.0
     ).measurement
 
-    assert measured.samples == _DST_RATE // 4
+    assert measurement.samples == _DST_RATE // 4
 
 
 def test_clip_counts_the_samples_that_would_not_fit() -> None:
@@ -133,10 +145,10 @@ def test_clip_counts_the_samples_that_would_not_fit() -> None:
     t = np.arange(rate) / rate
     square = (np.sign(np.sin(2 * np.pi * 220 * t)) * 32_700).astype(np.int16)
 
-    measured = build_clip(BufferSource(square), seconds=1.0).measurement
+    measurement = build_clip(BufferSource(square), seconds=1.0).measurement
 
-    assert measured.clamped > 0
-    assert measured.peak_dbfs == 0.0
+    assert measurement.clamped > 0
+    assert measurement.peak_dbfs == 0.0
 
 
 def test_clip_measures_the_channels_before_the_downmix() -> None:
@@ -144,9 +156,9 @@ def test_clip_measures_the_channels_before_the_downmix() -> None:
     balanced = np.stack([music, music], axis=1)
     one_dead = np.stack([music, np.zeros_like(music)], axis=1)
 
-    even = build_clip(BufferSource(balanced), seconds=1.0).measurement
-    dead = build_clip(BufferSource(one_dead), seconds=1.0).measurement
+    balanced_measurement = build_clip(BufferSource(balanced), seconds=1.0).measurement
+    one_dead_measurement = build_clip(BufferSource(one_dead), seconds=1.0).measurement
 
-    assert even.channel_imbalance_db == 0.0
-    assert dead.channel_imbalance_db > 60
-    assert dead.rms_dbfs < -14
+    assert balanced_measurement.channel_imbalance_db == 0.0
+    assert one_dead_measurement.channel_imbalance_db > 60
+    assert one_dead_measurement.rms_dbfs < -14

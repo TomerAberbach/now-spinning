@@ -14,21 +14,21 @@ from tests.collection.discogs.fakes import (
 
 
 async def test_the_token_goes_in_a_header_and_never_in_the_url() -> None:
-    fake = FakeDiscogs(collections={"tomer": []})
+    discogs = FakeDiscogs(collections={"tomer": []})
 
     await DiscogsSource(
         DiscogsConfig(),
         "s3cret",
-        client=fake.client(),
+        client=discogs.client(),
         rate_limit=NO_THROTTLE,
     ).fetch_all()
 
-    assert set(fake.tokens) == {"Discogs token=s3cret"}
-    assert not any("s3cret" in path for path in fake.paths)
+    assert set(discogs.tokens) == {"Discogs token=s3cret"}
+    assert not any("s3cret" in path for path in discogs.paths)
 
 
 async def test_requests_are_spaced_to_stay_inside_the_rate_limit() -> None:
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1), listing_entry(2)]},
         releases={1: release_document(1, "One"), 2: release_document(2, "Two")},
     )
@@ -37,7 +37,7 @@ async def test_requests_are_spaced_to_stay_inside_the_rate_limit() -> None:
     await DiscogsSource(
         DiscogsConfig(usernames=["tomer"]),
         "token",
-        client=fake.client(),
+        client=discogs.client(),
         rate_limit=RateLimit(min_request_interval_s=0.05),
     ).fetch_all()
 
@@ -45,11 +45,11 @@ async def test_requests_are_spaced_to_stay_inside_the_rate_limit() -> None:
 
 
 async def test_a_rate_limited_request_is_made_again_after_the_wait() -> None:
-    fake = FakeDiscogs(collections={"tomer": []})
+    discogs = FakeDiscogs(collections={"tomer": []})
     answers = [httpx2.Response(429, headers={"Retry-After": "0"})]
 
     def _refuse_once(request: httpx2.Request) -> httpx2.Response:
-        return answers.pop() if answers else fake.answer(request)
+        return answers.pop() if answers else discogs.answer(request)
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(_refuse_once))
     releases = await DiscogsSource(
@@ -60,7 +60,7 @@ async def test_a_rate_limited_request_is_made_again_after_the_wait() -> None:
     ).fetch_all()
 
     assert list(releases) == []
-    assert fake.paths == ["/users/tomer/collection/folders/0/releases"]
+    assert discogs.paths == ["/users/tomer/collection/folders/0/releases"]
 
 
 async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:

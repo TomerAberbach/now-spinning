@@ -23,7 +23,7 @@ def read(path: str | Path) -> Iterator[dict[str, Any]]:
 
 def of_kind(path: str | Path, *kinds: str) -> list[dict[str, Any]]:
     wanted = set(kinds)
-    return [entry for entry in read(path) if entry.get("kind") in wanted]
+    return [raw for raw in read(path) if raw.get("kind") in wanted]
 
 
 @dataclass(frozen=True)

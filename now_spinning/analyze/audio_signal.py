@@ -41,14 +41,14 @@ class Classification:
 
 
 def classify(
-    level_dbfs: float, floor_dbfs: float | None, config: TurntableConfig
+    level_dbfs: float, floor_dbfs: float | None, turntable_config: TurntableConfig
 ) -> Classification:
     return Classification(
-        music=level_dbfs >= config.min_music_dbfs,
-        quiet=level_dbfs <= config.max_quiet_dbfs,
+        music=level_dbfs >= turntable_config.min_music_dbfs,
+        quiet=level_dbfs <= turntable_config.max_quiet_dbfs,
         above_floor=floor_dbfs is not None
-        and level_dbfs > floor_dbfs + config.noise_floor_margin_db,
-        musicish=level_dbfs >= config.max_groove_noise_dbfs,
+        and level_dbfs > floor_dbfs + turntable_config.noise_floor_margin_db,
+        musicish=level_dbfs >= turntable_config.max_groove_noise_dbfs,
         level_dbfs=level_dbfs,
         floor_dbfs=floor_dbfs,
     )
@@ -56,7 +56,7 @@ def classify(
 
 class AudioSignal(ABC):
     @abstractmethod
-    def observe(self, now: float, *, learning: bool) -> Classification:
+    def classify(self, now: float, *, learning: bool) -> Classification:
         """Measure and classify one block. ``learning`` is whether the noise
         floor may adopt it."""
         ...
@@ -79,23 +79,23 @@ class AudioSignal(ABC):
 class AudioSourceSignal(AudioSignal):
     def __init__(
         self,
-        audio: AudioConfig,
-        turntable: TurntableConfig,
-        source: AudioSource,
+        audio_config: AudioConfig,
+        turntable_config: TurntableConfig,
+        audio_source: AudioSource,
         *,
-        trace: LevelTrace,
+        level_trace: LevelTrace,
         measure: Callable[[Pcm, int], float] = band_rms_dbfs,
         noise_floor_dbfs: float | None = None,
     ):
-        self._audio = audio
-        self._turntable = turntable
-        self._source = source
-        self._trace = trace
+        self._audio_config = audio_config
+        self._turntable_config = turntable_config
+        self._audio_source = audio_source
+        self._level_trace = level_trace
         self._measure = measure
         self._dropped_blocks_reported = 0
         self._dropped_blocks_reported_at = 0.0
-        max_quiet_dbfs = turntable.max_quiet_dbfs
-        self._floor = (
+        max_quiet_dbfs = turntable_config.max_quiet_dbfs
+        self._noise_floor_tracker = (
             NoiseFloorTracker(max_quiet_dbfs=max_quiet_dbfs)
             if noise_floor_dbfs is None
             else NoiseFloorTracker.learned_at(
@@ -103,20 +103,22 @@ class AudioSourceSignal(AudioSignal):
             )
         )
 
-    def observe(self, now: float, *, learning: bool) -> Classification:
+    def classify(self, now: float, *, learning: bool) -> Classification:
         self._report_dropped_blocks(now)
-        block = self._source.read_latest(
-            frames_for(self._audio.block_ms / 1000, self._source.sample_rate)
+        block = self._audio_source.read_latest(
+            frames_for(
+                self._audio_config.block_ms / 1000, self._audio_source.sample_rate
+            )
         )
-        level = self._measure(block, self._source.sample_rate)
+        level = self._measure(block, self._audio_source.sample_rate)
         if learning:
-            self._floor.update(level)
-        classification = classify(level, self._floor_dbfs, self._turntable)
-        self._trace.note(classification, now)
+            self._noise_floor_tracker.update(level)
+        classification = classify(level, self._floor_dbfs, self._turntable_config)
+        self._level_trace.note(classification, now)
         return classification
 
     def _report_dropped_blocks(self, now: float) -> None:
-        total = self._source.dropped_blocks
+        total = self._audio_source.dropped_blocks
         if total == self._dropped_blocks_reported:
             return
         if now - self._dropped_blocks_reported_at < _DROPPED_BLOCKS_REPORT_INTERVAL_S:
@@ -131,26 +133,30 @@ class AudioSourceSignal(AudioSignal):
 
     @property
     def _floor_dbfs(self) -> float | None:
-        return self._floor.floor_dbfs if self._floor.learned else None
+        return (
+            self._noise_floor_tracker.floor_dbfs
+            if self._noise_floor_tracker.learned
+            else None
+        )
 
     def clip(self, seconds: float) -> Clip:
-        return build_clip(self._source, seconds=seconds)
+        return build_clip(self._audio_source, seconds=seconds)
 
     def start(self) -> None:
-        self._source.start()
+        self._audio_source.start()
 
     def stop(self) -> None:
-        self._source.stop()
+        self._audio_source.stop()
 
     def flush(self) -> None:
-        self._trace.flush(floor=self._floor_dbfs)
+        self._level_trace.flush(floor=self._floor_dbfs)
 
 
-def coarsen_after_s(turntable: TurntableConfig) -> float:
+def coarsen_after_s(turntable_config: TurntableConfig) -> float:
     return _COARSEN_QUIET_MULTIPLE * max(
-        turntable.min_idle_silence_s,
-        turntable.max_gap_silence_s,
-        turntable.min_run_out_silence_s,
+        turntable_config.min_idle_silence_s,
+        turntable_config.max_gap_silence_s,
+        turntable_config.min_run_out_silence_s,
     )
 
 

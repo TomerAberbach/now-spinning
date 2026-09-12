@@ -49,7 +49,7 @@ _COOL_OFF_S = 600.0
 
 @dataclass(frozen=True)
 class _CoolOff:
-    refusal: Refused
+    refused: Refused
     until: float
 
     def in_force(self, now: float) -> Refused | None:
@@ -57,8 +57,8 @@ class _CoolOff:
         if remaining <= 0:
             return None
         return Refused(
-            code=self.refusal.code,
-            detail=self.refusal.detail,
+            code=self.refused.code,
+            detail=self.refused.detail,
             retry_after_s=remaining,
         )
 
@@ -94,9 +94,13 @@ def _audio_rejection(payload: dict[str, Any]) -> int | None:
     return code if code in _AUDIO_REJECTED else None
 
 
-def _recording(music: dict[str, Any]) -> Identification:
-    artists: list[dict[str, Any]] = music.get("artists") or []
-    artist = ", ".join(a.get("name", "") for a in artists if a.get("name")).strip()
+def _identification(music: dict[str, Any]) -> Identification:
+    artist_payloads: list[dict[str, Any]] = music.get("artists") or []
+    artist = ", ".join(
+        artist_payload.get("name", "")
+        for artist_payload in artist_payloads
+        if artist_payload.get("name")
+    ).strip()
 
     return Identification(
         title=(music.get("title") or "").strip(),
@@ -116,7 +120,7 @@ def parse_response(payload: dict[str, Any]) -> tuple[Identification, ...]:
 
     metadata: dict[str, Any] = payload.get("metadata") or {}
     music_list: list[dict[str, Any]] = metadata.get("music") or []
-    return tuple(_recording(music) for music in music_list)
+    return tuple(_identification(music) for music in music_list)
 
 
 class AcrCloudIdentifier(Identifier):
@@ -143,12 +147,12 @@ class AcrCloudIdentifier(Identifier):
 
     async def identify(self, wav_bytes: bytes, /) -> IdentifyOutcome:
         if self._cool_off is not None:
-            refusal = self._cool_off.in_force(time.monotonic())
-            if refusal is not None:
-                return refusal
+            still_refused = self._cool_off.in_force(time.monotonic())
+            if still_refused is not None:
+                return still_refused
         timestamp = str(int(time.time()))
         signature = build_signature(self._access_key, self._access_secret, timestamp)
-        data = {
+        form_fields = {
             "access_key": self._access_key,
             "sample_bytes": str(len(wav_bytes)),
             "timestamp": timestamp,
@@ -164,44 +168,52 @@ class AcrCloudIdentifier(Identifier):
             # several times over.
             async with asyncio.timeout(self._timeout_s):
                 response = await self._http.client.post(
-                    self._url, data=data, files=files
+                    self._url, data=form_fields, files=files
                 )
                 response.raise_for_status()
                 payload = response.json()
         except httpx2.HTTPStatusError as error:
-            self._journal_response(started, matched=False, raw={"error": repr(error)})
+            self._journal_response(
+                started, matched=False, payload={"error": repr(error)}
+            )
             status = error.response.status_code
             if status in _REFUSING_STATUSES:
                 return self._begin_cool_off(status, f"HTTP {status}")
             return Unreachable(error=repr(error))
         except (httpx2.HTTPError, ValueError, TimeoutError) as error:
-            self._journal_response(started, matched=False, raw={"error": repr(error)})
+            self._journal_response(
+                started, matched=False, payload={"error": repr(error)}
+            )
             return Unreachable(error=repr(error))
         # A 200 with no readable code is not a refusal: treating it as one
         # stops identification for the whole cool-off over a garbled body.
         if status_code(payload) is None:
-            self._journal_response(started, matched=False, raw=payload)
+            self._journal_response(started, matched=False, payload=payload)
             return Unreachable(error="no status code in response")
-        rejection = refused(payload)
-        if rejection is not None:
-            self._journal_response(started, matched=False, raw=payload)
-            return self._begin_cool_off(*rejection)
-        candidates = parse_response(payload)
-        self._journal_response(started, matched=bool(candidates), raw=payload)
-        if candidates:
-            return Recognized(identifications=candidates)
-        unusable = _audio_rejection(payload)
-        return Unrecognized() if unusable is None else ClipUnusable(code=unusable)
+        refusal_code_and_detail = refused(payload)
+        if refusal_code_and_detail is not None:
+            self._journal_response(started, matched=False, payload=payload)
+            return self._begin_cool_off(*refusal_code_and_detail)
+        identifications = parse_response(payload)
+        self._journal_response(started, matched=bool(identifications), payload=payload)
+        if identifications:
+            return Recognized(identifications=identifications)
+        unusable_code = _audio_rejection(payload)
+        return (
+            Unrecognized()
+            if unusable_code is None
+            else ClipUnusable(code=unusable_code)
+        )
 
     @staticmethod
     def _journal_response(
-        started: float, *, matched: bool, raw: dict[str, Any]
+        started: float, *, matched: bool, payload: dict[str, Any]
     ) -> None:
         journal.write(
             entries.IdentifyResponse(
                 matched=matched,
                 latency_ms=int((time.monotonic() - started) * 1000),
-                raw=raw,
+                raw=payload,
             )
         )
 
@@ -209,6 +221,6 @@ class AcrCloudIdentifier(Identifier):
         journal.write(
             entries.IdentifyRefused(code=code, detail=message, cool_off_s=_COOL_OFF_S)
         )
-        refusal = Refused(code=code, detail=message, retry_after_s=_COOL_OFF_S)
-        self._cool_off = _CoolOff(refusal, until=time.monotonic() + _COOL_OFF_S)
-        return refusal
+        refused = Refused(code=code, detail=message, retry_after_s=_COOL_OFF_S)
+        self._cool_off = _CoolOff(refused, until=time.monotonic() + _COOL_OFF_S)
+        return refused

@@ -8,7 +8,7 @@ from .. import history, journal, recommend, thread
 from ..collection.collection import Collection
 from ..collection.release import Release, by_id
 from ..config import RecommendConfig
-from ..history import suggestions
+from ..history import suggestions as suggestion_lines
 from ..journal import entries
 from ..playback import ReleaseInfo, SuggestedRelease
 from ..recommend import LastPlayed, Seen, Undated, Unseen
@@ -16,8 +16,10 @@ from ..recommend import LastPlayed, Seen, Undated, Unseen
 
 class Recommender(ABC):
     @abstractmethod
-    async def suggest(self, after: int, at: datetime) -> SuggestedRelease | None:
-        """``after`` is the release that just finished. None where there is
+    async def suggest(
+        self, after_release_id: int, at: datetime
+    ) -> SuggestedRelease | None:
+        """``after_release_id`` is the release that just finished. None where there is
         nothing to say."""
 
 
@@ -33,9 +35,13 @@ class HistoryRecommender(Recommender):
         self._collection = collection
         self._dir = history_dir
 
-    async def suggest(self, after: int, at: datetime) -> SuggestedRelease | None:
-        played = by_id(self._collection.releases, after)
-        suggestion = await thread.to_thread(self._rank_and_record, played, at)
+    async def suggest(
+        self, after_release_id: int, at: datetime
+    ) -> SuggestedRelease | None:
+        just_played_release = by_id(self._collection.releases, after_release_id)
+        suggestion = await thread.to_thread(
+            self._rank_and_record, just_played_release, at
+        )
         if suggestion is None:
             journal.write(entries.RecommendNothing())
             return None
@@ -64,22 +70,24 @@ class HistoryRecommender(Recommender):
         )
 
     def _rank_and_record(
-        self, played: Release | None, at: datetime
+        self, just_played_release: Release | None, at: datetime
     ) -> recommend.Suggestion | None:
-        ranked = recommend.rank(
+        suggestions = recommend.rank(
             self._collection.releases,
             history.read(self._dir),
-            just_played=played,
+            just_played_release=just_played_release,
             # The day, so an evening of sides is answered the same way and
             # tomorrow afresh.
             seed=at.date().isoformat(),
             now=at,
             repeat_after=timedelta(days=self._config.min_repeat_interval_days),
         )
-        if not ranked:
+        if not suggestions:
             return None
-        suggestion = ranked[0]
-        suggestions.write(self._dir, suggestion.release, after=played, at=at)
+        suggestion = suggestions[0]
+        suggestion_lines.write(
+            self._dir, suggestion.release, after_release=just_played_release, at=at
+        )
         return suggestion
 
 

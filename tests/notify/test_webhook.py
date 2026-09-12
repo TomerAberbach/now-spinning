@@ -19,7 +19,7 @@ from now_spinning.playback import (
     TrackInfo,
 )
 
-TRACK_CONTEXT = NowPlayingSnapshot(
+NOW_PLAYING = NowPlayingSnapshot(
     release=ReleaseInfo(
         discogs_id=1, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
     ),
@@ -58,7 +58,7 @@ ENABLED = WebhookConfig(enabled=True, url=HttpUrl("https://example.com/now-playi
 
 
 def playing_event() -> TrackIdentified:
-    return TrackIdentified(occurred_at=datetime.now(UTC), now_playing=TRACK_CONTEXT)
+    return TrackIdentified(occurred_at=datetime.now(UTC), now_playing=NOW_PLAYING)
 
 
 def stopped_event() -> PlaybackEnded:

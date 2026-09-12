@@ -23,12 +23,12 @@ def read(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
-def a_journal(
+def a_journal_file(
     path: Path, *, clock: Callable[[], float] = time.monotonic
 ) -> JournalFile:
-    written = JournalFile(clock=clock)
-    written.rotate(path)
-    return written
+    journal_file = JournalFile(clock=clock)
+    journal_file.rotate(path)
+    return journal_file
 
 
 def all_entry_types() -> list[type[entries.Entry]]:
@@ -67,7 +67,7 @@ def build(entry_type: type[entries.Entry]) -> entries.Entry:
 
 
 def test_every_kind_is_unique() -> None:
-    kinds = [t.kind for t in all_entry_types()]
+    kinds = [entry_type.kind for entry_type in all_entry_types()]
     assert len(kinds) == len(set(kinds))
 
 
@@ -133,39 +133,39 @@ def test_a_kind_this_reader_predates_is_kept_as_read() -> None:
 
 def test_writes_one_line_per_entry_with_seq_and_t(tmp_path: Path) -> None:
     clock = iter([0.0, 1.5, 4.25])
-    written = a_journal(tmp_path / "s.jsonl", clock=lambda: next(clock, 9.0))
-    written.write(entries.ProcessRunning(state="idle"))
-    written.write(entries.SourceExhausted())
-    written.close()
+    journal_file = a_journal_file(tmp_path / "s.jsonl", clock=lambda: next(clock, 9.0))
+    journal_file.write(entries.ProcessRunning(state="idle"))
+    journal_file.write(entries.SourceExhausted())
+    journal_file.close()
 
-    lines = read(tmp_path / "s.jsonl")
-    assert [entry["seq"] for entry in lines] == [1, 2]
-    assert [entry["kind"] for entry in lines] == ["process.running", "source.exhausted"]
-    assert [entry["t"] for entry in lines] == [1.5, 4.25]
-    assert lines[0]["state"] == "idle"
+    raw_lines = read(tmp_path / "s.jsonl")
+    assert [raw["seq"] for raw in raw_lines] == [1, 2]
+    assert [raw["kind"] for raw in raw_lines] == ["process.running", "source.exhausted"]
+    assert [raw["t"] for raw in raw_lines] == [1.5, 4.25]
+    assert raw_lines[0]["state"] == "idle"
 
 
 def test_the_log_line_is_the_entrys_own_message(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    written = a_journal(tmp_path / "s.jsonl")
+    journal_file = a_journal_file(tmp_path / "s.jsonl")
     with caplog.at_level(logging.INFO, logger="now_spinning"):
         entry = entries.CollectionLoaded(releases=61)
-        written.write(entry)
+        journal_file.write(entry)
     assert caplog.messages == [entry.message()]
-    written.close()
+    journal_file.close()
 
 
 def test_the_journal_is_not_filtered_by_log_level(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    written = a_journal(tmp_path / "s.jsonl")
+    journal_file = a_journal_file(tmp_path / "s.jsonl")
     with caplog.at_level(logging.INFO, logger="now_spinning"):
-        written.write(entries.GapHeld())
-    written.close()
+        journal_file.write(entries.GapHeld())
+    journal_file.close()
 
     assert caplog.messages == []
-    assert [entry["kind"] for entry in read(tmp_path / "s.jsonl")] == ["gap.held"]
+    assert [raw["kind"] for raw in read(tmp_path / "s.jsonl")] == ["gap.held"]
 
 
 def test_an_unconfigured_journal_logs_without_a_file(
@@ -180,80 +180,80 @@ def test_an_unconfigured_journal_logs_without_a_file(
 
 def test_elapsed_converts_a_monotonic_reading(tmp_path: Path) -> None:
     clock = iter([100.0])
-    written = a_journal(tmp_path / "s.jsonl", clock=lambda: next(clock, 0.0))
-    assert written.elapsed(112.5) == 12.5
-    written.close()
+    journal_file = a_journal_file(tmp_path / "s.jsonl", clock=lambda: next(clock, 0.0))
+    assert journal_file.elapsed(112.5) == 12.5
+    journal_file.close()
 
 
 def test_non_json_values_are_encoded(tmp_path: Path) -> None:
     from pathlib import Path
 
-    written = a_journal(tmp_path / "s.jsonl")
-    written.write(entries.WavStarted(path=str(Path("a/b.wav"))))
-    written.write(entries.Levels(block_ms=100, dbfs=(-52.3, -51.0), floor=None))
-    written.close()
+    journal_file = a_journal_file(tmp_path / "s.jsonl")
+    journal_file.write(entries.WavStarted(path=str(Path("a/b.wav"))))
+    journal_file.write(entries.Levels(block_ms=100, dbfs=(-52.3, -51.0), floor=None))
+    journal_file.close()
 
-    lines = read(tmp_path / "s.jsonl")
-    assert lines[0]["path"] == "a/b.wav"
-    assert lines[1]["dbfs"] == [-52.3, -51.0]
-    assert "floor" not in lines[1]
-    assert lines[1].get("floor") is None
+    raw_lines = read(tmp_path / "s.jsonl")
+    assert raw_lines[0]["path"] == "a/b.wav"
+    assert raw_lines[1]["dbfs"] == [-52.3, -51.0]
+    assert "floor" not in raw_lines[1]
+    assert raw_lines[1].get("floor") is None
 
 
 def test_held_entries_reach_the_file_only_on_commit(tmp_path: Path) -> None:
-    written = a_journal(tmp_path / "s.jsonl")
-    written.hold()
-    written.write(entries.GapHeld())
+    journal_file = a_journal_file(tmp_path / "s.jsonl")
+    journal_file.hold()
+    journal_file.write(entries.GapHeld())
     assert read(tmp_path / "s.jsonl") == []
 
-    written.commit()
-    written.write(entries.SourceExhausted())
-    written.close()
-    assert [entry["kind"] for entry in read(tmp_path / "s.jsonl")] == [
+    journal_file.commit()
+    journal_file.write(entries.SourceExhausted())
+    journal_file.close()
+    assert [raw["kind"] for raw in read(tmp_path / "s.jsonl")] == [
         "gap.held",
         "source.exhausted",
     ]
 
 
 def test_rotating_brackets_the_held_entries(tmp_path: Path) -> None:
-    written = a_journal(tmp_path / "one.jsonl")
-    written.write(entries.ProcessRunning(state="idle"))
-    written.hold()
-    written.write(entries.GapHeld())
-    written.rotate(
+    journal_file = a_journal_file(tmp_path / "one.jsonl")
+    journal_file.write(entries.ProcessRunning(state="idle"))
+    journal_file.hold()
+    journal_file.write(entries.GapHeld())
+    journal_file.rotate(
         tmp_path / "two.jsonl",
-        last=entries.JournalSplit(path="two.jsonl", reason="different_record"),
-        first=entries.ProcessRunning(state="playing"),
+        last_entry=entries.JournalSplit(path="two.jsonl", reason="different_record"),
+        first_entry=entries.ProcessRunning(state="playing"),
     )
-    written.close()
+    journal_file.close()
 
-    assert [entry["kind"] for entry in read(tmp_path / "one.jsonl")] == [
+    assert [raw["kind"] for raw in read(tmp_path / "one.jsonl")] == [
         "process.running",
         "journal.split",
     ]
-    two = read(tmp_path / "two.jsonl")
-    assert [entry["kind"] for entry in two] == ["process.running", "gap.held"]
-    assert [entry["seq"] for entry in two] == [1, 2]
-    assert two[0]["t"] >= read(tmp_path / "one.jsonl")[-1]["t"]
+    second_raw_lines = read(tmp_path / "two.jsonl")
+    assert [raw["kind"] for raw in second_raw_lines] == ["process.running", "gap.held"]
+    assert [raw["seq"] for raw in second_raw_lines] == [1, 2]
+    assert second_raw_lines[0]["t"] >= read(tmp_path / "one.jsonl")[-1]["t"]
 
 
 def test_closing_writes_out_what_is_still_held(tmp_path: Path) -> None:
-    written = a_journal(tmp_path / "s.jsonl")
-    written.hold()
-    written.write(entries.GapHeld())
-    written.close()
-    assert [entry["kind"] for entry in read(tmp_path / "s.jsonl")] == ["gap.held"]
+    journal_file = a_journal_file(tmp_path / "s.jsonl")
+    journal_file.hold()
+    journal_file.write(entries.GapHeld())
+    journal_file.close()
+    assert [raw["kind"] for raw in read(tmp_path / "s.jsonl")] == ["gap.held"]
 
 
 def test_renaming_carries_the_open_file(tmp_path: Path) -> None:
-    written = a_journal(tmp_path / "s.jsonl")
-    written.write(entries.ProcessRunning(state="idle"))
-    written.rename(tmp_path / "s-marbled.jsonl")
-    written.write(entries.SourceExhausted())
-    written.close()
+    journal_file = a_journal_file(tmp_path / "s.jsonl")
+    journal_file.write(entries.ProcessRunning(state="idle"))
+    journal_file.rename(tmp_path / "s-marbled.jsonl")
+    journal_file.write(entries.SourceExhausted())
+    journal_file.close()
 
     assert not (tmp_path / "s.jsonl").exists()
-    assert written.path == tmp_path / "s-marbled.jsonl"
+    assert journal_file.path == tmp_path / "s-marbled.jsonl"
     assert len(read(tmp_path / "s-marbled.jsonl")) == 2
 
 
@@ -268,36 +268,32 @@ def test_a_journal_with_no_files_holds_nothing(
 
 
 def test_write_once_writes_again_in_the_next_file(tmp_path: Path) -> None:
-    written = a_journal(tmp_path / "one.jsonl")
-    written.write_once(1, entries.ProcessRunning(state="idle"))
-    written.write_once(1, entries.ProcessRunning(state="idle"))
-    written.write_once(2, entries.SourceExhausted())
-    assert [entry["kind"] for entry in read(tmp_path / "one.jsonl")] == [
+    journal_file = a_journal_file(tmp_path / "one.jsonl")
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+    journal_file.write_once(2, entries.SourceExhausted())
+    assert [raw["kind"] for raw in read(tmp_path / "one.jsonl")] == [
         "process.running",
         "source.exhausted",
     ]
 
-    written.rotate(tmp_path / "two.jsonl")
-    written.write_once(1, entries.ProcessRunning(state="idle"))
-    written.close()
-    assert [entry["kind"] for entry in read(tmp_path / "two.jsonl")] == [
-        "process.running"
-    ]
+    journal_file.rotate(tmp_path / "two.jsonl")
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+    journal_file.close()
+    assert [raw["kind"] for raw in read(tmp_path / "two.jsonl")] == ["process.running"]
 
 
 def test_a_held_write_once_is_not_taken_twice_by_the_file_it_lands_in(
     tmp_path: Path,
 ) -> None:
-    written = a_journal(tmp_path / "one.jsonl")
-    written.hold()
-    written.write_once(1, entries.ProcessRunning(state="idle"))
-    written.rotate(tmp_path / "two.jsonl")
-    written.write_once(1, entries.ProcessRunning(state="idle"))
-    written.close()
+    journal_file = a_journal_file(tmp_path / "one.jsonl")
+    journal_file.hold()
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+    journal_file.rotate(tmp_path / "two.jsonl")
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+    journal_file.close()
 
-    assert [entry["kind"] for entry in read(tmp_path / "two.jsonl")] == [
-        "process.running"
-    ]
+    assert [raw["kind"] for raw in read(tmp_path / "two.jsonl")] == ["process.running"]
 
 
 def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
@@ -308,15 +304,15 @@ def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
             discogs_token="DISCOGS-shouldnotappear",
         )
     )
-    written = a_journal(tmp_path / "s.jsonl")
-    written.write(
+    journal_file = a_journal_file(tmp_path / "s.jsonl")
+    journal_file.write(
         entries.ProcessStarted(
             version="0.1.0",
             started_at="2026-07-28T00:00:00+00:00",
             config=config.snapshot(),
         )
     )
-    written.close()
+    journal_file.close()
 
     body = (tmp_path / "s.jsonl").read_text()
     assert "shouldnotappear" not in body

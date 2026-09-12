@@ -11,9 +11,9 @@ from now_spinning.audio.wav import WavWriter
 async def test_records_blocks_to_wav(tmp_path: Path) -> None:
     path = tmp_path / "session.wav"
     blocks = [np.full((100, 2), fill_value=i, dtype=np.int16) for i in (1, -2, 3000)]
-    async with WavWriter(path, sample_rate=44100, channels=2) as recorder:
+    async with WavWriter(path, sample_rate=44100, channels=2) as wav_writer:
         for block in blocks:
-            recorder.on_block(block)
+            wav_writer.on_block(block)
 
     with wave.open(str(path), "rb") as wav:
         assert wav.getnchannels() == 2
@@ -28,8 +28,8 @@ async def test_records_blocks_to_wav(tmp_path: Path) -> None:
 
 async def test_mono_blocks_reshaped(tmp_path: Path) -> None:
     path = tmp_path / "mono.wav"
-    async with WavWriter(path, sample_rate=8000, channels=1) as recorder:
-        recorder.on_block(np.arange(50, dtype=np.int16))
+    async with WavWriter(path, sample_rate=8000, channels=1) as wav_writer:
+        wav_writer.on_block(np.arange(50, dtype=np.int16))
 
     with wave.open(str(path), "rb") as wav:
         assert wav.getnchannels() == 1
@@ -38,10 +38,10 @@ async def test_mono_blocks_reshaped(tmp_path: Path) -> None:
 
 async def test_exit_drains_queued_blocks(tmp_path: Path) -> None:
     path = tmp_path / "drain.wav"
-    recorder = WavWriter(path, sample_rate=8000, channels=1)
-    recorder.on_block(np.ones(10, dtype=np.int16))
-    recorder.on_block(np.ones(10, dtype=np.int16))
-    async with recorder:
+    wav_writer = WavWriter(path, sample_rate=8000, channels=1)
+    wav_writer.on_block(np.ones(10, dtype=np.int16))
+    wav_writer.on_block(np.ones(10, dtype=np.int16))
+    async with wav_writer:
         pass
 
     with wave.open(str(path), "rb") as wav:
@@ -52,11 +52,11 @@ async def test_a_worker_that_fails_is_journaled(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     path = tmp_path / "no-such-dir" / "unwritable.wav"
-    recorder = WavWriter(path, sample_rate=8000, channels=1)
+    wav_writer = WavWriter(path, sample_rate=8000, channels=1)
 
     with caplog.at_level(logging.ERROR, logger="now_spinning"):
-        async with recorder:
-            recorder.on_block(np.ones(10, dtype=np.int16))
+        async with wav_writer:
+            wav_writer.on_block(np.ones(10, dtype=np.int16))
 
     assert not path.exists()
     (message,) = caplog.messages

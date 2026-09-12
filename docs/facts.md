@@ -34,15 +34,15 @@ the sleeve, and neither is the plant that pressed it, so those are said.
 
 **Nothing they just heard.** A side that has finished playing needs no summary.
 What remains is what hearing it could not tell them: where the side stands
-against the shelf, and who is on it that the sleeve leaves out.
+against the collection, and who is on it that the sleeve leaves out.
 
 **Nothing about the time before the history began.** A record with no listen in
-the archive was not played for the first time tonight. It was played at some
+the history was not played for the first time tonight. It was played at some
 unknown moment before anything was watching, and nothing can tell those apart.
 So no fact says *never*, *ever*, *first* or *yet*, and every count and gap names
 the window it was measured over: "Played nine times since March 2024", not
-"Played nine times". The window is named no wider than it was watched, so an
-archive younger than a month names the day it began rather than the month, which
+"Played nine times". The window is named no wider than it was watched, so a
+history younger than a month names the day it began rather than the month, which
 would claim the weeks before it.
 
 **No verdict on a measurement.** A fact states what was measured. A threshold
@@ -53,19 +53,19 @@ written into a sentence would be wrong for every record it was not tuned on.
 A fact belongs to one group, by what it is about. The group is what the ranking
 rotates over.
 
-| Group     | About                                         | Example                                      |
-| --------- | --------------------------------------------- | -------------------------------------------- |
-| `played`  | The side that just played                     | `"Caravan" is also on Ellington's "Indigos"` |
-| `ahead`   | The side still to come                        | `"Wasted Time" comes back on side B`         |
-| `record`  | The record itself, where and when it was made | `Recorded in 1956, pressed in 2023`          |
-| `shelf`   | This record against the rest of the shelf     | `The only Modal record on the shelf`         |
-| `archive` | What the listening history has watched        | `Played nine times since March 2024`         |
+| Group        | About                                          | Example                                      |
+| ------------ | ---------------------------------------------- | -------------------------------------------- |
+| `played`     | The side that just played                      | `"Caravan" is also on Ellington's "Indigos"` |
+| `ahead`      | The side still to come                         | `"Wasted Time" comes back on side B`         |
+| `record`     | The record itself, where and when it was made  | `Recorded in 1956, pressed in 2023`          |
+| `collection` | This record against the rest of the collection | `The only Modal record on the shelf`         |
+| `history`    | What the listening history has watched         | `Played nine times since March 2024`         |
 
 ## What decides which one
 
 **A shape already said about this record** goes behind everything else, for six
-months. The same sentence twice about the same record reads as a display that
-has run out of things to say.
+months. The same sentence twice about the same record reads as a panel that has
+run out of things to say.
 
 **Then the group used least recently.** Ordered by when it was last used rather
 than by how often, so a group that fired twice a year ago does not stay buried
@@ -74,14 +74,15 @@ unmentioned for weeks while the rarest shape, wherever it happens to live, wins
 every time.
 
 **Then the rarest shape.** How few records a shape can speak about is most of
-what makes a fact feel like one: a sentence true of half the shelf reads as
+what makes a fact feel like one: a sentence true of half the collection reads as
 filler however well it is written, and one true of two records reads as a
 discovery.
 
 Both of the first two need to know what was already said, so a fact leaves a
 line in the history the way a suggestion does. What was said is read back as
-`Told` and handed to `rank` beside the `Context`, because only the ranking reads
-it. An install with no history ranks on rarity alone and repeats itself.
+`ToldFacts` and handed to `rank` beside the `FactContext`, because only the
+ranking reads it. An install with no history ranks on rarity alone and repeats
+itself.
 
 ## Distances
 
@@ -89,7 +90,7 @@ it. An install with no history ranks on rarity alone and repeats itself.
 not give directly. The release names the plant, the plant has a page with a
 street address on it, and that address becomes a point through
 [Nominatim](https://nominatim.org). The page is fetched under the same token and
-pacing as a collection pass, because Discogs counts it against the same cap.
+pacing as a collection fetch, because Discogs counts it against the same cap.
 Both answers are kept in `places_cache.json` forever, because a pressing plant
 does not move.
 
@@ -105,8 +106,8 @@ why it is a plain setting and not an `enabled` flag.
 
 ## Checking it without a turntable
 
-Every shape is a pure function of the record, the side that ended, the shelf and
-the history, so what a side would say can be asked offline:
+Every shape is a pure function of the record, the side that ended, the
+collection and the history, so what a side would say can be asked offline:
 
 ```bash
 uv run python scripts/facts.py --all             # every record, every side
@@ -115,22 +116,22 @@ uv run python scripts/facts.py --rates           # how often each shape can spea
 ```
 
 `--rates` is what the `rarity` each shape declares comes from. Re-run it when
-the catalog changes or the shelf grows, and move the numbers to match.
+the catalog changes or the collection grows, and move the numbers to match.
 
 ## Adding a shape
 
 A shape is defined in the module for its group under `now_spinning/facts/`, and
-is a function from a `Context` to a sentence or to `None`. Add it to that
+is a function from a `FactContext` to a sentence or to `None`. Add it to that
 module's `SHAPES` with the group it belongs to and a rarity from `--rates`.
 
-A `Context` is the record, the side that ended and the shelf, plus `geography`
-(where the companies the record names are, and where the turntable is, or `None`
-where no location is configured) and what the archive has watched: `plays` (what
-the history saw of each record, by release id), `began_at` (when it started
-watching), `now` (when the side ended, which the play still going and the
-window's width are measured against) and `zone` (the clock in the room, for a
-shape that says "after noon"). A shape reads only those, and never a history or
-a file, so `scripts/facts.py` can build one from a collection cache and a
+A `FactContext` is the record, the side that ended and the collection, plus
+`geography` (where the companies the record names are, and where the turntable
+is, or `None` where no location is configured) and what the history has watched:
+`plays` (what the history saw of each record, by release id), `began_at` (when
+it started watching), `now` (when the side ended, which the play still going and
+the window's width are measured against) and `zone` (the clock in the room, for
+a shape that says "after noon"). A shape reads only those, and never a history
+or a file, so `scripts/facts.py` can build one from a collection cache and a
 history directory.
 
 Two rules. Its "fires when" has to be checkable, so a fact that would be false

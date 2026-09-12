@@ -45,8 +45,8 @@ class NowPlayingSnapshot:
     match_similarity: float | None
     next_track: TrackInfo | None
 
-    def started_at(self, at: datetime) -> datetime:
-        return at - timedelta(milliseconds=self.play_offset_ms)
+    def started_at(self, occurred_at: datetime) -> datetime:
+        return occurred_at - timedelta(milliseconds=self.play_offset_ms)
 
 
 @dataclass(frozen=True)

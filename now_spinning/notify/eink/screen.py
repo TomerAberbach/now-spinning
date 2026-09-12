@@ -104,8 +104,8 @@ class SuggestionLine:
 @dataclass(frozen=True)
 class StatusScreen:
     kind: StatusKind
-    last: LastTrackLine | None = None
-    suggestion: SuggestionLine | None = None
+    last_track_line: LastTrackLine | None = None
+    suggestion_line: SuggestionLine | None = None
     fact: str | None = None
 
 
@@ -116,38 +116,40 @@ class BlankScreen:
 
 @dataclass(frozen=True)
 class HeldScreen:
-    """The panel keeps what it shows. ``fallback`` is drawn after a grace
-    unless an event completes the hold first."""
+    """The panel keeps what it shows. ``fallback_screen`` is drawn after a
+    grace unless an event completes the hold first."""
 
-    fallback: StatusScreen | None = None
+    fallback_screen: StatusScreen | None = None
 
 
 Drawable = CardScreen | StatusScreen | BlankScreen
 Screen = Drawable | HeldScreen
 
 
-def screen_for(event: PlaybackEvent, context: LastTrackLine | None) -> Screen:
+def screen_for(event: PlaybackEvent, last_track_line: LastTrackLine | None) -> Screen:
     match event:
         case TrackIdentified():
             return _card(event.now_playing)
         case TrackStarted():
-            return HeldScreen(StatusScreen(StatusKind.UNIDENTIFIED, context))
+            return HeldScreen(StatusScreen(StatusKind.UNIDENTIFIED, last_track_line))
         case TrackEnded(side_ended=True):
-            # HeldScreen for the playback ending behind it, which arrives once the
+            # Held for the playback ending behind it, which arrives once the
             # run-out settles, with the fact and the record to play next.
-            return HeldScreen(StatusScreen(StatusKind.END_OF_SIDE, context))
+            return HeldScreen(StatusScreen(StatusKind.END_OF_SIDE, last_track_line))
         case TrackEnded():
             return HeldScreen()
         case PlaybackStarted():
-            return StatusScreen(StatusKind.NEEDLE_DOWN, context)
+            return StatusScreen(StatusKind.NEEDLE_DOWN, last_track_line)
         case PlaybackEnded(ending=Lifted()):
             return BlankScreen()
         case PlaybackEnded(ending=SideEnded(fact=fact)):
-            return StatusScreen(StatusKind.END_OF_SIDE, context, None, _text(fact))
+            return StatusScreen(
+                StatusKind.END_OF_SIDE, last_track_line, None, _text(fact)
+            )
         case PlaybackEnded(ending=RecordEnded(fact=fact, suggestion=suggestion)):
             return StatusScreen(
                 StatusKind.END_OF_SIDE,
-                context,
+                last_track_line,
                 (
                     None
                     if suggestion is None
@@ -197,20 +199,20 @@ def _card(snapshot: NowPlayingSnapshot) -> CardScreen:
         progress=TrackProgress(snapshot.play_offset_ms, track.duration_ms)
         if track.duration_ms
         else None,
-        next_track=_up_next(snapshot, track.side),
+        next_track=_next_track_title(snapshot, track.side),
     )
 
 
-def _up_next(snapshot: NowPlayingSnapshot, side: str) -> str | None:
-    nxt = snapshot.next_track
+def _next_track_title(snapshot: NowPlayingSnapshot, side: str) -> str | None:
+    next_track = snapshot.next_track
     # A track with no side is on this one.
-    if nxt is None or (nxt.side or side) != side:
+    if next_track is None or (next_track.side or side) != side:
         return None
-    return nxt.title
+    return next_track.title
 
 
 def last_played_after(
-    event: PlaybackEvent, before: LastTrackLine | None
+    event: PlaybackEvent, previous_last_track_line: LastTrackLine | None
 ) -> LastTrackLine | None:
     if isinstance(event, TrackIdentified):
         return LastTrackLine(
@@ -220,4 +222,4 @@ def last_played_after(
         )
     if isinstance(event, PlaybackEnded):
         return None
-    return before
+    return previous_last_track_line

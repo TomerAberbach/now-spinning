@@ -32,7 +32,7 @@ class Anchor(StrEnum):
 @dataclass(frozen=True)
 class TruthTrackStart(Entry):
     kind = "truth.track_start"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     position: str
     anchor: Anchor = Anchor.MANUAL
 
@@ -47,7 +47,7 @@ class TruthTrackStart(Entry):
 @dataclass(frozen=True)
 class TruthIdentification(Entry):
     kind = "truth.identification"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     position: str
     title: str | None = None
     album: str | None = None
@@ -73,7 +73,7 @@ class TruthIdentification(Entry):
 @dataclass(frozen=True)
 class TruthNoiseFloor(Entry):
     kind = "truth.noise_floor"
-    level = logging.DEBUG
+    log_level = logging.DEBUG
     dbfs: float
 
     def message(self) -> str:
@@ -87,16 +87,16 @@ class TrackStart:
     anchor: Anchor = Anchor.MANUAL
 
 
-def by_t(start: TrackStart) -> float:
-    return start.t
+def by_t(track_start: TrackStart) -> float:
+    return track_start.t
 
 
 def playing_at(track_starts: list[TrackStart], t: float) -> TrackStart | None:
-    playing = None
-    for start in track_starts:
-        if t >= start.t:
-            playing = start
-    return playing
+    playing_track_start = None
+    for track_start in track_starts:
+        if t >= track_start.t:
+            playing_track_start = track_start
+    return playing_track_start
 
 
 @dataclass
@@ -110,36 +110,41 @@ class Example:
     )
     noise_floor_dbfs: float | None = None
 
-    def reports_for(self, position: str) -> list[TruthIdentification]:
+    def truth_identifications_for(self, position: str) -> list[TruthIdentification]:
         return [
-            report for _, report in self.identifications if report.position == position
+            truth_identification
+            for _, truth_identification in self.identifications
+            if truth_identification.position == position
         ]
 
 
 def write(
     path: str | Path, example: Example, *, header: list[dict[str, Any]] | None = None
 ) -> None:
-    lines: list[dict[str, Any]] = []
+    raw_lines: list[dict[str, Any]] = []
     seq = 0
 
     def add(entry: Entry, t: float) -> None:
         nonlocal seq
         seq += 1
-        lines.append(line(entry, seq=seq, t=t))
+        raw_lines.append(line(entry, seq=seq, t=t))
 
     for raw in header or []:
         seq += 1
-        lines.append({**raw, "seq": seq})
+        raw_lines.append({**raw, "seq": seq})
     add(CollectionRelease(**as_entry(example.release)), 0.0)
     if example.noise_floor_dbfs is not None:
         add(TruthNoiseFloor(dbfs=example.noise_floor_dbfs), 0.0)
 
-    truth: list[tuple[float, Entry]] = [
-        (start.t, TruthTrackStart(position=start.position, anchor=start.anchor))
-        for start in example.track_starts
+    truth_entries: list[tuple[float, Entry]] = [
+        (
+            track_start.t,
+            TruthTrackStart(position=track_start.position, anchor=track_start.anchor),
+        )
+        for track_start in example.track_starts
     ]
-    truth += list(example.identifications)
-    truth.sort(key=lambda pair: pair[0])
+    truth_entries += list(example.identifications)
+    truth_entries.sort(key=lambda pair: pair[0])
 
     per_entry = max(1, round(1000 / example.block_ms))
     block_s = example.block_ms / 1000.0
@@ -147,35 +152,35 @@ def write(
     for index in range(0, len(example.levels), per_entry):
         batch = example.levels[index : index + per_entry]
         t = index * block_s
-        while next_truth < len(truth) and truth[next_truth][0] <= t:
-            add(truth[next_truth][1], truth[next_truth][0])
+        while next_truth < len(truth_entries) and truth_entries[next_truth][0] <= t:
+            add(truth_entries[next_truth][1], truth_entries[next_truth][0])
             next_truth += 1
         add(Levels(block_ms=example.block_ms, dbfs=tuple(batch)), t)
-    for truth_t, entry in truth[next_truth:]:
+    for truth_t, entry in truth_entries[next_truth:]:
         add(entry, truth_t)
 
-    Path(path).write_text("\n".join(dumps(line) for line in lines) + "\n")
+    Path(path).write_text("\n".join(dumps(raw_line) for raw_line in raw_lines) + "\n")
 
 
 def load(path: str | Path) -> Example:
     release = None
     spans: list[Span] = []
     track_starts: list[TrackStart] = []
-    reports: list[tuple[float, TruthIdentification]] = []
+    truth_identifications: list[tuple[float, TruthIdentification]] = []
     noise_floor_dbfs: float | None = None
 
-    for read in lines(path):
-        match read.entry:
-            case CollectionRelease() as entry:
-                release = release_of(entry)
+    for parsed_line in lines(path):
+        match parsed_line.entry:
+            case CollectionRelease() as collection_release:
+                release = release_of(collection_release)
             case Levels(block_ms=block_ms, dbfs=dbfs):
-                spans.append(Span(read.t, block_ms, dbfs))
+                spans.append(Span(parsed_line.t, block_ms, dbfs))
             case TruthTrackStart(position=position, anchor=anchor):
-                track_starts.append(TrackStart(read.t, position, anchor))
+                track_starts.append(TrackStart(parsed_line.t, position, anchor))
             case TruthNoiseFloor(dbfs=dbfs):
                 noise_floor_dbfs = dbfs
-            case TruthIdentification() as entry:
-                reports.append((read.t, entry))
+            case TruthIdentification() as truth_identification:
+                truth_identifications.append((parsed_line.t, truth_identification))
             case _:
                 pass
 
@@ -187,6 +192,6 @@ def load(path: str | Path) -> Example:
         block_ms=block_ms,
         levels=levels,
         track_starts=sorted(track_starts, key=by_t),
-        identifications=sorted(reports, key=lambda pair: pair[0]),
+        identifications=sorted(truth_identifications, key=lambda pair: pair[0]),
         noise_floor_dbfs=noise_floor_dbfs,
     )

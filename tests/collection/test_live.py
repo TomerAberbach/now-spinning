@@ -31,100 +31,104 @@ def config(tmp_path: Path) -> DiscogsConfig:
     return DiscogsConfig(cache_path=tmp_path / "cache.json")
 
 
-def fetcher_over(config: DiscogsConfig, library: FakeReleaseSource) -> LiveCollection:
+def collection_over(
+    config: DiscogsConfig, release_source: FakeReleaseSource
+) -> LiveCollection:
     return LiveCollection(
         [OWNED],
-        source=library,
-        store=JsonReleaseCache(config.cache_path, config.usernames),
-        durations=DurationCache(config.cache_path.parent / "durations.json"),
+        source=release_source,
+        release_cache=JsonReleaseCache(config.cache_path, config.usernames),
+        duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
         config=config,
         wall_clock=lambda: NOW,
     )
 
 
-def fetcher_fetching(
+def collection_fetching(
     config: DiscogsConfig, releases: list[Release] | Exception
 ) -> LiveCollection:
-    return fetcher_over(config, FakeReleaseSource(all_releases=releases))
+    return collection_over(config, FakeReleaseSource(all_releases=releases))
 
 
 async def test_fetch_picks_up_a_release_added_after_startup(
     config: DiscogsConfig,
 ) -> None:
-    fetcher = fetcher_fetching(config, [OWNED, BOUGHT_LATER])
+    collection = collection_fetching(config, [OWNED, BOUGHT_LATER])
 
-    await fetcher.fetch_full()
+    await collection.fetch_full()
 
-    assert [r.discogs_id for r in fetcher.releases] == [1, 2]
+    assert [release.discogs_id for release in collection.releases] == [1, 2]
 
 
 async def test_failed_fetch_keeps_the_collection_it_already_had(
     config: DiscogsConfig,
 ) -> None:
-    fetcher = fetcher_fetching(config, ConnectionError("discogs is down"))
+    collection = collection_fetching(config, ConnectionError("discogs is down"))
 
-    fetched = await fetcher.fetch_full()
+    fetched = await collection.fetch_full()
 
     assert not fetched
-    assert [r.discogs_id for r in fetcher.releases] == [1]
+    assert [release.discogs_id for release in collection.releases] == [1]
 
 
 async def test_fetch_rewrites_the_cache_for_the_next_startup(
     config: DiscogsConfig,
 ) -> None:
-    fetcher = fetcher_fetching(config, [OWNED, BOUGHT_LATER])
+    collection = collection_fetching(config, [OWNED, BOUGHT_LATER])
 
-    await fetcher.fetch_full()
+    await collection.fetch_full()
 
     assert "Bought Later" in config.cache_path.read_text(encoding="utf-8")
 
 
-def fetcher_finding_additions(
+def collection_finding_additions(
     config: DiscogsConfig, additions: list[Release] | Exception
 ) -> tuple[LiveCollection, list[set[int]]]:
-    library = FakeReleaseSource(additions=additions)
-    return fetcher_over(config, library), library.asked_about
+    release_source = FakeReleaseSource(additions=additions)
+    return collection_over(config, release_source), release_source.asked_about
 
 
 async def test_targeted_pass_appends_a_release_bought_since_startup(
     config: DiscogsConfig,
 ) -> None:
-    fetcher, asked_about = fetcher_finding_additions(config, [BOUGHT_LATER])
+    collection, asked_about = collection_finding_additions(config, [BOUGHT_LATER])
 
-    await fetcher.fetch_additions()
+    await collection.fetch_additions()
 
-    assert [r.discogs_id for r in fetcher.releases] == [1, 2]
+    assert [release.discogs_id for release in collection.releases] == [1, 2]
     assert asked_about == [{OWNED.discogs_id}]
 
 
 async def test_targeted_pass_leaves_the_collection_alone_when_nothing_is_new(
     config: DiscogsConfig,
 ) -> None:
-    fetcher, _ = fetcher_finding_additions(config, [])
+    collection, _ = collection_finding_additions(config, [])
 
-    added = await fetcher.fetch_additions()
+    added = await collection.fetch_additions()
 
     assert not added
-    assert [r.discogs_id for r in fetcher.releases] == [1]
+    assert [release.discogs_id for release in collection.releases] == [1]
 
 
 async def test_failed_targeted_pass_keeps_the_collection_it_already_had(
     config: DiscogsConfig,
 ) -> None:
-    fetcher, _ = fetcher_finding_additions(config, ConnectionError("discogs is down"))
+    collection, _ = collection_finding_additions(
+        config, ConnectionError("discogs is down")
+    )
 
-    added = await fetcher.fetch_additions()
+    added = await collection.fetch_additions()
 
     assert not added
-    assert [r.discogs_id for r in fetcher.releases] == [1]
+    assert [release.discogs_id for release in collection.releases] == [1]
 
 
 async def test_targeted_pass_rewrites_the_cache_for_the_next_startup(
     config: DiscogsConfig,
 ) -> None:
-    fetcher, _ = fetcher_finding_additions(config, [BOUGHT_LATER])
+    collection, _ = collection_finding_additions(config, [BOUGHT_LATER])
 
-    await fetcher.fetch_additions()
+    await collection.fetch_additions()
 
     assert "Bought Later" in config.cache_path.read_text(encoding="utf-8")
 
@@ -138,34 +142,34 @@ async def test_a_swapped_collection_announces_a_new_generation(
     fetch_pass: str,
     additions: list[Release],
 ) -> None:
-    fetcher = fetcher_over(
+    collection = collection_over(
         config, FakeReleaseSource(all_releases=additions, additions=additions)
     )
-    before = fetcher.generation
+    before = collection.generation
 
-    await getattr(fetcher, fetch_pass)()
+    await getattr(collection, fetch_pass)()
 
-    assert fetcher.generation != before
+    assert collection.generation != before
 
 
 def test_a_request_is_refused_while_nothing_is_fetching(
     config: DiscogsConfig,
 ) -> None:
     config.min_additions_interval_s = 0.0
-    fetcher, _ = fetcher_finding_additions(config, [])
+    collection, _ = collection_finding_additions(config, [])
 
-    assert fetcher.request_additions() is None
+    assert collection.request_additions() is None
 
 
 async def test_a_second_request_within_the_interval_is_refused(
     config: DiscogsConfig,
 ) -> None:
     config.min_additions_interval_s = 3600.0
-    fetcher, _ = fetcher_finding_additions(config, [])
+    collection, _ = collection_finding_additions(config, [])
 
-    async with fetcher:
-        first = fetcher.request_additions()
-        second = fetcher.request_additions()
+    async with collection:
+        first = collection.request_additions()
+        second = collection.request_additions()
 
     assert first is not None
     assert second is None
@@ -175,26 +179,26 @@ async def test_a_request_is_allowed_again_once_the_interval_has_passed(
     config: DiscogsConfig,
 ) -> None:
     config.min_additions_interval_s = 0.0
-    fetcher, _ = fetcher_finding_additions(config, [])
+    collection, _ = collection_finding_additions(config, [])
 
-    async with fetcher:
-        fetcher.request_additions()
+    async with collection:
+        collection.request_additions()
 
-        assert fetcher.request_additions() is not None
+        assert collection.request_additions() is not None
 
 
 def test_a_failed_pass_retries_well_inside_the_ttl(config: DiscogsConfig) -> None:
     config.cache_ttl_hours = 24.0
-    fetcher = fetcher_fetching(config, ConnectionError("discogs is down"))
+    collection = collection_fetching(config, ConnectionError("discogs is down"))
 
-    assert fetcher.next_full_delay(succeeded=True) == 24 * 3600.0
-    assert fetcher.next_full_delay(succeeded=False) <= 3600.0
+    assert collection.next_full_delay(succeeded=True) == 24 * 3600.0
+    assert collection.next_full_delay(succeeded=False) <= 3600.0
 
 
 def test_a_ttl_shorter_than_the_retry_is_not_made_less_frequent(
     config: DiscogsConfig,
 ) -> None:
     config.cache_ttl_hours = 0.05
-    fetcher = fetcher_fetching(config, [])
+    collection = collection_fetching(config, [])
 
-    assert fetcher.next_full_delay(succeeded=False) == pytest.approx(180.0)
+    assert collection.next_full_delay(succeeded=False) == pytest.approx(180.0)

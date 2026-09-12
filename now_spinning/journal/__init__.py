@@ -11,7 +11,7 @@ from .segments import JournalSegmenter, NamedRelease
 from .writer import JournalFile
 
 _journal = JournalFile()
-_segments: JournalSegmenter | None = None
+_segmenter: JournalSegmenter | None = None
 
 __all__ = [
     "Elapsed",
@@ -35,10 +35,10 @@ def configure(
     *,
     clock: Callable[[], float] = time.monotonic,
 ) -> None:
-    global _journal, _segments
+    global _journal, _segmenter
     _journal.close()
     _journal = JournalFile(clock=clock)
-    _segments = None
+    _segmenter = None
 
 
 def start(
@@ -52,9 +52,9 @@ def start(
     clock: Callable[[], float] = time.monotonic,
     wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> None:
-    global _segments
+    global _segmenter
     configure(clock=clock)
-    _segments = JournalSegmenter(
+    _segmenter = JournalSegmenter(
         _journal,
         directory,
         keep=keep,
@@ -63,7 +63,7 @@ def start(
         wav=wav,
         wall_clock=wall_clock,
     )
-    _segments.start(at)
+    _segmenter.start(at)
 
 
 def close() -> None:
@@ -82,9 +82,9 @@ def write(entry: Entry) -> None:
     _journal.write(entry)
 
 
-def write_once(key: Hashable, entry: Entry) -> None:
-    """Write ``entry`` unless ``key`` was already written to the open file."""
-    _journal.write_once(key, entry)
+def write_once(once_key: Hashable, entry: Entry) -> None:
+    """Write ``entry`` unless ``once_key`` was already written to the open file."""
+    _journal.write_once(once_key, entry)
 
 
 def elapsed(monotonic: float) -> Elapsed:
@@ -92,20 +92,20 @@ def elapsed(monotonic: float) -> Elapsed:
 
 
 def playback_began() -> None:
-    if _segments is not None:
-        _segments.playback_began()
+    if _segmenter is not None:
+        _segmenter.playback_began()
 
 
-def identified(playing: NamedRelease) -> None:
-    if _segments is not None:
-        _segments.identified(playing)
+def identified(named_release: NamedRelease) -> None:
+    if _segmenter is not None:
+        _segmenter.identified(named_release)
 
 
 def unidentified() -> None:
-    if _segments is not None:
-        _segments.unidentified()
+    if _segmenter is not None:
+        _segmenter.unidentified()
 
 
 def playback_ended(*, played: bool) -> None:
-    if _segments is not None:
-        _segments.playback_ended(played=played)
+    if _segmenter is not None:
+        _segmenter.playback_ended(played=played)

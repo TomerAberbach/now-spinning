@@ -13,10 +13,12 @@ UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
 TOLERANCE = 0.005  # fraction of pixels, for font rasterization drift
 
 
-def _diff_fraction(a: Image.Image, b: Image.Image) -> float:
-    if a.size != b.size:
+def _diff_fraction(image: Image.Image, other_image: Image.Image) -> float:
+    if image.size != other_image.size:
         return 1.0
-    return float((np.asarray(a.convert("L")) != np.asarray(b.convert("L"))).mean())
+    return float(
+        (np.asarray(image.convert("L")) != np.asarray(other_image.convert("L"))).mean()
+    )
 
 
 def compare(out_dir: Path, screens: Iterable[tuple[str, Image.Image]]) -> list[str]:

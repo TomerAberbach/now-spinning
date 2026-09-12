@@ -28,10 +28,10 @@ _ANTIALIAS_CUTOFF_FRACTION = 0.42
 _ANTIALIAS_TAPS = 301
 
 
-def downmix_mono(frame: NDArray[Any]) -> Pcm:
-    if frame.ndim == 1:
-        return frame.astype(np.int16)
-    mono: NDArray[np.float64] = frame.astype(np.float64).mean(axis=1)
+def downmix_mono(pcm: NDArray[Any]) -> Pcm:
+    if pcm.ndim == 1:
+        return pcm.astype(np.int16)
+    mono: NDArray[np.float64] = pcm.astype(np.float64).mean(axis=1)
     return np.round(mono).astype(np.int16)
 
 
@@ -71,16 +71,14 @@ class _Shaping:
 _NO_SHAPING = _Shaping(filtering=None, clamped=0)
 
 
-def _resample(
-    frame: NDArray[Any], src_rate: int, dst_rate: int
-) -> tuple[Pcm, _Shaping]:
-    if src_rate == dst_rate or frame.size == 0:
-        return frame.astype(np.int16), _NO_SHAPING
-    src_len: int = frame.shape[0]
+def _resample(pcm: NDArray[Any], src_rate: int, dst_rate: int) -> tuple[Pcm, _Shaping]:
+    if src_rate == dst_rate or pcm.size == 0:
+        return pcm.astype(np.int16), _NO_SHAPING
+    src_len: int = pcm.shape[0]
     dst_len = int(src_len / src_rate * dst_rate)
     if dst_len <= 0:
         return np.zeros(0, dtype=np.int16), _NO_SHAPING
-    signal = frame.astype(np.float64)
+    signal = pcm.astype(np.float64)
     filtering: _Filtering | None = None
     if dst_rate < src_rate:
         filtered = lowpass(signal, src_rate, _ANTIALIAS_CUTOFF_FRACTION * dst_rate)
@@ -166,21 +164,20 @@ def build_clip(
     seconds: float,
     target_rate: int = _FINGERPRINT_SAMPLERATE,
 ) -> Clip:
-    frame = source.read_seconds(seconds)
-    mono = downmix_mono(frame)
-    pcm, shaping = _resample(mono, source.sample_rate, target_rate)
+    pcm = source.read_seconds(seconds)
+    mono = downmix_mono(pcm)
+    resampled, shaping = _resample(mono, source.sample_rate, target_rate)
     return Clip(
-        wav=pcm_to_wav_bytes(pcm, target_rate),
-        measurement=_measure(pcm, target_rate, shaping, _imbalance(frame)),
+        wav=pcm_to_wav_bytes(resampled, target_rate),
+        measurement=_measure(resampled, target_rate, shaping, _imbalance(pcm)),
     )
 
 
-def _imbalance(frame: NDArray[Any]) -> float:
-    if frame.ndim == 1 or frame.shape[1] < 2:
+def _imbalance(pcm: NDArray[Any]) -> float:
+    if pcm.ndim == 1 or pcm.shape[1] < 2:
         return 0.0
     levels = [
-        _rms_dbfs(frame[:, channel].astype(np.float64))
-        for channel in range(frame.shape[1])
+        _rms_dbfs(pcm[:, channel].astype(np.float64)) for channel in range(pcm.shape[1])
     ]
     return _tenths(max(levels) - min(levels))
 

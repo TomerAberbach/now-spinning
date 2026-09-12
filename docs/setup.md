@@ -41,8 +41,8 @@ curl -LsSf https://raw.githubusercontent.com/TomerAberbach/now-spinning/main/scr
 
 This installs `libportaudio2` and `uv`, installs Now Spinning as a `uv` tool,
 writes a config directory at `~/now-spinning`, ensures your user is in the
-`audio` group, and sets up the e-ink display (see below). Pass `--no-eink` to
-skip the display, or a path to put the config directory somewhere else:
+`audio` group, and sets up the e-ink panel (see below). Pass `--no-eink` to skip
+the panel, or a path to put the config directory somewhere else:
 
 ```bash
 curl -LsSf .../scripts/pi-setup | bash -s -- --no-eink /srv/now-spinning
@@ -124,10 +124,10 @@ and breaks the level bounds (see [hardware.md](hardware.md)).
 
 ### Debugging misbehaving state detection
 
-Capture a session to a WAV while running live:
+Record an album session to a WAV while running live:
 
 ```bash
-now-spinning -v --record session.wav
+now-spinning -v --wav session.wav
 ```
 
 Then copy it to your computer
@@ -135,7 +135,7 @@ Then copy it to your computer
 session through the full pipeline without the hardware:
 
 ```bash
-now-spinning -v --file session.wav
+now-spinning -v --replay session.wav
 ```
 
 ## 6. Install as a service
@@ -164,14 +164,14 @@ Follow logs with:
 journalctl -u now-spinning -f
 ```
 
-## e-ink now-playing display
+## e-ink now-playing panel
 
 `pi-setup` sets up a Waveshare e-ink panel by default: it enables SPI, installs
 the C toolchain `lgpio` compiles against, and installs the `eink` extra, which
 contains Pillow, the GPIO/SPI packages and the panel drivers. The starting
 config ships `[eink] enabled = true`, so the `config.toml` it writes has the
-display on. Pass `--no-eink` to skip all of that and leave the display off. To
-add the display to an install made without it, install the extra:
+panel on. Pass `--no-eink` to skip all of that and leave the panel off. To add
+the panel to an install made without it, install the extra:
 
 ```bash
 echo "RPi.GPIO; sys_platform == 'never'" >/tmp/overrides.txt
@@ -187,11 +187,11 @@ loads, and the library fails on a Pi 5.
 The drivers come from
 [`waveshare-epaper`](https://pypi.org/project/waveshare-epaper/), a
 redistribution of Waveshare's own, pinned to the release whose files match the
-commit the display was written against. Waveshare publishes them to no index. A
-release can't name their repo, because PyPI rejects a package whose dependencies
-point at a URL. `[eink] driver` names one of those modules and is imported at
-runtime, so a panel whose driver is missing leaves the display off and the rest
-of the app running.
+commit the panel driver was written against. Waveshare publishes them to no
+index. A release can't name their repo, because PyPI rejects a package whose
+dependencies point at a URL. `[eink] driver` names one of those modules and is
+imported at runtime, so a panel whose driver is missing leaves the panel off and
+the rest of the app running.
 
 All that's left is matching the panel in `config.toml`:
 
@@ -218,10 +218,10 @@ $panel -m now_spinning.notify.eink --driver epd13in3k   # try another panel
 It prints the panel size and paints the frame, or explains why the panel failed
 to open.
 
-## Debugging a past session
+## Debugging a past album session
 
-Every process writes session journals: one JSONL entry per thing that happened,
-on the audio's own time base, including every ACR request and response and every
+Every process writes journals: one JSONL entry per thing that happened, on the
+audio's own time base, including every identifier request and response and every
 decision the playhead made. The journal ignores the log level, so a session that
 misbehaved can be diagnosed after the fact. Pull the newest one off the Pi:
 
@@ -235,7 +235,7 @@ See [journal.md](journal.md) for the entry kinds.
 
 `pi-setup` enables persistent journald storage, so the terminal logs remain
 after a reboot as well. If you set your Pi up before that existed, re-run it
-once. Those logs render the same records:
+once. Those logs render the same entries:
 
 ```bash
 ssh pi@now-spinning.local journalctl -u now-spinning --since "-2h" > session.log
@@ -245,9 +245,9 @@ ssh pi@now-spinning.local journalctl -u now-spinning --since "-2h" > session.log
 timestamps, and `-b` limits to the current boot.
 
 The journal reconstructs everything but the audio. To answer a question about
-the level measurement itself, or about what ACR was given, record the next
-session with `--record` as in step 5. That WAV replays offline through `--file`,
-and can become a regression example (see `examples/readme.md`).
+the level measurement itself, or about what the identifier was given, record the
+next session with `--wav` as in step 5. That WAV replays offline through
+`--replay`, and can become a regression example (see `examples/readme.md`).
 
 ## Updating later
 

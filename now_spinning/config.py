@@ -31,8 +31,8 @@ class AudioConfig(BaseModel):
     @field_validator("ring_s")
     @classmethod
     def ring_must_hold_a_clip(cls, value: float, info: ValidationInfo) -> float:
-        clip = info.data.get("clip_s", 0.0)
-        if value <= clip:
+        clip_s = info.data.get("clip_s", 0.0)
+        if value <= clip_s:
             raise ValueError("ring_s must be > clip_s")
         return value
 
@@ -45,7 +45,7 @@ class TurntableConfig(BaseModel):
 
     min_needle_down_signal_s: float = 0.5
     min_playing_music_s: float = 1.5
-    max_music_gap_s: float = 2.0
+    max_music_dropout_s: float = 2.0
     min_gap_silence_s: float = 0.5
     max_gap_silence_s: float = 4.0
     min_run_out_silence_s: float = 6.0
@@ -56,8 +56,8 @@ class TurntableConfig(BaseModel):
     @field_validator("min_music_dbfs")
     @classmethod
     def music_above_quiet(cls, value: float, info: ValidationInfo) -> float:
-        quiet = info.data.get("max_quiet_dbfs")
-        if quiet is not None and value <= quiet:
+        max_quiet_dbfs = info.data.get("max_quiet_dbfs")
+        if max_quiet_dbfs is not None and value <= max_quiet_dbfs:
             raise ValueError(
                 "min_music_dbfs must be greater (louder) than max_quiet_dbfs"
             )

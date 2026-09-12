@@ -26,12 +26,12 @@ class _Observation:
 class _RecordingCollection(InMemoryCollection):
     def __init__(self) -> None:
         super().__init__([RELEASE])
-        self.observed: list[_Observation] = []
+        self.observations: list[_Observation] = []
 
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
     ) -> None:
-        self.observed.append(_Observation(release_id, position, observed_ms))
+        self.observations.append(_Observation(release_id, position, observed_ms))
 
 
 def _playing(
@@ -68,7 +68,7 @@ def test_a_fingerprinted_span_is_observed() -> None:
     observer.start(_playing(started_at=10.0))
     observer.finish_at(210.0, _at(2))
 
-    assert collection.observed == [_Observation(1, "A1", 200_000)]
+    assert collection.observations == [_Observation(1, "A1", 200_000)]
 
 
 def test_a_span_the_playhead_never_anchored_is_not_observed() -> None:
@@ -76,7 +76,7 @@ def test_a_span_the_playhead_never_anchored_is_not_observed() -> None:
     observer.start(_playing(started_at=10.0, anchored=False))
     observer.finish_at(210.0, _at(2))
 
-    assert collection.observed == []
+    assert collection.observations == []
 
 
 def test_a_dropped_span_is_not_observed() -> None:
@@ -85,7 +85,7 @@ def test_a_dropped_span_is_not_observed() -> None:
     observer.discard()
     observer.finish_at(210.0, _at(2))
 
-    assert collection.observed == []
+    assert collection.observations == []
 
 
 def test_an_implausibly_short_span_is_discarded() -> None:
@@ -93,7 +93,7 @@ def test_an_implausibly_short_span_is_discarded() -> None:
     observer.start(_playing(started_at=10.0))
     observer.finish_at(35.0, _at(2))  # 25 s, under the 30 s plausibility floor
 
-    assert collection.observed == []
+    assert collection.observations == []
 
 
 def test_a_span_as_short_as_the_tracklist_says_is_observed() -> None:
@@ -101,7 +101,7 @@ def test_a_span_as_short_as_the_tracklist_says_is_observed() -> None:
     observer.start(_playing(started_at=10.0, duration_ms=22_000))
     observer.finish_at(32.5, _at(2))
 
-    assert [o.observed_ms for o in collection.observed] == [22_500]
+    assert [o.observed_ms for o in collection.observations] == [22_500]
 
 
 def test_a_span_far_shorter_than_the_tracklist_says_is_discarded() -> None:
@@ -109,7 +109,7 @@ def test_a_span_far_shorter_than_the_tracklist_says_is_discarded() -> None:
     observer.start(_playing(started_at=10.0, duration_ms=22_000))
     observer.finish_at(20.0, _at(2))  # 10 s, under half the published 22 s
 
-    assert collection.observed == []
+    assert collection.observations == []
 
 
 def test_a_seeded_duration_does_not_lower_the_floor() -> None:
@@ -119,7 +119,7 @@ def test_a_seeded_duration_does_not_lower_the_floor() -> None:
     )
     observer.finish_at(32.5, _at(2))
 
-    assert collection.observed == []
+    assert collection.observations == []
 
 
 def test_an_implausibly_long_span_is_discarded() -> None:
@@ -127,7 +127,7 @@ def test_an_implausibly_long_span_is_discarded() -> None:
     observer.start(_playing(started_at=0.0))
     observer.finish_at(41.0 * 60.0, _at(2))  # past the 40 min ceiling
 
-    assert collection.observed == []
+    assert collection.observations == []
 
 
 def test_a_reseed_sharpens_a_locally_advanced_anchor() -> None:
@@ -136,7 +136,7 @@ def test_a_reseed_sharpens_a_locally_advanced_anchor() -> None:
     observer.reanchor(_playing(started_at=13.0))  # 3 s off, within the 10 s drift bound
     observer.finish_at(213.0, _at(2))
 
-    assert collection.observed == [_Observation(1, "A1", 200_000)]
+    assert collection.observations == [_Observation(1, "A1", 200_000)]
 
 
 def test_a_drifted_reseed_disqualifies_the_span() -> None:
@@ -145,7 +145,7 @@ def test_a_drifted_reseed_disqualifies_the_span() -> None:
     observer.reanchor(_playing(started_at=40.0))  # 30 s off, past the 10 s drift bound
     observer.finish_at(240.0, _at(2))
 
-    assert collection.observed == []
+    assert collection.observations == []
 
 
 def test_beginning_with_nothing_playing_measures_nothing() -> None:
@@ -153,11 +153,11 @@ def test_beginning_with_nothing_playing_measures_nothing() -> None:
     observer.start(None)
     observer.finish_at(210.0, _at(2))
 
-    assert collection.observed == []
+    assert collection.observations == []
 
 
 def test_a_span_closed_by_a_track_further_on_is_not_observed() -> None:
-    three = Release(
+    three_track_release = Release(
         discogs_id=1,
         title="AlbumSession",
         artist="Artist",
@@ -166,12 +166,15 @@ def test_a_span_closed_by_a_track_further_on_is_not_observed() -> None:
     observer, collection = _observer()
     observer.start(
         NowPlaying(
-            release=three, track=three.tracks[0], started_at=10.0, fingerprint_id="x"
+            release=three_track_release,
+            track=three_track_release.tracks[0],
+            started_at=10.0,
+            fingerprint_id="x",
         )
     )
-    observer.finish_at(210.0, three.ref(three.tracks[2]))
+    observer.finish_at(210.0, three_track_release.ref(three_track_release.tracks[2]))
 
-    assert collection.observed == []
+    assert collection.observations == []
 
 
 def test_a_span_closed_by_a_track_behind_it_is_not_observed() -> None:
@@ -179,4 +182,4 @@ def test_a_span_closed_by_a_track_behind_it_is_not_observed() -> None:
     observer.start(_playing(index=2, started_at=10.0))
     observer.finish_at(210.0, _at(1))
 
-    assert collection.observed == []
+    assert collection.observations == []

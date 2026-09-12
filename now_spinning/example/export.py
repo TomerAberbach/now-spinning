@@ -82,17 +82,19 @@ def read_journal(raws: list[dict[str, Any]]) -> JournalContents:
 
 
 def played_release(lines: list[Line]) -> Release:
-    releases: dict[int, Release] = {}
+    releases_by_id: dict[int, Release] = {}
     played: set[int] = set()
     for line in lines:
         match line.entry:
-            case CollectionRelease() as entry:
-                releases[entry.discogs_id] = release_of(entry)
+            case CollectionRelease() as collection_release:
+                releases_by_id[collection_release.discogs_id] = release_of(
+                    collection_release
+                )
             case IdentifyAccepted(release_id=release_id):
                 played.add(release_id)
             case _:
                 pass
-    if not releases:
+    if not releases_by_id:
         raise ValueError(
             "no collection.release entry; nothing was identified in this "
             "session, so there is no example to make"
@@ -102,7 +104,11 @@ def played_release(lines: list[Line]) -> Release:
             f"{len(played)} records played; an example is one record, so split "
             "the journal first"
         )
-    return releases[next(iter(played))] if played else next(iter(releases.values()))
+    return (
+        releases_by_id[next(iter(played))]
+        if played
+        else next(iter(releases_by_id.values()))
+    )
 
 
 @dataclass(frozen=True)
@@ -110,47 +116,51 @@ class Answer:
     clip_start_t: float
     clip_end_t: float
     t: float
-    recording: Identification | None
+    identification: Identification | None
     position: str | None = None
 
 
 def answers(lines: list[Line]) -> list[Answer]:
     """Relies on a response being written straight after its own request and
     an acceptance straight after the response it acted on."""
-    paired: list[Answer] = []
-    request: IdentifyRequest | None = None
+    answers: list[Answer] = []
+    identify_request: IdentifyRequest | None = None
     for line in lines:
         match line.entry:
             case IdentifyRequest() as entry:
-                request = entry
-            case IdentifyResponse(raw=raw) if request is not None:
-                candidates = parse_response(raw)
-                paired.append(
+                identify_request = entry
+            case IdentifyResponse(raw=raw) if identify_request is not None:
+                identifications = parse_response(raw)
+                answers.append(
                     Answer(
-                        clip_start_t=request.clip_start_t,
-                        clip_end_t=request.clip_end_t,
+                        clip_start_t=identify_request.clip_start_t,
+                        clip_end_t=identify_request.clip_end_t,
                         t=line.t,
-                        recording=candidates[0] if candidates else None,
+                        identification=(
+                            identifications[0] if identifications else None
+                        ),
                     )
                 )
-                request = None
-            case IdentifyAccepted(position=position) if paired:
-                paired[-1] = replace(paired[-1], position=position)
+                identify_request = None
+            case IdentifyAccepted(position=position) if answers:
+                answers[-1] = replace(answers[-1], position=position)
             case _:
                 pass
-    return paired
+    return answers
 
 
 def fingerprinted_start(answer: Answer) -> float | None:
-    recording = answer.recording
-    if recording is None or recording.play_offset_ms is None:
+    identification = answer.identification
+    if identification is None or identification.play_offset_ms is None:
         return None
-    sampled = answer.clip_start_t + (recording.sample_end_ms or 0) / 1000
-    return sampled - recording.play_offset_ms / 1000
+    sampled = answer.clip_start_t + (identification.sample_end_ms or 0) / 1000
+    return sampled - identification.play_offset_ms / 1000
 
 
 def _track_named(release: Release, title: str) -> str | None:
-    scored = [(similar_titles(title, t.title), t.position) for t in release.tracks]
+    scored = [
+        (similar_titles(title, track.title), track.position) for track in release.tracks
+    ]
     best = max(scored, default=None)
     if best is None or best[0] < _SAME_TITLE:
         return None
@@ -163,9 +173,9 @@ def measured_starts(
     clusters: dict[tuple[str, str], list[float]] = {}
     for answer in answers:
         start = fingerprinted_start(answer)
-        if start is None or answer.recording is None:
+        if start is None or answer.identification is None:
             continue
-        title = answer.recording.title
+        title = answer.identification.title
         position = answer.position or _track_named(release, title)
         clusters.setdefault((position or "", title), []).append(start)
 
@@ -188,7 +198,7 @@ def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[
     for line in lines:
         if (
             not isinstance(line.entry, TurntableTransitioned)
-            or line.entry.next != "playing"
+            or line.entry.to_state != "playing"
         ):
             continue
         index = min(round(line.t / block_s), len(levels) - 1)
@@ -214,97 +224,109 @@ def place_tracks(
     unnamed: list[tuple[float, str]],
     onsets: list[float],
 ) -> list[TrackStart]:
-    starts: list[TrackStart] = []
+    track_starts: list[TrackStart] = []
     spare_onsets = list(onsets)
     spare_unnamed = list(unnamed)
-    previous: float | None = None
-    expected: float | None = onsets[0] if onsets else None
+    previous_t: float | None = None
+    expected_t: float | None = onsets[0] if onsets else None
 
     for track in release.tracks:
         start = named.get(track.position)
         anchor = Anchor.FINGERPRINT
-        if start is None and expected is not None:
-            target = expected
-            reachable = [t for t in spare_onsets if previous is None or t > previous]
+        if start is None and expected_t is not None:
+            target = expected_t
+            reachable = [
+                t for t in spare_onsets if previous_t is None or t > previous_t
+            ]
             nearest = min(reachable, key=lambda t: abs(t - target), default=None)
             if nearest is not None and abs(nearest - target) <= _ONSET_TOLERANCE_S:
                 start, anchor = nearest, Anchor.BOUNDARY
                 spare_onsets.remove(nearest)
-        if start is None and previous is not None:
-            candidate = next(
-                ((t, title) for t, title in spare_unnamed if t > previous), None
+        if start is None and previous_t is not None:
+            unnamed_start = next(
+                ((t, title) for t, title in spare_unnamed if t > previous_t), None
             )
-            if candidate is not None:
-                start, anchor = candidate[0], Anchor.MISMATCH
-                spare_unnamed.remove(candidate)
+            if unnamed_start is not None:
+                start, anchor = unnamed_start[0], Anchor.MISMATCH
+                spare_unnamed.remove(unnamed_start)
         if start is None:
-            if expected is None:
+            if expected_t is None:
                 continue
-            start, anchor = round(expected, 1), Anchor.EXTRAPOLATED
+            start, anchor = round(expected_t, 1), Anchor.EXTRAPOLATED
 
-        starts.append(TrackStart(start, track.position, anchor))
-        previous = start
-        expected = (
+        track_starts.append(TrackStart(start, track.position, anchor))
+        previous_t = start
+        expected_t = (
             None if track.duration_ms is None else start + track.duration_ms / 1000
         )
-    return sorted(starts, key=by_t)
+    return sorted(track_starts, key=by_t)
 
 
 def keep_reviewed_starts(
-    previous: Example | None, starts: list[TrackStart]
+    previous_example: Example | None, track_starts: list[TrackStart]
 ) -> list[TrackStart]:
-    if previous is None:
-        return starts
-    reviewed = {
-        start.position: start
-        for start in previous.track_starts
-        if start.anchor.reviewed
+    if previous_example is None:
+        return track_starts
+    reviewed_track_starts = {
+        track_start.position: track_start
+        for track_start in previous_example.track_starts
+        if track_start.anchor.reviewed
     }
-    kept: dict[str, TrackStart] = {}
-    for start in starts:
-        earlier = reviewed.get(start.position)
-        kept[start.position] = (
-            earlier if earlier is not None and not start.anchor.fingerprinted else start
+    kept_track_starts: dict[str, TrackStart] = {}
+    for track_start in track_starts:
+        earlier_track_start = reviewed_track_starts.get(track_start.position)
+        kept_track_starts[track_start.position] = (
+            earlier_track_start
+            if earlier_track_start is not None and not track_start.anchor.fingerprinted
+            else track_start
         )
-    for position, start in reviewed.items():
-        kept.setdefault(position, start)
-    return sorted(kept.values(), key=by_t)
+    for position, track_start in reviewed_track_starts.items():
+        kept_track_starts.setdefault(position, track_start)
+    return sorted(kept_track_starts.values(), key=by_t)
 
 
 def identifications(
-    answers: list[Answer], release: Release, starts: list[TrackStart]
+    answers: list[Answer], release: Release, track_starts: list[TrackStart]
 ) -> list[tuple[float, TruthIdentification]]:
-    by_position = {t.position: t for t in release.tracks}
-    reports: list[tuple[float, TruthIdentification]] = []
+    tracks_by_position = {track.position: track for track in release.tracks}
+    truth_identifications: list[tuple[float, TruthIdentification]] = []
     for answer in answers:
-        playing = playing_at(starts, answer.clip_end_t)
-        if playing is None:
+        playing_track_start = playing_at(track_starts, answer.clip_end_t)
+        if playing_track_start is None:
             continue
-        position = playing.position
-        track = by_position[position]
-        recording = answer.recording
-        if recording is None:
-            reports.append(
+        position = playing_track_start.position
+        track = tracks_by_position[position]
+        identification = answer.identification
+        if identification is None:
+            truth_identifications.append(
                 (answer.clip_end_t, TruthIdentification(position, matched=False))
             )
             continue
-        reports.append(
+        truth_identifications.append(
             (
                 answer.clip_end_t,
                 TruthIdentification(
                     position=position,
-                    title=recording.title if recording.title != track.title else None,
-                    album=recording.album if recording.album != release.title else None,
-                    duration_ms=(
-                        recording.duration_ms
-                        if recording.duration_ms != track.duration_ms
+                    title=(
+                        identification.title
+                        if identification.title != track.title
                         else None
                     ),
-                    confidence=recording.confidence,
+                    album=(
+                        identification.album
+                        if identification.album != release.title
+                        else None
+                    ),
+                    duration_ms=(
+                        identification.duration_ms
+                        if identification.duration_ms != track.duration_ms
+                        else None
+                    ),
+                    confidence=identification.confidence,
                 ),
             )
         )
-    return reports
+    return truth_identifications
 
 
 @dataclass(frozen=True)
@@ -313,30 +335,38 @@ class Export:
     unplaced: tuple[str, ...]
 
 
-def derive(session: JournalContents, previous: Example | None = None) -> Export:
-    heard = answers(session.lines)
-    named, unnamed = measured_starts(heard, session.release)
-    starts = keep_reviewed_starts(
-        previous,
+def derive(
+    journal_contents: JournalContents, previous_example: Example | None = None
+) -> Export:
+    paired_answers = answers(journal_contents.lines)
+    named, unnamed = measured_starts(paired_answers, journal_contents.release)
+    track_starts = keep_reviewed_starts(
+        previous_example,
         place_tracks(
-            session.release,
+            journal_contents.release,
             named,
             unnamed,
-            music_onsets(session.lines, session.block_ms, session.levels),
+            music_onsets(
+                journal_contents.lines,
+                journal_contents.block_ms,
+                journal_contents.levels,
+            ),
         ),
     )
-    placed = {start.position for start in starts}
+    placed = {track_start.position for track_start in track_starts}
     example = Example(
-        release=session.release,
-        block_ms=session.block_ms,
-        levels=session.levels,
-        track_starts=starts,
-        identifications=identifications(heard, session.release, starts),
-        noise_floor_dbfs=noise_floor(session.lines),
+        release=journal_contents.release,
+        block_ms=journal_contents.block_ms,
+        levels=journal_contents.levels,
+        track_starts=track_starts,
+        identifications=identifications(
+            paired_answers, journal_contents.release, track_starts
+        ),
+        noise_floor_dbfs=noise_floor(journal_contents.lines),
     )
     unplaced = tuple(
         track.position
-        for track in session.release.tracks
+        for track in journal_contents.release.tracks
         if track.position not in placed
     )
     return Export(example, unplaced)

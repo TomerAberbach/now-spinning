@@ -47,13 +47,13 @@ class _Blocks(AudioSource):
 def trace(journal_file: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
     current = {"level": 0.0}
 
-    def traced_level(frame: Pcm, rate: int) -> float:
+    def traced_level(block: Pcm, rate: int) -> float:
         return current["level"]
 
     signal = build_signal(Config(), _Blocks(), measure=traced_level)
     for tick, level in enumerate(levels):
         current["level"] = level
-        signal.observe(tick * DT, learning=False)
+        signal.classify(tick * DT, learning=False)
     signal.flush()
     journal.close()
     return [
@@ -68,29 +68,29 @@ def shapes(entries: list[dict[str, Any]]) -> list[tuple[int, int]]:
 
 
 def test_no_learned_floor_leaves_nothing_above_it() -> None:
-    frame = classify(-90.0, None, TurntableConfig())
-    assert frame.quiet and not frame.above_floor
+    classification = classify(-90.0, None, TurntableConfig())
+    assert classification.quiet and not classification.above_floor
 
 
 def test_surface_noise_reads_above_a_learned_floor() -> None:
-    frame = classify(-80.0, -95.0, TurntableConfig())
-    assert frame.quiet and frame.above_floor
+    classification = classify(-80.0, -95.0, TurntableConfig())
+    assert classification.quiet and classification.above_floor
 
 
 def test_a_seeded_floor_classifies_the_first_block_it_ever_sees() -> None:
-    def traced_level(frame: Pcm, rate: int) -> float:
+    def traced_level(block: Pcm, rate: int) -> float:
         return -83.0
 
     signal = build_signal(
         Config(), _Blocks(), measure=traced_level, noise_floor_dbfs=-95.0
     )
 
-    assert signal.observe(0.0, learning=False).above_floor
+    assert signal.classify(0.0, learning=False).above_floor
 
 
 def test_a_frame_carries_what_it_was_classified_from() -> None:
-    frame = classify(-30.0, -95.0, TurntableConfig())
-    assert (frame.level_dbfs, frame.floor_dbfs) == (-30.0, -95.0)
+    classification = classify(-30.0, -95.0, TurntableConfig())
+    assert (classification.level_dbfs, classification.floor_dbfs) == (-30.0, -95.0)
 
 
 def test_playback_is_traced_a_block_at_a_time(journal_file: Path) -> None:
@@ -135,9 +135,11 @@ def test_signal_that_never_goes_quiet_keeps_full_resolution(journal_file: Path) 
 def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over(
     journal_file: Path,
 ) -> None:
-    cfg = TurntableConfig()
+    turntable_config = TurntableConfig()
     longest = max(
-        cfg.min_idle_silence_s, cfg.max_gap_silence_s, cfg.min_run_out_silence_s
+        turntable_config.min_idle_silence_s,
+        turntable_config.max_gap_silence_s,
+        turntable_config.min_run_out_silence_s,
     )
     still_judged = round(longest * 1000 / Config().audio.block_ms)
 
@@ -179,10 +181,10 @@ def test_dropped_blocks_are_journaled_as_the_count_grows(journal_file: Path) -> 
     signal = observing_signal(source)
 
     source.dropped = 3
-    signal.observe(100.0, learning=False)
+    signal.classify(100.0, learning=False)
     source.dropped = 5
-    signal.observe(120.0, learning=False)  # inside the 60 s reporting interval
-    signal.observe(200.0, learning=False)
+    signal.classify(120.0, learning=False)  # inside the 60 s reporting interval
+    signal.classify(200.0, learning=False)
 
     reported = journaled_dropped_blocks(journal_file)
     assert [(r["total"], r["since_last"]) for r in reported] == [(3, 3), (5, 2)]
@@ -191,7 +193,7 @@ def test_dropped_blocks_are_journaled_as_the_count_grows(journal_file: Path) -> 
 def test_a_healthy_interface_journals_nothing(journal_file: Path) -> None:
     signal = observing_signal(_Dropping())
 
-    signal.observe(100.0, learning=False)
-    signal.observe(500.0, learning=False)
+    signal.classify(100.0, learning=False)
+    signal.classify(500.0, learning=False)
 
     assert journaled_dropped_blocks(journal_file) == []

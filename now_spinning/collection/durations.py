@@ -35,37 +35,39 @@ class _Observation:
 
 
 def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
-    data: dict[str, dict[str, list[_Observation]]] = {}
+    observations_by_release: dict[str, dict[str, list[_Observation]]] = {}
     for release_id, positions in as_object(raw).items():
-        for position, observations in as_object(positions).items():
-            parsed: list[_Observation] = []
-            for entry in as_array(observations):
+        for position, raw_observations in as_object(positions).items():
+            observations: list[_Observation] = []
+            for entry in as_array(raw_observations):
                 fields = as_object(entry)
                 if not isinstance(fields.get("observed_ms"), int):
                     continue
-                parsed.append(
+                observations.append(
                     _Observation(
                         observed_ms=fields["observed_ms"],
                         at=str(fields.get("at", "")),
                     )
                 )
-            if parsed:
-                data.setdefault(release_id, {})[position] = parsed[-_MAX_OBSERVATIONS:]
-    return data
+            if observations:
+                observations_by_release.setdefault(release_id, {})[position] = (
+                    observations[-_MAX_OBSERVATIONS:]
+                )
+    return observations_by_release
 
 
 class DurationCache:
     def __init__(self, path: Path):
         self._path = path
         self._unwritable = False
-        self._data = _parse(read_json(path))
+        self._observations_by_release = _parse(read_json(path))
 
     def record(
         self, release_id: int, position: str, observed_ms: int, *, at: datetime
     ) -> None:
-        observations = self._data.setdefault(str(release_id), {}).setdefault(
-            position, []
-        )
+        observations = self._observations_by_release.setdefault(
+            str(release_id), {}
+        ).setdefault(position, [])
         observations.append(_Observation(observed_ms=observed_ms, at=at.isoformat()))
         del observations[:-_MAX_OBSERVATIONS]
         self._save()
@@ -73,10 +75,10 @@ class DurationCache:
     def _save(self) -> None:
         serialized = {
             release_id: {
-                position: [asdict(o) for o in observations]
+                position: [asdict(observation) for observation in observations]
                 for position, observations in positions.items()
             }
-            for release_id, positions in self._data.items()
+            for release_id, positions in self._observations_by_release.items()
         }
         try:
             write_json(self._path, serialized)
@@ -92,26 +94,30 @@ class DurationCache:
             self._unwritable = False
 
     def observed_ms(self, release_id: int, position: str) -> int | None:
-        observations = self._data.get(str(release_id), {}).get(position, [])
+        observations = self._observations_by_release.get(str(release_id), {}).get(
+            position, []
+        )
         if not observations:
             return None
-        return int(median(o.observed_ms for o in observations))
+        return int(median(observation.observed_ms for observation in observations))
 
     def overlay(self, releases: Sequence[Release]) -> list[Release]:
-        result: list[Release] = []
+        overlaid_releases: list[Release] = []
         for release in releases:
             tracks = tuple(
-                replace(t, duration_ms=observed)
-                if t.duration_ms is None
-                and (observed := self.observed_ms(release.discogs_id, t.position))
+                replace(track, duration_ms=observed_ms)
+                if track.duration_ms is None
+                and (
+                    observed_ms := self.observed_ms(release.discogs_id, track.position)
+                )
                 is not None
-                else t
-                for t in release.tracks
+                else track
+                for track in release.tracks
             )
-            result.append(
+            overlaid_releases.append(
                 replace(release, tracks=tracks) if tracks != release.tracks else release
             )
-        return result
+        return overlaid_releases
 
 
 @dataclass(frozen=True)
@@ -123,24 +129,24 @@ class ReportRow:
 
 
 def build_report(
-    releases: AsPublished, cache: DurationCache
+    published: AsPublished, duration_cache: DurationCache
 ) -> list[tuple[Release, list[ReportRow]]]:
     report: list[tuple[Release, list[ReportRow]]] = []
-    for release in releases:
+    for release in published:
         rows: list[ReportRow] = []
         for track in release.tracks:
-            observed = cache.observed_ms(release.discogs_id, track.position)
-            if observed is None:
+            observed_ms = duration_cache.observed_ms(release.discogs_id, track.position)
+            if observed_ms is None:
                 continue
             if (
                 track.duration_ms is None
-                or abs(track.duration_ms - observed) > _MISMATCH_TOLERANCE_MS
+                or abs(track.duration_ms - observed_ms) > _MISMATCH_TOLERANCE_MS
             ):
                 rows.append(
                     ReportRow(
                         position=track.position,
                         title=track.title,
-                        observed_ms=observed,
+                        observed_ms=observed_ms,
                         discogs_ms=track.duration_ms,
                     )
                 )

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from enum import Enum, auto
+from enum import Enum, StrEnum, auto
 
 from .. import journal
 from ..collection.collection import Reading, Readings
@@ -25,7 +25,7 @@ class NowPlaying:
         return _duration_in_force(self.track, self.seeded_duration_ms)
 
     def snapshot(self, *, play_offset_ms: int) -> NowPlayingSnapshot:
-        nxt = self.release.track_after(self.track)
+        next_track = self.release.track_after(self.track)
         return NowPlayingSnapshot(
             release=ReleaseInfo(
                 discogs_id=self.release.discogs_id,
@@ -37,7 +37,9 @@ class NowPlaying:
             play_offset_ms=play_offset_ms,
             fingerprint_id=self.fingerprint_id,
             match_similarity=self.match_similarity,
-            next_track=None if nxt is None else _track_info(nxt, nxt.duration_ms),
+            next_track=None
+            if next_track is None
+            else _track_info(next_track, next_track.duration_ms),
         )
 
 
@@ -70,15 +72,28 @@ _NEAR_END_FRACTION = 0.8
 _MAX_UNSETTLED_BOUNDARIES = 3
 
 
-def reachable_from(match: Reading, playing: NowPlaying) -> bool:
-    return _reaches(match, playing.release, playing.track)
+def reachable_from(reading: Reading, now_playing: NowPlaying) -> bool:
+    return _reaches(reading, now_playing.release, now_playing.track)
 
 
-def _reaches(match: Reading, release: Release, track: Track) -> bool:
+def _reaches(reading: Reading, release: Release, track: Track) -> bool:
     return (
-        match.release.discogs_id == release.discogs_id
-        and 0 <= match.track.index - track.index <= 1
+        reading.release.discogs_id == release.discogs_id
+        and 0 <= reading.track.index - track.index <= 1
     )
+
+
+class PlayheadAsk(StrEnum):
+    ARBITRATE = "arbitrate"
+    REIDENTIFY = "reidentify"
+    VERIFY = "verify"
+    ADVANCED_WITHOUT_DURATION = "advanced_without_duration"
+
+
+class DurationSource(StrEnum):
+    TRACKLIST = "tracklist"
+    FINGERPRINT = "fingerprint"
+    NONE = "none"
 
 
 class GapVerdict(Enum):
@@ -91,7 +106,7 @@ class GapVerdict(Enum):
 class ResumeVerdict:
     gap: GapVerdict
     advanced: bool = False
-    ask: str | None = None
+    ask: PlayheadAsk | None = None
 
 
 @dataclass(frozen=True)
@@ -113,19 +128,21 @@ class _Reading:
     seeded_duration_ms: int | None
 
     @classmethod
-    def of(cls, match: Reading, ident: Identification) -> _Reading:
-        track = match.track
+    def of(cls, reading: Reading, identification: Identification) -> _Reading:
+        track = reading.track
         return cls(
-            release=match.release,
+            release=reading.release,
             track=track,
-            match_similarity=match.similarity,
+            match_similarity=reading.similarity,
             seeded_duration_ms=(
-                ident.duration_ms or None if track.duration_ms is None else None
+                identification.duration_ms or None
+                if track.duration_ms is None
+                else None
             ),
         )
 
     @property
-    def ref(self) -> TrackRef:
+    def track_ref(self) -> TrackRef:
         return self.release.ref(self.track)
 
     @property
@@ -133,21 +150,27 @@ class _Reading:
         return _duration_in_force(self.track, self.seeded_duration_ms)
 
     @property
-    def duration_source(self) -> str:
+    def duration_source(self) -> DurationSource:
         if self.track.duration_ms is not None:
-            return "tracklist"
-        return "none" if self.seeded_duration_ms is None else "fingerprint"
+            return DurationSource.TRACKLIST
+        return (
+            DurationSource.NONE
+            if self.seeded_duration_ms is None
+            else DurationSource.FINGERPRINT
+        )
 
-    def reached_by(self, match: Reading) -> bool:
-        return _reaches(match, self.release, self.track)
+    def reached_by(self, reading: Reading) -> bool:
+        return _reaches(reading, self.release, self.track)
 
     def near_track_end(self, elapsed_ms: int) -> bool:
-        duration = self.duration_ms
-        return duration is not None and elapsed_ms >= duration * _NEAR_END_FRACTION
+        duration_ms = self.duration_ms
+        return (
+            duration_ms is not None and elapsed_ms >= duration_ms * _NEAR_END_FRACTION
+        )
 
     def at_end_of_side(self, elapsed_ms: int) -> bool:
-        after = self.release.track_after(self.track)
-        if after is not None and after.side == self.track.side:
+        next_track = self.release.track_after(self.track)
+        if next_track is not None and next_track.side == self.track.side:
             return False
         if self.duration_ms is None:
             return True
@@ -187,7 +210,7 @@ class _Anchored:
 
 @dataclass(frozen=True)
 class Seeded:
-    previous: TrackRef | None
+    previous_track_ref: TrackRef | None
     changed: bool
     duration_learned: bool
 
@@ -206,15 +229,15 @@ class Playhead:
     def settled(self) -> bool:
         return self._anchored is None or not self._anchored.alternatives
 
-    def playhead_ms(self, *, now: float) -> int:
+    def offset_ms(self, *, now: float) -> int:
         return 0 if self._anchored is None else self._anchored.elapsed_ms(now)
 
-    def context(self) -> TrackRef | None:
-        return None if self._anchored is None else self._anchored.likeliest.ref
+    def track_ref(self) -> TrackRef | None:
+        return None if self._anchored is None else self._anchored.likeliest.track_ref
 
     def next_track_ref(self) -> TrackRef | None:
-        context = self.context()
-        return None if context is None else context.successor()
+        track_ref = self.track_ref()
+        return None if track_ref is None else track_ref.successor()
 
     def _duration_known(self) -> bool:
         return (
@@ -228,16 +251,18 @@ class Playhead:
         A sink derives the track's start from it, and a clamped offset dates
         the start late by however far the playhead overran.
         """
-        playing = self.now_playing
-        if playing is None:
+        now_playing = self.now_playing
+        if now_playing is None:
             return None
-        return playing.snapshot(play_offset_ms=self.playhead_ms(now=now))
+        return now_playing.snapshot(play_offset_ms=self.offset_ms(now=now))
 
-    def mark_verified(self, ref: TrackRef | None) -> None:
-        self._verified_same = ref
+    def mark_verified(self, track_ref: TrackRef | None) -> None:
+        self._verified_same = track_ref
 
     def _verified_here(self) -> bool:
-        return self._verified_same is not None and self._verified_same == self.context()
+        return (
+            self._verified_same is not None and self._verified_same == self.track_ref()
+        )
 
     def reset(self) -> None:
         self._anchored = None
@@ -248,15 +273,17 @@ class Playhead:
         anchored = self._anchored
         if anchored is None:
             return False
-        elapsed = anchored.elapsed_ms(now)
-        return all(reading.at_end_of_side(elapsed) for reading in anchored.readings)
+        elapsed_ms = anchored.elapsed_ms(now)
+        return all(reading.at_end_of_side(elapsed_ms) for reading in anchored.readings)
 
     def at_end_of_record(self, *, now: float) -> bool:
         anchored = self._anchored
         if anchored is None:
             return False
-        elapsed = anchored.elapsed_ms(now)
-        return all(reading.at_end_of_record(elapsed) for reading in anchored.readings)
+        elapsed_ms = anchored.elapsed_ms(now)
+        return all(
+            reading.at_end_of_record(elapsed_ms) for reading in anchored.readings
+        )
 
     def near_track_end(self, *, now: float) -> bool:
         # Any reading, unlike the two above: this arms a gap rule whose
@@ -265,65 +292,71 @@ class Playhead:
         anchored = self._anchored
         if anchored is None:
             return False
-        elapsed = anchored.elapsed_ms(now)
-        return any(reading.near_track_end(elapsed) for reading in anchored.readings)
+        elapsed_ms = anchored.elapsed_ms(now)
+        return any(reading.near_track_end(elapsed_ms) for reading in anchored.readings)
 
     def seed(
         self,
         readings: Readings,
-        ident: Identification,
+        identification: Identification,
         *,
         now: float,
-        quiet: SilenceWindow | None = None,
+        silence_window: SilenceWindow | None = None,
     ) -> Seeded:
-        """``quiet`` is measured against the anchor and never moves it.
+        """``silence_window`` is measured against the anchor and never moves it.
 
         A start the fingerprint places inside the quiet is the offset of
         another edit, and the window's own end lags a soft attack by as much
         as the error being measured.
         """
-        previous = self.context()
+        previous_track_ref = self.track_ref()
         duration_was_known = self._duration_known()
-        narrowed = Readings.of(
-            tuple(match for match in readings.all if self._reaches(match))
+        narrowed_readings = Readings.of(
+            tuple(reading for reading in readings.all if self._reaches(reading))
         )
-        kept = readings if narrowed is None else narrowed
+        kept_readings = readings if narrowed_readings is None else narrowed_readings
         self._anchored = _Anchored(
-            started_at=now - (ident.play_offset_ms or 0) / 1000.0,
-            fingerprint_id=ident.fingerprint_id,
-            likeliest=_Reading.of(kept.likeliest, ident),
+            started_at=now - (identification.play_offset_ms or 0) / 1000.0,
+            fingerprint_id=identification.fingerprint_id,
+            likeliest=_Reading.of(kept_readings.likeliest, identification),
             alternatives=tuple(
-                _Reading.of(match, ident) for match in kept.alternatives
+                _Reading.of(reading, identification)
+                for reading in kept_readings.alternatives
             ),
         )
         self._boundaries = 0
         self._verified_same = None
-        self._journal_seed(self._anchored, quiet)
+        self._journal_seed(self._anchored, silence_window)
         return Seeded(
-            previous=previous,
-            changed=self.context() != previous,
+            previous_track_ref=previous_track_ref,
+            changed=self.track_ref() != previous_track_ref,
             duration_learned=not duration_was_known and self._duration_known(),
         )
 
-    def _reaches(self, match: Reading) -> bool:
+    def _reaches(self, reading: Reading) -> bool:
         anchored = self._anchored
         return anchored is not None and any(
-            reading.reached_by(match) for reading in anchored.readings
+            anchored_reading.reached_by(reading)
+            for anchored_reading in anchored.readings
         )
 
-    def _journal_seed(self, anchored: _Anchored, quiet: SilenceWindow | None) -> None:
-        leading = anchored.likeliest
+    def _journal_seed(
+        self, anchored: _Anchored, silence_window: SilenceWindow | None
+    ) -> None:
+        reading = anchored.likeliest
         before_music = (
-            None if quiet is None else quiet.before_music(anchored.started_at)
+            None
+            if silence_window is None
+            else silence_window.before_music(anchored.started_at)
         )
         journal.write(
             entries.PlayheadSeeded(
-                release_id=leading.release.discogs_id,
-                position=leading.track.position,
-                title=leading.track.title,
+                release_id=reading.release.discogs_id,
+                position=reading.track.position,
+                title=reading.track.title,
                 started_t=journal.elapsed(anchored.started_at),
-                duration_ms=leading.duration_ms,
-                duration_source=leading.duration_source,
+                duration_ms=reading.duration_ms,
+                duration_source=reading.duration_source,
                 before_music_ms=(
                     None if before_music is None else round(before_music * 1000)
                 ),
@@ -337,11 +370,11 @@ class Playhead:
     def resume(self, *, now: float) -> ResumeVerdict:
         anchored = self._anchored
         if anchored is None:
-            return ResumeVerdict(GapVerdict.UNDECIDED, ask="arbitrate")
+            return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE)
         if anchored.alternatives:
-            asking = self._ask_to_narrow(anchored)
-            if asking is not None:
-                return asking
+            verdict = self._ask_to_narrow(anchored)
+            if verdict is not None:
+                return verdict
             anchored = self._stop_narrowing(anchored)
         return self._advance(anchored, now=now)
 
@@ -354,44 +387,52 @@ class Playhead:
                 readings=len(anchored.readings), boundaries=self._boundaries
             )
         )
-        return ResumeVerdict(GapVerdict.REAL, ask="reidentify")
+        return ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)
 
     def _stop_narrowing(self, anchored: _Anchored) -> _Anchored:
-        settled = replace(anchored, alternatives=())
-        self._anchored = settled
+        anchored = replace(anchored, alternatives=())
+        self._anchored = anchored
         journal.write(entries.PlayheadSettled())
-        return settled
+        return anchored
 
     def _advance(self, anchored: _Anchored, *, now: float) -> ResumeVerdict:
         reading = anchored.likeliest
         duration_ms = reading.duration_ms
         if duration_ms is None:
-            return ResumeVerdict(GapVerdict.SPURIOUS, ask="verify")
+            return ResumeVerdict(GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY)
         elapsed_ms = anchored.elapsed_ms(now)
         if elapsed_ms < duration_ms * _RESUME_MIN_PLAYED_FRACTION:
             return ResumeVerdict(GapVerdict.SPURIOUS)
         if elapsed_ms < duration_ms * _RESUME_CONFIDENT_FRACTION:
             return ResumeVerdict(
-                GapVerdict.SPURIOUS, ask=None if self._verified_here() else "verify"
+                GapVerdict.SPURIOUS,
+                ask=None if self._verified_here() else PlayheadAsk.VERIFY,
             )
         if reading.track.duration_ms is None:
             # A seeded duration may be another edit's, so it never advances
             # the playhead on its own.
-            return ResumeVerdict(GapVerdict.UNDECIDED, ask="arbitrate")
-        nxt = reading.release.track_after(reading.track)
-        if nxt is None:
-            return ResumeVerdict(GapVerdict.REAL, ask="reidentify")
+            return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE)
+        next_track = reading.release.track_after(reading.track)
+        if next_track is None:
+            return ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)
         # A local advance is no identification, so nothing of the track
         # before is carried onto this one.
         self._anchored = _Anchored(
             started_at=now,
             fingerprint_id=None,
             likeliest=replace(
-                reading, track=nxt, match_similarity=None, seeded_duration_ms=None
+                reading,
+                track=next_track,
+                match_similarity=None,
+                seeded_duration_ms=None,
             ),
         )
         return ResumeVerdict(
             GapVerdict.REAL,
             advanced=True,
-            ask=None if nxt.duration_ms is not None else "advanced_without_duration",
+            ask=(
+                None
+                if next_track.duration_ms is not None
+                else PlayheadAsk.ADVANCED_WITHOUT_DURATION
+            ),
         )

@@ -5,21 +5,21 @@ from .fact import (
     FactContext,
     FactGroup,
     FactShape,
-    clock,
+    clock_text,
     length,
     possessive,
     sides_of,
 )
-from .titles import shared_with_shelf
+from .titles import shared_with_collection
 
 
 def longest_side(context: FactContext) -> str | None:
-    if len(context.shelf) < MIN_COLLECTION:
+    if len(context.releases) < MIN_COLLECTION:
         return None
     played = length(context.played)
     if played is None:
         return None
-    for release in context.shelf:
+    for release in context.releases:
         for side, tracks in sides_of(release):
             if (
                 release.discogs_id == context.release.discogs_id
@@ -33,28 +33,31 @@ def longest_side(context: FactContext) -> str | None:
 
 
 def longest_track(context: FactContext) -> str | None:
-    if len(context.shelf) < MIN_COLLECTION:
+    if len(context.releases) < MIN_COLLECTION:
         return None
-    timed = [t for t in context.played if t.duration_ms is not None]
+    timed = [track for track in context.played if track.duration_ms is not None]
     if not timed:
         return None
-    here = max(timed, key=lambda t: t.duration_ms or 0)
-    longest = here.duration_ms or 0
-    for release in context.shelf:
+    longest_played_track = max(timed, key=lambda track: track.duration_ms or 0)
+    longest_ms = longest_played_track.duration_ms or 0
+    for release in context.releases:
         for track in release.tracks:
             if track.duration_ms is None:
                 continue
             same_track = (
                 release.discogs_id == context.release.discogs_id
-                and track.index == here.index
+                and track.index == longest_played_track.index
             )
-            if not same_track and track.duration_ms >= longest:
+            if not same_track and track.duration_ms >= longest_ms:
                 return None
-    return f'"{here.title}" is the longest track on the shelf, at {clock(longest)}'
+    return (
+        f'"{longest_played_track.title}" is the longest track on the shelf, '
+        f"at {clock_text(longest_ms)}"
+    )
 
 
 def shared_title(context: FactContext) -> str | None:
-    found = shared_with_shelf(context.played, context.others)
+    found = shared_with_collection(context.played, context.others)
     if found is None:
         return None
     track, release = found
@@ -69,7 +72,7 @@ _WRITING = frozenset(
 def one_writer(context: FactContext) -> str | None:
     wrote: set[str] | None = None
     for track in context.played:
-        writers = {c.name for c in track.credits if c.role in _WRITING}
+        writers = {credit.name for credit in track.credits if credit.role in _WRITING}
         if not writers:
             return None
         wrote = writers if wrote is None else wrote & writers
@@ -85,25 +88,25 @@ def one_writer(context: FactContext) -> str | None:
 
 
 def side_scoped_player(context: FactContext) -> str | None:
-    here = {
-        c.name
+    names_here = {
+        credit.name
         for track in context.played
-        for c in track.credits
-        if c.role not in _WRITING
+        for credit in track.credits
+        if credit.role not in _WRITING
     }
     played_side = {track.index for track in context.played}
     elsewhere_names = {
-        c.name
+        credit.name
         for track in context.release.tracks
         if track.index not in played_side
-        for c in track.credits
-        if c.role not in _WRITING
+        for credit in track.credits
+        if credit.role not in _WRITING
     }
     if not elsewhere_names:
         # With nobody credited on the other sides, "on that side alone" is a
         # statement about the tracklist rather than the player.
         return None
-    only_here = sorted(here - elsewhere_names)
+    only_here = sorted(names_here - elsewhere_names)
     return f"{only_here[0]} played on that side alone" if only_here else None
 
 

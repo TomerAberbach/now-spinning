@@ -57,7 +57,7 @@ def test_the_cache_codec_round_trips_every_field() -> None:
     release = _release_with_every_field()
     cached = as_cached(release)
 
-    assert set(cached) == {f.name for f in fields(Release)}
+    assert set(cached) == {dataclass_field.name for dataclass_field in fields(Release)}
     assert from_cached(cached) == release
 
 
@@ -74,14 +74,19 @@ def test_a_cache_entry_from_before_a_field_existed_still_reads() -> None:
 def test_the_journal_codec_round_trips_what_a_journal_records() -> None:
     release = _release_with_every_field()
 
-    read = from_entry(as_entry(release))
+    read_release = from_entry(as_entry(release))
 
-    assert (read.discogs_id, read.title, read.artist) == (
+    assert (read_release.discogs_id, read_release.title, read_release.artist) == (
         123456,
         release.title,
         release.artist,
     )
-    assert [(t.position, t.title, t.duration_ms) for t in read.tracks] == [
-        (t.position, t.title, t.duration_ms) for t in release.tracks
-    ]
-    assert (read.genres, read.styles, read.rating) == (("Rock",), ("Prog Rock",), 5)
+    assert [
+        (track.position, track.title, track.duration_ms)
+        for track in read_release.tracks
+    ] == [(track.position, track.title, track.duration_ms) for track in release.tracks]
+    assert (read_release.genres, read_release.styles, read_release.rating) == (
+        ("Rock",),
+        ("Prog Rock",),
+        5,
+    )

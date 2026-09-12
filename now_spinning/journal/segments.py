@@ -37,8 +37,10 @@ def slug_or_id(text: str, release_id: int) -> str:
     return slug(text) or f"release-{release_id}"
 
 
-def _record_slug(record: NamedRelease) -> str:
-    return slug_or_id(f"{record.artist} {record.title}", record.release_id)
+def _release_slug(named_release: NamedRelease) -> str:
+    return slug_or_id(
+        f"{named_release.artist} {named_release.title}", named_release.release_id
+    )
 
 
 def named(path: Path) -> bool:
@@ -48,13 +50,15 @@ def named(path: Path) -> bool:
 def prune(directory: Path, keep: int) -> None:
     if not directory.is_dir():
         return
-    journals = sorted(directory.glob("*.jsonl"))
-    excess = len(journals) - keep
+    journal_paths = sorted(directory.glob("*.jsonl"))
+    excess = len(journal_paths) - keep
     if excess <= 0:
         return
-    for stale in sorted(journals, key=lambda path: (named(path), path.name))[:excess]:
+    for stale_path in sorted(journal_paths, key=lambda path: (named(path), path.name))[
+        :excess
+    ]:
         try:
-            stale.unlink()
+            stale_path.unlink()
         except OSError:
             pass
 
@@ -100,12 +104,12 @@ class _Identified:
 _Holding = _Empty | _Unnamed | _Identified
 
 
-def _placed_against(held: _Identified, playing: NamedRelease) -> _Placement:
-    if held.release_id != playing.release_id:
+def _placed_against(identified: _Identified, named_release: NamedRelease) -> _Placement:
+    if identified.release_id != named_release.release_id:
         return _Split("different_record")
-    step = _side_step(held.side, playing.side)
+    step = _side_step(identified.side, named_release.side)
     if step == 0:
-        if playing.track_index < held.track_index:
+        if named_release.track_index < identified.track_index:
             return _Split("restarted")
         return _Continue("same_side")
     if step == 1:
@@ -132,90 +136,94 @@ class JournalSegmenter:
         self._config = config
         self._wav = wav
         self._wall_clock = wall_clock
-        self._holds: _Holding = _Empty()
-        self._holding = False
+        self._holding: _Holding = _Empty()
+        self._journal_held = False
         self._current: Path | None = None
 
     def start(self, at: datetime) -> None:
         prune(self._directory, self._keep - 1)
         self._current = self._path(at)
-        self._journal.rotate(self._current, first=self._header(at))
+        self._journal.rotate(self._current, first_entry=self._header(at))
 
     def playback_began(self) -> None:
-        if self._holding:
+        if self._journal_held:
             return
-        self._holding = True
+        self._journal_held = True
         self._journal.hold()
         self._journal.write(entries.JournalHeld())
 
-    def identified(self, playing: NamedRelease) -> None:
-        if self._holding:
-            self._holding = False
-            match self._verdict(playing):
+    def identified(self, named_release: NamedRelease) -> None:
+        if self._journal_held:
+            self._journal_held = False
+            match self._verdict(named_release):
                 case _Split(reason=reason):
-                    self._split(playing, reason=reason)
+                    self._split(named_release, reason=reason)
                 case _Continue(reason=reason):
                     self._journal.commit()
                     self._journal.write(
                         entries.JournalContinued(
-                            reason=reason, side=playing.side or None
+                            reason=reason, side=named_release.side or None
                         )
                     )
-        self._holds = _Identified(playing.release_id, playing.side, playing.track_index)
+        self._holding = _Identified(
+            named_release.release_id, named_release.side, named_release.track_index
+        )
         if self._current is not None and not named(self._current):
-            self._name_for(playing)
+            self._name_for(named_release)
 
     def unidentified(self) -> None:
-        if not self._holding:
+        if not self._journal_held:
             return
-        self._holding = False
+        self._journal_held = False
         self._split(reason="unidentified")
 
     def playback_ended(self, *, played: bool) -> None:
-        if not self._holding:
+        if not self._journal_held:
             return
-        self._holding = False
+        self._journal_held = False
         if played:
             self._split(reason="unidentified")
         else:
             self._journal.commit()
             self._journal.write(entries.JournalContinued(reason="false_start"))
 
-    def _verdict(self, playing: NamedRelease) -> _Placement:
-        match self._holds:
+    def _verdict(self, named_release: NamedRelease) -> _Placement:
+        match self._holding:
             case _Empty():
                 return _Continue("first_record")
             case _Unnamed():
                 return _Split("different_record")
-            case _Identified() as held:
-                return _placed_against(held, playing)
+            case _Identified() as identified:
+                return _placed_against(identified, named_release)
 
-    def _split(self, playing: NamedRelease | None = None, *, reason: str) -> None:
+    def _split(self, named_release: NamedRelease | None = None, *, reason: str) -> None:
         prune(self._directory, self._keep - 1)
         at = self._wall_clock()
-        path = self._path(at, playing)
-        previous, self._current = self._current, path
+        path = self._path(at, named_release)
+        previous_path, self._current = self._current, path
         self._journal.rotate(
             path,
-            last=entries.JournalSplit(path=path.name, reason=reason),
-            first=self._header(at, previous=previous.name if previous else None),
+            last_entry=entries.JournalSplit(path=path.name, reason=reason),
+            first_entry=self._header(
+                at, previous=previous_path.name if previous_path else None
+            ),
         )
-        self._holds = _Unnamed() if playing is None else _Empty()
+        self._holding = _Unnamed() if named_release is None else _Empty()
 
-    def _name_for(self, playing: NamedRelease) -> None:
+    def _name_for(self, named_release: NamedRelease) -> None:
         path = self._current
         if path is None:
             return
         self._current = path.with_name(
-            f"{path.stem}-{_record_slug(playing)}{path.suffix}"
+            f"{path.stem}-{_release_slug(named_release)}{path.suffix}"
         )
         self._journal.rename(self._current)
         self._journal.write(entries.JournalNamed(path=self._current.name))
 
-    def _path(self, at: datetime, playing: NamedRelease | None = None) -> Path:
+    def _path(self, at: datetime, named_release: NamedRelease | None = None) -> Path:
         stem = at.strftime(_STAMP)
-        if playing is not None:
-            stem = f"{stem}-{_record_slug(playing)}"
+        if named_release is not None:
+            stem = f"{stem}-{_release_slug(named_release)}"
         return self._directory / f"{stem}.jsonl"
 
     def _header(self, at: datetime, *, previous: str | None = None) -> entries.Entry:

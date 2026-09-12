@@ -18,9 +18,9 @@ from ..config import DiscogsConfig
 from ..journal import entries
 from ..thread import to_thread
 from .cache import ReleaseCache
-from .collection import Collection, Matches, Query
+from .collection import Collection, Query
 from .durations import DurationCache
-from .matching import find
+from .matching import Reading, find
 from .release import Release, TrackRef
 from .source import AsPublished, ReleaseSource
 
@@ -38,14 +38,14 @@ class LiveCollection(Collection):
         releases: Sequence[Release],
         *,
         source: ReleaseSource | None,
-        store: ReleaseCache | None,
-        durations: DurationCache,
+        release_cache: ReleaseCache | None,
+        duration_cache: DurationCache,
         config: DiscogsConfig,
         wall_clock: Callable[[], datetime],
     ):
         self._source = source
-        self._store = store
-        self._durations = durations
+        self._release_cache = release_cache
+        self._duration_cache = duration_cache
         self._config = config
         self._wall_clock = wall_clock
         self._published = AsPublished(releases)
@@ -67,14 +67,19 @@ class LiveCollection(Collection):
     def generation(self) -> int:
         return self._generation
 
-    def match(
+    def find(
         self,
         query: Query,
         threshold: float,
         *,
-        prefer: TrackRef | None = None,
-    ) -> Matches:
-        return find(self._current(), query, threshold, prefer=prefer)
+        preferred_track_ref: TrackRef | None = None,
+    ) -> tuple[Reading, ...]:
+        return find(
+            self._current(),
+            query,
+            threshold,
+            preferred_track_ref=preferred_track_ref,
+        )
 
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
@@ -85,12 +90,22 @@ class LiveCollection(Collection):
             )
         )
         # Stamped now rather than when the write gets its turn.
-        previous, durations, at = self._write, self._durations, self._wall_clock()
+        previous_write, duration_cache, observed_at = (
+            self._write,
+            self._duration_cache,
+            self._wall_clock(),
+        )
 
         async def write() -> None:
-            if previous is not None:
-                await asyncio.gather(previous, return_exceptions=True)
-            await to_thread(durations.record, release_id, position, observed_ms, at=at)
+            if previous_write is not None:
+                await asyncio.gather(previous_write, return_exceptions=True)
+            await to_thread(
+                duration_cache.record,
+                release_id,
+                position,
+                observed_ms,
+                at=observed_at,
+            )
 
         self._write = asyncio.create_task(write(), name="durations")
 
@@ -110,7 +125,7 @@ class LiveCollection(Collection):
         self._wake.set()
 
     def _overlaid(self) -> tuple[Release, ...]:
-        return tuple(self._durations.overlay(self._published))
+        return tuple(self._duration_cache.overlay(self._published))
 
     def _current(self) -> tuple[Release, ...]:
         generation, view = self._view
@@ -169,13 +184,13 @@ class LiveCollection(Collection):
         if source is None:
             return False
         try:
-            releases = await source.fetch_all()
+            published = await source.fetch_all()
         except Exception as error:
             journal.write(entries.CollectionFetchFailed.of(error))
             return False
-        await self._save(releases)
-        self._swap(releases)
-        journal.write(entries.CollectionFetched(releases=len(releases)))
+        await self._save(published)
+        self._swap(published)
+        journal.write(entries.CollectionFetched(releases=len(published)))
         return True
 
     async def fetch_additions(self) -> bool:
@@ -183,30 +198,35 @@ class LiveCollection(Collection):
         source = self._source
         if source is None:
             return False
-        known = self._published
+        published = self._published
         try:
-            added = await source.fetch_added({r.discogs_id for r in known})
+            added_releases = await source.fetch_added(
+                {release.discogs_id for release in published}
+            )
         except Exception as error:
             journal.write(entries.CollectionAdditionsFailed.of(error))
             return False
-        if not added:
+        if not added_releases:
             journal.write(entries.CollectionNoAdditions())
             return False
-        releases = AsPublished((*known, *added))
-        await self._save(releases)
-        self._swap(releases)
+        all_published = AsPublished((*published, *added_releases))
+        await self._save(all_published)
+        self._swap(all_published)
         journal.write(
             entries.CollectionAdditions(
-                added=len(added),
-                releases=tuple(f'{r.artist} — "{r.title}"' for r in added),
+                added=len(added_releases),
+                releases=tuple(
+                    f'{release.artist} — "{release.title}"'
+                    for release in added_releases
+                ),
             )
         )
         return True
 
-    async def _save(self, releases: AsPublished) -> None:
-        if self._store is not None:
-            await to_thread(self._store.save, releases)
+    async def _save(self, published: AsPublished) -> None:
+        if self._release_cache is not None:
+            await to_thread(self._release_cache.save, published)
 
-    def _swap(self, releases: AsPublished) -> None:
-        self._published = releases
+    def _swap(self, published: AsPublished) -> None:
+        self._published = published
         self._generation += 1

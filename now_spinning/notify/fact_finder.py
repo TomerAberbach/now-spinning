@@ -11,7 +11,7 @@ from ..collection.places import Geography, Place, PlaceCache, Unplaced
 from ..collection.release import Company, Release, by_id
 from ..collection.source import ContactSource
 from ..history import History
-from ..history import facts as told_facts
+from ..history.facts import write as write_told_fact
 from ..journal import entries
 from ..playback import Fact
 
@@ -26,37 +26,38 @@ class PlaceLocator:
     def __init__(
         self,
         home: Place,
-        book: PlaceCache,
+        place_cache: PlaceCache,
         *,
-        contacts: ContactSource,
+        contact_source: ContactSource,
         geocoder: Geocoder,
     ):
         self._home = home
-        self._book = book
-        self._contacts = contacts
+        self._place_cache = place_cache
+        self._contact_source = contact_source
         self._geocoder = geocoder
 
     async def look_up(self, companies: list[Company]) -> list[tuple[int, Place | None]]:
         return [
             (company.discogs_id, await self._locate(company))
             for company in companies
-            if self._book.get(company.discogs_id) is Unplaced.UNASKED
+            if self._place_cache.get(company.discogs_id) is Unplaced.UNASKED
         ]
 
     async def _locate(self, company: Company) -> Place | None:
-        contact = await self._contacts.contact(company.discogs_id)
+        contact = await self._contact_source.contact(company.discogs_id)
         place = None if contact is None else await self._geocoder.geocode(contact)
         if place is None:
             journal.write(entries.FactsPlaceUnresolved(company=company.name))
         return place
 
     def geography(
-        self, companies: list[Company], looked_up: list[tuple[int, Place | None]]
+        self, companies: list[Company], looked_up_places: list[tuple[int, Place | None]]
     ) -> Geography:
-        for company_id, place in looked_up:
-            self._book.remember(company_id, place)
+        for company_id, place in looked_up_places:
+            self._place_cache.remember(company_id, place)
         return Geography(
-            self._book.placed(company.discogs_id for company in companies), self._home
+            self._place_cache.placed(company.discogs_id for company in companies),
+            self._home,
         )
 
 
@@ -73,20 +74,22 @@ class CollectionFactFinder(FactFinder):
         self._dir = history_dir
 
     async def find(self, release_id: int, side: str, at: datetime) -> Fact | None:
-        shelf = list(self._collection.releases)
-        release = by_id(shelf, release_id)
+        releases = list(self._collection.releases)
+        release = by_id(releases, release_id)
         if release is None:
             journal.write(entries.FactsNothing(reason="not_on_shelf"))
             return None
         # The lookups are HTTP coroutines and yield while they wait. The
         # ranking compares titles across the whole shelf and the files around
         # it fsync, so that goes to a thread.
-        looked_up = (
+        looked_up_places = (
             []
             if self._locator is None
             else await self._locator.look_up(_companies(release))
         )
-        fact = await thread.to_thread(self._choose, release, side, shelf, looked_up, at)
+        fact = await thread.to_thread(
+            self._choose, release, side, releases, looked_up_places, at
+        )
         if fact is None:
             journal.write(
                 entries.FactsNothing(reason="no_shape_fired", shapes=len(facts.CATALOG))
@@ -97,58 +100,59 @@ class CollectionFactFinder(FactFinder):
         self,
         release: Release,
         side: str,
-        shelf: list[Release],
-        looked_up: list[tuple[int, Place | None]],
+        releases: list[Release],
+        looked_up_places: list[tuple[int, Place | None]],
         at: datetime,
     ) -> Fact | None:
         geography = (
             None
             if self._locator is None
-            else self._locator.geography(_companies(release), looked_up)
+            else self._locator.geography(_companies(release), looked_up_places)
         )
-        archive = History() if self._dir is None else history.read(self._dir)
-        ranked = facts.rank(
+        history_read = History() if self._dir is None else history.read(self._dir)
+        ranked_facts = facts.rank(
             facts.FactContext(
                 release=release,
                 side=side,
-                shelf=shelf,
+                releases=releases,
                 geography=geography,
-                plays=archive.records,
-                began_at=archive.began_at,
+                plays=history_read.plays,
+                began_at=history_read.began_at,
                 now=at,
                 # The machine's zone, so a shape reading the clock reads the
                 # listener's.
                 zone=at.astimezone().tzinfo,
             ),
-            told=archive.told,
+            told_facts=history_read.told_facts,
         )
-        if not ranked:
+        if not ranked_facts:
             return None
-        self._record(release, ranked, at)
-        return ranked[0]
+        self._record(release, ranked_facts, at)
+        return ranked_facts[0]
 
-    def _record(self, release: Release, ranked: list[Fact], at: datetime) -> None:
-        chosen = ranked[0]
+    def _record(self, release: Release, ranked_facts: list[Fact], at: datetime) -> None:
+        fact = ranked_facts[0]
         journal.write(
             entries.FactsTold(
-                text=chosen.text,
-                shape=chosen.shape,
-                group=chosen.group,
+                text=fact.text,
+                shape=fact.shape,
+                group=fact.group,
                 passed_over=[
-                    {"shape": fact.shape, "group": fact.group} for fact in ranked[1:]
+                    {"shape": passed.shape, "group": passed.group}
+                    for passed in ranked_facts[1:]
                 ],
             )
         )
         if self._dir is not None:
-            told_facts.write(
+            write_told_fact(
                 self._dir,
                 release,
-                text=chosen.text,
-                shape=chosen.shape,
-                group=chosen.group,
+                text=fact.text,
+                shape=fact.shape,
+                group=fact.group,
                 at=at,
             )
 
 
 def _companies(release: Release) -> list[Company]:
-    return [c for role in facts.PLACED_ROLES for c in release.made_by(role)]
+    return [company for role in facts.PLACED_ROLES for company in release.made_by(role)]

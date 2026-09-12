@@ -30,11 +30,14 @@ def _threshold(alpha: int) -> int:
 def paste_icon(image: Image, name: str, cx: int, cy: int, height: int) -> None:
     from PIL import Image
 
-    icon = _icon(name)
-    size = (max(1, round(icon.width * height / icon.height)), max(1, height))
-    scaled = icon.resize(size, Image.Resampling.LANCZOS)
-    mask = scaled.getchannel("A")
+    icon_image = _icon(name)
+    size = (
+        max(1, round(icon_image.width * height / icon_image.height)),
+        max(1, height),
+    )
+    scaled_image = icon_image.resize(size, Image.Resampling.LANCZOS)
+    mask_image = scaled_image.getchannel("A")
     # Pasted through a soft mask, a "1" image dithers the edge.
     if image.mode != "L":
-        mask = mask.point(_threshold, mode="1")
-    image.paste(0, (cx - size[0] // 2, cy - size[1] // 2), mask)
+        mask_image = mask_image.point(_threshold, mode="1")
+    image.paste(0, (cx - size[0] // 2, cy - size[1] // 2), mask_image)

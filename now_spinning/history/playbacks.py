@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .files import SCHEMA, append, stamp
-from .listens import Identity, release
+from .listens import Identity, release_document
 
 KIND = "playback"
 
@@ -28,7 +28,7 @@ def write(directory: Path, playback: Playback) -> Path:
             "kind": KIND,
             "started_at": stamp(playback.started_at),
             "ended_at": stamp(playback.ended_at),
-            "release": identity and release(identity),
+            "release": identity and release_document(identity),
             "side": identity and identity.side,
             "listens": playback.listens,
             "ended_side": playback.ended_side,

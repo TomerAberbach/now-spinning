@@ -39,7 +39,7 @@ EXAMPLES = sorted(p.parent for p in _EXAMPLES_DIR.glob("*/data.jsonl"))
 Captured = list[tuple[PlaybackEvent, PlaybackEvent | None, float]]
 
 
-async def _capture(data: Example) -> Captured:
+async def _capture(example: Example) -> Captured:
     captured: Captured = []
 
     class _Sink(EventSink):
@@ -52,12 +52,12 @@ async def _capture(data: Example) -> Captured:
             captured.append((event, self._previous, self._clock.now))
             self._previous = event
 
-    await drive(data, _Sink)
+    await drive(example, _Sink)
     return captured
 
 
-def _desc(event: PlaybackEvent, previous: PlaybackEvent | None) -> str:
-    prev = previous.type if previous is not None else "start"
+def _desc(event: PlaybackEvent, previous_event: PlaybackEvent | None) -> str:
+    prev = previous_event.type if previous_event is not None else "start"
     track = (
         event.now_playing.track.position if isinstance(event, TrackIdentified) else None
     )
@@ -74,13 +74,13 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
     # Seeded, because the needle-down headline is a verb picked at random.
     renderer = FrameRenderer(_W, _H, config=EinkConfig(), rng=random.Random(0))
     n = 0
-    context = None
-    for i, (event, previous, t) in enumerate(captured):
-        screen = screen_for(event, context)
-        context = last_played_after(event, context)
+    last_track_line = None
+    for i, (event, previous_event, t) in enumerate(captured):
+        screen = screen_for(event, last_track_line)
+        last_track_line = last_played_after(event, last_track_line)
         if isinstance(screen, HeldScreen):
             continue
-        desc = _desc(event, previous)
+        desc = _desc(event, previous_event)
         yield f"{n:03d}__{desc}", renderer.frame(screen).image
         n += 1
         if is_end_of_side(screen):
@@ -95,18 +95,18 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
         k = 1
         while t + k * _BAR_TICK_S < end:
             assert isinstance(screen, CardScreen)
-            ticked = replace(
+            ticked_card_screen = replace(
                 screen, progress=progress.advanced_by(k * _BAR_TICK_S * 1000)
             )
-            assert ticked.progress is not None
-            if ticked.progress.elapsed_ms <= shown:
+            assert ticked_card_screen.progress is not None
+            if ticked_card_screen.progress.elapsed_ms <= shown:
                 break
             yield (
-                f"{n:03d}__{desc}{_at(ticked.progress.elapsed_ms)}",
-                renderer.frame(ticked).image,
+                f"{n:03d}__{desc}{_at(ticked_card_screen.progress.elapsed_ms)}",
+                renderer.frame(ticked_card_screen).image,
             )
             n += 1
-            shown = ticked.progress.elapsed_ms
+            shown = ticked_card_screen.progress.elapsed_ms
             k += 1
 
 

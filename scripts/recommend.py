@@ -24,15 +24,19 @@ def _rows(suggestions: list[Suggestion]) -> list[list[str]]:
     return [
         [
             f"{n}.",
-            f"{s.release.artist} — {s.release.title}"[:52],
-            _last_played(s),
-            f"{s.affinity:.2f}",
-            "-" if s.release.rating is None else "*" * s.release.rating,
-            "-" if not s.fits_hour else f"{s.fits_hour:.0%}",
-            ", ".join(s.shared[:3]) or "-",
-            "suggested lately" if s.held_back else "",
+            f"{suggestion.release.artist} — {suggestion.release.title}"[:52],
+            _last_played(suggestion),
+            f"{suggestion.affinity:.2f}",
+            (
+                "-"
+                if suggestion.release.rating is None
+                else "*" * suggestion.release.rating
+            ),
+            "-" if not suggestion.fits_hour else f"{suggestion.fits_hour:.0%}",
+            ", ".join(suggestion.shared[:3]) or "-",
+            "suggested lately" if suggestion.held_back else "",
         ]
-        for n, s in enumerate(suggestions, start=1)
+        for n, suggestion in enumerate(suggestions, start=1)
     ]
 
 
@@ -71,24 +75,24 @@ def main() -> int:
     install = read_install(args)
     if install is None:
         return 1
-    config, cache, releases, history = install
+    config, cache_path, releases, history = install
 
-    just_played = by_id(releases, args.after)
-    if args.after is not None and just_played is None:
-        print(f"No release {args.after} in {cache}", file=sys.stderr)
+    just_played_release = by_id(releases, args.after)
+    if args.after is not None and just_played_release is None:
+        print(f"No release {args.after} in {cache_path}", file=sys.stderr)
         return 1
 
-    played = len(history.records)
+    played = len(history.plays)
     began = history.began_at.date().isoformat() if history.began_at else "never"
     print(f"{len(releases)} releases, {played} of them played since {began}")
-    if just_played is not None:
-        print(f"after: {just_played.artist} — {just_played.title}")
+    if just_played_release is not None:
+        print(f"after: {just_played_release.artist} — {just_played_release.title}")
     print()
 
     suggestions = rank(
         releases,
         history,
-        just_played=just_played,
+        just_played_release=just_played_release,
         seed=args.seed,
         now=datetime.now(UTC),
         repeat_after=timedelta(days=config.recommend.min_repeat_interval_days),

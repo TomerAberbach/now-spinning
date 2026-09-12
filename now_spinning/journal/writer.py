@@ -11,14 +11,14 @@ from typing import Any
 
 from .entries import Elapsed, Entry
 
-log = logging.getLogger("now_spinning")
+logger = logging.getLogger("now_spinning")
 
 
 @dataclass(frozen=True)
 class _Parked:
     entry: Entry
     t: float
-    once: Hashable | None
+    once_key: Hashable | None
 
 
 RESERVED = frozenset({"seq", "t", "kind"})
@@ -30,12 +30,12 @@ def line(entry: Entry, *, seq: int, t: float) -> dict[str, Any]:
     return {"seq": seq, "t": round(t, 3), "kind": entry.kind, **written}
 
 
-def dumps(line: dict[str, Any]) -> str:
-    return json.dumps(line, default=str)
+def dumps(raw_line: dict[str, Any]) -> str:
+    return json.dumps(raw_line, default=str)
 
 
 def _log(entry: Entry) -> None:
-    log.log(entry.level, "%s", entry.message())
+    logger.log(entry.log_level, "%s", entry.message())
 
 
 class JournalFile:
@@ -50,8 +50,8 @@ class JournalFile:
         self._lock = threading.Lock()
         self._seq = 0
         self._file = None
-        self._held: list[_Parked] | None = None
-        self._once: set[Hashable] = set()
+        self._parked: list[_Parked] | None = None
+        self._once_keys: set[Hashable] = set()
 
     @property
     def path(self) -> Path | None:
@@ -66,50 +66,54 @@ class JournalFile:
             self._origin = clock()
 
     def write(self, entry: Entry) -> None:
-        self._write(entry, once=None)
+        self._write(entry, once_key=None)
 
-    def write_once(self, key: Hashable, entry: Entry) -> None:
-        self._write(entry, once=key)
+    def write_once(self, once_key: Hashable, entry: Entry) -> None:
+        self._write(entry, once_key=once_key)
 
-    def _write(self, entry: Entry, *, once: Hashable | None) -> None:
+    def _write(self, entry: Entry, *, once_key: Hashable | None) -> None:
         _log(entry)
         if self._file is None:
             return
         with self._lock:
-            if once is not None:
-                if once in self._once:
+            if once_key is not None:
+                if once_key in self._once_keys:
                     return
-                self._once.add(once)
+                self._once_keys.add(once_key)
             t = self._now()
-            if self._held is not None:
-                self._held.append(_Parked(entry=entry, t=t, once=once))
+            if self._parked is not None:
+                self._parked.append(_Parked(entry=entry, t=t, once_key=once_key))
                 return
             self._emit(entry, t)
 
     def hold(self) -> None:
         with self._lock:
-            if self._file is not None and self._held is None:
-                self._held = []
+            if self._file is not None and self._parked is None:
+                self._parked = []
 
     def commit(self) -> None:
         with self._lock:
             self._release()
 
     def rotate(
-        self, path: Path, *, last: Entry | None = None, first: Entry | None = None
+        self,
+        path: Path,
+        *,
+        last_entry: Entry | None = None,
+        first_entry: Entry | None = None,
     ) -> None:
         with self._lock:
-            # last and first go past the hold, so they bracket the held
-            # entries rather than following them.
-            if last is not None:
-                self._record(last)
+            # last_entry and first_entry go past the hold, so they bracket the
+            # parked entries rather than following them.
+            if last_entry is not None:
+                self._record(last_entry)
             if self._file is not None:
                 self._file.close()
             self._seq = 0
-            self._once.clear()
+            self._once_keys.clear()
             self._open(path)
-            if first is not None:
-                self._record(first)
+            if first_entry is not None:
+                self._record(first_entry)
             self._release()
 
     def rename(self, path: Path) -> None:
@@ -146,10 +150,10 @@ class JournalFile:
         self._file.flush()
 
     def _release(self) -> None:
-        held, self._held = self._held, None
-        for parked in held or ():
-            if parked.once is not None:
+        parked_entries, self._parked = self._parked, None
+        for parked in parked_entries or ():
+            if parked.once_key is not None:
                 # A rotate cleared the keys with the file it left, and these
                 # entries are landing in the new one.
-                self._once.add(parked.once)
+                self._once_keys.add(parked.once_key)
             self._emit(parked.entry, parked.t)

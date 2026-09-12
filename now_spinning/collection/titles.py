@@ -76,23 +76,23 @@ class Title:
         text = normalize(raw)
         qualifiers = list(_PARENTHETICAL_RE.findall(text))
         base: str | None = None
-        if trailing := _TRAILING_PARENTHETICAL_RE.search(text):
-            base = text[: trailing.start()].strip()
-        elif dashed := _TRAILING_DASHED_RE.match(text):
-            base = dashed.group(1)
-            qualifiers.append(dashed.group(2))
+        if trailing_match := _TRAILING_PARENTHETICAL_RE.search(text):
+            base = text[: trailing_match.start()].strip()
+        elif dashed_match := _TRAILING_DASHED_RE.match(text):
+            base = dashed_match.group(1)
+            qualifiers.append(dashed_match.group(2))
         if base == "" or base == text:
             base = None
         unparenthesized: str | None = normalize(_PARENTHESES_RE.sub(" ", text))
         if unparenthesized == "" or unparenthesized == text:
             unparenthesized = None
         parts = _MEDLEY_SEPARATOR_RE.split(text)
-        medley = (
+        medley_parts = (
             tuple(part for part in parts if len(part) >= _MEDLEY_PART_MIN)
             if len(parts) >= 2
             else ()
         )
-        return cls(text, base, unparenthesized, tuple(qualifiers), medley)
+        return cls(text, base, unparenthesized, tuple(qualifiers), medley_parts)
 
     def source_works(self) -> tuple[str, ...]:
         """The works a qualifier credits the title to, which a soundtrack
@@ -100,9 +100,9 @@ class Title:
         works: list[str] = []
         for qualifier in self.qualifiers:
             for part in re.split(r"[/;,]", qualifier):
-                credit = _SOURCE_WORK_RE.match(part.strip())
-                if credit:
-                    work = credit.group(1).strip(_QUOTES + " ")
+                credit_match = _SOURCE_WORK_RE.match(part.strip())
+                if credit_match:
+                    work = credit_match.group(1).strip(_QUOTES + " ")
                     if work:
                         works.append(work)
         return tuple(works)

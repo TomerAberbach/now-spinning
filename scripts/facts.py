@@ -5,7 +5,8 @@ Usage:
                                    [--collection cache.json]
 
 ``--rates`` reports how many side endings each shape can speak about, which is
-the rarity each shape declares. Re-run it when the catalog or the shelf changes.
+the rarity each shape declares. Re-run it when the catalog or the collection
+changes.
 """
 
 from __future__ import annotations
@@ -23,24 +24,24 @@ from now_spinning.playback import Fact
 
 
 def _ranked(
-    release: Release, side: str, shelf: list[Release], history: History
+    release: Release, side: str, releases: list[Release], history: History
 ) -> list[Fact]:
     context = FactContext(
         release=release,
         side=side,
-        shelf=shelf,
-        plays=history.records,
+        releases=releases,
+        plays=history.plays,
         began_at=history.began_at,
     )
-    return rank(context, told=history.told)
+    return rank(context, told_facts=history.told_facts)
 
 
 def _print_release(
-    release: Release, shelf: list[Release], history: History, top: int
+    release: Release, releases: list[Release], history: History, top: int
 ) -> None:
     print(f"{release.artist} — {release.title}")
     for side in release.sides:
-        facts = _ranked(release, side, shelf, history)
+        facts = _ranked(release, side, releases, history)
         label = f"  side {side or '-'}"
         if not facts:
             print(f"{label}: -")
@@ -52,22 +53,22 @@ def _print_release(
     print()
 
 
-def _rates(shelf: list[Release], history: History) -> None:
-    fired: Counter[str] = Counter()
+def _rates(releases: list[Release], history: History) -> None:
+    fired_counts: Counter[str] = Counter()
     endings = 0
     covered = 0
-    for release in shelf:
+    for release in releases:
         for side in release.sides:
             endings += 1
-            ranked = _ranked(release, side, shelf, history)
-            covered += bool(ranked)
-            for fact in ranked:
-                fired[fact.shape] += 1
-    print(f"{endings} side endings across {len(shelf)} records")
+            ranked_facts = _ranked(release, side, releases, history)
+            covered += bool(ranked_facts)
+            for fact in ranked_facts:
+                fired_counts[fact.shape] += 1
+    print(f"{endings} side endings across {len(releases)} records")
     print(f"{covered} of them have something to say ({covered / endings:.0%})\n")
     width = max(len(shape.id) for shape in CATALOG)
     for shape in CATALOG:
-        count = fired[shape.id]
+        count = fired_counts[shape.id]
         rate = count / endings
         print(
             f"  {shape.id.ljust(width)}  {count:4d}/{endings}  {rate:5.1%}"
@@ -79,7 +80,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     add_install_arguments(parser)
     parser.add_argument("--release", type=int, help="one release id to report on")
-    parser.add_argument("--all", action="store_true", help="every record on the shelf")
+    parser.add_argument(
+        "--all", action="store_true", help="every record in the collection"
+    )
     parser.add_argument(
         "--rates", action="store_true", help="how often each shape can speak"
     )
@@ -89,22 +92,22 @@ def main() -> int:
     install = read_install(args)
     if install is None:
         return 1
-    _, cache, shelf, history = install
+    _, cache_path, releases, history = install
 
     if args.rates:
-        _rates(shelf, history)
+        _rates(releases, history)
         return 0
 
     if args.release is not None:
-        release = by_id(shelf, args.release)
+        release = by_id(releases, args.release)
         if release is None:
-            print(f"No release {args.release} in {cache}", file=sys.stderr)
+            print(f"No release {args.release} in {cache_path}", file=sys.stderr)
             return 1
-        _print_release(release, shelf, history, args.top)
+        _print_release(release, releases, history, args.top)
         return 0
 
-    for release in shelf if args.all else shelf[:5]:
-        _print_release(release, shelf, history, args.top)
+    for release in releases if args.all else releases[:5]:
+        _print_release(release, releases, history, args.top)
     return 0
 
 

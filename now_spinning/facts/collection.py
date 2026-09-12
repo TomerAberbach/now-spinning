@@ -17,15 +17,15 @@ def _made_in(release: Release) -> int | None:
 
 
 def style_isolate(context: FactContext) -> str | None:
-    if len(context.shelf) < MIN_COLLECTION:
+    if len(context.releases) < MIN_COLLECTION:
         return None
-    counts = Counter(style for r in context.shelf for style in r.styles)
+    counts = Counter(style for release in context.releases for style in release.styles)
     alone = [style for style in context.release.styles if counts[style] == 1]
     return f"The only {alone[0]} record on the shelf" if alone else None
 
 
 def oldest(context: FactContext) -> str | None:
-    if len(context.shelf) < MIN_COLLECTION:
+    if len(context.releases) < MIN_COLLECTION:
         return None
     made = _made_in(context.release)
     if made is None:
@@ -45,7 +45,7 @@ def artist_depth(context: FactContext) -> str | None:
     artist = context.release.artist
     if not artist:
         return None
-    count = sum(1 for release in context.shelf if release.artist == artist)
+    count = sum(1 for release in context.releases if release.artist == artist)
     if count < 3:
         return None
     return f"One of {count} {artist} records on this shelf"

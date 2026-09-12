@@ -51,11 +51,11 @@ class EventDispatcher(EventOutlet):
         self,
         sinks: Sequence[EventSink],
         *,
-        enrich: Enricher | None = None,
+        enricher: Enricher | None = None,
         stop_deadline_s: float = STOP_DEADLINE_S,
     ):
         self._sinks = list(sinks)
-        self._enrich = enrich
+        self._enricher = enricher
         self._stop_deadline_s = stop_deadline_s
         self._opened: list[EventSink] = []
         self._queue: deque[PlaybackEvent | asyncio.Task[PlaybackEnded]] = deque()
@@ -89,37 +89,37 @@ class EventDispatcher(EventOutlet):
             self._failed(sink, "stop", error)
 
     async def dispatch(self, event: PlaybackEvent) -> None:
-        filling_in = self._filling_in(event)
-        if filling_in is not None:
-            self._enqueue(asyncio.create_task(filling_in, name="ending"))
+        enrichment = self._enrichment(event)
+        if enrichment is not None:
+            self._enqueue(asyncio.create_task(enrichment, name="ending"))
             return
         if self._queue:
             self._enqueue(event)
             return
         await self._deliver(event)
 
-    def _filling_in(
+    def _enrichment(
         self, event: PlaybackEvent
     ) -> Coroutine[Any, Any, PlaybackEnded] | None:
-        if self._enrich is None or not isinstance(event, PlaybackEnded):
+        if self._enricher is None or not isinstance(event, PlaybackEnded):
             return None
-        return self._enrich.enrich(event)
+        return self._enricher.enrich(event)
 
     async def drain(self) -> None:
         draining = self._draining
         if draining is not None:
             await draining
 
-    def _enqueue(self, item: PlaybackEvent | asyncio.Task[PlaybackEnded]) -> None:
-        self._queue.append(item)
+    def _enqueue(self, queued: PlaybackEvent | asyncio.Task[PlaybackEnded]) -> None:
+        self._queue.append(queued)
         if self._draining is None:
             self._draining = asyncio.create_task(self._drain(), name="dispatch")
 
     async def _drain(self) -> None:
         try:
             while self._queue:
-                item = self._queue.popleft()
-                event = await item if isinstance(item, asyncio.Task) else item
+                queued = self._queue.popleft()
+                event = await queued if isinstance(queued, asyncio.Task) else queued
                 await self._deliver(event)
         finally:
             self._draining = None

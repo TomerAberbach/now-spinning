@@ -37,9 +37,9 @@ class Typesetter:
 
     def font(self, name: str, fraction: float) -> FreeTypeFont:
         px = max(10, round(self.height * fraction))
-        cached = self._fonts.get((name, px))
-        if cached is not None:
-            return cached
+        cached_font = self._fonts.get((name, px))
+        if cached_font is not None:
+            return cached_font
         from PIL import ImageFont
 
         # Pinned: the bundled faces keep their kerning in GPOS, which only Raqm
@@ -142,21 +142,23 @@ class Typesetter:
         max_w: float,
         spacing: float = 0,
     ) -> tuple[list[str], bool]:
-        greedy = self._wrap_greedy(draw, text, font, max_w, spacing)
-        if len(greedy) < 2:
-            return greedy, True
+        greedy_lines = self._wrap_greedy(draw, text, font, max_w, spacing)
+        if len(greedy_lines) < 2:
+            return greedy_lines, True
         holds, breaks = max_w, 0.0
         while holds - breaks > 1:
             trial = (holds + breaks) / 2
-            if len(self._wrap_greedy(draw, text, font, trial, spacing)) <= len(greedy):
+            if len(self._wrap_greedy(draw, text, font, trial, spacing)) <= len(
+                greedy_lines
+            ):
                 holds = trial
             else:
                 breaks = trial
-        balanced = self._wrap_greedy(draw, text, font, holds, spacing)
-        widths = [self.measure(draw, line, font, spacing) for line in balanced]
+        balanced_lines = self._wrap_greedy(draw, text, font, holds, spacing)
+        widths = [self.measure(draw, line, font, spacing) for line in balanced_lines]
         if widths[0] < max(widths) * BALANCE_MIN_FIRST_LINE:
-            return greedy, False
-        return balanced, True
+            return greedy_lines, False
+        return balanced_lines, True
 
     def _wrap_greedy(
         self,

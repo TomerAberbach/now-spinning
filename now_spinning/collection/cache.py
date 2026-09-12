@@ -25,7 +25,7 @@ class ReleaseCache(ABC):
         ...
 
     @abstractmethod
-    def save(self, releases: AsPublished) -> None: ...
+    def save(self, published: AsPublished) -> None: ...
 
 
 class JsonReleaseCache(ReleaseCache):
@@ -45,16 +45,19 @@ class JsonReleaseCache(ReleaseCache):
                 return None
             if payload.get("version") != _CACHE_VERSION:
                 return None
-            return AsPublished(from_cached(r) for r in payload.get("releases", []))
+            return AsPublished(
+                from_cached(cached_release)
+                for cached_release in payload.get("releases", [])
+            )
         except (KeyError, TypeError):
             return None
 
-    def save(self, releases: AsPublished) -> None:
+    def save(self, published: AsPublished) -> None:
         payload = {
             "version": _CACHE_VERSION,
             "fetched_at": time.time(),
             "usernames": self._usernames,
-            "releases": [as_cached(r) for r in releases],
+            "releases": [as_cached(release) for release in published],
         }
         try:
             write_json(self._path, payload)
@@ -65,27 +68,30 @@ class JsonReleaseCache(ReleaseCache):
 
 
 def read_cache(path: Path) -> list[Release]:
-    releases = as_object(read_json(path)).get("releases")
-    if releases is None:
+    cached_releases = as_object(read_json(path)).get("releases")
+    if cached_releases is None:
         raise ValueError(f"{path}: not a collection cache")
-    return [from_cached(as_object(r)) for r in as_array(releases)]
+    return [
+        from_cached(as_object(cached_release))
+        for cached_release in as_array(cached_releases)
+    ]
 
 
 async def load_or_fetch_collection(
-    source: ReleaseSource, store: ReleaseCache, *, ttl_hours: float
+    source: ReleaseSource, release_cache: ReleaseCache, *, ttl_hours: float
 ) -> AsPublished:
-    releases = store.load(ttl_hours)
-    if releases is None:
+    published = release_cache.load(ttl_hours)
+    if published is None:
         try:
-            releases = await source.fetch_all()
+            published = await source.fetch_all()
         except Exception as error:
-            releases = store.load(float("inf"))
-            if releases is None:
+            published = release_cache.load(float("inf"))
+            if published is None:
                 raise
             journal.write(
-                entries.CollectionCacheStale.of(error, releases=len(releases))
+                entries.CollectionCacheStale.of(error, releases=len(published))
             )
         else:
-            store.save(releases)
-    journal.write(entries.CollectionLoaded(releases=len(releases)))
-    return releases
+            release_cache.save(published)
+    journal.write(entries.CollectionLoaded(releases=len(published)))
+    return published

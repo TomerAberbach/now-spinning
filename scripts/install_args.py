@@ -20,11 +20,16 @@ def read_install(
     args: argparse.Namespace,
 ) -> tuple[Config, Path, list[Release], History] | None:
     config = _config(args.config)
-    cache: Path = args.collection or config.discogs.cache_path
-    if not cache.exists():
-        print(f"No collection cache at {cache}", file=sys.stderr)
+    cache_path: Path = args.collection or config.discogs.cache_path
+    if not cache_path.exists():
+        print(f"No collection cache at {cache_path}", file=sys.stderr)
         return None
-    return config, cache, read_cache(cache), read(args.history or config.history.dir)
+    return (
+        config,
+        cache_path,
+        read_cache(cache_path),
+        read(args.history or config.history.dir),
+    )
 
 
 def _config(path: str) -> Config:

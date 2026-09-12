@@ -77,11 +77,11 @@ class WavAudioSource(AudioSource):
             return np.vstack([self._data[start:], self._data[:head]])
         end = min(head, self._total)
         start = max(0, end - frames)
-        window = self._data[start:end]
-        if window.shape[0] < frames:
-            pad = np.zeros((frames - window.shape[0], self.channels), dtype=np.int16)
-            return np.vstack([pad, window]) if window.size else pad
-        return window.copy()
+        block = self._data[start:end]
+        if block.shape[0] < frames:
+            pad = np.zeros((frames - block.shape[0], self.channels), dtype=np.int16)
+            return np.vstack([pad, block]) if block.size else pad
+        return block.copy()
 
 
 _DRAIN_GRACE_S = 5.0

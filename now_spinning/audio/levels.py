@@ -27,18 +27,18 @@ def _spectrum_constants(
 
 
 def band_rms_dbfs(
-    frame: NDArray[Any],
+    pcm: NDArray[Any],
     sample_rate: int,
     band: tuple[float, float] = MUSIC_BAND_HZ,
 ) -> float:
     """Float input is taken as already scaled to full scale 1.0."""
-    if frame.size == 0:
+    if pcm.size == 0:
         return SILENCE_FLOOR_DBFS
 
-    samples = frame.astype(np.float64)
+    samples = pcm.astype(np.float64)
     if samples.ndim > 1:
         samples = samples.mean(axis=1)
-    if np.issubdtype(frame.dtype, np.integer):
+    if np.issubdtype(pcm.dtype, np.integer):
         samples = samples / _FULL_SCALE
     if samples.size < 2:
         return SILENCE_FLOOR_DBFS
@@ -63,7 +63,7 @@ class NoiseFloorTracker:
     # gap cannot raise the floor.
     max_quiet_dbfs: float = -65.0
     attack: float = 0.5
-    # At ~10 frames a second this converges within seconds, which a floor
+    # At ~10 blocks a second this converges within seconds, which a floor
     # learned with the turntable off needs to climb to its idle noise once it
     # is on.
     decay: float = 0.02

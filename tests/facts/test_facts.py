@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from now_spinning.facts import CATALOG, FactContext, rank
-from now_spinning.facts.fact import FactGroup, FactShape, clock
+from now_spinning.facts.fact import FactGroup, FactShape, clock_text
 from now_spinning.history import ToldFacts
 from now_spinning.playback import Fact
 from tests.facts.releases import release
@@ -13,9 +13,9 @@ def _best(
     context: FactContext,
     *,
     catalog: tuple[FactShape, ...],
-    told: ToldFacts | None = None,
+    told_facts: ToldFacts | None = None,
 ) -> Fact | None:
-    ranked = rank(context, told=told, catalog=catalog)
+    ranked = rank(context, told_facts=told_facts, catalog=catalog)
     return ranked[0] if ranked else None
 
 
@@ -50,10 +50,12 @@ def test_a_tracklist_naming_no_sides_has_nothing_ahead_of_it() -> None:
 
 
 def test_the_record_on_the_platter_is_not_part_of_the_shelf_it_is_compared_to() -> None:
-    here = release(1)
-    other = release(2)
+    this_release = release(1)
+    other_release = release(2)
 
-    assert FactContext(here, "A", [here, other]).others == [other]
+    assert FactContext(this_release, "A", [this_release, other_release]).others == [
+        other_release
+    ]
 
 
 def test_the_rarest_fact_that_fired_is_the_one_to_show() -> None:
@@ -62,10 +64,10 @@ def test_the_rarest_fact_that_fired_is_the_one_to_show() -> None:
         always("rare", rarity=0.99, id="rare"),
     )
 
-    chosen = _best(FactContext(release(), "A"), catalog=catalog)
+    fact = _best(FactContext(release(), "A"), catalog=catalog)
 
-    assert chosen is not None
-    assert chosen.text == "rare"
+    assert fact is not None
+    assert fact.text == "rare"
 
 
 def test_a_shape_that_did_not_fire_is_not_ranked() -> None:
@@ -83,10 +85,10 @@ def test_a_side_ending_nothing_can_speak_about_is_answered_with_nothing() -> Non
 def test_a_fact_carries_the_shape_and_group_that_made_it() -> None:
     catalog = (always("said", rarity=0.5, id="longest_side"),)
 
-    chosen = _best(FactContext(release(), "A"), catalog=catalog)
+    fact = _best(FactContext(release(), "A"), catalog=catalog)
 
-    assert chosen is not None
-    assert (chosen.shape, chosen.group) == ("longest_side", FactGroup.PLAYED)
+    assert fact is not None
+    assert (fact.shape, fact.group) == ("longest_side", FactGroup.PLAYED)
 
 
 def test_no_two_shapes_answer_to_the_same_name() -> None:
@@ -104,13 +106,13 @@ def test_no_two_shapes_answer_to_the_same_name() -> None:
     ],
 )
 def test_a_length_reads_the_way_a_sleeve_prints_one(ms: int, expected: str) -> None:
-    assert clock(ms) == expected
+    assert clock_text(ms) == expected
 
 
 NOW = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
 
 
-def told(
+def told_facts(
     *,
     shapes: dict[tuple[int, str], datetime] | None = None,
     groups: dict[str, datetime] | None = None,
@@ -122,55 +124,55 @@ def in_group(text: str, group: FactGroup, *, rarity: float, id: str) -> FactShap
     return FactShape(id, group, rarity, lambda _: text)
 
 
-def test_a_shape_said_about_this_record_lately_is_held_behind_the_rest() -> None:
+def test_a_shape_told_about_this_record_lately_is_held_behind_the_rest() -> None:
     catalog = (
         always("said before", rarity=0.99, id="rare"),
         always("new", rarity=0.5, id="common"),
     )
     context = FactContext(release(1), "A", now=NOW)
 
-    chosen = _best(
+    fact = _best(
         context,
         catalog=catalog,
-        told=told(shapes={(1, "rare"): NOW - timedelta(days=1)}),
+        told_facts=told_facts(shapes={(1, "rare"): NOW - timedelta(days=1)}),
     )
 
-    assert chosen is not None
-    assert chosen.text == "new"
+    assert fact is not None
+    assert fact.text == "new"
 
 
-def test_a_shape_said_long_enough_ago_may_be_said_again() -> None:
+def test_a_shape_told_long_enough_ago_may_be_told_again() -> None:
     catalog = (
         always("said before", rarity=0.99, id="rare"),
         always("new", rarity=0.5, id="common"),
     )
     context = FactContext(release(1), "A", now=NOW)
 
-    chosen = _best(
+    fact = _best(
         context,
         catalog=catalog,
-        told=told(shapes={(1, "rare"): NOW - timedelta(days=400)}),
+        told_facts=told_facts(shapes={(1, "rare"): NOW - timedelta(days=400)}),
     )
 
-    assert chosen is not None
-    assert chosen.text == "said before"
+    assert fact is not None
+    assert fact.text == "said before"
 
 
-def test_a_shape_said_about_a_different_record_says_nothing_about_this_one() -> None:
+def test_a_shape_told_about_a_different_record_says_nothing_about_this_one() -> None:
     catalog = (
         always("rare", rarity=0.99, id="rare"),
         always("common", rarity=0.5, id="common"),
     )
     context = FactContext(release(1), "A", now=NOW)
 
-    chosen = _best(
+    fact = _best(
         context,
         catalog=catalog,
-        told=told(shapes={(2, "rare"): NOW - timedelta(days=1)}),
+        told_facts=told_facts(shapes={(2, "rare"): NOW - timedelta(days=1)}),
     )
 
-    assert chosen is not None
-    assert chosen.text == "rare"
+    assert fact is not None
+    assert fact.text == "rare"
 
 
 def test_the_group_used_least_recently_wins_over_the_rarer_shape() -> None:
@@ -180,14 +182,14 @@ def test_the_group_used_least_recently_wins_over_the_rarer_shape() -> None:
     )
     context = FactContext(release(1), "A", now=NOW)
 
-    chosen = _best(
+    fact = _best(
         context,
         catalog=catalog,
-        told=told(groups={"played": NOW - timedelta(minutes=20)}),
+        told_facts=told_facts(groups={"played": NOW - timedelta(minutes=20)}),
     )
 
-    assert chosen is not None
-    assert chosen.text == "about the side ahead"
+    assert fact is not None
+    assert fact.text == "about the side ahead"
 
 
 def test_a_group_never_used_comes_before_every_group_that_has_been() -> None:
@@ -197,23 +199,23 @@ def test_a_group_never_used_comes_before_every_group_that_has_been() -> None:
     )
     context = FactContext(release(1), "A", now=NOW)
 
-    chosen = _best(
+    fact = _best(
         context,
         catalog=catalog,
-        told=told(groups={"played": NOW - timedelta(days=400)}),
+        told_facts=told_facts(groups={"played": NOW - timedelta(days=400)}),
     )
 
-    assert chosen is not None
-    assert chosen.text == "never used"
+    assert fact is not None
+    assert fact.text == "never used"
 
 
-def test_an_install_with_nothing_said_before_ranks_on_rarity_alone() -> None:
+def test_an_install_with_nothing_told_before_ranks_on_rarity_alone() -> None:
     catalog = (
         always("common", rarity=0.5, id="common"),
         always("rare", rarity=0.99, id="rare"),
     )
 
-    chosen = _best(FactContext(release(1), "A"), catalog=catalog)
+    fact = _best(FactContext(release(1), "A"), catalog=catalog)
 
-    assert chosen is not None
-    assert chosen.text == "rare"
+    assert fact is not None
+    assert fact.text == "rare"

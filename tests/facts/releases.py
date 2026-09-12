@@ -25,8 +25,8 @@ def release(
     added: str | None = None,
     release_credits: Sequence[Credit] = (),
 ) -> Release:
-    by = guests or {}
-    played = credits or {}
+    guests_by_position = guests or {}
+    credits_by_position = credits or {}
     return Release(
         discogs_id=discogs_id,
         title=title or f"Record {discogs_id}",
@@ -36,8 +36,8 @@ def release(
                 position=position,
                 title=track_title,
                 duration_ms=None if seconds is None else seconds * 1000,
-                artists=tuple(by.get(position, ())),
-                credits=tuple(played.get(position, ())),
+                artists=tuple(guests_by_position.get(position, ())),
+                credits=tuple(credits_by_position.get(position, ())),
             )
             for position, track_title, seconds in tracks
         ),

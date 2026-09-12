@@ -17,7 +17,7 @@ RELEASE = Release(
         Track(position="A2", title="Two", duration_ms=200_000),
     ),
 )
-IDENT = Identification(
+IDENTIFICATION = Identification(
     title="One",
     artist="Artist",
     album="AlbumSession",
@@ -26,25 +26,25 @@ IDENT = Identification(
     play_offset_ms=0,
     confidence=90,
 )
-_CONFIG = Config().identify
+_IDENTIFY_CONFIG = Config().identify
 
 
 def _verdict(
     confidence: float,
     *,
     readings: Readings | None,
-    playhead: NowPlaying | None = None,
+    now_playing: NowPlaying | None = None,
 ) -> Accepted | NotInCollection | object:
-    ident = replace(IDENT, confidence=confidence)
+    identification = replace(IDENTIFICATION, confidence=confidence)
     answer = Identified(
-        ident=ident,
+        identification=identification,
         readings=readings,
-        candidates=(ident,),
+        identifications=(identification,),
         attempt=0,
         captured_at=0.0,
         clip_s=12.0,
     )
-    return accept(answer, config=_CONFIG, playhead=playhead)
+    return accept(answer, identify_config=_IDENTIFY_CONFIG, now_playing=now_playing)
 
 
 def _accepts(confidence: float, *, in_collection: bool) -> bool:
@@ -67,11 +67,11 @@ def test_low_confidence_accepted_when_release_is_in_the_collection() -> None:
     assert _accepts(31, in_collection=True)
 
 
-def test_low_confidence_rejected_without_a_collection_match() -> None:
+def test_low_confidence_rejected_without_a_collection_readings() -> None:
     assert not _accepts(42, in_collection=False)
 
 
-def test_confidence_below_collection_bar_rejected_even_with_a_match() -> None:
+def test_confidence_below_collection_bar_rejected_even_with_a_readings() -> None:
     assert not _accepts(20, in_collection=True)
 
 
@@ -96,7 +96,7 @@ _SUITE = Release(
 _WEAK = 31
 
 
-def _match(index: int) -> Readings:
+def _readings(index: int) -> Readings:
     return Readings(
         Reading(
             release=_SUITE,
@@ -107,51 +107,58 @@ def _match(index: int) -> Readings:
     )
 
 
-def _lands_on(index: int, *, confidence: float, playhead: int | None = None) -> bool:
-    tracked = (
+def _lands_on(
+    index: int, *, confidence: float, tracked_index: int | None = None
+) -> bool:
+    now_playing = (
         None
-        if playhead is None
+        if tracked_index is None
         else NowPlaying(
-            release=_SUITE, track=_SUITE.tracks[playhead - 1], started_at=0.0
+            release=_SUITE, track=_SUITE.tracks[tracked_index - 1], started_at=0.0
         )
     )
     return isinstance(
-        _verdict(confidence, readings=_match(index), playhead=tracked), Accepted
+        _verdict(confidence, readings=_readings(index), now_playing=now_playing),
+        Accepted,
     )
 
 
 def test_weak_acceptance_on_the_tracked_track_is_accepted() -> None:
-    assert _lands_on(2, confidence=_WEAK, playhead=2)
+    assert _lands_on(2, confidence=_WEAK, tracked_index=2)
 
 
 def test_weak_acceptance_on_the_next_track_is_accepted() -> None:
-    assert _lands_on(3, confidence=_WEAK, playhead=2)
+    assert _lands_on(3, confidence=_WEAK, tracked_index=2)
 
 
 def test_weak_acceptance_jumping_backwards_loses_to_the_playhead() -> None:
-    assert not _lands_on(2, confidence=_WEAK, playhead=4)
+    assert not _lands_on(2, confidence=_WEAK, tracked_index=4)
 
 
 def test_weak_acceptance_skipping_a_track_loses_to_the_playhead() -> None:
-    assert not _lands_on(4, confidence=_WEAK, playhead=2)
+    assert not _lands_on(4, confidence=_WEAK, tracked_index=2)
 
 
 def test_confident_match_may_land_anywhere() -> None:
-    assert _lands_on(2, confidence=90, playhead=4)
+    assert _lands_on(2, confidence=90, tracked_index=4)
 
 
 def test_weak_acceptance_is_unconstrained_before_anything_is_tracked() -> None:
-    assert _lands_on(4, confidence=_WEAK, playhead=None)
+    assert _lands_on(4, confidence=_WEAK, tracked_index=None)
 
 
 def test_a_weak_acceptance_on_another_release_is_unconstrained() -> None:
-    other = replace(_SUITE, discogs_id=2)
-    tracked = NowPlaying(release=other, track=other.tracks[3], started_at=0.0)
-    assert isinstance(_verdict(_WEAK, readings=_match(1), playhead=tracked), Accepted)
+    other_release = replace(_SUITE, discogs_id=2)
+    now_playing = NowPlaying(
+        release=other_release, track=other_release.tracks[3], started_at=0.0
+    )
+    assert isinstance(
+        _verdict(_WEAK, readings=_readings(1), now_playing=now_playing), Accepted
+    )
 
 
 def test_a_weak_match_with_no_playhead_is_held_to_a_higher_credit_bar() -> None:
-    partly = Readings(
+    partly_agreeing_readings = Readings(
         Reading(
             release=_SUITE,
             track=_SUITE.tracks[3],
@@ -161,13 +168,19 @@ def test_a_weak_match_with_no_playhead_is_held_to_a_higher_credit_bar() -> None:
         ),
     )
 
-    assert not isinstance(_verdict(_WEAK, readings=partly, playhead=None), Accepted)
-    tracked = NowPlaying(release=_SUITE, track=_SUITE.tracks[2], started_at=0.0)
-    assert isinstance(_verdict(_WEAK, readings=partly, playhead=tracked), Accepted)
+    assert not isinstance(
+        _verdict(_WEAK, readings=partly_agreeing_readings, now_playing=None),
+        Accepted,
+    )
+    now_playing = NowPlaying(release=_SUITE, track=_SUITE.tracks[2], started_at=0.0)
+    assert isinstance(
+        _verdict(_WEAK, readings=partly_agreeing_readings, now_playing=now_playing),
+        Accepted,
+    )
 
 
 def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() -> None:
-    spelled = Readings(
+    respelled_readings = Readings(
         Reading(
             release=_SUITE,
             track=_SUITE.tracks[3],
@@ -176,11 +189,13 @@ def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() 
         ),
     )
 
-    assert isinstance(_verdict(_WEAK, readings=spelled, playhead=None), Accepted)
+    assert isinstance(
+        _verdict(_WEAK, readings=respelled_readings, now_playing=None), Accepted
+    )
 
 
 def test_a_dropped_qualifier_match_must_clear_the_full_bar() -> None:
-    relaxed = Readings(
+    relaxed_readings = Readings(
         Reading(
             release=RELEASE,
             track=RELEASE.tracks[0],
@@ -189,12 +204,12 @@ def test_a_dropped_qualifier_match_must_clear_the_full_bar() -> None:
         ),
     )
 
-    assert not isinstance(_verdict(25, readings=relaxed), Accepted)
-    assert isinstance(_verdict(90, readings=relaxed), Accepted)
+    assert not isinstance(_verdict(25, readings=relaxed_readings), Accepted)
+    assert isinstance(_verdict(90, readings=relaxed_readings), Accepted)
 
 
 def test_a_weak_match_credited_to_someone_else_is_dropped() -> None:
-    wrong_act = Readings(
+    wrong_act_readings = Readings(
         Reading(
             release=RELEASE,
             track=RELEASE.tracks[0],
@@ -203,5 +218,5 @@ def test_a_weak_match_credited_to_someone_else_is_dropped() -> None:
         ),
     )
 
-    assert not isinstance(_verdict(25, readings=wrong_act), Accepted)
-    assert isinstance(_verdict(90, readings=wrong_act), Accepted)
+    assert not isinstance(_verdict(25, readings=wrong_act_readings), Accepted)
+    assert isinstance(_verdict(90, readings=wrong_act_readings), Accepted)

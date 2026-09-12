@@ -8,7 +8,7 @@ why.
 ## Raspberry Pi
 
 Any Pi that runs Raspberry Pi OS Lite (64-bit) and has a USB port for the
-interface. The work is one analysis loop measuring 100 ms audio frames, so any
+interface. The work is one analysis loop measuring 100 ms audio blocks, so any
 Pi is fast enough. The e-ink panel needs the 40-pin GPIO header.
 
 ## Audio interface
@@ -38,7 +38,7 @@ side/track, next track, and a progress bar.
 The default is the 13.3" mono HAT (`driver = "epd13in3k"`), but any panel with a
 Waveshare driver module works. `driver` must name that module for your exact
 panel, and `rotate` (0/90/180/270) matches how you mounted it. A wrong or
-missing driver logs a warning and disables the display rather than crashing. Now
+missing driver logs a warning and leaves the panel off rather than crashing. Now
 Spinning also runs with no panel attached.
 
 Waveshare publishes the driver library to no index, so the `eink` extra depends
@@ -65,7 +65,7 @@ Now Spinning protects the panel automatically:
   the powered-down controller through the pin's protection diode, and the screen
   drifts to a mottled gray over a few minutes. Now Spinning drives the pin low
   whenever the panel sleeps, using `pinctrl` (or `raspi-gpio` on older Pi OS).
-  Both ship with Raspberry Pi OS. Without them the display still works. It grays
+  Both ship with Raspberry Pi OS. Without them the panel still works. It grays
   while idle, and the next refresh undoes that.
 
 **Progress-bar rate (`min_progress_refresh_s`).** The bar advances by flash-free

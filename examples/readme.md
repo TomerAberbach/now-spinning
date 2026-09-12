@@ -1,33 +1,32 @@
-# Examples: real-session regression examples
+# Examples: real album sessions as regression examples
 
-Every directory but `screens/` is one recorded listening session:
+Every directory but `screens/` is one recorded album session:
 
 - `data.jsonl` — the session's own journal, distilled: the release's tracklist
-  (`collection.release`), the level trace (`levels`), and the ground truth the
-  journal itself cannot hold (`truth.*`). Same format as a live journal, same
-  reader — see [journal.md](../docs/journal.md). No audio, so it's safe to
-  commit.
-- `expected.json` — the webhook event sequence, ACR call count, and final state
-  the pipeline must produce for that session.
+  (`collection.release`), the level trace (`levels`), and the truth the journal
+  itself cannot hold (`truth.*`). Same format as a live journal, same reader —
+  see [journal.md](../docs/journal.md). No audio, so it's safe to commit.
+- `expected.json` — the webhook event sequence, identifier call count, and final
+  state the pipeline must produce for that session.
 
-`tests/test_examples.py` replays every example through the real session
-loop/state machine/tracker (ACR stubbed with the ground truth, network lookups
-disabled) and asserts the output matches `expected.json`.
+`tests/test_examples.py` replays every example through the real process loop,
+turntable and album session (the identifier stubbed with the truth, network
+lookups disabled) and asserts the output matches `expected.json`.
 
 The replay always uses current `Config()` defaults, never the config recorded on
-an example's `session.started`: a threshold change has to show up as an
+an example's `process.started`: a threshold change has to show up as an
 `expected.json` diff, which is what these examples are for.
 
-## Ground truth
+## Truth
 
-`truth.track_start` says what was actually playing, and carries an `anchor`
+`truth.track_start` says what was actually playing, and contains an `anchor`
 recording where its time came from:
 
-- `fingerprint` — ACR named this track and measured how far into it the needle
-  was. Time and identity both measured, to a tenth of a second.
-- `mismatch` — ACR fingerprinted the audio but gave a title the tracklist
-  doesn't have, which is what a hidden or untitled track looks like. The time is
-  ACR's; the identity comes from the tracklist order.
+- `fingerprint` — the identifier named this track and measured how far into it
+  the needle was. Time and identity both measured, to a tenth of a second.
+- `mismatch` — the identifier fingerprinted the audio but gave a title the
+  tracklist doesn't have, which is what a hidden or untitled track looks like.
+  The time is the identifier's; the identity comes from the tracklist order.
 - `boundary` — the moment music rose out of the gap before it, read off the
   level trace. The time is measured; the identity comes from the tracklist
   order.
@@ -45,11 +44,11 @@ around it overwrites a start already marked `manual` or `legacy`.
 `truth.identification` is what the identifier actually said, one entry per
 answer, replayed in the order it was said: the confidence it gave, the album it
 named — not always the one on the turntable — a recording length the tracklist
-lacks (the tracker adopts it, and without it the timing model replays disarmed),
-a title that differs from the tracklist, or `matched: false` for an ask it
-matched nothing at all. A track asked about three times has three of these; a
-track it was never asked about has none, and a replay that asks anyway gets a
-confident match from the tracklist, which is the one invented thing in an
+lacks (the album session adopts it, and without it the timing model replays
+disarmed), a title that differs from the tracklist, or `matched: false` for an
+ask it matched nothing at all. A track asked about three times has three of
+these; a track it was never asked about has none, and a replay that asks anyway
+gets a confident match from the tracklist, which is the one invented thing in an
 example.
 
 `truth.noise_floor` is where the floor stood when the session opened this
@@ -61,13 +60,13 @@ example written before it was recorded carries none and replays learning its
 own.
 
 A test that needs identification to fail somewhere the session didn't injects
-that on the loaded `Fixture` (`Scripted.no_match`, `Scripted.confidences`).
-Those are keyed by call number rather than by track, because they are scripted
-rather than recorded.
+that through a `Scripted` beside the loaded `Example` (`Scripted.no_match`,
+`Scripted.confidences`). Those are keyed by call number rather than by track,
+because they are scripted rather than recorded.
 
 ## E-ink goldens
 
-`<session>/eink/` holds a PNG of every screen the panel would show while
+`<example>/eink/` holds a PNG of every screen the panel would show while
 replaying that session, in order (`tests/notify/eink/test_eink_snapshots.py`).
 
 `screens/` holds the ones no session produces — identification never landing, a
@@ -87,10 +86,10 @@ visible.
 
 ## Adding an example
 
-1. Play the record. Every run journals itself, so there is nothing to enable;
-   the journal lands in `journals/`. (A session you only have audio for still
-   works — `now-spinning -c config.toml --file side-a.wav` replays it and writes
-   a journal like any other run.)
+1. Play the record. Every process journals itself, so there is nothing to
+   enable; the journal is written to `journals/`. A session you only have audio
+   for still works: `now-spinning -c config.toml --replay side-a.wav` replays it
+   and writes a journal like any other process.
 
 2. Copy the journal off the Pi and run:
 
@@ -98,16 +97,16 @@ visible.
    uv run python scripts/export_example.py journals/20260728-193015.jsonl <name>
    ```
 
-3. Review what it prints. Starts marked `REVIEW` are the ones ACR didn't name
-   itself, so their identity rests on no track having been skipped; listen, then
-   correct them by editing the `truth.track_start` line's `t` and setting its
-   `anchor` to `manual`.
+3. Review what it prints. Starts marked `REVIEW` are the ones the identifier
+   didn't name itself, so their identity rests on no track having been skipped;
+   listen, then correct them by editing the `truth.track_start` line's `t` and
+   setting its `anchor` to `manual`.
 
 4. Review `expected.json` — it's what the test asserts, so make sure it matches
    what actually happened in the session.
 
 5. Run `uv run pytest tests/test_examples.py` and commit the directory.
 
-After changing state machine/tracker/album behavior on purpose, re-run the
-export against the same journal and review the `expected.json` diff; it
+After changing turntable, playhead or album session behavior on purpose, re-run
+the export against the same journal and review the `expected.json` diff; it
 documents exactly how the behavior changed.

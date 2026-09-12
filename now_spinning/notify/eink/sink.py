@@ -46,14 +46,14 @@ class EinkSink(EventSink):
         self,
         config: EinkConfig,
         *,
-        display: Panel | None = None,
+        panel: Panel | None = None,
         policy: RefreshPolicy | None = None,
         clock: Callable[[], float] = time.monotonic,
     ):
         self._config = config
         self._policy = policy or RefreshPolicy()
         self._clock = clock
-        self._display = display
+        self._panel = panel
         self._renderer: FrameRenderer | None = None
         self._queue: deque[Screen] = deque()
         self._state = PanelState(awake_since=self._clock())
@@ -63,16 +63,16 @@ class EinkSink(EventSink):
         self._worker: asyncio.Task[None] | None = None
 
     @property
-    def _panel(self) -> Panel:
-        if self._display is None:
+    def _opened_panel(self) -> Panel:
+        if self._panel is None:
             raise RuntimeError("the panel is not open")
-        return self._display
+        return self._panel
 
     @property
-    def _frames(self) -> FrameRenderer:
+    def _frame_renderer(self) -> FrameRenderer:
         if self._renderer is None:
             self._renderer = FrameRenderer(
-                self._panel.width, self._panel.height, config=self._config
+                self._opened_panel.width, self._opened_panel.height, config=self._config
             )
         return self._renderer
 
@@ -83,13 +83,13 @@ class EinkSink(EventSink):
     async def start(self) -> None:
         if self._worker is not None:
             return
-        if self._display is None:
+        if self._panel is None:
             panel = await to_thread(open_panel, self._config)
             if panel is None:
                 raise PanelUnavailable(
                     f"no e-ink panel could be opened with driver {self._config.driver}"
                 )
-            self._display = panel
+            self._panel = panel
         if not shaping_available():
             journal.write(entries.EinkUnshapedText())
         self._stopping.clear()
@@ -113,8 +113,8 @@ class EinkSink(EventSink):
             except Exception:
                 pass  # the worker died on its own, and the bus is free
             self._worker = None
-        if self._display is not None and panel_is_ours:
-            await to_thread(self._display.close)
+        if self._panel is not None and panel_is_ours:
+            await to_thread(self._panel.close)
 
     async def handle(self, event: PlaybackEvent) -> None:
         # The screen is built before the memory moves on: the ending that
@@ -137,20 +137,22 @@ class EinkSink(EventSink):
 
     async def step(self) -> None:
         now = self._clock()
-        if (job := self._next_queued()) is not None:
-            self._state = self._state.arrived(job, now)
-            if isinstance(job, HeldScreen):
-                await self._hold(job.fallback)
+        if (screen := self._next_queued()) is not None:
+            self._state = self._state.arrived(screen, now)
+            if isinstance(screen, HeldScreen):
+                await self._hold(screen.fallback_screen)
             else:
-                await self._paint(job, cause="event")
+                await self._paint(screen, cause="event")
         elif (timer := self._due(now)) is not None:
             await self._do(timer.job)
 
     def _next_queued(self) -> Screen | None:
-        job = self._queue.popleft() if self._queue else None
-        while job is not None and self._queue and _supersedes(self._queue[0], job):
-            job = self._queue.popleft()
-        return job
+        screen = self._queue.popleft() if self._queue else None
+        while (
+            screen is not None and self._queue and _supersedes(self._queue[0], screen)
+        ):
+            screen = self._queue.popleft()
+        return screen
 
     def _due(self, now: float) -> PanelTimer | None:
         return self._state.due(now, policy=self._policy, config=self._config)
@@ -162,7 +164,7 @@ class EinkSink(EventSink):
 
     async def _do(self, job: DrawJob | SleepJob) -> None:
         if isinstance(job, SleepJob):
-            await to_thread(self._panel.sleep)
+            await to_thread(self._opened_panel.sleep)
             self._state = self._state.after_sleep()
             journal.write(entries.EinkSlept())
             return
@@ -174,7 +176,7 @@ class EinkSink(EventSink):
         self, screen: Drawable, *, cause: str, force: bool = False
     ) -> None:
         try:
-            frame = await to_thread(self._frames.frame, screen)
+            frame = await to_thread(self._frame_renderer.frame, screen)
             state = self._state
             refresh = state.refresh_for(
                 screen,
@@ -196,8 +198,10 @@ class EinkSink(EventSink):
 
     async def _drive(self, frame: Frame, refresh: PartialRefresh | FullRefresh) -> bool:
         if isinstance(refresh, PartialRefresh) and frame.strip is not None:
-            return await to_thread(self._panel.render_partial, frame.image, frame.strip)
-        await to_thread(self._panel.render_full, frame.image)
+            return await to_thread(
+                self._opened_panel.render_partial, frame.image, frame.strip
+            )
+        await to_thread(self._opened_panel.render_full, frame.image)
         return False
 
     def _record(
@@ -225,12 +229,12 @@ class EinkSink(EventSink):
                 )
             )
 
-    async def _hold(self, fallback: StatusScreen | None) -> None:
-        if fallback is None:
+    async def _hold(self, fallback_screen: StatusScreen | None) -> None:
+        if fallback_screen is None:
             return
-        if (completed := self._state.bar_completion()) is not None:
-            await self._paint(completed, cause="bar_completed")
-        self._state = self._state.deferring(fallback, self._clock())
+        if (completed_card_screen := self._state.bar_completion()) is not None:
+            await self._paint(completed_card_screen, cause="bar_completed")
+        self._state = self._state.deferring(fallback_screen, self._clock())
 
 
 def _screen_name(screen: Drawable) -> str:
@@ -244,8 +248,8 @@ def _supersedes(newer: Screen, older: Screen) -> bool:
     ends: a bare side ending, then the same screen with the record to play
     next. A blank never supersedes, or a prompt lift would take the end of
     side down before anyone read it."""
-    if isinstance(older, HeldScreen) and older.fallback is not None:
-        older = older.fallback
+    if isinstance(older, HeldScreen) and older.fallback_screen is not None:
+        older = older.fallback_screen
     return (
         isinstance(newer, StatusScreen)
         and isinstance(older, StatusScreen)

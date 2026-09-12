@@ -41,11 +41,11 @@ def main() -> int:
         return 2
     journal_path = Path(sys.argv[1])
     try:
-        session = read_journal(list(read(journal_path)))
+        journal_contents = read_journal(list(read(journal_path)))
     except ValueError as error:
         raise SystemExit(f"{journal_path}: {error}") from None
 
-    release = session.release
+    release = journal_contents.release
     name = (
         sys.argv[2]
         if len(sys.argv) > 2
@@ -55,8 +55,8 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     data_path = out_dir / "data.jsonl"
 
-    previous = load(data_path) if data_path.exists() else None
-    export = derive(session, previous)
+    previous_example = load(data_path) if data_path.exists() else None
+    export = derive(journal_contents, previous_example)
     example = export.example
 
     for position in export.unplaced:
@@ -65,8 +65,11 @@ def main() -> int:
             "before it and no duration to run out from; add a "
             "truth.track_start by hand"
         )
-    for start in example.track_starts:
-        print(f"  {start.t:8.1f}s  {start.position}{_NOTES[start.anchor]}")
+    for track_start in example.track_starts:
+        print(
+            f"  {track_start.t:8.1f}s  {track_start.position}"
+            f"{_NOTES[track_start.anchor]}"
+        )
 
     if example.noise_floor_dbfs is None:
         print(
@@ -76,7 +79,7 @@ def main() -> int:
     else:
         print(f"\n  noise floor {example.noise_floor_dbfs:.1f} dBFS")
 
-    write(data_path, example, header=session.header)
+    write(data_path, example, header=journal_contents.header)
 
     print("\nSimulating the pipeline for expected.json...")
     (out_dir / "expected.json").write_text(

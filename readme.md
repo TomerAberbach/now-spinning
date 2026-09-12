@@ -19,12 +19,12 @@
 
 01. Captures audio from a turntable via a line-level USB audio interface
 02. Tracks the turntable's playback state (idle, needle-down, playing, temporary
-    silence, run-out groove, stopped)
+    silence, run-out, stopped)
 03. Identifies the music with the
     [ACRCloud Identification API](https://docs.acrcloud.com/reference/identification-api/identification-api),
     once per track rather than continuously. Between calls a local playhead
-    advances side and track through the tracklist, and ACR is called again only
-    when the audio no longer matches it
+    advances side and track through the tracklist, and the identifier is called
+    again only when the audio no longer matches it
 04. Cross-references your [Discogs](https://www.discogs.com/) collection to
     resolve the exact record, side, and track, and re-fetches the collection
     when a record that matches nothing in it turns up
@@ -33,13 +33,12 @@
 06. POSTs a JSON payload to a webhook on every state transition (optional)
 07. Shows now-playing (track, album, artist, side/track, next track, progress)
     on a Waveshare e-ink panel (optional)
-08. Keeps a listening history, a line per track played, in an archive that is
-    never pruned (optional)
+08. Keeps a listening history, a line per track played, never pruned (optional)
 09. Suggests what to put on next when a record finishes: the record that has
     gone longest unplayed among those most like the one that just played
     (optional)
-10. Journals every session, one file per record played, on the audio's own time
-    base, so a session can be read back later and replayed offline from a
+10. Journals every album session, one file per record played, on the audio's own
+    time base, so a session can be read back later and replayed offline from a
     recorded WAV (optional)
 11. Runs unattended on a Raspberry Pi as a systemd service, reporting readiness
     and liveness so a hung process gets restarted (optional)
@@ -74,7 +73,7 @@ config directory:
 sudo apt install libportaudio2       # Linux only; macOS needs nothing
 uv tool install now-spinning         # or: pipx install now-spinning
 now-spinning init                    # writes config.toml and .env here
-now-spinning --file side-a.wav -v
+now-spinning --replay side-a.wav -v
 ```
 
 `init` writes a `config.toml` documenting every setting, and the `.env` beside
@@ -88,13 +87,13 @@ command is run from.
   — the parts, the wiring, picking an e-ink panel, and panel care
 - [docs/setup.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/setup.md)
   — blank SD card to running service, e-ink panel included, plus how to debug a
-  past session
+  past album session
 - [docs/state-machine.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/state-machine.md)
-  — the detection: states, transition rules, and when ACR is called
+  — the detection: states, transition rules, and when the identifier is called
 - [docs/webhook.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/webhook.md)
   — the payload, its fields, and what it guarantees about delivery
 - [docs/journal.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/journal.md)
-  — the session journal every process writes: format, entry kinds, message style
+  — the journal every process writes: format, entry kinds, message style
 - [docs/history.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/history.md)
   — the listening history the analytics read: the line format, and what to
   filter on

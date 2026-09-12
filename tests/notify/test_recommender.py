@@ -56,9 +56,9 @@ def suggestions(tmp_path: Path) -> list[dict[str, Any]]:
 async def test_a_finished_record_is_answered_with_one_like_it(tmp_path: Path) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ, ROCK)
 
-    suggested = await recommender.suggest(JAZZ.discogs_id, AT)
+    suggested_release = await recommender.suggest(JAZZ.discogs_id, AT)
 
-    assert suggested == SuggestedRelease(
+    assert suggested_release == SuggestedRelease(
         release=ReleaseInfo(
             discogs_id=MORE_JAZZ.discogs_id,
             artist="Chet Baker",
@@ -72,10 +72,10 @@ async def test_a_finished_record_is_answered_with_one_like_it(tmp_path: Path) ->
 async def test_the_record_that_just_played_is_not_the_answer(tmp_path: Path) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
 
-    suggested = await recommender.suggest(JAZZ.discogs_id, AT)
+    suggested_release = await recommender.suggest(JAZZ.discogs_id, AT)
 
-    assert suggested is not None
-    assert suggested.release.discogs_id == MORE_JAZZ.discogs_id
+    assert suggested_release is not None
+    assert suggested_release.release.discogs_id == MORE_JAZZ.discogs_id
 
 
 async def test_a_shelf_of_one_record_has_nothing_to_say(tmp_path: Path) -> None:
@@ -90,10 +90,10 @@ async def test_a_record_the_shelf_no_longer_holds_is_answered_by_the_history_alo
 ) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
 
-    suggested = await recommender.suggest(ROCK.discogs_id, AT)
+    suggested_release = await recommender.suggest(ROCK.discogs_id, AT)
 
-    assert suggested is not None
-    assert suggested.shared == ()
+    assert suggested_release is not None
+    assert suggested_release.shared == ()
     assert suggestions(tmp_path)[0]["after"] is None
 
 
@@ -115,9 +115,9 @@ async def test_a_record_suggested_and_declined_is_not_suggested_again(
 ) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ, ROCK)
 
-    first = await recommender.suggest(JAZZ.discogs_id, AT)
-    second = await recommender.suggest(JAZZ.discogs_id, AT)
+    first_suggested_release = await recommender.suggest(JAZZ.discogs_id, AT)
+    second_suggested_release = await recommender.suggest(JAZZ.discogs_id, AT)
 
-    assert first is not None and second is not None
-    assert first.release.discogs_id == MORE_JAZZ.discogs_id
-    assert second.release.discogs_id == ROCK.discogs_id
+    assert first_suggested_release is not None and second_suggested_release is not None
+    assert first_suggested_release.release.discogs_id == MORE_JAZZ.discogs_id
+    assert second_suggested_release.release.discogs_id == ROCK.discogs_id

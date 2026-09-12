@@ -9,8 +9,8 @@ PLACED_ROLES = (PRESSED_BY, RECORDED_AT)
 
 
 def _one(release: Release, role: str) -> Company | None:
-    made = release.made_by(role)
-    return made[0] if len(made) == 1 else None
+    companies = release.made_by(role)
+    return companies[0] if len(companies) == 1 else None
 
 
 def recorded_then_pressed(context: FactContext) -> str | None:
@@ -21,45 +21,50 @@ def recorded_then_pressed(context: FactContext) -> str | None:
 
 
 def plant_distance(context: FactContext) -> str | None:
-    pressed = _one(context.release, PRESSED_BY)
-    if pressed is None:
+    plant_company = _one(context.release, PRESSED_BY)
+    if plant_company is None:
         return None
-    miles = context.miles_to(pressed)
+    miles = context.miles_to(plant_company)
     if miles is None:
         return None
-    return f"Pressed at {pressed.name}, {miles} miles from here"
+    return f"Pressed at {plant_company.name}, {miles} miles from here"
 
 
 def studio_distance(context: FactContext) -> str | None:
-    recorded = _one(context.release, RECORDED_AT)
-    if recorded is None:
+    studio_company = _one(context.release, RECORDED_AT)
+    if studio_company is None:
         return None
-    miles = context.miles_to(recorded)
+    miles = context.miles_to(studio_company)
     if miles is None:
         return None
-    return f"Recorded at {recorded.name}, {miles} miles from here"
+    return f"Recorded at {studio_company.name}, {miles} miles from here"
 
 
 def plant(context: FactContext) -> str | None:
-    pressed = _one(context.release, PRESSED_BY)
-    return None if pressed is None else f"Pressed at {pressed.name}"
+    plant_company = _one(context.release, PRESSED_BY)
+    return None if plant_company is None else f"Pressed at {plant_company.name}"
 
 
 def studio(context: FactContext) -> str | None:
-    recorded = _one(context.release, RECORDED_AT)
-    return None if recorded is None else f"Recorded at {recorded.name}"
+    studio_company = _one(context.release, RECORDED_AT)
+    return None if studio_company is None else f"Recorded at {studio_company.name}"
 
 
 def _shared(context: FactContext, role: str, phrase: str) -> str | None:
-    for made in context.release.made_by(role):
+    for company in context.release.made_by(role):
         others = [
             release
             for release in context.others
-            if any(c.discogs_id == made.discogs_id for c in release.made_by(role))
+            if any(
+                other_company.discogs_id == company.discogs_id
+                for other_company in release.made_by(role)
+            )
         ]
         if len(others) == 1:
-            other = others[0]
-            return f'{phrase} {possessive(other.artist)} "{other.title}"'
+            other_release = others[0]
+            return (
+                f'{phrase} {possessive(other_release.artist)} "{other_release.title}"'
+            )
     return None
 
 

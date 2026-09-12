@@ -5,7 +5,8 @@ Usage:
                                           [--from T] [--to T]
 
 The level trace is dropped unless --levels is given. An identify.response is
-expanded into its ranked candidates and a collection.release into its tracklist.
+expanded into its ranked identifications and a collection.release into its
+tracklist.
 """
 
 from __future__ import annotations
@@ -30,19 +31,20 @@ from now_spinning.journal.writer import RESERVED
 _BULK = {Levels.kind}
 
 
-def _render_response(entry: IdentifyResponse) -> list[str]:
-    candidates = parse_response(entry.raw)
-    if not candidates:
+def _render_response(identify_response: IdentifyResponse) -> list[str]:
+    identifications = parse_response(identify_response.raw)
+    if not identifications:
         return ["    (no result)"]
     return [
-        f"    {c.confidence!s:>3}  {c.artist[:34]:36} {c.title[:40]!r}"
-        f"  duration={c.duration_ms} offset={c.play_offset_ms}"
-        for c in candidates
+        f"    {identification.confidence!s:>3}  {identification.artist[:34]:36} "
+        f"{identification.title[:40]!r}  duration={identification.duration_ms} "
+        f"offset={identification.play_offset_ms}"
+        for identification in identifications
     ]
 
 
-def _render_release(entry: CollectionRelease) -> list[str]:
-    release = release_of(entry)
+def _render_release(collection_release: CollectionRelease) -> list[str]:
+    release = release_of(collection_release)
     lines = [f"    {release.artist} — {release.title}"]
     for track in release.tracks:
         credits = ", ".join(track.artists)
@@ -53,18 +55,18 @@ def _render_release(entry: CollectionRelease) -> list[str]:
     return lines
 
 
-def _expanded(entry: dict[str, Any]) -> list[str]:
-    match parse(entry):
-        case IdentifyResponse() as response:
-            return _render_response(response)
-        case CollectionRelease() as release:
-            return _render_release(release)
+def _expanded(raw_line: dict[str, Any]) -> list[str]:
+    match parse(raw_line):
+        case IdentifyResponse() as identify_response:
+            return _render_response(identify_response)
+        case CollectionRelease() as collection_release:
+            return _render_release(collection_release)
         case _:
             return []
 
 
-def _rest(entry: dict[str, Any], *, raw: bool) -> str:
-    fields = {k: v for k, v in entry.items() if k not in RESERVED}
+def _rest(raw_line: dict[str, Any], *, raw: bool) -> str:
+    fields = {k: v for k, v in raw_line.items() if k not in RESERVED}
     if not raw:
         fields = {k: v for k, v in fields.items() if k not in ("config", "raw")}
     rendered = json.dumps(fields, ensure_ascii=False)
@@ -82,20 +84,20 @@ def main() -> int:
 
     shown = 0
     dropped = 0
-    for entry in read(args.journal):
-        t = entry.get("t", 0.0)
+    for raw_line in read(args.journal):
+        t = raw_line.get("t", 0.0)
         if args.start is not None and t < args.start:
             continue
         if args.end is not None and t > args.end:
             continue
-        kind = entry.get("kind", "?")
+        kind = raw_line.get("kind", "?")
         if kind in _BULK and not args.levels:
             dropped += 1
             continue
         shown += 1
-        print(f"{t:8.1f}  {kind}{_rest(entry, raw=args.raw)}")
+        print(f"{t:8.1f}  {kind}{_rest(raw_line, raw=args.raw)}")
         if not args.raw:
-            for extra in _expanded(entry):
+            for extra in _expanded(raw_line):
                 print(extra)
 
     if dropped:

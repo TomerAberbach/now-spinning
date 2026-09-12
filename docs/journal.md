@@ -1,8 +1,8 @@
-# The session journal
+# The journal
 
 Every process writes JSONL journals: one line per thing that happened, on the
 same time base as the audio, split into one file per record played (see
-[Files](#files)). A journal is the primary account of a session, and the
+[Files](#files)). A journal is the primary account of an album session, and the
 terminal log is a rendering of it: every log line is one journal entry formatted
 for a human. Everything logged is journaled.
 
@@ -11,8 +11,9 @@ misbehaved on the Pi left only unstructured log text, on a clock unrelated to
 the recording, so "why was B2 missed" could be answered only by re-running and
 hoping. The second is example-making: `examples/` track starts were inferred
 offline by aligning detected gaps against Discogs durations, then
-hand-corrected, and ACR's behavior had to be re-scripted by hand. The journal
-records what happened instead, and the examples are journals themselves now.
+hand-corrected, and the identifier's behavior had to be re-scripted by hand. The
+journal records what happened instead, and the examples are journals themselves
+now.
 
 ## Format
 
@@ -37,15 +38,15 @@ payload.
 - **`kind`** — dotted namespace (`identify.*`, `gap.*`, `playhead.*`).
 
 `t` is not wall clock. A Pi has no battery-backed clock: it boots with whatever
-fake-hwclock restored, which is why `_warn_if_clock_is_unset` exists. A journal
-keyed on wall time would be unreadable from a session that ran before the clock
-was set. Wall clock appears only in `started_at` on `session.started` and `at`
+fake-hwclock restored, which is why `warn_if_clock_is_unset` exists. A journal
+keyed on wall time would be unreadable from a process that ran before the clock
+was set. Wall clock appears only in `started_at` on `process.started` and `at`
 on transition and event entries. That is the timestamp the webhook sends, and a
 different clock from the timing math (see CLAUDE.md). A field on the time base
 (`clip_start_t`, `started_t`) is typed `Elapsed` in `entries.py`, which only
 `journal.elapsed` produces, so a monotonic moment cannot be written into one.
 `entries.time_base_keys()` lists them for a reader that shifts a journal onto
-another origin (`replay.export.rebase`).
+another origin (`example.export.rebase`).
 
 ### Reading one
 
@@ -61,7 +62,7 @@ than treating them as an error: the schema grows, and an old reader should still
 get what it understands out of a new journal. A field renamed since a journal
 was written is read through the entry type's `upgrade`, which maps the old key
 onto the new one, so the rename is applied where the line is parsed and nowhere
-else. `session.started` contains `schema`, an integer bumped only on a breaking
+else. `process.started` contains `schema`, an integer bumped only on a breaking
 change to an existing kind. Adding a kind or an optional field is not breaking.
 
 The level trace is most of a journal, so a reader that only prints it (the
@@ -126,7 +127,7 @@ says when it has given up, and that is what settles a hold as `unidentified`. A
 hold still open when the process exits is written out by `journal.close` into
 the file it was holding for, so a stop mid-hold loses nothing.
 
-Each file is self-describing: it opens with its own `session.started`, holding
+Each file is self-describing: it opens with its own `process.started`, holding
 the config snapshot and, on every file but the first, `previous`, naming the one
 before it. The file being left ends with `journal.split` naming the one taking
 over, so the chain reads in either direction.
@@ -147,7 +148,7 @@ Level entries are batched one per second, ten 100 ms blocks per entry:
 The dBFS array is per block, so the trace is complete. The noise floor is
 sampled once per entry, at its last block, because it moves slower than a block.
 The state is not here: it is a conclusion drawn a layer above the measurement,
-and joining the `state.transition` entries on `t` recovers it.
+and joining the `turntable.transitioned` entries on `t` recovers it.
 
 Settled quiet is the exception. A turntable spends its months quiet, and tracing
 that per block costs ~12 MB a day to record that the room was silent. So once
@@ -160,8 +161,8 @@ written at (1000 rather than 100 at the default), so a reader needs nothing else
 to lay its levels back on the process's time base.
 
 The rule is the duration of quiet, never the current level. Inter-track gaps and
-run-out grooves are quiet too, and they are the stretches a journal is read for,
-so coarsening on the level alone would throw away the evidence gap detection is
+run-outs are quiet too, and they are the stretches a journal is read for, so
+coarsening on the level alone would throw away the evidence gap detection is
 replayed against.
 
 Levels recorded this way are also what lets a journal-only session become a test
@@ -175,39 +176,39 @@ the ~400 MB of a WAV, and they are there for the session nobody planned to
 debug. The switch is about the files alone: entries render to the terminal
 either way, and `-v` decides which of them.
 
-**The WAV stays opt-in**, on `--record`. Audio is only needed to work on the
-layer below the journal: changing how levels are measured (band edges, block
-size, a new feature to separate groove noise from quiet music), or changing what
-gets sent to ACR (`clip_s`, `ring_s`, the retry clip). Everything downstream of
-levels and ACR responses (machine, playhead, album layer, sinks) the journal
-covers on its own.
+**The WAV stays opt-in**, on `--wav`. Audio is only needed to work on the layer
+below the journal: changing how levels are measured (band edges, block size, a
+new feature to separate groove noise from quiet music), or changing what gets
+sent to the identifier (`clip_s`, `ring_s`, the retry clip). Everything
+downstream of levels and identifier responses (turntable, playhead, album
+session, sinks) the journal covers on its own.
 
-When both exist, `recording.first_block` contains the `t` of the recorder's
-first captured block. The recorder starts before the analysis loop, so the WAV's
-sample 0 is not `t=0`. Align with that entry rather than assuming a zero offset.
+When both exist, `wav.first_block` contains the `t` of the WAV writer's first
+block. The writer starts before the analysis loop, so the WAV's sample 0 is not
+`t=0`. Align with that entry rather than assuming a zero offset.
 
 ## Entry kinds
 
-### Session
+### Process
 
-| kind                                      | level   | payload                                                                          |
-| ----------------------------------------- | ------- | -------------------------------------------------------------------------------- |
-| `session.started`                         | info    | `schema`, `version`, `started_at`, `config` (secrets omitted), `wav`, `previous` |
-| `session.running`                         | info    | `state`                                                                          |
-| `session.stopped`                         | info    | `reason`                                                                         |
-| `session.signal`                          | info    | `signum`                                                                         |
-| `journal.held`                            | debug   | —                                                                                |
-| `journal.continued`                       | debug   | `reason`, `side`                                                                 |
-| `journal.split`                           | info    | `path`, `reason`                                                                 |
-| `journal.named`                           | debug   | `path`                                                                           |
-| `clock.unset`                             | warning | `now`, `config_written_at`                                                       |
-| `recording.started` / `recording.stopped` | info    | `path`                                                                           |
-| `recording.first_block`                   | debug   | `path`                                                                           |
-| `recording.failed`                        | error   | `path`, `detail`                                                                 |
-| `collection.loaded`                       | info    | `releases`                                                                       |
-| `source.exhausted`                        | info    | —                                                                                |
-| `audio.stalled`                           | error   | `detail`                                                                         |
-| `audio.dropped_blocks`                    | warning | `total`, `since_last`                                                            |
+| kind                          | level   | payload                                                                          |
+| ----------------------------- | ------- | -------------------------------------------------------------------------------- |
+| `process.started`             | info    | `schema`, `version`, `started_at`, `config` (secrets omitted), `wav`, `previous` |
+| `process.running`             | info    | `state`                                                                          |
+| `process.stopped`             | info    | `reason`                                                                         |
+| `process.signal`              | info    | `signum`                                                                         |
+| `journal.held`                | debug   | —                                                                                |
+| `journal.continued`           | debug   | `reason`, `side`                                                                 |
+| `journal.split`               | info    | `path`, `reason`                                                                 |
+| `journal.named`               | debug   | `path`                                                                           |
+| `clock.unset`                 | warning | `now`, `config_written_at`                                                       |
+| `wav.started` / `wav.stopped` | info    | `path`                                                                           |
+| `wav.first_block`             | debug   | `path`                                                                           |
+| `wav.failed`                  | error   | `path`, `detail`                                                                 |
+| `collection.loaded`           | info    | `releases`                                                                       |
+| `source.exhausted`            | info    | —                                                                                |
+| `audio.stalled`               | error   | `detail`                                                                         |
+| `audio.dropped_blocks`        | warning | `total`, `since_last`                                                            |
 
 ### Offloaded work
 
@@ -228,16 +229,16 @@ later still.
 
 ### Levels and state
 
-| kind                                                     | level | payload                                       |
-| -------------------------------------------------------- | ----- | --------------------------------------------- |
-| `levels`                                                 | debug | `block_ms`, `dbfs[]`, `floor`                 |
-| `state.transition`                                       | debug | `prev`, `next`, `level_dbfs`, `floor`, `rule` |
-| `gap.held`                                               | debug | —                                             |
-| `gap.continued`                                          | debug | —                                             |
-| `gap.arbitrating`                                        | debug | —                                             |
-| `gap.suppressed`                                         | debug | `held`                                        |
-| `gap.flushed`                                            | debug | `with_resume`                                 |
-| `runout.held` / `runout.suppressed` / `runout.confirmed` | debug | —                                             |
+| kind                                                     | level | payload                                                 |
+| -------------------------------------------------------- | ----- | ------------------------------------------------------- |
+| `levels`                                                 | debug | `block_ms`, `dbfs[]`, `floor`                           |
+| `turntable.transitioned`                                 | debug | `from_state`, `to_state`, `level_dbfs`, `floor`, `rule` |
+| `gap.held`                                               | debug | —                                                       |
+| `gap.continued`                                          | debug | —                                                       |
+| `gap.arbitrating`                                        | debug | —                                                       |
+| `gap.dropped`                                            | debug | `held`                                                  |
+| `gap.flushed`                                            | debug | `with_resume`                                           |
+| `run_out.held` / `run_out.dropped` / `run_out.confirmed` | debug | —                                                       |
 
 ### Identification
 
@@ -247,7 +248,7 @@ later still.
 | `identify.deferred`                | debug   | `deferrals`, `delay_s`                                                                                                                                                                                         |
 | `identify.request`                 | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`, and the clip's measurement: `rate`, `samples`, `channel_imbalance_db`, `rms_dbfs`, `peak_dbfs`, `clamped`, `antialias_loss_db`, `above_cutoff_db` |
 | `identify.response`                | debug   | `matched`, `latency_ms`, `raw`                                                                                                                                                                                 |
-| `identify.no_match`                | info    | `attempt`                                                                                                                                                                                                      |
+| `identify.unrecognized`            | info    | `attempt`                                                                                                                                                                                                      |
 | `identify.below_min_confidence`    | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `dropped_qualifier`                                                                                                                        |
 | `identify.no_collection_match`     | info    | `artist`, `title`, `confidence`                                                                                                                                                                                |
 | `identify.rejected_credit`         | debug   | `confidence`, `identified`, `credited`, `agreement`, `required`                                                                                                                                                |
@@ -258,22 +259,22 @@ later still.
 | `identify.refused`                 | warning | `code`, `detail`, `cool_off_s`                                                                                                                                                                                 |
 
 `identify.request` records the clip's start and end as `t`, so the exact audio
-ACR was given can be cut out of the WAV. `identify.response` keeps the raw body:
-it is small, and it contains fields the parser ignores today.
+the identifier was given can be cut out of the WAV. `identify.response` keeps
+the raw body: it is small, and it contains fields the parser ignores today.
 
 `identify.request` also measures the clip itself, because a fingerprint that
-missed says nothing about why, and a record ACR has never indexed has to be told
-apart from a clip this program damaged. Each number answers for one step of the
-clip's assembly. `samples` at `rate` is how much audio the ring held, short of
-`seconds` when the request came early. `channel_imbalance_db` is how far apart
-the channels were before the downmix averaged them, so a cartridge channel out
-or an unplugged lead reads as a fault rather than as music 6 dB down. `clamped`
-counts the samples that would not fit int16, which the anti-alias filter's
-ringing produces on a record mastered near full scale, and which used to wrap to
-the opposite polarity. `antialias_loss_db` is what the filter removed and
-`above_cutoff_db` what sat above its cutoff, both absent where no filter ran: a
-loss near zero beside a high `above_cutoff_db` is a filter that ran and did
-nothing, and one number cannot say that on its own.
+missed says nothing about why, and a record the identifier has never indexed has
+to be told apart from a clip this program damaged. Each number answers for one
+step of the clip's assembly. `samples` at `rate` is how much audio the ring
+held, short of `seconds` when the request came early. `channel_imbalance_db` is
+how far apart the channels were before the downmix averaged them, so a cartridge
+channel out or an unplugged lead reads as a fault rather than as music 6 dB
+down. `clamped` counts the samples that would not fit int16, which the
+anti-alias filter's ringing produces on a record mastered near full scale, and
+which used to wrap to the opposite polarity. `antialias_loss_db` is what the
+filter removed and `above_cutoff_db` what sat above its cutoff, both absent
+where no filter ran: a loss near zero beside a high `above_cutoff_db` is a
+filter that ran and did nothing, and one number cannot say that on its own.
 
 `rms_dbfs` and `peak_dbfs` are of the clip as sent, which is the only level the
 identifier works from. Their band is neither the trace's nor the whole spectrum:
@@ -291,8 +292,8 @@ written in another word order reaches 0.49, and dropping a correct answer costs
 the attempt and can leave the side unidentified.
 
 `identify.accepted` records `sample_end_ms` beside the play offset because the
-two together are the anchor: ACR matches a region of the clip and measures the
-offset against the end of that region, so the track started at
+two together are the anchor: the identifier matches a region of the clip and
+measures the offset against the end of that region, so the track started at
 `clip_start_t + sample_end_ms - play_offset_ms`. Reading the offset against the
 clip's end instead puts the start seconds late, and by an amount that varies per
 call, so an audit that assumes one reading cannot tell a misplaced anchor from a
@@ -303,8 +304,8 @@ misplaced needle.
 | kind                                                    | level          | payload                                                                                             |
 | ------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------- |
 | `playhead.seeded`                                       | debug          | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source`, `before_music_ms` |
-| `playhead.resume`                                       | debug          | `gap`, `advanced`, `ask`, `playhead_ms`, `duration_ms`                                              |
-| `playhead.overrun`                                      | info           | `position`, `title`, `playhead_ms`, `duration_ms`, `overrun_s`                                      |
+| `playhead.resume`                                       | debug          | `gap`, `advanced`, `ask`, `offset_ms`, `duration_ms`                                                |
+| `playhead.overrun`                                      | info           | `position`, `title`, `offset_ms`, `duration_ms`, `overrun_s`                                        |
 | `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                                            |
 | `playhead.settled`                                      | debug          | —                                                                                                   |
 | `playhead.reset`                                        | debug          | —                                                                                                   |
@@ -325,7 +326,7 @@ than it begins, so correcting to it costs more than the error it removes. On one
 reviewed side the attack is at 1973.3 s, the first block over the music
 threshold at 1973.7, and the confirmed transition at 1976.9. A few hundred
 milliseconds on one track is the threshold lag; seconds on every track of a
-record is ACR measuring its offsets against a different edit.
+record is the identifier measuring its offsets against a different edit.
 
 ### Collection
 
@@ -355,7 +356,7 @@ without reaching Discogs.
 | `event.dispatched`                         | info    | `event`, `at`                                                                                 |
 | `event.track_identified`                   | info    | `at`, `track_position`, `track_title`, `corrects`                                             |
 | `event.track_ended`                        | info    | `at`, `side_ended`                                                                            |
-| `event.playback_ended`                     | info    | `at`, `record_ended`, `play_next_release_id`, `fact_shape`                                    |
+| `event.playback_ended`                     | info    | `at`, `record_ended`, `suggestion_release_id`, `fact_shape`                                   |
 | `sink.failed`                              | error   | `sink`, `phase`, `error`                                                                      |
 | `webhook.posted`                           | debug   | `event`, `attempt`                                                                            |
 | `webhook.dropped`                          | warning | `event`, `attempts`                                                                           |
@@ -368,23 +369,23 @@ without reaching Discogs.
 | `eink.cs_unparkable`                       | debug   | —                                                                                             |
 | `eink.close_skipped`                       | warning | `waited_s`                                                                                    |
 | `service.notify_failed`                    | debug   | `error`                                                                                       |
-| `history.recorded`                         | debug   | `path`, `seconds`, `artist`, `title`, `position`                                              |
-| `history.corrected`                        | info    | `path`, `found`, `artist`, `title`, `position`                                                |
+| `history.listen_recorded`                  | debug   | `path`, `seconds`, `artist`, `title`, `position`                                              |
+| `history.listen_corrected`                 | info    | `path`, `found`, `artist`, `title`, `position`                                                |
 | `recommend.suggested`                      | info    | `release_id`, `artist`, `title`, `affinity`, `shared`, `last_played`, `observed`, `held_back` |
 | `recommend.nothing`                        | debug   | —                                                                                             |
 | `facts.told`                               | info    | `text`, `shape`, `group`, `passed_over`                                                       |
 | `facts.nothing`                            | debug   | `reason`, `shapes`                                                                            |
 | `facts.place_unresolved`                   | debug   | `company`                                                                                     |
 
-The `event.*` entries are what the sinks received; `state.transition` is what
-the machine produced. They differ whenever a gap or run-out is held, so both are
-recorded. An event that contains nothing but its name and its moment (a playback
-started, a track started) is an `event.dispatched`. An event that contains more
-has a kind of its own, with the fields that exist for it, so a reader never
-finds a field that means nothing on the event it is on. A journal written before
-the split holds every event as an `event.dispatched` carrying every field. It
-still parses, as that kind, and the fields the kind no longer declares are
-dropped on the way in, like any key a type does not declare.
+The `event.*` entries are what the sinks received; `turntable.transitioned` is
+what the turntable produced. They differ whenever a gap or run-out is held, so
+both are recorded. An event that contains nothing but its name and its moment (a
+playback started, a track started) is an `event.dispatched`. An event that
+contains more has a kind of its own, with the fields that exist for it, so a
+reader never finds a field that means nothing on the event it is on. A journal
+written before the split holds every event as an `event.dispatched` carrying
+every field. It still parses, as that kind, and the fields the kind no longer
+declares are dropped on the way in, like any key a type does not declare.
 
 `facts.told`'s `passed_over` is every other shape that fired, with its group, in
 the order the ranking put them. The ranking prefers the group used least
@@ -399,14 +400,14 @@ caught reaches the sinks as one of these and as no boundary of its own, so a
 journal without the flag shows a bare identification where a track changed.
 
 `eink.slept` and `eink.painted`'s `woke` say what the panel was doing between
-frames. A display sleeps after a screen has stood untouched, and the manual asks
+frames. A panel sleeps after a screen has stood untouched, and the manual asks
 for a clear on the first refresh after that, so a full refresh onto a woken
 panel blanks the screen to white before it draws. Someone watching sees a blank
 where an ordinary frame flashes, and without these two the journal shows the
 same run of `eink.painted` either way. `cause` says what asked for a draw: the
 event the sinks received, or one of the sink's own timers. `eink.standing`
-follows a screen asking to be read (the end of a side, the record to play next)
-and records the hold after which the sink must blank, since no event follows an
+follows a screen asking to be read (the end of a side, the suggestion) and
+records the hold after which the sink must blank, since no event follows an
 ending and a screen that never blanked is otherwise an absence.
 
 `refresh` is what the panel drove, not what the sink asked for. A panel that
@@ -416,7 +417,7 @@ nobody reading the journal could account for.
 
 ## Secrets
 
-The `config` snapshot on `session.started` omits the `secrets` section.
+The `config` snapshot on `process.started` omits the `secrets` section.
 `identify.request` records the clip's size and window but never the access key,
 the timestamp or the HMAC signature. `tests/journal/test_journal.py` asserts a
 journal written from a config that includes credentials contains none of them.
@@ -425,26 +426,26 @@ journal written from a config that includes credentials contains none of them.
 
 `examples/<name>/data.jsonl` is a journal: same reserved keys, same entry
 classes, same reader, written through the same `line()`. Most of its entries
-come straight out of a session's own journal: `session.started`,
+come straight out of a session's own journal: `process.started`,
 `collection.release`, `levels`. `scripts/export_example.py` reads a journal and
-writes one, and `now_spinning/replay/export.py` holds the derivation, so what
+writes one, and `now_spinning/example/export.py` holds the derivation, so what
 every committed example asserts is tested. Since a journal already holds one
 record played, the file to export is the one named for that record. The export
 shifts `t` so the level trace starts at zero, because a file opened hours into a
 process does not start there, and lays coarse idle levels back out at the
-trace's own resolution through `journal.reader.trace`. `replay.example.load`
-lays an example out through the same function. The one difference between the
-two is where a `levels` entry's blocks begin: a session writes an entry after
-its last block, so its span ends at the entry's `t`, and an example writes one
-before its first, so its span starts there.
+trace's own resolution through `journal.reader.trace`. `example.load` lays an
+example out through the same function. The one difference between the two is
+where a `levels` entry's blocks begin: a session writes an entry after its last
+block, so its span ends at the entry's `t`, and an example writes one before its
+first, so its span starts there.
 
 A journal cannot supply ground truth: it records what the pipeline believed, and
 an example records what was playing. A track the pipeline missed leaves nothing
 in the journal to recover it from. That is the `truth.*` namespace in
-`replay/example.py`, whose entries subclass `Entry` like any other, so the
-format never diverges even though the meaning does. It is in the replay package
-rather than the journal package because it is the replay's fixture format and
-holds a `Release`, and the journal package imports nothing of ours:
+`example/__init__.py`, whose entries subclass `Entry` like any other, so the
+format never diverges even though the meaning does. It is in the example package
+rather than the journal package because it is the example format and holds a
+`Release`, and the journal package imports nothing of ours:
 
 | kind                   | payload                                                                                                    |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -452,8 +453,8 @@ holds a `Release`, and the journal package imports nothing of ours:
 | `truth.identification` | `position`, `title`, `album`, `duration_ms`, `confidence`, `matched`                                       |
 | `truth.noise_floor`    | `dbfs`                                                                                                     |
 
-Track starts are measured, and the anchor (`replay.example.Anchor`) records how.
-A fingerprint's `play_offset_ms` is where the needle had got to in the recording
+Track starts are measured, and the anchor (`example.Anchor`) records how. A
+fingerprint's `play_offset_ms` is where the needle had got to in the recording
 by `sample_end_time_offset_ms` into the clip, so the track began that far before
 `clip_start_t`. Retries of the same track then agree to a tenth of a second.
 Where nothing was named, the level trace does the timing instead: music rising
@@ -488,20 +489,20 @@ house-style tests can find every entry by walking the module. The cost is that
 adding a feature usually edits this package too, which is accepted — what is not
 accepted is the package knowing anything about the features. It imports nothing
 of ours but itself, and a boundary that would need a `Release` takes scalars
-instead. `now_spinning/journal/writer.py` holds the `Journal`, which serializes
-the entry to the file and hands `message()` to the logger, so the two can never
-disagree.
+instead. `now_spinning/journal/writer.py` holds the `JournalFile`, which
+serializes the entry to the file and hands `message()` to the logger, so the two
+can never disagree.
 
 Writes go under a lock rather than through a queue: they are small and buffered,
 several threads produce them (sink workers, the collection's fetch worker), and
 a lock keeps `seq` in emission order where a queue would not.
 
 `now_spinning/journal/segments.py` decides which file each entry belongs in, and
-drives the `hold`/`commit`/`rotate`/`rename` of a `Journal` it is handed to put
-it there. It owns the names and the pruning too, so a `Journal` is only ever
-told which file to write. Holding is what the split rule costs. The alternative
-is journaling to a file a later record may prove to be the wrong one, and that
-cannot be taken back.
+drives the `hold`/`commit`/`rotate`/`rename` of a `JournalFile` it is handed to
+put it there. It owns the names and the pruning too, so a `JournalFile` is only
+ever told which file to write. Holding is what the split rule costs. The
+alternative is journaling to a file a later record may prove to be the wrong
+one, and that cannot be taken back.
 
 `now_spinning/journal/__init__.py` composes the two and is the whole of what a
 caller sees. Entries go through `journal.write`, and the three moments the
@@ -526,9 +527,9 @@ that writes files, `journal.configure` for one that renders to the terminal
 alone, which is what tests and `durations-report` get. The clock is injected
 there, and `journal.set_clock` moves whatever journal is installed onto another
 one. A replay drives the analysis on a clock of its own and stamps every
-`Elapsed` field from it, so `replay.drive` installs that clock, and `t`,
+`Elapsed` field from it, so `example.replay.drive` installs that clock, and `t`,
 `clip_start_t` and `started_t` are all on the replay's time.
 
 **The journal is never filtered by log level**, which is what it exists for.
-`-v` controls the terminal only, while a production session still journals every
+`-v` controls the terminal only, while a production process still journals every
 debug-level decision.

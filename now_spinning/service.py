@@ -39,12 +39,14 @@ class ServiceNotifier:
         # Sent before the task, so a step that never yields has still reported
         # that it started.
         self._extend_start_timeout()
-        extending = asyncio.create_task(self._extend_repeatedly(), name="start-timeout")
+        extension_task = asyncio.create_task(
+            self._extend_repeatedly(), name="start-timeout"
+        )
         try:
             yield
         finally:
-            extending.cancel()
-            await asyncio.gather(extending, return_exceptions=True)
+            extension_task.cancel()
+            await asyncio.gather(extension_task, return_exceptions=True)
 
     def _extend_start_timeout(self) -> None:
         self._send(f"EXTEND_TIMEOUT_USEC={int(self._start_extension_s * 1_000_000)}")

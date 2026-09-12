@@ -33,7 +33,7 @@ class RefreshPolicy:
     side_ending_grace_s: float = 25
     end_of_side_hold_s: float = 120
     # Longer than the end of side: acting on it means finding the record.
-    play_next_hold_s: float = 300
+    suggestion_hold_s: float = 300
     # The manual asks for a refresh at least every 24 h against burn-in.
     anti_burn_in_s: float = 12 * 3600
 
@@ -46,8 +46,8 @@ def bar_advancing(
     progress = bar(showing)
     if progress is None:
         return False
-    drawn = bar(painted) if painted is not None else None
-    return drawn is None or drawn.elapsed_ms < progress.duration_ms
+    drawn_progress = bar(painted) if painted is not None else None
+    return drawn_progress is None or drawn_progress.elapsed_ms < progress.duration_ms
 
 
 def bar_interval_s(
@@ -166,8 +166,8 @@ class PanelState:
             asleep=False,
         )
 
-    def after_skip(self, skip: SkippedRefresh) -> PanelState:
-        if skip.reason is SkipReason.STANDING:
+    def after_skip(self, skipped_refresh: SkippedRefresh) -> PanelState:
+        if skipped_refresh.reason is SkipReason.STANDING:
             return self
         # An unchanged arrival is still what the hold waited for.
         return replace(self, deferred=None)
@@ -183,15 +183,15 @@ class PanelState:
         identification. Further back, the card's track may be the one that
         just resumed.
         """
-        card = self.showing
-        if not isinstance(card, CardScreen) or card.progress is None:
+        card_screen = self.showing
+        if not isinstance(card_screen, CardScreen) or card_screen.progress is None:
             return None
-        progress = card.progress
+        progress = card_screen.progress
         if progress.elapsed_ms >= progress.duration_ms:
             return None
         if progress.elapsed_ms < progress.duration_ms * _BAR_DONE_FRACTION:
             return None
-        return replace(card, progress=progress.completed())
+        return replace(card_screen, progress=progress.completed())
 
     def standing_until(self, policy: RefreshPolicy) -> float | None:
         """When the panel may let go of a screen that asks to be read, the end
@@ -200,7 +200,7 @@ class PanelState:
         if painted is None:
             return None
         if _asks_for_a_record(painted.screen):
-            return painted.at + policy.play_next_hold_s
+            return painted.at + policy.suggestion_hold_s
         if is_end_of_side(painted.screen):
             return painted.at + policy.end_of_side_hold_s
         return None
@@ -222,7 +222,7 @@ class PanelState:
         if painted is not None and signature(screen) == signature(painted.screen):
             return SkippedRefresh(SkipReason.UNCHANGED)
         if (
-            # SleepJob loses the base image, so the panel would draw in full
+            # Sleep loses the base image, so the panel would draw in full
             # anyway. Asking for what it will do keeps the journal accurate.
             not self.asleep
             and frame_has_strip
@@ -251,8 +251,8 @@ class PanelState:
             timers.append(
                 PanelTimer(at=until, job=DrawJob(BlankScreen(), cause="hold_elapsed"))
             )
-        if (tick := self._progress_tick(now, policy, config)) is not None:
-            timers.append(tick)
+        if (tick_timer := self._progress_tick(now, policy, config)) is not None:
+            timers.append(tick_timer)
         if self.asleep:
             # The redraw wakes the panel, and the grace below sleeps it again.
             if (painted := self.painted) is not None:
@@ -272,7 +272,11 @@ class PanelState:
         self, now: float, *, policy: RefreshPolicy, config: EinkConfig
     ) -> PanelTimer | None:
         return next(
-            (t for t in self.timers(now, policy=policy, config=config) if t.at <= now),
+            (
+                timer
+                for timer in self.timers(now, policy=policy, config=config)
+                if timer.at <= now
+            ),
             None,
         )
 
@@ -288,8 +292,8 @@ class PanelState:
             config=config, showing=current.screen, painted=self.showing
         ):
             return None
-        card = current.screen
-        if not isinstance(card, CardScreen) or card.progress is None:
+        card_screen = current.screen
+        if not isinstance(card_screen, CardScreen) or card_screen.progress is None:
             return None
         since = max(
             current.at,
@@ -299,14 +303,18 @@ class PanelState:
         interval = bar_interval_s(
             config=config,
             policy=policy,
-            showing=card,
+            showing=card_screen,
             elapsed_s=since - current.at,
             partials=self.partials,
         )
         at = since + interval
         elapsed_ms = int((max(now, at) - current.at) * 1000)
-        ticked = replace(card, progress=card.progress.advanced_by(elapsed_ms))
-        return PanelTimer(at=at, job=DrawJob(ticked, cause="tick", ticks=True))
+        ticked_card_screen = replace(
+            card_screen, progress=card_screen.progress.advanced_by(elapsed_ms)
+        )
+        return PanelTimer(
+            at=at, job=DrawJob(ticked_card_screen, cause="tick", ticks=True)
+        )
 
 
 def _grace_s(policy: RefreshPolicy, screen: StatusScreen) -> float:
@@ -316,11 +324,11 @@ def _grace_s(policy: RefreshPolicy, screen: StatusScreen) -> float:
 
 
 def _asks_for_a_record(screen: Drawable) -> bool:
-    return isinstance(screen, StatusScreen) and screen.suggestion is not None
+    return isinstance(screen, StatusScreen) and screen.suggestion_line is not None
 
 
-def _bar_grew(screen: Drawable, shown: Drawable) -> bool:
-    drawing, drawn = bar(screen), bar(shown)
-    if drawing is None or drawn is None:
+def _bar_grew(screen: Drawable, shown_screen: Drawable) -> bool:
+    progress, shown_progress = bar(screen), bar(shown_screen)
+    if progress is None or shown_progress is None:
         return False
-    return drawing.elapsed_ms >= drawn.elapsed_ms
+    return progress.elapsed_ms >= shown_progress.elapsed_ms

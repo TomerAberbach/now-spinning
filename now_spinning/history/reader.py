@@ -70,7 +70,9 @@ class ReleasePlays:
             sides={
                 side: kept
                 for side, moments in self.sides.items()
-                if (kept := tuple(m for m in moments if m < cut))
+                if (
+                    kept := tuple(played_at for played_at in moments if played_at < cut)
+                )
             },
             last_ended_at=None,
         )
@@ -79,17 +81,17 @@ class ReleasePlays:
 @dataclass(frozen=True)
 class History:
     began_at: datetime | None = None
-    records: Mapping[int, ReleasePlays] = field(default_factory=lambda: {})
+    plays: Mapping[int, ReleasePlays] = field(default_factory=lambda: {})
     suggested: Mapping[int, datetime] = field(default_factory=lambda: {})
-    told: ToldFacts = field(default_factory=lambda: ToldFacts({}, {}))
+    told_facts: ToldFacts = field(default_factory=lambda: ToldFacts({}, {}))
 
     def last_played(self, release_id: int) -> datetime | None:
-        played = self.records.get(release_id)
-        return played.last_at if played else None
+        release_plays = self.plays.get(release_id)
+        return release_plays.last_at if release_plays else None
 
     def each_play(self) -> Iterator[tuple[int, datetime]]:
-        for release_id, played in self.records.items():
-            for at in played.at:
+        for release_id, release_plays in self.plays.items():
+            for at in release_plays.at:
                 yield release_id, at
 
     def last_suggested(self, release_id: int) -> datetime | None:
@@ -98,7 +100,7 @@ class History:
 
 def read(directory: Path) -> History:
     began_at: datetime | None = None
-    went_on: dict[int, list[tuple[datetime, datetime | None]]] = {}
+    playback_spans_by_release_id: dict[int, list[tuple[datetime, datetime | None]]] = {}
     on_side: dict[int, dict[str, list[datetime]]] = {}
     suggested: dict[int, datetime] = {}
     shapes: dict[tuple[int, str], datetime] = {}
@@ -109,52 +111,56 @@ def read(directory: Path) -> History:
             continue
         if began_at is None or started_at < began_at:
             began_at = started_at
-        record = release_id_of(line)
-        if record is None:
+        release_id = release_id_of(line)
+        if release_id is None:
             continue
         kind = line.get("kind")
         if kind == facts.KIND:
-            fact = as_object(line.get("fact"))
-            shape = fact.get("shape")
-            group = fact.get("group")
+            fact_document = as_object(line.get("fact"))
+            shape = fact_document.get("shape")
+            group = fact_document.get("group")
             if isinstance(shape, str):
-                key = (record, shape)
+                key = (release_id, shape)
                 shapes[key] = max(started_at, shapes.get(key, started_at))
             if isinstance(group, str):
                 groups[group] = max(started_at, groups.get(group, started_at))
         elif kind == suggestions.KIND:
-            suggested[record] = max(started_at, suggested.get(record, started_at))
+            suggested[release_id] = max(
+                started_at, suggested.get(release_id, started_at)
+            )
         elif kind == playbacks.KIND:
-            went_on.setdefault(record, []).append(
+            playback_spans_by_release_id.setdefault(release_id, []).append(
                 (started_at, moment(line.get("ended_at")))
             )
             side = _side(line)
             if side:
-                on_side.setdefault(record, {}).setdefault(side, []).append(started_at)
+                on_side.setdefault(release_id, {}).setdefault(side, []).append(
+                    started_at
+                )
     return History(
         began_at=began_at,
-        records={
+        plays={
             release_id: _played(
-                sides_played,
+                playback_spans,
                 {
                     side: tuple(sorted(at))
                     for side, at in on_side.get(release_id, {}).items()
                 },
             )
-            for release_id, sides_played in went_on.items()
+            for release_id, playback_spans in playback_spans_by_release_id.items()
         },
         suggested=suggested,
-        told=ToldFacts(shapes=shapes, groups=groups),
+        told_facts=ToldFacts(shapes=shapes, groups=groups),
     )
 
 
 def _played(
-    playbacks: list[tuple[datetime, datetime | None]],
+    playback_spans: list[tuple[datetime, datetime | None]],
     sides: Mapping[str, tuple[datetime, ...]],
 ) -> ReleasePlays:
     plays: list[datetime] = []
     ended_at: datetime | None = None
-    for started, ended in sorted(playbacks, key=lambda playback: playback[0]):
+    for started, ended in sorted(playback_spans, key=lambda span: span[0]):
         if ended_at is None or started - ended_at > SAME_PLAY:
             plays.append(started)
         ended_at = ended or started

@@ -37,21 +37,21 @@ class Offloaded(Generic[_Value]):
         self,
         task: asyncio.Task[_Value],
         *,
-        work: str,
-        generation: SessionGeneration,
+        label: str,
+        session_generation: SessionGeneration,
     ):
         self._task = task
-        self._work = work
-        self._generation = generation
-        self._stamped = generation.value
+        self._label = label
+        self._session_generation = session_generation
+        self._stamped = session_generation.value
 
     @property
     def done(self) -> bool:
         return self._task.done()
 
-    def collect(self) -> Collected[_Value]:
-        if not self._generation.still_current(self._stamped):
-            journal.write(entries.WorkStale(work=self._work, reason="generation"))
+    def take(self) -> Collected[_Value]:
+        if not self._session_generation.still_current(self._stamped):
+            journal.write(entries.WorkStale(work=self._label, reason="generation"))
             return Stale()
         try:
             return Answered(self._task.result())

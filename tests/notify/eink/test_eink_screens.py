@@ -37,7 +37,7 @@ _W, _H = 960, 680
 _OUT_DIR = EXAMPLES / "screens"
 
 
-def _track(
+def _now_playing(
     artist: str,
     album: str,
     position: str,
@@ -64,7 +64,7 @@ def _track(
     )
 
 
-def _up_next(position: str, index: int, title: str, duration_ms: int) -> TrackInfo:
+def _next_track(position: str, index: int, title: str, duration_ms: int) -> TrackInfo:
     return TrackInfo(
         side=position[:1] if position[:1].isalpha() else "",
         position=position,
@@ -76,7 +76,7 @@ def _up_next(position: str, index: int, title: str, duration_ms: int) -> TrackIn
 
 _EVANS = "Bill Evans Trio"
 _VANGUARD = "Sunday at the Village Vanguard"
-_GLORIA = _track(
+_GLORIA = _now_playing(
     _EVANS,
     _VANGUARD,
     "A1",
@@ -84,9 +84,11 @@ _GLORIA = _track(
     "Gloria's Step",
     376_000,
     play_offset_ms=90_000,
-    next_track=_up_next("A2", 2, "My Man's Gone Now", 382_000),
+    next_track=_next_track("A2", 2, "My Man's Gone Now", 382_000),
 )
-_SOLAR = _track(_EVANS, _VANGUARD, "A3", 3, "Solar", 536_000, play_offset_ms=200_000)
+_SOLAR = _now_playing(
+    _EVANS, _VANGUARD, "A3", 3, "Solar", 536_000, play_offset_ms=200_000
+)
 
 _CRIMSON = "King Crimson"
 _COURT_LP = "In the Court of the Crimson King (An Observation by King Crimson)"
@@ -94,7 +96,7 @@ _COURT_TRACK = (
     "The Court of the Crimson King (Including The Return of the Fire Witch "
     "and The Dance of the Puppets)"
 )
-_MOONCHILD = _track(
+_MOONCHILD = _now_playing(
     _CRIMSON,
     _COURT_LP,
     "B1",
@@ -102,9 +104,9 @@ _MOONCHILD = _track(
     "Moonchild (Including The Dream and The Illusion)",
     733_000,
     play_offset_ms=180_000,
-    next_track=_up_next("B2", 5, _COURT_TRACK, 566_000),
+    next_track=_next_track("B2", 5, _COURT_TRACK, 566_000),
 )
-_COURT = _track(
+_COURT = _now_playing(
     _CRIMSON,
     _COURT_LP,
     "B2",
@@ -115,7 +117,7 @@ _COURT = _track(
 )
 
 _ILLINOIS = "Illinois"
-_MARY_TODD = _track(
+_MARY_TODD = _now_playing(
     "Sufjan Stevens",
     _ILLINOIS,
     "B1",
@@ -123,11 +125,11 @@ _MARY_TODD = _track(
     "A Short Reprise for Mary Todd, Who Went Insane, but for Very Good Reasons",
     47_000,
     play_offset_ms=20_000,
-    next_track=_up_next(
+    next_track=_next_track(
         "B2", 7, "Decatur, or, Round of Applause for Your Stepmother!", 187_000
     ),
 )
-_BLACK_HAWK = _track(
+_BLACK_HAWK = _now_playing(
     "Sufjan Stevens",
     _ILLINOIS,
     "A2",
@@ -137,10 +139,10 @@ _BLACK_HAWK = _track(
     "Inconvenience but You're Going to Have to Leave Now",
     135_000,
     play_offset_ms=60_000,
-    next_track=_up_next("A3", 3, "Come On! Feel the Illinoise!", 366_000),
+    next_track=_next_track("A3", 3, "Come On! Feel the Illinoise!", 366_000),
 )
 
-_FLY_ME = _track(
+_FLY_ME = _now_playing(
     "Frank Sinatra with Count Basie and His Orchestra",
     "It Might as Well Be Swing",
     "A2",
@@ -148,9 +150,9 @@ _FLY_ME = _track(
     "Fly Me to the Moon (In Other Words)",
     150_000,
     play_offset_ms=45_000,
-    next_track=_up_next("A3", 3, "I Wanna Be Around", 130_000),
+    next_track=_next_track("A3", 3, "I Wanna Be Around", 130_000),
 )
-_CHEEK = _track(
+_CHEEK = _now_playing(
     "Ella Fitzgerald and Louis Armstrong with the Oscar Peterson Quartet",
     "Ella and Louis",
     "B3",
@@ -158,10 +160,10 @@ _CHEEK = _track(
     "Cheek to Cheek",
     352_000,
     play_offset_ms=100_000,
-    next_track=_up_next("B4", 10, "The Nearness of You", 341_000),
+    next_track=_next_track("B4", 10, "The Nearness of You", 341_000),
 )
 
-_KARN_EVIL = _track(
+_KARN_EVIL = _now_playing(
     "Emerson, Lake & Palmer",
     "Welcome Back My Friends to the Show That Never Ends — "
     "Ladies and Gentlemen, Emerson, Lake & Palmer",
@@ -173,7 +175,7 @@ _KARN_EVIL = _track(
 )
 
 _TOPOGRAPHIC = "Tales from Topographic Oceans"
-_REVEALING = _track(
+_REVEALING = _now_playing(
     "Yes",
     _TOPOGRAPHIC,
     "A",
@@ -181,9 +183,9 @@ _REVEALING = _track(
     "The Revealing Science of God (Dance of the Dawn)",
     1_227_000,
     play_offset_ms=400_000,
-    next_track=_up_next("B", 2, "The Remembering (High the Memory)", 1_238_000),
+    next_track=_next_track("B", 2, "The Remembering (High the Memory)", 1_238_000),
 )
-_RITUAL = _track(
+_RITUAL = _now_playing(
     "Yes",
     _TOPOGRAPHIC,
     "D",
@@ -193,7 +195,7 @@ _RITUAL = _track(
     play_offset_ms=500_000,
 )
 
-_FAST_AS_YOU_CAN = _track(
+_FAST_AS_YOU_CAN = _now_playing(
     "Fiona Apple",
     "When the Pawn Hits the Conflicts He Thinks Like a King What He Knows "
     "Throws the Blows When He Goes to the Fight and He'll Win the Whole Thing "
@@ -204,10 +206,10 @@ _FAST_AS_YOU_CAN = _track(
     "Fast as You Can",
     278_000,
     play_offset_ms=95_000,
-    next_track=_up_next("B3", 8, "The Way Things Are", 265_000),
+    next_track=_next_track("B3", 8, "The Way Things Are", 265_000),
 )
 
-_AGUAS = _track(
+_AGUAS = _now_playing(
     "Elis Regina & Antônio Carlos Jobim",
     "Elis & Tom",
     "A1",
@@ -215,7 +217,7 @@ _AGUAS = _track(
     "Águas de Março",
     215_000,
     play_offset_ms=75_000,
-    next_track=_up_next("A2", 2, "Pois É", 168_000),
+    next_track=_next_track("A2", 2, "Pois É", 168_000),
 )
 
 
@@ -227,10 +229,10 @@ class _LongestVerb:
         return max(options, key=len)
 
 
-def _playing(track: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
+def _playing(now_playing: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
     return TrackIdentified(
         occurred_at=datetime.now(UTC),
-        now_playing=fakes.snapshot_with(track, **overrides),
+        now_playing=fakes.snapshot_with(now_playing, **overrides),
     )
 
 
@@ -250,7 +252,7 @@ def _unidentified() -> PlaybackEvent:
     return TrackStarted(occurred_at=datetime.now(UTC))
 
 
-def _play_next(artist: str, title: str, fact: str | None = None) -> PlaybackEnded:
+def _suggestion(artist: str, title: str, fact: str | None = None) -> PlaybackEnded:
     return PlaybackEnded(
         occurred_at=datetime.now(UTC),
         ending=RecordEnded(
@@ -282,15 +284,19 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     ("00__needle_down", _needle_dropped(), None),
     ("01__idle__blank", _lifted(), _playing(_GLORIA)),
     ("02__stopped__blank", _lifted(), _playing(_GLORIA)),
-    ("03__run_out_groove", _side_ran_out(), _playing(_SOLAR)),
-    ("04__run_out_groove__no_last_track", _side_ran_out(), None),
-    ("05__run_out_groove__last_track_wraps", _side_ran_out(), _playing(_COURT)),
-    ("06__run_out_groove__last_track_elided", _side_ran_out(), _playing(_BLACK_HAWK)),
+    ("03__run_out", _side_ran_out(), _playing(_SOLAR)),
+    ("04__run_out__no_last_track", _side_ran_out(), None),
+    ("05__run_out__last_track_wraps", _side_ran_out(), _playing(_COURT)),
+    ("06__run_out__last_track_elided", _side_ran_out(), _playing(_BLACK_HAWK)),
     ("07__playing__unidentified", _unidentified(), None),
     ("08__playing__unidentified_after_a_track", _unidentified(), _playing(_GLORIA)),
-    ("09__play_next", _play_next("Chet Baker", "Chet Baker Sings"), _playing(_SOLAR)),
-    ("09a__play_next__wraps", _play_next(_CRIMSON, _COURT_LP), _playing(_SOLAR)),
-    ("09b__play_next__no_last_track", _play_next("Sault", "Untitled (Black Is)"), None),
+    ("09__suggestion", _suggestion("Chet Baker", "Chet Baker Sings"), _playing(_SOLAR)),
+    ("09a__suggestion__wraps", _suggestion(_CRIMSON, _COURT_LP), _playing(_SOLAR)),
+    (
+        "09b__suggestion__no_last_track",
+        _suggestion("Sault", "Untitled (Black Is)"),
+        None,
+    ),
     (
         "09c__fact",
         _fact("Side B holds the longest track on the record, at 17:29"),
@@ -306,8 +312,8 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     ),
     ("09e__fact__no_last_track", _fact("The oldest recording on the shelf"), None),
     (
-        "09f__fact__with_play_next",
-        _play_next(
+        "09f__fact__with_suggestion",
+        _suggestion(
             "Chet Baker",
             "Chet Baker Sings",
             "Recorded in 1956, pressed in 2023",
@@ -342,7 +348,7 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
             side="",
             track_position="1",
             track_index=1,
-            next_track=_up_next("2", 2, "My Man's Gone Now", 382_000),
+            next_track=_next_track("2", 2, "My Man's Gone Now", 382_000),
         ),
         None,
     ),
@@ -354,12 +360,14 @@ def _rendered() -> Iterator[tuple[str, Image]]:
     renderer = FrameRenderer(
         _W, _H, config=EinkConfig(), rng=cast("Random", _LongestVerb())
     )
-    for label, event, previous in _SCREENS:
-        context = None if previous is None else last_played_after(previous, None)
-        screen = screen_for(event, context)
+    for label, event, previous_event in _SCREENS:
+        last_track_line = (
+            None if previous_event is None else last_played_after(previous_event, None)
+        )
+        screen = screen_for(event, last_track_line)
         if isinstance(screen, HeldScreen):
-            assert screen.fallback is not None
-            yield label, renderer.frame(screen.fallback).image
+            assert screen.fallback_screen is not None
+            yield label, renderer.frame(screen.fallback_screen).image
             continue
         yield label, renderer.frame(screen).image
 

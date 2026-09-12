@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 
 from .. import journal
 from ..collection.collection import Collection
@@ -17,9 +18,16 @@ _MIN_PLAUSIBLE_TRACK_S = 30.0
 _MAX_PLAUSIBLE_TRACK_S = 40.0 * 60.0
 
 
+class SpanDiscardReason(StrEnum):
+    UNANCHORED = "unanchored"
+    NOT_THE_NEXT_TRACK = "not_the_next_track"
+    IMPLAUSIBLE = "implausible"
+    NO_BOUNDARY = "no_boundary"
+
+
 @dataclass
 class _TrackSpan:
-    ref: TrackRef
+    track_ref: TrackRef
     position: str
     started_at: float
     anchored_by_fingerprint: bool
@@ -45,7 +53,7 @@ class DurationObserver:
             self._span = None
             return
         self._span = _TrackSpan(
-            ref=now_playing.release.ref(now_playing.track),
+            track_ref=now_playing.release.ref(now_playing.track),
             position=now_playing.track.position,
             started_at=now_playing.started_at,
             anchored_by_fingerprint=now_playing.fingerprint_id is not None,
@@ -63,33 +71,35 @@ class DurationObserver:
             span.started_at = now_playing.started_at
             span.anchored_by_fingerprint = True
 
-    def finish_at(self, end_anchor: float, ending: TrackRef | None) -> None:
+    def finish_at(self, end_anchor: float, ending_track_ref: TrackRef | None) -> None:
         span = self._span
         self._span = None
         if span is None:
             return
         if not span.anchored_by_fingerprint:
-            _discarded(span, "unanchored")
+            _discarded(span, SpanDiscardReason.UNANCHORED)
             return
-        if ending != span.ref.successor():
-            _discarded(span, "not_the_next_track")
+        if ending_track_ref != span.track_ref.successor():
+            _discarded(span, SpanDiscardReason.NOT_THE_NEXT_TRACK)
             return
         observed_ms = int((end_anchor - span.started_at) * 1000)
         shortest, longest = span.plausible_range_ms
         if not shortest <= observed_ms <= longest:
-            _discarded(span, "implausible", observed_ms)
+            _discarded(span, SpanDiscardReason.IMPLAUSIBLE, observed_ms)
             return
         self._collection.observe_duration(
-            span.ref.release_id, span.position, observed_ms
+            span.track_ref.release_id, span.position, observed_ms
         )
 
     def discard(self) -> None:
         span, self._span = self._span, None
         if span is not None:
-            _discarded(span, "no_boundary")
+            _discarded(span, SpanDiscardReason.NO_BOUNDARY)
 
 
-def _discarded(span: _TrackSpan, reason: str, observed_ms: int | None = None) -> None:
+def _discarded(
+    span: _TrackSpan, reason: SpanDiscardReason, observed_ms: int | None = None
+) -> None:
     journal.write(
         entries.DurationDiscarded(
             position=span.position, reason=reason, observed_ms=observed_ms

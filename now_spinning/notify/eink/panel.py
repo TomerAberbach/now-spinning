@@ -172,15 +172,15 @@ class RotatedPanel(Panel):
         self._panel.render_full(self._turned(image))
 
     def render_partial(self, image: Image, strip: Strip) -> bool:
-        turned = self._turned(image)
+        turned_image = self._turned(image)
         if self._degrees == 0:
-            return self._panel.render_partial(turned, strip)
+            return self._panel.render_partial(turned_image, strip)
         if self._degrees == 180:
             return self._panel.render_partial(
-                turned, Strip(self.height - strip.bottom, self.height - strip.top)
+                turned_image, Strip(self.height - strip.bottom, self.height - strip.top)
             )
         # A quarter turn puts the strip down one side, and a strip is rows.
-        self._panel.render_full(turned)
+        self._panel.render_full(turned_image)
         return False
 
     def sleep(self) -> None:
@@ -236,7 +236,7 @@ class WavesharePanel(Panel):
     def _park_cs(self) -> None:
         """Hold the chip select low while the panel is unpowered.
 
-        SleepJob cuts the panel's supply, and the SPI driver leaves its chip
+        Sleep cuts the panel's supply, and the SPI driver leaves its chip
         select high. That 3.3V flows through the pin's protection diode into
         the supply rail and half-powers the controller, and the screen drifts
         to a mottled gray over the following minutes.
@@ -295,7 +295,7 @@ class WavesharePanel(Panel):
         self._partial_armed = True
 
     def _render_gray(self, levels: Levels) -> None:
-        """DrawJob through the 4-gray waveform, then re-arm partials on it.
+        """Draw through the 4-gray waveform, then re-arm partials on it.
 
         A partial refresh drives the whole panel, not the addressed rows, and
         holds a pixel only where both banks agree in the bilevel polarity.
@@ -314,10 +314,10 @@ class WavesharePanel(Panel):
         self._epd.send_data2(old)
         self._epd.TurnOnDisplay_4GRAY()
         self._arm_partials()
-        held = _holding_lut(self._epd)
-        if held is not None:
+        holding_lut = _holding_lut(self._epd)
+        if holding_lut is not None:
             # init_Part loads the stock table, so this must follow it.
-            self._epd.Lut(held)
+            self._epd.Lut(holding_lut)
         flattened = _pack_mono(levels)
         for command in (0x24, 0x26):
             self._address_strip(0, self.height)

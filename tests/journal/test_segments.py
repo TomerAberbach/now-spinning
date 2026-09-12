@@ -45,10 +45,10 @@ SIDELESS = Release(
 
 
 def track(release: Release, position: str) -> Track:
-    return next(t for t in release.tracks if t.position == position)
+    return next(track for track in release.tracks if track.position == position)
 
 
-def journals(directory: Path) -> list[str]:
+def journal_names(directory: Path) -> list[str]:
     return sorted(path.name for path in directory.glob("*.jsonl"))
 
 
@@ -68,7 +68,7 @@ def a_journal(directory: Path, *, keep: int = 50) -> None:
     )
 
 
-def playing(release: Release, position: str) -> journal.NamedRelease:
+def named_release(release: Release, position: str) -> journal.NamedRelease:
     return journal.NamedRelease(
         release_id=release.discogs_id,
         artist=release.artist,
@@ -80,15 +80,15 @@ def playing(release: Release, position: str) -> journal.NamedRelease:
 
 def plays(release: Release, position: str) -> None:
     journal.playback_began()
-    journal.identified(playing(release, position))
+    journal.identified(named_release(release, position))
 
 
 def test_a_run_opens_one_journal_named_for_the_record(tmp_path: Path) -> None:
     a_journal(tmp_path)
 
-    assert journals(tmp_path) == ["20260728-210000.jsonl"]
+    assert journal_names(tmp_path) == ["20260728-210000.jsonl"]
     plays(MARBLED, "A1")
-    assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
+    assert journal_names(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
 
 def test_the_next_side_continues_the_same_file(tmp_path: Path) -> None:
@@ -97,11 +97,11 @@ def test_the_next_side_continues_the_same_file(tmp_path: Path) -> None:
     journal.playback_ended(played=True)
 
     plays(MARBLED, "B1")
-    assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
+    assert journal_names(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
     journal.playback_ended(played=True)
     plays(MARBLED, "C1")
-    assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
+    assert journal_names(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
 
 def test_the_same_side_again_continues_the_same_file(tmp_path: Path) -> None:
@@ -110,7 +110,7 @@ def test_the_same_side_again_continues_the_same_file(tmp_path: Path) -> None:
     journal.playback_ended(played=True)
 
     plays(MARBLED, "A1")
-    assert journals(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
+    assert journal_names(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
 
 
 def test_a_side_played_again_starts_a_new_file(tmp_path: Path) -> None:
@@ -122,7 +122,7 @@ def test_a_side_played_again_starts_a_new_file(tmp_path: Path) -> None:
 
     plays(LONG_SIDE, "A1")
 
-    assert journals(tmp_path) == [
+    assert journal_names(tmp_path) == [
         "20260728-210000-a-band-long-side.jsonl",
         "20260728-210100-a-band-long-side.jsonl",
     ]
@@ -137,7 +137,7 @@ def test_a_re_drop_further_into_the_side_continues_the_same_file(
 
     plays(LONG_SIDE, "A3")
 
-    assert journals(tmp_path) == ["20260728-210000-a-band-long-side.jsonl"]
+    assert journal_names(tmp_path) == ["20260728-210000-a-band-long-side.jsonl"]
 
 
 def test_a_different_record_starts_a_new_file(tmp_path: Path) -> None:
@@ -146,7 +146,7 @@ def test_a_different_record_starts_a_new_file(tmp_path: Path) -> None:
     journal.playback_ended(played=True)
 
     plays(UNTOLD, "A1")
-    assert journals(tmp_path) == [
+    assert journal_names(tmp_path) == [
         "20260728-210000-abhi-the-nomad-marbled.jsonl",
         "20260728-210100-sault-untold.jsonl",
     ]
@@ -158,7 +158,7 @@ def test_a_side_out_of_order_starts_a_new_file(tmp_path: Path) -> None:
     journal.playback_ended(played=True)
 
     plays(MARBLED, "A1")
-    assert len(journals(tmp_path)) == 2
+    assert len(journal_names(tmp_path)) == 2
 
 
 def test_a_side_out_of_order_splits_on_the_side_not_on_the_record(
@@ -171,7 +171,7 @@ def test_a_side_out_of_order_splits_on_the_side_not_on_the_record(
     plays(MARBLED, "A1")
     journal.close()
 
-    first, second = journals(tmp_path)
+    first, second = journal_names(tmp_path)
     split = json.loads((tmp_path / first).read_text().splitlines()[-1])
     assert (split["path"], split["reason"]) == (second, "out_of_order")
 
@@ -182,7 +182,7 @@ def test_a_sideless_tracklist_never_flips(tmp_path: Path) -> None:
     journal.playback_ended(played=True)
 
     plays(SIDELESS, "2")
-    assert len(journals(tmp_path)) == 1
+    assert len(journal_names(tmp_path)) == 1
 
 
 def test_a_false_start_stays_in_the_file(tmp_path: Path) -> None:
@@ -192,10 +192,10 @@ def test_a_false_start_stays_in_the_file(tmp_path: Path) -> None:
 
     journal.playback_began()
     journal.playback_ended(played=False)
-    assert len(journals(tmp_path)) == 1
+    assert len(journal_names(tmp_path)) == 1
 
     plays(MARBLED, "B1")
-    assert len(journals(tmp_path)) == 1
+    assert len(journal_names(tmp_path)) == 1
 
 
 def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
@@ -205,13 +205,13 @@ def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
 
     journal.playback_began()
     journal.playback_ended(played=True)
-    assert journals(tmp_path) == [
+    assert journal_names(tmp_path) == [
         "20260728-210000-abhi-the-nomad-marbled.jsonl",
         "20260728-210100.jsonl",
     ]
 
     plays(MARBLED, "A1")
-    assert len(journals(tmp_path)) == 3
+    assert len(journal_names(tmp_path)) == 3
 
 
 def test_a_hold_still_open_at_exit_lands_in_the_open_file(tmp_path: Path) -> None:
@@ -223,7 +223,7 @@ def test_a_hold_still_open_at_exit_lands_in_the_open_file(tmp_path: Path) -> Non
     journal.write(entries.SourceExhausted())
     journal.close()
 
-    (name,) = journals(tmp_path)
+    (name,) = journal_names(tmp_path)
     assert kinds(tmp_path / name)[-2:] == ["journal.held", "source.exhausted"]
 
 
@@ -234,10 +234,10 @@ def test_entries_written_while_held_land_in_the_file_that_wins(tmp_path: Path) -
 
     journal.playback_began()
     journal.write(entries.SourceExhausted())
-    journal.identified(playing(UNTOLD, "A1"))
+    journal.identified(named_release(UNTOLD, "A1"))
     journal.close()
 
-    first, second = (tmp_path / name for name in journals(tmp_path))
+    first, second = (tmp_path / name for name in journal_names(tmp_path))
     assert kinds(first)[-1] == "journal.split"
     assert "source.exhausted" not in kinds(first)
     assert kinds(second)[:3] == ["process.started", "journal.held", "source.exhausted"]
@@ -250,7 +250,7 @@ def test_a_new_file_says_which_one_it_continues(tmp_path: Path) -> None:
     plays(UNTOLD, "A1")
     journal.close()
 
-    first, second = journals(tmp_path)
+    first, second = journal_names(tmp_path)
     header = json.loads((tmp_path / second).read_text().splitlines()[0])
     assert header["previous"] == first
     assert header["config"]["turntable"]["min_music_dbfs"] == -44.0
@@ -265,7 +265,7 @@ def test_each_new_file_prunes_the_directory(tmp_path: Path) -> None:
         plays(release, "A1")
         journal.playback_ended(played=True)
 
-    assert len(journals(tmp_path)) == 2
+    assert len(journal_names(tmp_path)) == 2
 
 
 def test_prune_keeps_the_newest_journals(tmp_path: Path) -> None:
@@ -318,12 +318,12 @@ def test_a_record_with_nothing_to_slug_is_named_by_its_release_id(
     tmp_path: Path,
 ) -> None:
     a_journal(tmp_path)
-    unsluggable = Release(
+    unsluggable_release = Release(
         discogs_id=7, title="…", artist="—", tracks=(Track("A1", "x", 1),)
     )
-    plays(unsluggable, "A1")
+    plays(unsluggable_release, "A1")
 
-    assert journals(tmp_path) == ["20260728-210000-release-7.jsonl"]
+    assert journal_names(tmp_path) == ["20260728-210000-release-7.jsonl"]
 
 
 async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
@@ -331,14 +331,14 @@ async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     from now_spinning.example.replay import CapturingSink, drive
     from tests.paths import EXAMPLES
 
-    example = example.load(EXAMPLES / "ghibli" / "data.jsonl")
+    loaded_example = example.load(EXAMPLES / "ghibli" / "data.jsonl")
     a_journal(tmp_path)
-    await drive(example, CapturingSink)
+    await drive(loaded_example, CapturingSink)
     journal.close()
 
-    (name,) = journals(tmp_path)
+    (name,) = journal_names(tmp_path)
     assert name.startswith("20260728-210000-")
-    written = kinds(tmp_path / name)
-    assert written.count("journal.held") == 4
-    assert written.count("journal.split") == 0
-    assert "identify.accepted" in written
+    written_kinds = kinds(tmp_path / name)
+    assert written_kinds.count("journal.held") == 4
+    assert written_kinds.count("journal.split") == 0
+    assert "identify.accepted" in written_kinds

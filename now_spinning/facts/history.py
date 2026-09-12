@@ -24,31 +24,31 @@ def _times(count: int) -> str:
 
 
 def play_count(context: FactContext) -> str | None:
-    played = context.watched()
+    release_plays = context.watched()
     window = context.window
-    if played is None or window is None or played.plays < _MIN_PLAYBACKS:
+    if release_plays is None or window is None or release_plays.plays < _MIN_PLAYBACKS:
         return None
-    return f"ReleasePlays {_times(played.plays)} since {window}"
+    return f"Played {_times(release_plays.plays)} since {window}"
 
 
 def return_after_a_gap(context: FactContext) -> str | None:
-    played = context.watched()
-    if played is None or played.plays < 2:
+    release_plays = context.watched()
+    if release_plays is None or release_plays.plays < 2:
         return None
-    earlier, later = played.at[-2], played.at[-1]
+    earlier, later = release_plays.at[-2], release_plays.at[-1]
     if (later - earlier).days < _MIN_GAP_DAYS:
         return None
     return f"First time in {_months(earlier, later)} months"
 
 
 def longest_gap(context: FactContext) -> str | None:
-    played = context.watched()
+    release_plays = context.watched()
     window = context.window
-    if played is None or window is None or played.plays < _MIN_PLAYBACKS:
+    if release_plays is None or window is None or release_plays.plays < _MIN_PLAYBACKS:
         return None
     gaps = [
         (later - earlier).days
-        for earlier, later in zip(played.at, played.at[1:], strict=False)
+        for earlier, later in zip(release_plays.at, release_plays.at[1:], strict=False)
     ]
     if gaps[-1] < max(gaps[:-1], default=0) or gaps[-1] < _MIN_GAP_DAYS:
         return None
@@ -56,26 +56,28 @@ def longest_gap(context: FactContext) -> str | None:
 
 
 def time_of_day(context: FactContext) -> str | None:
-    played = context.watched()
-    if played is None or played.plays < _MIN_TIME_OF_DAY_PLAYBACKS:
+    release_plays = context.watched()
+    if release_plays is None or release_plays.plays < _MIN_TIME_OF_DAY_PLAYBACKS:
         return None
-    mornings = sum(1 for at in played.at if context.local(at).hour < 12)
+    mornings = sum(1 for at in release_plays.at if context.local(at).hour < 12)
     for count, half in (
         (mornings, "before noon"),
-        (played.plays - mornings, "after noon"),
+        (release_plays.plays - mornings, "after noon"),
     ):
-        if count / played.plays >= _MIN_HALF_SHARE:
-            return f"{count} of its {played.plays} recorded plays started {half}"
+        if count / release_plays.plays >= _MIN_HALF_SHARE:
+            return f"{count} of its {release_plays.plays} recorded plays started {half}"
     return None
 
 
 def most_played(context: FactContext) -> str | None:
     window = context.window
-    played = context.watched()
-    if window is None or played is None or played.plays < _MIN_PLAYBACKS:
+    release_plays = context.watched()
+    if window is None or release_plays is None or release_plays.plays < _MIN_PLAYBACKS:
         return None
-    others = [other.plays for other in context.watched_elsewhere()]
-    if not others or played.plays <= max(others):
+    others = [
+        other_release_plays.plays for other_release_plays in context.watched_elsewhere()
+    ]
+    if not others or release_plays.plays <= max(others):
         return None
     return f"Your most played record since {window}"
 
@@ -88,16 +90,16 @@ def milestone(context: FactContext) -> str | None:
 
 
 def tenure(context: FactContext) -> str | None:
-    played = context.watched()
+    release_plays = context.watched()
     window = context.window
-    owned = context.release.added_at
-    if played is None or window is None or owned is None:
+    added_at = context.release.added_at
+    if release_plays is None or window is None or added_at is None:
         return None
-    if context.began_at is None or owned >= context.began_at:
+    if context.began_at is None or added_at >= context.began_at:
         return None
     return (
-        f"On the shelf since {owned.strftime('%B %Y')}. "
-        f"ReleasePlays {_times(played.plays)} since {window}"
+        f"On the shelf since {added_at.strftime('%B %Y')}. "
+        f"Played {_times(release_plays.plays)} since {window}"
     )
 
 

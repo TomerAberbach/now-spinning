@@ -70,8 +70,8 @@ def transition(
     return {
         "t": t,
         "kind": "turntable.transitioned",
-        "prev": "silence",
-        "next": next_state,
+        "from_state": "silence",
+        "to_state": next_state,
         "level_dbfs": -50.0,
         "floor": floor,
         "rule": "x",
@@ -100,7 +100,7 @@ NO_RESULT = {"status": {"code": 1001}}
 def identify(
     t: float, raw: dict[str, Any], *, accepted: str | None = None, clip_s: float = 10.0
 ) -> list[dict[str, Any]]:
-    lines = [
+    raw_lines = [
         {
             "t": t,
             "kind": "identify.request",
@@ -119,7 +119,7 @@ def identify(
         },
     ]
     if accepted is not None:
-        lines.append(
+        raw_lines.append(
             {
                 "t": t + 1.0,
                 "kind": "identify.accepted",
@@ -131,7 +131,7 @@ def identify(
                 "play_offset_ms": 0,
             }
         )
-    return lines
+    return raw_lines
 
 
 def read(*raws: dict[str, Any]) -> list[Line]:
@@ -167,11 +167,11 @@ def test_rebase_leaves_a_trace_already_at_zero_alone() -> None:
 
 
 def test_the_record_played_is_the_one_the_session_accepted() -> None:
-    other = Release(
+    other_release = Release(
         discogs_id=2, title="Other", artist="Someone", tracks=RELEASE.tracks
     )
     lines = read(
-        release_line(other),
+        release_line(other_release),
         release_line(RELEASE),
         *identify(20.0, acr("Mama Bling", 0), accepted="A1"),
     )
@@ -203,12 +203,12 @@ def test_two_records_played_is_two_examples() -> None:
 
 
 def test_a_session_is_read_on_its_own_origin_with_its_trace_laid_out() -> None:
-    session = read_journal(
+    journal_contents = read_journal(
         [release_line(), levels_line(3601.0, [-50.0] * 10, block_ms=100)]
     )
-    assert session.block_ms == 100
-    assert session.levels == [-50.0] * 10
-    assert session.header == []
+    assert journal_contents.block_ms == 100
+    assert journal_contents.levels == [-50.0] * 10
+    assert journal_contents.header == []
 
 
 def test_a_session_with_no_levels_makes_no_example() -> None:
@@ -222,14 +222,20 @@ def test_answers_pair_each_response_with_its_request_and_acceptance() -> None:
         *identify(40.0, NO_RESULT),
     )
 
-    heard = answers(lines)
+    paired_answers = answers(lines)
 
-    assert [(a.clip_start_t, a.clip_end_t, a.t, a.position) for a in heard] == [
+    assert [
+        (answer.clip_start_t, answer.clip_end_t, answer.t, answer.position)
+        for answer in paired_answers
+    ] == [
         (10.0, 20.0, 21.0, "A1"),
         (30.0, 40.0, 41.0, None),
     ]
-    assert heard[0].recording is not None and heard[0].recording.title == "Mama Bling"
-    assert heard[1].recording is None
+    assert (
+        paired_answers[0].identification is not None
+        and paired_answers[0].identification.title == "Mama Bling"
+    )
+    assert paired_answers[1].identification is None
 
 
 def test_a_fingerprint_times_the_start_against_the_clip_it_measured() -> None:
@@ -245,39 +251,41 @@ def test_an_answer_with_no_offset_times_nothing() -> None:
 
 
 def test_retries_of_one_track_collapse_to_their_median() -> None:
-    heard = [
-        Answer(10.0, 20.0, 21.0, _recording("Mama Bling", 3000), "A1"),
-        Answer(15.0, 25.0, 26.0, _recording("Mama Bling", 8200), "A1"),
-        Answer(20.0, 30.0, 31.0, _recording("Mama Bling", 13100), "A1"),
+    given_answers = [
+        Answer(10.0, 20.0, 21.0, _identification("Mama Bling", 3000), "A1"),
+        Answer(15.0, 25.0, 26.0, _identification("Mama Bling", 8200), "A1"),
+        Answer(20.0, 30.0, 31.0, _identification("Mama Bling", 13100), "A1"),
     ]
-    named, unnamed = measured_starts(heard, RELEASE)
+    named, unnamed = measured_starts(given_answers, RELEASE)
     assert named == {"A1": 11.9}
     assert unnamed == []
 
 
 def test_an_unaccepted_answer_is_named_by_its_title() -> None:
-    heard = [Answer(10.0, 20.0, 21.0, _recording("dogs", 3000), None)]
-    named, _ = measured_starts(heard, RELEASE)
+    given_answers = [Answer(10.0, 20.0, 21.0, _identification("dogs", 3000), None)]
+    named, _ = measured_starts(given_answers, RELEASE)
     assert named == {"A2": 12.0}
 
 
 def test_a_title_the_tracklist_lacks_comes_back_unnamed() -> None:
-    heard = [Answer(10.0, 20.0, 21.0, _recording("Hidden Track", 3000), None)]
-    named, unnamed = measured_starts(heard, RELEASE)
+    given_answers = [
+        Answer(10.0, 20.0, 21.0, _identification("Hidden Track", 3000), None)
+    ]
+    named, unnamed = measured_starts(given_answers, RELEASE)
     assert named == {}
     assert unnamed == [(12.0, "Hidden Track")]
 
 
 def test_a_second_playing_of_the_side_is_left_out() -> None:
-    heard = [
-        Answer(10.0, 20.0, 21.0, _recording("Mama Bling", 3000), "A1"),
-        Answer(310.0, 320.0, 321.0, _recording("Mama Bling", 3000), "A1"),
+    given_answers = [
+        Answer(10.0, 20.0, 21.0, _identification("Mama Bling", 3000), "A1"),
+        Answer(310.0, 320.0, 321.0, _identification("Mama Bling", 3000), "A1"),
     ]
-    named, _ = measured_starts(heard, RELEASE)
+    named, _ = measured_starts(given_answers, RELEASE)
     assert named == {"A1": 12.0}
 
 
-def _recording(title: str, play_offset_ms: int) -> Any:
+def _identification(title: str, play_offset_ms: int) -> Any:
     from now_spinning.identify.acrcloud import parse_response
 
     return parse_response(acr(title, play_offset_ms))[0]
@@ -325,8 +333,10 @@ def test_an_onset_far_from_the_expected_start_is_a_quiet_passage() -> None:
 
 
 def test_a_fingerprint_given_another_title_times_the_next_unplaced_track() -> None:
-    starts = place_tracks(RELEASE, {"A1": 5.0, "A2": 25.0}, [(47.5, "Hidden")], [])
-    assert starts[-1] == TrackStart(47.5, "A3", Anchor.MISMATCH)
+    track_starts = place_tracks(
+        RELEASE, {"A1": 5.0, "A2": 25.0}, [(47.5, "Hidden")], []
+    )
+    assert track_starts[-1] == TrackStart(47.5, "A3", Anchor.MISMATCH)
 
 
 def test_a_track_with_nothing_to_place_it_is_left_out() -> None:
@@ -343,79 +353,83 @@ def previous_example(a1: Anchor, a2: Anchor) -> Example:
 
 
 def test_a_reviewed_start_outlives_a_guess() -> None:
-    starts = keep_reviewed_starts(
+    track_starts = keep_reviewed_starts(
         previous_example(Anchor.FINGERPRINT, Anchor.MANUAL),
         [
             TrackStart(5.0, "A1", Anchor.FINGERPRINT),
             TrackStart(25.0, "A2", Anchor.BOUNDARY),
         ],
     )
-    assert starts == [
+    assert track_starts == [
         TrackStart(5.0, "A1", Anchor.FINGERPRINT),
         TrackStart(30.0, "A2", Anchor.MANUAL),
     ]
 
 
 def test_a_fingerprint_overwrites_a_reviewed_start() -> None:
-    starts = keep_reviewed_starts(
+    track_starts = keep_reviewed_starts(
         previous_example(Anchor.FINGERPRINT, Anchor.MANUAL),
         [
             TrackStart(5.0, "A1", Anchor.FINGERPRINT),
             TrackStart(25.0, "A2", Anchor.FINGERPRINT),
         ],
     )
-    assert starts == [
+    assert track_starts == [
         TrackStart(5.0, "A1", Anchor.FINGERPRINT),
         TrackStart(25.0, "A2", Anchor.FINGERPRINT),
     ]
 
 
 def test_a_track_this_export_could_not_place_keeps_what_it_had() -> None:
-    starts = keep_reviewed_starts(
+    track_starts = keep_reviewed_starts(
         previous_example(Anchor.FINGERPRINT, Anchor.LEGACY),
         [TrackStart(5.0, "A1", Anchor.FINGERPRINT)],
     )
-    assert starts == [
+    assert track_starts == [
         TrackStart(5.0, "A1", Anchor.FINGERPRINT),
         TrackStart(30.0, "A2", Anchor.LEGACY),
     ]
 
 
 def test_with_nothing_committed_the_starts_stand() -> None:
-    starts = [TrackStart(5.0, "A1", Anchor.BOUNDARY)]
-    assert keep_reviewed_starts(None, starts) == starts
+    track_starts = [TrackStart(5.0, "A1", Anchor.BOUNDARY)]
+    assert keep_reviewed_starts(None, track_starts) == track_starts
 
 
 def test_an_answer_is_filed_under_the_track_playing_when_the_clip_ended() -> None:
-    heard = [
-        Answer(10.0, 20.0, 21.0, _recording("Mama Bling", 3000), "A1"),
+    given_answers = [
+        Answer(10.0, 20.0, 21.0, _identification("Mama Bling", 3000), "A1"),
         Answer(30.0, 40.0, 41.0, None, None),
     ]
-    reports = identifications(
-        heard, RELEASE, [TrackStart(5.0, "A1"), TrackStart(25.0, "A2")]
+    truth_identifications = identifications(
+        given_answers, RELEASE, [TrackStart(5.0, "A1"), TrackStart(25.0, "A2")]
     )
-    assert reports == [
+    assert truth_identifications == [
         (20.0, TruthIdentification(position="A1", confidence=90)),
         (40.0, TruthIdentification(position="A2", matched=False)),
     ]
 
 
 def test_only_what_differs_from_the_tracklist_is_recorded() -> None:
-    heard = [Answer(10.0, 20.0, 21.0, _recording("Mama Bling (Live)", 3000), "A1")]
-    (report,) = identifications(heard, RELEASE, [TrackStart(5.0, "A1")])
-    assert report[1] == TruthIdentification(
+    given_answers = [
+        Answer(10.0, 20.0, 21.0, _identification("Mama Bling (Live)", 3000), "A1")
+    ]
+    (truth_identification,) = identifications(
+        given_answers, RELEASE, [TrackStart(5.0, "A1")]
+    )
+    assert truth_identification[1] == TruthIdentification(
         position="A1", title="Mama Bling (Live)", confidence=90
     )
 
 
 def test_an_answer_before_the_first_track_is_dropped() -> None:
-    heard = [Answer(0.0, 2.0, 3.0, _recording("Mama Bling", 3000), "A1")]
-    assert identifications(heard, RELEASE, [TrackStart(5.0, "A1")]) == []
+    given_answers = [Answer(0.0, 2.0, 3.0, _identification("Mama Bling", 3000), "A1")]
+    assert identifications(given_answers, RELEASE, [TrackStart(5.0, "A1")]) == []
 
 
 def test_derive_builds_the_example_a_session_supports() -> None:
     quiet, loud = [-85.0] * 10, [-30.0] * 10
-    session = read_journal(
+    journal_contents = read_journal(
         [
             release_line(),
             *[
@@ -428,7 +442,7 @@ def test_derive_builds_the_example_a_session_supports() -> None:
         ]
     )
 
-    export = derive(session)
+    export = derive(journal_contents)
 
     assert export.example.track_starts == [
         TrackStart(7.0, "A1", Anchor.FINGERPRINT),

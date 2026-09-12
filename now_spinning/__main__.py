@@ -88,12 +88,12 @@ def _how_to_run(config_path: Path) -> str:
     return f"cd {config_path.parent} && now-spinning"
 
 
-async def _main(args: Run) -> int:
-    _configure_logging(args.verbose)
+async def _main(run: Run) -> int:
+    _configure_logging(run.verbose)
     started_at = datetime.now(UTC)
-    config = load_config(args.config_path)
-    _open_journal(config, args, started_at)
-    warn_if_clock_is_unset(args.config_path)
+    config = load_config(run.config_path)
+    _open_journal(config, run, started_at)
+    warn_if_clock_is_unset(run.config_path)
 
     notifier = ServiceNotifier()
     async with notifier.starting_slowly():
@@ -102,24 +102,26 @@ async def _main(args: Run) -> int:
     identifier = _build_identifier(config)
     event_dispatcher = EventDispatcher(
         _build_sinks(config),
-        enrich=EndingEnricher(
+        enricher=EndingEnricher(
             fact_finder=_build_fact_finder(config, collection),
             recommender=_build_recommender(config, collection),
         ),
     )
-    source, recorder = _build_audio_source(args.source, config)
-    stack = build_album_session(
+    source, wav_writer = _build_audio_source(run.source, config)
+    analysis_stack = build_album_session(
         config,
         build_turntable(config, source),
         collection,
         identifier,
         event_dispatcher,
     )
-    process = Process(source, stack.album, block_ms=config.audio.block_ms)
+    process = Process(
+        source, analysis_stack.album_session, block_ms=config.audio.block_ms
+    )
 
     _install_signal_handlers(process, notifier, collection)
     return await _run_process(
-        process, notifier, identifier, recorder, collection, event_dispatcher
+        process, notifier, identifier, wav_writer, collection, event_dispatcher
     )
 
 
@@ -130,7 +132,7 @@ def _configure_logging(verbose: bool) -> None:
     )
 
 
-def _open_journal(config: Config, args: Run, started_at: datetime) -> None:
+def _open_journal(config: Config, run: Run, started_at: datetime) -> None:
     if not config.journal.enabled:
         journal.configure()
         return
@@ -140,34 +142,34 @@ def _open_journal(config: Config, args: Run, started_at: datetime) -> None:
         keep=config.journal.max_sessions,
         version=__version__,
         config=config.snapshot(),
-        wav=args.source.wav_path if isinstance(args.source, LiveRun) else None,
+        wav=run.source.wav_path if isinstance(run.source, LiveRun) else None,
     )
 
 
 async def _durations_report(config: Config) -> str:
-    durations = DurationCache(config.discogs.durations_cache_path)
-    return format_report(build_report(await _fetch_collection(config), durations))
+    duration_cache = DurationCache(config.discogs.durations_cache_path)
+    return format_report(build_report(await _fetch_collection(config), duration_cache))
 
 
 async def _build_collection(config: Config) -> Collection:
-    source, store = _discogs(config)
+    source, release_cache = _discogs(config)
     releases = await load_or_fetch_collection(
-        source, store, ttl_hours=config.discogs.cache_ttl_hours
+        source, release_cache, ttl_hours=config.discogs.cache_ttl_hours
     )
     return LiveCollection(
         releases,
         source=source,
-        store=store,
-        durations=DurationCache(config.discogs.durations_cache_path),
+        release_cache=release_cache,
+        duration_cache=DurationCache(config.discogs.durations_cache_path),
         config=config.discogs,
         wall_clock=utc_now,
     )
 
 
 async def _fetch_collection(config: Config) -> AsPublished:
-    source, store = _discogs(config)
+    source, release_cache = _discogs(config)
     return await load_or_fetch_collection(
-        source, store, ttl_hours=config.discogs.cache_ttl_hours
+        source, release_cache, ttl_hours=config.discogs.cache_ttl_hours
     )
 
 
@@ -218,7 +220,7 @@ def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | N
         else PlaceLocator(
             Place(*location),
             PlaceCache.read(config.facts.places_cache),
-            contacts=DiscogsSource(config.discogs, config.secrets.discogs_token),
+            contact_source=DiscogsSource(config.discogs, config.secrets.discogs_token),
             geocoder=NominatimGeocoder(),
         )
     )
@@ -230,21 +232,24 @@ def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | N
 
 
 def _build_audio_source(
-    source: RunSource, config: Config
+    run_source: RunSource, config: Config
 ) -> tuple[AudioSource, WavWriter | None]:
-    if isinstance(source, ReplayRun):
+    if isinstance(run_source, ReplayRun):
         from .audio.wav import WavAudioSource
 
-        return WavAudioSource(source.path, loop=source.loop), None
+        return WavAudioSource(run_source.path, loop=run_source.loop), None
     from .audio.device import DeviceAudioSource
 
-    if source.wav_path is not None:
+    if run_source.wav_path is not None:
         from .audio.wav import WavWriter
 
-        recorder = WavWriter(
-            source.wav_path, config.audio.sample_rate, config.audio.channels
+        wav_writer = WavWriter(
+            run_source.wav_path, config.audio.sample_rate, config.audio.channels
         )
-        return DeviceAudioSource(config.audio, on_block=recorder.on_block), recorder
+        return (
+            DeviceAudioSource(config.audio, on_block=wav_writer.on_block),
+            wav_writer,
+        )
     return DeviceAudioSource(config.audio), None
 
 
@@ -273,25 +278,25 @@ async def _run_process(
     process: Process,
     notifier: ServiceNotifier,
     identifier: Identifier,
-    recorder: WavWriter | None,
+    wav_writer: WavWriter | None,
     collection: Collection,
     event_dispatcher: EventDispatcher,
 ) -> int:
     try:
-        async with AsyncExitStack() as stack:
-            stack.push_async_callback(identifier.aclose)
-            if recorder is not None:
-                await stack.enter_async_context(recorder)
-            await stack.enter_async_context(collection)
+        async with AsyncExitStack() as exit_stack:
+            exit_stack.push_async_callback(identifier.aclose)
+            if wav_writer is not None:
+                await exit_stack.enter_async_context(wav_writer)
+            await exit_stack.enter_async_context(collection)
             # Entered after the collection the sinks read and before the
             # process, so what the process reports while stopping still
             # reaches them.
-            await stack.enter_async_context(event_dispatcher)
+            await exit_stack.enter_async_context(event_dispatcher)
             notifier.ready()
             try:
                 await process.run(heartbeat=notifier.ping)
-            except AudioStalledError as stall:
-                journal.write(entries.AudioStalled(detail=str(stall)))
+            except AudioStalledError as error:
+                journal.write(entries.AudioStalled(detail=str(error)))
                 raise
             finally:
                 # Before the teardown, because stopping the sinks can outlast

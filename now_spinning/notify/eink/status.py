@@ -54,39 +54,43 @@ def headline(kind: StatusKind, rng: random.Random) -> str:
 
 
 def draw_status(
-    t: Typesetter,
+    typesetter: Typesetter,
     image: Image,
     draw: ImageDraw,
-    status: StatusScreen,
+    status_screen: StatusScreen,
     rng: random.Random,
 ) -> None:
-    W, H = t.width, t.height
+    W, H = typesetter.width, typesetter.height
     cx = W // 2
     r = round(H * _STATUS_ICON_R)
-    label = headline(status.kind, rng)
-    label_font = t.font(SERIF_DISPLAY, HEADLINE_SIZE)
-    text_font = t.font(SERIF_TEXT, TEXT_SIZE)
+    label = headline(status_screen.kind, rng)
+    label_font = typesetter.font(SERIF_DISPLAY, HEADLINE_SIZE)
+    text_font = typesetter.font(SERIF_TEXT, TEXT_SIZE)
     # The headline face has empty space above its caps, so the gap looks larger.
-    icon_gap = t.sp(2)
-    text_gap = t.sp(3)
-    block_gap = t.sp(2)
+    icon_gap = typesetter.sp(2)
+    text_gap = typesetter.sp(3)
+    block_gap = typesetter.sp(2)
 
-    room = W - 2 * t.margin
-    tagged = _tagged(t, draw, status, text_font, room)
-    fact_font = t.font(SERIF_TEXT, FACT_SIZE)
-    fact = [] if status.fact is None else t.wrap(draw, status.fact, fact_font, room)
+    room = W - 2 * typesetter.margin
+    tagged_lines = _tagged(typesetter, draw, status_screen, text_font, room)
+    fact_font = typesetter.font(SERIF_TEXT, FACT_SIZE)
+    fact_lines = (
+        []
+        if status_screen.fact is None
+        else typesetter.wrap(draw, status_screen.fact, fact_font, room)
+    )
 
-    label_h = t.text_h(label_font)
+    label_h = typesetter.text_h(label_font)
     total = 2 * r + icon_gap + label_h
-    if tagged:
-        total += text_gap + _group_h(t, tagged, text_font, block_gap)
-    if fact:
-        total += (text_gap if tagged else block_gap) + len(fact) * t.line_height(
-            fact_font
-        )
+    if tagged_lines:
+        total += text_gap + _group_h(typesetter, tagged_lines, text_font, block_gap)
+    if fact_lines:
+        total += (text_gap if tagged_lines else block_gap) + len(
+            fact_lines
+        ) * typesetter.line_height(fact_font)
     y = max(0, (H - total) // 2)
 
-    icon = ICON_SLEEVE if status.kind is StatusKind.NEEDLE_DOWN else ICON_RECORD
+    icon = ICON_SLEEVE if status_screen.kind is StatusKind.NEEDLE_DOWN else ICON_RECORD
     paste_icon(image, icon, cx, y + r, r * 2)
     y += 2 * r + icon_gap
     draw.text(
@@ -96,24 +100,24 @@ def draw_status(
         fill=0,
     )
     y += label_h
-    if tagged:
+    if tagged_lines:
         y += text_gap
-        _draw_tagged(t, draw, tagged, text_font, cx, y, block_gap)
-        y += _group_h(t, tagged, text_font, block_gap)
-    if fact:
-        y += text_gap if tagged else block_gap
-        _draw_centered(t, draw, fact, fact_font, cx, y)
+        _draw_tagged(typesetter, draw, tagged_lines, text_font, cx, y, block_gap)
+        y += _group_h(typesetter, tagged_lines, text_font, block_gap)
+    if fact_lines:
+        y += text_gap if tagged_lines else block_gap
+        _draw_centered(typesetter, draw, fact_lines, fact_font, cx, y)
 
 
 def _draw_centered(
-    t: Typesetter,
+    typesetter: Typesetter,
     draw: ImageDraw,
     lines: list[str],
     font: FreeTypeFont,
     cx: int,
     y: int,
 ) -> None:
-    line_h = t.line_height(font)
+    line_h = typesetter.line_height(font)
     for n, line in enumerate(lines):
         draw.text(
             (cx - draw.textlength(line, font=font) / 2, y + n * line_h),
@@ -124,30 +128,46 @@ def _draw_centered(
 
 
 def _group_h(
-    t: Typesetter, blocks: list[_TaggedLines], font: FreeTypeFont, gap: int
+    typesetter: Typesetter, blocks: list[_TaggedLines], font: FreeTypeFont, gap: int
 ) -> int:
     lines = sum(len(block.lines) for block in blocks)
-    return lines * t.line_height(font) + gap * (len(blocks) - 1) + t.descender(font)
+    return (
+        lines * typesetter.line_height(font)
+        + gap * (len(blocks) - 1)
+        + typesetter.descender(font)
+    )
 
 
 def _tagged(
-    t: Typesetter,
+    typesetter: Typesetter,
     draw: ImageDraw,
-    status: StatusScreen,
+    status_screen: StatusScreen,
     font: FreeTypeFont,
     room: float,
 ) -> list[_TaggedLines]:
-    said = [
-        (LAST_TAG, status.last.text if status.last is not None else None),
-        (_NEXT_TAG, status.suggestion.text if status.suggestion is not None else None),
+    tag_texts = [
+        (
+            LAST_TAG,
+            status_screen.last_track_line.text
+            if status_screen.last_track_line is not None
+            else None,
+        ),
+        (
+            _NEXT_TAG,
+            status_screen.suggestion_line.text
+            if status_screen.suggestion_line is not None
+            else None,
+        ),
     ]
-    present = [(label, text) for label, text in said if text is not None]
+    present = [(label, text) for label, text in tag_texts if text is not None]
     if not present:
         return []
-    tags = [_tag(t, draw, label) for label, _ in present]
+    tags = [_tag(typesetter, draw, label) for label, _ in present]
     column = max(tag.width for tag in tags)
     return [
-        _TaggedLines(tag, wrapped(t, draw, text, font, room - column - tag.gap))
+        _TaggedLines(
+            tag, wrapped(typesetter, draw, text, font, room - column - tag.gap)
+        )
         for tag, (_, text) in zip(tags, present, strict=True)
     ]
 
@@ -164,15 +184,18 @@ class _TaggedLines(NamedTuple):
     lines: list[str]
 
 
-def _tag(t: Typesetter, draw: ImageDraw, text: str) -> _Tag:
-    font = t.font(MONO, TAG_SIZE)
+def _tag(typesetter: Typesetter, draw: ImageDraw, text: str) -> _Tag:
+    font = typesetter.font(MONO, TAG_SIZE)
     return _Tag(
-        text, font, t.tracked_w(draw, text, font, TAG_TRACKING), t.sp(TAG_GAP_STEP)
+        text,
+        font,
+        typesetter.tracked_w(draw, text, font, TAG_TRACKING),
+        typesetter.sp(TAG_GAP_STEP),
     )
 
 
 def _draw_tagged(
-    t: Typesetter,
+    typesetter: Typesetter,
     draw: ImageDraw,
     blocks: list[_TaggedLines],
     font: FreeTypeFont,
@@ -180,7 +203,7 @@ def _draw_tagged(
     y: int,
     gap_between: int,
 ) -> None:
-    line_h = t.line_height(font)
+    line_h = typesetter.line_height(font)
     column = max(block.tag.width for block in blocks)
     gap = blocks[0].tag.gap
     text_w = max(
@@ -189,11 +212,11 @@ def _draw_tagged(
     x = cx - (column + gap + text_w) / 2
     for block in blocks:
         middle = y + (len(block.lines) - 1) * line_h / 2
-        t.tracked(
+        typesetter.tracked(
             draw,
             (
                 x + column - block.tag.width,
-                t.caps_beside(middle, block.tag.font, font),
+                typesetter.caps_beside(middle, block.tag.font, font),
             ),
             block.tag.text,
             block.tag.font,
@@ -205,10 +228,10 @@ def _draw_tagged(
 
 
 def wrapped(
-    t: Typesetter, draw: ImageDraw, text: str, font: FreeTypeFont, max_w: float
+    typesetter: Typesetter, draw: ImageDraw, text: str, font: FreeTypeFont, max_w: float
 ) -> list[str]:
-    lines = t.wrap(draw, text, font, max_w)
+    lines = typesetter.wrap(draw, text, font, max_w)
     if len(lines) > TAGGED_MAX_LINES:
         lines = lines[:TAGGED_MAX_LINES]
-        lines[-1] = t.truncate(draw, lines[-1], font, max_w)
+        lines[-1] = typesetter.truncate(draw, lines[-1], font, max_w)
     return lines

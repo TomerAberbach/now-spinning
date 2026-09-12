@@ -14,8 +14,8 @@ def _sine(hz: float, amplitude: int = 32767, seconds: float = 1.0) -> np.ndarray
     return (amplitude * np.sin(2 * np.pi * hz * t)).astype(np.int16)
 
 
-def _broadband_dbfs(frame: np.ndarray) -> float:
-    samples = frame.reshape(-1).astype(np.float64) / 32768.0
+def _broadband_dbfs(pcm: np.ndarray) -> float:
+    samples = pcm.reshape(-1).astype(np.float64) / 32768.0
     return 20.0 * float(np.log10(np.sqrt(np.mean(samples**2))))
 
 
@@ -61,7 +61,7 @@ def test_band_level_of_silence_returns_floor() -> None:
     assert band_rms_dbfs(np.zeros(1000, dtype=np.int16), RATE) == SILENCE_FLOOR_DBFS
 
 
-def test_band_level_of_empty_frame_returns_floor() -> None:
+def test_band_level_of_empty_pcm_returns_floor() -> None:
     assert band_rms_dbfs(np.zeros(0, dtype=np.int16), RATE) == SILENCE_FLOOR_DBFS
 
 
@@ -88,7 +88,7 @@ def test_noise_floor_rises_only_slowly() -> None:
     assert tracker.floor_dbfs < -79.0
 
 
-def test_floor_unlearned_until_a_quiet_frame_is_seen() -> None:
+def test_floor_unlearned_until_a_quiet_block_is_seen() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
     assert not tracker.learned
     tracker.update(-60.0)
@@ -117,7 +117,7 @@ def test_floor_learns_once_real_noise_follows_digital_silence() -> None:
     assert tracker.learned
 
 
-def test_band_level_follows_the_band_it_is_given_for_one_frame_length() -> None:
+def test_band_level_follows_the_band_it_is_given_for_one_block_length() -> None:
     sine = _sine(1000)
 
     in_band = band_rms_dbfs(sine, RATE, band=(300.0, 5000.0))
@@ -134,7 +134,7 @@ def test_band_level_follows_the_sample_rate_it_is_given() -> None:
     assert band_rms_dbfs(sine, 8000) < -10.0
 
 
-def test_repeated_measurements_of_a_frame_agree() -> None:
+def test_repeated_measurements_of_a_block_agree() -> None:
     sine = _sine(1000)
 
     assert band_rms_dbfs(sine, RATE) == band_rms_dbfs(sine, RATE)

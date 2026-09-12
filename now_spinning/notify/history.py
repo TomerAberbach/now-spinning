@@ -37,8 +37,12 @@ def _identity(snapshot: NowPlayingSnapshot) -> Identity:
     )
 
 
-def _same_track(a: Identity, b: Identity) -> bool:
-    return (a.release_id, a.side, a.index) == (b.release_id, b.side, b.index)
+def _same_track(identity: Identity, other_identity: Identity) -> bool:
+    return (identity.release_id, identity.side, identity.index) == (
+        other_identity.release_id,
+        other_identity.side,
+        other_identity.index,
+    )
 
 
 @dataclass(frozen=True)
@@ -85,8 +89,8 @@ class AppendPlayback:
 
 @dataclass(frozen=True)
 class Replace:
-    old: Listen
-    new: Listen
+    old_listen: Listen
+    new_listen: Listen
 
 
 Write = AppendListen | AppendPlayback | Replace
@@ -94,8 +98,8 @@ Write = AppendListen | AppendPlayback | Replace
 
 class HistoryLedger:
     def __init__(self) -> None:
-        self._open: OpenListen | None = None
-        self._playback: OpenPlayback | None = None
+        self._open_listen: OpenListen | None = None
+        self._open_playback: OpenPlayback | None = None
         self._last_listen: Listen | None = None
         self._latest: datetime | None = None
 
@@ -103,10 +107,10 @@ class HistoryLedger:
         self._latest = event.occurred_at
         match event:
             case PlaybackStarted():
-                self._playback = OpenPlayback(started_at=event.occurred_at)
+                self._open_playback = OpenPlayback(started_at=event.occurred_at)
                 return []
             case TrackStarted():
-                self._open = OpenListen(started_at=event.occurred_at)
+                self._open_listen = OpenListen(started_at=event.occurred_at)
                 return []
             case TrackIdentified():
                 return self._identified(event)
@@ -121,21 +125,23 @@ class HistoryLedger:
 
     def close(self) -> list[Write]:
         writes: list[Write] = []
-        listen = self._open
-        if listen is not None:
-            writes += self._ended(self._latest or listen.started_at, ended_side=False)
-        playback = self._playback
-        if playback is not None:
+        open_listen = self._open_listen
+        if open_listen is not None:
+            writes += self._ended(
+                self._latest or open_listen.started_at, ended_side=False
+            )
+        open_playback = self._open_playback
+        if open_playback is not None:
             writes += self._playback_ended(
-                self._latest or playback.started_at, ended_side=False
+                self._latest or open_playback.started_at, ended_side=False
             )
         return writes
 
     def _identified(self, event: TrackIdentified) -> list[Write]:
         identity = _identity(event.now_playing)
-        if self._playback is not None:
-            self._playback = replace(self._playback, identity=identity)
-        open_listen = self._open
+        if self._open_playback is not None:
+            self._open_playback = replace(self._open_playback, identity=identity)
+        open_listen = self._open_listen
         if open_listen is None:
             return self._correct(event, identity)
         if open_listen.identity is not None and not _same_track(
@@ -143,11 +149,11 @@ class HistoryLedger:
         ):
             boundary = _anchor(event)
             writes = self._ended(boundary, ended_side=False)
-            self._open = OpenListen(
+            self._open_listen = OpenListen(
                 started_at=boundary, identity=identity, corrected=True
             )
             return writes
-        self._open = replace(
+        self._open_listen = replace(
             open_listen,
             identity=identity,
             started_at=_start_of(open_listen, event, identity),
@@ -155,30 +161,32 @@ class HistoryLedger:
         return []
 
     def _ended(self, at: datetime, *, ended_side: bool) -> list[Write]:
-        listen, self._open = self._open, None
-        if listen is None:
+        open_listen, self._open_listen = self._open_listen, None
+        if open_listen is None:
             return []
-        closed = listen.closed(at, ended_side=ended_side)
-        self._last_listen = closed
-        if self._playback is not None:
-            self._playback = replace(self._playback, listens=self._playback.listens + 1)
-        return [AppendListen(closed)]
+        closed_listen = open_listen.closed(at, ended_side=ended_side)
+        self._last_listen = closed_listen
+        if self._open_playback is not None:
+            self._open_playback = replace(
+                self._open_playback, listens=self._open_playback.listens + 1
+            )
+        return [AppendListen(closed_listen)]
 
     def _playback_ended(self, at: datetime, *, ended_side: bool) -> list[Write]:
-        playback, self._playback = self._playback, None
-        if playback is None:
+        open_playback, self._open_playback = self._open_playback, None
+        if open_playback is None:
             return []
-        return [AppendPlayback(playback.closed(at, ended_side=ended_side))]
+        return [AppendPlayback(open_playback.closed(at, ended_side=ended_side))]
 
     def _correct(self, event: TrackIdentified, identity: Identity) -> list[Write]:
-        written = self._last_listen
-        if written is None or not event.corrects:
+        written_listen = self._last_listen
+        if written_listen is None or not event.corrects:
             return []
-        if not written.started_at <= _anchor(event) <= written.ended_at:
+        if not written_listen.started_at <= _anchor(event) <= written_listen.ended_at:
             return []
-        corrected = replace(written, identity=identity, corrected=True)
-        self._last_listen = corrected
-        return [Replace(written, corrected)]
+        corrected_listen = replace(written_listen, identity=identity, corrected=True)
+        self._last_listen = corrected_listen
+        return [Replace(written_listen, corrected_listen)]
 
 
 def _anchor(event: TrackIdentified) -> datetime:
@@ -186,14 +194,14 @@ def _anchor(event: TrackIdentified) -> datetime:
 
 
 def _start_of(
-    listen: OpenListen, event: TrackIdentified, identity: Identity
+    open_listen: OpenListen, event: TrackIdentified, identity: Identity
 ) -> datetime:
     # A fingerprint measured its offset. A tracklist inferred its start from
     # the one the level detector found, and an estimate must not overwrite
     # that measurement.
-    if listen.identity is None or identity.fingerprint:
+    if open_listen.identity is None or identity.fingerprint:
         return _anchor(event)
-    return listen.started_at
+    return open_listen.started_at
 
 
 class HistorySink(EventSink):
@@ -214,8 +222,8 @@ class HistorySink(EventSink):
                     await self._append(listen)
                 case AppendPlayback(playback=playback):
                     await thread.to_thread(playbacks.write, self._dir, playback)
-                case Replace(old=old, new=new):
-                    await self._replace(old, new)
+                case Replace(old_listen=old_listen, new_listen=new_listen):
+                    await self._replace(old_listen, new_listen)
 
     async def _append(self, listen: Listen) -> None:
         path = await thread.to_thread(listens.write, self._dir, listen)
@@ -225,11 +233,13 @@ class HistorySink(EventSink):
             )
         )
 
-    async def _replace(self, old: Listen, new: Listen) -> None:
-        path, found = await thread.to_thread(listens.correct, self._dir, old, new)
+    async def _replace(self, old_listen: Listen, new_listen: Listen) -> None:
+        path, found = await thread.to_thread(
+            listens.correct, self._dir, old_listen, new_listen
+        )
         journal.write(
             entries.HistoryListenCorrected(
-                path=path.name, found=found, **_named(new.identity)
+                path=path.name, found=found, **_named(new_listen.identity)
             )
         )
 

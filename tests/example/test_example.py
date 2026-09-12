@@ -19,7 +19,7 @@ from now_spinning.example import (
 
 RELEASE = Release(
     discogs_id=1,
-    title="AlbumSession",
+    title="Album",
     artist="Artist",
     tracks=(Track(position="A1", title="One", duration_ms=200_000),),
 )
@@ -83,24 +83,28 @@ def test_an_example_recording_no_noise_floor_loads_without_one(tmp_path: Path) -
 
 
 def test_an_example_round_trips(tmp_path: Path) -> None:
-    original = an_example()
-    example.write(tmp_path / "data.jsonl", original)
-    back = example.load(tmp_path / "data.jsonl")
+    original_example = an_example()
+    example.write(tmp_path / "data.jsonl", original_example)
+    loaded_example = example.load(tmp_path / "data.jsonl")
 
-    assert back.release == original.release
-    assert back.levels == original.levels
-    assert back.track_starts == original.track_starts
-    assert back.identifications == original.identifications
+    assert loaded_example.release == original_example.release
+    assert loaded_example.levels == original_example.levels
+    assert loaded_example.track_starts == original_example.track_starts
+    assert loaded_example.identifications == original_example.identifications
 
 
 def test_an_example_is_a_journal(tmp_path: Path) -> None:
     example.write(tmp_path / "data.jsonl", an_example())
-    lines = read(tmp_path / "data.jsonl")
+    raw_lines = read(tmp_path / "data.jsonl")
 
-    assert all({"seq", "t", "kind"} <= line.keys() for line in lines)
-    assert [line["seq"] for line in lines] == list(range(1, len(lines) + 1))
-    assert [line["t"] for line in lines] == sorted(line["t"] for line in lines)
-    assert {line["kind"] for line in lines} == {
+    assert all({"seq", "t", "kind"} <= raw_line.keys() for raw_line in raw_lines)
+    assert [raw_line["seq"] for raw_line in raw_lines] == list(
+        range(1, len(raw_lines) + 1)
+    )
+    assert [raw_line["t"] for raw_line in raw_lines] == sorted(
+        raw_line["t"] for raw_line in raw_lines
+    )
+    assert {raw_line["kind"] for raw_line in raw_lines} == {
         "collection.release",
         "truth.identification",
         "truth.track_start",
@@ -112,10 +116,10 @@ def test_a_header_is_carried_through_verbatim(tmp_path: Path) -> None:
     header = [{"seq": 99, "t": 0.0, "kind": "process.started", "version": "0.1.0"}]
     example.write(tmp_path / "data.jsonl", an_example(), header=header)
 
-    first = read(tmp_path / "data.jsonl")[0]
-    assert first["kind"] == "process.started"
-    assert first["version"] == "0.1.0"
-    assert first["seq"] == 1
+    first_raw_line = read(tmp_path / "data.jsonl")[0]
+    assert first_raw_line["kind"] == "process.started"
+    assert first_raw_line["version"] == "0.1.0"
+    assert first_raw_line["seq"] == 1
 
 
 def test_loading_an_example_without_a_release_is_an_error(tmp_path: Path) -> None:
@@ -145,8 +149,8 @@ RELEASE_LINE = {
 }
 
 
-def a_file(path: Path, *lines: dict[str, Any]) -> Path:
-    path.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+def a_file(path: Path, *raw_lines: dict[str, Any]) -> Path:
+    path.write_text("\n".join(json.dumps(raw_line) for raw_line in raw_lines) + "\n")
     return path
 
 
@@ -160,9 +164,9 @@ def test_a_coarse_level_entry_expands_to_the_traces_own_resolution(
         {"seq": 3, "t": 1.0, "kind": "levels", "block_ms": 100, "dbfs": [-52.0, -51.0]},
     )
 
-    loaded = example.load(path)
-    assert loaded.block_ms == 100
-    assert loaded.levels == [-83.0] * 10 + [-52.0, -51.0]
+    loaded_example = example.load(path)
+    assert loaded_example.block_ms == 100
+    assert loaded_example.levels == [-83.0] * 10 + [-52.0, -51.0]
 
 
 def test_a_levels_entry_is_laid_out_from_its_own_t(tmp_path: Path) -> None:

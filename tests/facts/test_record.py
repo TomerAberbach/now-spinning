@@ -18,78 +18,83 @@ THE_BUNKER = Company(discogs_id=10, name="The Bunker", role="Recorded At")
 
 
 def test_a_reissue_names_both_years() -> None:
-    here = release(year=2023, original_year=1956)
+    this_release = release(year=2023, original_year=1956)
 
-    said = recorded_then_pressed(FactContext(here, "A"))
+    text = recorded_then_pressed(FactContext(this_release, "A"))
 
-    assert said == "Recorded in 1956, pressed in 2023"
+    assert text == "Recorded in 1956, pressed in 2023"
 
 
 def test_a_pressing_with_no_recording_year_names_neither() -> None:
-    here = release(year=2023)
+    this_release = release(year=2023)
 
-    assert recorded_then_pressed(FactContext(here, "A")) is None
+    assert recorded_then_pressed(FactContext(this_release, "A")) is None
 
 
 def test_the_plant_that_pressed_the_copy_is_named() -> None:
-    here = release(companies=[URP])
+    this_release = release(companies=[URP])
 
-    assert plant(FactContext(here, "A")) == "Pressed at United Record Pressing"
+    assert plant(FactContext(this_release, "A")) == "Pressed at United Record Pressing"
 
 
 def test_a_record_naming_two_plants_names_neither_as_the_plant() -> None:
-    here = release(companies=[URP, GZ])
+    this_release = release(companies=[URP, GZ])
 
-    assert plant(FactContext(here, "A")) is None
+    assert plant(FactContext(this_release, "A")) is None
 
 
 def test_the_studio_the_record_was_made_in_is_named() -> None:
-    here = release(companies=[SOUND_CITY])
+    this_release = release(companies=[SOUND_CITY])
 
-    assert studio(FactContext(here, "A")) == "Recorded at Sound City"
+    assert studio(FactContext(this_release, "A")) == "Recorded at Sound City"
 
 
 def test_one_other_record_out_of_the_same_plant_is_named() -> None:
-    here = release(1, companies=[URP])
-    other = release(2, artist="Wilco", title="Yankee Hotel Foxtrot", companies=[URP])
+    this_release = release(1, companies=[URP])
+    other_release = release(
+        2, artist="Wilco", title="Yankee Hotel Foxtrot", companies=[URP]
+    )
 
-    said = same_plant(FactContext(here, "A", [here, other]))
+    text = same_plant(FactContext(this_release, "A", [this_release, other_release]))
 
-    assert said == 'Pressed at the same plant as Wilco\'s "Yankee Hotel Foxtrot"'
+    assert text == 'Pressed at the same plant as Wilco\'s "Yankee Hotel Foxtrot"'
 
 
 def test_an_act_whose_name_ends_in_s_takes_an_apostrophe_alone() -> None:
-    here = release(1, companies=[URP])
-    other = release(
+    this_release = release(1, companies=[URP])
+    other_release = release(
         2, artist="Sammy Rae & The Friends", title="Something", companies=[URP]
     )
 
-    said = same_plant(FactContext(here, "A", [here, other]))
+    text = same_plant(FactContext(this_release, "A", [this_release, other_release]))
 
-    assert said == 'Pressed at the same plant as Sammy Rae & The Friends\' "Something"'
+    assert text == 'Pressed at the same plant as Sammy Rae & The Friends\' "Something"'
 
 
 def test_two_other_records_out_of_the_same_plant_name_neither() -> None:
-    here = release(1, companies=[URP])
-    shelf = [here, release(2, companies=[URP]), release(3, companies=[URP])]
+    this_release = release(1, companies=[URP])
+    releases = [this_release, release(2, companies=[URP]), release(3, companies=[URP])]
 
-    assert same_plant(FactContext(here, "A", shelf)) is None
+    assert same_plant(FactContext(this_release, "A", releases)) is None
 
 
 def test_a_studio_shared_with_one_record_counts_though_others_were_used() -> None:
-    here = release(1, companies=[SOUND_CITY, THE_BUNKER])
-    other = release(2, artist="Couch", title="Gravy", companies=[THE_BUNKER])
+    this_release = release(1, companies=[SOUND_CITY, THE_BUNKER])
+    other_release = release(2, artist="Couch", title="Gravy", companies=[THE_BUNKER])
 
-    said = same_studio(FactContext(here, "A", [here, other]))
+    text = same_studio(FactContext(this_release, "A", [this_release, other_release]))
 
-    assert said == 'Recorded where Couch\'s "Gravy"'
+    assert text == 'Recorded where Couch\'s "Gravy"'
 
 
 def test_a_record_sharing_a_plant_with_nothing_here_says_nothing() -> None:
-    here = release(1, companies=[URP])
-    other = release(2, companies=[GZ])
+    this_release = release(1, companies=[URP])
+    other_release = release(2, companies=[GZ])
 
-    assert same_plant(FactContext(here, "A", [here, other])) is None
+    assert (
+        same_plant(FactContext(this_release, "A", [this_release, other_release]))
+        is None
+    )
 
 
 HAARLEM = Place(latitude=52.3874, longitude=4.6462)
@@ -98,28 +103,28 @@ RECORD_INDUSTRY = Company(discogs_id=11, name="Record Industry", role="Pressed B
 
 
 def test_a_plant_that_has_been_placed_is_named_with_the_distance() -> None:
-    here = release(companies=[RECORD_INDUSTRY])
+    this_release = release(companies=[RECORD_INDUSTRY])
 
-    said = plant_distance(
-        FactContext(here, "A", geography=Geography({11: HAARLEM}, AMSTERDAM))
+    text = plant_distance(
+        FactContext(this_release, "A", geography=Geography({11: HAARLEM}, AMSTERDAM))
     )
 
-    assert said == "Pressed at Record Industry, 11 miles from here"
+    assert text == "Pressed at Record Industry, 11 miles from here"
 
 
 def test_a_plant_with_nowhere_to_measure_from_names_no_distance() -> None:
-    here = release(companies=[RECORD_INDUSTRY])
+    this_release = release(companies=[RECORD_INDUSTRY])
 
-    context = FactContext(here, "A")
+    context = FactContext(this_release, "A")
 
     assert plant_distance(context) is None
     assert plant(context) == "Pressed at Record Industry"
 
 
 def test_a_plant_nothing_could_place_names_no_distance() -> None:
-    here = release(companies=[RECORD_INDUSTRY])
+    this_release = release(companies=[RECORD_INDUSTRY])
 
-    context = FactContext(here, "A", geography=Geography({}, AMSTERDAM))
+    context = FactContext(this_release, "A", geography=Geography({}, AMSTERDAM))
 
     assert plant_distance(context) is None
     assert plant(context) == "Pressed at Record Industry"

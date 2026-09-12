@@ -31,7 +31,7 @@ RELEASE = Release(
 )
 FIRST_TRACK = RELEASE.tracks[0]
 LAST_TRACK_OF_SIDE = RELEASE.tracks[1]
-IDENT = Identification(
+IDENTIFICATION = Identification(
     title="One",
     artist="Artist",
     album="AlbumSession",
@@ -45,24 +45,26 @@ IDENT = Identification(
 async def reporting_from(
     track: Track | None,
 ) -> tuple[PlaybackReporter, fakes.FakeSink]:
-    events, sink = fakes.dispatcher_with_sink()
+    event_dispatcher, sink = fakes.dispatcher_with_sink()
     playhead = Playhead()
     if track is not None:
         playhead.seed(
             Readings(Reading(release=RELEASE, track=track, similarity=0.9)),
-            IDENT,
+            IDENTIFICATION,
             now=0.0,
         )
-    reporter = PlaybackReporter(events, playhead, wall_clock=lambda: datetime.now(UTC))
-    await reporter.report(
+    playback_reporter = PlaybackReporter(
+        event_dispatcher, playhead, wall_clock=lambda: datetime.now(UTC)
+    )
+    await playback_reporter.report(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
-    await reporter.report(
+    await playback_reporter.report(
         TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.PLAYING), 0.0
     )
     sink.sent.clear()
     sink.received.clear()
-    return reporter, sink
+    return playback_reporter, sink
 
 
 def side_ended(sink: fakes.FakeSink) -> bool:
@@ -75,7 +77,9 @@ MID_TRACK_S = 40.0
 TRACK_ALL_BUT_OVER_S = 195.0
 
 
-@pytest.mark.parametrize("ending", [TurntableState.STOPPED, TurntableState.SILENCE])
+@pytest.mark.parametrize(
+    "ending_state", [TurntableState.STOPPED, TurntableState.SILENCE]
+)
 @pytest.mark.parametrize(
     "track,now,expected",
     [
@@ -88,20 +92,22 @@ TRACK_ALL_BUT_OVER_S = 195.0
     ids=["mid-side", "between-tracks", "mid-last-track", "last-track-out", "unknown"],
 )
 async def test_a_side_is_over_only_where_the_playhead_says_the_side_ran_out(
-    track: Track | None, now: float, expected: bool, ending: TurntableState
+    track: Track | None, now: float, expected: bool, ending_state: TurntableState
 ) -> None:
-    reporter, sink = await reporting_from(track)
+    playback_reporter, sink = await reporting_from(track)
 
-    await reporter.report(TurntableTransition(TurntableState.PLAYING, ending), now)
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.PLAYING, ending_state), now
+    )
 
     assert side_ended(sink) is expected
 
 
-async def test_the_run_out_groove_ends_the_side_wherever_the_playhead_sits() -> None:
-    reporter, sink = await reporting_from(FIRST_TRACK)
+async def test_the_run_out_ends_the_side_wherever_the_playhead_sits() -> None:
+    playback_reporter, sink = await reporting_from(FIRST_TRACK)
 
-    await reporter.report(
-        TurntableTransition(TurntableState.PLAYING, TurntableState.RUN_OUT_GROOVE),
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.RUN_OUT),
         MID_TRACK_S,
     )
 
@@ -109,14 +115,14 @@ async def test_the_run_out_groove_ends_the_side_wherever_the_playhead_sits() -> 
 
 
 async def test_a_gap_that_was_the_end_of_the_side_says_so_without_the_run_out() -> None:
-    reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE)
+    playback_reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE)
 
-    await reporter.report(
+    await playback_reporter.report(
         TurntableTransition(TurntableState.PLAYING, TurntableState.SILENCE),
         TRACK_ALL_BUT_OVER_S,
     )
-    await reporter.report(
-        TurntableTransition(TurntableState.SILENCE, TurntableState.RUN_OUT_GROOVE),
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.SILENCE, TurntableState.RUN_OUT),
         205.0,
     )
 
@@ -140,9 +146,9 @@ LAST_TRACK_OF_RECORD = RELEASE.tracks[2]
 async def test_a_record_is_over_only_where_its_last_side_ran_out(
     track: Track | None, expected: bool
 ) -> None:
-    reporter, sink = await reporting_from(track)
+    playback_reporter, sink = await reporting_from(track)
 
-    await reporter.report(
+    await playback_reporter.report(
         TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
         TRACK_ALL_BUT_OVER_S,
     )
@@ -151,40 +157,42 @@ async def test_a_record_is_over_only_where_its_last_side_ran_out(
 
 
 async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> None:
-    events, sink = fakes.dispatcher_with_sink()
+    event_dispatcher, sink = fakes.dispatcher_with_sink()
     playhead = Playhead()
     playhead.seed(
         Readings(Reading(release=RELEASE, track=LAST_TRACK_OF_RECORD, similarity=0.9)),
-        IDENT,
+        IDENTIFICATION,
         now=0.0,
     )
-    reporter = PlaybackReporter(events, playhead, wall_clock=lambda: datetime.now(UTC))
-    await reporter.report(
+    playback_reporter = PlaybackReporter(
+        event_dispatcher, playhead, wall_clock=lambda: datetime.now(UTC)
+    )
+    await playback_reporter.report(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
-    await reporter.report(
+    await playback_reporter.report(
         TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.PLAYING), 0.0
     )
-    observed = reporter.observe(
+    stamped = playback_reporter.stamp(
         TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
         TRACK_ALL_BUT_OVER_S,
     )
 
     playhead.reset()
-    await reporter.emit(observed, TRACK_ALL_BUT_OVER_S)
+    await playback_reporter.emit(stamped, TRACK_ALL_BUT_OVER_S)
 
     assert record_ended(sink) is True
 
 
 async def test_the_needle_lifting_ends_playback_once_however_it_got_there() -> None:
-    reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE)
+    playback_reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE)
 
-    await reporter.report(
-        TurntableTransition(TurntableState.PLAYING, TurntableState.RUN_OUT_GROOVE),
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.RUN_OUT),
         TRACK_ALL_BUT_OVER_S,
     )
-    await reporter.report(
-        TurntableTransition(TurntableState.RUN_OUT_GROOVE, TurntableState.IDLE), 210.0
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.RUN_OUT, TurntableState.IDLE), 210.0
     )
 
     assert [kind for kind, _ in sink.sent] == ["track_ended", "playback_ended"]
@@ -196,9 +204,9 @@ def ended(sink: fakes.FakeSink) -> Ending:
 
 
 async def test_an_ending_says_which_record_and_side_it_was_of() -> None:
-    reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE)
+    playback_reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE)
 
-    await reporter.report(
+    await playback_reporter.report(
         TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
         TRACK_ALL_BUT_OVER_S,
     )
@@ -207,9 +215,9 @@ async def test_an_ending_says_which_record_and_side_it_was_of() -> None:
 
 
 async def test_a_finished_record_ends_as_the_record() -> None:
-    reporter, sink = await reporting_from(LAST_TRACK_OF_RECORD)
+    playback_reporter, sink = await reporting_from(LAST_TRACK_OF_RECORD)
 
-    await reporter.report(
+    await playback_reporter.report(
         TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
         TRACK_ALL_BUT_OVER_S,
     )
@@ -218,12 +226,12 @@ async def test_a_finished_record_ends_as_the_record() -> None:
 
 
 async def test_a_needle_lifted_mid_side_ends_as_a_lift() -> None:
-    reporter, sink = await reporting_from(FIRST_TRACK)
+    playback_reporter, sink = await reporting_from(FIRST_TRACK)
 
-    await reporter.report(
+    await playback_reporter.report(
         TurntableTransition(TurntableState.PLAYING, TurntableState.STOPPED), MID_TRACK_S
     )
-    await reporter.report(
+    await playback_reporter.report(
         TurntableTransition(TurntableState.STOPPED, TurntableState.IDLE),
         MID_TRACK_S + 8,
     )

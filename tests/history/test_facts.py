@@ -7,8 +7,8 @@ from now_spinning.history.facts import write
 from tests.facts.releases import release
 
 
-def _told(directory: Path) -> ToldFacts:
-    return read(directory).told
+def _told_facts(directory: Path) -> ToldFacts:
+    return read(directory).told_facts
 
 
 def _lines(directory: Path) -> list[str]:
@@ -45,16 +45,16 @@ def test_a_shape_told_about_a_record_is_read_back_against_that_record(
 ) -> None:
     a_fact(tmp_path, release_id=1, shape="reprise_ahead")
 
-    told = _told(tmp_path)
+    told_facts = _told_facts(tmp_path)
 
-    assert told.shape_told(1, "reprise_ahead") == AT
-    assert told.shape_told(2, "reprise_ahead") is None
+    assert told_facts.shape_told(1, "reprise_ahead") == AT
+    assert told_facts.shape_told(2, "reprise_ahead") is None
 
 
 def test_a_group_is_remembered_whatever_record_it_was_about(tmp_path: Path) -> None:
     a_fact(tmp_path, release_id=1, group="ahead")
 
-    assert _told(tmp_path).group_told("ahead") == AT
+    assert _told_facts(tmp_path).group_told("ahead") == AT
 
 
 def test_the_latest_telling_is_the_one_remembered(tmp_path: Path) -> None:
@@ -62,11 +62,11 @@ def test_the_latest_telling_is_the_one_remembered(tmp_path: Path) -> None:
     a_fact(tmp_path, at=AT)
     a_fact(tmp_path, at=later)
 
-    assert _told(tmp_path).shape_told(1, "reprise_ahead") == later
+    assert _told_facts(tmp_path).shape_told(1, "reprise_ahead") == later
 
 
 def test_a_history_holding_no_facts_remembers_none(tmp_path: Path) -> None:
-    assert _told(tmp_path).group_told("ahead") is None
+    assert _told_facts(tmp_path).group_told("ahead") is None
 
 
 def test_a_fact_line_names_the_record_the_way_every_line_does(tmp_path: Path) -> None:

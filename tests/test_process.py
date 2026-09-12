@@ -8,8 +8,8 @@ from tests import fakes
 
 async def test_stalled_source_aborts_the_loop_instead_of_reading_stale_audio() -> None:
     source = fakes.SilentSource(stalled=True)
-    album = fakes.album(source=source).album
-    process = Process(source, album, block_ms=Config().audio.block_ms)
+    album_session = fakes.album_session(audio_source=source).album_session
+    process = Process(source, album_session, block_ms=Config().audio.block_ms)
 
     with pytest.raises(AudioStalledError):
         await process.run()

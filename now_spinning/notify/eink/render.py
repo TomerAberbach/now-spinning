@@ -28,7 +28,7 @@ class FrameRenderer:
         config: EinkConfig,
         rng: random.Random | None = None,
     ):
-        self._typeset = Typesetter(width, height)
+        self._typesetter = Typesetter(width, height)
         self._config = config
         self._rng = rng or random.Random()
 
@@ -37,14 +37,16 @@ class FrameRenderer:
 
         gray = self._config.grayscale
         mode, paper = ("L", 255) if gray else ("1", 1)
-        image = Image.new(mode, (self._typeset.width, self._typeset.height), paper)
+        image = Image.new(
+            mode, (self._typesetter.width, self._typesetter.height), paper
+        )
         draw = ImageDraw.Draw(image)
         strip = None
         match screen:
             case CardScreen():
-                strip = draw_card(self._typeset, image, draw, screen)
+                strip = draw_card(self._typesetter, image, draw, screen)
             case StatusScreen():
-                draw_status(self._typeset, image, draw, screen, self._rng)
+                draw_status(self._typesetter, image, draw, screen, self._rng)
             case BlankScreen():
                 pass
         if gray:
@@ -61,6 +63,6 @@ def _quantize(image: Image) -> None:
 
 def _flatten(image: Image, strip: Strip) -> None:
     box = strip.crop(image.width)
-    region = image.crop(box)
-    flat = region.point([0 if v < MID_GRAY else 255 for v in range(256)])
-    image.paste(flat, box)
+    region_image = image.crop(box)
+    flat_image = region_image.point([0 if v < MID_GRAY else 255 for v in range(256)])
+    image.paste(flat_image, box)

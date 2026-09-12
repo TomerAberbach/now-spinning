@@ -41,8 +41,8 @@ on the way there. In an ordinary side each follows the one before it:
 | `type`             | What it means                                                                |
 | ------------------ | ---------------------------------------------------------------------------- |
 | `playback_started` | A needle went down. Nothing is known about the record yet.                   |
-| `track_started`    | A track began. Contains no context: at this point there is none.             |
-| `track_identified` | What the track is. Contains the context above.                               |
+| `track_started`    | A track began. Contains no track fields: at this point nothing is known.     |
+| `track_identified` | What the track is. Contains the fields above.                                |
 | `track_ended`      | A confirmed gap, or the run-out. `"side_ended": true` when the side is over. |
 | `playback_ended`   | The needle lifted, or the side ran out and nothing followed.                 |
 
@@ -65,13 +65,13 @@ grew to contain. A receiver keeping a play history must replace the track it
 recorded rather than append a new one.
 
 A `playback_ended` that finished the whole record contains
-`"record_ended": true`, and `play_next` where suggesting one is turned on:
+`"record_ended": true`, and `suggestion` where suggesting one is turned on:
 
 ```json
 {
   "type": "playback_ended",
   "record_ended": true,
-  "play_next": {
+  "suggestion": {
     "artist": "Chet Baker",
     "title": "Chet Baker Sings",
     "discogs_release_id": 2,
@@ -103,13 +103,13 @@ where offering one is turned on. A needle lifted mid-side includes none:
 
 `text` is the sentence itself, `shape` names the rule that wrote it, and `group`
 what it is about, so a receiver can tell one kind from another without parsing
-the sentence. Unlike `play_next` this rides on every ending rather than on the
+the sentence. Unlike `suggestion` this rides on every ending rather than on the
 record's last, because the side ahead is most of what there is to say and only a
 side that will be flipped has one. See [facts.md](./facts.md).
 
 ## Fields
 
-Only `track_identified` contains track context. Every other event is its `type`
+Only `track_identified` contains track fields. Every other event is its `type`
 alone, plus `side_ended`, `corrects`, `record_ended` or `fact` where they apply.
 
 `play_offset_ms` is how far into the track the playhead is, and runs past
@@ -126,9 +126,9 @@ the first event of a process.
 `occurred_at` is wall-clock UTC, taken when the event fired rather than when the
 POST went out.
 
-The payload contains ACR and Discogs metadata only. Streaming platform links and
-better artwork are the receiver's job, so the extra network calls stay off the
-Pi's loop.
+The payload contains the identifier's and Discogs' metadata only. Streaming
+platform links and better artwork are the receiver's job, so the extra network
+calls stay off the Pi's loop.
 
 ## Delivery
 
@@ -140,8 +140,8 @@ stalls the analysis loop.
 track resumes, the quiet passage was never a gap, and neither the ending nor the
 start after it is sent. If the gap is confirmed, the held events go out a few
 seconds late with their original `occurred_at`. An ending reached through the
-run-out groove is held longer still, because a last track's quiet fade can blip
-into the run-out and straight back out.
+run-out is held longer still, because a last track's quiet fade can blip into
+the run-out and straight back out.
 
 `side_ended` says the side ran out, not that playback stopped: it follows the
 playhead, and is true where the side's last track had reached its end. A needle

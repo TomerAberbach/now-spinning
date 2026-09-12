@@ -37,7 +37,7 @@ from now_spinning.journal.reader import lines
 state = 'idle'
 for line in lines(sys.argv[1]):
     if isinstance(line.entry, TurntableTransitioned):
-        state = line.entry.next
+        state = line.entry.to_state
 print(state)
 PY
 " 2>/dev/null || echo unknown)"

@@ -28,6 +28,6 @@ def test_a_contact_block_with_no_address_in_it_is_asked_nothing() -> None:
 
 
 def test_a_client_we_open_names_us_to_whoever_answers() -> None:
-    owned = OwnedClient.opened(timeout_s=5.0)
+    owned_client = OwnedClient.opened(timeout_s=5.0)
 
-    assert owned.client.headers["User-Agent"] == USER_AGENT
+    assert owned_client.client.headers["User-Agent"] == USER_AGENT

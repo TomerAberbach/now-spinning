@@ -79,12 +79,12 @@ class TruthIdentifier(Identifier):
         self.calls = 0
 
     def _answer(self, position: str) -> TruthIdentification | None:
-        recorded = self._example.reports_for(position)
+        truth_identifications = self._example.truth_identifications_for(position)
         asked = self._asked.get(position, 0)
         self._asked[position] = asked + 1
-        if not recorded:
+        if not truth_identifications:
             return None
-        return recorded[min(asked, len(recorded) - 1)]
+        return truth_identifications[min(asked, len(truth_identifications) - 1)]
 
     async def aclose(self) -> None:
         pass
@@ -104,36 +104,47 @@ class TruthIdentifier(Identifier):
         example = self._example
         if self.calls in self._scripted.no_match:
             return None
-        truth = playing_at(example.track_starts, captured_at)
-        if truth is None:
+        track_start = playing_at(example.track_starts, captured_at)
+        if track_start is None:
             return None
-        start, position = truth.t, truth.position
-        track = next(t for t in example.release.tracks if t.position == position)
-        answer = self._answer(position)
-        if answer is not None and not answer.matched:
+        start_t, position = track_start.t, track_start.position
+        track = next(
+            track for track in example.release.tracks if track.position == position
+        )
+        truth_identification = self._answer(position)
+        if truth_identification is not None and not truth_identification.matched:
             return None
         confidence = (
-            answer.confidence
-            if answer is not None and answer.confidence is not None
+            truth_identification.confidence
+            if truth_identification is not None
+            and truth_identification.confidence is not None
             else self._UNRECORDED_CONFIDENCE
         )
         return Identification(
-            title=(answer.title if answer and answer.title else track.title),
+            title=(
+                truth_identification.title
+                if truth_identification and truth_identification.title
+                else track.title
+            ),
             artist=example.release.artist,
-            album=(answer.album if answer and answer.album else example.release.title),
+            album=(
+                truth_identification.album
+                if truth_identification and truth_identification.album
+                else example.release.title
+            ),
             fingerprint_id=f"sim-{position}",
             duration_ms=(
-                answer.duration_ms
-                if answer and answer.duration_ms is not None
+                truth_identification.duration_ms
+                if truth_identification and truth_identification.duration_ms is not None
                 else track.duration_ms
             ),
-            play_offset_ms=int((captured_at - start) * 1000),
+            play_offset_ms=int((captured_at - start_t) * 1000),
             confidence=self._scripted.confidences.get(self.calls, confidence),
         )
 
 
-def _outcome(ident: Identification | None) -> IdentifyOutcome:
-    return Unrecognized() if ident is None else Recognized((ident,))
+def _outcome(identification: Identification | None) -> IdentifyOutcome:
+    return Unrecognized() if identification is None else Recognized((identification,))
 
 
 # Enough yields for an identification to go from submitted to settled, so an
@@ -170,7 +181,7 @@ async def drive(
     example: Example,
     make_sink: Callable[[Clock], _SinkT],
     *,
-    durations: DurationCache | None = None,
+    duration_cache: DurationCache | None = None,
     identify_latency_s: float = 0.0,
     scripted: Scripted | None = None,
 ) -> tuple[_SinkT, TruthIdentifier, TurntableState]:
@@ -211,15 +222,15 @@ async def drive(
 
     source = _LevelSource()
     config = Config()
-    base = InMemoryCollection([example.release])
+    in_memory_collection = InMemoryCollection([example.release])
     collection = (
-        base
-        if durations is None
+        in_memory_collection
+        if duration_cache is None
         else LiveCollection(
             [example.release],
             source=None,
-            store=None,
-            durations=durations,
+            release_cache=None,
+            duration_cache=duration_cache,
             config=config.discogs,
             wall_clock=utc_now,
         )
@@ -228,8 +239,8 @@ async def drive(
     def traced_level(block: Pcm, rate: int) -> float:
         return levels[_index()]
 
-    events = EventDispatcher([sink])
-    stack = build_album_session(
+    event_dispatcher = EventDispatcher([sink])
+    analysis_stack = build_album_session(
         config,
         build_turntable(
             config,
@@ -239,12 +250,14 @@ async def drive(
         ),
         collection,
         identifier,
-        events,
+        event_dispatcher,
     )
-    process = Process(source, stack.album, block_ms=config.audio.block_ms)
+    process = Process(
+        source, analysis_stack.album_session, block_ms=config.audio.block_ms
+    )
 
     with thread.on_the_calling_thread():
-        async with collection, events, process:
+        async with collection, event_dispatcher, process:
             for tick in range(len(levels)):
                 # A multiple rather than a running sum, which drifts and
                 # shifts rounded event times.
@@ -254,25 +267,25 @@ async def drive(
                 if source.finished:
                     break
 
-    return sink, identifier, stack.album.turntable_state
+    return sink, identifier, analysis_stack.album_session.turntable_state
 
 
 async def simulate(
     example: Example,
     *,
-    durations: DurationCache | None = None,
+    duration_cache: DurationCache | None = None,
     identify_latency_s: float = 0.0,
     scripted: Scripted | None = None,
 ) -> dict[str, Any]:
-    sink, identifier, state = await drive(
+    sink, identifier, turntable_state = await drive(
         example,
         CapturingSink,
-        durations=durations,
+        duration_cache=duration_cache,
         identify_latency_s=identify_latency_s,
         scripted=scripted,
     )
     return {
         "events": sink.events,
         "identify_calls": identifier.calls,
-        "final_state": state.value,
+        "final_state": turntable_state.value,
     }

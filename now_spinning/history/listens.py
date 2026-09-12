@@ -44,11 +44,15 @@ def write(directory: Path, listen: Listen) -> Path:
     return append(directory, _line(listen), at=listen.started_at)
 
 
-def correct(directory: Path, old: Listen, new: Listen) -> tuple[Path, bool]:
-    path = path_for(directory, old.started_at)
+def correct(
+    directory: Path, old_listen: Listen, new_listen: Listen
+) -> tuple[Path, bool]:
+    path = path_for(directory, old_listen.started_at)
     # The line is found by its text, so it must be spelled as it was
     # appended.
-    found = replace_line(path, json.dumps(_line(old)), json.dumps(_line(new)))
+    found = replace_line(
+        path, json.dumps(_line(old_listen)), json.dumps(_line(new_listen))
+    )
     return path, found
 
 
@@ -59,7 +63,7 @@ def _line(listen: Listen) -> dict[str, Any]:
         "kind": KIND,
         "started_at": stamp(listen.started_at),
         "ended_at": stamp(listen.ended_at),
-        "release": identity and release(identity),
+        "release": identity and release_document(identity),
         "track": identity
         and {
             "side": identity.side,
@@ -76,5 +80,5 @@ def _line(listen: Listen) -> dict[str, Any]:
     }
 
 
-def release(identity: Identity) -> dict[str, Any]:
+def release_document(identity: Identity) -> dict[str, Any]:
     return release_field(identity.release_id, identity.artist, identity.release_title)

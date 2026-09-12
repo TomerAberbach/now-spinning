@@ -25,7 +25,6 @@ from now_spinning.audio.clips import Clip, ClipMeasurement, build_clip
 from now_spinning.audio.source import AudioSource
 from now_spinning.collection.collection import (
     InMemoryCollection,
-    Matches,
     Query,
     Reading,
 )
@@ -148,15 +147,15 @@ class FakeSource(AudioSource):
 
 
 class BufferSource(FakeSource):
-    def __init__(self, mono: Pcm, sample_rate: int = 44_100):
-        self._mono = mono
+    def __init__(self, mono_pcm: Pcm, sample_rate: int = 44_100):
+        self._mono_pcm = mono_pcm
         self.sample_rate = sample_rate
 
     def read_seconds(self, seconds: float) -> Pcm:
-        return self._mono
+        return self._mono_pcm
 
     def read_latest(self, frames: int) -> Pcm:
-        return self._mono[:frames]
+        return self._mono_pcm[:frames]
 
 
 class ClipLoggingSource(FakeSource):
@@ -202,12 +201,12 @@ class ScriptedTurntable(Turntable):
         self._queued.append(TurntableTransition(before, after, music_since))
 
     def step(
-        self, now: float, *, expect: SideExpectation | None = None
+        self, now: float, *, side_expectation: SideExpectation | None = None
     ) -> TurntableTransition | None:
         if not self._queued:
             return None
         transition = self._queued.popleft()
-        self.state = transition.next
+        self.state = transition.to_state
         return transition
 
     def clip(self, seconds: float) -> Clip:
@@ -228,11 +227,13 @@ class ScriptedTurntable(Turntable):
 
 
 class FakeIdentifier(Identifier):
-    def __init__(self, ident: Identification | None):
-        self.ident = ident
+    def __init__(self, identification: Identification | None):
+        self.identification = identification
 
     async def identify(self, wav: bytes, /) -> IdentifyOutcome:
-        return Unrecognized() if self.ident is None else Recognized((self.ident,))
+        if self.identification is None:
+            return Unrecognized()
+        return Recognized((self.identification,))
 
     async def aclose(self) -> None:
         pass
@@ -259,10 +260,10 @@ def acr_client_against(
     payload: dict[str, Any],
 ) -> tuple[AcrCloudIdentifier, FakeAcrEndpoint]:
     endpoint = FakeAcrEndpoint(payload)
-    client = AcrCloudIdentifier(
+    identifier = AcrCloudIdentifier(
         IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
     )
-    return client, endpoint
+    return identifier, endpoint
 
 
 OBSERVED_AT = datetime(2026, 1, 1, tzinfo=UTC)
@@ -271,14 +272,14 @@ OBSERVED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 class FakeCollection(InMemoryCollection):
     def __init__(
         self,
-        match: Reading | None,
-        durations: DurationCache | None = None,
+        reading: Reading | None,
+        duration_cache: DurationCache | None = None,
         *,
         accepts_requests: bool = True,
     ):
         super().__init__([])
-        self.answer: Matches = () if match is None else (match,)
-        self._durations = durations
+        self.readings: tuple[Reading, ...] = () if reading is None else (reading,)
+        self._duration_cache = duration_cache
         self.requests = 0
         self._accepts_requests = accepts_requests
         self._generation = 0
@@ -287,14 +288,14 @@ class FakeCollection(InMemoryCollection):
     def generation(self) -> int:
         return self._generation
 
-    def match(
+    def find(
         self,
         query: Query,
         threshold: float,
         *,
-        prefer: TrackRef | None = None,
-    ) -> Matches:
-        return self.answer
+        preferred_track_ref: TrackRef | None = None,
+    ) -> tuple[Reading, ...]:
+        return self.readings
 
     def request_additions(self) -> int | None:
         self.requests += 1
@@ -303,65 +304,67 @@ class FakeCollection(InMemoryCollection):
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
     ) -> None:
-        if self._durations is not None:
-            self._durations.record(release_id, position, observed_ms, at=OBSERVED_AT)
+        if self._duration_cache is not None:
+            self._duration_cache.record(
+                release_id, position, observed_ms, at=OBSERVED_AT
+            )
 
 
 @dataclass
 class AlbumSessionUnderTest:
-    album: AlbumSession
-    machine: ScriptedTurntable
+    album_session: AlbumSession
+    turntable: ScriptedTurntable
     playhead: Playhead
-    identify: IdentifyScheduler
-    held: HeldIdentification
-    generation: SessionGeneration
+    identify_scheduler: IdentifyScheduler
+    held_identification: HeldIdentification
+    session_generation: SessionGeneration
     collection: FakeCollection
     identifier: FakeIdentifier
-    source: AudioSource
-    events: EventDispatcher
+    audio_source: AudioSource
+    event_dispatcher: EventDispatcher
     sink: FakeSink
     config: Config
 
 
-def album(
+def album_session(
     *,
-    match: Reading | None = None,
-    ident: Identification | None = None,
+    reading: Reading | None = None,
+    identification: Identification | None = None,
     collection: FakeCollection | None = None,
     identifier: FakeIdentifier | None = None,
-    source: AudioSource | None = None,
-    durations: DurationCache | None = None,
-    events: EventDispatcher | None = None,
+    audio_source: AudioSource | None = None,
+    duration_cache: DurationCache | None = None,
+    event_dispatcher: EventDispatcher | None = None,
     sink: FakeSink | None = None,
     wall_clock: Callable[[], datetime] | None = None,
 ) -> AlbumSessionUnderTest:
-    if events is None:
-        events, sink = dispatcher_with_sink()
+    if event_dispatcher is None:
+        event_dispatcher, sink = dispatcher_with_sink()
     assert sink is not None
     config = Config()
-    collection = collection or FakeCollection(match, durations)
-    identifier = identifier or FakeIdentifier(ident)
-    source = source or FakeSource()
-    machine = ScriptedTurntable(source=source)
-    stack = build_album_session(
+    collection = collection or FakeCollection(reading, duration_cache)
+    identifier = identifier or FakeIdentifier(identification)
+    audio_source = audio_source or FakeSource()
+    turntable = ScriptedTurntable(source=audio_source)
+    analysis_stack = build_album_session(
         config,
-        machine,
+        turntable,
         collection,
         identifier,
-        events,
+        event_dispatcher,
         **({} if wall_clock is None else {"wall_clock": wall_clock}),
     )
     return AlbumSessionUnderTest(
-        album=stack.album,
-        machine=machine,
-        playhead=stack.playhead,
-        identify=stack.identify,
-        held=stack.held,
-        generation=stack.generation,
+        album_session=analysis_stack.album_session,
+        turntable=turntable,
+        playhead=analysis_stack.playhead,
+        identify_scheduler=analysis_stack.identify_scheduler,
+        held_identification=analysis_stack.held_identification,
+        session_generation=analysis_stack.session_generation,
         collection=collection,
         identifier=identifier,
-        source=source,
-        events=events,
+        audio_source=audio_source,
+        event_dispatcher=event_dispatcher,
         sink=sink,
         config=config,
     )

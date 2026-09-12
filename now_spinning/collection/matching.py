@@ -3,7 +3,6 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import TypeAlias
 
 from .release import Release, Track, TrackRef
 from .titles import Title, normalize, parsed_title, ratio, title_similarity
@@ -32,19 +31,16 @@ class Reading:
     dropped_qualifier: bool = False
 
 
-Matches: TypeAlias = tuple[Reading, ...]
-
-
 @dataclass(frozen=True)
 class Readings:
     likeliest: Reading
     alternatives: tuple[Reading, ...] = ()
 
     @classmethod
-    def of(cls, matches: Matches) -> Readings | None:
-        if not matches:
+    def of(cls, readings: tuple[Reading, ...]) -> Readings | None:
+        if not readings:
             return None
-        return cls(likeliest=matches[0], alternatives=matches[1:])
+        return cls(likeliest=readings[0], alternatives=readings[1:])
 
     @property
     def all(self) -> tuple[Reading, ...]:
@@ -85,23 +81,35 @@ def find(
     query: Query,
     threshold: float,
     *,
-    prefer: TrackRef | None = None,
-) -> Matches:
+    preferred_track_ref: TrackRef | None = None,
+) -> tuple[Reading, ...]:
     """One reading per release, likeliest first. Title similarity admits a
-    track, then artist agreement, duration agreement, ``prefer`` and tracklist
-    position rank it. Empty where nothing clears ``threshold``. The query's
-    trailing qualifier is dropped only after the full title matched nothing.
+    track, then artist agreement, duration agreement, ``preferred_track_ref``
+    and tracklist position rank it. Empty where nothing clears ``threshold``.
+    The query's trailing qualifier is dropped only after the full title matched
+    nothing.
     """
     artist_q = normalize(query.artist)
     title = Title.parse(query.title)
-    best = _best(releases, title.queries(), artist_q, query, threshold, prefer)
-    if best:
-        return best
+    best_readings = _best(
+        releases, title.queries(), artist_q, query, threshold, preferred_track_ref
+    )
+    if best_readings:
+        return best_readings
     unqualified = title.unqualified()
     if unqualified is None:
         return ()
-    relaxed = _best(releases, unqualified.queries(), artist_q, query, threshold, prefer)
-    return tuple(replace(match, dropped_qualifier=True) for match in relaxed)
+    relaxed_readings = _best(
+        releases,
+        unqualified.queries(),
+        artist_q,
+        query,
+        threshold,
+        preferred_track_ref,
+    )
+    return tuple(
+        replace(reading, dropped_qualifier=True) for reading in relaxed_readings
+    )
 
 
 def _best(
@@ -110,13 +118,13 @@ def _best(
     artist_q: str,
     query: Query,
     threshold: float,
-    prefer: TrackRef | None,
-) -> Matches:
-    scored: list[Reading] = []
+    preferred_track_ref: TrackRef | None,
+) -> tuple[Reading, ...]:
+    scored_readings: list[Reading] = []
     for release in releases:
         release_sim = _artist_similarity(artist_q, normalize(release.artist))
         for track in release.tracks:
-            scored.append(
+            scored_readings.append(
                 Reading(
                     release=release,
                     track=track,
@@ -124,61 +132,79 @@ def _best(
                     artist_similarity=_credit_similarity(artist_q, track, release_sim),
                 )
             )
-    if not scored:
+    if not scored_readings:
         return ()
-    best_score = max(match.similarity for match in scored)
+    best_score = max(reading.similarity for reading in scored_readings)
     if best_score < threshold:
         return ()
-    contenders = [m for m in scored if m.similarity >= best_score - 1e-6]
-    return _break_tie(contenders, query, prefer)
+    best_readings = [
+        reading
+        for reading in scored_readings
+        if reading.similarity >= best_score - 1e-6
+    ]
+    return _break_tie(best_readings, query, preferred_track_ref)
 
 
 def _break_tie(
-    contenders: list[Reading],
+    readings: list[Reading],
     query: Query,
-    prefer: TrackRef | None,
-) -> Matches:
-    """Artist and duration rule matches out, being evidence about the
-    recording. ``prefer`` and position only order what is left, because a prior
-    that is wrong this once must not remove the answer the next identification
-    can settle on."""
-    best_artist = max(m.artist_similarity for m in contenders)
-    matches = [m for m in contenders if m.artist_similarity >= best_artist - 1e-6]
-    return _ranked(matches, query, prefer)
+    preferred_track_ref: TrackRef | None,
+) -> tuple[Reading, ...]:
+    """Artist and duration rule readings out, being evidence about the
+    recording. ``preferred_track_ref`` and position only order what is left,
+    because a prior that is wrong this once must not remove the answer the next
+    identification can settle on."""
+    best_artist = max(reading.artist_similarity for reading in readings)
+    credited_readings = [
+        reading
+        for reading in readings
+        if reading.artist_similarity >= best_artist - 1e-6
+    ]
+    return _ranked(credited_readings, query, preferred_track_ref)
 
 
-def _position_key(match: Reading) -> tuple[str, int]:
-    return (match.track.side, match.track.index)
+def _position_key(reading: Reading) -> tuple[str, int]:
+    return (reading.track.side, reading.track.index)
 
 
 def _ranked(
-    contenders: list[Reading],
+    readings: list[Reading],
     query: Query,
-    prefer: TrackRef | None,
-) -> Matches:
+    preferred_track_ref: TrackRef | None,
+) -> tuple[Reading, ...]:
     duration_ms = query.duration_ms
     # A blank duration is unmeasured rather than distant, so a duration ranks
-    # only where every contender has one.
-    timed = [(m, d) for m in contenders if (d := m.track.duration_ms) is not None]
-    if duration_ms and len(timed) == len(contenders):
+    # only where every reading has one.
+    timed = [
+        (reading, track_ms)
+        for reading in readings
+        if (track_ms := reading.track.duration_ms) is not None
+    ]
+    if duration_ms and len(timed) == len(readings):
         close = [
-            (m, d) for m, d in timed if abs(d - duration_ms) <= _DURATION_AGREEMENT_MS
+            (reading, track_ms)
+            for reading, track_ms in timed
+            if abs(track_ms - duration_ms) <= _DURATION_AGREEMENT_MS
         ]
         if close:
             by_duration = sorted(close, key=lambda pair: abs(pair[1] - duration_ms))
-            return tuple(match for match, _ in by_duration)
-    ordered = sorted(contenders, key=_position_key)
-    if prefer is not None:
-        ordered.sort(key=lambda match: match.release.ref(match.track) != prefer)
-    return _one_per_release(ordered)
+            return tuple(reading for reading, _ in by_duration)
+    ordered_readings = sorted(readings, key=_position_key)
+    if preferred_track_ref is not None:
+        ordered_readings.sort(
+            key=lambda reading: (
+                reading.release.ref(reading.track) != preferred_track_ref
+            )
+        )
+    return _one_per_release(ordered_readings)
 
 
-def _one_per_release(ordered: list[Reading]) -> Matches:
-    seen: set[int] = set()
+def _one_per_release(ordered_readings: list[Reading]) -> tuple[Reading, ...]:
+    seen_release_ids: set[int] = set()
     readings: list[Reading] = []
-    for match in ordered:
-        if match.release.discogs_id in seen:
+    for reading in ordered_readings:
+        if reading.release.discogs_id in seen_release_ids:
             continue
-        seen.add(match.release.discogs_id)
-        readings.append(match)
+        seen_release_ids.add(reading.release.discogs_id)
+        readings.append(reading)
     return tuple(readings)

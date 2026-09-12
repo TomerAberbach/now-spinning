@@ -24,11 +24,11 @@ async def test_the_artist_is_taken_from_the_document_without_its_suffix(
     listed: str, artist: str
 ) -> None:
     document = release_document(1, "AlbumSession") | {"artists": [{"name": listed}]}
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]}, releases={1: document}
     )
 
-    releases = await fetch_all(fake)
+    releases = await fetch_all(discogs)
 
     assert [release.artist for release in releases] == [artist]
 
@@ -49,24 +49,24 @@ async def test_how_discogs_files_the_record_comes_back_with_it(
     filing: dict[str, Any], genres: tuple[str, ...], styles: tuple[str, ...]
 ) -> None:
     document = release_document(1, "AlbumSession") | filing
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]}, releases={1: document}
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
     assert release.genres == genres
     assert release.styles == styles
 
 
 async def test_when_a_record_was_shelved_comes_from_the_listing_in_utc() -> None:
-    listed = listing_entry(1) | {"date_added": "2025-12-31T09:54:39-08:00"}
-    fake = FakeDiscogs(
-        collections={"tomer": [listed]},
+    listing_document = listing_entry(1) | {"date_added": "2025-12-31T09:54:39-08:00"}
+    discogs = FakeDiscogs(
+        collections={"tomer": [listing_document]},
         releases={1: release_document(1, "AlbumSession")},
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
     assert release.date_added == "2025-12-31T17:54:39+00:00"
 
@@ -79,19 +79,19 @@ async def test_when_a_record_was_shelved_comes_from_the_listing_in_utc() -> None
 async def test_an_unrated_record_is_rated_nothing_rather_than_zero(
     listed: Any, rating: int | None
 ) -> None:
-    entry = listing_entry(1) | {"rating": listed}
-    fake = FakeDiscogs(
-        collections={"tomer": [entry]},
+    listing_document = listing_entry(1) | {"rating": listed}
+    discogs = FakeDiscogs(
+        collections={"tomer": [listing_document]},
         releases={1: release_document(1, "AlbumSession")},
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
     assert release.rating == rating
 
 
 async def test_a_cd_pressing_of_the_same_album_is_left_out_unfetched() -> None:
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1), listing_entry(2, format_name="CD")]},
         releases={
             1: release_document(1, "Vinyl one"),
@@ -99,59 +99,59 @@ async def test_a_cd_pressing_of_the_same_album_is_left_out_unfetched() -> None:
         },
     )
 
-    releases = await fetch_all(fake)
+    releases = await fetch_all(discogs)
 
     assert [release.title for release in releases] == ["Vinyl one"]
-    assert fake.releases_fetched == [1]
+    assert discogs.releases_fetched == [1]
 
 
 async def test_the_year_a_pressing_was_made_comes_back_with_it() -> None:
     document = release_document(1, "AlbumSession") | {"year": 1978, "country": "US"}
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]}, releases={1: document}
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
     assert (release.year, release.country) == (1978, "US")
 
 
 async def test_a_reissue_carries_the_year_the_recording_came_out() -> None:
     document = release_document(1, "AlbumSession") | {"year": 2023, "master_id": 55}
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]},
         releases={1: document},
         masters={55: {"id": 55, "year": 1956}},
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
     assert (release.original_year, release.year) == (1956, 2023)
 
 
 async def test_an_original_pressing_carries_no_second_year() -> None:
     document = release_document(1, "AlbumSession") | {"year": 1977, "master_id": 55}
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]},
         releases={1: document},
         masters={55: {"id": 55, "year": 1977}},
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
     assert release.original_year is None
 
 
 async def test_a_release_belonging_to_no_master_is_not_asked_about_one() -> None:
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]},
         releases={1: release_document(1, "AlbumSession")},
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
     assert release.original_year is None
-    assert not [path for path in fake.paths if path.startswith("/masters/")]
+    assert not [path for path in discogs.paths if path.startswith("/masters/")]
 
 
 async def test_the_plant_and_the_studio_come_back_with_the_record() -> None:
@@ -165,27 +165,31 @@ async def test_the_plant_and_the_studio_come_back_with_the_record() -> None:
             {"id": 9, "name": "Sound City", "entity_type_name": "Recorded At"},
         ]
     }
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]}, releases={1: document}
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
-    assert [c.name for c in release.made_by("Pressed By")] == ["United Record Pressing"]
-    assert [c.name for c in release.made_by("Recorded At")] == ["Sound City"]
+    assert [company.name for company in release.made_by("Pressed By")] == [
+        "United Record Pressing"
+    ]
+    assert [company.name for company in release.made_by("Recorded At")] == [
+        "Sound City"
+    ]
 
 
 async def test_someone_credited_for_several_things_is_credited_once_each() -> None:
     document = release_document(1, "AlbumSession") | {
         "extraartists": [{"name": "Paul McCartney", "role": "Bass, Vocals"}]
     }
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]}, releases={1: document}
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
-    assert [(c.name, c.role) for c in release.credits] == [
+    assert [(credit.name, credit.role) for credit in release.credits] == [
         ("Paul McCartney", "Bass"),
         ("Paul McCartney", "Vocals"),
     ]
@@ -195,13 +199,15 @@ async def test_a_player_the_sleeve_does_not_name_is_marked_as_uncredited() -> No
     document = release_document(1, "AlbumSession") | {
         "extraartists": [{"name": "George Martin", "role": "Organ [Uncredited]"}]
     }
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]}, releases={1: document}
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
-    assert [(c.role, c.uncredited) for c in release.credits] == [("Organ", True)]
+    assert [(credit.role, credit.uncredited) for credit in release.credits] == [
+        ("Organ", True)
+    ]
 
 
 async def test_a_track_carries_the_people_credited_on_it_alone() -> None:
@@ -215,13 +221,13 @@ async def test_a_track_carries_the_people_credited_on_it_alone() -> None:
             }
         ]
     }
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]}, releases={1: document}
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
-    assert [(c.name, c.role) for c in release.tracks[0].credits] == [
+    assert [(credit.name, credit.role) for credit in release.tracks[0].credits] == [
         ("Billy Preston", "Organ")
     ]
 
@@ -230,13 +236,13 @@ async def test_a_credited_name_loses_its_same_name_suffix_like_an_artist() -> No
     document = release_document(1, "AlbumSession") | {
         "extraartists": [{"name": "Mick Jones (2)", "role": "Guitar"}]
     }
-    fake = FakeDiscogs(
+    discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]}, releases={1: document}
     )
 
-    (release,) = await fetch_all(fake)
+    (release,) = await fetch_all(discogs)
 
-    assert [c.name for c in release.credits] == ["Mick Jones"]
+    assert [credit.name for credit in release.credits] == ["Mick Jones"]
 
 
 def release_with_tracklist(tracklist: list[dict[str, Any]]) -> Release:
@@ -276,9 +282,9 @@ def test_a_tracklist_keeps_its_tracks_and_drops_its_headings() -> None:
         ]
     )
 
-    assert [(t.position, t.side, t.title) for t in release.tracks] == [
+    assert [(track.position, track.side, track.title) for track in release.tracks] == [
         ("A1", "A", "Opener"),
         ("A2", "A", "Second"),
         ("B1", "B", "Flip"),
     ]
-    assert [t.index for t in release.tracks] == [1, 2, 3]
+    assert [track.index for track in release.tracks] == [1, 2, 3]

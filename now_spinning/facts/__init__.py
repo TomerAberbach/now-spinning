@@ -26,37 +26,37 @@ REPEAT_AFTER = timedelta(days=180)
 def rank(
     context: FactContext,
     *,
-    told: ToldFacts | None = None,
+    told_facts: ToldFacts | None = None,
     catalog: tuple[FactShape, ...] = CATALOG,
 ) -> list[Fact]:
-    said = told or ToldFacts({}, {})
+    told_facts = told_facts or ToldFacts({}, {})
     rarity = {shape.id: shape.rarity for shape in catalog}
     facts = [fact for shape in catalog if (fact := shape(context)) is not None]
     return sorted(
-        facts, key=lambda fact: _order(fact, context, said, rarity[fact.shape])
+        facts, key=lambda fact: _order(fact, context, told_facts, rarity[fact.shape])
     )
 
 
 def _order(
-    fact: Fact, context: FactContext, told: ToldFacts, rarity: float
+    fact: Fact, context: FactContext, told_facts: ToldFacts, rarity: float
 ) -> tuple[object, ...]:
     return (
-        _said_before(fact, context, told),
-        _group_used(fact, told),
+        _told_before(fact, context, told_facts),
+        _group_used(fact, told_facts),
         -rarity,
         fact.shape,
     )
 
 
-def _said_before(fact: Fact, context: FactContext, told: ToldFacts) -> bool:
-    said = told.shape_told(context.release.discogs_id, fact.shape)
-    if said is None or context.now is None:
+def _told_before(fact: Fact, context: FactContext, told_facts: ToldFacts) -> bool:
+    told_at = told_facts.shape_told(context.release.discogs_id, fact.shape)
+    if told_at is None or context.now is None:
         return False
-    return context.now - said < REPEAT_AFTER
+    return context.now - told_at < REPEAT_AFTER
 
 
-def _group_used(fact: Fact, told: ToldFacts) -> datetime:
-    return told.group_told(fact.group) or datetime.min.replace(tzinfo=UTC)
+def _group_used(fact: Fact, told_facts: ToldFacts) -> datetime:
+    return told_facts.group_told(fact.group) or datetime.min.replace(tzinfo=UTC)
 
 
 __all__ = [

@@ -9,6 +9,7 @@ from now_spinning.analyze.identify_scheduler import (
     IdentifyScheduler,
     PendingIdentify,
     Retrying,
+    ScheduleReason,
     Unidentified,
 )
 from now_spinning.analyze.resolve import Resolution
@@ -27,7 +28,7 @@ from now_spinning.identify.identification import (
 )
 from tests.fakes import clip_of
 
-IDENT = Identification(
+IDENTIFICATION = Identification(
     title="One",
     artist="Artist",
     album="AlbumSession",
@@ -39,32 +40,34 @@ IDENT = Identification(
 
 
 class _Identifier(Identifier):
-    def __init__(self, ident: Identification | None = IDENT):
-        self._ident = ident
+    def __init__(self, identification: Identification | None = IDENTIFICATION):
+        self._identification = identification
         self.calls = 0
 
     async def identify(self, wav: bytes, /) -> IdentifyOutcome:
         self.calls += 1
-        return Unrecognized() if self._ident is None else Recognized((self._ident,))
+        if self._identification is None:
+            return Unrecognized()
+        return Recognized((self._identification,))
 
     async def aclose(self) -> None:
         pass
 
 
-def scheduler(
+def build_scheduler(
     identifier: _Identifier | None = None,
     *,
-    match: Reading | None = None,
-    generation: SessionGeneration | None = None,
+    reading: Reading | None = None,
+    session_generation: SessionGeneration | None = None,
 ) -> IdentifyScheduler:
     async def resolve(
-        idents: Sequence[Identification], prefer: TrackRef | None
+        identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
     ) -> Resolution | None:
-        if match is None:
+        if reading is None:
             return None
-        return Resolution(identification=idents[0], readings=Readings(match))
+        return Resolution(identification=identifications[0], readings=Readings(reading))
 
-    def clip(seconds: float) -> Clip:
+    def make_clip(seconds: float) -> Clip:
         return clip_of()
 
     config = Config()
@@ -72,90 +75,96 @@ def scheduler(
         config.audio,
         config.identify,
         identifier or _Identifier(),
-        clip=clip,
+        make_clip=make_clip,
         resolve=resolve,
-        generation=generation or SessionGeneration(),
+        session_generation=session_generation or SessionGeneration(),
     )
 
 
-def recognized(sched: IdentifyScheduler) -> Identified:
-    answer = sched.take()
+def recognized(scheduler: IdentifyScheduler) -> Identified:
+    answer = scheduler.take()
     assert isinstance(answer, Identified)
     return answer
 
 
-def scheduled(sched: IdentifyScheduler) -> PendingIdentify:
-    assert sched.pending is not None
-    return sched.pending
+def scheduled(scheduler: IdentifyScheduler) -> PendingIdentify:
+    assert scheduler.pending_identify is not None
+    return scheduler.pending_identify
 
 
-async def settle(sched: IdentifyScheduler) -> None:
-    await sched.wait_for_answer()
+async def settle(scheduler: IdentifyScheduler) -> None:
+    await scheduler.wait_for_answer()
 
 
 async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
-    sched = scheduler()
-    await sched.submit(100.0, prefer=None)
-    await settle(sched)
+    scheduler = build_scheduler()
+    await scheduler.submit(100.0, preferred_track_ref=None)
+    await settle(scheduler)
 
-    answer = recognized(sched)
+    answer = recognized(scheduler)
     assert answer.captured_at == 100.0
-    assert answer.ident is IDENT
+    assert answer.identification is IDENTIFICATION
 
 
 async def test_the_anchor_backs_off_the_clip_the_identifier_left_unmatched() -> None:
     matched_to_ms = 9_500
-    sched = scheduler(_Identifier(replace(IDENT, sample_end_ms=matched_to_ms)))
-    await sched.submit(100.0, prefer=None)
-    await settle(sched)
+    scheduler = build_scheduler(
+        _Identifier(replace(IDENTIFICATION, sample_end_ms=matched_to_ms))
+    )
+    await scheduler.submit(100.0, preferred_track_ref=None)
+    await settle(scheduler)
 
-    answer = recognized(sched)
+    answer = recognized(scheduler)
     assert answer.clip_s == 12.0
     assert answer.measured_at() == 97.5
 
 
 async def test_the_clip_ends_the_anchor_when_the_matched_region_is_unknown() -> None:
-    sched = scheduler(_Identifier(replace(IDENT, sample_end_ms=None)))
-    await sched.submit(100.0, prefer=None)
-    await settle(sched)
+    scheduler = build_scheduler(
+        _Identifier(replace(IDENTIFICATION, sample_end_ms=None))
+    )
+    await scheduler.submit(100.0, preferred_track_ref=None)
+    await settle(scheduler)
 
-    answer = recognized(sched)
+    answer = recognized(scheduler)
     assert answer.measured_at() == 100.0
 
 
 async def test_a_retry_over_the_whole_ring_anchors_where_the_match_ended() -> None:
     matched_to_ms = 9_500
-    sched = scheduler(_Identifier(replace(IDENT, sample_end_ms=matched_to_ms)))
-    await sched.submit(100.0, prefer=None, attempt=1)
-    await settle(sched)
+    scheduler = build_scheduler(
+        _Identifier(replace(IDENTIFICATION, sample_end_ms=matched_to_ms))
+    )
+    await scheduler.submit(100.0, preferred_track_ref=None, attempt=1)
+    await settle(scheduler)
 
-    answer = recognized(sched)
+    answer = recognized(scheduler)
     assert answer.clip_s == Config().audio.ring_s
     assert answer.measured_at() == 100.0 - (20.0 - 9.5)
 
 
 async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:
-    generation = SessionGeneration()
-    sched = scheduler(generation=generation)
-    await sched.submit(100.0, prefer=None)
-    await settle(sched)
+    session_generation = SessionGeneration()
+    scheduler = build_scheduler(session_generation=session_generation)
+    await scheduler.submit(100.0, preferred_track_ref=None)
+    await settle(scheduler)
 
-    generation.bump()
+    session_generation.bump()
 
-    assert sched.take() is None
+    assert scheduler.take() is None
 
 
 async def test_an_answer_about_a_replaced_belief_still_costs_its_call() -> None:
-    generation = SessionGeneration()
-    sched = scheduler(generation=generation)
-    sched.schedule(0.0, "needle_down")
-    await sched.submit(12.0, prefer=None)
-    await settle(sched)
+    session_generation = SessionGeneration()
+    scheduler = build_scheduler(session_generation=session_generation)
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await scheduler.submit(12.0, preferred_track_ref=None)
+    await settle(scheduler)
 
-    generation.bump()
-    assert sched.take() is None
+    session_generation.bump()
+    assert scheduler.take() is None
 
-    assert scheduled(sched).attempts == 1
+    assert scheduled(scheduler).attempts == 1
 
 
 async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
@@ -163,73 +172,73 @@ async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
         async def identify(self, wav: bytes, /) -> IdentifyOutcome:
             raise RuntimeError("boom")
 
-    sched = scheduler(_Exploding())
-    sched.schedule(0.0, "needle_down")
-    await sched.submit(12.0, prefer=None)
-    await settle(sched)
+    scheduler = build_scheduler(_Exploding())
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await scheduler.submit(12.0, preferred_track_ref=None)
+    await settle(scheduler)
 
-    answer = sched.take()
+    answer = scheduler.take()
 
     assert isinstance(answer, Unidentified)
     assert isinstance(answer.outcome, Unreachable)
 
 
 async def test_nothing_comes_back_before_the_call_does() -> None:
-    sched = scheduler()
-    await sched.submit(0.0, prefer=None)
+    scheduler = build_scheduler()
+    await scheduler.submit(0.0, preferred_track_ref=None)
 
-    assert sched.take() is None
-    await settle(sched)
-    assert sched.take() is not None
+    assert scheduler.take() is None
+    await settle(scheduler)
+    assert scheduler.take() is not None
 
 
 async def test_a_rejected_answer_keeps_the_attempts_moving() -> None:
-    sched = scheduler()
-    sched.schedule(0.0, "needle_down")
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
-    outcome = sched.rejected(now=20.0)
+    rejection = scheduler.rejected(now=20.0)
 
-    assert outcome == Retrying(attempts=1, due=scheduled(sched).due)
-    assert scheduled(sched).due > 20.0
+    assert rejection == Retrying(attempts=1, due=scheduled(scheduler).due)
+    assert scheduled(scheduler).due > 20.0
 
 
 async def test_using_every_attempt_gives_up() -> None:
-    sched = scheduler()
-    sched.schedule(0.0, "needle_down")
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     spent = Config().identify.max_attempts
     for _ in range(spent - 1):
-        sched.rejected(now=20.0)
+        scheduler.rejected(now=20.0)
 
-    assert sched.rejected(now=20.0) == GaveUp(attempts=spent)
-    assert sched.pending is None
+    assert scheduler.rejected(now=20.0) == GaveUp(attempts=spent)
+    assert scheduler.pending_identify is None
 
 
 async def test_a_rejection_with_nothing_waiting_says_so() -> None:
-    sched = scheduler()
+    scheduler = build_scheduler()
 
-    assert sched.rejected(now=20.0) is None
+    assert scheduler.rejected(now=20.0) is None
 
 
 async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
-    sched = scheduler()
-    sched.schedule(0.0, "needle_down")
-    sched.rejected(now=10.0)
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    scheduler.rejected(now=10.0)
 
-    interrupted = sched.interrupt("gap")
-    assert sched.pending is None
+    interrupted_identify = scheduler.interrupt(ScheduleReason.GAP)
+    assert scheduler.pending_identify is None
 
-    assert interrupted is not None
-    sched.resume(50.0, interrupted)
-    assert scheduled(sched).attempts == 1
-    assert scheduled(sched).due == 50.0 + Config().audio.clip_s
+    assert interrupted_identify is not None
+    scheduler.resume(50.0, interrupted_identify)
+    assert scheduled(scheduler).attempts == 1
+    assert scheduled(scheduler).due == 50.0 + Config().audio.clip_s
 
 
 async def test_an_interrupted_call_counts_its_attempt() -> None:
-    sched = scheduler()
-    sched.schedule(0.0, "needle_down")
-    await sched.submit(12.0, prefer=None)
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await scheduler.submit(12.0, preferred_track_ref=None)
 
-    interrupted = sched.interrupt("gap")
+    interrupted_identify = scheduler.interrupt(ScheduleReason.GAP)
 
-    assert interrupted is not None
-    assert interrupted.attempts == 1
+    assert interrupted_identify is not None
+    assert interrupted_identify.attempts == 1

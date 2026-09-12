@@ -66,10 +66,10 @@ def a_sink(tmp_path: Path) -> HistorySink:
 
 
 def lines(tmp_path: Path) -> list[dict[str, Any]]:
-    written = sorted((tmp_path / "history").glob("*.jsonl"))
+    appended = sorted((tmp_path / "history").glob("*.jsonl"))
     return [
         json.loads(line)
-        for path in written
+        for path in appended
         for line in path.read_text(encoding="utf-8").splitlines()
     ]
 
@@ -87,10 +87,10 @@ async def play(
     side_ended: bool = False,
 ) -> None:
     await sink.handle(TrackStarted(occurred_at=moment(started)))
-    for at, playing, corrects in identified:
+    for at, now_playing, corrects in identified:
         await sink.handle(
             TrackIdentified(
-                occurred_at=moment(at), now_playing=playing, corrects=corrects
+                occurred_at=moment(at), now_playing=now_playing, corrects=corrects
             )
         )
     await sink.handle(TrackEnded(occurred_at=moment(ended), side_ended=side_ended))
@@ -361,7 +361,7 @@ def test_a_track_ending_settles_one_listen_from_where_it_started() -> None:
 def test_a_late_identification_settles_as_a_replacement_of_what_was_written() -> None:
     ledger = HistoryLedger()
     ledger.apply(TrackStarted(occurred_at=moment(0)))
-    (written,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+    (appended,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
 
     (write,) = ledger.apply(
         TrackIdentified(
@@ -371,12 +371,12 @@ def test_a_late_identification_settles_as_a_replacement_of_what_was_written() ->
         )
     )
 
-    assert isinstance(written, AppendListen)
+    assert isinstance(appended, AppendListen)
     assert isinstance(write, Replace)
-    assert write.old == written.listen
-    assert write.new.identity is not None
-    assert write.new.identity.title == "Eden"
-    assert write.new.corrected is True
+    assert write.old_listen == appended.listen
+    assert write.new_listen.identity is not None
+    assert write.new_listen.identity.title == "Eden"
+    assert write.new_listen.corrected is True
 
 
 def test_closing_settles_the_track_and_the_side_still_playing() -> None:

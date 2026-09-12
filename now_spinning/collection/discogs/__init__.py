@@ -52,16 +52,16 @@ class DiscogsSource(ReleaseSource, ContactSource):
 
     async def _fetch(
         self,
-        listing: Callable[[DiscogsApi, str], AsyncIterator[dict[str, Any]]],
-        seen: set[int],
+        page_through: Callable[[DiscogsApi, str], AsyncIterator[dict[str, Any]]],
+        seen_ids: set[int],
     ) -> AsPublished:
         async with opened(
             self._config, self._token, self._client, self._rate_limit
         ) as api:
             releases: list[Release] = []
             for username in await self._usernames(api):
-                async for item in listing(api, username):
-                    release = await _release_if_new(api, item, seen)
+                async for listing_document in page_through(api, username):
+                    release = await _release_if_new(api, listing_document, seen_ids)
                     if release is not None:
                         releases.append(release)
             return AsPublished(releases)
@@ -71,25 +71,29 @@ class DiscogsSource(ReleaseSource, ContactSource):
 
 
 async def _release_if_new(
-    api: DiscogsApi, item: dict[str, Any], seen: set[int]
+    api: DiscogsApi, listing_document: dict[str, Any], seen_ids: set[int]
 ) -> Release | None:
-    info = as_object(item.get("basic_information"))
-    release_id = info.get("id")
+    basic_information = as_object(listing_document.get("basic_information"))
+    release_id = basic_information.get("id")
     if not isinstance(release_id, int):
         raise UnexpectedPayload("a listed release has no ID")
-    if release_id in seen:
+    if release_id in seen_ids:
         return None
-    if not formats_are_vinyl(info.get("formats")):
+    if not formats_are_vinyl(basic_information.get("formats")):
         return None
-    seen.add(release_id)
-    release = await api.release(release_id)
-    return normalize_release(release, item, await _master(api, release))
+    seen_ids.add(release_id)
+    release_document = await api.release(release_id)
+    return normalize_release(
+        release_document, listing_document, await _master(api, release_document)
+    )
 
 
-async def _master(api: DiscogsApi, release: dict[str, Any]) -> dict[str, Any] | None:
+async def _master(
+    api: DiscogsApi, release_document: dict[str, Any]
+) -> dict[str, Any] | None:
     """A second request per release, for the only date that is about the
     recording rather than the pressing."""
-    master_id = release.get("master_id")
+    master_id = release_document.get("master_id")
     if not isinstance(master_id, int) or master_id <= 0:
         return None
     return await api.master(master_id)
@@ -98,16 +102,22 @@ async def _master(api: DiscogsApi, release: dict[str, Any]) -> dict[str, Any] | 
 async def _every_page(api: DiscogsApi, username: str) -> AsyncIterator[dict[str, Any]]:
     page = 1
     while True:
-        payload = await api.collection_page(username, page=page, newest_first=False)
-        for item in required_listing(payload.get("releases"), "the collection page"):
-            yield as_object(item)
-        pages = as_object(payload.get("pagination")).get("pages") or 1
+        page_document = await api.collection_page(
+            username, page=page, newest_first=False
+        )
+        for listing_document in required_listing(
+            page_document.get("releases"), "the collection page"
+        ):
+            yield as_object(listing_document)
+        pages = as_object(page_document.get("pagination")).get("pages") or 1
         if page >= int(pages):
             return
         page += 1
 
 
 async def _newest_page(api: DiscogsApi, username: str) -> AsyncIterator[dict[str, Any]]:
-    payload = await api.collection_page(username, page=1, newest_first=True)
-    for item in required_listing(payload.get("releases"), "the collection page"):
-        yield as_object(item)
+    page_document = await api.collection_page(username, page=1, newest_first=True)
+    for listing_document in required_listing(
+        page_document.get("releases"), "the collection page"
+    ):
+        yield as_object(listing_document)

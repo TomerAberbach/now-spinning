@@ -13,8 +13,8 @@ _SIDE_RE = re.compile(r"^([A-Za-z]+)")
 
 
 def parse_side(position: str) -> str:
-    match = _SIDE_RE.match(position.strip())
-    return match.group(1).upper() if match else ""
+    side_match = _SIDE_RE.match(position.strip())
+    return side_match.group(1).upper() if side_match else ""
 
 
 @dataclass(frozen=True)
@@ -98,7 +98,7 @@ class Release:
         return tuple(dict.fromkeys(track.side for track in self.tracks))
 
     def made_by(self, role: str) -> tuple[Company, ...]:
-        return tuple(c for c in self.companies if c.role == role)
+        return tuple(company for company in self.companies if company.role == role)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -106,21 +106,28 @@ class Release:
             "tracks",
             # Renumbered here, so a hand-built release cannot leave a gap the
             # timing model steps across.
-            tuple(replace(t, index=n) for n, t in enumerate(self.tracks, start=1)),
+            tuple(
+                replace(track, index=index)
+                for index, track in enumerate(self.tracks, start=1)
+            ),
         )
 
     def tracks_on_side(self, side: str) -> list[Track]:
-        return [t for t in self.tracks if t.side == side]
+        return [track for track in self.tracks if track.side == side]
 
     def track_after(self, track: Track) -> Track | None:
-        return next((t for t in self.tracks if t.index == track.index + 1), None)
+        return next(
+            (other for other in self.tracks if other.index == track.index + 1), None
+        )
 
     def ref(self, track: Track) -> TrackRef:
         return TrackRef(release_id=self.discogs_id, track_index=track.index)
 
 
 def by_id(releases: Iterable[Release], release_id: int) -> Release | None:
-    return next((r for r in releases if r.discogs_id == release_id), None)
+    return next(
+        (release for release in releases if release.discogs_id == release_id), None
+    )
 
 
 def _track_fields(track: Track) -> dict[str, Any]:
@@ -211,34 +218,44 @@ def as_cached(release: Release) -> dict[str, Any]:
 
 def _credits_from_cached(listed: Any) -> tuple[Credit, ...]:
     return tuple(
-        Credit(name=c["name"], role=c["role"], uncredited=c.get("uncredited", False))
-        for c in as_array(listed)
+        Credit(
+            name=cached_credit["name"],
+            role=cached_credit["role"],
+            uncredited=cached_credit.get("uncredited", False),
+        )
+        for cached_credit in as_array(listed)
     )
 
 
-def from_cached(data: dict[str, Any]) -> Release:
+def from_cached(cached: dict[str, Any]) -> Release:
     """A field the entry lacks is its default, so a cache written before the
     field existed still loads."""
     tracks = tuple(
-        _track_from(t, credits=_credits_from_cached(t.get("credits")))
-        for t in data["tracks"]
+        _track_from(
+            cached_track, credits=_credits_from_cached(cached_track.get("credits"))
+        )
+        for cached_track in cached["tracks"]
     )
     return Release(
-        discogs_id=data["discogs_id"],
-        title=data["title"],
-        artist=data["artist"],
+        discogs_id=cached["discogs_id"],
+        title=cached["title"],
+        artist=cached["artist"],
         tracks=tracks,
-        cover_image=data.get("cover_image"),
-        genres=tuple(data.get("genres") or ()),
-        styles=tuple(data.get("styles") or ()),
-        date_added=data.get("date_added"),
-        rating=data.get("rating"),
-        year=data.get("year"),
-        original_year=data.get("original_year"),
-        country=data.get("country"),
+        cover_image=cached.get("cover_image"),
+        genres=tuple(cached.get("genres") or ()),
+        styles=tuple(cached.get("styles") or ()),
+        date_added=cached.get("date_added"),
+        rating=cached.get("rating"),
+        year=cached.get("year"),
+        original_year=cached.get("original_year"),
+        country=cached.get("country"),
         companies=tuple(
-            Company(discogs_id=c["discogs_id"], name=c["name"], role=c["role"])
-            for c in as_array(data.get("companies"))
+            Company(
+                discogs_id=cached_company["discogs_id"],
+                name=cached_company["name"],
+                role=cached_company["role"],
+            )
+            for cached_company in as_array(cached.get("companies"))
         ),
-        credits=_credits_from_cached(data.get("credits")),
+        credits=_credits_from_cached(cached.get("credits")),
     )

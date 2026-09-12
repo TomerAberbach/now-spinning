@@ -8,6 +8,7 @@ from now_spinning.analyze.playhead import (
     GapVerdict,
     NowPlaying,
     Playhead,
+    PlayheadAsk,
     ResumeVerdict,
     SilenceWindow,
 )
@@ -24,7 +25,7 @@ RELEASE = Release(
         Track(position="A2", title="Two", duration_ms=200_000),
     ),
 )
-IDENT = Identification(
+IDENTIFICATION = Identification(
     title="Two",
     artist="Artist",
     album="AlbumSession",
@@ -35,7 +36,7 @@ IDENT = Identification(
 )
 
 
-def playing(playhead: Playhead) -> NowPlaying:
+def now_playing_of(playhead: Playhead) -> NowPlaying:
     now_playing = playhead.now_playing
     assert now_playing is not None
     return now_playing
@@ -47,21 +48,23 @@ def seeded_playhead(track_index: int, duration_ms: int | None = 200_000) -> Play
     if duration_ms != 200_000:
         tracks = tuple(
             Track(
-                position=t.position,
-                title=t.title,
+                position=track.position,
+                title=track.title,
                 duration_ms=duration_ms,
             )
-            for t in RELEASE.tracks
+            for track in RELEASE.tracks
         )
         release = Release(
             discogs_id=1, title="AlbumSession", artist="Artist", tracks=tracks
         )
     track = release.tracks[track_index - 1]
     # The seed adopts the identified duration where the track has none, so a
-    # duration-less track stays so only if the ident is duration-less too.
-    ident = replace(IDENT, duration_ms=duration_ms)
+    # duration-less track stays so only if the identification is too.
+    identification = replace(IDENTIFICATION, duration_ms=duration_ms)
     playhead.seed(
-        Readings(Reading(release=release, track=track, similarity=0.9)), ident, now=0.0
+        Readings(Reading(release=release, track=track, similarity=0.9)),
+        identification,
+        now=0.0,
     )
     return playhead
 
@@ -106,7 +109,9 @@ def playhead_on(release: Release, track_index: int) -> Playhead:
     playhead = Playhead()
     track = release.tracks[track_index - 1]
     playhead.seed(
-        Readings(Reading(release=release, track=track, similarity=0.9)), IDENT, now=0.0
+        Readings(Reading(release=release, track=track, similarity=0.9)),
+        IDENTIFICATION,
+        now=0.0,
     )
     return playhead
 
@@ -138,7 +143,7 @@ def test_mid_side_is_the_end_of_neither() -> None:
 
 def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
     playhead = seeded_playhead(track_index=2, duration_ms=None)
-    ident = Identification(
+    identification = Identification(
         title="Two",
         artist="Artist",
         album="AlbumSession",
@@ -147,36 +152,36 @@ def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
         play_offset_ms=0,
         confidence=90,
     )
-    release = playing(playhead).release
+    release = now_playing_of(playhead).release
     playhead.seed(
         Readings(Reading(release=release, track=release.tracks[1], similarity=0.9)),
-        ident,
+        identification,
         now=0.0,
     )
 
-    assert playing(playhead).duration_ms == 180_000
-    assert playing(playhead).track.duration_ms is None
+    assert now_playing_of(playhead).duration_ms == 180_000
+    assert now_playing_of(playhead).track.duration_ms is None
 
 
 def test_seed_keeps_discogs_duration_over_the_identified_one() -> None:
     playhead = seeded_playhead(track_index=2)
 
-    assert playing(playhead).duration_ms == 200_000
-    assert playing(playhead).seeded_duration_ms is None
+    assert now_playing_of(playhead).duration_ms == 200_000
+    assert now_playing_of(playhead).seeded_duration_ms is None
 
 
 def test_local_advance_clears_stale_identification_fields() -> None:
     playhead = seeded_playhead(track_index=1)
 
     assert playhead.resume(now=199.0).advanced
-    assert playing(playhead).track.position == "A2"
-    assert playing(playhead).fingerprint_id is None
-    assert playing(playhead).match_similarity is None
+    assert now_playing_of(playhead).track.position == "A2"
+    assert now_playing_of(playhead).fingerprint_id is None
+    assert now_playing_of(playhead).match_similarity is None
 
 
 def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
     playhead = seeded_playhead(track_index=1, duration_ms=None)
-    ident = Identification(
+    identification = Identification(
         title="One",
         artist="Artist",
         album="AlbumSession",
@@ -185,17 +190,17 @@ def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
         play_offset_ms=0,
         confidence=90,
     )
-    release = playing(playhead).release
+    release = now_playing_of(playhead).release
     playhead.seed(
         Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
-        ident,
+        identification,
         now=0.0,
     )
 
     assert playhead.resume(now=175.0) == ResumeVerdict(
-        GapVerdict.UNDECIDED, ask="arbitrate"
+        GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE
     )
-    assert playing(playhead).track.position == "A1"
+    assert now_playing_of(playhead).track.position == "A1"
 
 
 def test_snapshot_offset_is_derived_from_the_anchor() -> None:
@@ -226,7 +231,7 @@ def test_the_seed_is_journaled_on_the_time_base(tmp_path: Path) -> None:
 
     playhead.seed(
         Readings(Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9)),
-        replace(IDENT, play_offset_ms=27_000),
+        replace(IDENTIFICATION, play_offset_ms=27_000),
         now=150.0,
     )
 
@@ -240,11 +245,11 @@ def test_the_seed_is_journaled_on_the_time_base(tmp_path: Path) -> None:
 
 
 def test_a_quiet_window_measures_a_start_that_fell_inside_it() -> None:
-    quiet = SilenceWindow(since=27.0, until=37.0)
+    silence_window = SilenceWindow(since=27.0, until=37.0)
 
-    assert quiet.before_music(30.0) == 7.0
-    assert quiet.before_music(23.0) is None
-    assert quiet.before_music(37.0) is None
+    assert silence_window.before_music(30.0) == 7.0
+    assert silence_window.before_music(23.0) is None
+    assert silence_window.before_music(37.0) is None
 
 
 EP = Release(
@@ -268,7 +273,7 @@ ALBUM = Release(
 )
 
 
-def _ident(title: str) -> Identification:
+def _identification(title: str) -> Identification:
     return Identification(
         title=title,
         artist="I Fight Dragons",
@@ -281,7 +286,7 @@ def _ident(title: str) -> Identification:
 
 
 def _at(release: Release, position: str) -> Reading:
-    track = next(t for t in release.tracks if t.position == position)
+    track = next(track for track in release.tracks if track.position == position)
     return Reading(release=release, track=track, similarity=1.0)
 
 
@@ -291,18 +296,18 @@ def _both() -> Readings:
 
 def test_one_reading_is_settled() -> None:
     playhead = Playhead()
-    playhead.seed(Readings(_at(EP, "A2")), _ident("Don't You"), now=0.0)
+    playhead.seed(Readings(_at(EP, "A2")), _identification("Don't You"), now=0.0)
 
     assert playhead.settled
-    assert playhead.context() == EP.ref(EP.tracks[1])
+    assert playhead.track_ref() == EP.ref(EP.tracks[1])
 
 
 def test_two_readings_are_unsettled_and_answer_as_the_likeliest() -> None:
     playhead = Playhead()
-    playhead.seed(_both(), _ident("Don't You"), now=0.0)
+    playhead.seed(_both(), _identification("Don't You"), now=0.0)
 
     assert not playhead.settled
-    assert playhead.context() == EP.ref(EP.tracks[1])
+    assert playhead.track_ref() == EP.ref(EP.tracks[1])
     snapshot = playhead.current_snapshot(now=0.0)
     assert snapshot is not None
     assert snapshot.release.discogs_id == EP.discogs_id
@@ -323,7 +328,9 @@ DELUXE = Release(
 def test_the_record_is_over_only_where_every_reading_says_so() -> None:
     playhead = Playhead()
     playhead.seed(
-        Readings(_at(EP, "A3"), (_at(DELUXE, "B4"),)), _ident("Treadmill"), now=0.0
+        Readings(_at(EP, "A3"), (_at(DELUXE, "B4"),)),
+        _identification("Treadmill"),
+        now=0.0,
     )
 
     assert playhead.at_end_of_side(now=215.0)
@@ -333,7 +340,9 @@ def test_the_record_is_over_only_where_every_reading_says_so() -> None:
 def test_the_record_is_over_where_both_readings_have_run_out() -> None:
     playhead = Playhead()
     playhead.seed(
-        Readings(_at(EP, "A3"), (_at(ALBUM, "B4"),)), _ident("Treadmill"), now=0.0
+        Readings(_at(EP, "A3"), (_at(ALBUM, "B4"),)),
+        _identification("Treadmill"),
+        now=0.0,
     )
 
     assert playhead.at_end_of_record(now=215.0)
@@ -341,62 +350,64 @@ def test_the_record_is_over_where_both_readings_have_run_out() -> None:
 
 def test_an_unsettled_resume_asks_for_an_identification() -> None:
     playhead = Playhead()
-    playhead.seed(_both(), _ident("Don't You"), now=0.0)
+    playhead.seed(_both(), _identification("Don't You"), now=0.0)
 
     assert playhead.resume(now=220.0) == ResumeVerdict(
-        GapVerdict.REAL, ask="reidentify"
+        GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY
     )
 
 
 def test_a_track_only_one_reading_has_settles_it() -> None:
     playhead = Playhead()
-    playhead.seed(_both(), _ident("Don't You"), now=0.0)
+    playhead.seed(_both(), _identification("Don't You"), now=0.0)
 
     playhead.seed(
-        Readings(_at(EP, "A3")), _ident("The Faster the Treadmill"), now=220.0
+        Readings(_at(EP, "A3")), _identification("The Faster the Treadmill"), now=220.0
     )
 
     assert playhead.settled
-    assert playhead.context() == EP.ref(EP.tracks[2])
+    assert playhead.track_ref() == EP.ref(EP.tracks[2])
 
 
 def test_a_reading_that_cannot_reach_the_next_track_is_dropped() -> None:
     playhead = Playhead()
-    playhead.seed(_both(), _ident("Don't You"), now=0.0)
+    playhead.seed(_both(), _identification("Don't You"), now=0.0)
 
     playhead.seed(
-        Readings(_at(ALBUM, "B4"), (_at(EP, "A1"),)), _ident("Working"), now=220.0
+        Readings(_at(ALBUM, "B4"), (_at(EP, "A1"),)),
+        _identification("Working"),
+        now=220.0,
     )
 
     assert playhead.settled
-    assert playhead.context() == ALBUM.ref(ALBUM.tracks[1])
+    assert playhead.track_ref() == ALBUM.ref(ALBUM.tracks[1])
 
 
 def test_an_identification_no_reading_explains_starts_again() -> None:
     playhead = Playhead()
-    playhead.seed(Readings(_at(EP, "A2")), _ident("Don't You"), now=0.0)
+    playhead.seed(Readings(_at(EP, "A2")), _identification("Don't You"), now=0.0)
 
-    playhead.seed(Readings(_at(ALBUM, "B4")), _ident("Working"), now=220.0)
+    playhead.seed(Readings(_at(ALBUM, "B4")), _identification("Working"), now=220.0)
 
     assert playhead.settled
-    assert playhead.context() == ALBUM.ref(ALBUM.tracks[1])
+    assert playhead.track_ref() == ALBUM.ref(ALBUM.tracks[1])
 
 
 def test_the_side_ends_only_where_every_reading_agrees() -> None:
     playhead = Playhead()
-    playhead.seed(_both(), _ident("Don't You"), now=0.0)
+    playhead.seed(_both(), _identification("Don't You"), now=0.0)
 
     assert not playhead.at_end_of_side(now=300.0)
 
 
 def test_readings_nothing_tells_apart_are_given_up_on() -> None:
     playhead = Playhead()
-    playhead.seed(_both(), _ident("Don't You"), now=0.0)
+    playhead.seed(_both(), _identification("Don't You"), now=0.0)
 
     verdicts = [playhead.resume(now=t) for t in (220.0, 440.0, 660.0)]
 
-    assert verdicts == [ResumeVerdict(GapVerdict.REAL, ask="reidentify")] * 3
+    assert verdicts == [ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)] * 3
     assert not playhead.settled
     playhead.resume(now=880.0)
     assert playhead.settled
-    assert playhead.context() is not None
+    assert playhead.track_ref() is not None

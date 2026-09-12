@@ -58,24 +58,24 @@ def parse_args(argv: list[str] | None = None) -> Args:
         "-v", "--verbose", action="store_true", help="Enable debug logging"
     )
 
-    commands = parser.add_subparsers(dest="command")
+    subparsers = parser.add_subparsers(dest="command")
     # A subcommand's namespace is copied over the outer one, so any default
     # but SUPPRESS would overwrite a --config given before the subcommand.
     _add_config_argument(
-        commands.add_parser(
+        subparsers.add_parser(
             "init", help="Write a starting config file and .env, then exit"
         ),
         default=argparse.SUPPRESS,
     )
     _add_config_argument(
-        commands.add_parser(
+        subparsers.add_parser(
             "service-unit",
             help="Print a systemd unit that runs this install, then exit",
         ),
         default=argparse.SUPPRESS,
     )
     _add_config_argument(
-        commands.add_parser(
+        subparsers.add_parser(
             "durations-report",
             help="Print observed track durations that are missing from or "
             "contradict Discogs, then exit",
@@ -83,41 +83,45 @@ def parse_args(argv: list[str] | None = None) -> Args:
         default=argparse.SUPPRESS,
     )
 
-    given = parser.parse_args(argv)
-    if given.command is not None:
-        _reject_run_flags(parser, given)
-        return Command(given.command, config_path=given.config, verbose=given.verbose)
+    namespace = parser.parse_args(argv)
+    if namespace.command is not None:
+        _reject_run_flags(parser, namespace)
+        return Command(
+            namespace.command, config_path=namespace.config, verbose=namespace.verbose
+        )
     return Run(
-        _run_source(parser, given), config_path=given.config, verbose=given.verbose
+        _run_source(parser, namespace),
+        config_path=namespace.config,
+        verbose=namespace.verbose,
     )
 
 
 def _run_source(
-    parser: argparse.ArgumentParser, given: argparse.Namespace
+    parser: argparse.ArgumentParser, namespace: argparse.Namespace
 ) -> RunSource:
-    if given.replay is None:
-        if given.loop:
+    if namespace.replay is None:
+        if namespace.loop:
             parser.error("--loop only applies to --replay, not live capture")
-        return LiveRun(wav_path=given.wav)
-    if given.wav:
+        return LiveRun(wav_path=namespace.wav)
+    if namespace.wav:
         parser.error("--wav only applies to live capture, not --replay")
-    return ReplayRun(given.replay, loop=given.loop)
+    return ReplayRun(namespace.replay, loop=namespace.loop)
 
 
 def _reject_run_flags(
-    parser: argparse.ArgumentParser, given: argparse.Namespace
+    parser: argparse.ArgumentParser, namespace: argparse.Namespace
 ) -> None:
     flags = [
         flag
         for flag, value in (
-            ("--replay", given.replay),
-            ("--loop", given.loop),
-            ("--wav", given.wav),
+            ("--replay", namespace.replay),
+            ("--loop", namespace.loop),
+            ("--wav", namespace.wav),
         )
         if value
     ]
     if flags:
-        parser.error(f"{', '.join(flags)} applies to a run, not to {given.command}")
+        parser.error(f"{', '.join(flags)} applies to a run, not to {namespace.command}")
 
 
 def _add_config_argument(parser: argparse.ArgumentParser, default: str | Any) -> None:

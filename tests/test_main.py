@@ -21,10 +21,10 @@ def config_written_at(tmp_path: Path, when: float):
 def test_a_clock_predating_the_config_is_reported(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    config = config_written_at(tmp_path, time.time() + A_YEAR_S)
+    config_path = config_written_at(tmp_path, time.time() + A_YEAR_S)
 
     with caplog.at_level(logging.WARNING, logger="now_spinning"):
-        warn_if_clock_is_unset(config)
+        warn_if_clock_is_unset(config_path)
 
     assert "clock" in caplog.text
 
@@ -32,10 +32,10 @@ def test_a_clock_predating_the_config_is_reported(
 def test_a_plausible_clock_says_nothing(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    config = config_written_at(tmp_path, time.time() - A_YEAR_S)
+    config_path = config_written_at(tmp_path, time.time() - A_YEAR_S)
 
     with caplog.at_level(logging.WARNING, logger="now_spinning"):
-        warn_if_clock_is_unset(config)
+        warn_if_clock_is_unset(config_path)
 
     assert caplog.text == ""
 
@@ -52,10 +52,10 @@ def test_a_unit_is_refused_for_a_config_that_is_not_there(
 def test_a_unit_is_printed_for_a_config_that_is_there(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    config = tmp_path / "config.toml"
-    config.write_text("", encoding="utf-8")
+    config_path = tmp_path / "config.toml"
+    config_path.write_text("", encoding="utf-8")
 
-    status = main(["service-unit", "--config", str(config)])
+    status = main(["service-unit", "--config", str(config_path)])
 
     assert status == 0
     assert "ExecStart=" in capsys.readouterr().out

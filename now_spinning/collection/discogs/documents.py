@@ -23,32 +23,35 @@ _DURATION_RE = re.compile(r"^\s*(?:(\d+):)?(\d+):(\d{2})\s*$")
 
 
 def _duration_ms(duration: Any) -> int | None:
-    match = _DURATION_RE.match(duration) if isinstance(duration, str) else None
-    if not match:
+    duration_match = _DURATION_RE.match(duration) if isinstance(duration, str) else None
+    if not duration_match:
         return None
-    hours = int(match.group(1)) if match.group(1) else 0
-    minutes = int(match.group(2))
-    seconds = int(match.group(3))
+    hours = int(duration_match.group(1)) if duration_match.group(1) else 0
+    minutes = int(duration_match.group(2))
+    seconds = int(duration_match.group(3))
     return ((hours * 60 + minutes) * 60 + seconds) * 1000
 
 
-def _track(entry: dict[str, Any]) -> Track | None:
+def _track(track_document: dict[str, Any]) -> Track | None:
     """None for a heading, which has a blank position."""
-    position = (entry.get("position") or "").strip()
+    position = (track_document.get("position") or "").strip()
     if not position:
         return None
     return Track(
         position=position,
-        title=(entry.get("title") or "").strip(),
-        duration_ms=_duration_ms(entry.get("duration")),
-        artists=tuple(_track_artists(entry)),
-        credits=_credits(entry.get("extraartists")),
+        title=(track_document.get("title") or "").strip(),
+        duration_ms=_duration_ms(track_document.get("duration")),
+        artists=tuple(_track_artists(track_document)),
+        credits=_credits(track_document.get("extraartists")),
     )
 
 
-def _tracks(release: dict[str, Any]) -> tuple[Track, ...]:
-    entries = (_track(as_object(t)) for t in as_array(release.get("tracklist")))
-    return tuple(track for track in entries if track is not None)
+def _tracks(release_document: dict[str, Any]) -> tuple[Track, ...]:
+    parsed_tracks = (
+        _track(as_object(track_document))
+        for track_document in as_array(release_document.get("tracklist"))
+    )
+    return tuple(track for track in parsed_tracks if track is not None)
 
 
 _DISAMBIGUATION_RE = re.compile(r"\s*\(\d+\)$")
@@ -61,26 +64,35 @@ def _normalize_artist(name: str) -> str:
     return ", ".join(part for part in parts if part)
 
 
-def _primary_artist(release: dict[str, Any]) -> str:
-    names = (as_object(a).get("name") or "" for a in as_array(release.get("artists")))
-    return _normalize_artist(", ".join(n for n in names if n))
+def _primary_artist(release_document: dict[str, Any]) -> str:
+    names = (
+        as_object(artist_document).get("name") or ""
+        for artist_document in as_array(release_document.get("artists"))
+    )
+    return _normalize_artist(", ".join(name for name in names if name))
 
 
-def _cover_image(release: dict[str, Any]) -> str | None:
-    for image in as_array(release.get("images")):
-        uri = as_object(image).get("uri")
+def _cover_image(release_document: dict[str, Any]) -> str | None:
+    for image_document in as_array(release_document.get("images")):
+        uri = as_object(image_document).get("uri")
         if uri:
             return cast("str", uri)
     return None
 
 
-def _track_artists(track: dict[str, Any]) -> list[str]:
-    names = (as_object(a).get("name") or "" for a in as_array(track.get("artists")))
+def _track_artists(track_document: dict[str, Any]) -> list[str]:
+    names = (
+        as_object(artist_document).get("name") or ""
+        for artist_document in as_array(track_document.get("artists"))
+    )
     return [_normalize_artist(name) for name in names if name]
 
 
 def formats_are_vinyl(formats: Any) -> bool:
-    return any(as_object(f).get("name") == "Vinyl" for f in as_array(formats))
+    return any(
+        as_object(format_document).get("name") == "Vinyl"
+        for format_document in as_array(formats)
+    )
 
 
 def _names(value: Any) -> tuple[str, ...]:
@@ -88,10 +100,10 @@ def _names(value: Any) -> tuple[str, ...]:
     return tuple(item for item in stripped if item)
 
 
-def _added_at(item: dict[str, Any]) -> str | None:
+def _added_at(listing_document: dict[str, Any]) -> str | None:
     """In UTC, because Discogs answers in the offset the owner was in at the
     time, and such strings sort by their digits."""
-    added = item.get("date_added")
+    added = listing_document.get("date_added")
     if not isinstance(added, str):
         return None
     try:
@@ -100,9 +112,9 @@ def _added_at(item: dict[str, Any]) -> str | None:
         return None
 
 
-def _rating(item: dict[str, Any]) -> int | None:
+def _rating(listing_document: dict[str, Any]) -> int | None:
     """Discogs answers 0 for a record nobody rated."""
-    rating = item.get("rating")
+    rating = listing_document.get("rating")
     if not isinstance(rating, int) or not 1 <= rating <= 5:
         return None
     return rating
@@ -113,10 +125,10 @@ _ROLE_QUALIFIER_RE = re.compile(r"\s*\[([^\]]*)\]")
 
 def _credits(value: Any) -> tuple[Credit, ...]:
     found: list[Credit] = []
-    for entry in as_array(value):
-        fields = as_object(entry)
-        name = _normalize_artist((fields.get("name") or "").strip())
-        roles = fields.get("role")
+    for item in as_array(value):
+        credit_document = as_object(item)
+        name = _normalize_artist((credit_document.get("name") or "").strip())
+        roles = credit_document.get("role")
         if not name or not isinstance(roles, str):
             continue
         for role in roles.split(","):
@@ -129,11 +141,11 @@ def _credits(value: Any) -> tuple[Credit, ...]:
 
 def _companies(value: Any) -> tuple[Company, ...]:
     found: list[Company] = []
-    for entry in as_array(value):
-        fields = as_object(entry)
-        company_id = fields.get("id")
-        name = (fields.get("name") or "").strip()
-        role = (fields.get("entity_type_name") or "").strip()
+    for item in as_array(value):
+        company_document = as_object(item)
+        company_id = company_document.get("id")
+        name = (company_document.get("name") or "").strip()
+        role = (company_document.get("entity_type_name") or "").strip()
         if isinstance(company_id, int) and name and role:
             found.append(Company(discogs_id=company_id, name=name, role=role))
     return tuple(found)
@@ -144,32 +156,32 @@ def _year(value: Any) -> int | None:
     return value if isinstance(value, int) and value > 0 else None
 
 
-def _country(release: dict[str, Any]) -> str | None:
-    country = release.get("country")
+def _country(release_document: dict[str, Any]) -> str | None:
+    country = release_document.get("country")
     return country.strip() or None if isinstance(country, str) else None
 
 
 def normalize_release(
-    release: dict[str, Any],
-    listed: dict[str, Any],
-    master: dict[str, Any] | None = None,
+    release_document: dict[str, Any],
+    listing_document: dict[str, Any],
+    master_document: dict[str, Any] | None = None,
 ) -> Release:
-    original = _year((master or {}).get("year"))
-    pressed = _year(release.get("year"))
+    original = _year((master_document or {}).get("year"))
+    pressed = _year(release_document.get("year"))
     return Release(
-        discogs_id=release["id"],
-        title=release.get("title") or "",
-        artist=_primary_artist(release),
-        tracks=_tracks(release),
-        cover_image=_cover_image(release),
-        genres=_names(release.get("genres")),
-        styles=_names(release.get("styles")),
-        date_added=_added_at(listed),
-        rating=_rating(listed),
+        discogs_id=release_document["id"],
+        title=release_document.get("title") or "",
+        artist=_primary_artist(release_document),
+        tracks=_tracks(release_document),
+        cover_image=_cover_image(release_document),
+        genres=_names(release_document.get("genres")),
+        styles=_names(release_document.get("styles")),
+        date_added=_added_at(listing_document),
+        rating=_rating(listing_document),
         year=pressed,
         # A master dated the same year as the pressing is the original.
         original_year=original if original != pressed else None,
-        country=_country(release),
-        companies=_companies(release.get("companies")),
-        credits=_credits(release.get("extraartists")),
+        country=_country(release_document),
+        companies=_companies(release_document.get("companies")),
+        credits=_credits(release_document.get("extraartists")),
     )

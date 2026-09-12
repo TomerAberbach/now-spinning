@@ -17,18 +17,18 @@ AT = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
 
 
 async def test_a_side_ending_is_answered_with_a_fact_about_the_record() -> None:
-    finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
+    fact_finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
 
-    fact = await finder.find(HERE.discogs_id, "A", AT)
+    fact = await fact_finder.find(HERE.discogs_id, "A", AT)
 
     assert fact is not None
     assert fact.text == "Side B holds the longest track on the record, at 17:29"
 
 
 async def test_a_fact_names_the_shape_and_group_that_made_it() -> None:
-    finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
+    fact_finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
 
-    fact = await finder.find(HERE.discogs_id, "A", AT)
+    fact = await fact_finder.find(HERE.discogs_id, "A", AT)
 
     assert fact is not None
     assert (fact.shape, fact.group) == ("long_track_ahead", "ahead")
@@ -37,60 +37,60 @@ async def test_a_fact_names_the_shape_and_group_that_made_it() -> None:
 async def test_the_journal_says_what_the_fact_that_was_told_beat(
     journal_file: Path,
 ) -> None:
-    finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
+    fact_finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
 
-    await finder.find(HERE.discogs_id, "A", AT)
+    await fact_finder.find(HERE.discogs_id, "A", AT)
 
     journal.close()
-    told = next(
+    told_entry = next(
         json.loads(line)
         for line in journal_file.read_text().splitlines()
         if json.loads(line)["kind"] == "facts.told"
     )
-    assert told["shape"] == "long_track_ahead"
-    assert told["passed_over"] and all(
-        set(shape) == {"shape", "group"} and shape["shape"] != told["shape"]
-        for shape in told["passed_over"]
+    assert told_entry["shape"] == "long_track_ahead"
+    assert told_entry["passed_over"] and all(
+        set(shape) == {"shape", "group"} and shape["shape"] != told_entry["shape"]
+        for shape in told_entry["passed_over"]
     )
 
 
 async def test_a_record_the_collection_no_longer_holds_is_answered_with_nothing() -> (
     None
 ):
-    finder = CollectionFactFinder(InMemoryCollection([OTHER]))
+    fact_finder = CollectionFactFinder(InMemoryCollection([OTHER]))
 
-    assert await finder.find(HERE.discogs_id, "A", AT) is None
+    assert await fact_finder.find(HERE.discogs_id, "A", AT) is None
 
 
 async def test_a_side_ending_no_shape_can_speak_about_is_answered_with_nothing() -> (
     None
 ):
-    quiet = release(3, tracks=[("A1", "Opener", 300)])
-    finder = CollectionFactFinder(InMemoryCollection([quiet]))
+    quiet_release = release(3, tracks=[("A1", "Opener", 300)])
+    fact_finder = CollectionFactFinder(InMemoryCollection([quiet_release]))
 
-    assert await finder.find(quiet.discogs_id, "A", AT) is None
+    assert await fact_finder.find(quiet_release.discogs_id, "A", AT) is None
 
 
 async def test_the_journal_says_why_a_side_ending_got_nothing(
     journal_file: Path,
 ) -> None:
-    quiet = release(3, tracks=[("A1", "Opener", 300)])
-    finder = CollectionFactFinder(InMemoryCollection([quiet]))
+    quiet_release = release(3, tracks=[("A1", "Opener", 300)])
+    fact_finder = CollectionFactFinder(InMemoryCollection([quiet_release]))
 
-    await finder.find(HERE.discogs_id, "A", AT)
-    await finder.find(quiet.discogs_id, "A", AT)
+    await fact_finder.find(HERE.discogs_id, "A", AT)
+    await fact_finder.find(quiet_release.discogs_id, "A", AT)
 
     journal.close()
-    nothing = [
+    nothing_entries = [
         json.loads(line)
         for line in journal_file.read_text().splitlines()
         if json.loads(line)["kind"] == "facts.nothing"
     ]
-    assert [entry["reason"] for entry in nothing] == [
+    assert [entry["reason"] for entry in nothing_entries] == [
         "not_on_shelf",
         "no_shape_fired",
     ]
-    assert nothing[1]["shapes"] == len(facts.CATALOG)
+    assert nothing_entries[1]["shapes"] == len(facts.CATALOG)
 
 
 HAARLEM = Place(latitude=52.3874, longitude=4.6462)
@@ -99,28 +99,28 @@ RECORD_INDUSTRY = Company(discogs_id=11, name="Record Industry", role="Pressed B
 
 
 class ScriptedContacts(ContactSource):
-    def __init__(self, contacts: dict[int, str]) -> None:
-        self.contacts = contacts
+    def __init__(self, contacts_by_company_id: dict[int, str]) -> None:
+        self.contacts_by_company_id = contacts_by_company_id
         self.asked: list[int] = []
 
     async def contact(self, company_id: int) -> str | None:
         self.asked.append(company_id)
-        return self.contacts.get(company_id)
+        return self.contacts_by_company_id.get(company_id)
 
 
 class ScriptedGeocoder(Geocoder):
-    def __init__(self, places: dict[str, Place]) -> None:
-        self.places = places
+    def __init__(self, places_by_contact: dict[str, Place]) -> None:
+        self.places_by_contact = places_by_contact
 
     async def geocode(self, contact: str) -> Place | None:
-        return self.places.get(contact)
+        return self.places_by_contact.get(contact)
 
 
-def a_locator(tmp_path: Path, contacts: ScriptedContacts) -> PlaceLocator:
+def a_locator(tmp_path: Path, contact_source: ScriptedContacts) -> PlaceLocator:
     return PlaceLocator(
         AMSTERDAM,
         PlaceCache(tmp_path / "places.json"),
-        contacts=contacts,
+        contact_source=contact_source,
         geocoder=ScriptedGeocoder({"Haarlem": HAARLEM}),
     )
 
@@ -128,32 +128,34 @@ def a_locator(tmp_path: Path, contacts: ScriptedContacts) -> PlaceLocator:
 async def test_a_plant_is_looked_up_once_and_the_distance_named(
     tmp_path: Path,
 ) -> None:
-    pressed = release(1, companies=[RECORD_INDUSTRY])
-    contacts = ScriptedContacts({11: "Haarlem"})
-    finder = CollectionFactFinder(
-        InMemoryCollection([pressed]), locator=a_locator(tmp_path, contacts)
+    pressed_release = release(1, companies=[RECORD_INDUSTRY])
+    contact_source = ScriptedContacts({11: "Haarlem"})
+    fact_finder = CollectionFactFinder(
+        InMemoryCollection([pressed_release]),
+        locator=a_locator(tmp_path, contact_source),
     )
 
-    first = await finder.find(pressed.discogs_id, "A", AT)
-    await finder.find(pressed.discogs_id, "A", AT)
+    first_fact = await fact_finder.find(pressed_release.discogs_id, "A", AT)
+    await fact_finder.find(pressed_release.discogs_id, "A", AT)
 
-    assert first is not None
-    assert first.text == "Pressed at Record Industry, 11 miles from here"
-    assert contacts.asked == [11]
+    assert first_fact is not None
+    assert first_fact.text == "Pressed at Record Industry, 11 miles from here"
+    assert contact_source.asked == [11]
     assert PlaceCache.read(tmp_path / "places.json").get(11) == HAARLEM
 
 
 async def test_a_plant_nothing_could_place_is_remembered_as_unplaceable(
     tmp_path: Path,
 ) -> None:
-    pressed = release(1, companies=[RECORD_INDUSTRY])
-    contacts = ScriptedContacts({})
-    finder = CollectionFactFinder(
-        InMemoryCollection([pressed]), locator=a_locator(tmp_path, contacts)
+    pressed_release = release(1, companies=[RECORD_INDUSTRY])
+    contact_source = ScriptedContacts({})
+    fact_finder = CollectionFactFinder(
+        InMemoryCollection([pressed_release]),
+        locator=a_locator(tmp_path, contact_source),
     )
 
-    await finder.find(pressed.discogs_id, "A", AT)
-    await finder.find(pressed.discogs_id, "A", AT)
+    await fact_finder.find(pressed_release.discogs_id, "A", AT)
+    await fact_finder.find(pressed_release.discogs_id, "A", AT)
 
-    assert contacts.asked == [11]
+    assert contact_source.asked == [11]
     assert PlaceCache.read(tmp_path / "places.json").get(11) is Unplaced.UNPLACEABLE

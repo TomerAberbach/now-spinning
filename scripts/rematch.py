@@ -32,24 +32,38 @@ from now_spinning.journal.entries import (
 from now_spinning.journal.reader import Line, lines
 
 
-def _releases_from_journal(entries: list[Line]) -> list[Release]:
-    seen: dict[int, Release] = {}
-    for line in entries:
+def _releases_from_journal(journal_lines: list[Line]) -> list[Release]:
+    releases_by_id: dict[int, Release] = {}
+    for line in journal_lines:
         if isinstance(line.entry, CollectionRelease):
             release = release_of(line.entry)
-            seen[release.discogs_id] = release
-    return list(seen.values())
+            releases_by_id[release.discogs_id] = release
+    return list(releases_by_id.values())
 
 
 def _seeded_playhead(
-    seed: PlayheadSeeded | None, releases: list[Release]
+    playhead_seeded: PlayheadSeeded | None, releases: list[Release]
 ) -> NowPlaying | None:
-    if seed is None:
+    if playhead_seeded is None:
         return None
-    release = next((r for r in releases if r.discogs_id == seed.release_id), None)
+    release = next(
+        (
+            release
+            for release in releases
+            if release.discogs_id == playhead_seeded.release_id
+        ),
+        None,
+    )
     if release is None:
         return None
-    track = next((t for t in release.tracks if t.position == seed.position), None)
+    track = next(
+        (
+            track
+            for track in release.tracks
+            if track.position == playhead_seeded.position
+        ),
+        None,
+    )
     # Acceptance reads the position alone, so the start is left at zero.
     return (
         None
@@ -69,17 +83,19 @@ def main() -> int:
         level=logging.DEBUG, format="          %(message)s", stream=sys.stdout
     )
     config = load_config(args.config) if args.config else Config()
-    entries = list(lines(args.journal))
+    journal_lines = list(lines(args.journal))
 
-    cache = args.collection or config.discogs.cache_path
-    releases = read_cache(cache) if cache.exists() else []
-    known = {r.discogs_id for r in releases}
+    cache_path = args.collection or config.discogs.cache_path
+    releases = read_cache(cache_path) if cache_path.exists() else []
+    known = {release.discogs_id for release in releases}
     releases += [
-        r for r in _releases_from_journal(entries) if r.discogs_id not in known
+        release
+        for release in _releases_from_journal(journal_lines)
+        if release.discogs_id not in known
     ]
     collection = InMemoryCollection(releases)
-    print(f"{len(releases)} releases, {len(entries)} journal entries")
-    if not any(track.artists for r in releases for track in r.tracks):
+    print(f"{len(releases)} releases, {len(journal_lines)} journal entries")
+    if not any(track.artists for release in releases for track in release.tracks):
         print(
             "note: no track credits in these tracklists, so weak matches are "
             "judged on the release credit alone"
@@ -90,55 +106,59 @@ def main() -> int:
     )
     print()
 
-    seed: PlayheadSeeded | None = None
-    for line in entries:
+    playhead_seeded: PlayheadSeeded | None = None
+    for line in journal_lines:
         match line.entry:
             case PlayheadSeeded():
-                seed = line.entry
+                playhead_seeded = line.entry
                 continue
             case PlayheadReset():
-                seed = None
+                playhead_seeded = None
                 continue
             case IdentifyResponse(raw=raw):
-                candidates = parse_response(raw)
+                identifications = parse_response(raw)
             case _:
                 continue
         t = line.t
-        if not candidates:
+        if not identifications:
             print(f"{t:8.1f}  (no result)")
             continue
-        resolved = best_resolution(
-            collection, candidates, config.discogs.min_match_ratio, None
+        resolution = best_resolution(
+            collection, identifications, config.discogs.min_match_ratio, None
         )
-        top = candidates[0]
-        head = f"{t:8.1f}  c={top.confidence!s:<5} {top.title[:34]!r:36}"
-        if resolved is None:
+        top_identification = identifications[0]
+        head = (
+            f"{t:8.1f}  c={top_identification.confidence!s:<5} "
+            f"{top_identification.title[:34]!r:36}"
+        )
+        if resolution is None:
             print(f"{head} -> no collection match")
             continue
-        ident, readings = resolved.identification, resolved.readings
+        identification, readings = resolution.identification, resolution.readings
         verdict = accept(
             Identified(
-                ident=ident,
+                identification=identification,
                 readings=readings,
-                candidates=candidates,
+                identifications=identifications,
                 attempt=0,
                 captured_at=0.0,
                 clip_s=config.audio.clip_s,
             ),
-            config=config.identify,
-            playhead=_seeded_playhead(seed, releases),
+            identify_config=config.identify,
+            now_playing=_seeded_playhead(playhead_seeded, releases),
         )
         listed = " | ".join(
-            f"{m.release.title[:24]} {m.track.position}" for m in readings.all
+            f"{reading.release.title[:24]} {reading.track.position}"
+            for reading in readings.all
         )
-        name = (
+        verdict_label = (
             "ACCEPTED"
             if isinstance(verdict, Accepted)
             else "HELD"
             if isinstance(verdict, NotInCollection)
             else "REJECTED"
         )
-        print(f"{head} -> {name:9} {listed}")
+        print(f"{head} -> {verdict_label:9} {listed}")
     return 0
 
 

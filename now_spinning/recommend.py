@@ -1,6 +1,6 @@
 """Every record is scored and none is excluded. Filtering to the records that
 share a style with what just played leaves a record whose styles are its own
-with no candidates at all, where a score leaves it with a worse suggestion."""
+with no releases at all, where a score leaves it with a worse suggestion."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def rank(
     releases: Sequence[Release],
     history: History,
     *,
-    just_played: Release | None = None,
+    just_played_release: Release | None = None,
     seed: str = "",
     now: datetime | None = None,
     repeat_after: timedelta = timedelta(0),
@@ -67,38 +67,41 @@ def rank(
     """``seed`` orders the records nothing else separates. ``repeat_after``
     holds back a record suggested more recently than that."""
     weights = _weights(releases)
-    hour = _this_hour(releases, history, now)
-    tags: frozenset[str] = (
-        _tags(just_played) if just_played is not None else frozenset()
+    hour_shares = _this_hour(releases, history, now)
+    just_played_tags: frozenset[str] = (
+        _tags(just_played_release) if just_played_release is not None else frozenset()
     )
-    stale = None if now is None else now - repeat_after
+    stale_at = None if now is None else now - repeat_after
     suggestions = [
-        _suggestion(release, history, tags, weights, stale, hour)
+        _suggestion(release, history, just_played_tags, weights, stale_at, hour_shares)
         for release in releases
-        if just_played is None or release.discogs_id != just_played.discogs_id
+        if just_played_release is None
+        or release.discogs_id != just_played_release.discogs_id
     ]
-    return sorted(suggestions, key=lambda s: _order(s, seed))
+    return sorted(suggestions, key=lambda suggestion: _order(suggestion, seed))
 
 
 def _suggestion(
     release: Release,
     history: History,
-    against: frozenset[str],
+    just_played_tags: frozenset[str],
     weights: dict[str, float],
-    stale: datetime | None,
-    hour: Mapping[str, float],
+    stale_at: datetime | None,
+    hour_shares: Mapping[str, float],
 ) -> Suggestion:
     tags = _tags(release)
-    shared = tuple(sorted(tags & against))
-    seen = history.last_played(release.discogs_id)
-    suggested = history.last_suggested(release.discogs_id)
+    shared = tuple(sorted(tags & just_played_tags))
+    seen_at = history.last_played(release.discogs_id)
+    suggested_at = history.last_suggested(release.discogs_id)
     return Suggestion(
         release=release,
-        last_played=_unwatched(release, history) if seen is None else Seen(seen),
+        last_played=_unwatched(release, history) if seen_at is None else Seen(seen_at),
         affinity=sum(weights[tag] for tag in shared),
         shared=shared,
-        held_back=stale is not None and suggested is not None and suggested > stale,
-        fits_hour=max((hour.get(tag, 0.0) for tag in tags), default=0.0),
+        held_back=stale_at is not None
+        and suggested_at is not None
+        and suggested_at > stale_at,
+        fits_hour=max((hour_shares.get(tag, 0.0) for tag in tags), default=0.0),
     )
 
 
@@ -130,25 +133,25 @@ def _this_hour(
 ) -> dict[str, float]:
     if now is None:
         return {}
-    tags = {release.discogs_id: _tags(release) for release in releases}
+    tags_by_release_id = {release.discogs_id: _tags(release) for release in releases}
     counted: Counter[str] = Counter()
     plays = 0
     for release_id, at in history.each_play():
         if not _near(at.astimezone(now.tzinfo).hour, now.hour):
             continue
         plays += 1
-        counted.update(tags.get(release_id, frozenset()))
+        counted.update(tags_by_release_id.get(release_id, frozenset()))
     return {tag: count / plays for tag, count in counted.items()} if plays else {}
 
 
-def _near(hour: int, of: int) -> bool:
-    apart = abs(hour - of)
+def _near(play_hour: int, hour: int) -> bool:
+    apart = abs(play_hour - hour)
     return min(apart, 24 - apart) <= _HOUR_WINDOW
 
 
 def _unwatched(release: Release, history: History) -> Unseen | Undated:
-    known = [moment for moment in (history.began_at, release.added_at) if moment]
-    return Unseen(max(known)) if known else Undated()
+    known_ats = [at for at in (history.began_at, release.added_at) if at]
+    return Unseen(max(known_ats)) if known_ats else Undated()
 
 
 def _tags(release: Release) -> frozenset[str]:

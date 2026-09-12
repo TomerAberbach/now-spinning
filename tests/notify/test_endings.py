@@ -27,12 +27,14 @@ class ScriptedRecommender(Recommender):
         self.answer = answer
         self.asked: list[int] = []
 
-    async def suggest(self, after: int, at: datetime) -> SuggestedRelease | None:
-        self.asked.append(after)
+    async def suggest(
+        self, after_release_id: int, at: datetime
+    ) -> SuggestedRelease | None:
+        self.asked.append(after_release_id)
         return self.answer
 
 
-PLAY_NEXT = SuggestedRelease(
+SUGGESTED_RELEASE = SuggestedRelease(
     release=ReleaseInfo(
         discogs_id=2, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
     ),
@@ -76,8 +78,8 @@ def dispatching_through(
     fact_finder: FactFinder | None = None, recommender: Recommender | None = None
 ) -> tuple[EventDispatcher, fakes.FakeSink]:
     sink = fakes.FakeSink()
-    enrich = EndingEnricher(fact_finder=fact_finder, recommender=recommender)
-    return EventDispatcher([sink], enrich=enrich), sink
+    enricher = EndingEnricher(fact_finder=fact_finder, recommender=recommender)
+    return EventDispatcher([sink], enricher=enricher), sink
 
 
 async def ending_with(
@@ -85,30 +87,32 @@ async def ending_with(
     fact_finder: FactFinder | None = None,
     recommender: Recommender | None = None,
 ) -> Ending:
-    events, sink = dispatching_through(fact_finder, recommender)
-    await events.dispatch(PlaybackEnded(occurred_at=AT, ending=ending))
-    await events.drain()
+    event_dispatcher, sink = dispatching_through(fact_finder, recommender)
+    await event_dispatcher.dispatch(PlaybackEnded(occurred_at=AT, ending=ending))
+    await event_dispatcher.drain()
     return ended(sink)
 
 
 def ended(sink: fakes.FakeSink) -> Ending:
-    (event,) = [e for e in sink.received if isinstance(e, PlaybackEnded)]
+    (event,) = [event for event in sink.received if isinstance(event, PlaybackEnded)]
     return event.ending
 
 
 async def test_a_finished_record_is_reported_with_what_to_play_next() -> None:
-    recommender = ScriptedRecommender(PLAY_NEXT)
+    recommender = ScriptedRecommender(SUGGESTED_RELEASE)
 
     ending = await ending_with(
         RecordEnded(release_id=RELEASE_ID, side="B"), recommender=recommender
     )
 
-    assert ending == RecordEnded(release_id=RELEASE_ID, side="B", suggestion=PLAY_NEXT)
+    assert ending == RecordEnded(
+        release_id=RELEASE_ID, side="B", suggestion=SUGGESTED_RELEASE
+    )
     assert recommender.asked == [RELEASE_ID]
 
 
 async def test_a_side_ending_asks_for_no_suggestion() -> None:
-    recommender = ScriptedRecommender(PLAY_NEXT)
+    recommender = ScriptedRecommender(SUGGESTED_RELEASE)
 
     ending = await ending_with(
         SideEnded(release_id=RELEASE_ID, side="A"), recommender=recommender
@@ -119,93 +123,93 @@ async def test_a_side_ending_asks_for_no_suggestion() -> None:
 
 
 async def test_a_side_ending_is_reported_with_a_fact_about_the_record() -> None:
-    finder = ScriptedFactFinder(SIDE_FACT)
+    fact_finder = ScriptedFactFinder(SIDE_FACT)
 
     ending = await ending_with(
-        SideEnded(release_id=RELEASE_ID, side="A"), finder, ScriptedRecommender()
+        SideEnded(release_id=RELEASE_ID, side="A"), fact_finder, ScriptedRecommender()
     )
 
     assert ending == SideEnded(release_id=RELEASE_ID, side="A", fact=SIDE_FACT)
-    assert finder.asked == [(RELEASE_ID, "A")]
+    assert fact_finder.asked == [(RELEASE_ID, "A")]
 
 
 async def test_a_finished_record_is_worth_a_fact_too() -> None:
     ending = await ending_with(
         RecordEnded(release_id=RELEASE_ID, side="B"),
         ScriptedFactFinder(SIDE_FACT),
-        ScriptedRecommender(PLAY_NEXT),
+        ScriptedRecommender(SUGGESTED_RELEASE),
     )
 
     assert ending == RecordEnded(
-        release_id=RELEASE_ID, side="B", fact=SIDE_FACT, suggestion=PLAY_NEXT
+        release_id=RELEASE_ID, side="B", fact=SIDE_FACT, suggestion=SUGGESTED_RELEASE
     )
 
 
 async def test_a_lift_asks_for_nothing() -> None:
-    finder = ScriptedFactFinder(SIDE_FACT)
-    recommender = ScriptedRecommender(PLAY_NEXT)
+    fact_finder = ScriptedFactFinder(SIDE_FACT)
+    recommender = ScriptedRecommender(SUGGESTED_RELEASE)
 
-    ending = await ending_with(Lifted(), finder, recommender)
+    ending = await ending_with(Lifted(), fact_finder, recommender)
 
-    assert finder.asked == []
+    assert fact_finder.asked == []
     assert recommender.asked == []
     assert ending == Lifted()
 
 
 async def test_the_caller_is_not_held_up_while_the_ending_is_asked_about() -> None:
-    finder = SlowFactFinder(SIDE_FACT)
-    events, sink = dispatching_through(finder)
+    fact_finder = SlowFactFinder(SIDE_FACT)
+    event_dispatcher, sink = dispatching_through(fact_finder)
 
-    await events.dispatch(
+    await event_dispatcher.dispatch(
         PlaybackEnded(occurred_at=AT, ending=SideEnded(release_id=RELEASE_ID, side="A"))
     )
 
     assert sink.sent == []
-    finder.let.set()
-    await events.drain()
+    fact_finder.let.set()
+    await event_dispatcher.drain()
     assert ended(sink) == SideEnded(release_id=RELEASE_ID, side="A", fact=SIDE_FACT)
 
 
 async def test_what_follows_waits_for_the_ending_before_it() -> None:
-    finder = SlowFactFinder(SIDE_FACT)
-    events, sink = dispatching_through(finder)
-    await events.dispatch(
+    fact_finder = SlowFactFinder(SIDE_FACT)
+    event_dispatcher, sink = dispatching_through(fact_finder)
+    await event_dispatcher.dispatch(
         PlaybackEnded(occurred_at=AT, ending=SideEnded(release_id=RELEASE_ID, side="A"))
     )
 
-    await events.dispatch(PlaybackStarted(occurred_at=AT))
+    await event_dispatcher.dispatch(PlaybackStarted(occurred_at=AT))
 
     assert sink.sent == []
-    finder.let.set()
-    await events.drain()
+    fact_finder.let.set()
+    await event_dispatcher.drain()
     assert [kind for kind, _ in sink.sent] == ["playback_ended", "playback_started"]
 
 
 async def test_closing_the_dispatcher_lets_the_ending_out_first() -> None:
-    finder = SlowFactFinder(SIDE_FACT)
-    events, sink = dispatching_through(finder)
-    async with events:
-        await events.dispatch(
+    fact_finder = SlowFactFinder(SIDE_FACT)
+    event_dispatcher, sink = dispatching_through(fact_finder)
+    async with event_dispatcher:
+        await event_dispatcher.dispatch(
             PlaybackEnded(
                 occurred_at=AT, ending=SideEnded(release_id=RELEASE_ID, side="A")
             )
         )
-        finder.let.set()
+        fact_finder.let.set()
 
     assert ended(sink) == SideEnded(release_id=RELEASE_ID, side="A", fact=SIDE_FACT)
 
 
 async def test_a_lookup_that_fails_costs_the_ending_its_fact_and_nothing_else() -> None:
-    events, sink = dispatching_through(
-        BrokenFactFinder(), ScriptedRecommender(PLAY_NEXT)
+    event_dispatcher, sink = dispatching_through(
+        BrokenFactFinder(), ScriptedRecommender(SUGGESTED_RELEASE)
     )
 
     record_ended = RecordEnded(release_id=RELEASE_ID, side="B")
-    await events.dispatch(PlaybackEnded(occurred_at=AT, ending=record_ended))
-    await events.dispatch(PlaybackStarted(occurred_at=AT))
-    await events.drain()
+    await event_dispatcher.dispatch(PlaybackEnded(occurred_at=AT, ending=record_ended))
+    await event_dispatcher.dispatch(PlaybackStarted(occurred_at=AT))
+    await event_dispatcher.drain()
 
     assert ended(sink) == RecordEnded(
-        release_id=RELEASE_ID, side="B", suggestion=PLAY_NEXT
+        release_id=RELEASE_ID, side="B", suggestion=SUGGESTED_RELEASE
     )
     assert [kind for kind, _ in sink.sent] == ["playback_ended", "playback_started"]

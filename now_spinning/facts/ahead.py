@@ -7,11 +7,11 @@ from .fact import (
     FactContext,
     FactGroup,
     FactShape,
-    clock,
+    clock_text,
     length,
     possessive,
 )
-from .titles import repeats_within, same, shared_with_shelf
+from .titles import repeats_within, same, shared_with_collection
 
 _LONG_TRACK_MS = 6 * 60 * 1000
 _SIDE_DIFFERENCE_MS = 3 * 60 * 1000
@@ -27,11 +27,11 @@ _MIN_SIDE_PLAYBACKS = 3
 def _side_history(
     context: FactContext,
 ) -> tuple[tuple[datetime, ...], tuple[datetime, ...]] | None:
-    played = context.watched()
+    release_plays = context.watched()
     after = context.next_side
-    if played is None or after is None:
+    if release_plays is None or after is None:
         return None
-    return played.on_side(context.side), played.on_side(after)
+    return release_plays.on_side(context.side), release_plays.on_side(after)
 
 
 def side_gone_cold(context: FactContext) -> str | None:
@@ -69,9 +69,9 @@ def reprise_ahead(context: FactContext) -> str | None:
     for track in context.played:
         if not repeats_within(track.title):
             continue
-        for later in context.later:
-            if same(track.title, later.title):
-                return f'"{track.title}" comes back on side {later.side}'
+        for later_track in context.later:
+            if same(track.title, later_track.title):
+                return f'"{track.title}" comes back on side {later_track.side}'
     return None
 
 
@@ -91,20 +91,23 @@ def guest_ahead(context: FactContext) -> str | None:
 
 
 def long_track_ahead(context: FactContext) -> str | None:
-    timed = [t for t in context.release.tracks if t.duration_ms is not None]
+    timed = [track for track in context.release.tracks if track.duration_ms is not None]
     if not timed:
         return None
-    longest = max(timed, key=lambda t: t.duration_ms or 0)
-    duration = longest.duration_ms or 0
+    longest_track = max(timed, key=lambda track: track.duration_ms or 0)
+    duration = longest_track.duration_ms or 0
     if duration < _LONG_TRACK_MS:
         return None
-    if any(t.duration_ms == duration and t.index != longest.index for t in timed):
+    if any(
+        track.duration_ms == duration and track.index != longest_track.index
+        for track in timed
+    ):
         return None
-    if longest.index not in {track.index for track in context.later}:
+    if longest_track.index not in {track.index for track in context.later}:
         return None
     return (
-        f"Side {longest.side} holds the longest track "
-        f"on the record, at {clock(duration)}"
+        f"Side {longest_track.side} holds the longest track "
+        f"on the record, at {clock_text(duration)}"
     )
 
 
@@ -117,11 +120,11 @@ def side_shape_ahead(context: FactContext) -> str | None:
     if abs(difference) < _SIDE_DIFFERENCE_MS:
         return None
     how = "longer" if difference > 0 else "shorter"
-    return f"Side {after} runs {clock(abs(difference))} {how}"
+    return f"Side {after} runs {clock_text(abs(difference))} {how}"
 
 
 def shared_title_ahead(context: FactContext) -> str | None:
-    found = shared_with_shelf(context.later, context.others)
+    found = shared_with_collection(context.later, context.others)
     if found is None:
         return None
     track, release = found

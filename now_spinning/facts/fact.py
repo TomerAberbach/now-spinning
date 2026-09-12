@@ -19,8 +19,8 @@ class FactGroup(StrEnum):
     PLAYED = "played"
     AHEAD = "ahead"
     RECORD = "record"
-    COLLECTION = "shelf"
-    HISTORY = "archive"
+    COLLECTION = "collection"
+    HISTORY = "history"
 
 
 @dataclass(frozen=True)
@@ -41,14 +41,14 @@ class FactShape:
 @dataclass(frozen=True)
 class FactContext:
     """``side`` is the side that just played. ``geography`` is None where no
-    location is configured, ``now`` where the archive is read as it stands,
+    location is configured, ``now`` where the history is read as it stands,
     and ``zone`` where a stored moment stands as stamped. ``next_side`` is
     the next in tracklist order, which on a double LP can be on the other
     record."""
 
     release: Release
     side: str
-    shelf: Sequence[Release] = ()
+    releases: Sequence[Release] = ()
     geography: Geography | None = None
     plays: Mapping[int, ReleasePlays] = field(default_factory=lambda: {})
     began_at: datetime | None = None
@@ -59,24 +59,24 @@ class FactContext:
         return at if self.zone is None else at.astimezone(self.zone)
 
     def watched(self) -> ReleasePlays | None:
-        played = self.plays.get(self.release.discogs_id)
-        if played is None or self.now is None:
-            return played
+        release_plays = self.plays.get(self.release.discogs_id)
+        if release_plays is None or self.now is None:
+            return release_plays
         # The sides already played tonight are in the archive by now, and a
         # count taken over them tells the listener what they just heard.
-        return played.before(self.now)
+        return release_plays.before(self.now)
 
     def watched_elsewhere(self) -> Iterator[ReleasePlays]:
-        for release_id, played in self.plays.items():
+        for release_id, release_plays in self.plays.items():
             if release_id != self.release.discogs_id:
-                yield played
+                yield release_plays
 
     @property
     def sides_watched(self) -> int:
         return sum(
             len(moments)
-            for played in self.plays.values()
-            for moments in played.sides.values()
+            for release_plays in self.plays.values()
+            for moments in release_plays.sides.values()
         )
 
     @property
@@ -122,7 +122,11 @@ class FactContext:
 
     @property
     def others(self) -> list[Release]:
-        return [r for r in self.shelf if r.discogs_id != self.release.discogs_id]
+        return [
+            release
+            for release in self.releases
+            if release.discogs_id != self.release.discogs_id
+        ]
 
 
 def length(tracks: Iterable[Track]) -> int | None:
@@ -145,7 +149,7 @@ def possessive(name: str) -> str:
     return f"{name}'" if name.endswith("s") else f"{name}'s"
 
 
-def clock(ms: int) -> str:
+def clock_text(ms: int) -> str:
     seconds = round(ms / 1000)
     hours, rest = divmod(seconds, 3600)
     minutes, secs = divmod(rest, 60)

@@ -12,10 +12,10 @@ Turn it on with `[history] enabled` in `config.toml`. `dir` is resolved against
 the config file's directory like every other path, so the history is written
 beside the caches and the journals.
 
-A journal records how one session was decided, runs to hundreds of kilobytes a
-record, and is deleted once `max_sessions` newer ones exist. The history records
-what was listened to, costs about 300 bytes a track, and is never pruned. See
-[journal.md](./journal.md) for the journals.
+A journal records how one album session was decided, runs to hundreds of
+kilobytes a record, and is deleted once `max_sessions` newer ones exist. The
+history records what was listened to, costs about 300 bytes a track, and is
+never pruned. See [journal.md](./journal.md) for the journals.
 
 ## The lines
 

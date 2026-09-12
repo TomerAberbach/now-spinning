@@ -75,36 +75,38 @@ class FakeDiscogs:
                 200, json=self._masters[int(path.removeprefix("/masters/"))]
             )
         if path.startswith("/labels/"):
-            label = self._labels.get(int(path.removeprefix("/labels/")))
-            return httpx2.Response(404 if label is None else 200, json=label or {})
+            label_document = self._labels.get(int(path.removeprefix("/labels/")))
+            return httpx2.Response(
+                404 if label_document is None else 200, json=label_document or {}
+            )
         username = path.removeprefix("/users/").split("/")[0]
         return httpx2.Response(200, json=self._page(username, request.url))
 
     def _page(self, username: str, url: httpx2.URL) -> dict[str, Any]:
-        listing = self._collections[username]
+        listing_documents = self._collections[username]
         if url.params.get("sort") == "added":
-            listing = list(reversed(listing))
+            listing_documents = list(reversed(listing_documents))
         page = int(url.params.get("page", 1))
         start = (page - 1) * self._per_page
         return {
             "pagination": {
                 "page": page,
-                "pages": max(1, -(-len(listing) // self._per_page)),
+                "pages": max(1, -(-len(listing_documents) // self._per_page)),
             },
-            "releases": listing[start : start + self._per_page],
+            "releases": listing_documents[start : start + self._per_page],
         }
 
 
 def source_over(
-    fake: FakeDiscogs, config: DiscogsConfig | None = None
+    discogs: FakeDiscogs, config: DiscogsConfig | None = None
 ) -> DiscogsSource:
     return DiscogsSource(
         config or DiscogsConfig(usernames=["tomer"]),
         "token",
-        client=fake.client(),
+        client=discogs.client(),
         rate_limit=NO_THROTTLE,
     )
 
 
-async def fetch_all(fake: FakeDiscogs) -> list[Release]:
-    return list(await source_over(fake).fetch_all())
+async def fetch_all(discogs: FakeDiscogs) -> list[Release]:
+    return list(await source_over(discogs).fetch_all())

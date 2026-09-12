@@ -7,7 +7,7 @@ from now_spinning.identify.identification import Identification
 MIN_MATCH_RATIO = Config().discogs.min_match_ratio
 
 
-def _candidate(title: str, artist: str, confidence: float) -> Identification:
+def _identification(title: str, artist: str, confidence: float) -> Identification:
     return Identification(
         title=title,
         artist=artist,
@@ -30,13 +30,15 @@ _LA_LA_LAND = Release(
 )
 
 
-async def test_a_lower_ranked_candidate_wins_when_it_is_the_record_owned() -> None:
+async def test_a_lower_ranked_identification_wins_when_it_is_the_release_owned() -> (
+    None
+):
     resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
 
     resolution = await resolve(
         (
-            _candidate("Credits", "Justin Hurwitz", 52),
-            _candidate("Another Day Of Sun", "La La Land Cast", 49),
+            _identification("Credits", "Justin Hurwitz", 52),
+            _identification("Another Day Of Sun", "La La Land Cast", 49),
         ),
         None,
     )
@@ -46,13 +48,13 @@ async def test_a_lower_ranked_candidate_wins_when_it_is_the_record_owned() -> No
     assert resolution.identification.confidence == 49
 
 
-async def test_candidates_matching_alike_are_separated_by_confidence() -> None:
+async def test_identifications_matching_alike_are_separated_by_confidence() -> None:
     resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
 
     resolution = await resolve(
         (
-            _candidate("Another Day Of Sun", "La La Land Cast", 46),
-            _candidate("Another Day Of Sun", "La La Land Cast", 49),
+            _identification("Another Day Of Sun", "La La Land Cast", 46),
+            _identification("Another Day Of Sun", "La La Land Cast", 49),
         ),
         None,
     )
@@ -61,27 +63,27 @@ async def test_candidates_matching_alike_are_separated_by_confidence() -> None:
     assert resolution.identification.confidence == 49
 
 
-async def test_candidates_matching_different_records_are_separated_by_credit() -> None:
-    night_train = Release(
+async def test_identifications_of_different_releases_are_separated_by_credit() -> None:
+    night_train_release = Release(
         discogs_id=5179490,
         title="Night Train",
         artist="The Oscar Peterson Trio",
         tracks=(Track("B4", "Band Call", None),),
     )
-    ellington = Release(
+    ellington_release = Release(
         discogs_id=2226368,
         title="This Is Duke Ellington",
         artist="Duke Ellington",
         tracks=(Track("D2", "Caravan", None),),
     )
     resolve = resolver_over(
-        InMemoryCollection([ellington, night_train]), MIN_MATCH_RATIO
+        InMemoryCollection([ellington_release, night_train_release]), MIN_MATCH_RATIO
     )
 
     resolution = await resolve(
         (
-            _candidate("Caravan", "The Oscar Peterson Trio", 100),
-            _candidate("Band Call", "The Oscar Peterson Trio", 100),
+            _identification("Caravan", "The Oscar Peterson Trio", 100),
+            _identification("Band Call", "The Oscar Peterson Trio", 100),
         ),
         None,
     )

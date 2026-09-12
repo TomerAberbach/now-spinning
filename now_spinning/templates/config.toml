@@ -39,7 +39,7 @@ min_needle_down_signal_s = 0.5   # Sound above `max_quiet_dbfs` this long, music
 max_needle_down_s = 30.0         # A needle down that never becomes music this long is hum, not a needle
 min_playing_music_s = 1.5        # Music this long is a track playing
 max_playing_s = 2700.0           # Music with no gap for longer than any side is a locked groove
-max_music_gap_s = 2.0            # Music peaks at most this far apart are one piece of music
+max_music_dropout_s = 2.0        # Music peaks at most this far apart are one piece of music
 min_gap_silence_s = 0.5          # Quiet this long mid-side is a gap, not a fade or a drum break
 max_gap_silence_s = 4.0          # Quiet past this is more than a gap between tracks
 min_run_out_silence_s = 6.0      # Quiet this long over surface noise, on the side's last track, is the run-out
@@ -105,7 +105,7 @@ min_progress_refresh_s = 30.0
 
 [history]
 # The listening history: one line per track played, appended to a file per
-# month and never pruned. This is the archive the analytics read, as against
+# month and never pruned. This is the history the analytics read, as against
 # the journals, which record how a session was decided and are deleted within
 # weeks. A line is ~300 bytes, so a year of listening is about a megabyte.
 # See docs/history.md.
@@ -126,7 +126,7 @@ min_repeat_interval_days = 14
 [facts]
 # When a side ends, say one thing about the record that a sleeve and twenty
 # minutes of listening could not have told you: where a song turns up again,
-# how the side ahead compares, where the record stands against the shelf. It
+# how the side ahead compares, where the record stands in the collection. It
 # ranks against the collection, so it needs one. See docs/facts.md.
 enabled = true
 # Where the turntable is, which is what "12 miles from here" is measured to.

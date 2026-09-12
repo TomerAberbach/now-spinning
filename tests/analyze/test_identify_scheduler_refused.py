@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from now_spinning.analyze.identify_scheduler import IdentifyScheduler, Unidentified
+from now_spinning.analyze.identify_scheduler import (
+    IdentifyScheduler,
+    ScheduleReason,
+    Unidentified,
+)
 from now_spinning.analyze.resolve import Resolution
 from now_spinning.audio.clips import Clip
 from now_spinning.collection.release import TrackRef
@@ -15,97 +19,97 @@ _QUOTA_EXCEEDED = {"status": {"code": 3003, "msg": "limit exceeded"}}
 _NO_RESULT = {"status": {"code": 1001, "msg": "No result"}}
 
 
-def _scheduler_over(client: object) -> IdentifyScheduler:
+def _scheduler_over(identifier: object) -> IdentifyScheduler:
     async def resolve(
-        idents: Sequence[Identification], prefer: TrackRef | None
+        identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
     ) -> Resolution | None:
         return None
 
-    def clip(seconds: float) -> Clip:
+    def make_clip(seconds: float) -> Clip:
         return clip_of()
 
     config = Config()
     return IdentifyScheduler(
         config.audio,
         config.identify,
-        client,  # pyright: ignore[reportArgumentType]
-        clip=clip,
+        identifier,  # pyright: ignore[reportArgumentType]
+        make_clip=make_clip,
         resolve=resolve,
-        generation=SessionGeneration(),
+        session_generation=SessionGeneration(),
     )
 
 
-async def _attempt(sched: IdentifyScheduler, now: float) -> None:
-    await sched.poll(now, playing=True, prefer=None)
-    await sched.wait_for_answer()
-    match sched.take():
-        case Unidentified(outcome=Refused() as refusal):
-            sched.refused(now, refusal)
+async def _attempt(scheduler: IdentifyScheduler, now: float) -> None:
+    await scheduler.poll(now, playing=True, preferred_track_ref=None)
+    await scheduler.wait_for_answer()
+    match scheduler.take():
+        case Unidentified(outcome=Refused() as refused):
+            scheduler.refused(now, refused)
         case None:
             pass
         case _:
-            sched.rejected(now)
+            scheduler.rejected(now)
 
 
-def _due(sched: IdentifyScheduler) -> float:
-    assert sched.pending is not None
-    return sched.pending.due
+def _due(scheduler: IdentifyScheduler) -> float:
+    assert scheduler.pending_identify is not None
+    return scheduler.pending_identify.due
 
 
-def _attempts(sched: IdentifyScheduler) -> int:
-    assert sched.pending is not None
-    return sched.pending.attempts
+def _attempts(scheduler: IdentifyScheduler) -> int:
+    assert scheduler.pending_identify is not None
+    return scheduler.pending_identify.attempts
 
 
 _REFUSED_AT = Config().audio.clip_s
 
 
 async def _refused_once() -> tuple[IdentifyScheduler, FakeAcrEndpoint]:
-    client, endpoint = acr_client_against(_QUOTA_EXCEEDED)
-    sched = _scheduler_over(client)
-    sched.schedule(0.0, "needle_down")
-    await _attempt(sched, _REFUSED_AT)
-    return sched, endpoint
+    identifier, endpoint = acr_client_against(_QUOTA_EXCEEDED)
+    scheduler = _scheduler_over(identifier)
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await _attempt(scheduler, _REFUSED_AT)
+    return scheduler, endpoint
 
 
 async def test_a_refusal_reaches_the_service_once() -> None:
-    sched, endpoint = await _refused_once()
+    scheduler, endpoint = await _refused_once()
 
-    await _attempt(sched, _due(sched))
-    await _attempt(sched, _due(sched))
+    await _attempt(scheduler, _due(scheduler))
+    await _attempt(scheduler, _due(scheduler))
 
     assert endpoint.requests == 1
 
 
 async def test_a_refusal_pushes_the_next_attempt_past_the_cool_off() -> None:
-    sched, _ = await _refused_once()
+    scheduler, _ = await _refused_once()
 
-    assert _due(sched) > _REFUSED_AT + 500.0
+    assert _due(scheduler) > _REFUSED_AT + 500.0
 
 
 async def test_waiting_out_a_cool_off_spends_no_further_attempts() -> None:
-    sched, _ = await _refused_once()
-    spent = _attempts(sched)
+    scheduler, _ = await _refused_once()
+    spent = _attempts(scheduler)
 
     for _ in range(3):
-        await _attempt(sched, _due(sched))
+        await _attempt(scheduler, _due(scheduler))
 
-    assert _attempts(sched) == spent
+    assert _attempts(scheduler) == spent
 
 
 async def test_the_refusal_itself_costs_no_attempt() -> None:
-    sched, _ = await _refused_once()
+    scheduler, _ = await _refused_once()
 
-    assert _attempts(sched) == 0
+    assert _attempts(scheduler) == 0
 
 
 async def test_a_no_match_keeps_the_service_being_asked() -> None:
-    client, endpoint = acr_client_against(_NO_RESULT)
-    sched = _scheduler_over(client)
-    sched.schedule(0.0, "needle_down")
+    identifier, endpoint = acr_client_against(_NO_RESULT)
+    scheduler = _scheduler_over(identifier)
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
     for _ in range(3):
-        await _attempt(sched, _due(sched))
+        await _attempt(scheduler, _due(scheduler))
 
     assert endpoint.requests == 3
-    assert _attempts(sched) == 3
+    assert _attempts(scheduler) == 3

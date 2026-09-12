@@ -22,7 +22,7 @@ class Identification:
 @dataclass(frozen=True)
 class Recognized:
     """``identifications`` is in the service's own ranking, whose confidence
-    measures the audio and not the shelf."""
+    measures the audio and not the collection."""
 
     identifications: tuple[Identification, ...]
 

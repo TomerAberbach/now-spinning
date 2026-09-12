@@ -35,19 +35,19 @@ def utc_now() -> datetime:
 
 @dataclass(frozen=True)
 class AnalysisStack:
-    album: AlbumSession
-    machine: Turntable
+    album_session: AlbumSession
+    turntable: Turntable
     playhead: Playhead
-    identify: IdentifyScheduler
-    held: HeldIdentification
-    durations: DurationObserver
-    reporter: PlaybackReporter
-    generation: SessionGeneration
+    identify_scheduler: IdentifyScheduler
+    held_identification: HeldIdentification
+    duration_observer: DurationObserver
+    playback_reporter: PlaybackReporter
+    session_generation: SessionGeneration
 
 
 def build_signal(
     config: Config,
-    source: AudioSource,
+    audio_source: AudioSource,
     *,
     measure: Callable[[Pcm, int], float] = band_rms_dbfs,
     noise_floor_dbfs: float | None = None,
@@ -55,8 +55,8 @@ def build_signal(
     return AudioSourceSignal(
         config.audio,
         config.turntable,
-        source,
-        trace=LevelTrace(
+        audio_source,
+        level_trace=LevelTrace(
             levels=config.journal.levels,
             block_ms=config.audio.block_ms,
             idle_period_s=config.journal.idle_level_period_s,
@@ -69,7 +69,7 @@ def build_signal(
 
 def build_turntable(
     config: Config,
-    source: AudioSource,
+    audio_source: AudioSource,
     *,
     measure: Callable[[Pcm, int], float] = band_rms_dbfs,
     noise_floor_dbfs: float | None = None,
@@ -77,68 +77,72 @@ def build_turntable(
     return SignalTurntable(
         config.turntable,
         build_signal(
-            config, source, measure=measure, noise_floor_dbfs=noise_floor_dbfs
+            config, audio_source, measure=measure, noise_floor_dbfs=noise_floor_dbfs
         ),
     )
 
 
 def build_album_session(
     config: Config,
-    machine: Turntable,
+    turntable: Turntable,
     collection: Collection,
     identifier: Identifier,
-    events: EventOutlet,
+    event_outlet: EventOutlet,
     *,
     wall_clock: Callable[[], datetime] = utc_now,
 ) -> AnalysisStack:
-    generation = SessionGeneration()
+    session_generation = SessionGeneration()
     playhead = Playhead()
     resolve = resolver_over(collection, config.discogs.min_match_ratio)
-    identify = IdentifyScheduler(
+    identify_scheduler = IdentifyScheduler(
         config.audio,
         config.identify,
         identifier,
-        clip=machine.clip,
+        make_clip=turntable.clip,
         resolve=resolve,
-        generation=generation,
+        session_generation=session_generation,
     )
-    held = HeldIdentification(collection, resolve=resolve, generation=generation)
-    durations = DurationObserver(collection)
-    reporter = PlaybackReporter(events, playhead, wall_clock=wall_clock)
-    album = AlbumSession(
+    held_identification = HeldIdentification(
+        collection, resolve=resolve, session_generation=session_generation
+    )
+    duration_observer = DurationObserver(collection)
+    playback_reporter = PlaybackReporter(event_outlet, playhead, wall_clock=wall_clock)
+    album_session = AlbumSession(
         config.identify,
-        machine,
+        turntable,
         playhead,
-        identify,
-        held,
-        durations,
-        reporter,
-        generation,
+        identify_scheduler,
+        held_identification,
+        duration_observer,
+        playback_reporter,
+        session_generation,
     )
     return AnalysisStack(
-        album=album,
-        machine=machine,
+        album_session=album_session,
+        turntable=turntable,
         playhead=playhead,
-        identify=identify,
-        held=held,
-        durations=durations,
-        reporter=reporter,
-        generation=generation,
+        identify_scheduler=identify_scheduler,
+        held_identification=held_identification,
+        duration_observer=duration_observer,
+        playback_reporter=playback_reporter,
+        session_generation=session_generation,
     )
 
 
 class Process:
-    def __init__(self, source: AudioSource, album: AlbumSession, *, block_ms: int):
+    def __init__(
+        self, audio_source: AudioSource, album_session: AlbumSession, *, block_ms: int
+    ):
         self._block_ms = block_ms
-        self._source = source
-        self._album = album
+        self._audio_source = audio_source
+        self._album_session = album_session
         self._running = False
 
     def stop(self) -> None:
         self._running = False
 
     async def __aenter__(self) -> Self:
-        await self._album.__aenter__()
+        await self._album_session.__aenter__()
         self._running = True
         return self
 
@@ -149,25 +153,25 @@ class Process:
         traceback: TracebackType | None,
     ) -> None:
         self._running = False
-        await self._album.__aexit__(exc_type, exc_value, traceback)
+        await self._album_session.__aexit__(exc_type, exc_value, traceback)
 
     async def step(self, now: float) -> None:
-        await self._album.step(now)
+        await self._album_session.step(now)
 
     async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
-        pacer = _BlockPacer(self._block_ms / 1000.0)
+        block_pacer = _BlockPacer(self._block_ms / 1000.0)
         async with self:
             while self._running:
                 await self.step(time.monotonic())
                 if heartbeat is not None:
                     # After the step, so a ping proves a block was measured.
                     heartbeat()
-                if self._source.stalled:
+                if self._audio_source.stalled:
                     raise AudioStalledError("no audio from the capture device")
-                if self._source.finished:
+                if self._audio_source.finished:
                     journal.write(entries.SourceExhausted())
                     break
-                await pacer.wait_for_next_block()
+                await block_pacer.wait_for_next_block()
 
 
 class _BlockPacer:

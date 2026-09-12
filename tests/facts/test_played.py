@@ -10,75 +10,87 @@ from now_spinning.facts.played import (
 )
 from tests.facts.releases import filler, release
 
-BIG_ENOUGH = 24
+A_COLLECTION = 24
 
 
 def test_the_longest_side_on_the_shelf_is_named() -> None:
-    here = release(tracks=[("A1", "Long one", 600), ("B1", "Short one", 300)])
-    shelf = [here, *filler(BIG_ENOUGH, seconds=240)]
+    this_release = release(tracks=[("A1", "Long one", 600), ("B1", "Short one", 300)])
+    releases = [this_release, *filler(A_COLLECTION, seconds=240)]
 
-    said = longest_side(FactContext(here, "A", shelf))
+    text = longest_side(FactContext(this_release, "A", releases))
 
-    assert said == "You just heard the longest side on the shelf"
+    assert text == "You just heard the longest side on the shelf"
 
 
 def test_a_side_tied_for_the_longest_makes_no_claim_to_it() -> None:
-    here = release(1, tracks=[("A1", "Long one", 600)])
-    tied = release(2, tracks=[("A1", "Just as long", 600)])
-    shelf = [here, tied, *filler(BIG_ENOUGH)]
+    this_release = release(1, tracks=[("A1", "Long one", 600)])
+    tied_release = release(2, tracks=[("A1", "Just as long", 600)])
+    releases = [this_release, tied_release, *filler(A_COLLECTION)]
 
-    assert longest_side(FactContext(here, "A", shelf)) is None
+    assert longest_side(FactContext(this_release, "A", releases)) is None
 
 
 def test_a_shelf_too_small_for_a_superlative_makes_none() -> None:
-    here = release(tracks=[("A1", "Long one", 600)])
+    this_release = release(tracks=[("A1", "Long one", 600)])
 
-    assert longest_side(FactContext(here, "A", [here, *filler(3)])) is None
+    assert (
+        longest_side(FactContext(this_release, "A", [this_release, *filler(3)])) is None
+    )
 
 
 def test_a_side_with_one_undurationed_track_is_not_measured() -> None:
-    here = release(tracks=[("A1", "Long one", 600), ("A2", "Unknown", None)])
-    shelf = [here, *filler(BIG_ENOUGH)]
+    this_release = release(tracks=[("A1", "Long one", 600), ("A2", "Unknown", None)])
+    releases = [this_release, *filler(A_COLLECTION)]
 
-    assert longest_side(FactContext(here, "A", shelf)) is None
+    assert longest_side(FactContext(this_release, "A", releases)) is None
 
 
 def test_the_longest_track_on_the_shelf_is_named_with_its_length() -> None:
-    here = release(tracks=[("A1", "Sister Ray", 17 * 60 + 29)])
-    shelf = [here, *filler(BIG_ENOUGH, seconds=240)]
+    this_release = release(tracks=[("A1", "Sister Ray", 17 * 60 + 29)])
+    releases = [this_release, *filler(A_COLLECTION, seconds=240)]
 
-    said = longest_track(FactContext(here, "A", shelf))
+    text = longest_track(FactContext(this_release, "A", releases))
 
-    assert said == '"Sister Ray" is the longest track on the shelf, at 17:29'
+    assert text == '"Sister Ray" is the longest track on the shelf, at 17:29'
 
 
 def test_the_longest_track_being_on_a_later_side_is_not_this_side_s_claim() -> None:
-    here = release(tracks=[("A1", "Short one", 300), ("B1", "Long one", 1020)])
-    shelf = [here, *filler(BIG_ENOUGH)]
+    this_release = release(tracks=[("A1", "Short one", 300), ("B1", "Long one", 1020)])
+    releases = [this_release, *filler(A_COLLECTION)]
 
-    assert longest_track(FactContext(here, "A", shelf)) is None
+    assert longest_track(FactContext(this_release, "A", releases)) is None
 
 
 def test_a_song_on_another_record_names_the_record_it_is_also_on() -> None:
-    here = release(1, tracks=[("A1", "Caravan Nights", 300)])
-    other = release(2, artist="Ellington", tracks=[("A1", "Caravan Nights", 320)])
+    this_release = release(1, tracks=[("A1", "Caravan Nights", 300)])
+    other_release = release(
+        2, artist="Ellington", tracks=[("A1", "Caravan Nights", 320)]
+    )
 
-    said = shared_title(FactContext(here, "A", [here, other]))
+    text = shared_title(FactContext(this_release, "A", [this_release, other_release]))
 
-    assert said == '"Caravan Nights" is also on Ellington\'s "Record 2"'
+    assert text == '"Caravan Nights" is also on Ellington\'s "Record 2"'
 
 
 def test_a_title_naming_a_track_s_job_is_not_a_song_two_records_share() -> None:
-    here = release(1, tracks=[("A1", "The End", 300)])
-    other = release(2, artist="Ellington", tracks=[("A1", "The End", 320)])
+    this_release = release(1, tracks=[("A1", "The End", 300)])
+    other_release = release(2, artist="Ellington", tracks=[("A1", "The End", 320)])
 
-    assert shared_title(FactContext(here, "A", [here, other])) is None
+    assert (
+        shared_title(FactContext(this_release, "A", [this_release, other_release]))
+        is None
+    )
 
 
 def test_a_song_on_no_other_record_says_nothing() -> None:
-    here = release(tracks=[("A1", "Caravan Nights", 300)])
+    this_release = release(tracks=[("A1", "Caravan Nights", 300)])
 
-    assert shared_title(FactContext(here, "A", [here, *filler(BIG_ENOUGH)])) is None
+    assert (
+        shared_title(
+            FactContext(this_release, "A", [this_release, *filler(A_COLLECTION)])
+        )
+        is None
+    )
 
 
 def wrote(name: str) -> Credit:
@@ -90,37 +102,37 @@ def played(name: str, instrument: str, *, uncredited: bool = False) -> Credit:
 
 
 def test_one_person_writing_the_whole_side_is_named() -> None:
-    here = release(
+    this_release = release(
         tracks=[("A1", "One", 200), ("A2", "Two", 200)],
         credits={"A1": [wrote("George Harrison")], "A2": [wrote("George Harrison")]},
     )
 
-    assert one_writer(FactContext(here, "A")) == (
+    assert one_writer(FactContext(this_release, "A")) == (
         "George Harrison wrote every track on that side"
     )
 
 
 def test_a_side_two_people_wrote_between_them_names_neither() -> None:
-    here = release(
+    this_release = release(
         tracks=[("A1", "One", 200), ("A2", "Two", 200)],
         credits={"A1": [wrote("Lennon")], "A2": [wrote("McCartney")]},
     )
 
-    assert one_writer(FactContext(here, "A")) is None
+    assert one_writer(FactContext(this_release, "A")) is None
 
 
 def test_a_writing_partnership_credited_throughout_names_neither_half() -> None:
     both = [wrote("Lennon"), wrote("McCartney")]
-    here = release(
+    this_release = release(
         tracks=[("A1", "One", 200), ("A2", "Two", 200)],
         credits={"A1": both, "A2": both},
     )
 
-    assert one_writer(FactContext(here, "A")) is None
+    assert one_writer(FactContext(this_release, "A")) is None
 
 
 def test_a_player_on_this_side_and_no_other_is_named() -> None:
-    here = release(
+    this_release = release(
         tracks=[("A1", "One", 200), ("B1", "Two", 200)],
         credits={
             "A1": [played("Alan Civil", "French Horn")],
@@ -128,13 +140,13 @@ def test_a_player_on_this_side_and_no_other_is_named() -> None:
         },
     )
 
-    assert side_scoped_player(FactContext(here, "A")) == (
+    assert side_scoped_player(FactContext(this_release, "A")) == (
         "Alan Civil played on that side alone"
     )
 
 
 def test_a_player_on_every_side_is_the_band_rather_than_a_guest() -> None:
-    here = release(
+    this_release = release(
         tracks=[("A1", "One", 200), ("B1", "Two", 200)],
         credits={
             "A1": [played("Paul McCartney", "Bass")],
@@ -142,25 +154,25 @@ def test_a_player_on_every_side_is_the_band_rather_than_a_guest() -> None:
         },
     )
 
-    assert side_scoped_player(FactContext(here, "A")) is None
+    assert side_scoped_player(FactContext(this_release, "A")) is None
 
 
 def test_a_player_the_sleeve_does_not_name_is_the_fact_worth_telling() -> None:
-    here = release(
+    this_release = release(
         tracks=[("A1", "Maxwell's Silver Hammer", 200)],
         credits={"A1": [played("George Martin", "Organ", uncredited=True)]},
     )
 
-    assert uncredited(FactContext(here, "A")) == (
+    assert uncredited(FactContext(this_release, "A")) == (
         'George Martin plays organ on "Maxwell\'s Silver Hammer", '
         "uncredited on the sleeve"
     )
 
 
 def test_a_player_the_sleeve_names_is_not_an_uncredited_one() -> None:
-    here = release(
+    this_release = release(
         tracks=[("A1", "One", 200)],
         credits={"A1": [played("George Martin", "Organ")]},
     )
 
-    assert uncredited(FactContext(here, "A")) is None
+    assert uncredited(FactContext(this_release, "A")) is None

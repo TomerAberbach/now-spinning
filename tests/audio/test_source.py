@@ -39,71 +39,71 @@ class FakeStream:
         pass
 
 
-def started_capture(clock: FakeClock) -> DeviceAudioSource:
-    device = DeviceAudioSource(AudioConfig(), clock=clock, open_stream=FakeStream)
-    device.start()
-    return device
+def started_source(clock: FakeClock) -> DeviceAudioSource:
+    source = DeviceAudioSource(AudioConfig(), clock=clock, open_stream=FakeStream)
+    source.start()
+    return source
 
 
 def test_ring_returns_the_most_recent_frames_in_arrival_order() -> None:
-    ring = RingBuffer(capacity_frames=4, channels=1)
+    ring_buffer = RingBuffer(capacity_frames=4, channels=1)
 
-    ring.write(np.array([[1], [2], [3]], dtype=np.int16))
-    ring.write(np.array([[4], [5]], dtype=np.int16))
+    ring_buffer.write(np.array([[1], [2], [3]], dtype=np.int16))
+    ring_buffer.write(np.array([[4], [5]], dtype=np.int16))
 
-    assert ring.read_latest(3).ravel().tolist() == [3, 4, 5]
+    assert ring_buffer.read_latest(3).ravel().tolist() == [3, 4, 5]
 
 
 def test_ring_reads_only_what_has_been_written() -> None:
-    ring = RingBuffer(capacity_frames=8, channels=1)
+    ring_buffer = RingBuffer(capacity_frames=8, channels=1)
 
-    ring.write(np.array([[1], [2]], dtype=np.int16))
+    ring_buffer.write(np.array([[1], [2]], dtype=np.int16))
 
-    assert ring.read_latest(5).ravel().tolist() == [1, 2]
+    assert ring_buffer.read_latest(5).ravel().tolist() == [1, 2]
 
 
 def test_capture_that_never_opened_a_stream_is_not_stalled(clock: FakeClock) -> None:
-    device = DeviceAudioSource(AudioConfig())
+    source = DeviceAudioSource(AudioConfig())
 
     clock.now += 3600.0
 
-    assert not device.stalled
+    assert not source.stalled
 
 
 def test_capture_delivering_blocks_is_not_stalled(clock: FakeClock) -> None:
-    device = started_capture(clock)
+    source = started_source(clock)
 
     clock.now += 4.0
-    device.accept_block(block(4410))
+    source.accept_block(block(4410))
     clock.now += 4.0
 
-    assert not device.stalled
+    assert not source.stalled
 
 
 def test_capture_whose_blocks_stopped_arriving_is_stalled(clock: FakeClock) -> None:
-    device = started_capture(clock)
+    source = started_source(clock)
 
-    device.accept_block(block(4410))
+    source.accept_block(block(4410))
     clock.now += 30.0
 
-    assert device.stalled
+    assert source.stalled
 
 
 def test_stream_that_never_delivered_its_first_block_is_stalled(
     clock: FakeClock,
 ) -> None:
-    device = started_capture(clock)
+    source = started_source(clock)
 
     clock.now += 30.0
 
-    assert device.stalled
+    assert source.stalled
 
 
 def test_dropped_blocks_are_counted_rather_than_logged(clock: FakeClock) -> None:
-    device = started_capture(clock)
+    source = started_source(clock)
 
-    device.accept_block(block(4410), overflowed=True)
-    device.accept_block(block(4410))
-    device.accept_block(block(4410), overflowed=True)
+    source.accept_block(block(4410), overflowed=True)
+    source.accept_block(block(4410))
+    source.accept_block(block(4410), overflowed=True)
 
-    assert device.dropped_blocks == 2
+    assert source.dropped_blocks == 2

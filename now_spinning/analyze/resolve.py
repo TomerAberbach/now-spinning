@@ -23,14 +23,14 @@ Resolver: TypeAlias = Callable[
 
 def resolver_over(collection: Collection, min_match_ratio: float) -> Resolver:
     async def resolve(
-        idents: Sequence[Identification], prefer: TrackRef | None
+        identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
     ) -> Resolution | None:
         return await to_thread(
             best_resolution,
             collection,
-            idents,
+            identifications,
             min_match_ratio,
-            prefer,
+            preferred_track_ref,
         )
 
     return resolve
@@ -38,38 +38,46 @@ def resolver_over(collection: Collection, min_match_ratio: float) -> Resolver:
 
 def best_resolution(
     collection: Collection,
-    idents: Sequence[Identification],
+    identifications: Sequence[Identification],
     min_match_ratio: float,
-    prefer: TrackRef | None,
+    preferred_track_ref: TrackRef | None,
 ) -> Resolution | None:
     found = (
         (
-            ident,
+            identification,
             Readings.of(
-                collection.match(_query(ident), min_match_ratio, prefer=prefer)
+                collection.find(
+                    _query(identification),
+                    min_match_ratio,
+                    preferred_track_ref=preferred_track_ref,
+                )
             ),
         )
-        for ident in idents
+        for identification in identifications
     )
     resolutions = [
-        Resolution(identification=ident, readings=readings)
-        for ident, readings in found
+        Resolution(identification=identification, readings=readings)
+        for identification, readings in found
         if readings is not None
     ]
     if not resolutions:
         return None
 
     def rank(resolution: Resolution) -> tuple[float, float, bool, float]:
-        match = resolution.readings.likeliest
+        reading = resolution.readings.likeliest
         return (
-            match.similarity,
-            match.artist_similarity,
-            match.release.ref(match.track) == prefer,
+            reading.similarity,
+            reading.artist_similarity,
+            reading.release.ref(reading.track) == preferred_track_ref,
             resolution.identification.confidence or 0.0,
         )
 
     return max(resolutions, key=rank)
 
 
-def _query(ident: Identification) -> Query:
-    return Query(artist=ident.artist, title=ident.title, duration_ms=ident.duration_ms)
+def _query(identification: Identification) -> Query:
+    return Query(
+        artist=identification.artist,
+        title=identification.title,
+        duration_ms=identification.duration_ms,
+    )
