@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import logging
 import traceback
-from dataclasses import dataclass, field, fields
-from typing import Any, ClassVar, NewType, Self, get_type_hints
+from dataclasses import MISSING, dataclass, field, fields
+from typing import Any, ClassVar, NewType, Self, cast, get_origin, get_type_hints
 
 # Journal schema version, carried on session.started. Bumped only when an
 # existing kind changes incompatibly; new kinds and new optional fields are
@@ -52,6 +52,64 @@ def _every_entry(base: type[Entry]) -> list[type[Entry]]:
         found.append(entry)
         found.extend(_every_entry(entry))
     return found
+
+
+@dataclass(frozen=True)
+class Unknown:
+    """A line of a kind this reader predates, kept as it was read.
+
+    The schema grows, and a reader that understands some kinds must still
+    get those out of a journal written by a later version.
+    """
+
+    kind: str
+    raw: dict[str, Any]
+
+
+# Every kind, by name. Rebuilt when a kind is missing, because an entry type
+# declared outside this module registers only once its module is imported.
+_by_kind: dict[str, type[Entry]] = {}
+
+
+def _type_of(kind: str) -> type[Entry] | None:
+    if kind not in _by_kind:
+        _by_kind.clear()
+        for entry in _every_entry(Entry):
+            declared = getattr(entry, "kind", None)
+            if isinstance(declared, str):
+                _by_kind[declared] = entry
+    return _by_kind.get(kind)
+
+
+def parse(raw: dict[str, Any]) -> Entry | Unknown:
+    """The entry a journal line holds, of the type its ``kind`` declares.
+
+    The line is built from the type's declared fields alone. A key the type
+    does not declare is ignored, and a field the line lacks takes the type's
+    default, so a journal written before a field was added still reads. A
+    missing field with no default is a malformed line, and raises.
+
+    JSON holds no tuples, so a field declared as one is read back as one,
+    and an entry parsed from its own line compares equal to the one written.
+    """
+    kind = raw.get("kind")
+    entry_type = _type_of(kind) if isinstance(kind, str) else None
+    if entry_type is None:
+        return Unknown(kind=str(kind), raw=raw)
+    upgraded = entry_type.upgrade(raw)
+    hints = get_type_hints(entry_type)
+    values: dict[str, Any] = {}
+    for declared in fields(entry_type):
+        if declared.name in upgraded:
+            value = upgraded[declared.name]
+            if get_origin(hints.get(declared.name)) is tuple and isinstance(
+                value, list
+            ):
+                value = tuple(cast(list[Any], value))
+            values[declared.name] = value
+        elif declared.default is MISSING and declared.default_factory is MISSING:
+            raise ValueError(f"{kind}: no {declared.name!r} on the line")
+    return entry_type(**values)
 
 
 def detail(**items: Any) -> str:
@@ -93,6 +151,16 @@ class Entry:
 
     def message(self) -> str:
         raise NotImplementedError
+
+    @classmethod
+    def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
+        """The line as this version writes it, from one an earlier version
+        wrote.
+
+        A kind whose field was renamed overrides this to read the old key,
+        so the rename is applied where the line is parsed and nowhere else.
+        """
+        return raw
 
 
 @dataclass(frozen=True, kw_only=True)

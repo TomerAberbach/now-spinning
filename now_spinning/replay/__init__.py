@@ -1,4 +1,4 @@
-"""Replay an example through the *real* pipeline with only the edges stubbed.
+"""Replay an example through the real pipeline with only the edges stubbed.
 
 An example (``examples/<album>/data.jsonl``) is a journal: the release's
 tracklist, the level trace, and the ground-truth track starts the journal
@@ -24,29 +24,40 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, ParamSpec, TypeAlias, TypeVar
 
 import numpy as np
 
-from . import thread
-from .analyze.turntable import TurntableState
-from .audio import Pcm
-from .audio.capture import AudioSource
-from .collection.collection import InMemoryCollection
-from .collection.durations import DurationCache
-from .collection.live import LiveCollection
-from .config import Config
-from .identify.identification import (
+from .. import journal, thread
+from ..analyze.turntable import TurntableState
+from ..audio import Pcm
+from ..audio.capture import AudioSource
+from ..collection.collection import InMemoryCollection
+from ..collection.durations import DurationCache
+from ..collection.live import LiveCollection
+from ..config import Config
+from ..identify.identification import (
     Identification,
     Identifier,
     IdentifyOutcome,
     Matched,
     NoMatch,
 )
-from .journal.example import Example, TruthIdentification, playing_at
-from .notify.sinks import EventDispatcher, EventSink
-from .playback import PlaybackEnded, PlaybackEvent, RecordEnded, TrackIdentified
-from .process import Process, build_album, build_machine
+from ..notify.sinks import EventDispatcher, EventSink
+from ..playback import PlaybackEnded, PlaybackEvent, RecordEnded, TrackIdentified
+from ..process import Process, build_album, build_machine
+from .example import Example, TruthIdentification, playing_at
+
+__all__ = [
+    "CapturingSink",
+    "Clock",
+    "Example",
+    "Scripted",
+    "TruthIdentifier",
+    "drive",
+    "simulate",
+]
 
 # The replay clock: one mutable cell the driver advances and the stubs read.
 Clock: TypeAlias = "dict[str, float]"
@@ -60,9 +71,9 @@ _SinkT = TypeVar("_SinkT", bound=EventSink)
 class Scripted:
     """Identify calls a caller wants to go badly, keyed by call number.
 
-    The one thing in a replay that no session recorded: a example holds what
-    was played, and this is what a test wants to happen to it — a call that
-    matches nothing, a call that comes back too weak to accept.
+    The one thing in a replay that no session recorded: an example holds what
+    was played, and this is what a test wants to happen to it, such as a call
+    that matches nothing or a call that comes back too weak to accept.
     """
 
     no_match: set[int] = field(default_factory=set)
@@ -239,6 +250,9 @@ async def drive(
     badly.
     """
     clock: Clock = {"now": 0.0}
+    # The journal stamps ``t`` and every ``Elapsed`` field from one clock, and
+    # the analysis hands it moments off this one, so it reads this one too.
+    journal.set_clock(lambda: clock["now"])
     levels = example.levels
     block_s = example.block_ms / 1000.0
     identifier = TruthIdentifier(clock, example, scripted, identify_latency_s)
@@ -285,8 +299,10 @@ async def drive(
         else LiveCollection(
             [example.release],
             source=None,
+            store=None,
             durations=durations,
             config=config.discogs,
+            wall_clock=lambda: datetime.now(UTC),
         )
     )
 

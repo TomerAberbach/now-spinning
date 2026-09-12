@@ -96,6 +96,18 @@ class Journal:
         """Journal time for a moment already read off the monotonic clock."""
         return Elapsed(round(monotonic - self._origin, 3))
 
+    def set_clock(self, clock: Callable[[], float]) -> None:
+        """Read ``t`` from ``clock`` from here on, with its first reading as
+        the origin.
+
+        A replay drives the analysis on a clock of its own, and every moment
+        it hands to ``elapsed`` is on that clock. Read against an origin off
+        the real one, those moments land hours from the ``t`` beside them.
+        """
+        with self._lock:
+            self._clock = clock
+            self._origin = clock()
+
     def write(self, entry: Entry) -> None:
         self._write(entry, once=None)
 

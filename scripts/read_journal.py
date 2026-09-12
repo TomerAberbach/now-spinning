@@ -24,49 +24,50 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from now_spinning.files import as_array, as_object
+from now_spinning.files import as_array
+from now_spinning.identify.acrcloud import parse_response
+from now_spinning.journal.entries import CollectionRelease, IdentifyResponse, parse
 from now_spinning.journal.reader import read
 
 # Dropped unless asked for: per-block levels are ~90% of a journal's lines.
 _BULK = {"levels"}
-# Printed as their own block rather than as one line of JSON.
-_EXPANDED = {"identify.response", "collection.release"}
 # Never repeated on the line, being the line's own coordinates.
 _COORDINATES = {"t", "seq", "kind"}
 
 
-def _candidates(entry: dict[str, Any]) -> list[dict[str, Any]]:
-    """The recordings an identify response ranked, in its own order."""
-    metadata = as_object(as_object(entry.get("raw")).get("metadata"))
-    return [as_object(music) for music in as_array(metadata.get("music"))]
-
-
-def _artists(candidate: dict[str, Any]) -> str:
-    names = (as_object(a).get("name", "") for a in as_array(candidate.get("artists")))
-    return ", ".join(str(name) for name in names if name)
-
-
-def _render_response(entry: dict[str, Any]) -> list[str]:
-    music = _candidates(entry)
-    if not music:
+def _render_response(entry: IdentifyResponse) -> list[str]:
+    candidates = parse_response(entry.raw or {})
+    if not candidates:
         return ["    (no result)"]
     return [
-        f"    {c.get('score'):>3}  {_artists(c)[:34]:36} {str(c.get('title'))[:40]!r}"
-        f"  duration={c.get('duration_ms')} offset={c.get('play_offset_ms')}"
-        for c in music
+        f"    {c.confidence!s:>3}  {c.artist[:34]:36} {c.title[:40]!r}"
+        f"  duration={c.duration_ms} offset={c.play_offset_ms}"
+        for c in candidates
     ]
 
 
-def _render_release(entry: dict[str, Any]) -> list[str]:
-    lines = [f"    {entry.get('artist')} — {entry.get('title')}"]
-    for raw in as_array(entry.get("tracklist")):
-        track = as_object(raw)
+def _render_release(entry: CollectionRelease) -> list[str]:
+    lines = [f"    {entry.artist} — {entry.title}"]
+    for track in entry.tracklist:
         credits = ", ".join(str(a) for a in as_array(track.get("artists")))
         lines.append(
             f"      {track.get('position'):4} {str(track.get('title'))[:38]!r:40}"
             f" {track.get('duration_ms')}" + (f"  [{credits}]" if credits else "")
         )
     return lines
+
+
+def _expanded(entry: dict[str, Any]) -> list[str]:
+    """The block printed under the line, for the two kinds a session is read
+    for. Only those two are parsed, because a level trace is most of a
+    journal and is printed as it was written."""
+    match parse(entry):
+        case IdentifyResponse() as response:
+            return _render_response(response)
+        case CollectionRelease() as release:
+            return _render_release(release)
+        case _:
+            return []
 
 
 def _rest(entry: dict[str, Any], *, raw: bool) -> str:
@@ -102,11 +103,8 @@ def main() -> int:
             continue
         shown += 1
         print(f"{t:8.1f}  {kind}{_rest(entry, raw=args.raw)}")
-        if kind in _EXPANDED and not args.raw:
-            expand = (
-                _render_response if kind == "identify.response" else _render_release
-            )
-            for extra in expand(entry):
+        if not args.raw:
+            for extra in _expanded(entry):
                 print(extra)
 
     if dropped:

@@ -48,12 +48,6 @@ _STAMP_EXAMPLE = "20260728-211558"
 _SLUG_MAX = 48
 _UNSLUGGABLE = re.compile(r"[^a-z0-9]+")
 
-# A backstop, not the rule. Identification says when it has given up, and
-# that is what normally settles a hold; this catches a session that stopped
-# saying anything at all — a wedged loop, a process about to be killed —
-# where the only cost of holding on is what a crash would lose.
-_PLACEMENT_TIMEOUT_S = 240.0
-
 
 @dataclass(frozen=True)
 class NamedRecord:
@@ -72,16 +66,22 @@ class NamedRecord:
     track_index: int
 
 
-def slug(record: NamedRecord) -> str:
-    """A filename fragment for a record, e.g. ``abhi-the-nomad-marbled``.
+def slug(text: str) -> str:
+    """A filename fragment, e.g. ``abhi-the-nomad-marbled`` for the artist
+    and title, trimmed to a length a directory listing can show.
 
-    A title with nothing ASCII in it slugs to nothing at all, and a journal
-    called ``<stamp>-.jsonl`` reads as named while telling a reader less than
-    an unnamed one. Such a record is named by its release id instead.
+    Empty for text with nothing ASCII in it. A caller naming a file must
+    fall back to something else then, because a journal called
+    ``<stamp>-.jsonl`` reads as named while telling a reader less than an
+    unnamed one.
     """
-    text = _UNSLUGGABLE.sub("-", f"{record.artist} {record.title}".lower())
-    trimmed = text.strip("-")[:_SLUG_MAX].strip("-")
-    return trimmed or f"release-{record.release_id}"
+    lowered = _UNSLUGGABLE.sub("-", text.lower())
+    return lowered.strip("-")[:_SLUG_MAX].strip("-")
+
+
+def _record_slug(record: NamedRecord) -> str:
+    """A record's slug, or its release id where the slug comes out empty."""
+    return slug(f"{record.artist} {record.title}") or f"release-{record.release_id}"
 
 
 def named(path: Path) -> bool:
@@ -171,8 +171,8 @@ class JournalSegmenter:
         # A side played into the open file without ever being identified, so
         # the file is spoken for even though no release claims it.
         self._holds_unnamed = False
-        # When the current hold began, or None when writing straight through.
-        self._held_since: float | None = None
+        # Whether a hold is open, as against writing straight through.
+        self._holding = False
         # The file the entries are going to. Every one of them is named here.
         self._current: Path | None = None
 
@@ -184,18 +184,18 @@ class JournalSegmenter:
 
     # -- boundaries -----------------------------------------------------------
 
-    def playback_began(self, now: float) -> None:
+    def playback_began(self) -> None:
         """A needle went down: hold until the record playing is known."""
-        if self._held_since is not None:
+        if self._holding:
             return
-        self._held_since = now
+        self._holding = True
         self._journal.hold()
         self._journal.write(entries.JournalHeld())
 
     def identified(self, playing: NamedRecord) -> None:
         """Settle a hold now that what is playing has been named."""
-        if self._held_since is not None:
-            self._held_since = None
+        if self._holding:
+            self._holding = False
             match self._verdict(playing):
                 case _Split(reason=reason):
                     self._split(playing, reason=reason)
@@ -220,9 +220,9 @@ class JournalSegmenter:
         A record that cannot be named is not the one already in the open
         file, so it gets one of its own.
         """
-        if self._held_since is None:
+        if not self._holding:
             return
-        self._held_since = None
+        self._holding = False
         self._split(reason="unidentified")
 
     def playback_ended(self, *, played: bool) -> None:
@@ -233,23 +233,14 @@ class JournalSegmenter:
         without ever being identified gets its own, since a record that
         cannot be named is not the one already in the file.
         """
-        if self._held_since is None:
+        if not self._holding:
             return
-        self._held_since = None
+        self._holding = False
         if played:
             self._split(reason="unidentified")
         else:
             self._journal.commit()
             self._journal.write(entries.JournalContinued(reason="false_start"))
-
-    def poll(self, now: float) -> None:
-        """Settle a hold that has outlasted any identification still coming."""
-        if self._held_since is None:
-            return
-        if now - self._held_since < _PLACEMENT_TIMEOUT_S:
-            return
-        self._held_since = None
-        self._split(reason="unidentified")
 
     # -- internals ------------------------------------------------------------
 
@@ -302,14 +293,16 @@ class JournalSegmenter:
         path = self._current
         if path is None:
             return
-        self._current = path.with_name(f"{path.stem}-{slug(playing)}{path.suffix}")
+        self._current = path.with_name(
+            f"{path.stem}-{_record_slug(playing)}{path.suffix}"
+        )
         self._journal.rename(self._current)
         self._journal.write(entries.JournalNamed(path=self._current.name))
 
     def _path(self, at: datetime, playing: NamedRecord | None = None) -> Path:
         stem = at.strftime(_STAMP)
         if playing is not None:
-            stem = f"{stem}-{slug(playing)}"
+            stem = f"{stem}-{_record_slug(playing)}"
         return self._directory / f"{stem}.jsonl"
 
     def _header(self, at: datetime, *, previous: str | None = None) -> entries.Entry:

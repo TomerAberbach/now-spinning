@@ -45,15 +45,30 @@ different clock from the timing math (see CLAUDE.md). A field on the time base
 (`clip_start_t`, `started_t`) is typed `Elapsed` in `entries.py`, which only
 `journal.elapsed` produces, so a monotonic moment cannot be written into one.
 `entries.time_base_keys()` lists them for a reader that shifts a journal onto
-another origin.
+another origin (`replay.export.rebase`).
 
 ### Reading one
 
-Entries sort by `seq`. Skip unknown kinds rather than treating them as an error:
-the schema grows, and an old reader should still get what it understands out of
-a new journal. `session.started` contains `schema`, an integer bumped only on a
-breaking change to an existing kind. Adding a kind or an optional field is not
-breaking.
+Entries sort by `seq`. `journal.reader.read` yields each line as written, and
+`journal.reader.lines` yields each parsed through `entries.parse` into the entry
+type its `kind` declares, with its `seq` and `t` beside it. A reader that reads
+fields matches on those types rather than on the kind's string and the line's
+keys, so a renamed field is read in one place. `parse` builds the entry from the
+type's declared fields alone: a key the type does not declare is ignored, a
+field the line lacks takes the type's default, and a kind the reader predates
+comes back as `entries.Unknown`, holding the line as read. Skip those rather
+than treating them as an error: the schema grows, and an old reader should still
+get what it understands out of a new journal. A field renamed since a journal
+was written is read through the entry type's `upgrade`, which maps the old key
+onto the new one, so the rename is applied where the line is parsed and nowhere
+else. `session.started` contains `schema`, an integer bumped only on a breaking
+change to an existing kind. Adding a kind or an optional field is not breaking.
+
+The level trace is most of a journal, so a reader that only prints it (the
+timeline `scripts/read_journal.py` renders) reads it as written and parses only
+the entries it expands. `journal.reader.trace` lays `levels` entries out at one
+resolution, each from where its blocks begin, filling a hole with the level
+before it.
 
 ## Message style
 
@@ -108,8 +123,8 @@ journal, and the identification settles where the held entries land:
 
 The reason appears on `journal.continued` or `journal.split`. Identification
 says when it has given up, and that is what settles a hold as `unidentified`. A
-backstop of four minutes catches a session that stops saying anything at all, so
-a crash can never lose more than that.
+hold still open when the process exits is written out by `journal.close` into
+the file it was holding for, so a stop mid-hold loses nothing.
 
 Each file is self-describing: it opens with its own `session.started`, holding
 the config snapshot and, on every file but the first, `previous`, naming the one
@@ -399,20 +414,27 @@ journal written from a config that includes credentials contains none of them.
 ## Examples are journals
 
 `examples/<name>/data.jsonl` is a journal: same reserved keys, same entry
-classes, same reader, written through the same `entry()`. Most of its entries
+classes, same reader, written through the same `line()`. Most of its entries
 come straight out of a session's own journal: `session.started`,
 `collection.release`, `levels`. `scripts/export_example.py` reads a journal and
-writes one. Since a journal already holds one record played, the file to export
-is the one named for that record. The export shifts `t` so the level trace
-starts at zero, because a file opened hours into a process does not start there,
-and lays coarse idle levels back out at the trace's own resolution.
-`example.load` does the same.
+writes one, and `now_spinning/replay/export.py` holds the derivation, so what
+every committed example asserts is tested. Since a journal already holds one
+record played, the file to export is the one named for that record. The export
+shifts `t` so the level trace starts at zero, because a file opened hours into a
+process does not start there, and lays coarse idle levels back out at the
+trace's own resolution through `journal.reader.trace`. `replay.example.load`
+lays an example out through the same function. The one difference between the
+two is where a `levels` entry's blocks begin: a session writes an entry after
+its last block, so its span ends at the entry's `t`, and an example writes one
+before its first, so its span starts there.
 
 A journal cannot supply ground truth: it records what the pipeline believed, and
 an example records what was playing. A track the pipeline missed leaves nothing
 in the journal to recover it from. That is the `truth.*` namespace in
-`journal/example.py`, whose entries subclass `Entry` like any other, so the
-format never diverges even though the meaning does:
+`replay/example.py`, whose entries subclass `Entry` like any other, so the
+format never diverges even though the meaning does. It is in the replay package
+rather than the journal package because it is the replay's fixture format and
+holds a `Release`, and the journal package imports nothing of ours:
 
 | kind                   | payload                                                                                                    |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -477,12 +499,12 @@ boundaries are drawn from arrive the same way: `journal.playback_began` at a
 needle leaving idle, `journal.identified` at an identification landing (as a
 `NamedEntry` — the release id, artist, title and side a journal needs, not a
 `Release`, so the package everything imports depends on no feature package),
-`journal.unidentified` when identification gives up, `journal.playback_ended` at
-playback settling back to idle, plus `journal.poll` as the backstop. So the
-analysis layers announce what happened and carry no journal of their own, and
-how the files open, hold and rotate stays inside the two modules below —
-`configure` and `start` hand nothing back, so `hold`, `commit` and `rotate` are
-not one call away from a caller. What a caller may ask is `journal.path()`.
+`journal.unidentified` when identification gives up, and
+`journal.playback_ended` at playback settling back to idle. So the analysis
+layers announce what happened and carry no journal of their own, and how the
+files open, hold and rotate stays inside the two modules below. `configure` and
+`start` hand nothing back, so `hold`, `commit` and `rotate` are not one call
+away from a caller. What a caller may ask is `journal.path()`.
 `journal.write_once` is the same write bounded to one per file, for an entry
 whose file is what makes it worth repeating (the tracklist in force). An entry
 parked by a hold carries its key into whichever file it lands in, so that file
@@ -492,7 +514,10 @@ The journal is a module-level singleton, installed once in `__main__`, mirroring
 how `logging` is used everywhere in this codebase: `journal.start` for a process
 that writes files, `journal.configure` for one that renders to the terminal
 alone, which is what tests and `durations-report` get. The clock is injected
-there so a replay driving a virtual clock produces coherent `t` values.
+there, and `journal.set_clock` moves whatever journal is installed onto another
+one. A replay drives the analysis on a clock of its own and stamps every
+`Elapsed` field from it, so `replay.drive` installs that clock, and `t`,
+`clip_start_t` and `started_t` are all on the replay's time.
 
 **The journal is never filtered by log level**, which is what it exists for.
 `-v` controls the terminal only, while a production session still journals every

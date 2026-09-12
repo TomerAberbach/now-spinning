@@ -25,52 +25,39 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any
 
 from now_spinning.analyze.acceptance import Accepted, NotInCollection, verdict_for
 from now_spinning.analyze.playhead import NowPlaying
+from now_spinning.analyze.resolve import best_resolution
 from now_spinning.analyze.scheduler import IdentifyAnswer
-from now_spinning.collection.collection import InMemoryCollection, Readings
-from now_spinning.collection.discogs import read_cache
+from now_spinning.collection.cache import read_cache
+from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, from_entry
 from now_spinning.config import Config, load_config
 from now_spinning.identify.acrcloud import parse_response
-from now_spinning.identify.identification import Identification
-from now_spinning.journal.reader import read
+from now_spinning.journal.entries import (
+    CollectionRelease,
+    IdentifyResponse,
+    PlayheadReset,
+    PlayheadSeeded,
+)
+from now_spinning.journal.reader import Line, lines
 
 
-def _releases_from_journal(entries: list[dict[str, Any]]) -> list[Release]:
+def _releases_from_journal(entries: list[Line]) -> list[Release]:
     """The tracklists the session itself played against."""
     seen: dict[int, Release] = {}
-    for entry in entries:
-        if entry.get("kind") == "collection.release":
-            release = from_entry(entry)
+    for line in entries:
+        if isinstance(line.entry, CollectionRelease):
+            release = from_entry(asdict(line.entry))
             seen[release.discogs_id] = release
     return list(seen.values())
 
 
-def _best(
-    collection: InMemoryCollection,
-    candidates: tuple[Identification, ...],
-    threshold: float,
-) -> tuple[Identification, Readings] | None:
-    """What the identify task would resolve these candidates to."""
-    best: tuple[Identification, Readings] | None = None
-    for candidate in candidates:
-        readings = Readings.of(collection.match(candidate, threshold))
-        if readings is None:
-            continue
-        if best is None or (
-            readings.likeliest.similarity,
-            candidate.confidence or 0.0,
-        ) > (best[1].likeliest.similarity, best[0].confidence or 0.0):
-            best = (candidate, readings)
-    return best
-
-
 def _seeded_playhead(
-    seed: dict[str, Any] | None, releases: list[Release]
+    seed: PlayheadSeeded | None, releases: list[Release]
 ) -> NowPlaying | None:
     """Where the session's playhead stood, from the seed it journaled.
 
@@ -83,14 +70,10 @@ def _seeded_playhead(
     """
     if seed is None:
         return None
-    release = next(
-        (r for r in releases if r.discogs_id == seed.get("release_id")), None
-    )
+    release = next((r for r in releases if r.discogs_id == seed.release_id), None)
     if release is None:
         return None
-    track = next(
-        (t for t in release.tracks if t.position == seed.get("position")), None
-    )
+    track = next((t for t in release.tracks if t.position == seed.position), None)
     return (
         None
         if track is None
@@ -111,7 +94,7 @@ def main() -> int:
         level=logging.DEBUG, format="          %(message)s", stream=sys.stdout
     )
     config = load_config(args.config) if args.config else Config()
-    entries: list[dict[str, Any]] = list(read(args.journal))
+    entries = list(lines(args.journal))
 
     cache = args.collection or config.discogs.cache_path
     releases = read_cache(cache) if cache.exists() else []
@@ -138,30 +121,36 @@ def main() -> int:
     )
     print()
 
-    seed: dict[str, Any] | None = None
-    for entry in entries:
+    seed: PlayheadSeeded | None = None
+    for line in entries:
         # The seed the session had when this answer arrived, journaled before
         # it, and forgotten where the session forgot it.
-        if entry.get("kind") == "playhead.seeded":
-            seed = entry
-            continue
-        if entry.get("kind") == "playhead.reset":
-            seed = None
-            continue
-        if entry.get("kind") != "identify.response":
-            continue
-        candidates = parse_response(entry.get("raw", {}))
-        t = entry.get("t", 0.0)
+        match line.entry:
+            case PlayheadSeeded():
+                seed = line.entry
+                continue
+            case PlayheadReset():
+                seed = None
+                continue
+            case IdentifyResponse(raw=raw):
+                candidates = parse_response(raw or {})
+            case _:
+                continue
+        t = line.t
         if not candidates:
             print(f"{t:8.1f}  (no result)")
             continue
-        resolved = _best(collection, candidates, config.discogs.min_match_ratio)
+        # The identify task's own ranking, so the two cannot drift apart on
+        # what a fingerprint is worth.
+        resolved = best_resolution(
+            collection, candidates, config.discogs.min_match_ratio, None
+        )
         top = candidates[0]
         head = f"{t:8.1f}  c={top.confidence!s:<5} {top.title[:34]!r:36}"
         if resolved is None:
             print(f"{head} -> no collection match")
             continue
-        ident, resolved_readings = resolved
+        ident, resolved_readings = resolved.identification, resolved.resolved
         verdict = verdict_for(
             IdentifyAnswer(
                 ident=ident,

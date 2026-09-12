@@ -87,7 +87,7 @@ def playing(release: Release, position: str) -> journal.NamedRecord:
 
 def plays(release: Release, position: str) -> None:
     """A needle drop that an identification then places."""
-    journal.playback_began(0.0)
+    journal.playback_began()
     journal.identified(playing(release, position))
 
 
@@ -214,7 +214,7 @@ def test_a_false_start_stays_in_the_file(tmp_path: Path) -> None:
     plays(MARBLED, "A1")
     journal.playback_ended(played=True)
 
-    journal.playback_began(0.0)
+    journal.playback_began()
     journal.playback_ended(played=False)
     assert len(journals(tmp_path)) == 1
 
@@ -228,7 +228,7 @@ def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
     plays(MARBLED, "A1")
     journal.playback_ended(played=True)
 
-    journal.playback_began(0.0)
+    journal.playback_began()
     journal.playback_ended(played=True)
     assert journals(tmp_path) == [
         "20260728-210000-abhi-the-nomad-marbled.jsonl",
@@ -241,16 +241,19 @@ def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
     assert len(journals(tmp_path)) == 3
 
 
-def test_a_hold_settles_once_it_outlasts_identification(tmp_path: Path) -> None:
+def test_a_hold_still_open_at_exit_lands_in_the_open_file(tmp_path: Path) -> None:
+    """A process stopped mid-hold writes the held entries out rather than
+    dropping them, into the file it was holding for."""
     a_journal(tmp_path)
     plays(MARBLED, "A1")
     journal.playback_ended(played=True)
 
-    journal.playback_began(0.0)
-    journal.poll(100.0)
-    assert len(journals(tmp_path)) == 1  # still holding
-    journal.poll(1000.0)
-    assert len(journals(tmp_path)) == 2
+    journal.playback_began()
+    journal.write(entries.SourceExhausted())
+    journal.close()
+
+    (name,) = journals(tmp_path)
+    assert kinds(tmp_path / name)[-2:] == ["journal.held", "source.exhausted"]
 
 
 # -- the held entries ---------------------------------------------------------
@@ -261,7 +264,7 @@ def test_entries_written_while_held_land_in_the_file_that_wins(tmp_path: Path) -
     plays(MARBLED, "A1")
     journal.playback_ended(played=True)
 
-    journal.playback_began(0.0)
+    journal.playback_began()
     journal.write(entries.SourceExhausted())
     journal.identified(playing(UNTOLD, "A1"))
     journal.close()
@@ -336,8 +339,8 @@ def test_prune_ignores_a_missing_directory(tmp_path: Path) -> None:
 
 
 def test_a_slug_is_the_artist_and_title(tmp_path: Path) -> None:
-    assert slug(playing(MARBLED, "A1")) == "abhi-the-nomad-marbled"
-    assert slug(playing(UNTOLD, "A1")) == "sault-untold"
+    assert slug("Abhi the Nomad Marbled") == "abhi-the-nomad-marbled"
+    assert slug("Sault Untold") == "sault-untold"
 
 
 def test_a_slug_survives_punctuation_and_length() -> None:
@@ -347,18 +350,22 @@ def test_a_slug_survives_punctuation_and_length() -> None:
         artist="Sun Ra & His Solar-Myth Arkestra",
         tracks=(),
     )
-    name = slug(
-        journal.NamedRecord(
-            release_id=release.discogs_id,
-            artist=release.artist,
-            title=release.title,
-            side="A",
-            track_index=1,
-        )
-    )
+    name = slug(f"{release.artist} {release.title}")
     assert name.startswith("sun-ra-his-solar-myth-arkestra-ho-deluxe")
     assert len(name) <= 48
     assert name == name.strip("-")
+
+
+def test_a_record_with_nothing_to_slug_is_named_by_its_release_id(
+    tmp_path: Path,
+) -> None:
+    a_journal(tmp_path)
+    unsluggable = Release(
+        discogs_id=7, title="…", artist="—", tracks=(Track("A1", "x", 1),)
+    )
+    plays(unsluggable, "A1")
+
+    assert journals(tmp_path) == ["20260728-210000-release-7.jsonl"]
 
 
 # -- against a real session ---------------------------------------------------
@@ -367,8 +374,7 @@ def test_a_slug_survives_punctuation_and_length() -> None:
 async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     """Side A, idle, side B: one record, so one file — driven by the real
     session over a real example, not by calling the hooks by hand."""
-    from now_spinning.journal import example
-    from now_spinning.replay import CapturingSink, drive
+    from now_spinning.replay import CapturingSink, drive, example
     from tests.paths import EXAMPLES
 
     example = example.load(EXAMPLES / "ghibli" / "data.jsonl")  # a four-sided set

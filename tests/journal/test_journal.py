@@ -18,8 +18,7 @@ import pytest
 from now_spinning import journal
 from now_spinning.config import Config, Secrets
 from now_spinning.journal import entries
-from now_spinning.journal.example import Example
-from now_spinning.journal.writer import Journal
+from now_spinning.journal.writer import Journal, line
 
 
 def read(path: Path) -> list[dict[str, Any]]:
@@ -106,6 +105,43 @@ def test_empty_detail_leaves_no_dangling_parentheses() -> None:
     assert entries.IdentifyNoCollectionMatch(
         artist="Sault", title="Wildfires"
     ).message() == ('No collection match: Sault — "Wildfires"')
+
+
+# -- parsing ------------------------------------------------------------------
+
+
+def test_every_kind_parses_back_from_its_own_line() -> None:
+    """What ``line`` writes, ``parse`` reads, for every kind there is."""
+    for entry_type in all_entry_types():
+        entry = build(entry_type)
+        written = json.loads(json.dumps(line(entry, seq=1, t=0.0), default=str))
+        assert entries.parse(written) == entry, entry_type.__name__
+
+
+def test_a_line_missing_a_field_with_a_default_takes_the_default() -> None:
+    """A journal written before the field existed still reads."""
+    parsed = entries.parse(
+        {"seq": 1, "t": 0.0, "kind": "levels", "block_ms": 100, "dbfs": [-50.0]}
+    )
+    assert parsed == entries.Levels(block_ms=100, dbfs=(-50.0,), floor=None)
+
+
+def test_a_key_the_kind_does_not_declare_is_ignored() -> None:
+    """A journal written after a field was dropped still reads."""
+    parsed = entries.parse(
+        {"seq": 1, "t": 0.0, "kind": "gap.held", "since_removed": True}
+    )
+    assert parsed == entries.GapHeld()
+
+
+def test_a_line_missing_a_required_field_is_malformed() -> None:
+    with pytest.raises(ValueError, match="block_ms"):
+        entries.parse({"seq": 1, "t": 0.0, "kind": "levels", "dbfs": [-50.0]})
+
+
+def test_a_kind_this_reader_predates_is_kept_as_read() -> None:
+    raw = {"seq": 1, "t": 0.0, "kind": "future.kind", "field": 1}
+    assert entries.parse(raw) == entries.Unknown(kind="future.kind", raw=raw)
 
 
 # -- writing ------------------------------------------------------------------
@@ -253,7 +289,7 @@ def test_a_journal_with_no_files_holds_nothing(
     """With no file there is nothing to decide, so a needle drop must not
     swallow the entries that follow it."""
     journal.configure()
-    journal.playback_began(0.0)
+    journal.playback_began()
     with caplog.at_level(logging.INFO, logger="now_spinning"):
         journal.write(entries.SourceExhausted())
     assert caplog.messages == ["Source exhausted; stopping"]
@@ -322,158 +358,6 @@ def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
     assert "secrets" not in body
     # The settings that shape detection are there, which is the point.
     assert json.loads(body)["config"]["turntable"]["min_music_dbfs"] == -44.0
-
-
-# -- fixtures -----------------------------------------------------------------
-
-
-def an_example(**overrides: Any) -> Example:
-    from now_spinning.collection.release import Release, Track
-    from now_spinning.journal.example import TruthIdentification
-
-    return Example(
-        release=Release(
-            discogs_id=1,
-            title="Marbled",
-            artist="Abhi the Nomad",
-            tracks=(
-                Track("A1", "Mama Bling", 221_000),
-                Track("A2", "Dogs", None),
-            ),
-        ),
-        block_ms=100,
-        levels=[-52.3, -51.0, -83.1] * 7,
-        track_starts=[(1.5, "A1"), (2.0, "A2")],
-        anchors={"A1": "fingerprint", "A2": "manual"},
-        identifications=[
-            (
-                2.1,
-                TruthIdentification(position="A2", duration_ms=228_000, confidence=61),
-            )
-        ],
-        **overrides,
-    )
-
-
-def test_an_example_round_trips(tmp_path: Path) -> None:
-    from now_spinning.journal import example
-
-    original = an_example()
-    example.write(tmp_path / "data.jsonl", original)
-    back = example.load(tmp_path / "data.jsonl")
-
-    assert back.release == original.release
-    assert back.levels == original.levels
-    assert back.track_starts == original.track_starts
-    assert back.anchors == original.anchors
-    assert back.identifications == original.identifications
-
-
-def test_an_example_is_a_journal(tmp_path: Path) -> None:
-    """Same reserved keys and entry kinds as a session's own journal."""
-    from now_spinning.journal import example
-
-    example.write(tmp_path / "data.jsonl", an_example())
-    lines = read(tmp_path / "data.jsonl")
-
-    assert all({"seq", "t", "kind"} <= line.keys() for line in lines)
-    assert [line["seq"] for line in lines] == list(range(1, len(lines) + 1))
-    assert [line["t"] for line in lines] == sorted(line["t"] for line in lines)
-    assert {line["kind"] for line in lines} == {
-        "collection.release",
-        "truth.identification",
-        "truth.track_start",
-        "levels",
-    }
-
-
-def test_a_header_is_carried_through_verbatim(tmp_path: Path) -> None:
-    from now_spinning.journal import example
-
-    header = [{"seq": 99, "t": 0.0, "kind": "session.started", "version": "0.1.0"}]
-    example.write(tmp_path / "data.jsonl", an_example(), header=header)
-
-    first = read(tmp_path / "data.jsonl")[0]
-    assert first["kind"] == "session.started"
-    assert first["version"] == "0.1.0"
-    assert first["seq"] == 1  # renumbered into the file's own sequence
-
-
-def test_loading_an_example_without_a_release_is_an_error(tmp_path: Path) -> None:
-    from now_spinning.journal import example
-
-    (tmp_path / "data.jsonl").write_text(
-        '{"seq": 1, "t": 0.0, "kind": "levels", "block_ms": 100, "dbfs": [-50.0]}\n'
-    )
-    with pytest.raises(ValueError, match="no collection.release"):
-        example.load(tmp_path / "data.jsonl")
-
-
-def test_a_coarse_level_entry_expands_to_the_traces_own_resolution(
-    tmp_path: Path,
-) -> None:
-    """Idle is traced at one level a second, playing at one a block."""
-    from now_spinning.journal import example
-
-    (tmp_path / "data.jsonl").write_text(
-        "\n".join(
-            [
-                json.dumps(
-                    {
-                        "seq": 1,
-                        "t": 0.0,
-                        "kind": "collection.release",
-                        "discogs_id": 1,
-                        "title": "Marbled",
-                        "artist": "Abhi the Nomad",
-                        "tracklist": [
-                            {
-                                "position": "A1",
-                                "side": "A",
-                                "index": 1,
-                                "title": "Mama Bling",
-                                "duration_ms": 221_000,
-                            }
-                        ],
-                    }
-                ),
-                json.dumps(
-                    {
-                        "seq": 2,
-                        "t": 1.0,
-                        "kind": "levels",
-                        "block_ms": 1000,
-                        "dbfs": [-83.0],
-                    }
-                ),
-                json.dumps(
-                    {
-                        "seq": 3,
-                        "t": 2.0,
-                        "kind": "levels",
-                        "block_ms": 100,
-                        "dbfs": [-52.0, -51.0],
-                    }
-                ),
-            ]
-        )
-        + "\n"
-    )
-
-    loaded = example.load(tmp_path / "data.jsonl")
-    assert loaded.block_ms == 100
-    assert loaded.levels == [-83.0] * 10 + [-52.0, -51.0]
-
-
-def test_a_truncated_final_line_is_skipped(tmp_path: Path) -> None:
-    """A session killed mid-write still has a journal worth reading."""
-    from now_spinning.journal import example
-
-    example.write(tmp_path / "data.jsonl", an_example())
-    body = (tmp_path / "data.jsonl").read_text()
-    (tmp_path / "data.jsonl").write_text(body + '{"seq": 99, "t": 1.0, "ki')
-
-    assert example.load(tmp_path / "data.jsonl").release.discogs_id == 1
 
 
 def test_every_field_on_the_time_base_is_known_by_name() -> None:

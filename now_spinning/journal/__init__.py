@@ -46,7 +46,7 @@ __all__ = [
     "path",
     "playback_began",
     "playback_ended",
-    "poll",
+    "set_clock",
     "start",
     "unidentified",
     "write",
@@ -98,7 +98,18 @@ def start(
 
 
 def close() -> None:
+    """Close the file, writing out whatever a hold still has parked."""
     _journal.close()
+
+
+def set_clock(clock: Callable[[], float]) -> None:
+    """Read ``t`` from ``clock`` from here on, in whatever journal is installed.
+
+    For a replay, which drives the analysis on a clock of its own and
+    stamps every ``Elapsed`` from it: ``t`` and those fields must be on one
+    clock, and the journal is installed before the replay's clock exists.
+    """
+    _journal.set_clock(clock)
 
 
 def path() -> Path | None:
@@ -126,10 +137,10 @@ def elapsed(monotonic: float) -> Elapsed:
 # -- where the files divide ----------------------------------------------------
 
 
-def playback_began(now: float) -> None:
+def playback_began() -> None:
     """A needle went down: hold the journal until the record playing is known."""
     if _segments is not None:
-        _segments.playback_began(now)
+        _segments.playback_began()
 
 
 def identified(playing: NamedRecord) -> None:
@@ -149,9 +160,3 @@ def playback_ended(*, played: bool) -> None:
     """Back to idle. A hold that named nothing settles here."""
     if _segments is not None:
         _segments.playback_ended(played=played)
-
-
-def poll(now: float) -> None:
-    """Settle a hold that has outlasted any identification still coming."""
-    if _segments is not None:
-        _segments.poll(now)
