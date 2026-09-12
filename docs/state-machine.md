@@ -8,12 +8,12 @@ which events to send, when to call ACRCloud (through `analyze/scheduler.py`),
 whether an answer stands (`analyze/acceptance.py`), and where the playhead is
 (`analyze/playhead.py`).
 
-A layer reads only its neighbour's public API. Only a `SideExpectation` travels
-downward, whether the needle is near a track's end or a side's, because telling
-a run-out groove from an inter-track gap takes the tracklist, which only the top
-layer has. No layer reads a clock: timing arrives as a monotonic `now`, and the
-wall-clock instant a sink reports is stamped in `analyze/report.py`, where sink
-vocabulary begins.
+A layer reads only its neighbour's public API. Only a `SideExpectation` is
+passed downward, whether the needle is near a track's end or a side's, because
+telling a run-out groove from an inter-track gap takes the tracklist, which only
+the top layer has. No layer reads a clock: timing arrives as a monotonic `now`,
+and the wall-clock instant a sink reports is stamped in `analyze/report.py`,
+where sink vocabulary begins.
 
 > Maintenance: this document mirrors the code. When changing frame
 > classification in `audio.py`, transition rules in `turntable.py`,
@@ -191,13 +191,13 @@ flowchart TD
 Identification itself ("identify once per track, then track locally"):
 
 - **Identification is submit/apply, not a call.** One step builds the clip,
-  journals `identify.request` and starts a task. The loop carries on measuring
-  audio while the task is out, and a later step weighs whatever came back. It
-  used to be a blocking POST, and a stall as long as an inter-track gap made
-  that gap vanish outright: the quiet never reached the machine, so there was no
-  silence, no resume, no boundary and no webhook. Everything downstream of the
-  answer still happens on the loop: the confidence gates, the seed, the events,
-  and the journal-file placement.
+  journals `identify.request` and starts a task. The loop keeps measuring audio
+  while the task is out, and a later step weighs whatever came back. It used to
+  be a blocking POST, and a stall as long as an inter-track gap made that gap
+  vanish outright: the quiet never reached the machine, so there was no silence,
+  no resume, no boundary and no webhook. Everything downstream of the answer
+  still happens on the loop: the confidence gates, the seed, the events, and the
+  journal-file placement.
 
   ```mermaid
   flowchart TD
@@ -266,7 +266,7 @@ Identification itself ("identify once per track, then track locally"):
 - Where two records on the shelf both contain the identified recording, both
   readings are kept and the likeliest is what the sinks are told. Each
   identification narrows them: a reading that cannot explain the new track is
-  dropped. While more than one survives, a resume asks for an identification
+  dropped. While more than one remains, a resume asks for an identification
   rather than advancing along a tracklist, since which tracklist to read is the
   question; after three such boundaries the likeliest is taken as right. Two
   tracks of *one* record are always one reading, because a title variant ties
@@ -278,15 +278,15 @@ Identification itself ("identify once per track, then track locally"):
   pressing being played. A candidate that matches a release wins over one that
   does not, and confidence separates candidates matching the same release, where
   it distinguishes two edits of a track and so where in it the needle is. The
-  candidate taken carries its own play offset and duration forward.
+  candidate taken keeps its own play offset and duration.
 
-- A match accepted on that lower in-collection bar must also land where the
+- A match accepted on that lower in-collection bar must also fall where the
   needle could have reached: the tracked track or the one after it. The lower
   bar confirms the release, and a match below the full bar still picks the wrong
   track of the right release easily, worst of all on a record whose tracks share
   material. So weak acceptance is granted only onto where the needle could be: a
   match that jumps backwards or skips ahead is dropped and the local playhead
-  stands. A match clearing the full `min_confidence` may land anywhere (a lift
+  stands. A match clearing the full `min_confidence` may fall anywhere (a lift
   and re-drop mid-side), as may any match once nothing is tracked, since the
   playhead resets at `idle`.
 
@@ -296,15 +296,17 @@ Identification itself ("identify once per track, then track locally"):
   playhead, or one following a different record, the credit is the whole of the
   check and the bar is 0.8. One session gave up on a side's first track, which
   left the second one's answer, at the floor confidence of 25, admitted with
-  nothing checking where it landed. The bar stops short of the 1.0 that
-  whole-word containment scores: the wrong credits measured reach 0.42, the
-  genuine variants 1.0 once "&" and accents are normalized, and a genuine credit
-  in another word order 0.49.
+  nothing checking where it fell. The bar stops short of the 1.0 that whole-word
+  containment scores: the wrong credits measured reach 0.42, the genuine
+  variants 1.0 once "&" and accents are normalized, and a genuine credit in
+  another word order 0.49.
 
 - The seed adopts ACR's track duration when Discogs lists none. Without a
   duration the verify bands, near-end rule, and overrun check are disarmed. A
-  seeded duration arms the timing model but is never trusted to advance tracks
-  locally: ACR may have matched a different edit of the recording.
+  seeded duration is kept beside the track rather than written into it, so the
+  track stays as Discogs published it and a span measured against it lowers no
+  plausibility floor. It arms the timing model but is never trusted to advance
+  tracks locally: ACR may have matched a different edit of the recording.
 
 - Confirmed boundaries also measure durations: fingerprint-anchored track start
   to where the track's music stopped, cached per release/position
@@ -326,11 +328,11 @@ Identification itself ("identify once per track, then track locally"):
   the identification, against the generation the collection promised to move
   past. If the record turns up, the seed comes from that held identification
   rather than from another ACR call, while the side is still playing. Looking
-  again is the same fuzzy match, so it goes out to a thread and lands in a later
-  step under the same staleness rules as an identify, and what comes back is
-  judged and anchored exactly as the first answer would have been: the same
+  again is the same fuzzy match, so it goes out to a thread and arrives in a
+  later step under the same staleness rules as an identify, and what comes back
+  is judged and anchored exactly as the first answer would have been: the same
   confidence bars, the same reach from the playhead, and the track's start at
-  the moment the clip was taken rather than the step the second look landed on.
+  the moment the clip was taken rather than the step the second look arrived on.
   The identification is dropped once the session's generation moves: another
   answer seeded the playhead, or playback returned to idle. An inter-track gap
   keeps it.
@@ -341,4 +343,9 @@ Identification itself ("identify once per track, then track locally"):
   refusal and puts the client on a 10-minute cool-off, rather than spending all
   of every track's `max_attempts` on calls that cannot succeed. Codes about the
   audio (no result, no fingerprint) are answers, not refusals, and keep their
-  retries.
+  retries. The answer reaches the album as one of two kinds: a recognized clip,
+  with whatever the shelf made of it, or an unrecognized one with how the call
+  ended (no match, clip unusable, refused, unreachable). Only a recognized
+  answer is weighed against the confidence bars. A no match is journaled as
+  such, a refusal waits out the cool-off and costs no attempt, and the other two
+  were journaled where they happened and cost their attempt.

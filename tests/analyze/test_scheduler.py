@@ -12,13 +12,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
+from now_spinning.analyze.resolve import Resolution
 from now_spinning.analyze.scheduler import (
     GaveUp,
-    IdentifyAnswer,
     IdentifyScheduler,
     PendingIdentify,
-    Resolution,
+    Recognized,
     Retrying,
+    Unrecognized,
 )
 from now_spinning.audio.clips import Clip
 from now_spinning.collection.collection import Match, Readings
@@ -31,6 +32,7 @@ from now_spinning.identify.identification import (
     IdentifyOutcome,
     Matched,
     NoMatch,
+    Unreachable,
 )
 from tests.fakes import clip_of
 
@@ -69,7 +71,7 @@ def scheduler(
     ) -> Resolution | None:
         if match is None:
             return None
-        return Resolution(identification=idents[0], resolved=Readings(match))
+        return Resolution(identification=idents[0], readings=Readings(match))
 
     def clip(seconds: float) -> Clip:
         return clip_of()
@@ -85,17 +87,12 @@ def scheduler(
     )
 
 
-def answered(sched: IdentifyScheduler) -> IdentifyAnswer:
-    """The answer waiting on the scheduler."""
+def recognized(sched: IdentifyScheduler) -> Recognized:
+    """The answer waiting on the scheduler, where a test knows it named a
+    recording."""
     answer = sched.take()
-    assert answer is not None
+    assert isinstance(answer, Recognized)
     return answer
-
-
-def nonnull(ident: Identification | None) -> Identification:
-    """The recording an answer is about, where a test knows it named one."""
-    assert ident is not None
-    return ident
 
 
 def scheduled(sched: IdentifyScheduler) -> PendingIdentify:
@@ -115,7 +112,7 @@ async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
     await sched.submit(100.0, prefer=None)
     await settle(sched)
 
-    answer = answered(sched)
+    answer = recognized(sched)
     assert answer.captured_at == 100.0
     assert answer.ident is IDENT
 
@@ -127,9 +124,9 @@ async def test_the_anchor_backs_off_the_clip_the_identifier_left_unmatched() -> 
     await sched.submit(100.0, prefer=None)
     await settle(sched)
 
-    answer = answered(sched)
+    answer = recognized(sched)
     assert answer.clip_s == 12.0
-    assert answer.measured_at(nonnull(answer.ident)) == 97.5
+    assert answer.measured_at() == 97.5
 
 
 async def test_the_clip_ends_the_anchor_when_the_matched_region_is_unknown() -> None:
@@ -139,8 +136,8 @@ async def test_the_clip_ends_the_anchor_when_the_matched_region_is_unknown() -> 
     await sched.submit(100.0, prefer=None)
     await settle(sched)
 
-    answer = answered(sched)
-    assert answer.measured_at(nonnull(answer.ident)) == 100.0
+    answer = recognized(sched)
+    assert answer.measured_at() == 100.0
 
 
 async def test_a_retry_over_the_whole_ring_anchors_where_the_match_ended() -> None:
@@ -151,9 +148,9 @@ async def test_a_retry_over_the_whole_ring_anchors_where_the_match_ended() -> No
     await sched.submit(100.0, prefer=None, attempt=1)
     await settle(sched)
 
-    answer = answered(sched)
+    answer = recognized(sched)
     assert answer.clip_s == Config().audio.ring_s
-    assert answer.measured_at(nonnull(answer.ident)) == 100.0 - (20.0 - 9.5)
+    assert answer.measured_at() == 100.0 - (20.0 - 9.5)
 
 
 async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:
@@ -196,8 +193,9 @@ async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
 
     answer = sched.take()
 
-    assert answer is not None
-    assert answer.ident is None  # nothing was identified, and nothing crashed
+    # Nothing was identified, and nothing crashed.
+    assert isinstance(answer, Unrecognized)
+    assert isinstance(answer.outcome, Unreachable)
 
 
 async def test_nothing_comes_back_before_the_call_does() -> None:

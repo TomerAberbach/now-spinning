@@ -20,7 +20,7 @@ from typing import Any, cast
 
 from ..files import replace_durably
 
-# The line format's version, carried on every line. Bumped only when a field
+# The line format's version, written on every line. Bumped only when a field
 # changes meaning. A new field is additive and a reader skips what it doesn't
 # know.
 SCHEMA = 1

@@ -87,14 +87,14 @@ async def test_a_shelf_of_one_record_has_nothing_to_say(tmp_path: Path) -> None:
     assert suggestions(tmp_path) == []
 
 
-async def test_a_record_nothing_identified_is_answered_by_the_history_alone(
+async def test_a_record_the_shelf_no_longer_holds_is_answered_by_the_history_alone(
     tmp_path: Path,
 ) -> None:
-    """Nothing was named, so there is nothing to be like, and the shelf is
-    still ranked by what has waited longest."""
+    """The record is off the shelf, so there is nothing to be like, and the
+    shelf is still ranked by what has waited longest."""
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
 
-    suggested = await recommender.suggest(None, AT)
+    suggested = await recommender.suggest(ROCK.discogs_id, AT)
 
     assert suggested is not None
     assert suggested.shared == ()

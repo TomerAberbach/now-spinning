@@ -30,6 +30,21 @@ class AsPublished(tuple[Release, ...]):
     """
 
 
+class ContactSource(ABC):
+    """Where a company's contact block comes from.
+
+    Beside :class:`ReleaseSource` rather than on it, because a replay's
+    collection fetches nothing and a fact finder asks about companies and
+    not releases.
+    """
+
+    @abstractmethod
+    async def contact(self, company_id: int) -> str | None:
+        """The company's contact block as published, or None where the
+        source has none or could not be reached."""
+        ...
+
+
 class ReleaseSource(ABC):
     """A collection's releases, fetchable.
 
@@ -43,6 +58,6 @@ class ReleaseSource(ABC):
         ...
 
     @abstractmethod
-    async def fetch_added(self, known_ids: set[int]) -> list[Release]:
+    async def fetch_added(self, known_ids: set[int]) -> AsPublished:
         """The collection's newest additions that aren't already known."""
         ...

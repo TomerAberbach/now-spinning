@@ -16,7 +16,6 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, cast
 
 from .. import journal
 from ..files import as_array, as_object, read_json, write_json
@@ -45,7 +44,7 @@ class ReleaseStore(ABC):
         ...
 
     @abstractmethod
-    def save(self, releases: Sequence[Release]) -> None:
+    def save(self, releases: AsPublished) -> None:
         """Keep these releases for the next process to start."""
         ...
 
@@ -64,29 +63,48 @@ class JsonReleaseStore(ReleaseStore):
         self._usernames = list(usernames)
 
     def load(self, ttl_hours: float) -> AsPublished | None:
-        return load_cache(self._path, ttl_hours, self._usernames)
+        """The cached releases, where the file is within its TTL, was fetched
+        for the same set of collections, and holds the fields this version
+        reads.
 
-    def save(self, releases: Sequence[Release]) -> None:
-        save_cache(self._path, releases, self._usernames)
+        A file that cannot be read or does not parse is no cache, and the
+        caller fetches instead.
+        """
+        payload = as_object(read_json(self._path))
+        if not payload:
+            return None
+        try:
+            age_hours = (time.time() - payload.get("fetched_at", 0)) / 3600.0
+            if age_hours > ttl_hours:
+                return None
+            if payload.get("usernames", []) != self._usernames:
+                return None
+            if payload.get("version") != _CACHE_VERSION:
+                return None
+            return AsPublished(from_cached(r) for r in payload.get("releases", []))
+        except (KeyError, TypeError):
+            # A cache whose schema this version cannot read: fetch instead.
+            return None
 
+    def save(self, releases: AsPublished) -> None:
+        """Persist the fetched collection, best effort.
 
-def save_cache(path: Path, releases: Sequence[Release], usernames: list[str]) -> None:
-    """Persist the fetched collection, best effort.
-
-    The cache only saves the next startup a fetch, so a filesystem that won't
-    take it (a read-only SD card, a full one) costs nothing this session and
-    must not cost the session itself.
-    """
-    payload = {
-        "version": _CACHE_VERSION,
-        "fetched_at": time.time(),
-        "usernames": usernames,
-        "releases": [as_cached(r) for r in releases],
-    }
-    try:
-        write_json(path, payload)
-    except OSError as error:
-        journal.write(entries.CollectionCacheUnwritable.of(error, path=str(path)))
+        The cache only saves the next startup a fetch, so a filesystem that
+        won't take it (a read-only SD card, a full one) costs nothing this
+        session and must not cost the session itself.
+        """
+        payload = {
+            "version": _CACHE_VERSION,
+            "fetched_at": time.time(),
+            "usernames": self._usernames,
+            "releases": [as_cached(r) for r in releases],
+        }
+        try:
+            write_json(self._path, payload)
+        except OSError as error:
+            journal.write(
+                entries.CollectionCacheUnwritable.of(error, path=str(self._path))
+            )
 
 
 def read_cache(path: Path) -> list[Release]:
@@ -97,41 +115,10 @@ def read_cache(path: Path) -> list[Release]:
     the shape a journal records a release in, which is a subset, and the
     fields it leaves out are silently absent rather than an error.
     """
-    payload = read_json(path)
-    if payload is None:
+    releases = as_object(read_json(path)).get("releases")
+    if releases is None:
         raise ValueError(f"{path}: not a collection cache")
-    listed: Any = (
-        cast("dict[str, Any]", payload).get("releases", payload)
-        if isinstance(payload, dict)
-        else payload
-    )
-    return [from_cached(as_object(r)) for r in as_array(listed)]
-
-
-def load_cache(
-    path: Path, ttl_hours: float, usernames: list[str]
-) -> AsPublished | None:
-    """The cached releases, where the file is within its TTL, was fetched for
-    the same set of collections, and holds the fields this version reads.
-
-    A file that cannot be read or does not parse is no cache, and the caller
-    fetches instead.
-    """
-    payload = as_object(read_json(path))
-    if not payload:
-        return None
-    try:
-        age_hours = (time.time() - payload.get("fetched_at", 0)) / 3600.0
-        if age_hours > ttl_hours:
-            return None
-        if payload.get("usernames", []) != usernames:
-            return None
-        if payload.get("version") != _CACHE_VERSION:
-            return None
-        return AsPublished(from_cached(r) for r in payload.get("releases", []))
-    except (KeyError, TypeError):
-        # A cache whose schema this version cannot read: fetch instead.
-        return None
+    return [from_cached(as_object(r)) for r in as_array(releases)]
 
 
 async def load_or_fetch_collection(

@@ -1,4 +1,4 @@
-"""The example format: what a journal cannot hold survives a round trip."""
+"""The example format: what a journal cannot hold is intact after a round trip."""
 
 from __future__ import annotations
 
@@ -10,7 +10,14 @@ import pytest
 
 from now_spinning.collection.release import Release, Track
 from now_spinning.replay import example
-from now_spinning.replay.example import Example, TruthIdentification, load, write
+from now_spinning.replay.example import (
+    Anchor,
+    Example,
+    TrackStart,
+    TruthIdentification,
+    load,
+    write,
+)
 
 RELEASE = Release(
     discogs_id=1,
@@ -37,8 +44,10 @@ def an_example(**overrides: Any) -> Example:
         ),
         block_ms=100,
         levels=[-52.3, -51.0, -83.1] * 7,
-        track_starts=[(1.5, "A1"), (2.0, "A2")],
-        anchors={"A1": "fingerprint", "A2": "manual"},
+        track_starts=[
+            TrackStart(1.5, "A1", Anchor.FINGERPRINT),
+            TrackStart(2.0, "A2", Anchor.MANUAL),
+        ],
         identifications=[
             (
                 2.1,
@@ -54,8 +63,7 @@ def with_floor(noise_floor_dbfs: float | None) -> Example:
         release=RELEASE,
         block_ms=100,
         levels=[-80.0] * 10,
-        track_starts=[(0.0, "A1")],
-        anchors={"A1": "fingerprint"},
+        track_starts=[TrackStart(0.0, "A1", Anchor.FINGERPRINT)],
         noise_floor_dbfs=noise_floor_dbfs,
     )
 
@@ -86,7 +94,6 @@ def test_an_example_round_trips(tmp_path: Path) -> None:
     assert back.release == original.release
     assert back.levels == original.levels
     assert back.track_starts == original.track_starts
-    assert back.anchors == original.anchors
     assert back.identifications == original.identifications
 
 
@@ -181,7 +188,7 @@ def test_a_levels_entry_is_laid_out_from_its_own_t(tmp_path: Path) -> None:
 def test_an_identification_written_with_a_score_reads_as_a_confidence(
     tmp_path: Path,
 ) -> None:
-    """Examples written before the confidence rename carry "score"."""
+    """Examples written before the confidence rename contain "score"."""
     path = a_file(
         tmp_path / "data.jsonl",
         RELEASE_LINE,

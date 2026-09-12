@@ -6,6 +6,8 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .display import MID_GRAY
+
 if TYPE_CHECKING:
     from PIL.Image import Image
 
@@ -25,15 +27,15 @@ def _icon(name: str) -> Image:
 
 
 def _threshold(alpha: int) -> int:
-    return 255 if alpha >= 128 else 0
+    return 255 if alpha >= MID_GRAY else 0
 
 
 def paste_icon(image: Image, name: str, cx: int, cy: int, height: int) -> None:
     """Draw an icon in black, ``height`` tall and centered on ``(cx, cy)``.
 
     Height rather than a bounding box: the icons differ in aspect (the sleeve is
-    half again as wide as the disc), and matching their heights is what makes
-    them carry the same weight on screen.
+    half again as wide as the disc), and matching their heights is what gives
+    them the same weight on screen.
     """
     from PIL import Image
 
@@ -41,7 +43,7 @@ def paste_icon(image: Image, name: str, cx: int, cy: int, height: int) -> None:
     size = (max(1, round(icon.width * height / icon.height)), max(1, height))
     scaled = icon.resize(size, Image.Resampling.LANCZOS)
     # The artwork is black on transparent, so alpha is its silhouette. A panel
-    # carrying gray takes it as it is, and the disc's curves come out as smooth
+    # showing gray takes it as it is, and the disc's curves come out as smooth
     # as the type beside them; a bilevel one has to threshold it, since there
     # the alternative is a dithered edge.
     mask = scaled.getchannel("A")

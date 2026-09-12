@@ -38,11 +38,11 @@ from now_spinning.notify.eink.screen import (
     Held,
     bar,
     is_end_of_side,
-    last_played,
+    last_played_after,
     screen_for,
 )
 from now_spinning.notify.sinks import EventSink
-from now_spinning.playback import PlaybackEnded, PlaybackEvent, TrackIdentified
+from now_spinning.playback import PlaybackEvent, TrackIdentified
 from now_spinning.replay import Clock, drive
 from now_spinning.replay.example import Example
 from now_spinning.replay.example import load as load_example
@@ -69,7 +69,7 @@ async def _capture(data: Example) -> Captured:
         _previous: PlaybackEvent | None = None
 
         async def handle(self, event: PlaybackEvent) -> None:
-            captured.append((event, self._previous, self._clock["now"]))
+            captured.append((event, self._previous, self._clock.now))
             self._previous = event
 
     await drive(data, _Sink)
@@ -93,7 +93,7 @@ def _at(offset_ms: int) -> str:
 def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
     """Yield (label, PIL image) for every screen the panel would show.
 
-    Labels carry a running index, so lexicographic order is chronological.
+    Labels start with a running index, so lexicographic order is chronological.
     """
     # Seeded: the needle-down label is picked at random, so the goldens would
     # otherwise differ run to run.
@@ -106,16 +106,13 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
         # Built before the event is remembered, as the sink does: the ending
         # that clears what last played is also the one that names it last.
         screen = screen_for(event, context)
-        if isinstance(event, TrackIdentified):
-            context = last_played(event.now_playing)
-        elif isinstance(event, PlaybackEnded):
-            context = None
+        context = last_played_after(event, context)
         if isinstance(screen, Held):
             # The panel keeps what it has until something resolves it. A
             # track that has not identified yet is dropped where it does, so
             # the unknown-track screen reaches the panel in no session here,
             # and a side ending is superseded by the ending behind it, which
-            # carries the same screen filled in.
+            # contains the same screen filled in.
             continue
         desc = _desc(event, previous)
         yield f"{n:03d}__{desc}", renderer.frame(screen).image

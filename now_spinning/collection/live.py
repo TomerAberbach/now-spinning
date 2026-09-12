@@ -55,7 +55,7 @@ from .collection import Collection, Matches, Query
 from .durations import DurationCache
 from .matching import find
 from .release import Release, TrackRef
-from .source import ReleaseSource
+from .source import AsPublished, ReleaseSource
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -99,7 +99,7 @@ class LiveCollection(Collection):
         self._config = config
         self._wall_clock = wall_clock
         # The raw fetched view, which is what is written back to the store.
-        self._published: tuple[Release, ...] = tuple(releases)
+        self._published = AsPublished(releases)
         self._generation = 0
         # The generation the overlaid view was built from, paired with the
         # view. One tuple, so a rebuild is a single store and a reader never
@@ -113,8 +113,6 @@ class LiveCollection(Collection):
         # mid-write, and so each write waits for the one before it rather than
         # racing it through the same file.
         self._write: asyncio.Task[None] | None = None
-
-    # -- what a session asks ---------------------------------------------------
 
     @property
     def releases(self) -> Sequence[Release]:
@@ -182,8 +180,6 @@ class LiveCollection(Collection):
         self._full_requested = True
         self._wake.set()
 
-    # -- the overlaid view -----------------------------------------------------
-
     def _overlaid(self) -> tuple[Release, ...]:
         return tuple(self._durations.overlay(self._published))
 
@@ -193,8 +189,6 @@ class LiveCollection(Collection):
             view = self._overlaid()
             self._view = (self._generation, view)
         return view
-
-    # -- keeping it current ----------------------------------------------------
 
     async def __aenter__(self) -> Self:
         if self._source is not None:
@@ -281,7 +275,7 @@ class LiveCollection(Collection):
         source = self._source
         if source is None:
             return False
-        known = list(self._published)
+        known = self._published
         try:
             added = await source.fetch_added({r.discogs_id for r in known})
         except Exception as error:
@@ -290,7 +284,7 @@ class LiveCollection(Collection):
         if not added:
             journal.write(entries.CollectionNoAdditions())
             return False
-        releases = [*known, *added]
+        releases = AsPublished((*known, *added))
         await self._save(releases)
         self._swap(releases)
         journal.write(
@@ -301,7 +295,7 @@ class LiveCollection(Collection):
         )
         return True
 
-    async def _save(self, releases: Sequence[Release]) -> None:
+    async def _save(self, releases: AsPublished) -> None:
         """Write the store without stopping the loop for the disk.
 
         Serializing the whole collection and fsyncing it is tens of
@@ -311,9 +305,9 @@ class LiveCollection(Collection):
         if self._store is not None:
             await to_thread(self._store.save, releases)
 
-    def _swap(self, releases: Sequence[Release]) -> None:
+    def _swap(self, releases: AsPublished) -> None:
         # One assignment each: a match already scanning the old view finishes
         # against it rather than seeing a half-swapped one, and the overlay is
         # rebuilt lazily at the next read.
-        self._published = tuple(releases)
+        self._published = releases
         self._generation += 1

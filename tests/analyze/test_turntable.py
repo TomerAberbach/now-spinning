@@ -15,8 +15,8 @@ from tests.fakes import clip_of
 
 # Fixed floor for deterministic classification. Levels are in-band (see
 # audio/levels.py), so these sit well below broadband readings. With the
-# defaults: silence_threshold = -72, music_threshold = -44, groove-noise
-# bound = -66, floor margin = 6. So at floor = -95: "above floor" means
+# defaults: max_quiet_dbfs = -80, min_music_dbfs = -44, max_groove_noise_dbfs
+# = -66, noise_floor_margin_db = 6. So at floor = -95, "above floor" means
 # level > -89.
 FLOOR = -95.0
 DT = 0.1  # 100 ms analysis frames
@@ -63,7 +63,7 @@ class _ScriptedSignal(AudioSignal):
         pass
 
 
-class Turntable:
+class Rig:
     """A real state machine over a scripted layer 1."""
 
     def __init__(
@@ -100,7 +100,7 @@ class Turntable:
 
 
 def drive_transitions(
-    machine: Turntable,
+    machine: Rig,
     segments: Sequence[tuple[float, float, bool]],
     floor: float | None = FLOOR,
 ) -> list[TurntableTransition]:
@@ -118,7 +118,7 @@ def drive_transitions(
 
 
 def drive(
-    machine: Turntable,
+    machine: Rig,
     segments: Sequence[tuple[float, float, bool]],
     floor: float | None = FLOOR,
 ) -> list[TurntableState]:
@@ -127,7 +127,7 @@ def drive(
 
 
 def test_full_session_transition_order() -> None:
-    machine = Turntable(TurntableConfig())
+    machine = Rig(TurntableConfig())
     order = drive(
         machine,
         [
@@ -151,7 +151,7 @@ def test_full_session_transition_order() -> None:
 
 
 def test_expected_silences_do_not_transition() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
     # A 3-second inter-track gap (< max_gap_silence_s=4) then resume must
     # produce exactly one gap and one resume, no spurious run-out/stopped.
     order = drive(
@@ -166,7 +166,7 @@ def test_expected_silences_do_not_transition() -> None:
 
 
 def test_needle_drop_debounce_rejects_brief_blip() -> None:
-    machine = Turntable(TurntableConfig())
+    machine = Rig(TurntableConfig())
     # A blip shorter than min_needle_down_signal_s (0.5s) must not leave idle.
     order = drive(
         machine,
@@ -181,7 +181,7 @@ def test_needle_drop_debounce_rejects_brief_blip() -> None:
 
 
 def test_needle_thump_does_not_start_playing() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.NEEDLE_DOWN)
+    machine = Rig(TurntableConfig(), initial=TurntableState.NEEDLE_DOWN)
     # A needle-drop thump (one music-level classification) amid lead-in groove noise
     # must not read as playback; sustained music must.
     order = drive(
@@ -197,7 +197,7 @@ def test_needle_thump_does_not_start_playing() -> None:
 
 
 def test_music_dip_within_grace_keeps_accumulating() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.NEEDLE_DOWN)
+    machine = Rig(TurntableConfig(), initial=TurntableState.NEEDLE_DOWN)
     # A short dip into the deadband (a fade, a quiet passage) must not restart
     # the music debounce clock.
     order = drive(
@@ -263,13 +263,13 @@ QUIET_MID_SIDE = [
 def test_a_quiet_stretch_mid_side_is_a_gap_only_on_the_strict_rules(
     segments: Sequence[tuple[float, float, bool]], expected: list[TurntableState]
 ) -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
 
     assert drive(machine, segments) == expected
 
 
 def test_quiet_tail_at_end_of_side_is_not_run_out() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
     # The last track's quiet ending must not read as the run-out groove; the
     # actual run-out (groove noise well below the bound) still must.
     order = drive(
@@ -284,7 +284,7 @@ def test_quiet_tail_at_end_of_side_is_not_run_out() -> None:
 
 
 def test_stopped_when_true_silence_mid_side() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
     # Abrupt true silence while NOT at end of side → silence, then (since it
     # outlasts idle_confirm and has no surface noise) stopped, then idle.
     order = drive(
@@ -300,7 +300,7 @@ def test_stopped_when_true_silence_mid_side() -> None:
 
 
 def drive_near_end(
-    machine: Turntable, segments: Sequence[tuple[float, float]]
+    machine: Rig, segments: Sequence[tuple[float, float]]
 ) -> list[TurntableState]:
     """Like drive(), but with near-track-end gap detection armed."""
     transitions: list[TurntableState] = []
@@ -315,7 +315,7 @@ def drive_near_end(
 
 
 def test_near_track_end_short_noisy_gap_detected() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
     # A ~3s gap whose groove noise never reads quiet and even pops above the
     # music threshold: invisible to the strict rules, but near the track's
     # expected end the music-density collapse is a gap.
@@ -340,7 +340,7 @@ def test_near_track_end_gap_is_judged_over_the_window_it_declares() -> None:
     0.231. The one it cost was found by the overrun check instead, a track
     change reported thirteen seconds late for an identify call.
     """
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
     # A track decaying into 2.0s of groove noise in the deadband: loud enough
     # that no strict rule sees quiet, and 20 of the window's 25 blocks. The
     # five that decayed fill the rest, at exactly the 0.2 bound.
@@ -352,7 +352,7 @@ def test_near_track_end_gap_is_judged_over_the_window_it_declares() -> None:
 
 
 def test_needle_lift_after_noisy_gap_still_reaches_stopped() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
     # Noisy gap first, then true silence: the rolling window must notice the
     # change of character and confirm a stop without waiting out the noise.
     order = drive(
@@ -371,7 +371,7 @@ def test_needle_lift_after_noisy_gap_still_reaches_stopped() -> None:
 
 
 def test_run_out_requires_surface_noise_else_stopped() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
     # At end of side but true silence (no surface noise) → stopped, not run-out.
     order = drive(machine, [(MUSIC, 0.5, True), (SILENCE, 9.0, True)])
     assert TurntableState.RUN_OUT_GROOVE not in order
@@ -379,7 +379,7 @@ def test_run_out_requires_surface_noise_else_stopped() -> None:
 
 
 def test_unlearned_floor_surface_noise_at_end_of_side_reads_stopped() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
     # No learned floor (None): surface noise can't be told from true silence,
     # so the quiet stretch resolves to stopped instead of run-out.
     order = drive(machine, [(MUSIC, 0.5, True), (SURFACE, 9.0, True)], floor=None)
@@ -387,13 +387,13 @@ def test_unlearned_floor_surface_noise_at_end_of_side_reads_stopped() -> None:
 
 
 def test_run_out_groove_settles_to_idle_without_learned_floor() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.RUN_OUT_GROOVE)
+    machine = Rig(TurntableConfig(), initial=TurntableState.RUN_OUT_GROOVE)
     order = drive(machine, [(SURFACE, 9.0, True)], floor=None)
     assert order == [TurntableState.IDLE]
 
 
 def test_a_signal_that_never_becomes_music_gives_up_and_is_not_believed_again() -> None:
-    machine = Turntable(TurntableConfig())
+    machine = Rig(TurntableConfig())
 
     # Three times max_needle_down_s of unbroken hum: the give-up, and then
     # twice as long again with the same input raising nothing further.
@@ -403,7 +403,7 @@ def test_a_signal_that_never_becomes_music_gives_up_and_is_not_believed_again() 
 
 
 def test_music_still_starts_playing_over_a_signal_already_given_up_on() -> None:
-    machine = Turntable(TurntableConfig())
+    machine = Rig(TurntableConfig())
 
     order = drive(machine, [(LEAD_IN, 40.0, False), (MUSIC, 5.0, False)])
 
@@ -416,7 +416,7 @@ def test_music_still_starts_playing_over_a_signal_already_given_up_on() -> None:
 
 
 def test_quiet_restores_belief_in_a_bare_signal() -> None:
-    machine = Turntable(TurntableConfig())
+    machine = Rig(TurntableConfig())
 
     order = drive(
         machine,
@@ -440,7 +440,7 @@ BRIEF_SIDE = TurntableConfig(max_playing_s=60.0)
 
 
 def test_music_that_never_gaps_gives_up_on_playing_and_does_not_start_again() -> None:
-    machine = Turntable(BRIEF_SIDE)
+    machine = Rig(BRIEF_SIDE)
 
     # Three times max_playing_s of gapless music: the give-up, and then twice
     # as long again. Unlike a bare signal, more music is not evidence, because
@@ -457,7 +457,7 @@ def test_music_that_never_gaps_gives_up_on_playing_and_does_not_start_again() ->
 
 
 def test_quiet_restores_belief_in_music() -> None:
-    machine = Turntable(BRIEF_SIDE)
+    machine = Rig(BRIEF_SIDE)
 
     order = drive(
         machine,
@@ -478,7 +478,7 @@ def test_quiet_restores_belief_in_music() -> None:
 
 
 def test_an_ordinary_gap_restarts_the_patience_for_a_side() -> None:
-    machine = Turntable(BRIEF_SIDE)
+    machine = Rig(BRIEF_SIDE)
 
     order = drive(
         machine,
@@ -502,7 +502,7 @@ def test_a_decrescendo_at_end_of_side_does_not_stop_the_side() -> None:
     # eight seconds, which the quiet timer counts as if it were groove noise,
     # and one dip below the floor ended the side while the orchestra was still
     # playing and about to swell back to -25 dBFS.
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
     order = drive(
         machine,
         [
@@ -517,7 +517,7 @@ def test_a_decrescendo_at_end_of_side_does_not_stop_the_side() -> None:
 
 
 def test_a_decrescendo_that_really_ends_still_stops_the_side() -> None:
-    machine = Turntable(TurntableConfig(), initial=TurntableState.PLAYING)
+    machine = Rig(TurntableConfig(), initial=TurntableState.PLAYING)
     order = drive(
         machine,
         [
@@ -534,7 +534,7 @@ def test_music_since_is_the_attack_not_the_confirmation() -> None:
     # The transition is reported a debounce after the music starts, and what
     # anchors a moment to music wants the start. On one reviewed side the
     # attack is 3.6 s before the transition that confirms it.
-    machine = Turntable(TurntableConfig(), initial=TurntableState.SILENCE)
+    machine = Rig(TurntableConfig(), initial=TurntableState.SILENCE)
     t = 0.0
     for _ in range(20):  # 2 s of gap
         machine.step(SURFACE, FLOOR, t)
@@ -552,7 +552,7 @@ def test_music_since_is_the_attack_not_the_confirmation() -> None:
 
 
 def test_only_a_transition_into_playing_carries_where_the_music_began() -> None:
-    machine = Turntable(TurntableConfig())
+    machine = Rig(TurntableConfig())
 
     transitions = drive_transitions(
         machine, [(LEAD_IN, 0.8, False), (MUSIC, 2.0, False), (SILENCE, 30.0, False)]

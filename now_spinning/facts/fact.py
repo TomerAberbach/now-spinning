@@ -14,22 +14,24 @@ catalog can be run against a real shelf offline (``scripts/facts.py``).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from enum import StrEnum
-from typing import TYPE_CHECKING
 
-from ..collection.places import Home, Place, miles_between
+from ..collection.places import Geography
 from ..collection.release import Company, Release, Track
 from ..history import Played
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+from ..playback import Fact
 
 # Days in an average month, for the shapes that measure a span in months and
 # for the window a count names.
 DAYS_PER_MONTH = 30.44
+
+# Below this many records, a superlative about the shelf ("the longest",
+# "the only", "the oldest") describes the shelf's size rather than the
+# record, and reads as one.
+MIN_SHELF = 20
 
 
 class Group(StrEnum):
@@ -44,15 +46,6 @@ class Group(StrEnum):
     RECORD = "record"  # the record itself
     SHELF = "shelf"  # this record against the rest of the shelf
     ARCHIVE = "archive"  # what the listening history has seen
-
-
-@dataclass(frozen=True)
-class Fact:
-    """One sentence, and which shape wrote it."""
-
-    text: str
-    shape: str
-    group: Group
 
 
 @dataclass(frozen=True)
@@ -92,12 +85,11 @@ class Context:
     release: Release
     side: str
     shelf: Sequence[Release] = ()
-    # Where the companies this install has looked up are, and where the
-    # turntable is. Both absent on an install that has configured no
-    # location, which is a distance nobody can measure rather than one
-    # nobody wants: the shapes that would name one name the place instead.
-    places: Mapping[int, Place] = field(default_factory=lambda: {})
-    home: Home | None = None
+    # Where the companies this record names are, and where the turntable
+    # is. Absent on an install that has configured no location, which is a
+    # distance nobody can measure rather than one nobody wants: the shapes
+    # that would name one name the place instead.
+    geography: Geography | None = None
     # What the archive has watched of each record, by release id, and when
     # it began watching. Empty on an install whose history is off, which is
     # a group of shapes with nothing to say rather than an error: everything
@@ -167,15 +159,9 @@ class Context:
 
     def miles_to(self, company: Company) -> int | None:
         """How far a company is from the turntable, where both are known."""
-        place = self.places.get(company.discogs_id)
-        if place is None or self.home is None:
+        if self.geography is None:
             return None
-        return miles_between(place, self.home)
-
-    @property
-    def sides(self) -> tuple[str, ...]:
-        """Every side of the release, in tracklist order."""
-        return self.release.sides
+        return self.geography.miles_to(company.discogs_id)
 
     @property
     def next_side(self) -> str | None:
@@ -184,7 +170,7 @@ class Context:
         None on the last side, and on a release whose positions name no
         side at all, which is a tracklist with nothing to come after.
         """
-        sides = self.sides
+        sides = self.release.sides
         if self.side not in sides:
             return None
         after = sides[sides.index(self.side) + 1 :]
@@ -209,7 +195,7 @@ class Context:
         whole rest of the record rather than only over the flip. Each track
         names the side it is on, so a sentence can still say where.
         """
-        sides = self.sides
+        sides = self.release.sides
         if self.side not in sides:
             return []
         after = set(sides[sides.index(self.side) + 1 :])

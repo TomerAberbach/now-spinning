@@ -22,21 +22,11 @@ from __future__ import annotations
 import argparse
 import sys
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
-from now_spinning.collection.cache import read_cache
+from install_args import add_install_arguments, read_install
+
 from now_spinning.collection.release import by_id
-from now_spinning.config import Config, load_config
-from now_spinning.history import read
-from now_spinning.recommend import Suggestion, rank
-
-
-def _config(path: str) -> Config:
-    try:
-        return load_config(path)
-    except FileNotFoundError:
-        # Nothing here needs a configured install: both inputs can be named.
-        return Config()
+from now_spinning.recommend import Seen, Suggestion, Undated, Unseen, rank
 
 
 def _rows(suggestions: list[Suggestion]) -> list[list[str]]:
@@ -57,10 +47,13 @@ def _rows(suggestions: list[Suggestion]) -> list[list[str]]:
 
 def _last_played(suggestion: Suggestion) -> str:
     """When it last played, and whether that is known or only bounded."""
-    if suggestion.last_played is None:
-        return "unknown"
-    day = suggestion.last_played.date().isoformat()
-    return day if suggestion.observed else f"< {day}"
+    match suggestion.last_played:
+        case Seen(at=at):
+            return at.date().isoformat()
+        case Unseen(since=since):
+            return f"< {since.date().isoformat()}"
+        case Undated():
+            return "unknown"
 
 
 def _print(rows: list[list[str]], headers: list[str]) -> None:
@@ -75,9 +68,7 @@ def _print(rows: list[list[str]], headers: list[str]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="config.toml")
-    parser.add_argument("--collection", type=Path, help="a collection cache to read")
-    parser.add_argument("--history", type=Path, help="a history directory to read")
+    add_install_arguments(parser)
     parser.add_argument(
         "--after", type=int, help="the release id that just finished playing"
     )
@@ -87,13 +78,10 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    config = _config(args.config)
-    cache = args.collection or config.discogs.cache_path
-    if not cache.exists():
-        print(f"No collection cache at {cache}", file=sys.stderr)
+    install = read_install(args)
+    if install is None:
         return 1
-    releases = read_cache(cache)
-    history = read(args.history or config.history.dir)
+    config, cache, releases, history = install
 
     just_played = by_id(releases, args.after)
     if args.after is not None and just_played is None:

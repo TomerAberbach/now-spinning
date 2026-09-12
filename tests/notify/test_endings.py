@@ -29,9 +29,9 @@ class ScriptedRecommender(Recommender):
 
     def __init__(self, answer: Suggested | None = None) -> None:
         self.answer = answer
-        self.asked: list[int | None] = []
+        self.asked: list[int] = []
 
-    async def suggest(self, after: int | None, at: datetime) -> Suggested | None:
+    async def suggest(self, after: int, at: datetime) -> Suggested | None:
         self.asked.append(after)
         return self.answer
 
@@ -49,11 +49,9 @@ class ScriptedFactFinder(FactFinder):
 
     def __init__(self, answer: Fact | None = None) -> None:
         self.answer = answer
-        self.asked: list[tuple[int | None, str]] = []
+        self.asked: list[tuple[int, str]] = []
 
-    async def find(
-        self, release_id: int | None, side: str, at: datetime
-    ) -> Fact | None:
+    async def find(self, release_id: int, side: str, at: datetime) -> Fact | None:
         self.asked.append((release_id, side))
         return self.answer
 
@@ -65,17 +63,13 @@ class SlowFactFinder(FactFinder):
         self.answer = answer
         self.let = asyncio.Event()
 
-    async def find(
-        self, release_id: int | None, side: str, at: datetime
-    ) -> Fact | None:
+    async def find(self, release_id: int, side: str, at: datetime) -> Fact | None:
         await self.let.wait()
         return self.answer
 
 
 class BrokenFactFinder(FactFinder):
-    async def find(
-        self, release_id: int | None, side: str, at: datetime
-    ) -> Fact | None:
+    async def find(self, release_id: int, side: str, at: datetime) -> Fact | None:
         raise RuntimeError("the archive is unreadable")
 
 
@@ -172,16 +166,6 @@ async def test_a_lift_asks_for_nothing() -> None:
     assert finder.asked == []
     assert recommender.asked == []
     assert ending == Lifted()
-
-
-async def test_an_unidentified_record_is_asked_about_as_nothing() -> None:
-    """A record nothing identified is one there is nothing to say about,
-    which is the finder's to decide rather than a reason not to ask."""
-    finder = ScriptedFactFinder()
-
-    await ending_with(SideEnded(), finder)
-
-    assert finder.asked == [(None, "")]
 
 
 async def test_the_caller_is_not_held_up_while_the_ending_is_asked_about() -> None:

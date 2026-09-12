@@ -13,18 +13,19 @@
 # whose release credit misleads, which is not something to guess at.
 set -euo pipefail
 
+source "$(dirname "$0")/pi-env"
 cd "$(dirname "$0")/.."
 
 id="${1:?usage: scripts/discogs <release-id> [--raw]}"
 raw="${2:-}"
-host="${DISCOGS_PI_HOST:-pi@now-spinning.local}"
+host="$pi_host"
 
 token="${DISCOGS_TOKEN:-}"
 if [[ -z $token && -f .env ]]; then
   token="$(grep -m1 '^DISCOGS_TOKEN=' .env | cut -d= -f2- | tr -d '"'"'"' ')"
 fi
 if [[ -z $token ]]; then
-  token="$(ssh "$host" "grep -m1 '^DISCOGS_TOKEN=' ~/now-spinning/.env | cut -d= -f2-" 2>/dev/null | tr -d '"'"'"' ' || true)"
+  token="$(ssh "$host" "grep -m1 '^DISCOGS_TOKEN=' $pi_install/.env | cut -d= -f2-" 2>/dev/null | tr -d '"'"'"' ' || true)"
 fi
 if [[ -z $token ]]; then
   echo "No DISCOGS_TOKEN: set it in the environment, in .env, or on $host." >&2

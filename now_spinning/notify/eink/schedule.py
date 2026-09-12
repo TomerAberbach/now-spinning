@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import Generic, TypeVar
 
 from ...config import EinkConfig
 from .screen import (
@@ -78,11 +79,11 @@ class RefreshPolicy:
     sleep_grace_s: float = 180
     # A just-started track is held on the needle-down screen until it's
     # identified, to avoid a flash to a contextless card. If identification
-    # never lands within this, show the unknown-track screen so it isn't stuck
-    # there forever.
+    # never arrives within this, show the unknown-track screen so it isn't
+    # stuck there forever.
     unidentified_grace_s: float = 60
     # How long a side ending is held for the playback ending behind it, which
-    # carries the fact and the record to put on next. A run-out takes about
+    # contains the fact and the record to put on next. A run-out takes about
     # twelve seconds to settle to idle, and this has to outlast that or the
     # panel flashes to a bare end-of-side screen and flashes again to the
     # same screen filled in.
@@ -105,7 +106,7 @@ class RefreshPolicy:
 
 
 def bar_advancing(
-    *, config: EinkConfig, showing: Screen | None, painted: Screen | None
+    *, config: EinkConfig, showing: Screen, painted: Drawable | None
 ) -> bool:
     """Whether the bar still has somewhere to advance to, which is what keeps
     the panel awake for ticks.
@@ -115,7 +116,7 @@ def bar_advancing(
     on would hold the panel awake, the manual's damaging state, for as long as
     ``playing`` lasts, redrawing a screen that cannot change.
     """
-    if config.min_progress_refresh_s <= 0 or showing is None:
+    if config.min_progress_refresh_s <= 0:
         return False
     progress = bar(showing)
     if progress is None:
@@ -128,7 +129,7 @@ def bar_interval_s(
     *,
     config: EinkConfig,
     policy: RefreshPolicy,
-    showing: Screen | None,
+    showing: Screen,
     elapsed_s: float,
     partials: int,
 ) -> float:
@@ -153,11 +154,9 @@ def bar_interval_s(
     return max(configured, remaining_s / budget)
 
 
-def _bar_remaining_s(showing: Screen | None, elapsed_s: float) -> float | None:
+def _bar_remaining_s(showing: Screen, elapsed_s: float) -> float | None:
     """Seconds left on the bar after it has stood ``elapsed_s``, or None
     without one."""
-    if showing is None:
-        return None
     progress = bar(showing)
     if progress is None:
         return None
@@ -165,11 +164,14 @@ def _bar_remaining_s(showing: Screen | None, elapsed_s: float) -> float | None:
     return max(0.0, (progress.duration_ms - elapsed_ms) / 1000)
 
 
+S = TypeVar("S", bound=Screen)
+
+
 @dataclass(frozen=True)
-class Timed:
+class Timed(Generic[S]):
     """A screen and the moment it reached that point in the sink."""
 
-    screen: Screen
+    screen: S
     at: float
 
 
@@ -177,7 +179,7 @@ class Timed:
 class Draw:
     """A screen to put on the panel, and what asked for it."""
 
-    screen: Screen
+    screen: Drawable
     cause: str
     force: bool = False
     # Whether this draw is the bar's own advance, which is what re-paces the
@@ -241,12 +243,13 @@ class PanelState:
     # would force a screen deliberately never shown. Everything about what is
     # on the panel, its content key, its bar, how long the end-of-side screen
     # has stood, is read off it rather than tracked alongside it.
-    painted: Timed | None = None
-    # The latest screen to arrive, and when: the bar advances from there.
-    current: Timed | None = None
+    painted: Timed[Drawable] | None = None
+    # The latest screen to arrive, and when: the bar advances from there. A
+    # held one has no bar, so a gap stops the ticks.
+    current: Timed[Screen] | None = None
     # A just-entered, not-yet-identified playing screen, held back in case it
-    # resolves; a timer shows it as "unknown" if identification never lands.
-    deferred: Timed | None = None
+    # resolves; a timer shows it as "unknown" if identification never arrives.
+    deferred: Timed[Status] | None = None
     # Partial refreshes since the last full one, worked against the cap.
     partials: int = 0
     # Whether the panel was put to sleep after a static screen idled.
@@ -261,11 +264,9 @@ class PanelState:
     ticked_at: float | None = None
 
     @property
-    def showing(self) -> Screen | None:
+    def showing(self) -> Drawable | None:
         """The screen the panel holds, or None while it is blank."""
         return self.painted.screen if self.painted is not None else None
-
-    # -- transitions ---------------------------------------------------------
 
     def arrived(self, screen: Screen, at: float) -> PanelState:
         """A screen came off the queue."""
@@ -308,8 +309,6 @@ class PanelState:
 
     def after_sleep(self) -> PanelState:
         return replace(self, asleep=True)
-
-    # -- decisions -----------------------------------------------------------
 
     def bar_completion(self) -> Card | None:
         """The held screen with its bar run out to the end, where the bar is
@@ -366,7 +365,7 @@ class PanelState:
         slept flashes a clean full refresh. ``force`` redraws in full even if
         nothing changed, for the anti-burn-in pass or to show a deferred
         unidentified track. Blanking is the one thing a standing screen
-        refuses: nothing is playing, so nothing newer is owed, and the hold
+        refuses: nothing is playing, so nothing newer is due, and the hold
         blanks the panel itself when it runs out.
         """
         if force:
@@ -484,19 +483,19 @@ class PanelState:
         return Timer(at=at, job=Draw(ticked, cause="tick", ticks=True))
 
 
-def _grace_s(policy: RefreshPolicy, screen: Screen) -> float:
+def _grace_s(policy: RefreshPolicy, screen: Status) -> float:
     """How long the panel waits before drawing what it held back."""
     if is_end_of_side(screen):
         return policy.side_ending_grace_s
     return policy.unidentified_grace_s
 
 
-def _asks_for_a_record(screen: Screen) -> bool:
+def _asks_for_a_record(screen: Drawable) -> bool:
     """Whether the screen names a record to go and put on."""
     return isinstance(screen, Status) and screen.play_next is not None
 
 
-def _bar_grew(screen: Screen, shown: Screen) -> bool:
+def _bar_grew(screen: Drawable, shown: Drawable) -> bool:
     """Whether the bar only advanced between the two, the one direction a
     partial refresh of its strip stays clean in."""
     drawing, drawn = bar(screen), bar(shown)

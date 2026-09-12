@@ -122,7 +122,7 @@ async def test_the_run_out_groove_ends_the_side_wherever_the_playhead_sits() -> 
 
 async def test_a_gap_that_was_the_end_of_the_side_says_so_without_the_run_out() -> None:
     """The gap into the run-out ends the track, so a run-out confirmed after it
-    has no ending left to carry — and a side that reported nothing there would
+    has no ending left to report, and a side that reported nothing there would
     report nothing at all."""
     reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE)
 

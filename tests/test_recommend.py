@@ -99,8 +99,8 @@ def test_the_record_just_played_is_not_suggested() -> None:
 
 
 def test_a_rare_shared_style_beats_a_common_one() -> None:
-    """Sharing a style three records carry says far more than sharing one
-    half the shelf carries."""
+    """Sharing a style three records have says far more than sharing one
+    half the shelf has."""
     playing = release(1, styles=("Neo Soul", "Pop Rock"))
     shelf = [
         playing,
@@ -186,7 +186,7 @@ def test_a_better_rated_record_wins_a_tie() -> None:
 
 
 def test_an_unrated_record_beats_a_middling_one_and_loses_to_a_favourite() -> None:
-    """Unrated is no opinion, and about half this shelf carries no rating,
+    """Unrated is no opinion, and about half this shelf has no rating,
     so ranking it last would bury half of it under every 1-star record."""
     shelf = [release(1, rating=2), release(2), release(3, rating=5)]
 

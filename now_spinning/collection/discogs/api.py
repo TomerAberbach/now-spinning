@@ -4,7 +4,7 @@ The API is called directly over ``httpx2`` rather than through
 ``python3-discogs-client``, because that client is synchronous: a pass over
 the collection is a request per release, and every one of them stopped the
 analysis loop or occupied a thread for as long as Discogs took to answer.
-The contract used here is four GETs and a page cursor.
+The contract used here is five GETs and a page cursor.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ class RateLimit:
     # refusing after two waits is not a rate limit, and the pass runs again on
     # the TTL.
     max_waits: int = 2
-    # What to wait when a 429 arrives anyway and carries no Retry-After.
+    # What to wait when a 429 arrives anyway and has no Retry-After.
     default_retry_after_s: float = 60.0
 
 
@@ -94,6 +94,11 @@ class Api:
     async def release(self, release_id: int) -> dict[str, Any]:
         """One release, with its tracklist."""
         return await self.get(f"/releases/{release_id}")
+
+    async def label(self, company_id: int) -> dict[str, Any]:
+        """One company's page: a label, a plant or a studio, which Discogs
+        files alike."""
+        return await self.get(f"/labels/{company_id}")
 
     async def collection_page(
         self, username: str, *, page: int, newest_first: bool

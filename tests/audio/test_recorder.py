@@ -1,9 +1,11 @@
 """WavRecorder: blocks in on one thread, a valid gapless WAV out."""
 
+import logging
 import wave
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from now_spinning.audio.recorder import WavRecorder
 
@@ -48,3 +50,19 @@ async def test_exit_drains_queued_blocks(tmp_path: Path) -> None:
 
     with wave.open(str(path), "rb") as wav:
         assert wav.getnframes() == 20
+
+
+async def test_a_worker_that_fails_is_journaled(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "no-such-dir" / "unwritable.wav"
+    recorder = WavRecorder(path, sample_rate=8000, channels=1)
+
+    with caplog.at_level(logging.ERROR, logger="now_spinning"):
+        async with recorder:
+            recorder.on_block(np.ones(10, dtype=np.int16))
+
+    assert not path.exists()
+    (message,) = caplog.messages
+    assert message.startswith("Recording failed")
+    assert "unwritable.wav" in message

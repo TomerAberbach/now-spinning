@@ -18,6 +18,7 @@ import base64
 import hashlib
 import hmac
 import time
+from dataclasses import dataclass
 from typing import Any
 
 import httpx2
@@ -53,8 +54,6 @@ _NO_RESULT = 1001
 # Codes for audio ACR couldn't work with (unusable recording, no fingerprint).
 # Ours to fix with a fresh clip, so they don't trigger a cool-off.
 _AUDIO_REJECTED = frozenset({2004, 2005, 3014})
-# Stands in for the status code of a response too malformed to carry one.
-_NO_CODE = -1
 # HTTP statuses that mean the same as an in-body refusal: the request was
 # turned away rather than served. A key that needs rotating and an exhausted
 # quota arrive this way when ACR answers at the protocol level instead of in
@@ -66,6 +65,25 @@ _REFUSING_STATUSES = frozenset({401, 403, 429})
 # calling a service that has said no, short enough that a lifted limit is picked
 # up the same evening.
 _COOL_OFF_S = 600.0
+
+
+@dataclass(frozen=True)
+class _CoolOff:
+    """A refusal in force, and the moment this client may call again."""
+
+    refusal: Refused
+    until: float
+
+    def in_force(self, now: float) -> Refused | None:
+        """The refusal with the wait left on it, or None once it has passed."""
+        remaining = self.until - now
+        if remaining <= 0:
+            return None
+        return Refused(
+            code=self.refusal.code,
+            detail=self.refusal.detail,
+            retry_after_s=remaining,
+        )
 
 
 def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
@@ -88,7 +106,7 @@ def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
 def status_code(payload: dict[str, Any]) -> int | None:
     """The status code ACR answered with, or ``None`` if it sent none.
 
-    A body carrying no integer code is not an answer about anything: it is a
+    A body with no integer code is not an answer about anything: it is a
     response we cannot read, which is a different thing from a service that
     read the request and turned it down.
     """
@@ -147,8 +165,8 @@ def parse_response(payload: dict[str, Any]) -> tuple[Identification, ...]:
     Every candidate, in ACR's own order, rather than the one it ranked
     first: its score measures the audio alone, so a cue from a deluxe
     edition can outrank the pressing on the shelf by a point or two. Each
-    candidate carries its own play offset and duration, which is why the
-    one that resolves to a release must be carried forward whole rather
+    candidate has its own play offset and duration, which is why the
+    one that resolves to a release must be kept whole rather
     than folded into the top-ranked one's timing.
     """
     if status_code(payload) != _SUCCESS:
@@ -178,20 +196,13 @@ class AcrClient(Identifier):
         self._url = f"https://{host or DEFAULT_HOST}{_ENDPOINT}"
         self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
         self._timeout_s = config.timeout_s
-        # The refusal in force, and until when. Kept so a call made during a
-        # cool-off can report the same refusal that started it.
-        self._cool_off_until = 0.0
-        self._refused_code = _NO_CODE
-        self._refused_detail = ""
+        # Kept so a call made during a cool-off can report the same refusal
+        # that started it.
+        self._cool_off: _CoolOff | None = None
 
     async def aclose(self) -> None:
         """Release the connection pool, leaving nothing open at exit."""
         await self._http.aclose()
-
-    @property
-    def _cool_off_remaining_s(self) -> float:
-        """Seconds until this client will call again; 0 when it is free to."""
-        return max(0.0, self._cool_off_until - time.monotonic())
 
     async def identify(self, wav_bytes: bytes, /) -> IdentifyOutcome:
         """Identify a WAV clip, saying which of the five ways it ended.
@@ -199,16 +210,13 @@ class AcrClient(Identifier):
         Awaited from the analysis loop, so the upload and the wait for a
         fingerprint happen while the loop goes on measuring audio.
         """
-        cooling_off = self._cool_off_remaining_s
-        if cooling_off > 0:
+        if self._cool_off is not None:
             # Still refusing us from an earlier answer. Say so rather than
             # returning quietly, so the caller can tell a call it never made
             # from a clip that reached the service and matched nothing.
-            return Refused(
-                code=self._refused_code,
-                detail=self._refused_detail,
-                retry_after_s=cooling_off,
-            )
+            refusal = self._cool_off.in_force(time.monotonic())
+            if refusal is not None:
+                return refusal
         timestamp = str(int(time.time()))
         signature = build_signature(self._access_key, self._access_secret, timestamp)
         data = {
@@ -226,7 +234,7 @@ class AcrClient(Identifier):
             # connecting, writing, reading and pooling separately, so a
             # request that keeps barely making progress outlives `timeout_s`
             # several times over without any one phase expiring. This is also
-            # what bounds a client the caller supplied, which carries whatever
+            # what bounds a client the caller supplied, which has whatever
             # deadline it was built with.
             async with asyncio.timeout(self._timeout_s):
                 response = await self._http.client.post(
@@ -248,7 +256,7 @@ class AcrClient(Identifier):
             self._journal_response(started, matched=False, raw={"error": repr(error)})
             return Unreachable(error=repr(error))
         if status_code(payload) is None:
-            # A 200 whose body carries no code we can read. Not an answer, and
+            # A 200 whose body contains no code we can read. Not an answer, and
             # not a refusal either: treating it as one would stop
             # identification for ten minutes over a garbled response.
             self._journal_response(started, matched=False, raw=payload)
@@ -259,7 +267,7 @@ class AcrClient(Identifier):
             return self._begin_cool_off(*rejection)
         candidates = parse_response(payload)
         # The whole body, not just the parsed subset: it is small, and it
-        # carries the fields the parser ignores today.
+        # contains the fields the parser ignores today.
         self._journal_response(started, matched=bool(candidates), raw=payload)
         if candidates:
             return Matched(identifications=candidates)
@@ -290,7 +298,6 @@ class AcrClient(Identifier):
         journal.write(
             entries.IdentifyRefused(code=code, detail=message, cool_off_s=_COOL_OFF_S)
         )
-        self._cool_off_until = time.monotonic() + _COOL_OFF_S
-        self._refused_code = code
-        self._refused_detail = message
-        return Refused(code=code, detail=message, retry_after_s=_COOL_OFF_S)
+        refusal = Refused(code=code, detail=message, retry_after_s=_COOL_OFF_S)
+        self._cool_off = _CoolOff(refusal, until=time.monotonic() + _COOL_OFF_S)
+        return refusal

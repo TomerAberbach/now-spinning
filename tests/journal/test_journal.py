@@ -1,4 +1,4 @@
-"""The journal: what lands in the file, and what the terminal shows."""
+"""The journal: what is written to the file, and what the terminal shows."""
 
 from __future__ import annotations
 
@@ -318,7 +318,7 @@ def test_write_once_writes_again_in_the_next_file(tmp_path: Path) -> None:
 def test_a_held_write_once_is_not_taken_twice_by_the_file_it_lands_in(
     tmp_path: Path,
 ) -> None:
-    """An entry parked by a hold carries its key into whichever file it ends
+    """An entry parked by a hold keeps its key in whichever file it ends
     up in, so that file doesn't take the same entry a second time."""
     written = a_journal(tmp_path / "one.jsonl")
     written.hold()

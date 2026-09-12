@@ -26,18 +26,18 @@ import sys
 from pathlib import Path
 
 from now_spinning.journal.reader import read
-from now_spinning.journal.segments import slug
+from now_spinning.journal.segments import slug_or_id
 from now_spinning.replay import simulate
-from now_spinning.replay.example import load, write
+from now_spinning.replay.example import Anchor, load, write
 from now_spinning.replay.export import derive, read_session
 
 _NOTES = {
-    "fingerprint": "",
-    "mismatch": "  (timed by a fingerprint given another title; REVIEW)",
-    "boundary": "  (music onset after the gap before it; REVIEW)",
-    "extrapolated": "  (extrapolated from durations; REVIEW)",
-    "manual": "  (reviewed, kept)",
-    "legacy": "  (reviewed before anchors were recorded, kept)",
+    Anchor.FINGERPRINT: "",
+    Anchor.MISMATCH: "  (timed by a fingerprint given another title; REVIEW)",
+    Anchor.BOUNDARY: "  (music onset after the gap before it; REVIEW)",
+    Anchor.EXTRAPOLATED: "  (extrapolated from durations; REVIEW)",
+    Anchor.MANUAL: "  (reviewed, kept)",
+    Anchor.LEGACY: "  (reviewed before anchors were recorded, kept)",
 }
 
 
@@ -55,7 +55,7 @@ def main() -> int:
     name = (
         sys.argv[2]
         if len(sys.argv) > 2
-        else slug(release.title) or f"release-{release.discogs_id}"
+        else slug_or_id(release.title, release.discogs_id)
     )
     out_dir = Path("examples") / name
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -71,8 +71,8 @@ def main() -> int:
             "before it and no duration to run out from; add a "
             "truth.track_start by hand"
         )
-    for start, position in example.track_starts:
-        print(f"  {start:8.1f}s  {position}{_NOTES[example.anchors[position]]}")
+    for start in example.track_starts:
+        print(f"  {start.t:8.1f}s  {start.position}{_NOTES[start.anchor]}")
 
     if example.noise_floor_dbfs is None:
         print(

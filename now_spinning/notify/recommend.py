@@ -1,8 +1,8 @@
 """Deciding what to put on next, when a record finishes.
 
-Not a sink: what it produces is carried by the ending itself, so every sink
-receives it without one sink having to make events for the others. The
-reporter asks, once, on the ending that finished a record (see
+Not a sink: what it produces is included in the ending itself, so every
+sink receives it without one sink having to make events for the others.
+The ending enricher asks, once, on the ending that finished a record (see
 docs/recommend.md).
 
 The ranking is :mod:`now_spinning.recommend`, which reads nothing and
@@ -24,23 +24,22 @@ from pathlib import Path
 
 from .. import history, journal, recommend, thread
 from ..collection.collection import Collection
-from ..collection.release import Release
+from ..collection.release import Release, by_id
 from ..config import RecommendConfig
 from ..history import suggestions
 from ..journal import entries
 from ..playback import ReleaseInfo, Suggested
+from ..recommend import LastPlayed, Seen, Undated, Unseen
 
 
 class Recommender(ABC):
     """Whatever answers "what now" when a record has finished."""
 
     @abstractmethod
-    async def suggest(self, after: int | None, at: datetime) -> Suggested | None:
+    async def suggest(self, after: int, at: datetime) -> Suggested | None:
         """A record to put on next, or None where there is nothing to say.
 
-        ``after`` is the release that just finished, or None where nothing
-        identified it, which is a record with nothing to be like rather than
-        a reason to say nothing.
+        ``after`` is the release that just finished.
         """
         ...
 
@@ -59,13 +58,16 @@ class HistoryRecommender(Recommender):
         self._collection = collection
         self._dir = history_dir
 
-    async def suggest(self, after: int | None, at: datetime) -> Suggested | None:
-        played = self._release(after)
+    async def suggest(self, after: int, at: datetime) -> Suggested | None:
+        # A record the shelf no longer holds has nothing to be like, and the
+        # shelf is still ranked by what has waited longest.
+        played = by_id(self._collection.releases, after)
         suggestion = await thread.to_thread(self._rank_and_record, played, at)
         if suggestion is None:
             journal.write(entries.NothingToSuggest())
             return None
         release = suggestion.release
+        day, observed = _last_played(suggestion.last_played)
         journal.write(
             entries.RecordSuggested(
                 artist=release.artist,
@@ -73,12 +75,8 @@ class HistoryRecommender(Recommender):
                 release_id=release.discogs_id,
                 affinity=round(suggestion.affinity, 2),
                 shared=suggestion.shared,
-                last_played=(
-                    None
-                    if suggestion.last_played is None
-                    else suggestion.last_played.date().isoformat()
-                ),
-                observed=suggestion.observed,
+                last_played=day,
+                observed=observed,
                 held_back=suggestion.held_back,
             )
         )
@@ -115,9 +113,14 @@ class HistoryRecommender(Recommender):
         suggestions.write(self._dir, suggestion.release, after=played, at=at)
         return suggestion
 
-    def _release(self, release_id: int | None) -> Release | None:
-        if release_id is None:
-            return None
-        return next(
-            (r for r in self._collection.releases if r.discogs_id == release_id), None
-        )
+
+def _last_played(last_played: LastPlayed) -> tuple[str | None, bool]:
+    """The day the record last played, and whether the history saw it or
+    only knows nothing has played since."""
+    match last_played:
+        case Seen(at=at):
+            return at.date().isoformat(), True
+        case Unseen(since=since):
+            return since.date().isoformat(), False
+        case Undated():
+            return None, False

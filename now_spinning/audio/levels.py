@@ -6,11 +6,11 @@ quiet, but whether quiet is truly silent or just a run-out groove depends on the
 record and system, so the noise floor is learned adaptively.
 
 Level is measured over the band music occupies, not broadband. Below that band
-sit turntable rumble and record warp, which carry no indication that music is
+sit turntable rumble and record warp, which indicate nothing about whether music is
 playing yet are often the loudest thing on the platter: measured across four
 records, a run-out groove reads within a few dB of the music broadband while
 sitting 25-30 dB below it in-band. Broadband, then, a quiet passage and a gap
-are indistinguishable; in-band, every record's gaps and run-out land on the
+are indistinguishable; in-band, every record's gaps and run-out are at the
 same groove floor near -83 dBFS while even pianissimo playing stays above -60.
 """
 
@@ -33,26 +33,6 @@ SILENCE_FLOOR_DBFS = -120.0
 # surface hiss and click energy that dominates a silent groove, while keeping
 # the range where orchestral and vocal fundamentals actually live.
 MUSIC_BAND_HZ = (300.0, 5000.0)
-
-
-def rms_dbfs(frame: NDArray[Any]) -> float:
-    """Return the RMS level of a PCM frame in dBFS.
-
-    Accepts mono or multi-channel int16/float arrays. Multi-channel input is
-    flattened so the measurement reflects total energy.
-    """
-    if frame.size == 0:
-        return SILENCE_FLOOR_DBFS
-
-    samples = frame.reshape(-1).astype(np.float64)
-    # Sum of squares in one pass (no per-frame square/mean temporaries).
-    rms = np.sqrt(float(np.dot(samples, samples)) / samples.size)
-    # Normalize int PCM to [-1, 1]; float input assumed already normalized.
-    if np.issubdtype(frame.dtype, np.integer):
-        rms /= _FULL_SCALE
-    if rms <= 0.0:
-        return SILENCE_FLOOR_DBFS
-    return max(SILENCE_FLOOR_DBFS, 20.0 * np.log10(rms))
 
 
 @lru_cache(maxsize=8)
@@ -83,7 +63,7 @@ def band_rms_dbfs(
     a mostly-mono groove doesn't read twice its level.
 
     Measured by summing power over the band's spectrum rather than filtering
-    in the time domain: a filter would have to carry state between frames to
+    in the time domain: a filter would have to keep state between frames to
     avoid edge transients, and the transform is the cheaper of the two here.
     """
     if frame.size == 0:
@@ -136,7 +116,7 @@ class NoiseFloorTracker:
 
     @classmethod
     def learned_at(cls, floor_dbfs: float, *, max_quiet_dbfs: float) -> Self:
-        """A tracker carrying a floor something else already measured.
+        """A tracker holding a floor something else already measured.
 
         A process learns its floor over the idle before a record goes on. An
         example's level trace begins at the needle drop, because a journal

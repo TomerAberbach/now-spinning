@@ -150,7 +150,7 @@ async def test_the_journal_says_which_identification_replaced_a_conclusion(
     assert [
         entry.get("corrects")
         for entry in written
-        if entry["kind"] == "event.dispatched"
+        if entry["kind"] == "event.track_identified"
     ] == [False, True]
 
 
@@ -167,6 +167,8 @@ async def test_the_journal_says_what_a_playback_ending_carried(
         PlaybackEnded(
             occurred_at=at,
             ending=RecordEnded(
+                release_id=1,
+                side="B",
                 play_next=Suggested(
                     release=ReleaseInfo(
                         discogs_id=2,
@@ -188,5 +190,5 @@ async def test_the_journal_says_what_a_playback_ending_carried(
     assert [
         (e["record_ended"], e.get("play_next_release_id"), e.get("fact_shape"))
         for e in written
-        if e["kind"] == "event.dispatched"
+        if e["kind"] == "event.playback_ended"
     ] == [(False, None, None), (True, 2, "long_side_ahead")]

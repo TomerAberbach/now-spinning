@@ -1,11 +1,11 @@
 """Whether an identification is good enough to act on.
 
-An answer from the identifier is a claim, not a fact: a fingerprint carries a
-confidence, and the release it names may be one the collection doesn't have. What
-is here weighs that claim against two things — the confidence bars, and where local
-tracking says the needle could plausibly be — and says which of three things
-the answer is. It holds no state and reads no clock, so a verdict depends on
-nothing but the answer, the configuration and the playhead it was handed.
+An answer from the identifier is a claim: a fingerprint comes with a
+confidence, and the release it names may be one the collection lacks. What is
+here weighs that claim against the confidence bars and against where local
+tracking says the needle could plausibly be, and says which of three things the
+answer is. It holds no state and reads no clock, so a verdict depends on nothing
+but the answer, the configuration and the playhead it was handed.
 
 Rejection is journaled here, beside the reasoning that produced it, so a
 caller acts on the verdict alone.
@@ -21,14 +21,14 @@ from ..config import IdentifyConfig
 from ..identify.identification import Identification
 from ..journal import entries
 from .playhead import NowPlaying, reachable_from
-from .scheduler import IdentifyAnswer
+from .scheduler import Recognized
 
 
 @dataclass(frozen=True)
 class Accepted:
     """The answer stands: seed the playhead from these readings.
 
-    ``captured_at`` is not repeated here, because the answer always carries
+    ``captured_at`` is not repeated here, because the answer always contains
     one.
     """
 
@@ -42,12 +42,7 @@ class NotInCollection:
 
     Which is what a record bought since startup looks like, so the caller is
     expected to hold it rather than drop it.
-
-    Every candidate the identifier named, because a collection that grows
-    into the record may match one it ranked below the first.
     """
-
-    candidates: tuple[Identification, ...]
 
 
 @dataclass(frozen=True)
@@ -59,16 +54,13 @@ Verdict = Accepted | NotInCollection | Rejected
 
 
 def verdict_for(
-    answer: IdentifyAnswer,
+    answer: Recognized,
     *,
     config: IdentifyConfig,
     playhead: NowPlaying | None,
 ) -> Verdict:
     """What an identification amounts to, given where the needle is."""
-    ident, readings = answer.ident, answer.resolved
-    if ident is None:
-        journal.write(entries.IdentifyNoMatch(attempt=answer.attempt + 1))
-        return Rejected()
+    ident, readings = answer.ident, answer.readings
     if not _meets_min_confidence(ident, readings, config):
         return Rejected()
     if readings is None:
@@ -77,7 +69,7 @@ def verdict_for(
                 artist=ident.artist, title=ident.title, confidence=ident.confidence
             )
         )
-        return NotInCollection(candidates=answer.candidates)
+        return NotInCollection()
     if not _credit_agrees(ident, readings, config, playhead):
         return Rejected()
     allowed = _allowed_by_playhead(ident, readings, config, playhead)
@@ -109,19 +101,31 @@ def _meets_min_confidence(
         if dropped_qualifier or not in_collection
         else config.min_confidence_in_collection
     )
-    if ident.confidence is None or ident.confidence >= min_confidence:
+    confidence = _confidence_below(ident, min_confidence)
+    if confidence is None:
         return True
     journal.write(
         entries.IdentifyBelowMinConfidence(
             artist=ident.artist,
             title=ident.title,
-            confidence=ident.confidence,
+            confidence=confidence,
             min_confidence=min_confidence,
             in_collection=in_collection,
             dropped_qualifier=dropped_qualifier,
         )
     )
     return False
+
+
+def _confidence_below(ident: Identification, bar: float) -> float | None:
+    """The identification's confidence where it falls short of ``bar``.
+
+    ``None`` where it clears the bar. An identifier that reports no
+    confidence is taken at its word.
+    """
+    if ident.confidence is None or ident.confidence >= bar:
+        return None
+    return ident.confidence
 
 
 # How closely the credits must agree for a match riding the in-collection
@@ -161,7 +165,8 @@ def _credit_agrees(
     credit that agrees well corroborates it. With no playhead there is
     no second check, so the credits must contain one another.
     """
-    if ident.confidence is None or ident.confidence >= config.min_confidence:
+    confidence = _confidence_below(ident, config.min_confidence)
+    if confidence is None:
         return True
     match = readings.likeliest
     bar = (
@@ -174,7 +179,7 @@ def _credit_agrees(
     credited = match.track.artists or (match.release.artist,)
     journal.write(
         entries.IdentifyRejectedCredit(
-            confidence=ident.confidence,
+            confidence=confidence,
             identified=ident.artist,
             credited=", ".join(credited),
             agreement=round(match.artist_similarity, 2),
@@ -192,20 +197,21 @@ def _allowed_by_playhead(
 ) -> Readings | None:
     """The readings let through on the collection's strength, if any.
 
-    An identification clearing the full confidence bar is unconstrained; a weak
-    acceptance — one clearing only the in-collection bar — must land where the
-    needle could have got to. Judged on the likeliest match, and the whole
-    answer stands or falls with it: keeping a lower-ranked sibling because it
-    happens to sit beside the playhead would let a weak fingerprint through on
-    a coincidence of position. Where it stands, the ties travel with it, and
-    the playhead drops the ones its own readings cannot reach.
+    An identification clearing the full confidence bar is unconstrained. A
+    weak acceptance, one clearing only the in-collection bar, must name a
+    track the needle could have reached. Judged on the likeliest match, and
+    the whole answer stands or falls with it: keeping a lower-ranked sibling
+    because it is beside the playhead would let a weak fingerprint through on
+    a coincidence of position. Where it stands, the ties are kept with it,
+    and the playhead drops the ones its own readings cannot reach.
     """
-    if ident.confidence is None or ident.confidence >= config.min_confidence:
+    confidence = _confidence_below(ident, config.min_confidence)
+    if confidence is None:
         return readings
     if not _reachable_from_playhead(readings.likeliest, playhead):
         journal.write(
             entries.IdentifyRejectedUnreachable(
-                confidence=ident.confidence,
+                confidence=confidence,
                 matched=readings.likeliest.track.position,
                 playhead=playhead.track.position if playhead else "",
             )
@@ -213,14 +219,14 @@ def _allowed_by_playhead(
         return None
     journal.write(
         entries.IdentifyAcceptedLowConfidence(
-            confidence=ident.confidence, position=readings.likeliest.track.position
+            confidence=confidence, position=readings.likeliest.track.position
         )
     )
     return readings
 
 
 def _reachable_from_playhead(match: Match, playhead: NowPlaying | None) -> bool:
-    """Whether a match lands where the needle could have got to.
+    """Whether a match names a track the needle could have reached.
 
     Owning the record buys a weak acceptance its lower confidence bar, but a
     weak identification still picks the wrong track of the right release easily,
@@ -240,7 +246,7 @@ def _reachable_from_playhead(match: Match, playhead: NowPlaying | None) -> bool:
 
 
 def _constrains(match: Match, playhead: NowPlaying | None) -> bool:
-    """Whether the playhead says anything about where this match can land.
+    """Whether the playhead says anything about where this match can fall.
 
     Only a playhead on the record the match names does. Nothing is tracked
     after a side ends, and a different record going on is a move the playhead

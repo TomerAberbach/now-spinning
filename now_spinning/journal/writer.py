@@ -12,7 +12,7 @@ so ``rotate`` moves to the next while ``hold``/``commit`` park the entries
 written before it is known which file they belong to. Which file that is, and
 what it is called, is the segmenter's decision; a journal is told. ``t`` is
 unaffected: one origin spans the process, so a later file's entries simply
-start further from zero, and every ``*_t`` field an entry carries stays
+start further from zero, and every ``*_t`` field an entry contains stays
 comparable with them.
 """
 
@@ -39,17 +39,21 @@ class _Parked:
     entry: Entry
     t: float
     # The ``write_once`` key it was written under, which follows it into
-    # whichever file it lands in.
+    # whichever file it is written to.
     once: Hashable | None
 
 
+# The keys every line leads with, which no entry declares as a field: the
+# line's own coordinates.
+RESERVED = frozenset({"seq", "t", "kind"})
+
+
 def line(entry: Entry, *, seq: int, t: float) -> dict[str, Any]:
-    """One entry as it appears on a journal line, reserved keys first.
+    """One entry as it appears on a journal line, ``RESERVED`` keys first.
 
     Fields that are ``None`` are left out rather than written as nulls: they
-    mean "not applicable" everywhere in the schema, a reader reaches them
-    through ``.get`` either way, and on the level trace — most of a journal's
-    bulk — the two always-null telemetry fields are a fifth of each record.
+    mean "not applicable" everywhere in the schema, and a reader reaches them
+    through ``.get`` either way.
     """
     named = ((f.name, getattr(entry, f.name)) for f in fields(entry))
     written = {key: value for key, value in named if value is not None}
@@ -58,6 +62,10 @@ def line(entry: Entry, *, seq: int, t: float) -> dict[str, Any]:
 
 def dumps(line: dict[str, Any]) -> str:
     return json.dumps(line, default=str)
+
+
+def _log(entry: Entry) -> None:
+    log.log(entry.level, "%s", entry.message())
 
 
 class Journal:
@@ -75,7 +83,6 @@ class Journal:
         self._path: Path | None = None
         self._clock = clock
         self._origin = clock()
-        self._log = log
         # Writes come from the analysis loop, the sink workers and the
         # collection's fetch worker. A lock rather than a queue: the writes are
         # small and buffered, and it keeps `seq` in emission order.
@@ -102,7 +109,7 @@ class Journal:
 
         A replay drives the analysis on a clock of its own, and every moment
         it hands to ``elapsed`` is on that clock. Read against an origin off
-        the real one, those moments land hours from the ``t`` beside them.
+        the real one, those moments are hours from the ``t`` beside them.
         """
         with self._lock:
             self._clock = clock
@@ -114,17 +121,17 @@ class Journal:
     def write_once(self, key: Hashable, entry: Entry) -> None:
         """Write ``entry`` unless ``key`` has already been written to this file.
 
-        A new file holds nothing of what earlier ones did, so it takes the
-        entry again — which is why the key is registered where the entry is
-        placed and not before. Registered on the way in, an entry parked by a
-        hold would carry its key into whichever file it landed in while the
-        key stayed behind in the one it was written from, so the new file
-        would take it a second time.
+        The key is registered on the way in, so a second write under it is
+        dropped whether or not a hold is open. A rotate clears the keys with
+        the file it leaves, because a new file holds nothing of what earlier
+        ones did and takes the entry again. An entry parked by a hold is
+        placed after that clearing, so ``_release`` registers its key again
+        in the file it is placed in.
         """
         self._write(entry, once=key)
 
     def _write(self, entry: Entry, *, once: Hashable | None) -> None:
-        self._log.log(entry.level, "%s", entry.message())
+        _log(entry)
         if self._file is None:
             return
         with self._lock:
@@ -132,7 +139,7 @@ class Journal:
                 if once in self._once:
                     return
                 self._once.add(once)
-            t = self._clock() - self._origin
+            t = self._now()
             if self._held is not None:
                 self._held.append(_Parked(entry=entry, t=t, once=once))
                 return
@@ -167,16 +174,14 @@ class Journal:
         """
         with self._lock:
             if last is not None:
-                self._log.log(last.level, "%s", last.message())
-                self._emit(last, self._clock() - self._origin)
+                self._record(last)
             if self._file is not None:
                 self._file.close()
             self._seq = 0
             self._once.clear()
             self._open(path)
             if first is not None:
-                self._log.log(first.level, "%s", first.message())
-                self._emit(first, self._clock() - self._origin)
+                self._record(first)
             self._release()
 
     def rename(self, path: Path) -> None:
@@ -196,6 +201,14 @@ class Journal:
 
     # -- internals; the caller holds the lock ---------------------------------
 
+    def _now(self) -> float:
+        return self._clock() - self._origin
+
+    def _record(self, entry: Entry) -> None:
+        """Log ``entry`` and write it straight to the file, past any hold."""
+        _log(entry)
+        self._emit(entry, self._now())
+
     def _open(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._path = path
@@ -213,7 +226,7 @@ class Journal:
         for parked in held or ():
             if parked.once is not None:
                 # A rotate emptied the once-keys of the file being left, and
-                # these entries are landing in a new one. Their keys belong to
+                # these entries are being written to a new one. Their keys belong to
                 # wherever they end up, or the new file would take the same
                 # entry a second time.
                 self._once.add(parked.once)

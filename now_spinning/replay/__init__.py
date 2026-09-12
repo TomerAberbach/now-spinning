@@ -24,8 +24,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from typing import Any, ParamSpec, TypeAlias, TypeVar
+from typing import Any, ParamSpec, TypeVar
 
 import numpy as np
 
@@ -45,8 +44,14 @@ from ..identify.identification import (
     NoMatch,
 )
 from ..notify.sinks import EventDispatcher, EventSink
-from ..playback import PlaybackEnded, PlaybackEvent, RecordEnded, TrackIdentified
-from ..process import Process, build_album, build_machine
+from ..playback import (
+    PlaybackEnded,
+    PlaybackEvent,
+    RecordEnded,
+    TrackEnded,
+    TrackIdentified,
+)
+from ..process import Process, build_album, build_machine, utc_now
 from .example import Example, TruthIdentification, playing_at
 
 __all__ = [
@@ -59,8 +64,13 @@ __all__ = [
     "simulate",
 ]
 
-# The replay clock: one mutable cell the driver advances and the stubs read.
-Clock: TypeAlias = "dict[str, float]"
+
+@dataclass
+class Clock:
+    """The replay clock: one mutable cell the driver advances and the stubs read."""
+
+    now: float = 0.0
+
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -101,7 +111,7 @@ class TruthIdentifier(Identifier):
     exercising a recovery path a session didn't happen to exercise says which
     calls fail, and which come back weak. Keyed by call number rather than by
     track, and kept beside the identifier rather than on the example, because
-    a example holds what was played and this is what a test wants to happen.
+    an example holds what was played and this is what a test wants to happen.
 
     ``latency_s`` models the round trip a real identify pays. A recorded
     example otherwise models identification as free — the stub answers in the
@@ -145,8 +155,8 @@ class TruthIdentifier(Identifier):
         # Every way this stub declines — a scripted no-match, nothing playing
         # at that virtual moment, a recorded miss — is the same NoMatch, so a
         # replay stays exactly as answered before outcomes were told apart.
-        captured_at = self._clock["now"]
-        while self._clock["now"] < captured_at + self._latency_s:
+        captured_at = self._clock.now
+        while self._clock.now < captured_at + self._latency_s:
             await asyncio.sleep(0)
         return _outcome(self._answer_about(captured_at))
 
@@ -164,7 +174,7 @@ class TruthIdentifier(Identifier):
         truth = playing_at(example.track_starts, captured_at)
         if truth is None:
             return None
-        start, position = truth
+        start, position = truth.t, truth.position
         track = next(t for t in example.release.tracks if t.position == position)
         answer = self._answer(position)
         if answer is not None and not answer.matched:
@@ -202,7 +212,7 @@ def _outcome(ident: Identification | None) -> IdentifyOutcome:
 # one that asked rather than some later one.
 #
 # A pipeline that gains an await needs more of them, and the failure is not
-# silent: an answer landing a block later moves the event times in every
+# silent: an answer arriving a block later moves the event times in every
 # example's expected.json, so the suite says so.
 _TURNS_PER_BLOCK = 8
 
@@ -219,13 +229,13 @@ class CapturingSink(EventSink):
         self.events: list[dict[str, Any]] = []
 
     async def handle(self, event: PlaybackEvent) -> None:
-        entry = {"t": round(self._clock["now"], 1), "event": event.type}
+        entry = {"t": round(self._clock.now, 1), "event": event.type}
         if isinstance(event, TrackIdentified):
             entry["track"] = event.now_playing.track.position
             entry["title"] = event.now_playing.track.title
-        if getattr(event, "corrects", False):
+        if isinstance(event, TrackIdentified) and event.corrects:
             entry["corrects"] = True
-        if getattr(event, "side_ended", False):
+        if isinstance(event, TrackEnded) and event.side_ended:
             entry["side_ended"] = True
         if isinstance(event, PlaybackEnded) and isinstance(event.ending, RecordEnded):
             entry["record_ended"] = True
@@ -249,17 +259,17 @@ async def drive(
     answering in the instant it was asked. ``scripted`` makes chosen calls go
     badly.
     """
-    clock: Clock = {"now": 0.0}
+    clock = Clock()
     # The journal stamps ``t`` and every ``Elapsed`` field from one clock, and
     # the analysis hands it moments off this one, so it reads this one too.
-    journal.set_clock(lambda: clock["now"])
+    journal.set_clock(lambda: clock.now)
     levels = example.levels
     block_s = example.block_ms / 1000.0
     identifier = TruthIdentifier(clock, example, scripted, identify_latency_s)
     sink = make_sink(clock)
 
     def _index() -> int:
-        return min(int(round(clock["now"] / block_s)), len(levels) - 1)
+        return min(int(round(clock.now / block_s)), len(levels) - 1)
 
     class _LevelSource(AudioSource):
         sample_rate = 44100
@@ -302,7 +312,7 @@ async def drive(
             store=None,
             durations=durations,
             config=config.discogs,
-            wall_clock=lambda: datetime.now(UTC),
+            wall_clock=utc_now,
         )
     )
 
@@ -331,8 +341,8 @@ async def drive(
     with thread.on_the_calling_thread():
         async with collection, events, process:
             for tick in range(len(levels)):
-                clock["now"] = tick * block_s
-                await process.step(clock["now"])
+                clock.now = tick * block_s
+                await process.step(clock.now)
                 await _settle()
                 if source.finished:
                     break

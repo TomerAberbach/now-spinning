@@ -22,7 +22,7 @@ At the end of every side, not the end of every record. That is the opposite of
 what there is to say, and only a side that will be flipped has one.
 
 The fact rides on the `playback_ended` event, so every sink receives it: the
-e-ink panel draws it under `LAST` and `NEXT?`, and the webhook carries it as
+e-ink panel draws it under `LAST` and `NEXT?`, and the webhook includes it as
 `fact` (see [webhook.md](./webhook.md)).
 
 ## What it will not say
@@ -33,7 +33,7 @@ tells them what they are looking at. The year a reissue was *recorded* is not on
 the sleeve, and neither is the plant that pressed it, so those are said.
 
 **Nothing they just heard.** A side that has finished playing needs no summary.
-What survives is what hearing it could not tell them: where the side stands
+What remains is what hearing it could not tell them: where the side stands
 against the shelf, and who is on it that the sleeve leaves out.
 
 **Nothing about the time before the history began.** A record with no listen in
@@ -88,8 +88,10 @@ it. An install with no history ranks on rarity alone and repeats itself.
 `Pressed at Record Industry, 12 miles from here` needs two things Discogs does
 not give directly. The release names the plant, the plant has a page with a
 street address on it, and that address becomes a point through
-[Nominatim](https://nominatim.org). Both answers are kept in `places_cache.json`
-forever, because a pressing plant does not move.
+[Nominatim](https://nominatim.org). The page is fetched under the same token and
+pacing as a collection pass, because Discogs counts it against the same cap.
+Both answers are kept in `places_cache.json` forever, because a pressing plant
+does not move.
 
 A country is not enough for this. The centroid of the US is in Kansas and
 nothing was pressed there, so a distance is only ever measured to a real
@@ -117,17 +119,19 @@ the catalog changes or the shelf grows, and move the numbers to match.
 
 ## Adding a shape
 
-A shape lives in the module for its group under `now_spinning/facts/`, and is a
-function from a `Context` to a sentence or to `None`. Add it to that module's
-`SHAPES` with the group it belongs to and a rarity from `--rates`.
+A shape is defined in the module for its group under `now_spinning/facts/`, and
+is a function from a `Context` to a sentence or to `None`. Add it to that
+module's `SHAPES` with the group it belongs to and a rarity from `--rates`.
 
-A `Context` is the record, the side that ended and the shelf, plus what the
-archive has watched: `plays` (what the history saw of each record, by release
-id), `began_at` (when it started watching), `now` (when the side ended, which
-the play still going and the window's width are measured against) and `zone`
-(the clock in the room, for a shape that says "after noon"). A shape reads only
-those, and never a history or a file, so `scripts/facts.py` can build one from a
-collection cache and a history directory.
+A `Context` is the record, the side that ended and the shelf, plus `geography`
+(where the companies the record names are, and where the turntable is, or `None`
+where no location is configured) and what the archive has watched: `plays` (what
+the history saw of each record, by release id), `began_at` (when it started
+watching), `now` (when the side ended, which the play still going and the
+window's width are measured against) and `zone` (the clock in the room, for a
+shape that says "after noon"). A shape reads only those, and never a history or
+a file, so `scripts/facts.py` can build one from a collection cache and a
+history directory.
 
 Two rules. Its "fires when" has to be checkable, so a fact that would be false
 is never built rather than being built and filtered. And it has to fit two

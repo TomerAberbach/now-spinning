@@ -14,12 +14,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from now_spinning.analyze.scheduler import IdentifyScheduler, Resolution
+from now_spinning.analyze.resolve import Resolution
+from now_spinning.analyze.scheduler import IdentifyScheduler, Unrecognized
 from now_spinning.audio.clips import Clip
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config
 from now_spinning.generation import SessionGeneration
-from now_spinning.identify.identification import Identification
+from now_spinning.identify.identification import Identification, Refused
 from tests.fakes import FakeAcrEndpoint, acr_client_against, clip_of
 
 _QUOTA_EXCEEDED = {"status": {"code": 3003, "msg": "limit exceeded"}}
@@ -47,11 +48,16 @@ def _scheduler_over(client: object) -> IdentifyScheduler:
 
 
 async def _attempt(sched: IdentifyScheduler, now: float) -> None:
-    """One whole attempt: the clip out, the answer back, the book-keeping."""
+    """One whole attempt: the clip out, the answer back, the accounting."""
     await sched.poll(now, playing=True, prefer=None)
     await sched.wait_for_answer()
-    if sched.take() is not None:
-        sched.rejected(now)
+    match sched.take():
+        case Unrecognized(outcome=Refused() as refusal):
+            sched.refused(now, refusal)
+        case None:
+            pass
+        case _:
+            sched.rejected(now)
 
 
 def _due(sched: IdentifyScheduler) -> float:

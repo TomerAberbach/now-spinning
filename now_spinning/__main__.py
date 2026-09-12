@@ -12,12 +12,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import __version__, journal
-from .args import Args, parse_args
+from .args import Command, Live, Replay, Session, Source, parse_args
 from .audio.capture import AudioSource, AudioStalledError
 from .collection.cache import JsonReleaseStore, load_or_fetch_collection
 from .collection.collection import Collection
 from .collection.discogs import DiscogsSource
 from .collection.durations import DurationCache, build_report, format_report
+from .collection.geocode import Nominatim
 from .collection.live import LiveCollection
 from .collection.places import Home, PlaceBook
 from .collection.source import AsPublished
@@ -27,12 +28,12 @@ from .identify.identification import Identifier
 from .install import service_unit, write_starting_files
 from .journal import entries
 from .notify.endings import EndingEnricher
-from .notify.facts import CollectionFactFinder, FactFinder
+from .notify.facts import CollectionFactFinder, FactFinder, Locator
 from .notify.history import HistorySink
 from .notify.recommend import HistoryRecommender, Recommender
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
-from .process import Process, build_album, build_machine
+from .process import Process, build_album, build_machine, utc_now
 from .service import ServiceNotifier, warn_if_clock_is_unset
 
 if TYPE_CHECKING:
@@ -41,21 +42,21 @@ if TYPE_CHECKING:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    if args.command is not None:
+    if isinstance(args, Command):
         return _run_command(args)
     return asyncio.run(_main(args))
 
 
-def _run_command(args: Args) -> int:
+def _run_command(args: Command) -> int:
     """Run a subcommand: what someone does to an install, not with one.
 
     None of them touches a session, so none of them starts a loop or opens
     a journal.
     """
     config_path = Path(args.config)
-    if args.command == "init":
+    if args.name == "init":
         return _init(config_path)
-    if args.command == "durations-report":
+    if args.name == "durations-report":
         _configure_logging(args.verbose)
         print(asyncio.run(_durations_report(load_config(args.config))))
         return 0
@@ -104,12 +105,10 @@ def _how_to_run(config_path: Path) -> str:
     """
     if config_path.name != DEFAULT_CONFIG_NAME:
         return f"now-spinning --config {config_path}"
-    if config_path.parent.resolve() == Path.cwd():
-        return "now-spinning"
     return f"cd {config_path.parent} && now-spinning"
 
 
-async def _main(args: Args) -> int:
+async def _main(args: Session) -> int:
     _configure_logging(args.verbose)
     started_at = datetime.now(UTC)
     config = load_config(args.config)
@@ -118,7 +117,7 @@ async def _main(args: Args) -> int:
 
     notifier = ServiceNotifier()
     async with notifier.starting_slowly():
-        collection = await _build_collection(args, config)
+        collection = await _build_collection(config)
 
     identifier = _build_identifier(config)
     event_dispatcher = EventDispatcher(
@@ -128,7 +127,7 @@ async def _main(args: Args) -> int:
             recommender=_build_recommender(config, collection),
         ),
     )
-    source, recorder = _build_audio_source(args, config)
+    source, recorder = _build_audio_source(args.source, config)
     stack = build_album(
         config, build_machine(config, source), collection, identifier, event_dispatcher
     )
@@ -147,7 +146,7 @@ def _configure_logging(verbose: bool) -> None:
     )
 
 
-def _open_journal(config: Config, args: Args, started_at: datetime) -> None:
+def _open_journal(config: Config, args: Session, started_at: datetime) -> None:
     """Start this process's journal (see docs/journal.md).
 
     Without the files it renders to the terminal alone.
@@ -164,7 +163,7 @@ def _open_journal(config: Config, args: Args, started_at: datetime) -> None:
         keep=config.journal.max_sessions,
         version=__version__,
         config=config.snapshot(),
-        wav=args.record,
+        wav=args.source.record if isinstance(args.source, Live) else None,
     )
 
 
@@ -179,13 +178,12 @@ async def _durations_report(config: Config) -> str:
     return format_report(build_report(await _fetch_collection(config), durations))
 
 
-async def _build_collection(args: Args, config: Config) -> Collection:
+async def _build_collection(config: Config) -> Collection:
     """Load the collection, and say where more of it would come from.
 
-    A replay is offline and its collection is whatever the example fixed, so
-    it is given no source and no store: nothing is fetched, and a request for
-    additions is refused rather than having a caller hold an identification
-    for a fetch nobody makes.
+    A WAV replay reads the same collection as live capture, because it is a
+    session in every respect but the audio: an example replay is what runs
+    offline, and it builds a collection of its own.
     """
     source, store = _discogs(config)
     releases = await load_or_fetch_collection(
@@ -193,11 +191,11 @@ async def _build_collection(args: Args, config: Config) -> Collection:
     )
     return LiveCollection(
         releases,
-        source=None if args.file else source,
-        store=None if args.file else store,
+        source=source,
+        store=store,
         durations=DurationCache(config.discogs.durations_cache_path),
         config=config.discogs,
-        wall_clock=lambda: datetime.now(UTC),
+        wall_clock=utc_now,
     )
 
 
@@ -270,32 +268,39 @@ def _build_fact_finder(config: Config, collection: Collection) -> FactFinder | N
     """
     if not config.facts.enabled:
         return None
-    home = None
-    if config.facts.latitude is not None and config.facts.longitude is not None:
-        home = Home(config.facts.latitude, config.facts.longitude)
+    location = config.facts.location
+    locator = (
+        None
+        if location is None
+        else Locator(
+            Home(*location),
+            PlaceBook.read(config.facts.places_cache),
+            contacts=DiscogsSource(config.discogs, config.secrets.discogs_token),
+            geocoder=Nominatim(),
+        )
+    )
     return CollectionFactFinder(
         collection,
-        places=PlaceBook.read(config.facts.places_cache),
-        home=home,
+        locator=locator,
         history_dir=config.history.dir if config.history.enabled else None,
     )
 
 
 def _build_audio_source(
-    args: Args, config: Config
+    source: Source, config: Config
 ) -> tuple[AudioSource, WavRecorder | None]:
     """Return (source, recorder). The recorder is None unless --record is set."""
-    if args.file:
+    if isinstance(source, Replay):
         from .audio.source_file import FileSource
 
-        return FileSource(args.file, loop=args.loop), None
+        return FileSource(source.file, loop=source.loop), None
     from .audio.capture import DeviceCapture
 
-    if args.record:
+    if source.record is not None:
         from .audio.recorder import WavRecorder
 
         recorder = WavRecorder(
-            args.record, config.audio.sample_rate, config.audio.channels
+            source.record, config.audio.sample_rate, config.audio.channels
         )
         return DeviceCapture(config.audio, on_block=recorder.on_block), recorder
     return DeviceCapture(config.audio), None
@@ -308,7 +313,7 @@ def _install_signal_handlers(
 ) -> None:
     """Route the signals a service receives to the components that handle them.
 
-    Handled on the loop rather than between bytecodes, so a signal cannot land
+    Handled on the loop rather than between bytecodes, so a signal cannot arrive
     in the middle of a step and leave half of one behind.
     """
 
@@ -338,7 +343,6 @@ async def _run_process(
     event_dispatcher: EventDispatcher,
 ) -> int:
     """Start the background pieces, run until stopped, then tear everything down."""
-    reason = "stopped"
     try:
         async with AsyncExitStack() as stack:
             # What outlives a single step, each released on the way back out.
@@ -354,21 +358,29 @@ async def _run_process(
             try:
                 await process.run(heartbeat=notifier.ping)
             except AudioStalledError as stall:
-                # The device is gone, and a restart re-opens it. Report failure
-                # so the service manager restarts the service.
                 journal.write(entries.AudioStalled(detail=str(stall)))
-                reason = "audio_stalled"
-                return 1
+                raise
             finally:
                 # Before the teardown rather than after it: stopping the sinks
                 # can take longer than the watchdog deadline, and until the
                 # manager is told this is a shutdown it reads the silence as a
                 # hung loop and kills the process.
                 notifier.stopping()
-    finally:
-        journal.write(entries.SessionStopped(reason=reason))
-        journal.close()
+    except AudioStalledError:
+        # The device is gone, and a restart re-opens it. Report failure so
+        # the service manager restarts the service.
+        _close_journal(reason="audio_stalled")
+        return 1
+    except BaseException:
+        _close_journal(reason="stopped")
+        raise
+    _close_journal(reason="stopped")
     return 0
+
+
+def _close_journal(*, reason: str) -> None:
+    journal.write(entries.SessionStopped(reason=reason))
+    journal.close()
 
 
 if __name__ == "__main__":

@@ -12,9 +12,10 @@
 # deploy that appears to succeed can leave the released wheel running.
 set -euo pipefail
 
+source "$(dirname "$0")/pi-env"
 cd "$(dirname "$0")/.."
 
-host="pi@now-spinning.local"
+host="$pi_host"
 force=0
 for arg in "$@"; do
   case "$arg" in
@@ -23,20 +24,22 @@ for arg in "$@"; do
   esac
 done
 
-journals="~/now-spinning/journals"
-
-# What the turntable is doing, from the newest journal's last transition.
+# What the turntable is doing, from the newest journal's last transition, read
+# through the install's own journal reader so the entry kind comes from the
+# code.
+# shellcheck disable=SC2029  # every expansion below is ours
 state="$(ssh "$host" "
-  f=\$(ls -t $journals/*.jsonl 2>/dev/null | head -1)
-  [ -n \"\$f\" ] && python3 -c \"
-import json, sys
+  f=\$(ls -t $pi_journals/*.jsonl 2>/dev/null | head -1)
+  [ -n \"\$f\" ] && $pi_python - \"\$f\" <<'PY' || echo unknown
+import sys
+from now_spinning.journal.entries import StateTransition
+from now_spinning.journal.reader import lines
 state = 'idle'
-for line in open(sys.argv[1]):
-    entry = json.loads(line)
-    if entry.get('kind') == 'state.transition':
-        state = entry['next']
+for line in lines(sys.argv[1]):
+    if isinstance(line.entry, StateTransition):
+        state = line.entry.next
 print(state)
-\" \"\$f\" || echo unknown
+PY
 " 2>/dev/null || echo unknown)"
 
 if [[ $state != "idle" && $state != "unknown" && $force -eq 0 ]]; then
@@ -51,25 +54,27 @@ echo "Synced to $host."
 ssh "$host" "sudo systemctl restart now-spinning"
 sleep 8
 
+# The paths are handed over as assignments so the Pi expands their ~, and the
+# check itself is read from stdin so the Pi expands everything in it.
 # shellcheck disable=SC2029  # every expansion below is ours
-ssh "$host" '
+ssh "$host" "src=$pi_src python=$pi_python bash -s" <<'REMOTE'
 set -e
 active=$(systemctl is-active now-spinning || true)
-resolved=$(~/.local/share/uv/tools/now-spinning/bin/python -c \
+resolved=$("$python" -c \
   "import now_spinning; print(now_spinning.__file__)" 2>/dev/null || echo "?")
 started=$(systemctl show now-spinning -p ActiveEnterTimestampMonotonic --value)
-newest=$(find ~/now-spinning-src/now_spinning -name "*.py" -newermt "-1 minute" | wc -l)
+newest=$(find "$src/now_spinning" -name "*.py" -newermt "-1 minute" | wc -l)
 
 echo "service:  $active"
 echo "running:  $resolved"
 case "$resolved" in
-  "$HOME/now-spinning-src/"*)
+  "$src/"*)
     echo "verified: the service runs from the synced checkout" ;;
   *)
-    echo "PROBLEM:  the service is NOT running from ~/now-spinning-src." >&2
-    echo "          Re-point it: uv tool install --force --editable ~/now-spinning-src" >&2
+    echo "PROBLEM:  the service is NOT running from $src." >&2
+    echo "          Re-point it: uv tool install --force --editable $src" >&2
     exit 1 ;;
 esac
 [ "$active" = "active" ] || { echo "PROBLEM:  the service is not active." >&2; exit 1; }
 echo "synced:   $newest source files written in the last minute"
-'
+REMOTE

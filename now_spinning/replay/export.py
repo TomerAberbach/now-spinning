@@ -5,7 +5,7 @@ measurement exists. A track's start comes from a fingerprint where the
 identifier named it (exact, to a tenth of a second), from the moment music
 rose out of the gap before it where it never did (as sharp as the level
 trace), and only from running tracklist durations out where the session
-recorded neither. Every answer is carried over too, with its confidence, the
+recorded neither. Every answer is copied over too, with its confidence, the
 album it named and a title that isn't the tracklist's, so a replay is
 answered as the session was answered rather than by an invented confident
 match.
@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ..collection.release import Release
+from ..collection.release import Release, release_of
 from ..collection.titles import similar_titles
 from ..config import Config
 from ..identify.acrcloud import parse_response
@@ -34,7 +34,7 @@ from ..journal.entries import (
     StateTransition,
 )
 from ..journal.reader import Line, Span, parsed, trace
-from .example import Example, TruthIdentification, playing_at, release_of
+from .example import Anchor, Example, TrackStart, TruthIdentification, by_t, playing_at
 
 # Two identifications of the same track this far apart are the record being
 # played twice in one session, not two measurements of one playing.
@@ -57,14 +57,6 @@ _SAME_TITLE = Config().discogs.min_match_ratio
 
 _TIME_KEYS = entries.time_base_keys()
 
-# Starts a human is answerable for: a re-export's guess must never overwrite
-# one, however the guess was arrived at.
-_REVIEWED = ("manual", "legacy")
-
-# What a fingerprint measured itself, rather than what the tracklist order or
-# the durations worked out around it.
-_FINGERPRINTED = ("fingerprint", "mismatch")
-
 
 def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Shift the time base so the level trace starts at zero.
@@ -76,7 +68,7 @@ def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     origin = min(
         (
-            raw["t"] - len(raw["dbfs"]) * raw["block_ms"] / 1000.0
+            Span.ending_at(raw["t"], raw["block_ms"], raw["dbfs"]).start_t
             for raw in raws
             if raw.get("kind") == Levels.kind
         ),
@@ -98,7 +90,7 @@ class Session:
     """A journal read for export: what the session played, and its trace."""
 
     lines: list[Line]
-    # The ``session.started`` lines, carried into the example verbatim.
+    # The ``session.started`` lines, copied into the example verbatim.
     header: list[dict[str, Any]]
     # The record on the platter.
     release: Release
@@ -186,7 +178,7 @@ def answers(lines: list[Line]) -> list[Answer]:
             case IdentifyRequest() as entry:
                 request = entry
             case IdentifyResponse(raw=raw) if request is not None:
-                candidates = parse_response(raw or {})
+                candidates = parse_response(raw)
                 paired.append(
                     Answer(
                         clip_start_t=request.clip_start_t,
@@ -269,7 +261,7 @@ def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[
 
     The state machine's own resume is a debounce late and moves with the
     thresholds in force at the time. Walking the trace back from it to the
-    last groove-quiet block puts the onset where the music is, and it lands
+    last groove-quiet block puts the onset where the music is, and it falls
     within a tenth of a second of a fingerprint that measures the same track
     independently.
     """
@@ -305,7 +297,7 @@ def place_tracks(
     named: dict[str, float],
     unnamed: list[tuple[float, str]],
     onsets: list[float],
-) -> tuple[list[tuple[float, str]], dict[str, str]]:
+) -> list[TrackStart]:
     """Give every track a start, preferring the sharpest evidence there is.
 
     A fingerprint names its own track and times it exactly. Failing that, the
@@ -316,8 +308,7 @@ def place_tracks(
     lacks, which times the track exactly but takes its identity from the
     tracklist order. Only a track with none of these is extrapolated.
     """
-    starts: list[tuple[float, str]] = []
-    anchors: dict[str, str] = {}
+    starts: list[TrackStart] = []
     spare_onsets = list(onsets)
     spare_unnamed = list(unnamed)
     previous: float | None = None
@@ -327,41 +318,38 @@ def place_tracks(
 
     for track in release.tracks:
         start = named.get(track.position)
-        anchor = "fingerprint"
+        anchor = Anchor.FINGERPRINT
         if start is None and expected is not None:
             target = expected
             reachable = [t for t in spare_onsets if previous is None or t > previous]
             nearest = min(reachable, key=lambda t: abs(t - target), default=None)
             if nearest is not None and abs(nearest - target) <= _ONSET_TOLERANCE_S:
-                start, anchor = nearest, "boundary"
+                start, anchor = nearest, Anchor.BOUNDARY
                 spare_onsets.remove(nearest)
         if start is None and previous is not None:
             candidate = next(
                 ((t, title) for t, title in spare_unnamed if t > previous), None
             )
             if candidate is not None:
-                start, anchor = candidate[0], "mismatch"
+                start, anchor = candidate[0], Anchor.MISMATCH
                 spare_unnamed.remove(candidate)
         if start is None:
             if expected is None:
                 continue
-            start, anchor = round(expected, 1), "extrapolated"
+            start, anchor = round(expected, 1), Anchor.EXTRAPOLATED
 
-        starts.append((start, track.position))
-        anchors[track.position] = anchor
+        starts.append(TrackStart(start, track.position, anchor))
         previous = start
         expected = (
             None if track.duration_ms is None else start + track.duration_ms / 1000
         )
-    return sorted(starts), anchors
+    return sorted(starts, key=by_t)
 
 
 def keep_reviewed_starts(
-    previous: Example | None,
-    starts: list[tuple[float, str]],
-    anchors: dict[str, str],
-) -> tuple[list[tuple[float, str]], dict[str, str]]:
-    """Carry the committed example's reviewed starts through a re-export.
+    previous: Example | None, starts: list[TrackStart]
+) -> list[TrackStart]:
+    """Keep the committed example's reviewed starts through a re-export.
 
     A fingerprint may overwrite anything: a measurement of where a recording
     had got to is better evidence than any guess and better than a stale
@@ -369,29 +357,26 @@ def keep_reviewed_starts(
     at, which is what makes re-exporting an existing example safe.
     """
     if previous is None:
-        return starts, anchors
+        return starts
     reviewed = {
-        position: t
-        for t, position in previous.track_starts
-        if previous.anchors.get(position) in _REVIEWED
+        start.position: start
+        for start in previous.track_starts
+        if start.anchor.reviewed
     }
-    kept: dict[str, tuple[float, str]] = {}
-    for t, position in starts:
-        if position in reviewed and anchors[position] not in _FINGERPRINTED:
-            kept[position] = (reviewed[position], previous.anchors[position])
-        else:
-            kept[position] = (t, anchors[position])
+    kept: dict[str, TrackStart] = {}
+    for start in starts:
+        earlier = reviewed.get(start.position)
+        kept[start.position] = (
+            earlier if earlier is not None and not start.anchor.fingerprinted else start
+        )
     # A track this export couldn't place at all keeps whatever it had.
-    for position, t in reviewed.items():
-        kept.setdefault(position, (t, previous.anchors[position]))
-    return (
-        sorted((t, position) for position, (t, _) in kept.items()),
-        {position: anchor for position, (_, anchor) in kept.items()},
-    )
+    for position, start in reviewed.items():
+        kept.setdefault(position, start)
+    return sorted(kept.values(), key=by_t)
 
 
 def identifications(
-    answers: list[Answer], release: Release, starts: list[tuple[float, str]]
+    answers: list[Answer], release: Release, starts: list[TrackStart]
 ) -> list[tuple[float, TruthIdentification]]:
     """What the identifier said, in order, against what was playing.
 
@@ -407,7 +392,7 @@ def identifications(
         playing = playing_at(starts, answer.clip_end_t)
         if playing is None:
             continue
-        _, position = playing
+        position = playing.position
         track = by_position[position]
         recording = answer.recording
         if recording is None:
@@ -452,20 +437,21 @@ def derive(session: Session, previous: Example | None = None) -> Export:
     """
     heard = answers(session.lines)
     named, unnamed = measured_starts(heard, session.release)
-    starts, anchors = place_tracks(
-        session.release,
-        named,
-        unnamed,
-        music_onsets(session.lines, session.block_ms, session.levels),
+    starts = keep_reviewed_starts(
+        previous,
+        place_tracks(
+            session.release,
+            named,
+            unnamed,
+            music_onsets(session.lines, session.block_ms, session.levels),
+        ),
     )
-    starts, anchors = keep_reviewed_starts(previous, starts, anchors)
-    placed = {position for _, position in starts}
+    placed = {start.position for start in starts}
     example = Example(
         release=session.release,
         block_ms=session.block_ms,
         levels=session.levels,
         track_starts=starts,
-        anchors=anchors,
         identifications=identifications(heard, session.release, starts),
         noise_floor_dbfs=noise_floor(session.lines),
     )

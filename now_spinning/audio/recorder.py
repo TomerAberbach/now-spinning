@@ -45,15 +45,24 @@ class WavRecorder:
         self._queue: queue.Queue[Pcm] = queue.Queue()
         self._worker: asyncio.Task[None] | None = None
         self._stop = threading.Event()
+        self._ended = threading.Event()
         self._anchored = False
 
     def on_block(self, block: Pcm) -> None:
-        """Enqueue a copy of a captured block. Safe on the callback thread."""
+        """Enqueue a copy of a captured block. Safe on the callback thread.
+
+        Dropped once the drain thread has ended, whether it finished or
+        failed, so a session whose file could not be opened does not queue
+        copies of every block until shutdown.
+        """
+        if self._ended.is_set():
+            return
         self._queue.put(np.asarray(block, dtype=np.int16).copy())
 
     async def __aenter__(self) -> Self:
         if self._worker is None:
             self._stop.clear()
+            self._ended.clear()
             self._worker = asyncio.create_task(
                 to_thread(self._drain), name="wav-recorder"
             )
@@ -70,14 +79,27 @@ class WavRecorder:
         if self._worker is not None:
             try:
                 await asyncio.wait_for(self._worker, _DRAIN_GRACE_S)
-            except Exception:
+            except TimeoutError:
                 # Only the waiting gave up; the thread still owns the file and
                 # closes it on its own. A file that would not close in time is
                 # not worth a failed exit.
                 pass
+            except Exception as failure:
+                # The thread raised (an unwritable path, a full disk), so the
+                # file was never saved. Journaled rather than raised, because
+                # the session must still shut down.
+                journal.write(
+                    entries.RecordingFailed(path=str(self._path), detail=str(failure))
+                )
             self._worker = None
 
     def _drain(self) -> None:
+        try:
+            self._write_out()
+        finally:
+            self._ended.set()
+
+    def _write_out(self) -> None:
         with wave.open(str(self._path), "wb") as wav:
             wav.setnchannels(self._channels)
             wav.setsampwidth(2)

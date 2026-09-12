@@ -12,8 +12,8 @@ import pytest
 
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Matched, NoMatch
-from now_spinning.replay import Scripted, TruthIdentifier, simulate
-from now_spinning.replay.example import Example, TruthIdentification
+from now_spinning.replay import Clock, Scripted, TruthIdentifier, simulate
+from now_spinning.replay.example import Example, TrackStart, TruthIdentification
 from now_spinning.replay.example import load as load_example
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 
@@ -43,7 +43,7 @@ async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> N
         ),
         block_ms=100,
         levels=[-50.0],
-        track_starts=[(0.0, "A1")],
+        track_starts=[TrackStart(0.0, "A1")],
         identifications=[
             (1.0, TruthIdentification(position="A1", matched=False)),
             (2.0, TruthIdentification(position="A1", confidence=31)),
@@ -55,7 +55,7 @@ async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> N
             ),
         ],
     )
-    identifier = TruthIdentifier({"now": 0.0}, loaded)
+    identifier = TruthIdentifier(Clock(), loaded)
 
     outcomes = [await identifier.identify(b"") for _ in range(3)]
 
@@ -79,10 +79,10 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
         ),
         block_ms=100,
         levels=[-50.0],
-        track_starts=[(0.0, "A1")],
+        track_starts=[TrackStart(0.0, "A1")],
     )
 
-    outcome = await TruthIdentifier({"now": 12.0}, loaded).identify(b"")
+    outcome = await TruthIdentifier(Clock(now=12.0), loaded).identify(b"")
 
     assert isinstance(outcome, Matched)
     answer = outcome.best
@@ -130,7 +130,10 @@ def _side_with_its_gap_under_the_identify() -> Example:
             *blocks(second_s, MUSIC_DBFS),
             *blocks(tail_s, QUIET_DBFS),
         ],
-        track_starts=[(lead_s, "A1"), (lead_s + first_s + gap_s, "A2")],
+        track_starts=[
+            TrackStart(lead_s, "A1"),
+            TrackStart(lead_s + first_s + gap_s, "A2"),
+        ],
     )
 
 
@@ -154,7 +157,7 @@ async def test_a_gap_under_an_identify_is_still_seen() -> None:
     on being measured while it is out, and the boundary lands where it
     always did.
 
-    What the wait does still cost is the answer it was carrying. The clip
+    What the wait does still cost is the answer it was holding. The clip
     was captured before the gap, so once the gap is held the identification
     is dropped rather than seeded into a side that has moved on (see
     ``_cancel_identify``); the first track goes unnamed and the

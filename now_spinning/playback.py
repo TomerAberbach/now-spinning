@@ -84,7 +84,7 @@ class NowPlayingSnapshot:
         """When the track started, given that the snapshot was taken at ``at``.
 
         The offset is measured against the track, so subtracting it from the
-        moment lands on the track's start. Taking the moment itself would
+        moment gives the track's start. Taking the moment itself would
         push every start later by however long the identification took.
         """
         return at - timedelta(milliseconds=self.play_offset_ms)
@@ -129,7 +129,7 @@ class TrackIdentified(PlaybackEvent):
 
     ``corrects`` marks the only break in the ordinary sequence: a
     re-identification (a segue caught by the overrun check, an
-    arbitration, a collection that grew) can land on a different track than
+    arbitration, a collection that grew) can arrive at a different track than
     the one ``TrackStarted`` announced, with a start time in the past.
     """
 
@@ -184,16 +184,17 @@ class Lifted:
 class SideEnded:
     """A side played out and the record has another to flip to.
 
-    ``release_id`` and ``side`` are the record and the side that ended, or
-    None and empty where nothing identified the record. ``fact`` is the
-    sentence the ending is worth, where one was found. It rides on the
-    ending rather than arriving as an event of its own, because it is part
-    of what happened when the side finished and because every sink then has
-    it without a sink having to produce events for the others.
+    ``release_id`` and ``side`` are the record and the side that ended. A
+    side ends only through the tracklist, so there is always one: a record
+    nothing identified ends as :class:`Lifted`. ``fact`` is the sentence
+    the ending is worth, where one was found. It is included in the ending
+    rather than arriving as an event of its own, because it is part of what
+    happened when the side finished and because every sink then has it
+    without a sink having to produce events for the others.
     """
 
-    release_id: int | None = None
-    side: str = ""
+    release_id: int
+    side: str
     fact: Fact | None = None
 
 
@@ -207,15 +208,15 @@ class RecordEnded:
     ``release_id``, ``side`` and ``fact`` are as on :class:`SideEnded`.
     """
 
-    release_id: int | None = None
-    side: str = ""
+    release_id: int
+    side: str
     fact: Fact | None = None
     play_next: Suggested | None = None
 
 
 # What a playback ending was. One variant per ending the program has, each
-# with only the fields that exist for it: a lift cannot carry a fact, and a
-# suggestion cannot ride on a side that will be flipped. A sink that reads
+# with only the fields that exist for it: a lift cannot hold a fact, and a
+# suggestion cannot be on a side that will be flipped. A sink that reads
 # the variant cannot mistake one for another, where reading "has a fact" as
 # "the side ended" once drew the end of the side over a needle lifted
 # mid-track.
@@ -226,7 +227,7 @@ Ending = Lifted | SideEnded | RecordEnded
 class PlaybackEnded(PlaybackEvent):
     """The needle lifted, or the side ran out and nothing followed.
 
-    ``ending`` says which, and carries what there is to add. A record
+    ``ending`` says which, and contains what there is to add. A record
     nothing identified ends as :class:`Lifted`, like ``TrackEnded.side_ended``
     is false for it, since neither can be concluded without a tracklist.
     """

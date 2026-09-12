@@ -13,25 +13,12 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from .icons import ICON_RECORD, ICON_SLEEVE, paste_icon
 from .screen import Status, StatusKind
-from .typeset import (
-    LAST_PLAYED_MAX_LINES,
-    MONO,
-    SERIF_DISPLAY,
-    SERIF_TEXT,
-    Typesetter,
-)
+from .typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
 
 if TYPE_CHECKING:
     from PIL.Image import Image
     from PIL.ImageDraw import ImageDraw
     from PIL.ImageFont import FreeTypeFont
-
-# Human labels for the screens that carry no track context. Needle-down has no
-# fixed one (see NEEDLE_DOWN_VERBS).
-STATUS_LABELS = {
-    StatusKind.UNIDENTIFIED: "Playing",
-    StatusKind.END_OF_SIDE: "End of side",
-}
 
 # A record has just gone on and nothing is known about it yet; for the several
 # seconds that lasts, say so with a different verb each time. The label is
@@ -51,14 +38,35 @@ NEEDLE_DOWN_VERBS = (
 
 _STATUS_ICON_R = 0.17  # radius of the icon on a status screen
 
-_TAG_TRACKING = 4
+# The type on a status screen, as fractions of the panel's height.
+HEADLINE_SIZE = 0.13
+TEXT_SIZE = 0.05  # the tagged lines
+# One size down from the tagged lines: a sentence set as large as the names
+# above it competes with them for the eye, and it is the aside.
+FACT_SIZE = 0.042
+TAG_SIZE = 0.03
+TAG_TRACKING = 4
+TAG_GAP_STEP = 3  # between a tag and the text it labels, on the spacing scale
+
+# A tagged line wraps, but only so far: past this the rest is elided, so a
+# long title can't crowd out the headline above it.
+TAGGED_MAX_LINES = 3
+
+LAST_TAG = "LAST"
+# A suggestion, so the tag asks rather than announces: nothing says the
+# record will go on next.
+_NEXT_TAG = "NEXT?"
 
 
 def headline(kind: StatusKind, rng: random.Random) -> str:
     """The headline for a screen with no track context."""
-    if kind is StatusKind.NEEDLE_DOWN:
-        return f"{rng.choice(NEEDLE_DOWN_VERBS)}…"
-    return STATUS_LABELS[kind]
+    match kind:
+        case StatusKind.NEEDLE_DOWN:
+            return f"{rng.choice(NEEDLE_DOWN_VERBS)}…"
+        case StatusKind.UNIDENTIFIED:
+            return "Playing"
+        case StatusKind.END_OF_SIDE:
+            return "End of side"
 
 
 def draw_status(
@@ -72,22 +80,20 @@ def draw_status(
     cx = W // 2
     r = round(H * _STATUS_ICON_R)
     label = headline(status.kind, rng)
-    label_font = t.font(SERIF_DISPLAY, 0.13)
-    text_font = t.font(SERIF_TEXT, 0.05)
-    # Smaller than it looks: a display serif carries about 29px of empty
-    # space above its caps at this size, so the white below the icon is that
-    # much more than this. Set so the icon sits about as far from the
-    # headline as the headline does from the lines under it, both of them
-    # being the screen's own children.
+    label_font = t.font(SERIF_DISPLAY, HEADLINE_SIZE)
+    text_font = t.font(SERIF_TEXT, TEXT_SIZE)
+    # Smaller than it looks: a display serif has about 29px of empty space
+    # above its caps at this size, so the white below the icon is that much
+    # more than this. Set so the icon sits about as far from the headline as
+    # the headline does from the lines under it, both of them being the
+    # screen's own children.
     icon_gap = t.sp(2)
     text_gap = t.sp(3)
     block_gap = t.sp(2)
 
-    room = W - 2 * t.sp(8)
+    room = W - 2 * t.margin
     tagged = _tagged(t, draw, status, text_font, room)
-    # One size down from the tagged lines: a sentence set as large as the
-    # names above it competes with them for the eye, and it is the aside.
-    fact_font = t.font(SERIF_TEXT, 0.042)
+    fact_font = t.font(SERIF_TEXT, FACT_SIZE)
     fact = [] if status.fact is None else t.wrap(draw, status.fact, fact_font, room)
 
     # Centered as one group: hung from a fixed y, a screen with no tagged
@@ -146,26 +152,25 @@ def _draw_centered(
         )
 
 
-def _group_h(t: Typesetter, blocks: list[_Block], font: FreeTypeFont, gap: int) -> int:
+def _group_h(
+    t: Typesetter, blocks: list[_TaggedLines], font: FreeTypeFont, gap: int
+) -> int:
     """How tall the tagged blocks stand together.
 
-    Measured the way they are drawn — a line's advance apiece, a gap between
-    blocks — plus the descender the last line hangs into, which is what
-    ``title_h`` adds beyond the advance.
+    Measured the way they are drawn, a line's advance apiece and a gap
+    between blocks, plus the descender the last line hangs into.
     """
-    line_h = t.line_height(font)
     lines = sum(len(block.lines) for block in blocks)
-    descender = t.title_h(["x"], font) - line_h
-    return lines * line_h + gap * (len(blocks) - 1) + descender
+    return lines * t.line_height(font) + gap * (len(blocks) - 1) + t.descender(font)
 
 
 def _tagged(
     t: Typesetter, draw: ImageDraw, status: Status, font: FreeTypeFont, room: float
-) -> list[_Block]:
-    """The tagged lines this screen carries, wrapped to what is left of the
+) -> list[_TaggedLines]:
+    """The tagged lines this screen shows, wrapped to what is left of the
     width once the widest tag has taken its share."""
     said = [
-        (_LAST_TAG, status.last.text if status.last is not None else None),
+        (LAST_TAG, status.last.text if status.last is not None else None),
         (_NEXT_TAG, status.play_next.text if status.play_next is not None else None),
     ]
     present = [(label, text) for label, text in said if text is not None]
@@ -174,15 +179,9 @@ def _tagged(
     tags = [_tag(t, draw, label) for label, _ in present]
     column = max(tag.width for tag in tags)
     return [
-        _Block(tag, wrapped(t, draw, text, font, room - column - tag.gap))
+        _TaggedLines(tag, wrapped(t, draw, text, font, room - column - tag.gap))
         for tag, (_, text) in zip(tags, present, strict=True)
     ]
-
-
-_LAST_TAG = "LAST"
-# A suggestion, so the tag asks rather than announces: nothing says the
-# record will go on next.
-_NEXT_TAG = "NEXT?"
 
 
 class _Tag(NamedTuple):
@@ -195,7 +194,7 @@ class _Tag(NamedTuple):
     gap: int
 
 
-class _Block(NamedTuple):
+class _TaggedLines(NamedTuple):
     """One tagged line, wrapped to the room its tag left it."""
 
     tag: _Tag
@@ -203,14 +202,16 @@ class _Block(NamedTuple):
 
 
 def _tag(t: Typesetter, draw: ImageDraw, text: str) -> _Tag:
-    font = t.font(MONO, 0.03)
-    return _Tag(text, font, t.tracked_w(draw, text, font, _TAG_TRACKING), t.sp(3))
+    font = t.font(MONO, TAG_SIZE)
+    return _Tag(
+        text, font, t.tracked_w(draw, text, font, TAG_TRACKING), t.sp(TAG_GAP_STEP)
+    )
 
 
 def _draw_tagged(
     t: Typesetter,
     draw: ImageDraw,
-    blocks: list[_Block],
+    blocks: list[_TaggedLines],
     font: FreeTypeFont,
     cx: int,
     y: int,
@@ -242,7 +243,7 @@ def _draw_tagged(
             ),
             block.tag.text,
             block.tag.font,
-            _TAG_TRACKING,
+            TAG_TRACKING,
         )
         for i, line in enumerate(block.lines):
             draw.text((x + column + gap, y + i * line_h), line, font=font, fill=0)
@@ -254,7 +255,7 @@ def wrapped(
 ) -> list[str]:
     """A tagged screen's one line of text, wrapped and elided to ``max_w``."""
     lines = t.wrap(draw, text, font, max_w)
-    if len(lines) > LAST_PLAYED_MAX_LINES:
-        lines = lines[:LAST_PLAYED_MAX_LINES]
+    if len(lines) > TAGGED_MAX_LINES:
+        lines = lines[:TAGGED_MAX_LINES]
         lines[-1] = t.truncate(draw, lines[-1], font, max_w)
     return lines

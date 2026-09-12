@@ -92,7 +92,7 @@ def trace(spans: Iterable[Span]) -> tuple[int, list[float]]:
     """One trace at one resolution, from entries written at several.
 
     A session traces idle coarsely, so a journal's ``levels`` entries do not
-    all cover the same span per value. Each carries its own ``block_ms``, and
+    all cover the same span per value. Each contains its own ``block_ms``, and
     a coarse level holds for the blocks it stands in for, which is what the
     quiet it was measuring did.
 

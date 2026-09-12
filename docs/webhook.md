@@ -58,11 +58,11 @@ the release published no value for and a fingerprint supplied. A receiver
 keeping a play history updates the entry it has rather than appending another.
 
 One event breaks the sequence, and it contains `"corrects": true`. A
-re-identification can land on a different track than the `track_started` before
-it, with a start time in the past: a segue that never appeared in the levels, an
-arbitration that came back late, or a record the collection only just grew to
-contain. A receiver keeping a play history must replace the track it recorded
-rather than append a new one.
+re-identification can arrive at a different track than the `track_started`
+before it, with a start time in the past: a segue that never appeared in the
+levels, an arbitration that came back late, or a record the collection only just
+grew to contain. A receiver keeping a play history must replace the track it
+recorded rather than append a new one.
 
 A `playback_ended` that finished the whole record contains
 `"record_ended": true`, and `play_next` where suggesting one is turned on:
@@ -88,7 +88,7 @@ suggestion has in common with the record that just played, and is empty for one
 suggested on the history alone. See [recommend.md](./recommend.md).
 
 A `playback_ended` that ended a side, flipped or finished, may contain a `fact`,
-where offering one is turned on. A needle lifted mid-side carries none:
+where offering one is turned on. A needle lifted mid-side includes none:
 
 ```json
 {

@@ -73,12 +73,8 @@ class Collection(AbstractAsyncContextManager["Collection"], ABC):
     ) -> Matches:
         """Every release/track a query could be, likeliest first.
 
-        Empty when nothing clears ``threshold``. More than one when the
-        collection cannot tell them apart: a song pressed on two records that
-        are both on the shelf, or twice on one record. What separates them is
-        what plays next, so they are all returned rather than guessed
-        between. ``prefer`` is where local tracking has the needle, which an
-        ambiguous fingerprint defers to.
+        What the answer holds, and what ``prefer`` and ``threshold`` do to
+        it, is as :func:`~.matching.find` states.
         """
         ...
 

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from now_spinning.collection.discogs import build_tracks, parse_duration_ms
+from now_spinning.collection.discogs.documents import normalize_release
 from now_spinning.collection.release import Release
 from tests.collection.discogs.fakes import (
     FakeDiscogs,
@@ -266,51 +266,46 @@ async def test_a_credited_name_loses_its_same_name_suffix_like_an_artist() -> No
 # -- tracklists ----------------------------------------------------------------
 
 
-def test_parse_duration_mm_ss() -> None:
-    assert parse_duration_ms("3:45") == 225000
-    assert parse_duration_ms("0:30") == 30000
-    assert parse_duration_ms("12:05") == 725000
+def release_with_tracklist(tracklist: list[dict[str, Any]]) -> Release:
+    document = release_document(1, "Album") | {"tracklist": tracklist}
+    return normalize_release(document, listing_entry(1))
 
 
-def test_parse_duration_hh_mm_ss() -> None:
-    assert parse_duration_ms("1:02:33") == (3600 + 120 + 33) * 1000
-
-
-def test_parse_duration_blank_or_bad() -> None:
-    assert parse_duration_ms("") is None
-    assert parse_duration_ms(None) is None
-    assert parse_duration_ms("unknown") is None
-
-
-def test_build_tracks_reads_sides_and_durations_off_the_entries() -> None:
-    raw = [
-        {"position": "A1", "title": "Opener", "duration": "3:45"},
-        {"position": "", "title": "Side A heading", "duration": ""},  # skipped
-        {"position": "A2", "title": "Second", "duration": ""},
-        {"position": "B1", "title": "Flip", "duration": "4:00"},
-    ]
-    tracks = build_tracks(raw)
-    assert [t.position for t in tracks] == ["A1", "A2", "B1"]
-    assert [t.side for t in tracks] == ["A", "A", "B"]
-    assert tracks[0].duration_ms == 225000
-    assert tracks[1].duration_ms is None
-    assert tracks[2].duration_ms == 240000
-
-
-def test_a_release_numbers_the_tracklist_it_is_built_from() -> None:
-    """A track is numbered by the release it sits on, so a tracklist is
-    numbered wherever it came from, hand-built examples included."""
-    release = Release(
-        discogs_id=1,
-        artist="Artist",
-        title="Album",
-        tracks=build_tracks(
-            [
-                {"position": "A1", "title": "Opener", "duration": "3:45"},
-                {"position": "A2", "title": "Second", "duration": ""},
-                {"position": "B1", "title": "Flip", "duration": "4:00"},
-            ]
-        ),
+@pytest.mark.parametrize(
+    ("duration", "duration_ms"),
+    [
+        ("3:45", 225_000),
+        ("0:30", 30_000),
+        ("12:05", 725_000),
+        ("1:02:33", (3600 + 120 + 33) * 1000),
+        ("", None),
+        ("unknown", None),
+    ],
+    ids=["mm:ss", "m:ss", "mm:ss-long", "h:mm:ss", "blank", "unparseable"],
+)
+def test_a_duration_is_read_off_the_entry_where_it_parses(
+    duration: str, duration_ms: int | None
+) -> None:
+    release = release_with_tracklist(
+        [{"position": "A1", "title": "One", "duration": duration}]
     )
 
+    assert release.tracks[0].duration_ms == duration_ms
+
+
+def test_a_tracklist_keeps_its_tracks_and_drops_its_headings() -> None:
+    release = release_with_tracklist(
+        [
+            {"position": "A1", "title": "Opener", "duration": "3:45"},
+            {"position": "", "title": "Side A heading", "duration": ""},
+            {"position": "A2", "title": "Second", "duration": ""},
+            {"position": "B1", "title": "Flip", "duration": "4:00"},
+        ]
+    )
+
+    assert [(t.position, t.side, t.title) for t in release.tracks] == [
+        ("A1", "A", "Opener"),
+        ("A2", "A", "Second"),
+        ("B1", "B", "Flip"),
+    ]
     assert [t.index for t in release.tracks] == [1, 2, 3]

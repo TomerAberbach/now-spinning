@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .fact import DAYS_PER_MONTH, Context, Group, Shape, clock, length, possessive
-from .titles import elsewhere, repeats_within, same
+from .titles import repeats_within, same, shared_with_shelf
 
 # Below this a track is not long enough for its length to be the news.
 _LONG_TRACK_MS = 6 * 60 * 1000
@@ -22,17 +22,18 @@ _SIDE_DIFFERENCE_MS = 3 * 60 * 1000
 
 # How long the side ahead has to have sat before its absence is the news.
 _COLD_MONTHS = 3
-# How lopsided two sides' play counts have to be to be worth naming, and
-# how many plays the favoured side needs before the ratio means anything.
-# Two against one clears the ratio and is a coin landing the same way twice.
-_LOPSIDED = 2
+# How many times over the side ahead's count this side's has to be before
+# the difference is worth naming, and how many plays the favoured side needs
+# before the ratio means anything. Two against one clears the ratio and is a
+# coin landing the same way twice.
+_MIN_PLAY_RATIO = 2
 _MIN_SIDE_PLAYBACKS = 3
 
 
 def _side_history(
     context: Context,
 ) -> tuple[tuple[datetime, ...], tuple[datetime, ...]] | None:
-    """When this side and the one ahead were each last seen playing."""
+    """Every moment this side and the one ahead were each seen playing."""
     played = context.watched()
     after = context.next_side
     if played is None or after is None:
@@ -70,7 +71,7 @@ def side_imbalance(context: Context) -> str | None:
     here, ahead = seen
     if not here or not ahead or len(here) < _MIN_SIDE_PLAYBACKS:
         return None
-    if len(here) < _LOPSIDED * len(ahead):
+    if len(here) < _MIN_PLAY_RATIO * len(ahead):
         return None
     return (
         f"Side {context.side} has gone on {len(here)} times to side "
@@ -139,7 +140,7 @@ def side_shape_ahead(context: Context) -> str | None:
 
 def shared_title_ahead(context: Context) -> str | None:
     """B8. A song still to come is on another record here."""
-    found = elsewhere(context.later, context.others)
+    found = shared_with_shelf(context.later, context.others)
     if found is None:
         return None
     track, release = found

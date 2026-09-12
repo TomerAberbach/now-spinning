@@ -108,6 +108,15 @@ def test_a_return_after_months_is_measured_between_two_watched_plays() -> None:
     assert said == "First time in 13 months"
 
 
+def test_a_return_after_ninety_days_is_a_return_after_two_months() -> None:
+    """The bar is in days, and only the sentence rounds to months."""
+    history = watched(r1=Played(at=(at(0), at(90))))
+
+    assert return_after_a_gap(seen(release(1), "A", history)) == (
+        "First time in 2 months"
+    )
+
+
 def test_a_record_played_last_week_has_not_been_away() -> None:
     history = watched(r1=Played(at=(at(0), at(7))))
 

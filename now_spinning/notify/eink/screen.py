@@ -10,8 +10,8 @@ headline, a :class:`Blank` for the resting states, and :class:`Held` for the
 events that leave the panel as it is.
 
 A ``track_started`` holds rather than draws: nothing is known about the track
-yet, and an identification almost always lands a moment later. What the hold
-carries is the fallback for when one never does.
+yet, and an identification arrives a moment later. The hold contains the
+fallback for when none does.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from ...playback import (
 )
 
 
-def fmt_ms(ms: int) -> str:
+def _fmt_ms(ms: int) -> str:
     total = max(0, round(ms / 1000))
     return f"{total // 60}:{total % 60:02d}"
 
@@ -64,11 +64,11 @@ class Progress:
 
     @property
     def shown_elapsed(self) -> str:
-        return fmt_ms(self.elapsed_ms)
+        return _fmt_ms(self.elapsed_ms)
 
     @property
     def shown_duration(self) -> str:
-        return fmt_ms(self.duration_ms)
+        return _fmt_ms(self.duration_ms)
 
     def advanced_by(self, ms: int) -> Progress:
         return replace(self, elapsed_ms=self.elapsed_ms + ms)
@@ -95,7 +95,7 @@ class StatusKind(StrEnum):
 
     NEEDLE_DOWN = "needle_down"  # a record just went on; nothing known yet
     END_OF_SIDE = "end_of_side"
-    UNIDENTIFIED = "unidentified"  # playing, but identification never landed
+    UNIDENTIFIED = "unidentified"  # playing, but identification never arrived
 
 
 @dataclass(frozen=True)
@@ -170,7 +170,7 @@ class Held:
 
     A gap between tracks is too brief to be worth a refresh. A playing event
     with no track named yet would flash a contextless card, so it holds too,
-    and carries the ``fallback`` to draw if identification never lands.
+    and contains the ``fallback`` to draw if identification never arrives.
     """
 
     fallback: Status | None = None
@@ -185,7 +185,7 @@ def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
 
     ``context`` is what a status screen names as last played. A total
     function of the two: whoever calls it decides what "last played" means,
-    and nothing here probes an event for what it might be carrying.
+    and nothing here probes an event for what it might contain.
     """
     match event:
         case TrackIdentified():
@@ -193,7 +193,7 @@ def screen_for(event: PlaybackEvent, context: LastPlayed | None) -> Screen:
         case TrackStarted():
             return Held(Status(StatusKind.UNIDENTIFIED, context))
         case TrackEnded(side_ended=True):
-            # Held, because the ending behind this one carries what to put on
+            # Held, because the ending behind this one contains what to put on
             # next and what the side was worth saying about, and the run-out
             # takes a dozen seconds to settle to idle before it arrives.
             # Drawing this one on the way would flash twice and leave the
@@ -266,37 +266,51 @@ def signature(screen: Screen) -> tuple[Screen, str | None]:
     return (content_key(screen), progress.shown_elapsed if progress else None)
 
 
-def _card(np: NowPlayingSnapshot) -> Card:
-    track = np.track
+def _card(snapshot: NowPlayingSnapshot) -> Card:
+    track = snapshot.track
     return Card(
         title=track.title,
-        artist=np.release.artist or None,
-        album=np.release.title or None,
+        artist=snapshot.release.artist or None,
+        album=snapshot.release.title or None,
         side=track.side,
         number=track.number,
-        progress=Progress(np.play_offset_ms, track.duration_ms)
+        progress=Progress(snapshot.play_offset_ms, track.duration_ms)
         if track.duration_ms
         else None,
-        up_next=_up_next(np, track.side),
+        up_next=_up_next(snapshot, track.side),
     )
 
 
-def _up_next(np: NowPlayingSnapshot, side: str) -> str | None:
+def _up_next(snapshot: NowPlayingSnapshot, side: str) -> str | None:
     """The title of the track that follows this one on this side, if any.
 
     A next track on another side isn't what comes next: the side runs out
     first, and someone has to get up and flip it.
     """
-    nxt = np.next_track
+    nxt = snapshot.next_track
     if nxt is None or (nxt.side or side) != side:
         return None
     return nxt.title
 
 
-def last_played(now_playing: NowPlayingSnapshot) -> LastPlayed:
-    """What a status screen names as the track before it."""
-    return LastPlayed(
-        position=now_playing.track.position,
-        title=now_playing.track.title,
-        artist=now_playing.release.artist or None,
-    )
+def last_played_after(
+    event: PlaybackEvent, before: LastPlayed | None
+) -> LastPlayed | None:
+    """What a status screen after ``event`` names as last played, given what
+    one before it named.
+
+    Only an identified track says what is playing, and most events are not
+    one: a side end reached through a gap is the gap's successor, not the
+    track's. So the last track named stands until another is, and a playback
+    ending ends that continuity: once the panel clears, the next record
+    starts with nothing to look back on.
+    """
+    if isinstance(event, TrackIdentified):
+        return LastPlayed(
+            position=event.now_playing.track.position,
+            title=event.now_playing.track.title,
+            artist=event.now_playing.release.artist or None,
+        )
+    if isinstance(event, PlaybackEnded):
+        return None
+    return before

@@ -134,6 +134,8 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
         PlaybackEnded(
             occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
             ending=RecordEnded(
+                release_id=1,
+                side="B",
                 play_next=Suggested(
                     release=ReleaseInfo(
                         discogs_id=2,
@@ -180,7 +182,7 @@ def test_a_side_ending_carries_its_fact_in_the_payload() -> None:
     payload = build_payload(
         PlaybackEnded(
             occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
-            ending=SideEnded(fact=fact),
+            ending=SideEnded(release_id=1, side="A", fact=fact),
         ),
         None,
     )

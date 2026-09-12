@@ -4,8 +4,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from now_spinning.facts import CATALOG, Context, Told, rank
-from now_spinning.facts.fact import Fact, Group, Shape, clock
+from now_spinning.facts import CATALOG, Context, rank
+from now_spinning.facts.fact import Group, Shape, clock
+from now_spinning.history import Told
+from now_spinning.playback import Fact
 from tests.facts.shelf import release
 
 

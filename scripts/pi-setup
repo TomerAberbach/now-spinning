@@ -15,6 +15,8 @@
 # installs from that instead of from the index.
 set -euo pipefail
 
+# The paths below are the ones scripts/pi-env holds for the scripts run from a
+# checkout. Nothing here can source it, so change them together.
 eink=1
 dir="$HOME/now-spinning"
 for arg in "$@"; do

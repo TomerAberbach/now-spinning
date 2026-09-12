@@ -37,6 +37,11 @@ from .journal import entries
 from .playback import EventOutlet
 
 
+def utc_now() -> datetime:
+    """The wall clock every calendar instant is stamped from."""
+    return datetime.now(UTC)
+
+
 @dataclass(frozen=True)
 class Stack:
     """The analysis stack, and every piece it was composed from.
@@ -86,7 +91,6 @@ def build_signal(
             block_ms=config.audio.block_ms,
             idle_period_s=config.journal.idle_level_period_s,
             coarsen_after_s=coarsen_after_s(config.turntable),
-            max_quiet_dbfs=config.turntable.max_quiet_dbfs,
         ),
         measure=measure,
         noise_floor_dbfs=noise_floor_dbfs,
@@ -116,7 +120,7 @@ def build_album(
     identifier: Identifier,
     events: EventOutlet,
     *,
-    wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    wall_clock: Callable[[], datetime] = utc_now,
 ) -> Stack:
     """Compose layer 3 and its peers over ``machine``.
 
@@ -180,7 +184,7 @@ class Process:
         self._running = False
 
     async def __aenter__(self) -> Self:
-        """Open the source, ready for the first :meth:`step`."""
+        """Enter the album, ready for the first :meth:`step`."""
         await self._album.__aenter__()
         self._running = True
         return self
@@ -196,7 +200,8 @@ class Process:
         await self._album.__aexit__(exc_type, exc_value, traceback)
 
     async def step(self, now: float) -> None:
-        """Measure one block, act on it, and poll everything time-driven."""
+        """The one step the loop and the replay both take: measure one block,
+        act on it, and poll everything time-driven."""
         await self._album.step(now)
 
     async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:

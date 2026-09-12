@@ -129,6 +129,30 @@ def _open_input_stream(**settings: Any) -> Any:
     return sd.InputStream(**settings)
 
 
+def _resolve_device(name: str | None) -> int | None:
+    """Resolve a device-name substring to a PortAudio device index.
+
+    Returns ``None`` (PortAudio default) when ``name`` is falsy. Raises
+    ``ValueError`` with the available devices when no input matches.
+    """
+    if not name:
+        return None
+    import sounddevice as sd
+
+    devices: list[Any] = list(sd.query_devices())
+    matches = [
+        index
+        for index, info in enumerate(devices)
+        if info["max_input_channels"] > 0 and name.lower() in info["name"].lower()
+    ]
+    if not matches:
+        available = ", ".join(d["name"] for d in devices if d["max_input_channels"] > 0)
+        raise ValueError(
+            f"No input device matching {name!r}. Available inputs: {available}"
+        )
+    return matches[0]
+
+
 class DeviceCapture(AudioSource):
     """Live capture from a ``sounddevice`` input stream into a ring buffer.
 
@@ -170,32 +194,6 @@ class DeviceCapture(AudioSource):
         self._last_block_at: float | None = None
         self._dropped_blocks = 0
 
-    @staticmethod
-    def resolve_device(name: str | None) -> int | None:
-        """Resolve a device-name substring to a PortAudio device index.
-
-        Returns ``None`` (PortAudio default) when ``name`` is falsy. Raises
-        ``ValueError`` with the available devices when no input matches.
-        """
-        if not name:
-            return None
-        import sounddevice as sd
-
-        devices: list[Any] = list(sd.query_devices())
-        matches = [
-            index
-            for index, info in enumerate(devices)
-            if info["max_input_channels"] > 0 and name.lower() in info["name"].lower()
-        ]
-        if not matches:
-            available = ", ".join(
-                d["name"] for d in devices if d["max_input_channels"] > 0
-            )
-            raise ValueError(
-                f"No input device matching {name!r}. Available inputs: {available}"
-            )
-        return matches[0]
-
     def accept_block(self, pcm: Pcm, *, overflowed: bool = False) -> None:
         """Take one captured block into the ring.
 
@@ -226,7 +224,7 @@ class DeviceCapture(AudioSource):
         return last is not None and self._clock() - last > _STALL_AFTER_S
 
     def start(self) -> None:
-        device = self.resolve_device(self._config.device)
+        device = _resolve_device(self._config.device)
         self._stream = self._open_stream(
             device=device,
             samplerate=self.sample_rate,  # sounddevice's own spelling

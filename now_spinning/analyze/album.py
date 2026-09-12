@@ -13,7 +13,7 @@ Everything offloaded follows the same four rules, because the session moves
 while the work runs: the coroutine closes over copies, anything compared
 against the previous state is read fresh at apply, anything anchored in time
 uses the moment the clip was captured, and the generation is re-checked before a
-result is allowed to land.
+result is applied.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from ..collection.collection import Readings
 from ..collection.release import TrackRef, as_entry
 from ..config import IdentifyConfig
 from ..generation import SessionGeneration
-from ..identify.identification import Identification
+from ..identify.identification import Identification, NoMatch, Refused
 from ..journal import entries
 from .acceptance import Accepted, NotInCollection, Rejected, verdict_for
 from .holds import GapHold, RunOutHold
@@ -35,10 +35,12 @@ from .rematch import HeldIdentification
 from .report import Observation, PlaybackReporter
 from .scheduler import (
     GaveUp,
-    IdentifyAnswer,
     IdentifyScheduler,
     PendingIdentify,
+    Recognized,
+    Rejection,
     Retrying,
+    Unrecognized,
     Waiting,
 )
 from .spans import DurationObserver
@@ -97,7 +99,7 @@ class Album:
 
     # -- identification -------------------------------------------------------
 
-    async def _accept_identification(self, answer: IdentifyAnswer) -> Seeded | None:
+    async def _accept_identification(self, answer: Recognized) -> Seeded | None:
         """Weigh the answer and seed the playhead, if it stands.
 
         Runs on the loop, so everything it consults (the playhead, the held
@@ -116,13 +118,13 @@ class Album:
                 # push the track's start later by the whole round trip and drag
                 # the playhead, the end-of-side signal and every observed
                 # duration along with it.
-                return self._accept(readings, ident, answer.measured_at(ident))
+                return self._accept(readings, ident, answer.measured_at())
             case NotInCollection():
                 # A record bought since startup looks like this. Ask for the
                 # collection's new additions and keep the identification: if
                 # the record turns up, it can be matched without spending
                 # another identify call, while this side is still playing.
-                self._held_identification.hold(answer, self._preferred_context())
+                self._held_identification.hold(answer, prefer=self._preferred_context())
                 return None
             case Rejected():
                 return None
@@ -172,7 +174,7 @@ class Album:
         return seeded
 
     async def _settle_seed(self, now: float, seeded: Seeded) -> None:
-        """Settle spans and events for a seed that just landed."""
+        """Settle spans and events for a seed that was just applied."""
         self._note_seed(seeded.previous)
         if await self._resolve_held_resume(now, seeded.previous):
             return
@@ -197,54 +199,47 @@ class Album:
             # told about.
             await self._reporter.report_now_playing(now)
 
-    # -- unrecognized records -------------------------------------------------
-
-    async def _apply_new_releases(self, now: float) -> None:
-        """Seed from an identification the grown collection did recognize.
-
-        Weighed and anchored exactly as the answer would have been had the
-        collection held the record the first time: the same bars, the same
-        reach, and the track's start at the moment the clip was taken.
-        """
-        answer = self._held_identification.take()
-        if answer is None:
-            return
+    async def _seed_from(self, answer: Recognized, now: float) -> bool:
+        """Seed the playhead from an answer that stands, and settle what the
+        seed changed. False where the answer was rejected or held."""
         seeded = await self._accept_identification(answer)
         if seeded is None:
-            return
+            return False
         self._identify.stop_asking()
         await self._settle_seed(now, seeded)
-
-    # -- observed durations ---------------------------------------------------
-
-    def _note_seed(self, context_before: TrackRef | None) -> None:
-        """Update duration spans for what an identification just seeded."""
-        now_playing = self._playhead.now_playing
-        if self._playhead.context() == context_before:
-            self._durations.reanchor(now_playing)
-            return
-        if context_before is not None and now_playing is not None:
-            # The previous track ended where the identification put the new
-            # track's start.
-            # Boundary-to-boundary matches how published durations are cut,
-            # and unlike the held gap's onset it can't be dragged early by
-            # a quiet tail's false gaps folding into the real one.
-            self._durations.finish_at(now_playing.started_at, self._playhead.context())
-        self._durations.start(now_playing)
+        return True
 
     async def _apply_identify(self, now: float) -> None:
         """Act on an identification that has come back."""
         answer = self._identify.take()
         if answer is None:
             return
-        seeded = await self._accept_identification(answer)
-        if seeded is not None:
-            self._identify.stop_asking()
-            await self._settle_seed(now, seeded)
-            return
-        # A held gap cannot be proven spurious once nothing is coming to
-        # prove it with, and emitting a real gap late beats dropping it.
-        match self._identify.rejected(now):
+        match answer:
+            case Recognized():
+                if await self._seed_from(answer, now):
+                    return
+                rejection = self._identify.rejected(now)
+            case Unrecognized(outcome=Refused() as refusal):
+                # Not an answer about the audio, so it costs no attempt.
+                rejection = self._identify.refused(now, refusal)
+            case Unrecognized(outcome=outcome):
+                # A clip the service could not use and a call that never
+                # arrived were journaled where they happened, by the
+                # identifier or by the round trip.
+                if isinstance(outcome, NoMatch):
+                    journal.write(entries.IdentifyNoMatch(attempt=answer.attempt + 1))
+                rejection = self._identify.rejected(now)
+        await self._flush_gap_unless_arbitrating(now, rejection)
+
+    async def _flush_gap_unless_arbitrating(
+        self, now: float, rejection: Rejection | None
+    ) -> None:
+        """Let a held gap out once nothing is coming to arbitrate it soon.
+
+        A held gap cannot be proven spurious once nothing is coming to
+        prove it with, and emitting a real gap late beats dropping it.
+        """
+        match rejection:
             case Retrying(attempts=attempts):
                 # Still arbitrating, but not for every remaining attempt.
                 if attempts >= _ARBITRATION_MAX_ATTEMPTS:
@@ -272,28 +267,55 @@ class Album:
         ):
             return
         now_playing = self._playhead.now_playing
-        if now_playing is None or now_playing.track.duration_ms is None:
+        if now_playing is None or now_playing.duration_ms is None:
             return
         key = self._playhead.context()
         if self._overrun_checked == key:
             return
         overrun_ms = self._config.max_overrun_s * 1000
-        if (
-            self._playhead.playhead_ms(now=now)
-            > now_playing.track.duration_ms + overrun_ms
-        ):
+        if self._playhead.playhead_ms(now=now) > now_playing.duration_ms + overrun_ms:
             journal.write(
                 entries.PlayheadOverrun(
                     position=now_playing.track.position,
                     title=now_playing.track.title,
                     playhead_ms=self._playhead.playhead_ms(now=now),
-                    duration_ms=now_playing.track.duration_ms,
+                    duration_ms=now_playing.duration_ms,
                     overrun_s=self._config.max_overrun_s,
                 )
             )
             self._overrun_checked = key
             # The ring already holds current music, so identify immediately.
             self._identify.schedule(now, "overrun", delay=0)
+
+    # -- unrecognized records -------------------------------------------------
+
+    async def _apply_new_releases(self, now: float) -> None:
+        """Seed from an identification the grown collection did recognize.
+
+        Weighed and anchored exactly as the answer would have been had the
+        collection held the record the first time: the same bars, the same
+        reach, and the track's start at the moment the clip was taken.
+        """
+        answer = self._held_identification.take()
+        if answer is not None:
+            await self._seed_from(answer, now)
+
+    # -- observed durations ---------------------------------------------------
+
+    def _note_seed(self, context_before: TrackRef | None) -> None:
+        """Update duration spans for what an identification just seeded."""
+        now_playing = self._playhead.now_playing
+        if self._playhead.context() == context_before:
+            self._durations.reanchor(now_playing)
+            return
+        if context_before is not None and now_playing is not None:
+            # The previous track ended where the identification put the new
+            # track's start.
+            # Boundary-to-boundary matches how published durations are cut,
+            # and unlike the held gap's onset it can't be dragged early by
+            # a quiet tail's false gaps folding into the real one.
+            self._durations.finish_at(now_playing.started_at, self._playhead.context())
+        self._durations.start(now_playing)
 
     # -- per-transition handling ----------------------------------------------
 
@@ -307,7 +329,7 @@ class Album:
             journal.playback_began()
 
         if target is TurntableState.PLAYING:
-            # Music is back. Any identification still carrying a due time from
+            # Music is back. Any identification still holding a due time from
             # before the quiet stretch would sample straight through it.
             self._identify.defer(now)
 
@@ -334,7 +356,15 @@ class Album:
         ):
             return
 
-        # Any other transition means a held gap was real, so emit it first.
+        await self._begin_or_end_playback(transition, now)
+
+    async def _begin_or_end_playback(
+        self, transition: TurntableTransition, now: float
+    ) -> None:
+        """A needle drop, music confirmed, or the needle lifted: the moves
+        that open a playback or close one, and nothing held decides them."""
+        target = transition.next
+        # A held gap was real, so emit it first.
         await self._gaps.flush(now)
         if target is TurntableState.PLAYING:
             # Fresh needle drop / side flip: identify once music is captured.
@@ -381,10 +411,8 @@ class Album:
 
         An in-flight identification pauses with the gap, since a real gap
         makes the clip stale and a spurious one resumes it against fresh
-        audio. An identification already on the network sent pre-gap audio
-        and cannot be paused with the rest. Drop it, and count the attempt,
-        because the call went out. A spurious gap resumes the schedule
-        against fresh audio, on whatever attempts remain.
+        audio. One already on the network sent pre-gap audio and cannot be
+        paused, so it is dropped.
         """
         if not self._gaps.holding:
             self._quiet_since = now
@@ -462,7 +490,7 @@ class Album:
                 advanced=resume.advanced,
                 ask=resume.ask,
                 playhead_ms=playhead_ms,
-                duration_ms=before.track.duration_ms if before else None,
+                duration_ms=before.duration_ms if before else None,
             )
         )
         return resume
@@ -556,7 +584,7 @@ class Album:
         return False
 
     async def _poll_run_out(self, now: float) -> None:
-        """Announce a held run-out once it has survived its window."""
+        """Announce a held run-out once it has outlasted its window."""
         run_out = self._run_outs.take_confirmed(now)
         if run_out is None:
             return
@@ -582,7 +610,7 @@ class Album:
     # -- tracked context -------------------------------------------------------
 
     def _preferred_context(self) -> TrackRef | None:
-        """Where local tracking expects the identification to land.
+        """Where local tracking expects the identification to fall.
 
         While a boundary-looking resume is being arbitrated the likeliest
         answer is the next track, not the one whose expected end the

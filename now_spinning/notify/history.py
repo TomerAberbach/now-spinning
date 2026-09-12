@@ -17,29 +17,21 @@ what a sequence of events comes to can be checked without a directory.
 :class:`HistorySink` hands those writes to a thread, because each one ends in
 an fsync and the loop must not wait on the card.
 
-Nothing here decides what counts as having listened to something. A line
-records how long the track ran and the duration the tracklist publishes, and
-the threshold between them is the reader's to choose. Fixed here, it would be
-wrong for every session already written.
+What a line contains is the history package's business: the sink hands it
+a :class:`~now_spinning.history.listens.Listen` or a
+:class:`~now_spinning.history.playbacks.Playback` and spells no key.
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any
 
 from .. import journal, thread
 from ..config import HistoryConfig
-from ..history.files import (
-    SCHEMA,
-    append,
-    path_for,
-    release_field,
-    replace_line,
-    stamp,
-)
+from ..history import listens, playbacks
+from ..history.listens import Identity, Listen
+from ..history.playbacks import Playback
 from ..journal import entries
 from ..playback import (
     Lifted,
@@ -54,49 +46,27 @@ from ..playback import (
 from .sinks import STOP_DEADLINE_S, EventSink
 
 
-@dataclass(frozen=True)
-class Identity:
-    """What a listen is of, once something has named it."""
+def _identity(snapshot: NowPlayingSnapshot) -> Identity:
+    return Identity(
+        release_id=snapshot.release.discogs_id,
+        artist=snapshot.release.artist,
+        release_title=snapshot.release.title,
+        side=snapshot.track.side,
+        position=snapshot.track.position,
+        index=snapshot.track.index,
+        title=snapshot.track.title,
+        duration_ms=snapshot.track.duration_ms,
+        fingerprint=snapshot.fingerprint_id is not None,
+        match_similarity=snapshot.match_similarity,
+    )
 
-    release_id: int
-    artist: str
-    release_title: str
-    side: str
-    position: str
-    index: int
-    title: str
-    duration_ms: int | None
-    fingerprint: bool
-    match_similarity: float | None
 
-    @staticmethod
-    def of(snapshot: NowPlayingSnapshot) -> Identity:
-        return Identity(
-            release_id=snapshot.release.discogs_id,
-            artist=snapshot.release.artist,
-            release_title=snapshot.release.title,
-            side=snapshot.track.side,
-            position=snapshot.track.position,
-            index=snapshot.track.index,
-            title=snapshot.track.title,
-            duration_ms=snapshot.track.duration_ms,
-            fingerprint=snapshot.fingerprint_id is not None,
-            match_similarity=snapshot.match_similarity,
-        )
-
-    def is_the_same_track(self, other: Identity) -> bool:
-        return (self.release_id, self.side, self.index) == (
-            other.release_id,
-            other.side,
-            other.index,
-        )
-
-    def release(self) -> dict[str, Any]:
-        return release_field(self.release_id, self.artist, self.release_title)
+def _same_track(a: Identity, b: Identity) -> bool:
+    return (a.release_id, a.side, a.index) == (b.release_id, b.side, b.index)
 
 
 @dataclass(frozen=True)
-class Listen:
+class OpenListen:
     """A track being played."""
 
     started_at: datetime
@@ -106,95 +76,57 @@ class Listen:
     # arbitration. It marks a start the level detector never saw.
     corrected: bool = False
 
-
-@dataclass(frozen=True)
-class Closed:
-    """A track played through to a moment: the listen a line records."""
-
-    listen: Listen
-    ended_at: datetime
-    ended_side: bool
-
-    @property
-    def identity(self) -> Identity | None:
-        return self.listen.identity
-
-    @property
-    def started_at(self) -> datetime:
-        return self.listen.started_at
-
-    @property
-    def seconds(self) -> float:
-        return (self.ended_at - self.started_at).total_seconds()
-
-    def line(self) -> dict[str, Any]:
-        identity = self.identity
-        return {
-            "v": SCHEMA,
-            "kind": "listen",
-            "started_at": stamp(self.started_at),
-            "ended_at": stamp(self.ended_at),
-            "release": identity and identity.release(),
-            "track": identity
-            and {
-                "side": identity.side,
-                "position": identity.position,
-                "index": identity.index,
-                "title": identity.title,
-                "duration_ms": identity.duration_ms,
-            },
-            "anchored_by": identity
-            and ("fingerprint" if identity.fingerprint else "tracklist"),
-            "match_similarity": identity and identity.match_similarity,
-            "corrected": self.listen.corrected,
-            "ended_side": self.ended_side,
-        }
+    def closed(self, at: datetime, *, ended_side: bool) -> Listen:
+        return Listen(
+            started_at=self.started_at,
+            ended_at=at,
+            identity=self.identity,
+            corrected=self.corrected,
+            ended_side=ended_side,
+        )
 
 
 @dataclass(frozen=True)
-class Playback:
+class OpenPlayback:
     """A side being played: the needle down, whatever it turned out to be."""
 
     started_at: datetime
     identity: Identity | None = None
     listens: int = 0
 
-    def line(self, *, ended_at: datetime, ended_side: bool) -> dict[str, Any]:
-        identity = self.identity
-        return {
-            "v": SCHEMA,
-            "kind": "playback",
-            "started_at": stamp(self.started_at),
-            "ended_at": stamp(ended_at),
-            "release": identity and identity.release(),
-            "side": identity and identity.side,
-            "listens": self.listens,
-            "ended_side": ended_side,
-        }
+    def closed(self, at: datetime, *, ended_side: bool) -> Playback:
+        return Playback(
+            started_at=self.started_at,
+            ended_at=at,
+            identity=self.identity,
+            listens=self.listens,
+            ended_side=ended_side,
+        )
 
 
 @dataclass(frozen=True)
-class Append:
-    """One line to add to the month ``at`` falls in.
+class AppendListen:
+    """One track played, to add to the history."""
 
-    ``listen`` is the track the line records, for a line that records one.
-    A playback line records a side and leaves it None.
-    """
+    listen: Listen
 
-    line: dict[str, Any]
-    at: datetime
-    listen: Closed | None = None
+
+@dataclass(frozen=True)
+class AppendPlayback:
+    """One side played, to add to the history."""
+
+    playback: Playback
 
 
 @dataclass(frozen=True)
 class Replace:
     """A listen already on disk, and what it should say instead."""
 
-    old: Closed
-    new: Closed
+    old: Listen
+    new: Listen
 
 
-Write = Append | Replace
+Write = AppendListen | AppendPlayback | Replace
 
 
 class Ledger:
@@ -207,11 +139,11 @@ class Ledger:
     """
 
     def __init__(self) -> None:
-        self._open: Listen | None = None
-        self._playback: Playback | None = None
-        # The last listen written, for a re-identification that lands after
+        self._open: OpenListen | None = None
+        self._playback: OpenPlayback | None = None
+        # The last listen written, for a re-identification that arrives after
         # the track it corrects is already on disk.
-        self._last_listen: Closed | None = None
+        self._last_listen: Listen | None = None
         # The latest moment any event reported, which is how far a track
         # interrupted by a shutdown is known to have run.
         self._latest: datetime | None = None
@@ -221,10 +153,10 @@ class Ledger:
         self._latest = event.occurred_at
         match event:
             case PlaybackStarted():
-                self._playback = Playback(started_at=event.occurred_at)
+                self._playback = OpenPlayback(started_at=event.occurred_at)
                 return []
             case TrackStarted():
-                self._open = Listen(started_at=event.occurred_at)
+                self._open = OpenListen(started_at=event.occurred_at)
                 return []
             case TrackIdentified():
                 return self._identified(event)
@@ -256,25 +188,24 @@ class Ledger:
             )
         return writes
 
-    # -- events ---------------------------------------------------------------
-
     def _identified(self, event: TrackIdentified) -> list[Write]:
-        identity = Identity.of(event.now_playing)
+        identity = _identity(event.now_playing)
         if self._playback is not None:
             self._playback = replace(self._playback, identity=identity)
         open_listen = self._open
         if open_listen is None:
             return self._correct(event, identity)
-        if (
-            open_listen.identity is not None
-            and not open_listen.identity.is_the_same_track(identity)
+        if open_listen.identity is not None and not _same_track(
+            open_listen.identity, identity
         ):
             # A different track than the one the open listen holds, starting
             # at a moment inside it: the boundary between them was never
             # detected, so close the one and open the other there.
             boundary = _anchor(event)
             writes = self._ended(boundary, ended_side=False)
-            self._open = Listen(started_at=boundary, identity=identity, corrected=True)
+            self._open = OpenListen(
+                started_at=boundary, identity=identity, corrected=True
+            )
             return writes
         self._open = replace(
             open_listen,
@@ -287,18 +218,17 @@ class Ledger:
         listen, self._open = self._open, None
         if listen is None:
             return []
-        closed = Closed(listen, ended_at=at, ended_side=ended_side)
+        closed = listen.closed(at, ended_side=ended_side)
         self._last_listen = closed
         if self._playback is not None:
             self._playback = replace(self._playback, listens=self._playback.listens + 1)
-        return [Append(closed.line(), at=closed.started_at, listen=closed)]
+        return [AppendListen(closed)]
 
     def _playback_ended(self, at: datetime, *, ended_side: bool) -> list[Write]:
         playback, self._playback = self._playback, None
         if playback is None:
             return []
-        line = playback.line(ended_at=at, ended_side=ended_side)
-        return [Append(line, at=playback.started_at)]
+        return [AppendPlayback(playback.closed(at, ended_side=ended_side))]
 
     def _correct(self, event: TrackIdentified, identity: Identity) -> list[Write]:
         """Amend a listen already on disk, where the correction reaches one.
@@ -313,9 +243,7 @@ class Ledger:
             return []
         if not written.started_at <= _anchor(event) <= written.ended_at:
             return []
-        corrected = replace(
-            written, listen=replace(written.listen, identity=identity, corrected=True)
-        )
+        corrected = replace(written, identity=identity, corrected=True)
         self._last_listen = corrected
         return [Replace(written, corrected)]
 
@@ -325,7 +253,9 @@ def _anchor(event: TrackIdentified) -> datetime:
     return event.now_playing.started_at(event.occurred_at)
 
 
-def _start_of(listen: Listen, event: TrackIdentified, identity: Identity) -> datetime:
+def _start_of(
+    listen: OpenListen, event: TrackIdentified, identity: Identity
+) -> datetime:
     """Where an identification puts the start of the track already open.
 
     A fingerprint measured the offset, so a fingerprint moves the start. A
@@ -354,44 +284,32 @@ class HistorySink(EventSink):
     async def _apply(self, writes: list[Write]) -> None:
         for write in writes:
             match write:
-                case Append():
-                    await self._append(write)
-                case Replace():
-                    await self._replace(write)
+                case AppendListen(listen=listen):
+                    await self._append(listen)
+                case AppendPlayback(playback=playback):
+                    await thread.to_thread(playbacks.write, self._dir, playback)
+                case Replace(old=old, new=new):
+                    await self._replace(old, new)
 
-    async def _append(self, write: Append) -> None:
-        path = await thread.to_thread(append, self._dir, write.line, at=write.at)
-        closed = write.listen
-        if closed is None:
-            return
-        identity = closed.identity
+    async def _append(self, listen: Listen) -> None:
+        path = await thread.to_thread(listens.write, self._dir, listen)
         journal.write(
             entries.ListenRecorded(
-                path=path.name,
-                artist=identity.artist if identity else None,
-                title=identity.title if identity else None,
-                position=identity.position if identity else None,
-                seconds=closed.seconds,
+                path=path.name, seconds=listen.seconds, **_named(listen.identity)
             )
         )
 
-    async def _replace(self, write: Replace) -> None:
-        # The line is found again by its text, in a file that has grown
-        # since, so it is spelled exactly as it was appended.
-        path = path_for(self._dir, write.old.started_at)
-        found = await thread.to_thread(
-            replace_line,
-            path,
-            json.dumps(write.old.line()),
-            json.dumps(write.new.line()),
-        )
-        identity = write.new.identity
+    async def _replace(self, old: Listen, new: Listen) -> None:
+        path, found = await thread.to_thread(listens.correct, self._dir, old, new)
         journal.write(
-            entries.ListenCorrected(
-                path=path.name,
-                found=found,
-                artist=identity.artist if identity else None,
-                title=identity.title if identity else None,
-                position=identity.position if identity else None,
-            )
+            entries.ListenCorrected(path=path.name, found=found, **_named(new.identity))
         )
+
+
+def _named(identity: Identity | None) -> dict[str, str | None]:
+    """The track a history entry is of, or nothing where nothing named it."""
+    return {
+        "artist": identity.artist if identity else None,
+        "title": identity.title if identity else None,
+        "position": identity.position if identity else None,
+    }

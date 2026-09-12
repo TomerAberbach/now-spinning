@@ -78,9 +78,7 @@ class DurationObserver:
             position=now_playing.track.position,
             started_at=now_playing.started_at,
             anchored_by_fingerprint=now_playing.fingerprint_id is not None,
-            published_ms=(
-                None if now_playing.duration_seeded else now_playing.track.duration_ms
-            ),
+            published_ms=now_playing.track.duration_ms,
         )
 
     def reanchor(self, now_playing: NowPlaying | None) -> None:

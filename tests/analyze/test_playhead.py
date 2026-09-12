@@ -62,8 +62,6 @@ def seeded_playhead(track_index: int, duration_ms: int | None = 200_000) -> Play
     # The ident's duration mirrors the track's, so a duration-less track
     # stays duration-less (the seed adopts the identified duration when Discogs
     # has none).
-    from dataclasses import replace
-
     ident = replace(IDENT, duration_ms=duration_ms)
     playhead.seed(
         Readings(Match(release=release, track=track, similarity=0.9)), ident, now=0.0
@@ -162,15 +160,16 @@ def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
         now=0.0,
     )
 
-    assert playing(playhead).track.duration_ms == 180_000
-    # The release's own tracklist stays as Discogs published it.
-    assert release.tracks[1].duration_ms is None
+    assert playing(playhead).duration_ms == 180_000
+    # The track stays as Discogs published it.
+    assert playing(playhead).track.duration_ms is None
 
 
 def test_seed_keeps_discogs_duration_over_the_identified_one() -> None:
     playhead = seeded_playhead(track_index=2)  # Discogs says 200s
 
-    assert playing(playhead).track.duration_ms == 200_000
+    assert playing(playhead).duration_ms == 200_000
+    assert playing(playhead).seeded_duration_ms is None
 
 
 def test_local_advance_clears_stale_identification_fields() -> None:

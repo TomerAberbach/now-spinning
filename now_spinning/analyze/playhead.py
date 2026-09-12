@@ -16,12 +16,12 @@ a reading that cannot explain the new track is dropped.
 
 The readings share one anchor, because they are all seeded from one
 identification at one moment and none of them advances while more than one
-survives. They differ only in which record and track they name. Above this,
+remains. They differ only in which record and track they name. Above this,
 one playhead is still what a caller sees, answering as the likeliest reading,
 so no layer above learns that a record was ever in doubt.
 
 Two rules follow from holding several. A resume is never advanced locally
-while more than one survives, because advancing means reading a tracklist and
+while more than one remains, because advancing means reading a tracklist and
 which tracklist to read is the question; the resume asks for an identification
 instead, since that is the evidence that narrows. And nothing is written down
 against a reading that may be wrong, which is what ``settled`` is for.
@@ -58,10 +58,15 @@ class NowPlaying:
     started_at: float  # *monotonic* moment the track began, not wall-clock
     match_similarity: float | None = None
     fingerprint_id: str | None = None
-    # The track duration comes from the identification rather than Discogs. It
-    # may have matched a different edit, so it arms the timing model but never
-    # advances tracks locally.
-    duration_seeded: bool = False
+    # The duration the identification supplied where the tracklist published
+    # none. Beside the track rather than written into it, so the track stays
+    # as Discogs published it and a reader can tell the two apart.
+    seeded_duration_ms: int | None = None
+
+    @property
+    def duration_ms(self) -> int | None:
+        """The duration in force: the published one, else the seeded one."""
+        return _duration_in_force(self.track, self.seeded_duration_ms)
 
     def snapshot(self, *, play_offset_ms: int) -> NowPlayingSnapshot:
         """A frozen view of this context at one playhead moment."""
@@ -73,21 +78,27 @@ class NowPlaying:
                 title=self.release.title,
                 cover_image=self.release.cover_image,
             ),
-            track=_track_info(self.track),
+            track=_track_info(self.track, self.duration_ms),
             play_offset_ms=play_offset_ms,
             fingerprint_id=self.fingerprint_id,
             match_similarity=self.match_similarity,
-            next_track=None if nxt is None else _track_info(nxt),
+            next_track=None if nxt is None else _track_info(nxt, nxt.duration_ms),
         )
 
 
-def _track_info(track: Track) -> TrackInfo:
+def _duration_in_force(track: Track, seeded_ms: int | None) -> int | None:
+    if track.duration_ms is not None:
+        return track.duration_ms
+    return seeded_ms
+
+
+def _track_info(track: Track, duration_ms: int | None) -> TrackInfo:
     return TrackInfo(
         side=track.side,
         position=track.position,
         index=track.index,
         title=track.title,
-        duration_ms=track.duration_ms,
+        duration_ms=duration_ms,
     )
 
 
@@ -107,20 +118,6 @@ _NEAR_END_FRACTION = 0.8
 # narrow, and every boundary left in the side would spend an identify call on
 # a question nothing is going to answer.
 _MAX_UNSETTLED_BOUNDARIES = 3
-
-
-def _duration_source(duration_ms: int | None, seeded: bool) -> str:
-    """Where the duration arming the timing model came from.
-
-    A duration seeded from an identification may belong to a different edit,
-    so it arms the model but never advances the playhead on its own; a
-    tracklist duration does both. Cached observed durations reach the
-    tracklist before the playhead sees it and are trusted the same way, so they
-    read as ``tracklist`` here.
-    """
-    if duration_ms is None:
-        return "none"
-    return "fingerprint" if seeded else "tracklist"
 
 
 def reachable_from(match: Match, playing: NowPlaying) -> bool:
@@ -178,7 +175,7 @@ class QuietWindow:
     the difference. What is measured here is that difference, and the anchor is
     left where the fingerprint put it: the window's own end is a level crossing
     and a debounce, which lag a soft attack by as much as the error being
-    measured. A record whose starts land inside the quiet every time is
+    measured. A record whose starts fall inside the quiet every time is
     matching a different edit, and that is a conclusion about the record rather
     than about one seed.
     """
@@ -210,10 +207,10 @@ class _Reading:
     release: Release
     track: Track
     match_similarity: float | None
-    # The duration came from the identification rather than Discogs. It may
-    # have matched a different edit, so it arms the timing model but never
-    # advances tracks locally.
-    duration_seeded: bool
+    # The duration the identification supplied where the tracklist published
+    # none. It may have matched a different edit, so it arms the timing model
+    # but never advances tracks locally.
+    seeded_duration_ms: int | None
 
     @classmethod
     def of(cls, match: Match, ident: Identification) -> _Reading:
@@ -222,23 +219,37 @@ class _Reading:
         Where Discogs left the duration blank and the identification knows the
         recording's, it is adopted: without one the whole timing model (the
         verify bands, the near-end gap rule, the overrun check) is disarmed.
-        Scoped to the reading; the release's own tracklist stays as Discogs
-        published it.
+        Kept beside the track, so the tracklist stays as Discogs published it.
         """
         track = match.track
-        seeded = track.duration_ms is None and bool(ident.duration_ms)
-        if seeded:
-            track = replace(track, duration_ms=ident.duration_ms)
         return cls(
             release=match.release,
             track=track,
             match_similarity=match.similarity,
-            duration_seeded=seeded,
+            seeded_duration_ms=(
+                ident.duration_ms or None if track.duration_ms is None else None
+            ),
         )
 
     @property
     def ref(self) -> TrackRef:
         return self.release.ref(self.track)
+
+    @property
+    def duration_ms(self) -> int | None:
+        """The duration in force: the published one, else the seeded one."""
+        return _duration_in_force(self.track, self.seeded_duration_ms)
+
+    @property
+    def duration_source(self) -> str:
+        """Where the duration arming the timing model came from.
+
+        Cached observed durations reach the tracklist before the playhead sees
+        it and are trusted the same way, so they read as ``tracklist`` here.
+        """
+        if self.track.duration_ms is not None:
+            return "tracklist"
+        return "none" if self.seeded_duration_ms is None else "fingerprint"
 
     def reached_by(self, match: Match) -> bool:
         """Whether ``match`` is where this reading's needle could have got to."""
@@ -246,7 +257,7 @@ class _Reading:
 
     def near_track_end(self, elapsed_ms: int) -> bool:
         """True once the needle is close to the track's expected end."""
-        duration = self.track.duration_ms
+        duration = self.duration_ms
         return duration is not None and elapsed_ms >= duration * _NEAR_END_FRACTION
 
     def at_end_of_side(self, elapsed_ms: int) -> bool:
@@ -261,7 +272,7 @@ class _Reading:
         after = self.release.track_after(self.track)
         if after is not None and after.side == self.track.side:
             return False
-        if self.track.duration_ms is None:
+        if self.duration_ms is None:
             return True
         return self.near_track_end(elapsed_ms)
 
@@ -292,7 +303,7 @@ class _Anchored:
     in its own order, and being empty is what ``settled`` means.
     """
 
-    started_at: float  # *monotonic* moment the track began, not wall-clock
+    started_at: float
     fingerprint_id: str | None
     likeliest: _Reading
     alternatives: tuple[_Reading, ...] = ()
@@ -314,7 +325,7 @@ class _Anchored:
             started_at=self.started_at,
             match_similarity=self.likeliest.match_similarity,
             fingerprint_id=self.fingerprint_id,
-            duration_seeded=self.likeliest.duration_seeded,
+            seeded_duration_ms=self.likeliest.seeded_duration_ms,
         )
 
 
@@ -350,7 +361,7 @@ class Playhead:
         # asking again.
         self._verified_same: TrackRef | None = None
         # Boundaries crossed since the last seed while more than one reading
-        # survived.
+        # remained.
         self._boundaries = 0
 
     # -- answered as the likeliest reading ------------------------------------
@@ -364,7 +375,7 @@ class Playhead:
     def settled(self) -> bool:
         """Whether one reading is left, so what it says can be relied on.
 
-        False while several survive: the snapshot is still the likeliest of
+        False while several remain: the snapshot is still the likeliest of
         them, but nothing may be written down against it.
         """
         return self._anchored is None or not self._anchored.alternatives
@@ -383,7 +394,7 @@ class Playhead:
         context = self.context()
         return None if context is None else context.successor()
 
-    def duration_known(self) -> bool:
+    def _duration_known(self) -> bool:
         """Whether the current track has a duration to time anything against.
 
         Without one the verify bands, the near-end gap rule and the overrun
@@ -392,7 +403,7 @@ class Playhead:
         """
         return (
             self._anchored is not None
-            and self._anchored.likeliest.track.duration_ms is not None
+            and self._anchored.likeliest.duration_ms is not None
         )
 
     def current_snapshot(self, *, now: float) -> NowPlayingSnapshot | None:
@@ -483,7 +494,7 @@ class Playhead:
         """Take an identification as the anchor, keeping every reading it
         could still be.
 
-        A reading no surviving one could have reached is dropped, which is
+        A reading no remaining one could have reached is dropped, which is
         what narrows: the record with no such track, or with it somewhere the
         needle could not have got to. When that leaves nothing, the
         identification is about a record none of the readings was following,
@@ -493,10 +504,10 @@ class Playhead:
         one, which the anchor is measured against rather than moved by.
 
         Returns what the seed changed, read here against the instant before
-        it landed rather than by a caller remembering to look first.
+        it was applied rather than by a caller remembering to look first.
         """
         previous = self.context()
-        duration_was_known = self.duration_known()
+        duration_was_known = self._duration_known()
         narrowed = Readings.of(
             tuple(match for match in readings.all if self._reaches(match))
         )
@@ -504,7 +515,7 @@ class Playhead:
         self._anchored = _Anchored(
             # The start of the track is "now minus how far in the
             # identification found us". An offset measured against another
-            # edit lands before the music, which is recorded rather than
+            # edit falls before the music, which is recorded rather than
             # corrected: every reference the signal offers is a threshold
             # crossing, and a soft attack crosses one later than it begins.
             started_at=now - (ident.play_offset_ms or 0) / 1000.0,
@@ -522,7 +533,7 @@ class Playhead:
         return Seeded(
             previous=previous,
             changed=self.context() != previous,
-            duration_learned=not duration_was_known and self.duration_known(),
+            duration_learned=not duration_was_known and self._duration_known(),
         )
 
     def _reaches(self, match: Match) -> bool:
@@ -543,10 +554,8 @@ class Playhead:
                 position=leading.track.position,
                 title=leading.track.title,
                 started_t=journal.elapsed(anchored.started_at),
-                duration_ms=leading.track.duration_ms,
-                duration_source=_duration_source(
-                    leading.track.duration_ms, leading.duration_seeded
-                ),
+                duration_ms=leading.duration_ms,
+                duration_source=leading.duration_source,
                 before_music_ms=(
                     None if before_music is None else round(before_music * 1000)
                 ),
@@ -562,7 +571,7 @@ class Playhead:
     def advance_on_resume(self, *, now: float) -> Resume:
         """What music returning after a gap means for the playhead.
 
-        While more than one reading survives, advancing would step along a
+        While more than one reading remains, advancing would step along a
         tracklist and which one is the question. An identification is the
         evidence that narrows them, so the resume asks for one rather than
         picking a tracklist and stepping along it.
@@ -596,13 +605,13 @@ class Playhead:
         and nothing is going to."""
         settled = replace(anchored, alternatives=())
         self._anchored = settled
-        journal.write(entries.PlayheadSettled(reason="unnarrowed"))
+        journal.write(entries.PlayheadSettled())
         return settled
 
     def _advance(self, anchored: _Anchored, *, now: float) -> Resume:
         """Judge a resume against the one reading left; advance when confident."""
         reading = anchored.likeliest
-        duration_ms = reading.track.duration_ms
+        duration_ms = reading.duration_ms
         if duration_ms is None:
             # No timing model to judge against. The track stands, and an
             # identification says whether it should have.
@@ -618,9 +627,9 @@ class Playhead:
             return Resume(
                 GapProven.SPURIOUS, ask=None if self._verified_here() else "verify"
             )
-        if reading.duration_seeded:
-            # Past the expected end of a duration that may belong to a
-            # different edit: probably the next track, but an identification
+        if reading.track.duration_ms is None:
+            # Past the expected end of a seeded duration, which may belong to
+            # a different edit: probably the next track, but an identification
             # is what can say.
             return Resume(GapProven.UNDECIDED, ask="arbitrate")
         nxt = reading.release.track_after(reading.track)
@@ -634,7 +643,7 @@ class Playhead:
             started_at=now,
             fingerprint_id=None,
             likeliest=replace(
-                reading, track=nxt, match_similarity=None, duration_seeded=False
+                reading, track=nxt, match_similarity=None, seeded_duration_ms=None
             ),
         )
         # Advanced into a track with no duration: nothing to track locally

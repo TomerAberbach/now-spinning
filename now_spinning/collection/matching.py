@@ -59,8 +59,8 @@ class Match:
     dropped_qualifier: bool = False
 
 
-# What a search of the shelf turned up, likeliest first. Empty when nothing
-# matched; longer than one when the collection cannot yet tell which.
+# What a search of the shelf turned up, likeliest first: see :func:`find`
+# for when it is empty and when it holds more than one.
 Matches: TypeAlias = tuple[Match, ...]
 
 
@@ -73,11 +73,8 @@ class Readings:
     place that checks was reading the first element on the strength of that
     check having happened somewhere. Holding the likeliest apart from the rest
     is what makes "nothing" unrepresentable here, so a caller that has one of
-    these has a release and a track without asking.
-
-    More than one means the collection cannot tell them apart: a song pressed
-    on two records that are both on the shelf, or twice on one record. What
-    separates them is what plays next.
+    these has a release and a track without asking. :func:`find` says what
+    more than one means.
     """
 
     likeliest: Match
@@ -157,7 +154,7 @@ def find(
     record's two credits disagree constantly. A soundtrack is credited to
     its composer on Discogs and to the singers of each cue by the
     identifier, and a compilation to neither. Averaging the two let an
-    exact artist carry a title that matched nothing on the tracklist, and
+    exact artist admit a title that matched nothing on the tracklist, and
     sank an exact title whose performers the release doesn't name, both
     observed on one side of one record.
 
@@ -168,20 +165,21 @@ def find(
     catalogs disagree on them and a near-exact title must not lose to
     another record's exact one. A work the query credits as its source ("…
     (from 'Spirited Away')") scores as a title of its own, for the
-    soundtrack compilation that lists the work as the track. Ties break by
-    artist agreement, which is what separates two releases sharing a title;
-    then by how close each track's Discogs duration is to the identified
-    recording's duration; then agreement with ``prefer``, where local
-    tracking has the needle (an ambiguous fingerprint defers to where the
-    playhead says we are); then the earliest tracklist position (short
-    variants precede their full siblings, and sessions usually start at a
-    side's top), across every release in the collection and not only within
-    one. The next identification self-corrects a wrong tie-break.
+    soundtrack compilation that lists the work as the track.
+
+    Ties break in this order, across every release in the collection and
+    not only within one: by artist agreement, which is what separates two
+    releases sharing a title; then by how close each track's Discogs
+    duration is to the identified recording's; then by agreement with
+    ``prefer``, where local tracking has the needle, which an ambiguous
+    fingerprint defers to; then by the earliest tracklist position, because
+    short variants precede their full siblings and a side is played from
+    its top. The next identification self-corrects a wrong tie-break.
 
     Empty when nothing clears ``threshold``. More than one when the
     collection cannot tell them apart: a song pressed on two records that
-    are both on the shelf. What separates them is what plays next, so they
-    are all returned rather than guessed between.
+    are both on the shelf, or twice on one record. What separates them is
+    what plays next, so they are all returned rather than guessed between.
     """
     # The query is constant across the scan; parse it once.
     artist_q = normalize(query.artist)
@@ -189,7 +187,7 @@ def find(
     best = _best(releases, title.queries(), artist_q, query, threshold, prefer)
     if best:
         return best
-    # Nothing answers to the qualifier the query carries, so try again
+    # Nothing answers to the qualifier the query contains, so try again
     # without it, for the tracklist that omits or truncates it.
     unqualified = title.unqualified()
     if unqualified is None:
@@ -234,7 +232,7 @@ def _break_tie(
     query: Query,
     prefer: TrackRef | None,
 ) -> Matches:
-    """Narrow and rank equal-titled matches.
+    """Narrow and rank equal-titled matches, in the order :func:`find` states.
 
     Artist agreement and duration rule matches out, because they are evidence
     about the recording. The tracking context and the tracklist position only
@@ -265,11 +263,7 @@ def _ranked(
     duration would hand every tie to whichever release happens to publish
     them. A record owned twice, on an album and on an EP, has the same
     recording under both, where the album's duration agrees no matter which
-    sleeve is on the platter.
-
-    Failing that, where local tracking has the needle. Failing that, the
-    earliest position on the record: a side is played from its top, so the
-    earlier of two tracks is the more likely one to be under the needle.
+    sleeve is on the platter. Failing that, the priors :func:`find` states.
     """
     duration_ms = query.duration_ms
     timed = [(m, d) for m in contenders if (d := m.track.duration_ms) is not None]

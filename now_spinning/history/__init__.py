@@ -6,13 +6,14 @@ the journals, which record how one session was decided.
 
 The format is this package's business. :mod:`.files` holds the mechanics
 every kind of line shares, :mod:`.reader` reads the archive back as the
-questions asked of it, and :mod:`.facts` and :mod:`.suggestions` hold the
-lines a fact and a suggestion leave. The sink that writes listens is
-:mod:`now_spinning.notify.history`, because it consumes playback events.
-A caller receives a :class:`History` and never a line.
+questions asked of it, and a module per kind of line spells what it
+contains: :mod:`.listens`, :mod:`.playbacks`, :mod:`.facts` and
+:mod:`.suggestions`. The sink that decides which events become which
+listens is :mod:`now_spinning.notify.history`, because it consumes playback
+events, and it hands this package the values rather than a line. A caller
+receives a :class:`History` and never a line.
 """
 
-from .facts import Told
-from .reader import History, Played, read
+from .reader import History, Played, Told, read
 
 __all__ = ["History", "Played", "Told", "read"]

@@ -9,14 +9,14 @@ playhead already holds is a start and an identification, because a tracklist
 determines it as surely as a fingerprint would.
 
 Translating between them takes memory of what the sinks have already been
-told — a track that was never reported cannot end — so that much state lives
-here. Nothing else does: whether a transition is worth reporting at all is
+told (a track that was never reported cannot end), so that much state is kept
+here. Nothing else is: whether a transition is worth reporting at all is
 decided before it arrives, and what an ending is worth is filled in after it
 leaves.
 
-The wall clock lives here too, and only here. Everything upstream times by a
-monotonic ``now`` handed in, so the one place a calendar instant is wanted is
-where an event is addressed to a sink — which keeps a replay's ``occurred_at``
+The wall clock is read here too, and only here. Everything upstream times by a
+monotonic ``now`` handed in, so the one place a calendar instant is needed is
+where an event is addressed to a sink, which keeps a replay's ``occurred_at``
 as reproducible as the rest of it.
 """
 
@@ -50,7 +50,7 @@ class Observation:
     resume settles it, which is seconds to half a minute later, and by then
     the playhead has advanced across the resume and a record that ended has
     been forgotten. So the calendar instant and the two answers only the
-    tracklist can give are read where the transition happened and travel with
+    tracklist can give are read where the transition happened and kept on
     it, rather than being asked for again at the moment it goes out.
     """
 
@@ -79,14 +79,14 @@ class PlaybackReporter:
         # get there.
         self._track_open = False
         self._playing = False
-        # Whether the track ending last reported was the side's end, which is
-        # what tells the playback ending behind it apart from a lift.
-        self._side_ended_last = False
         # The record and side the sinks were last told about. The playhead
         # is reset before the ending is reported, so what the ending is
         # about is remembered here rather than asked for then.
-        self._release_id: int | None = None
-        self._side = ""
+        self._told: tuple[int, str] | None = None
+        # The record and side the track ending last reported closed, or
+        # None where it closed no side, which is what tells the playback
+        # ending behind it apart from a lift.
+        self._side_closed: tuple[int, str] | None = None
 
     def observe(self, transition: TurntableTransition, now: float) -> Observation:
         """Stamp a transition with what is true about the record right now.
@@ -151,8 +151,7 @@ class PlaybackReporter:
         snapshot = self._playhead.current_snapshot(now=now)
         if snapshot is None:
             return
-        self._release_id = snapshot.release.discogs_id
-        self._side = snapshot.track.side
+        self._told = (snapshot.release.discogs_id, snapshot.track.side)
         await self._events.dispatch(
             TrackIdentified(occurred_at=at, now_playing=snapshot, corrects=corrects)
         )
@@ -166,23 +165,23 @@ class PlaybackReporter:
         sinks (see ``notify.endings``): both are reads of the archive, and
         the step must not wait on them.
         """
-        release_id, side = self._release_id, self._side
-        side_ended = self._side_ended_last
-        self._release_id = None
-        self._side = ""
-        self._side_ended_last = False
+        closed = self._side_closed
+        self._told = None
+        self._side_closed = None
         ending: Ending
-        if record_ended:
-            ending = RecordEnded(release_id=release_id, side=side)
-        elif side_ended:
-            ending = SideEnded(release_id=release_id, side=side)
-        else:
+        if closed is None:
             ending = Lifted()
+        elif record_ended:
+            ending = RecordEnded(*closed)
+        else:
+            ending = SideEnded(*closed)
         await self._events.dispatch(PlaybackEnded(occurred_at=at, ending=ending))
 
     async def _report_track_ended(self, at: datetime, *, side_ended: bool) -> None:
         if not self._track_open:
             return
         self._track_open = False
-        self._side_ended_last = side_ended
+        # A side ends only through the playhead, and the sinks were told
+        # what it held before it could answer.
+        self._side_closed = self._told if side_ended else None
         await self._events.dispatch(TrackEnded(occurred_at=at, side_ended=side_ended))

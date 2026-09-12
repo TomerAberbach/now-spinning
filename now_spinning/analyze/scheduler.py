@@ -16,7 +16,7 @@ in one step and the answer is weighed in a later one, on the loop.
 
 What crosses into the task is a copy (the clip, the attempt, the moment it was
 captured), never anything the loop can change while it runs. Two things guard
-the answer on the way back. ``IdentifyAnswer.measured_at`` is what the caller
+the answer on the way back. ``Recognized.measured_at`` is what the caller
 must anchor the result in time by, because the play offset is measured against
 the clip that was sent, so anchoring to the reply slides every track start
 later by the whole round trip. The session's generation says whether the
@@ -26,9 +26,8 @@ record the clip was taken from is still the one the session is playing.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import TypeAlias
 
 from .. import journal
 from ..audio.clips import Clip
@@ -37,16 +36,19 @@ from ..collection.release import TrackRef
 from ..config import AudioConfig, IdentifyConfig
 from ..generation import SessionGeneration
 from ..identify.identification import (
+    ClipUnusable,
     Identification,
     Identifier,
     IdentifyOutcome,
     Matched,
+    NoMatch,
     Refused,
     Unreachable,
 )
 from ..journal import entries
 from ..offload import Answered, Dropped, Failed, Offloaded, Stale
 from ..thread import to_thread
+from .resolve import Resolution, Resolve
 
 # Each retry waits this much longer than the last (fractions of clip_s):
 # back-to-back retries would all clip the same generic intro that just
@@ -69,26 +71,6 @@ _MAX_DEFERRALS = 3
 # because nothing else would ever clear the flight. Far enough out that the
 # identifier's own deadline is what normally fires.
 _TASK_BACKSTOP_S = 120.0
-
-
-@dataclass(frozen=True)
-class Resolution:
-    """What a lookup made of a clip's candidates, and which one it took.
-
-    The identifier ranks candidates on the audio, and the lookup may take
-    one it ranked lower. Everything the answer is anchored by — the play
-    offset, the duration, the confidence — is the taken candidate's, so it
-    travels beside what the lookup produced rather than being re-derived
-    from the ranking.
-    """
-
-    identification: Identification
-    resolved: Readings
-
-
-Resolve: TypeAlias = Callable[
-    [Sequence[Identification], TrackRef | None], Awaitable["Resolution | None"]
-]
 
 
 @dataclass(frozen=True)
@@ -144,58 +126,67 @@ Rejection = Retrying | GaveUp | Waiting
 
 
 @dataclass(frozen=True)
-class IdentifyAnswer:
-    """What came back, and what it was asked about.
+class Recognized:
+    """The clip was recognized, and what it was asked about.
 
     ``ident`` is the recording the answer is about: the one the lookup took,
-    or the identifier's own first where it took none. ``resolved`` is
-    whatever the lookup made of it; the schedule carries it without reading
-    it. ``candidates`` is every recording the clip was recognized as, for a
-    caller that keeps the answer for a second look against a collection that
-    has since grown. ``captured_at`` is when the clip was taken, and the
-    moment it arrived is a round trip too late to anchor anything to.
+    or the identifier's own first where it took none. ``readings`` is
+    whatever the lookup made of it, and ``None`` where no release on the
+    shelf matched; the schedule holds it without reading it. ``candidates``
+    is every recording the clip was recognized as, for a caller that keeps
+    the answer for a second look against a collection that has since grown.
+    ``captured_at`` is when the clip was taken, and the moment it arrived is
+    a round trip too late to anchor anything to.
     """
 
-    ident: Identification | None
-    resolved: Readings | None
+    ident: Identification
+    readings: Readings | None
     candidates: tuple[Identification, ...]
     attempt: int
     captured_at: float
     clip_s: float
 
-    def measured_at(self, ident: Identification) -> float:
+    def measured_at(self) -> float:
         """When ``ident.play_offset_ms`` was measured, on the session's clock.
 
-        The anchor for anything a candidate places in time. Each candidate
-        carries its own matched region, so each has its own anchor, and the
-        clip's end is a different moment from the end of what matched.
+        The anchor for anything the answer places in time. The identifier
+        matched a region of the clip, so the clip's end is a different moment
+        from the end of what matched.
         """
-        if ident.sample_end_ms is None:
+        if self.ident.sample_end_ms is None:
             return self.captured_at
-        return self.captured_at - (self.clip_s - ident.sample_end_ms / 1000)
+        return self.captured_at - (self.clip_s - self.ident.sample_end_ms / 1000)
 
 
-def _candidate(
-    outcome: IdentifyOutcome, resolution: Resolution | None
-) -> Identification | None:
-    """Which recording an answer is about, if it is about one at all."""
-    if resolution is not None:
-        return resolution.identification
-    return outcome.best if isinstance(outcome, Matched) else None
+@dataclass(frozen=True)
+class Unrecognized:
+    """The clip was not recognized, and how the call ended instead.
+
+    Nothing here places anything in time, so the moment the clip was taken
+    is not kept. ``attempt`` is which attempt the call was.
+    """
+
+    outcome: NoMatch | ClipUnusable | Refused | Unreachable
+    attempt: int
+
+
+IdentifyAnswer = Recognized | Unrecognized
 
 
 def _answer(
     flight: _InFlight, outcome: IdentifyOutcome, resolved: Resolution | None
 ) -> IdentifyAnswer:
     """What came back, beside what it was asked about."""
-    return IdentifyAnswer(
+    if not isinstance(outcome, Matched):
+        return Unrecognized(outcome=outcome, attempt=flight.attempt)
+    return Recognized(
         # The candidate the lookup took, or the identifier's own first where
         # it took none: an answer nothing resolved is still an answer about a
         # recording, and the caller holds it for a collection that may yet
         # grow into it.
-        ident=_candidate(outcome, resolved),
-        resolved=resolved.resolved if resolved is not None else None,
-        candidates=outcome.identifications if isinstance(outcome, Matched) else (),
+        ident=outcome.best if resolved is None else resolved.identification,
+        readings=None if resolved is None else resolved.readings,
+        candidates=outcome.identifications,
         attempt=flight.attempt,
         captured_at=flight.captured_at,
         clip_s=flight.clip_s,
@@ -223,9 +214,6 @@ class IdentifyScheduler:
         self._generation = generation
         self._pending: PendingIdentify | None = None
         self._in_flight: _InFlight | None = None
-        # A refusal taken but not yet book-kept. The service turning us away
-        # is not an answer about the audio, so it is charged differently.
-        self._refusal: Refused | None = None
 
     # -- what the caller can ask -----------------------------------------------
 
@@ -272,10 +260,6 @@ class IdentifyScheduler:
         whatever interrupted it. What is handed back is the remaining
         attempts, to resume against fresh audio or to drop — the caller does
         not learn anything about it either way.
-
-        One call rather than the two it used to be, because the order was
-        load-bearing and invisible: the drop is what counts the attempt, so
-        taking the schedule away first quietly erased the call.
         """
         self._cancel(reason)
         pending, self._pending = self._pending, None
@@ -347,10 +331,6 @@ class IdentifyScheduler:
             journal.write(entries.WorkFailed.of(error, work="identify"))
         flight.work.cancel()
         journal.write(entries.WorkStale(work="identify", reason=reason))
-        # The call went out whether or not its answer was any use. Leaving
-        # its attempt uncounted would let a side that keeps flapping quiet
-        # cancel and re-schedule forever, one call a flap, never reaching the
-        # cap that exists to stop that.
         self._count_attempt(flight)
 
     # -- going out -------------------------------------------------------------
@@ -438,7 +418,7 @@ class IdentifyScheduler:
 
         For a caller driving the schedule by hand rather than on the loop's
         own cadence: ``take`` only ever reports an answer that has already
-        landed, so without this there is nothing to wait on.
+        arrived, so without this there is nothing to wait on.
         """
         flight = self._in_flight
         if flight is not None:
@@ -464,12 +444,6 @@ class IdentifyScheduler:
                 # session down over one failed call; the loop has no more idea
                 # what to do with it here than it would there.
                 outcome, resolved = _unreachable(error), None
-        if isinstance(outcome, Refused):
-            # Nothing is coming from this service for a while. Remembered
-            # rather than acted on here, because whether it counts an attempt
-            # and what it means for the caller's held events are both settled
-            # when the answer is book-kept.
-            self._refusal = outcome
         return _answer(flight, outcome, resolved)
 
     def stop_asking(self) -> None:
@@ -480,10 +454,26 @@ class IdentifyScheduler:
         anything for the schedule to be counting down to.
         """
         self._pending = None
-        self._refusal = None
+
+    def refused(self, now: float, refusal: Refused) -> Waiting | None:
+        """Wait out a refusal, and say until when.
+
+        The service turned the request away rather than answering it, so no
+        attempt is counted: one counted against a call that reached no
+        fingerprint leaves the track unidentified once the refusal lifts.
+        ``None`` when nothing was waiting on this any more.
+        """
+        pending = self._pending
+        if pending is None:
+            return None
+        self._pending = replace(pending, due=now + refusal.retry_after_s)
+        journal.write(
+            entries.IdentifyScheduled(reason="refused", delay_s=refusal.retry_after_s)
+        )
+        return Waiting(until=self._pending.due)
 
     def rejected(self, now: float) -> Rejection | None:
-        """Book-keep a rejected answer, and say what is left to expect.
+        """Count a rejected answer, and say what is left to expect.
 
         ``None`` when nothing was waiting on this any more. What the caller
         does with the rest — how long it is prepared to withhold something on
@@ -491,21 +481,7 @@ class IdentifyScheduler:
         """
         pending = self._pending
         if pending is None:
-            self._refusal = None
             return None
-        refusal, self._refusal = self._refusal, None
-        if refusal is not None:
-            # The service turned the request away rather than answering it, so
-            # no attempt is counted: one counted against a call that reached
-            # no fingerprint leaves the track unidentified once the refusal
-            # lifts.
-            self._pending = replace(pending, due=now + refusal.retry_after_s)
-            journal.write(
-                entries.IdentifyScheduled(
-                    reason="refused", delay_s=refusal.retry_after_s
-                )
-            )
-            return Waiting(until=self._pending.due)
         attempts = pending.attempts + 1
         if attempts >= self._identify.max_attempts:
             journal.write(entries.IdentifyGaveUp(attempts=attempts))

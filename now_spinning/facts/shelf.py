@@ -13,11 +13,7 @@ from collections import Counter
 from datetime import timedelta
 
 from ..collection.release import Release
-from .fact import Context, Group, Shape, possessive
-
-# Below this many records, "the only" and "the oldest" describe the shelf's
-# size rather than the record.
-_MIN_SHELF = 20
+from .fact import MIN_SHELF, Context, Group, Shape, possessive
 
 # How close two purchases have to be to have been one.
 _TOGETHER = timedelta(days=7)
@@ -35,7 +31,7 @@ def _made_in(release: Release) -> int | None:
 
 def style_isolate(context: Context) -> str | None:
     """D1. Nothing else on the shelf is filed under this style."""
-    if len(context.shelf) < _MIN_SHELF:
+    if len(context.shelf) < MIN_SHELF:
         return None
     counts = Counter(style for r in context.shelf for style in r.styles)
     alone = [style for style in context.release.styles if counts[style] == 1]
@@ -44,7 +40,7 @@ def style_isolate(context: Context) -> str | None:
 
 def oldest(context: Context) -> str | None:
     """D2. The oldest recording here, by a clear margin."""
-    if len(context.shelf) < _MIN_SHELF:
+    if len(context.shelf) < MIN_SHELF:
         return None
     made = _made_in(context.release)
     if made is None:

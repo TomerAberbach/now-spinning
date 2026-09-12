@@ -81,7 +81,7 @@ async def test_additions_fetch_skips_a_newly_added_cd_without_fetching_it() -> N
 
     releases = await source_over(fake, DiscogsConfig()).fetch_added({1})
 
-    assert releases == []
+    assert not releases
     assert fake.releases_fetched == []
 
 
@@ -142,3 +142,33 @@ async def test_a_listed_release_without_an_id_is_an_error() -> None:
             client=_answering(listing),
             rate_limit=NO_THROTTLE,
         ).fetch_all()
+
+
+# -- where a company is ---------------------------------------------------------
+
+
+async def test_a_company_page_answers_its_contact_block_under_the_token() -> None:
+    fake = FakeDiscogs(
+        collections={"tomer": []},
+        labels={7: {"id": 7, "name": "Record Industry", "contact_info": "Haarlem"}},
+    )
+
+    contact = await source_over(fake).contact(7)
+
+    assert contact == "Haarlem"
+    assert fake.paths == ["/labels/7"]
+    assert fake.tokens == ["Discogs token=token"]
+
+
+async def test_a_company_page_without_a_contact_block_answers_nothing() -> None:
+    fake = FakeDiscogs(collections={"tomer": []}, labels={7: {"id": 7}})
+
+    assert await source_over(fake).contact(7) is None
+
+
+async def test_a_company_discogs_has_no_page_for_answers_nothing() -> None:
+    """A distance this feeds has a sentence without one, so a page that
+    could not be fetched is a company with no contact rather than an error."""
+    fake = FakeDiscogs(collections={"tomer": []})
+
+    assert await source_over(fake).contact(7) is None

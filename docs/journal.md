@@ -4,7 +4,7 @@ Every process writes JSONL journals: one line per thing that happened, on the
 same time base as the audio, split into one file per record played (see
 [Files](#files)). A journal is the primary account of a session, and the
 terminal log is a rendering of it: every log line is one journal entry formatted
-for a human, and nothing is logged that isn't journaled.
+for a human. Everything logged is journaled.
 
 Two problems motivated it. The first is field debugging: a session that
 misbehaved on the Pi left only unstructured log text, on a clock unrelated to
@@ -108,7 +108,7 @@ is named by the timestamp alone until the first identification renames it.
 The boundary is idle, but it cannot be drawn there. Playing side B after side A
 crosses idle exactly like putting a different record on, and telling the two
 apart takes an identification of what plays next. So a needle drop holds the
-journal, and the identification settles where the held entries land:
+journal, and the identification settles where the held entries are written:
 
 | what plays next                                                  | where its entries go            |
 | ---------------------------------------------------------------- | ------------------------------- |
@@ -203,6 +203,7 @@ sample 0 is not `t=0`. Align with that entry rather than assuming a zero offset.
 | `clock.unset`                             | warning | `now`, `config_written_at`                                                       |
 | `recording.started` / `recording.stopped` | info    | `path`                                                                           |
 | `recording.first_block`                   | debug   | `path`                                                                           |
+| `recording.failed`                        | error   | `path`, `detail`                                                                 |
 | `collection.loaded`                       | info    | `releases`                                                                       |
 | `source.exhausted`                        | info    | —                                                                                |
 | `audio.stalled`                           | error   | `detail`                                                                         |
@@ -305,7 +306,7 @@ misplaced needle.
 | `playhead.resume`                                       | debug          | `gap`, `advanced`, `ask`, `playhead_ms`, `duration_ms`                                              |
 | `playhead.overrun`                                      | info           | `position`, `title`, `playhead_ms`, `duration_ms`, `overrun_s`                                      |
 | `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                                            |
-| `playhead.settled`                                      | debug          | `reason`                                                                                            |
+| `playhead.settled`                                      | debug          | —                                                                                                   |
 | `playhead.reset`                                        | debug          | —                                                                                                   |
 | `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                                                 |
 | `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                                             |
@@ -317,8 +318,8 @@ rule and overrun check were armed, and whether the playhead may advance locally
 on them. Cached observed durations reach the tracklist before the playhead reads
 it and are trusted the same way, so they read as `tracklist`.
 
-`before_music_ms` is how far inside the preceding quiet a seed's anchor landed,
-absent where it landed on music. The anchor is not moved for it: the quiet's own
+`before_music_ms` is how far inside the preceding quiet a seed's anchor fell,
+absent where it fell on music. The anchor is not moved for it: the quiet's own
 end is a level crossing plus a debounce, and a soft attack reaches that later
 than it begins, so correcting to it costs more than the error it removes. On one
 reviewed side the attack is at 1973.3 s, the first block over the music
@@ -349,32 +350,41 @@ without reaching Discogs.
 
 ### Output
 
-| kind                                       | level   | payload                                                                                                                        |
-| ------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `event.dispatched`                         | info    | `event`, `at`, `track_position`, `track_title`, `side_ended`, `corrects`, `record_ended`, `play_next_release_id`, `fact_shape` |
-| `sink.failed`                              | error   | `sink`, `phase`, `error`                                                                                                       |
-| `webhook.posted`                           | debug   | `event`, `attempt`                                                                                                             |
-| `webhook.dropped`                          | warning | `event`, `attempts`                                                                                                            |
-| `eink.unavailable`                         | warning | `driver`                                                                                                                       |
-| `eink.painted`                             | debug   | `screen`, `refresh`, `woke`, `cause`                                                                                           |
-| `eink.standing`                            | debug   | `screen`, `hold_s`                                                                                                             |
-| `eink.slept`                               | debug   | —                                                                                                                              |
-| `eink.render_failed` / `eink.panel_failed` | error   | `error`, `action` (panel only)                                                                                                 |
-| `eink.unshaped_text`                       | warning | —                                                                                                                              |
-| `eink.cs_unparkable`                       | debug   | —                                                                                                                              |
-| `eink.close_skipped`                       | warning | `waited_s`                                                                                                                     |
-| `service.notify_failed`                    | debug   | `error`                                                                                                                        |
-| `history.recorded`                         | debug   | `path`, `seconds`, `artist`, `title`, `position`                                                                               |
-| `history.corrected`                        | info    | `path`, `found`, `artist`, `title`, `position`                                                                                 |
-| `recommend.suggested`                      | info    | `release_id`, `artist`, `title`, `affinity`, `shared`, `last_played`, `observed`, `held_back`                                  |
-| `recommend.nothing`                        | debug   | —                                                                                                                              |
-| `facts.told`                               | info    | `text`, `shape`, `group`, `passed_over`                                                                                        |
-| `facts.nothing`                            | debug   | `reason`, `shapes`                                                                                                             |
-| `facts.place_unresolved`                   | debug   | `company`                                                                                                                      |
+| kind                                       | level   | payload                                                                                       |
+| ------------------------------------------ | ------- | --------------------------------------------------------------------------------------------- |
+| `event.dispatched`                         | info    | `event`, `at`                                                                                 |
+| `event.track_identified`                   | info    | `at`, `track_position`, `track_title`, `corrects`                                             |
+| `event.track_ended`                        | info    | `at`, `side_ended`                                                                            |
+| `event.playback_ended`                     | info    | `at`, `record_ended`, `play_next_release_id`, `fact_shape`                                    |
+| `sink.failed`                              | error   | `sink`, `phase`, `error`                                                                      |
+| `webhook.posted`                           | debug   | `event`, `attempt`                                                                            |
+| `webhook.dropped`                          | warning | `event`, `attempts`                                                                           |
+| `eink.unavailable`                         | warning | `driver`                                                                                      |
+| `eink.painted`                             | debug   | `screen`, `refresh`, `woke`, `cause`                                                          |
+| `eink.standing`                            | debug   | `screen`, `hold_s`                                                                            |
+| `eink.slept`                               | debug   | —                                                                                             |
+| `eink.render_failed` / `eink.panel_failed` | error   | `error`, `action` (panel only)                                                                |
+| `eink.unshaped_text`                       | warning | —                                                                                             |
+| `eink.cs_unparkable`                       | debug   | —                                                                                             |
+| `eink.close_skipped`                       | warning | `waited_s`                                                                                    |
+| `service.notify_failed`                    | debug   | `error`                                                                                       |
+| `history.recorded`                         | debug   | `path`, `seconds`, `artist`, `title`, `position`                                              |
+| `history.corrected`                        | info    | `path`, `found`, `artist`, `title`, `position`                                                |
+| `recommend.suggested`                      | info    | `release_id`, `artist`, `title`, `affinity`, `shared`, `last_played`, `observed`, `held_back` |
+| `recommend.nothing`                        | debug   | —                                                                                             |
+| `facts.told`                               | info    | `text`, `shape`, `group`, `passed_over`                                                       |
+| `facts.nothing`                            | debug   | `reason`, `shapes`                                                                            |
+| `facts.place_unresolved`                   | debug   | `company`                                                                                     |
 
-`event.dispatched` is what the sinks received; `state.transition` is what the
-machine produced. They differ whenever a gap or run-out is held, so both are
-recorded.
+The `event.*` entries are what the sinks received; `state.transition` is what
+the machine produced. They differ whenever a gap or run-out is held, so both are
+recorded. An event that contains nothing but its name and its moment (a playback
+started, a track started) is an `event.dispatched`. An event that contains more
+has a kind of its own, with the fields that exist for it, so a reader never
+finds a field that means nothing on the event it is on. A journal written before
+the split holds every event as an `event.dispatched` carrying every field. It
+still parses, as that kind, and the fields the kind no longer declares are
+dropped on the way in, like any key a type does not declare.
 
 `facts.told`'s `passed_over` is every other shape that fired, with its group, in
 the order the ranking put them. The ranking prefers the group used least
@@ -396,8 +406,8 @@ where an ordinary frame flashes, and without these two the journal shows the
 same run of `eink.painted` either way. `cause` says what asked for a draw: the
 event the sinks received, or one of the sink's own timers. `eink.standing`
 follows a screen asking to be read (the end of a side, the record to play next)
-and records the hold after which the sink owes a blank, since no event follows
-an ending and a screen that never blanked is otherwise an absence.
+and records the hold after which the sink must blank, since no event follows an
+ending and a screen that never blanked is otherwise an absence.
 
 `refresh` is what the panel drove, not what the sink asked for. A panel that
 cannot refresh in part right now, one woken from sleep or turned a quarter turn,
@@ -442,12 +452,12 @@ holds a `Release`, and the journal package imports nothing of ours:
 | `truth.identification` | `position`, `title`, `album`, `duration_ms`, `confidence`, `matched`                                       |
 | `truth.noise_floor`    | `dbfs`                                                                                                     |
 
-Track starts are measured, and the anchor records how. A fingerprint's
-`play_offset_ms` is where the needle had got to in the recording by
-`sample_end_time_offset_ms` into the clip, so the track began that far before
+Track starts are measured, and the anchor (`replay.example.Anchor`) records how.
+A fingerprint's `play_offset_ms` is where the needle had got to in the recording
+by `sample_end_time_offset_ms` into the clip, so the track began that far before
 `clip_start_t`. Retries of the same track then agree to a tenth of a second.
 Where nothing was named, the level trace does the timing instead: music rising
-out of the gap before a track lands within a tenth of a second of a fingerprint
+out of the gap before a track falls within a tenth of a second of a fingerprint
 measuring the same start. Only a track with neither falls back to running
 durations out, and it is marked as the guess it is.
 
@@ -496,18 +506,18 @@ cannot be taken back.
 `now_spinning/journal/__init__.py` composes the two and is the whole of what a
 caller sees. Entries go through `journal.write`, and the three moments the
 boundaries are drawn from arrive the same way: `journal.playback_began` at a
-needle leaving idle, `journal.identified` at an identification landing (as a
+needle leaving idle, `journal.identified` at an identification arriving (as a
 `NamedEntry` — the release id, artist, title and side a journal needs, not a
 `Release`, so the package everything imports depends on no feature package),
 `journal.unidentified` when identification gives up, and
 `journal.playback_ended` at playback settling back to idle. So the analysis
-layers announce what happened and carry no journal of their own, and how the
+layers announce what happened and hold no journal of their own, and how the
 files open, hold and rotate stays inside the two modules below. `configure` and
 `start` hand nothing back, so `hold`, `commit` and `rotate` are not one call
 away from a caller. What a caller may ask is `journal.path()`.
 `journal.write_once` is the same write bounded to one per file, for an entry
 whose file is what makes it worth repeating (the tracklist in force). An entry
-parked by a hold carries its key into whichever file it lands in, so that file
+parked by a hold keeps its key in whichever file it is written to, so that file
 never takes it twice.
 
 The journal is a module-level singleton, installed once in `__main__`, mirroring

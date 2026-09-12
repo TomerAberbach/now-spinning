@@ -20,7 +20,7 @@ sample_rate = 44100
 channels = 2
 block_ms = 100    # Analysis block length pulled from the ring buffer
 clip_s = 12.0     # Length of the clip sent to ACRCloud (fingerprint window)
-ring_s = 20.0     # Ring buffer capacity, which must be >= clip_s
+ring_s = 20.0     # Ring buffer capacity, which must exceed clip_s
 
 [turntable]
 # Every setting here is a bound: a `min_` is the least it takes to conclude

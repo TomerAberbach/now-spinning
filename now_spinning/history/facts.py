@@ -13,12 +13,13 @@ a different fact to the thing avoiding repeats.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
 from ..collection.release import Release
 from .files import SCHEMA, append, release_field, stamp
+
+KIND = "fact"
 
 
 def write(
@@ -35,36 +36,10 @@ def write(
         directory,
         {
             "v": SCHEMA,
-            "kind": "fact",
+            "kind": KIND,
             "started_at": stamp(at),
             "release": release_field(release.discogs_id, release.artist, release.title),
             "fact": {"text": text, "shape": shape, "group": group},
         },
         at=at,
     )
-
-
-class Told:
-    """Which facts have been said, and when.
-
-    Two questions, because they are avoided differently. A shape said about
-    one record should not be said about that record again for a long while,
-    and it says nothing about the same shape on a different record. A group
-    used a moment ago should stand aside for another group whatever record
-    it was about, which is what keeps the side just played from being
-    talked about twice running while the side ahead goes unmentioned.
-    """
-
-    def __init__(
-        self,
-        shapes: Mapping[tuple[int, str], datetime],
-        groups: Mapping[str, datetime],
-    ):
-        self._shapes = shapes
-        self._groups = groups
-
-    def shape_told(self, release_id: int, shape: str) -> datetime | None:
-        return self._shapes.get((release_id, shape))
-
-    def group_told(self, group: str) -> datetime | None:
-        return self._groups.get(group)

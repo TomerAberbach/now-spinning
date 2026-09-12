@@ -24,19 +24,23 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from now_spinning.files import as_array
+from now_spinning.collection.release import release_of
 from now_spinning.identify.acrcloud import parse_response
-from now_spinning.journal.entries import CollectionRelease, IdentifyResponse, parse
+from now_spinning.journal.entries import (
+    CollectionRelease,
+    IdentifyResponse,
+    Levels,
+    parse,
+)
 from now_spinning.journal.reader import read
+from now_spinning.journal.writer import RESERVED
 
 # Dropped unless asked for: per-block levels are ~90% of a journal's lines.
-_BULK = {"levels"}
-# Never repeated on the line, being the line's own coordinates.
-_COORDINATES = {"t", "seq", "kind"}
+_BULK = {Levels.kind}
 
 
 def _render_response(entry: IdentifyResponse) -> list[str]:
-    candidates = parse_response(entry.raw or {})
+    candidates = parse_response(entry.raw)
     if not candidates:
         return ["    (no result)"]
     return [
@@ -47,12 +51,13 @@ def _render_response(entry: IdentifyResponse) -> list[str]:
 
 
 def _render_release(entry: CollectionRelease) -> list[str]:
-    lines = [f"    {entry.artist} — {entry.title}"]
-    for track in entry.tracklist:
-        credits = ", ".join(str(a) for a in as_array(track.get("artists")))
+    release = release_of(entry)
+    lines = [f"    {release.artist} — {release.title}"]
+    for track in release.tracks:
+        credits = ", ".join(track.artists)
         lines.append(
-            f"      {track.get('position'):4} {str(track.get('title'))[:38]!r:40}"
-            f" {track.get('duration_ms')}" + (f"  [{credits}]" if credits else "")
+            f"      {track.position:4} {track.title[:38]!r:40} {track.duration_ms}"
+            + (f"  [{credits}]" if credits else "")
         )
     return lines
 
@@ -71,7 +76,7 @@ def _expanded(entry: dict[str, Any]) -> list[str]:
 
 
 def _rest(entry: dict[str, Any], *, raw: bool) -> str:
-    fields = {k: v for k, v in entry.items() if k not in _COORDINATES}
+    fields = {k: v for k, v in entry.items() if k not in RESERVED}
     if not raw:
         # The config blob and the whole ACR body are pages long and are what
         # the expansions above summarize.

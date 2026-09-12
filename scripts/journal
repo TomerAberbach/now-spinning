@@ -12,10 +12,11 @@
 # --from/--to window the time base, --raw prints whole entries.
 set -euo pipefail
 
+source "$(dirname "$0")/pi-env"
 cd "$(dirname "$0")/.."
 
-host="pi@now-spinning.local"
-dir="now-spinning/journals"
+host="$pi_host"
+dir="$pi_journals"
 args=()
 target=""
 save=""
@@ -75,5 +76,5 @@ else
 fi
 
 # shellcheck disable=SC2029
-ssh "$host" "cat '$target'" >"$scratch"
+ssh "$host" "cat $target" >"$scratch"
 exec uv run python scripts/read_journal.py "$scratch" "${args[@]+"${args[@]}"}"

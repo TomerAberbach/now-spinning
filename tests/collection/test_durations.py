@@ -19,7 +19,7 @@ from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import AsPublished
 from now_spinning.config import DiscogsConfig
 from now_spinning.replay import example, simulate
-from tests.collection.test_live import FakeLibrary
+from tests.collection.fakes import FakeLibrary
 from tests.paths import EXAMPLES
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)

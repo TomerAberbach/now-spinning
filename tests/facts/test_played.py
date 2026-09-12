@@ -13,7 +13,7 @@ from now_spinning.facts.played import (
 from tests.facts.shelf import filler, release
 
 # What a superlative about the shelf needs before it means anything.
-BIG_ENOUGH = 12
+BIG_ENOUGH = 24
 
 
 # -- the shelf's longest side -------------------------------------------------

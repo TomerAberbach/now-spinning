@@ -35,10 +35,9 @@ does not jump ahead of one last played in March.
 **How like the record that just played it is**, most alike first, among the
 records that last played on the same day. A shared genre or style counts for how
 rare it is in your own collection: sharing Rock, which more than half a shelf
-tends to carry, says almost nothing, and sharing Cool Jazz says a great deal.
-Genres and styles count the same way rather than being ranked against each
-other, because what separates them is how finely they cut and rarity already
-measures that.
+has, says almost nothing, and sharing Cool Jazz says a great deal. Genres and
+styles count the same way rather than being ranked against each other, because
+what separates them is how finely they cut and rarity already measures that.
 
 Nothing is filtered out. Requiring a shared style sounds right and is not: a
 style can easily be on one record alone, and that record would have no
@@ -86,7 +85,7 @@ record suggested.
 
 The suggestion rides on the `playback_ended` event as `play_next`, rather than
 arriving as an event of its own. A record finishing and what to put on next are
-one thing that happened, and carrying it there means every sink has it without
+one thing that happened, and putting it there means every sink has it without
 one sink having to produce events for the others.
 
 ## Not suggesting the same record forever

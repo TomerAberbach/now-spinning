@@ -7,14 +7,43 @@ from typing import Any
 from .config import DEFAULT_CONFIG_NAME
 
 
-@dataclass
-class Args:
-    command: str | None = None  # a subcommand, or None to run a session
-    config: str = DEFAULT_CONFIG_NAME
-    file: str | None = None
-    loop: bool = False
+@dataclass(frozen=True)
+class Live:
+    """Capture from the device, saving a copy where ``record`` names one."""
+
     record: str | None = None
+
+
+@dataclass(frozen=True)
+class Replay:
+    """Replay a recorded WAV, over again where ``loop`` is set."""
+
+    file: str
+    loop: bool = False
+
+
+Source = Live | Replay
+
+
+@dataclass(frozen=True)
+class Session:
+    """A run of the analysis over one source."""
+
+    source: Source
+    config: str = DEFAULT_CONFIG_NAME
     verbose: bool = False
+
+
+@dataclass(frozen=True)
+class Command:
+    """A subcommand: something done to an install rather than with one."""
+
+    name: str
+    config: str = DEFAULT_CONFIG_NAME
+    verbose: bool = False
+
+
+Args = Session | Command
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -58,36 +87,49 @@ def parse_args(argv: list[str] | None = None) -> Args:
         default=argparse.SUPPRESS,
     )
 
-    args = parser.parse_args(argv, namespace=Args())
-    if args.command is not None:
-        _reject_session_flags(parser, args)
-        return args
-    if args.record and args.file:
+    given = parser.parse_args(argv)
+    if given.command is not None:
+        _reject_session_flags(parser, given)
+        return Command(given.command, config=given.config, verbose=given.verbose)
+    return Session(_source(parser, given), config=given.config, verbose=given.verbose)
+
+
+def _source(parser: argparse.ArgumentParser, given: argparse.Namespace) -> Source:
+    """Which source the flags describe, refusing a flag of the other one.
+
+    The parser cannot state that ``--loop`` requires ``--file`` and
+    ``--record`` excludes it, so this is where those are checked, and the
+    type constructed here is what makes them unrepresentable after it.
+    """
+    if given.file is None:
+        if given.loop:
+            parser.error("--loop only applies to --file replay, not live capture")
+        return Live(record=given.record)
+    if given.record:
         parser.error("--record only applies to live capture, not --file replay")
-    if args.loop and not args.file:
-        parser.error("--loop only applies to --file replay, not live capture")
-
-    return args
+    return Replay(given.file, loop=given.loop)
 
 
-def _reject_session_flags(parser: argparse.ArgumentParser, args: Args) -> None:
+def _reject_session_flags(
+    parser: argparse.ArgumentParser, given: argparse.Namespace
+) -> None:
     """Refuse a flag that describes a session, beside a subcommand that runs none.
 
     Accepting one and dropping it is the same failure the session flags are
     checked against each other to avoid. ``--verbose`` is not one of them: it
     sets the log level, which a subcommand uses as a session does.
     """
-    given = [
+    flags = [
         flag
         for flag, value in (
-            ("--file", args.file),
-            ("--loop", args.loop),
-            ("--record", args.record),
+            ("--file", given.file),
+            ("--loop", given.loop),
+            ("--record", given.record),
         )
         if value
     ]
-    if given:
-        parser.error(f"{', '.join(given)} applies to a session, not to {args.command}")
+    if flags:
+        parser.error(f"{', '.join(flags)} applies to a session, not to {given.command}")
 
 
 def _add_config_argument(parser: argparse.ArgumentParser, default: str | Any) -> None:

@@ -2,7 +2,7 @@
 
 A gap is held until a resume proves it real: quiet passages misread as gaps,
 and if the same track resumes, neither the gap nor the resume reaches the
-sinks. A run-out is held until it survives its window: a last track's quiet
+sinks. A run-out is held until it outlasts its window: a last track's quiet
 fade can blip into run-out and right back. Each is one object here, holding
 the stamped observation and what settling it takes, so the album sequences
 them rather than keeping their state in its own attributes.
@@ -20,7 +20,7 @@ from ..journal import entries
 from .report import Observation, PlaybackReporter
 from .scheduler import PendingIdentify
 
-# A run_out_groove must survive this long before it is announced: a last
+# A run_out_groove must last this long before it is announced: a last
 # track's quiet fade can blip into run-out and right back (real blips revert
 # within ~6 s), while a genuine run-out persists until the needle lifts
 # (16 s+ across recorded sessions).
@@ -61,8 +61,8 @@ class GapHold:
         """When the held gap's quiet began, on the time base."""
         return None if self._gap is None else self._gap.observed.now
 
-    def hold(self, observed: Observation, interrupted: PendingIdentify | None) -> bool:
-        """Withhold a gap. Returns whether it is a new hold.
+    def hold(self, observed: Observation, interrupted: PendingIdentify | None) -> None:
+        """Withhold a gap.
 
         Quiet again while a held gap is being arbitrated continues the
         original hold: the brief music burst wasn't worth reporting, so the
@@ -76,10 +76,9 @@ class GapHold:
         if self._gap is not None:
             self._gap.resume = None
             journal.write(entries.GapContinued())
-            return False
+            return
         self._gap = _HeldGap(observed=observed, interrupted=interrupted)
         journal.write(entries.GapHeld())
-        return True
 
     def take_interrupted(self) -> PendingIdentify | None:
         """Take the paused identification off the hold, if it paused one."""
@@ -123,7 +122,7 @@ class GapHold:
 
 
 class RunOutHold:
-    """The run-out held back, if there is one, until it survives its window."""
+    """The run-out held back, if there is one, until it outlasts its window."""
 
     def __init__(self, *, confirm_s: float = RUN_OUT_CONFIRM_S):
         self._confirm_s = confirm_s
@@ -144,7 +143,7 @@ class RunOutHold:
         journal.write(entries.RunOutSuppressed())
 
     def take_confirmed(self, now: float) -> Observation | None:
-        """The held run-out, once it has survived its window."""
+        """The held run-out, once it has outlasted its window."""
         run_out = self._run_out
         if run_out is None or now - run_out.now < self._confirm_s:
             return None

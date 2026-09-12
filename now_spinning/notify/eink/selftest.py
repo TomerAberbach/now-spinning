@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...config import EinkConfig
-from .display import RotatedDisplay, WaveshareDisplay
+from ...config import DEFAULT_CONFIG_NAME, EinkConfig
+from .display import GRAY_LEVELS, MID_GRAY, RotatedDisplay, WaveshareDisplay
 from .render import Renderer
 from .screen import Card, Progress
 
@@ -55,7 +55,7 @@ def selftest(argv: list[str] | None = None) -> int:
             "swapped, flip _GRAY_NEW/_GRAY_OLD in display.py."
         )
     else:
-        panel = RotatedDisplay(display, config.rotate) if config.rotate else display
+        panel = RotatedDisplay(display, config.rotate)
         panel.render_full(_test_frame(config, panel.width, panel.height))
         display.sleep()
         print("Drew a test frame — check the panel.")
@@ -67,11 +67,9 @@ def _ramp(width: int, height: int) -> Image:
     """A labelled step wedge through the four gray levels, darkest last.
 
     The two middle levels are the pair whose order the driver never states: it
-    lives in the panel's own lookup table, so only the panel can settle it.
+    is in the panel's own lookup table, so only the panel can settle it.
     """
     from PIL import Image, ImageDraw, ImageFont
-
-    from .render import GRAY_LEVELS
 
     image = Image.new("L", (width, height), 255)
     draw = ImageDraw.Draw(image)
@@ -83,7 +81,7 @@ def _ramp(width: int, height: int) -> Image:
             ((i + 0.5) * step, height * 0.5),
             str(i),
             font=font,
-            fill=0 if level > 128 else 255,
+            fill=0 if level >= MID_GRAY else 255,
             anchor="mm",
         )
     return image
@@ -96,7 +94,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         prog="python -m now_spinning.notify.eink",
         description="Draw a test frame to the configured e-ink panel.",
     )
-    parser.add_argument("-c", "--config", default="config.toml")
+    parser.add_argument("-c", "--config", default=DEFAULT_CONFIG_NAME)
     parser.add_argument("--driver", help="Override the [eink] driver module")
     parser.add_argument(
         "--clear",

@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import subprocess
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ... import journal
+from ...config import EinkConfig
 from ...journal import entries
 
 if TYPE_CHECKING:
@@ -25,6 +27,18 @@ if TYPE_CHECKING:
 
     # The image as one level index per pixel, row-major.
     Levels = NDArray[np.integer[Any]]
+
+# The gray levels the panel can show, darkest first. A frame is quantized to
+# them, evenly spaced over the byte, so a level's byte is its index times 85
+# and ``byte >> 6`` is a byte's level index.
+GRAY_LEVELS = (0, 85, 170, 255)
+_LEVEL_BITS = 6
+# The darker half of the levels is ink wherever a frame is flattened to one
+# bit, and the lighter half paper.
+_PAPER_LEVEL = len(GRAY_LEVELS) // 2
+# The same cutoff on a byte: at or above it flattens to 255, below it to 0.
+# Paper and ink for a gray, opaque and transparent for an alpha.
+MID_GRAY = _PAPER_LEVEL << _LEVEL_BITS
 
 # Black/white flushes done on shutdown. One pass leaves a ghost that deepens as
 # the unpowered panel's particles keep settling; several fully reset them.
@@ -47,8 +61,8 @@ _CS_ALT = "a0"
 # 4-gray bank bits per level, darkest first, read out of the driver's own
 # display_4Gray and confirmed against the panel with ``--gray``: the middle
 # two are the pair whose order only the panel's lookup table knows. Black and
-# white land on matching bits, which is what lets a bilevel strip survive in a
-# 4-gray frame.
+# white are on matching bits, which is what keeps a bilevel strip preserved
+# in a 4-gray frame.
 _GRAY_NEW = (1, 0, 1, 0)
 _GRAY_OLD = (1, 1, 0, 0)
 
@@ -83,25 +97,18 @@ def _set_pin(pin: int, *options: str) -> bool:
     return False
 
 
-def _levels(image: Image, width: int, height: int) -> Levels | None:
-    """The image as a row-major array of level indices, or None if it isn't in
-    the panel's own orientation.
-
-    A rotation that swaps the axes leaves the driver's own packing as the only
-    thing that knows how to transpose it, so the fast paths stand aside.
-    """
+def levels_of(image: Image) -> Levels:
+    """The image as a row-major array of level indices."""
     import numpy as np
 
-    if image.size != (width, height):
-        return None
-    return np.asarray(image.convert("L"), dtype=np.uint8) >> 6
+    return np.asarray(image.convert("L"), dtype=np.uint8) >> _LEVEL_BITS
 
 
 def _pack_mono(levels: Levels) -> bytes:
     """Pack level indices into the bilevel waveform's bank: a set bit is paper."""
     import numpy as np
 
-    return np.packbits(levels >= 2, axis=1).tobytes()
+    return np.packbits(levels >= _PAPER_LEVEL, axis=1).tobytes()
 
 
 def _pack_gray(levels: Levels) -> tuple[bytes, bytes]:
@@ -130,7 +137,7 @@ def _white_border(epd: Any) -> None:
 def _holding_lut(epd: Any) -> list[int] | None:
     """The partial waveform with its two no-change transitions zeroed.
 
-    Stock, "black holds black" carries a real drive (0x15) and "white holds
+    Stock, "black holds black" applies a real drive (0x15) and "white holds
     white" a lighter one, which is invisible on a panel that is already pure
     black and white and ruinous on one that isn't: a gray pixel's two banks
     agree, so it counts as unchanged, and the drive it is given for holding
@@ -154,10 +161,10 @@ class Strip:
 
     Not any rectangle. A strip spans the full width, because the RAM window a
     partial write addresses is written a row's stride at a time. It contains
-    nothing but black and white, because a partial write lands in one RAM bank
-    and the bilevel waveform reads a midtone there as a change to drive out.
-    And what it holds only ever grows darker, which is the one transition that
-    waveform resolves cleanly.
+    nothing but black and white, because a partial write goes into one RAM
+    bank and the bilevel waveform reads a midtone there as a change to drive
+    out. And what it holds only ever grows darker, which is the one transition
+    that waveform resolves cleanly.
 
     Those are panel physics, and the contract is stated here rather than
     re-derived at the five places that draw, flatten, compare and address the
@@ -202,7 +209,7 @@ class Display(ABC):
 class RotatedDisplay(Display):
     """A panel turned to face the room, presented in its logical orientation.
 
-    A panel is wired in whatever orientation the frame it lives in demands,
+    A panel is wired in whatever orientation the frame it is mounted in demands,
     and everything above this — the renderer, the sink, the self-test — should
     only ever have to think in the orientation someone reads it in. So the
     turn happens once, here, rather than at each of them.
@@ -242,17 +249,34 @@ class RotatedDisplay(Display):
         return image.rotate(self._degrees, expand=True) if self._degrees else image
 
 
+def open_panel(config: EinkConfig) -> Display | None:
+    """The configured panel, in the orientation someone reads it in; None
+    where it cannot be opened."""
+    panel = WaveshareDisplay.open(config.driver)
+    return None if panel is None else RotatedDisplay(panel, config.rotate)
+
+
 class WaveshareDisplay(Display):
     """A Waveshare e-paper panel driven through its own driver module.
 
     The drivers are Waveshare's, installed through ``waveshare-epaper``, a
     redistribution of them that an index can serve (see the ``eink`` extra).
     ``epaper.epaper`` imports one by the panel's name.
+
+    ``set_pin`` sets a pin's function and level, for parking the chip select
+    and handing it back; it answers False where no tool could.
     """
 
-    def __init__(self, epd: Any, epdconfig: Any):
+    def __init__(
+        self,
+        epd: Any,
+        epdconfig: Any,
+        *,
+        set_pin: Callable[..., bool] = _set_pin,
+    ):
         self._epd = epd
         self._epdconfig = epdconfig
+        self._set_pin = set_pin
         self.width: int = epd.width
         self.height: int = epd.height
         self._partial_armed = False
@@ -292,7 +316,7 @@ class WaveshareDisplay(Display):
         """
         if self._cs_pin is None or self._cs_parked:
             return
-        if _set_pin(self._cs_pin, "op", "dl"):
+        if self._set_pin(self._cs_pin, "op", "dl"):
             self._cs_parked = True
         else:
             self._cs_pin = None  # no tool available; stop trying
@@ -313,11 +337,26 @@ class WaveshareDisplay(Display):
             self._epdconfig.module_init()
             self._bus_open = True
         if self._cs_parked and self._cs_pin is not None:
-            _set_pin(self._cs_pin, _CS_ALT)
+            self._set_pin(self._cs_pin, _CS_ALT)
             self._cs_parked = False
 
+    def _levels(self, image: Image) -> Levels:
+        """The frame as level indices, which must be in the panel's own
+        orientation: a rotation is turned before it reaches this."""
+        if image.size != (self.width, self.height):
+            raise ValueError(
+                f"frame is {image.size[0]}x{image.size[1]}, "
+                f"panel is {self.width}x{self.height}"
+            )
+        return levels_of(image)
+
+    def _arm_partials(self) -> None:
+        """Enter partial-refresh mode, with the margin held at paper."""
+        self._epd.init_Part()
+        _white_border(self._epd)
+
     def render_full(self, image: Image) -> None:
-        levels = _levels(image, self.width, self.height)
+        levels = self._levels(image)
         self._wake_bus()
         self._epd.init()
         _white_border(self._epd)
@@ -326,26 +365,22 @@ class WaveshareDisplay(Display):
             # unclean; clear once on wake.
             self._epd.Clear()
             self._slept = False
-        # Only a frame that actually carries a midtone is worth the 4-gray
-        # waveform; a blank or bilevel one keeps the faster, calmer bilevel path.
-        if levels is not None and bool((levels % 3).any()):
+        # Only a frame containing a midtone is worth the 4-gray waveform; a
+        # blank or bilevel one keeps the faster, calmer bilevel path.
+        if bool((levels % 3).any()):
             self._render_gray(levels)
         else:
             # display_Base flashes once and registers this frame as the base for
             # subsequent partials; init_Part then arms partial-refresh mode.
-            buffer = (
-                _pack_mono(levels) if levels is not None else self._epd.getbuffer(image)
-            )
-            self._epd.display_Base(buffer)
-            self._epd.init_Part()
-            _white_border(self._epd)
+            self._epd.display_Base(_pack_mono(levels))
+            self._arm_partials()
         self._partial_armed = True
 
     def _render_gray(self, levels: Levels) -> None:
         """Draw a frame through the 4-gray waveform, then re-arm partials.
 
         A partial update refreshes the whole panel, not the addressed rows: the
-        RAM window says where the written bytes land, nothing more. What spares
+        RAM window says where the written bytes go, nothing more. What spares
         the rest of the screen is that both banks already agree there, so every
         pixel outside the bar is held at the value it is already showing.
 
@@ -355,13 +390,13 @@ class WaveshareDisplay(Display):
         (1, 1), which it lightens: the picture turns into its own negative as
         the bar ticks. So the banks are rewritten with the frame flattened to
         one bit, in the polarity the bilevel waveform expects, RAM only and
-        with no update — the panel goes on showing its grays while the
-        bookkeeping agrees with what a partial will assume it finds.
+        with no update — the panel goes on showing its grays while its banks
+        agree with what a partial will assume it finds.
 
         That leaves every gray counting as a pixel that did not change, which
         is only worth anything if not changing means not being driven; stock,
         it doesn't (see :func:`_holding_lut`), and the frame flattens to match
-        its own bookkeeping on the first tick. So the held rows of the partial
+        its own banks on the first tick. So the held rows of the partial
         waveform are zeroed too, and the two together are what keep the grays.
         """
         new, old = _pack_gray(levels)
@@ -372,8 +407,7 @@ class WaveshareDisplay(Display):
         self._epd.send_command(0x26)
         self._epd.send_data2(old)
         self._epd.TurnOnDisplay_4GRAY()
-        self._epd.init_Part()
-        _white_border(self._epd)
+        self._arm_partials()
         held = _holding_lut(self._epd)
         if held is not None:
             self._epd.Lut(held)  # after init_Part, which loads the stock one
@@ -388,10 +422,9 @@ class WaveshareDisplay(Display):
             self.render_full(image)
             return False
         y0, y1 = strip.top, strip.bottom
+        buffer = _pack_mono(self._levels(image))
         self._wake_bus()
         epd = self._epd
-        levels = _levels(image, self.width, self.height)
-        buffer = _pack_mono(levels) if levels is not None else epd.getbuffer(image)
         stride = self.width // 8
         self._address_strip(y0, y1)
         epd.send_command(0x24)  # write the strip's rows to the new-image bank
@@ -404,9 +437,9 @@ class WaveshareDisplay(Display):
 
         The driver's own display_Partial masks the RAM-address high byte with
         0x01, so any row >= 512 is misaddressed by -512 (the bar, near the
-        bottom, lands at the top). Set the window ourselves with the full high
-        byte, exactly as init() does, confined to the strip's rows. Only the
-        progress bar lives in the strip and it only grows (white->black), the
+        bottom, is drawn at the top). Set the window ourselves with the full
+        high byte, exactly as init() does, confined to the strip's rows. Only
+        the progress bar is in the strip and it only grows (white->black), the
         clean direction for the partial waveform, so no ghost accumulates.
         """
         epd = self._epd
@@ -451,15 +484,13 @@ class WaveshareDisplay(Display):
         #
         # The one path that leaves the init's own border behaviour alone. A
         # held margin (see _white_border) keeps its charge rather than being
-        # driven, which is what a frame beside it wants everywhere else and
+        # driven, which is what a frame beside it requires everywhere else and
         # what leaves it dark here: these are the only black frames the panel
         # is given, and nothing afterwards drives the margin back to paper.
         # The bilevel init follows the black-to-white row, so the margin
         # flashes with each cycle and ends where the screen does.
-        from PIL import Image
-
         self._wake_bus()
-        black = self._epd.getbuffer(Image.new("1", (self.width, self.height), 0))
+        black = bytes(self.width // 8 * self.height)  # no bit set: no paper
         self._epd.init()
         for _ in range(cycles):
             self._epd.display(black)

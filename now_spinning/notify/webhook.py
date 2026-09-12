@@ -22,6 +22,7 @@ from ..http import OwnedClient
 from ..journal import entries
 from ..playback import (
     Ending,
+    Fact,
     Lifted,
     NowPlayingSnapshot,
     PlaybackEnded,
@@ -94,23 +95,24 @@ def _play_next_object(play_next: Suggested) -> dict[str, Any]:
 
 def _ending_object(ending: Ending) -> dict[str, Any]:
     """A playback ending flattened to the wire: flags and optional objects."""
-    body: dict[str, Any] = {}
     match ending:
+        case Lifted():
+            return {}
+        case SideEnded(fact=fact):
+            return _fact_field(fact)
         case RecordEnded(fact=fact, play_next=play_next):
             # The whole record is over rather than a side, so this ending is
             # the one a receiver counts as a record played and not a flip.
-            body["record_ended"] = True
+            body: dict[str, Any] = {"record_ended": True, **_fact_field(fact)}
             if play_next is not None:
                 body["play_next"] = _play_next_object(play_next)
-        case SideEnded(fact=fact):
-            pass
-        case Lifted():
-            fact = None
-    if fact is not None:
-        # One sentence about the record, on any side ending: unlike
-        # play_next, a side about to be flipped is the one with most to say.
-        body["fact"] = asdict(fact)
-    return body
+            return body
+
+
+def _fact_field(fact: Fact | None) -> dict[str, Any]:
+    """One sentence about the record, on any side ending: unlike play_next,
+    a side about to be flipped is the one with most to say."""
+    return {} if fact is None else {"fact": asdict(fact)}
 
 
 def build_payload(
@@ -128,7 +130,7 @@ def build_payload(
 class _Delivery:
     """A body waiting to go out, and what it is about.
 
-    The kind travels beside the payload rather than being read back out of
+    The kind is stored beside the payload rather than being read back out of
     it: it is known when the body is built, and a journal record about a
     delivery that failed should not depend on parsing the thing that failed.
     """
@@ -140,8 +142,8 @@ class _Delivery:
 class WebhookSink(EventSink):
     """Background, retrying webhook poster.
 
-    Built only for an enabled config, which is the one guaranteed to carry a
-    ``url``; a disabled webhook is absent from the dispatcher rather than
+    Built only for an enabled config, which is the one guaranteed to contain
+    a ``url``; a disabled webhook is absent from the dispatcher rather than
     present and silent.
     """
 
@@ -182,8 +184,6 @@ class WebhookSink(EventSink):
             _Delivery(event.type, build_payload(event, self._previous))
         )
         self._previous = event
-
-    # -- worker ---------------------------------------------------------------
 
     async def _run(self) -> None:
         while True:

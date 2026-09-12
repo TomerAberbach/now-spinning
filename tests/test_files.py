@@ -1,4 +1,4 @@
-"""Writes that survive losing power partway through."""
+"""Writes that are intact after losing power partway through."""
 
 import json
 from pathlib import Path

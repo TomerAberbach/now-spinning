@@ -4,7 +4,6 @@ from now_spinning.audio.levels import (
     SILENCE_FLOOR_DBFS,
     NoiseFloorTracker,
     band_rms_dbfs,
-    rms_dbfs,
 )
 
 RATE = 44100
@@ -15,39 +14,31 @@ def _sine(hz: float, amplitude: int = 32767, seconds: float = 1.0) -> np.ndarray
     return (amplitude * np.sin(2 * np.pi * hz * t)).astype(np.int16)
 
 
-def test_silence_returns_floor() -> None:
-    assert rms_dbfs(np.zeros(1000, dtype=np.int16)) == SILENCE_FLOOR_DBFS
+def _broadband_dbfs(frame: np.ndarray) -> float:
+    """The plain RMS level of an int16 frame, over the whole spectrum.
+
+    What the band measurement is compared against. Nothing in the program
+    measures broadband, because rumble and warp make it read a gap as music.
+    """
+    samples = frame.reshape(-1).astype(np.float64) / 32768.0
+    return 20.0 * float(np.log10(np.sqrt(np.mean(samples**2))))
 
 
-def test_empty_frame_returns_floor() -> None:
-    assert rms_dbfs(np.zeros(0, dtype=np.int16)) == SILENCE_FLOOR_DBFS
-
-
-def test_full_scale_sine_is_near_minus_three_dbfs() -> None:
+def test_full_scale_sine_in_the_band_is_near_minus_three_dbfs() -> None:
     # A full-amplitude sine has RMS = 1/sqrt(2) ≈ -3.01 dBFS.
-    t = np.linspace(0, 1, 44100, endpoint=False)
-    sine = (32767 * np.sin(2 * np.pi * 1000 * t)).astype(np.int16)
-    assert -3.2 < rms_dbfs(sine) < -2.8
+    assert -3.2 < band_rms_dbfs(_sine(1000), RATE) < -2.8
 
 
 def test_half_scale_is_about_minus_nine_dbfs() -> None:
     # Half amplitude is ~6 dB quieter than full → ~-9 dBFS.
-    t = np.linspace(0, 1, 44100, endpoint=False)
-    sine = (16384 * np.sin(2 * np.pi * 1000 * t)).astype(np.int16)
-    assert -9.5 < rms_dbfs(sine) < -8.5
-
-
-def test_multichannel_is_flattened() -> None:
-    mono = (10000 * np.ones(1000)).astype(np.int16)
-    stereo = np.stack([mono, mono], axis=1)
-    assert abs(rms_dbfs(mono) - rms_dbfs(stereo)) < 1e-6
+    assert -9.5 < band_rms_dbfs(_sine(1000, amplitude=16384), RATE) < -8.5
 
 
 def test_band_level_matches_plain_rms_inside_the_band() -> None:
     # A tone in the middle of the band loses nothing, so the band measurement
     # is directly comparable to a plain RMS reading.
     sine = _sine(1000)
-    assert abs(band_rms_dbfs(sine, RATE) - rms_dbfs(sine)) < 0.1
+    assert abs(band_rms_dbfs(sine, RATE) - _broadband_dbfs(sine)) < 0.1
 
 
 def test_band_level_rejects_rumble_below_the_band() -> None:
@@ -68,7 +59,7 @@ def test_rumble_hides_a_quiet_passage_from_plain_rms_but_not_the_band() -> None:
     rumble = _sine(40, amplitude=20000)
     both = (quiet_music.astype(np.int32) + rumble).astype(np.int16)
 
-    assert rms_dbfs(both) - rms_dbfs(rumble) < 1.0
+    assert _broadband_dbfs(both) - _broadband_dbfs(rumble) < 1.0
     assert band_rms_dbfs(both, RATE) - band_rms_dbfs(quiet_music, RATE) < 1.0
 
 

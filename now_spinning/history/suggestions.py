@@ -16,6 +16,8 @@ from typing import Any
 from ..collection.release import Release
 from .files import SCHEMA, append, release_field, stamp
 
+KIND = "suggestion"
+
 
 def write(
     directory: Path,
@@ -29,7 +31,7 @@ def write(
         directory,
         {
             "v": SCHEMA,
-            "kind": "suggestion",
+            "kind": KIND,
             "started_at": stamp(at),
             "release": _named(suggested),
             "after": _named(after),

@@ -1,8 +1,9 @@
 """Configuration loading and validation.
 
-Non-secret settings live in ``config.toml`` (sections ``[audio]``,
+Non-secret settings are stored in ``config.toml`` (sections ``[audio]``,
 ``[identify]``, ``[discogs]``, ``[webhook]``, ``[turntable]``, ``[eink]``,
-``[journal]``, ``[history]``). Secrets come from the environment or the
+``[journal]``, ``[history]``, ``[recommend]``, ``[facts]``). Secrets come
+from the environment or the
 ``.env`` beside it
 (``ACR_ACCESS_KEY``, ``ACR_ACCESS_SECRET``, ``ACR_HOST``, ``DISCOGS_TOKEN``),
 which is also where the identification service is named at all. Everything is
@@ -29,7 +30,7 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -55,14 +56,14 @@ class AudioConfig(BaseModel):
     channels: int = Field(default=2, gt=0)
     block_ms: int = Field(default=100, gt=0)  # analysis block pulled from the ring
     clip_s: float = Field(default=12.0, gt=0)  # clip length handed to the identifier
-    ring_s: float = 20.0  # ring buffer capacity (must exceed clip_s)
+    ring_s: float = Field(default=20.0, gt=0)  # ring buffer capacity
 
     @field_validator("ring_s")
     @classmethod
     def ring_must_hold_a_clip(cls, value: float, info: ValidationInfo) -> float:
         clip = info.data.get("clip_s", 0.0)
-        if value < clip:
-            raise ValueError("ring_s must be >= clip_s")
+        if value <= clip:
+            raise ValueError("ring_s must be > clip_s")
         return value
 
 
@@ -70,7 +71,7 @@ class TurntableConfig(BaseModel):
     # Level bounds in dBFS (negative; closer to 0 is louder), measured over the
     # music band (see audio/levels.py), not broadband. Rumble and warp sit
     # below that band and hold a broadband level up through gaps, so broadband
-    # numbers cannot be carried over — every one here is 20-30 dB lower than
+    # numbers cannot be reused: every one here is 20-30 dB lower than
     # its broadband equivalent.
     max_quiet_dbfs: float = -80.0  # at most this loud is "quiet"
     min_music_dbfs: float = -44.0  # at least this loud is "music"
@@ -82,7 +83,7 @@ class TurntableConfig(BaseModel):
     noise_floor_margin_db: float = 6.0  # quiet-but-above-floor => surface noise
 
     # Timing bounds, in seconds. A `min_` is how much of something it takes to
-    # believe a state; a `max_` is how much of it the state can survive.
+    # believe a state; a `max_` is how much of it the state tolerates.
     min_needle_down_signal_s: float = 0.5  # sustained signal, music or not
     min_playing_music_s: float = 1.5  # sustained music before declaring "playing"
     # Music-level peaks at most this far apart still count as one continuous
@@ -229,10 +230,10 @@ class EinkConfig(BaseModel):
     # mono HAT. Imported lazily; a missing driver disables the display rather
     # than crashing.
     driver: str = "epd13in3k"
-    rotate: int = 0  # quarter turn applied to the rendered frame
+    rotate: Literal[0, 90, 180, 270] = 0  # quarter turn applied to the rendered frame
     # Render text antialiased into the panel's four gray levels rather than
     # bilevel. At 88 PPI a bilevel grid quantizes a serif's hairlines to one
-    # pixel or none, which reads as uneven stroke weight; four levels carry the
+    # pixel or none, which reads as uneven stroke weight; four levels show the
     # partial coverage instead. Full refreshes go through the 4-gray waveform,
     # which is slower and flashes more; the progress bar's band stays bilevel so
     # it keeps its flash-free partial refresh.
@@ -241,13 +242,6 @@ class EinkConfig(BaseModel):
     # progress bar; a long track ticks more slowly, so its ticks fit the panel's
     # partial budget. 0 leaves the bar at its offset when the event arrived.
     min_progress_refresh_s: float = Field(default=30.0, ge=0)
-
-    @field_validator("rotate")
-    @classmethod
-    def rotate_is_quarter_turn(cls, value: int) -> int:
-        if value not in (0, 90, 180, 270):
-            raise ValueError("rotate must be one of 0, 90, 180, 270")
-        return value
 
 
 class HistoryConfig(BaseModel):
@@ -290,12 +284,25 @@ class FactsConfig(BaseModel):
     # Where the turntable is, which is what a distance is measured to. Not a
     # feature to turn on: unset means the distance is unknown rather than
     # unwanted, and a fact that would have named one names the plant
-    # instead. Both must be set for either to count.
+    # instead.
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     # Where the places looked up so far are kept. Resolved against the
     # config file's own directory, like every other path here.
     places_cache: Path = Path("places_cache.json")
+
+    @model_validator(mode="after")
+    def location_is_both_coordinates_or_neither(self) -> FactsConfig:
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be set together")
+        return self
+
+    @property
+    def location(self) -> tuple[float, float] | None:
+        """Where the turntable is, or None where nobody said."""
+        if self.latitude is None or self.longitude is None:
+            return None
+        return (self.latitude, self.longitude)
 
 
 class JournalConfig(BaseModel):

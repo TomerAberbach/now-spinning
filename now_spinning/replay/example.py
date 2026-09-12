@@ -19,34 +19,58 @@ journal package imports nothing of ours, and a ``Release`` is ours.
 from __future__ import annotations
 
 import logging
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from ..collection.release import Release, as_entry, from_entry
+from ..collection.release import Release, as_entry, release_of
 from ..journal.entries import CollectionRelease, Entry, Levels, detail, track_label
 from ..journal.reader import Span, lines, trace
 from ..journal.writer import dumps, line
 
 
+class Anchor(StrEnum):
+    """Where a track start's time came from.
+
+    Written to the example as its value, so an example reads the same
+    whether it was written before or after the anchors were named.
+    """
+
+    # An identification named this track and measured how far into it the
+    # needle was. Time and identity both measured.
+    FINGERPRINT = "fingerprint"
+    # The audio was fingerprinted but given a title the tracklist lacks,
+    # which is what a hidden or untitled track looks like. Time measured,
+    # identity from the tracklist order.
+    MISMATCH = "mismatch"
+    # The moment music rose out of the gap before it. Time measured,
+    # identity from the tracklist order.
+    BOUNDARY = "boundary"
+    # Tracklist durations run out from the last placed track. A guess, left
+    # only where the session measured nothing.
+    EXTRAPOLATED = "extrapolated"
+    # Someone listened and corrected it.
+    MANUAL = "manual"
+    # Copied from an example built before anchors were recorded.
+    LEGACY = "legacy"
+
+    @property
+    def reviewed(self) -> bool:
+        """Whether a person is answerable for the start. A re-export's guess
+        must never overwrite one, however the guess was arrived at."""
+        return self in (Anchor.MANUAL, Anchor.LEGACY)
+
+    @property
+    def fingerprinted(self) -> bool:
+        """Whether a fingerprint measured the start itself, rather than the
+        tracklist order or the durations working it out around one."""
+        return self in (Anchor.FINGERPRINT, Anchor.MISMATCH)
+
+
 @dataclass(frozen=True)
 class TruthTrackStart(Entry):
     """What was actually playing, from its ``t``.
-
-    ``anchor`` records where the time came from:
-
-    - ``fingerprint``: an identification named this track and measured how
-      far into it the needle was. Time and identity both measured.
-    - ``mismatch``: the audio was fingerprinted but given a title the
-      tracklist lacks, which is what a hidden or untitled track looks like.
-      Time measured, identity from the tracklist order.
-    - ``boundary``: the moment music rose out of the gap before it. Time
-      measured, identity from the tracklist order.
-    - ``extrapolated``: tracklist durations run out from the last placed
-      track. A guess, left only where the session measured nothing.
-    - ``manual``: someone listened and corrected it.
-    - ``legacy``: carried over from examples built before anchors were
-      recorded.
 
     Only a fingerprint's own measurement may overwrite a reviewed start on
     re-export; nothing worked out around it does.
@@ -55,7 +79,11 @@ class TruthTrackStart(Entry):
     kind = "truth.track_start"
     level = logging.DEBUG
     position: str
-    anchor: str = "manual"
+    anchor: Anchor = Anchor.MANUAL
+
+    def __post_init__(self) -> None:
+        # A parsed line holds the value as a string.
+        object.__setattr__(self, "anchor", Anchor(self.anchor))
 
     def message(self) -> str:
         return f"Truth: {self.position} starts here" + detail(anchor=self.anchor)
@@ -90,7 +118,7 @@ class TruthIdentification(Entry):
 
     @classmethod
     def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
-        # Examples written before the confidence rename carry "score".
+        # Examples written before the confidence rename contain "score".
         if "confidence" in raw or "score" not in raw:
             return raw
         return {**raw, "confidence": raw["score"]}
@@ -109,7 +137,7 @@ class TruthNoiseFloor(Entry):
     """The noise floor the session had learned when the trace begins.
 
     A journal opens on a needle drop, so the idle the floor was learned over
-    is in the file before it, and the trace an example carries starts with
+    is in the file before it, and the trace an example holds starts with
     music. A replay left to learn its own floor holds the unlearned default
     through the first side, and reads that side's groove-quiet gaps as the
     needle being lifted.
@@ -123,11 +151,25 @@ class TruthNoiseFloor(Entry):
         return "Truth: the noise floor stood here" + detail(dbfs=round(self.dbfs, 1))
 
 
-def playing_at(
-    track_starts: list[tuple[float, str]], t: float
-) -> tuple[float, str] | None:
-    """The track playing at ``t`` and when it started, or None before the first
-    one.
+@dataclass(frozen=True)
+class TrackStart:
+    """When a track began, and what the time rests on.
+
+    A start written by hand is a reviewed one, which is what the default
+    anchor records.
+    """
+
+    t: float
+    position: str
+    anchor: Anchor = Anchor.MANUAL
+
+
+def by_t(start: TrackStart) -> float:
+    return start.t
+
+
+def playing_at(track_starts: list[TrackStart], t: float) -> TrackStart | None:
+    """The track playing at ``t``, or None before the first one.
 
     Takes the starts rather than a whole :class:`Example`, so the export that
     is still assembling them can file the identifier's answers against what
@@ -135,9 +177,9 @@ def playing_at(
     ask the same question.
     """
     playing = None
-    for start, position in track_starts:
-        if t >= start:
-            playing = (start, position)
+    for start in track_starts:
+        if t >= start.t:
+            playing = start
     return playing
 
 
@@ -148,9 +190,8 @@ class Example:
     release: Release
     block_ms: int
     levels: list[float]
-    # (start seconds, position), in order.
-    track_starts: list[tuple[float, str]]
-    anchors: dict[str, str] = field(default_factory=dict)
+    # In order of when each track began.
+    track_starts: list[TrackStart]
     # Every answer the identifier gave, each at the moment it gave it.
     identifications: list[tuple[float, TruthIdentification]] = field(
         default_factory=list
@@ -172,9 +213,9 @@ def write(
     """Write an example, in journal order.
 
     Entries are emitted in ``t`` order so the file reads like the session it
-    came from: the truth markers land among the level trace at the moments
+    came from: the truth markers are placed among the level trace at the moments
     they describe. A ``levels`` entry is stamped with its first block's
-    ``t``, which is what ``load`` lays it out from. ``header`` carries
+    ``t``, which is what ``load`` lays it out from. ``header`` holds
     entries copied verbatim out of the source journal (``session.started``),
     which converted examples lack because nothing recorded them.
     """
@@ -195,13 +236,8 @@ def write(
 
     # Truth markers interleave with the level trace they describe.
     truth: list[tuple[float, Entry]] = [
-        (
-            start_t,
-            TruthTrackStart(
-                position=position, anchor=example.anchors.get(position, "manual")
-            ),
-        )
-        for start_t, position in example.track_starts
+        (start.t, TruthTrackStart(position=start.position, anchor=start.anchor))
+        for start in example.track_starts
     ]
     truth += list(example.identifications)
     truth.sort(key=lambda pair: pair[0])
@@ -222,17 +258,11 @@ def write(
     Path(path).write_text("\n".join(dumps(line) for line in lines) + "\n")
 
 
-def release_of(entry: CollectionRelease) -> Release:
-    """The release a ``collection.release`` entry describes."""
-    return from_entry(asdict(entry))
-
-
 def load(path: str | Path) -> Example:
     """Read an ``examples/<name>/data.jsonl``."""
     release = None
     spans: list[Span] = []
-    track_starts: list[tuple[float, str]] = []
-    anchors: dict[str, str] = {}
+    track_starts: list[TrackStart] = []
     reports: list[tuple[float, TruthIdentification]] = []
     noise_floor_dbfs: float | None = None
 
@@ -243,8 +273,7 @@ def load(path: str | Path) -> Example:
             case Levels(block_ms=block_ms, dbfs=dbfs):
                 spans.append(Span(read.t, block_ms, dbfs))
             case TruthTrackStart(position=position, anchor=anchor):
-                track_starts.append((read.t, position))
-                anchors[position] = anchor
+                track_starts.append(TrackStart(read.t, position, anchor))
             case TruthNoiseFloor(dbfs=dbfs):
                 noise_floor_dbfs = dbfs
             case TruthIdentification() as entry:
@@ -259,8 +288,7 @@ def load(path: str | Path) -> Example:
         release=release,
         block_ms=block_ms,
         levels=levels,
-        track_starts=sorted(track_starts),
-        anchors=anchors,
+        track_starts=sorted(track_starts, key=by_t),
         identifications=sorted(reports, key=lambda pair: pair[0]),
         noise_floor_dbfs=noise_floor_dbfs,
     )

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
@@ -62,13 +62,20 @@ class FakeSink(EventSink):
     """Captures dispatched events, whole and as (type, now_playing) pairs."""
 
     def __init__(self) -> None:
-        self.sent: list[tuple[str, NowPlayingSnapshot | None]] = []
         self.received: list[PlaybackEvent] = []
 
     async def handle(self, event: PlaybackEvent) -> None:
-        now_playing = event.now_playing if isinstance(event, TrackIdentified) else None
-        self.sent.append((event.type, now_playing))
         self.received.append(event)
+
+    @property
+    def sent(self) -> list[tuple[str, NowPlayingSnapshot | None]]:
+        return [
+            (
+                event.type,
+                event.now_playing if isinstance(event, TrackIdentified) else None,
+            )
+            for event in self.received
+        ]
 
 
 def clip_of(wav: bytes = b"wav") -> Clip:
@@ -186,11 +193,9 @@ class ClipLoggingSource(FakeSource):
         return super().read_seconds(seconds)
 
 
-class SilentSource(AudioSource):
-    """A source whose audio is all silence; ``stalled`` is the test's lever."""
-
-    sample_rate = 44100
-    channels = 2
+class SilentSource(FakeSource):
+    """A source whose ``stalled`` is the test's lever, and which records
+    being stopped."""
 
     def __init__(self, *, stalled: bool):
         self._stalled = stalled
@@ -200,17 +205,8 @@ class SilentSource(AudioSource):
     def stalled(self) -> bool:
         return self._stalled
 
-    def start(self) -> None:
-        pass
-
     def stop(self) -> None:
         self.stopped = True
-
-    def read_latest(self, frames: int) -> Pcm:
-        return np.zeros((frames, self.channels), dtype=np.int16)
-
-    def read_seconds(self, seconds: float) -> Pcm:
-        return np.zeros((10, self.channels), dtype=np.int16)
 
 
 class ScriptedMachine(Turntable):
@@ -334,12 +330,18 @@ class FakeCollection(InMemoryCollection):
     off-loop write is covered where it lives, in test_durations.py.
     """
 
-    def __init__(self, match: Match | None, durations: DurationCache | None = None):
+    def __init__(
+        self,
+        match: Match | None,
+        durations: DurationCache | None = None,
+        *,
+        accepts_requests: bool = True,
+    ):
         super().__init__([])
         self.answer: Matches = () if match is None else (match,)
         self._durations = durations
         self.requests = 0
-        self._accepts_requests = True
+        self._accepts_requests = accepts_requests
         self._generation = 0
 
     @property
@@ -381,7 +383,7 @@ class AlbumUnderTest:
     source: AudioSource
     events: EventDispatcher
     sink: FakeSink
-    config: Config = field(default_factory=Config)
+    config: Config
 
 
 def album(

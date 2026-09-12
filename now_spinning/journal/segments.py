@@ -10,18 +10,18 @@ The boundary is idle, but it cannot be drawn there. Playing side B after side
 A crosses idle exactly like putting a different record on, and the two are
 told apart only by what plays next, which takes an identification to learn.
 So a needle drop *holds* the journal (:meth:`Journal.hold`) and the
-identification settles where the held entries land: the same file when the
+identification settles where the held entries are written: the same file when the
 side follows the one before it on the same record, a new one for anything
 else — a different record, a side out of order, or nothing identified at all.
 
 A side put on again is told from one resumed by where in it the needle
-landed. Coming back to the track the file had reached, or a later one, is a
-lift and a re-drop. Landing earlier is the side being played again, which is
+dropped. Coming back to the track the file had reached, or a later one, is a
+lift and a re-drop. Dropping earlier is the side being played again, which is
 the next playthrough and so the next file.
 
 Files are named ``<timestamp>-<artist>-<title>.jsonl``. The timestamp leads so
 that lexical order stays chronological for :func:`prune`, and a file whose
-record is not yet known carries the timestamp alone until the first
+record is not yet known is named by the timestamp alone until the first
 identification renames it.
 
 A :class:`~.writer.Journal` is what the entries go through; the names, the
@@ -79,9 +79,13 @@ def slug(text: str) -> str:
     return lowered.strip("-")[:_SLUG_MAX].strip("-")
 
 
+def slug_or_id(text: str, release_id: int) -> str:
+    """``slug(text)``, or the release id where the slug comes out empty."""
+    return slug(text) or f"release-{release_id}"
+
+
 def _record_slug(record: NamedRecord) -> str:
-    """A record's slug, or its release id where the slug comes out empty."""
-    return slug(f"{record.artist} {record.title}") or f"release-{record.release_id}"
+    return slug_or_id(f"{record.artist} {record.title}", record.release_id)
 
 
 def named(path: Path) -> bool:
@@ -137,8 +141,57 @@ class _Split:
     reason: str
 
 
-# Where a needle drop's entries land, and what to record as the cause.
+# Where a needle drop's entries are written, and what to record as the cause.
 _Placement = _Continue | _Split
+
+
+@dataclass(frozen=True)
+class _Empty:
+    """Nothing has been identified into the open file yet, so it is the next
+    record's file."""
+
+
+@dataclass(frozen=True)
+class _Unnamed:
+    """A side played into the open file without ever being identified, so
+    the file is spoken for even though no release claims it."""
+
+
+@dataclass(frozen=True)
+class _Record:
+    """The record the open file holds, the last side of it played, and how
+    far into that side the file has got, so a re-drop is told from the side
+    being played again."""
+
+    release_id: int
+    side: str
+    track_index: int
+
+
+# What the open file holds.
+_Holding = _Empty | _Unnamed | _Record
+
+
+def _placed_against(held: _Record, playing: NamedRecord) -> _Placement:
+    """Where a needle drop belongs against the record the file already holds."""
+    if held.release_id != playing.release_id:
+        return _Split("different_record")
+    step = _side_step(held.side, playing.side)
+    if step == 0:
+        if playing.track_index < held.track_index:
+            # Behind where this file's side had got to: the side is being
+            # played again, and a playthrough is what a file holds.
+            return _Split("restarted")
+        # The needle came back to the side it left, at or past where it
+        # left off: a lift long enough to settle to idle, not a new record.
+        return _Continue("same_side")
+    if step == 1:
+        return _Continue("next_side")
+    # Some other side of the record this file already holds: side A after
+    # side B, or a jump over a side. The record is the same one, so saying
+    # it changed would send a reader of the journal looking for a record
+    # that never went on.
+    return _Split("out_of_order")
 
 
 class JournalSegmenter:
@@ -162,15 +215,7 @@ class JournalSegmenter:
         self._config = config
         self._wav = wav
         self._wall_clock = wall_clock
-        # The record the open file holds, and the last side of it played.
-        self._release_id: int | None = None
-        self._side: str | None = None
-        # How far into the side this file has got, so a re-drop is told from
-        # the side being played again.
-        self._track_index: int | None = None
-        # A side played into the open file without ever being identified, so
-        # the file is spoken for even though no release claims it.
-        self._holds_unnamed = False
+        self._holds: _Holding = _Empty()
         # Whether a hold is open, as against writing straight through.
         self._holding = False
         # The file the entries are going to. Every one of them is named here.
@@ -207,10 +252,7 @@ class JournalSegmenter:
                             reason=reason, side=playing.side or None
                         )
                     )
-        self._release_id = playing.release_id
-        self._side = playing.side
-        self._track_index = playing.track_index
-        self._holds_unnamed = False
+        self._holds = _Record(playing.release_id, playing.side, playing.track_index)
         if self._current is not None and not named(self._current):
             self._name_for(playing)
 
@@ -246,33 +288,13 @@ class JournalSegmenter:
 
     def _verdict(self, playing: NamedRecord) -> _Placement:
         """Where a needle drop's held entries belong, and why."""
-        if self._release_id is None:
-            # Nothing has been identified into this file yet, so it is this
-            # record's file — unless a side nobody could name already has it.
-            if self._holds_unnamed:
+        match self._holds:
+            case _Empty():
+                return _Continue("first_record")
+            case _Unnamed():
                 return _Split("different_record")
-            return _Continue("first_record")
-        if self._release_id != playing.release_id:
-            return _Split("different_record")
-        step = _side_step(self._side or "", playing.side)
-        if step == 0:
-            if (
-                self._track_index is not None
-                and playing.track_index < self._track_index
-            ):
-                # Behind where this file's side had got to: the side is being
-                # played again, and a playthrough is what a file holds.
-                return _Split("restarted")
-            # The needle came back to the side it left, at or past where it
-            # left off: a lift long enough to settle to idle, not a new record.
-            return _Continue("same_side")
-        if step == 1:
-            return _Continue("next_side")
-        # Some other side of the record this file already holds: side A after
-        # side B, or a jump over a side. The record is the same one, so saying
-        # it changed would send a reader of the journal looking for a record
-        # that never went on.
-        return _Split("out_of_order")
+            case _Record() as held:
+                return _placed_against(held, playing)
 
     def _split(self, playing: NamedRecord | None = None, *, reason: str) -> None:
         prune(self._directory, self._keep - 1)
@@ -284,10 +306,7 @@ class JournalSegmenter:
             last=entries.JournalSplit(path=path.name, reason=reason),
             first=self._header(at, previous=previous.name if previous else None),
         )
-        self._release_id = None
-        self._side = None
-        self._track_index = None
-        self._holds_unnamed = playing is None
+        self._holds = _Unnamed() if playing is None else _Empty()
 
     def _name_for(self, playing: NamedRecord) -> None:
         path = self._current

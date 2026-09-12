@@ -12,7 +12,7 @@ it still answer the sessions that already worked?
 The releases come from the collection cache (the config's by default, or one
 named with --collection); the answers come from the journal. Each is matched
 and weighed exactly as a session weighs it, and printed with the verdict and
-the readings that survived. A journal carries the tracklists it played against
+the readings that remained. A journal contains the tracklists it played against
 too, so a session whose record is no longer in the cache still replays.
 
 This is not the example replay. That drives the whole pipeline over a recorded
@@ -25,16 +25,15 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from dataclasses import asdict
 from pathlib import Path
 
 from now_spinning.analyze.acceptance import Accepted, NotInCollection, verdict_for
 from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.analyze.resolve import best_resolution
-from now_spinning.analyze.scheduler import IdentifyAnswer
+from now_spinning.analyze.scheduler import Recognized
 from now_spinning.collection.cache import read_cache
 from now_spinning.collection.collection import InMemoryCollection
-from now_spinning.collection.release import Release, from_entry
+from now_spinning.collection.release import Release, release_of
 from now_spinning.config import Config, load_config
 from now_spinning.identify.acrcloud import parse_response
 from now_spinning.journal.entries import (
@@ -51,7 +50,7 @@ def _releases_from_journal(entries: list[Line]) -> list[Release]:
     seen: dict[int, Release] = {}
     for line in entries:
         if isinstance(line.entry, CollectionRelease):
-            release = from_entry(asdict(line.entry))
+            release = release_of(line.entry)
             seen[release.discogs_id] = release
     return list(seen.values())
 
@@ -107,7 +106,7 @@ def main() -> int:
     collection = InMemoryCollection(releases)
     print(f"{len(releases)} releases, {len(entries)} journal entries")
     if not any(track.artists for r in releases for track in r.tracks):
-        # A journal written before track credits were fetched carries none, so
+        # A journal written before track credits were fetched contains none, so
         # the credit veto has only the release credit to go on and drops weak
         # matches the session itself accepted. Say so rather than let the
         # replay read as a regression.
@@ -133,7 +132,7 @@ def main() -> int:
                 seed = None
                 continue
             case IdentifyResponse(raw=raw):
-                candidates = parse_response(raw or {})
+                candidates = parse_response(raw)
             case _:
                 continue
         t = line.t
@@ -150,11 +149,11 @@ def main() -> int:
         if resolved is None:
             print(f"{head} -> no collection match")
             continue
-        ident, resolved_readings = resolved.identification, resolved.resolved
+        ident, readings = resolved.identification, resolved.readings
         verdict = verdict_for(
-            IdentifyAnswer(
+            Recognized(
                 ident=ident,
-                resolved=resolved_readings,
+                readings=readings,
                 candidates=candidates,
                 attempt=0,
                 captured_at=0.0,
@@ -163,8 +162,8 @@ def main() -> int:
             config=config.identify,
             playhead=_seeded_playhead(seed, releases),
         )
-        readings = " | ".join(
-            f"{m.release.title[:24]} {m.track.position}" for m in resolved_readings.all
+        listed = " | ".join(
+            f"{m.release.title[:24]} {m.track.position}" for m in readings.all
         )
         name = (
             "ACCEPTED"
@@ -173,7 +172,7 @@ def main() -> int:
             if isinstance(verdict, NotInCollection)
             else "REJECTED"
         )
-        print(f"{head} -> {name:9} {readings}")
+        print(f"{head} -> {name:9} {listed}")
     return 0
 
 

@@ -29,31 +29,6 @@ MONO_BOLD = "JetBrainsMono-Bold.ttf"  # artist
 # by the screen that draws them instead of being snapped to the scale.
 _SPACE = (0.0, 0.013, 0.026, 0.039, 0.052, 0.065, 0.078, 0.091, 0.104)
 
-# Sizes the title steps down through until it fits, largest first: a tenth off
-# at every step. A scale rather than a fitted size, so titles across a session
-# share a few deliberate sizes instead of each landing on its own; a tenth is
-# the coarsest step that still lands a stepped-down title near the full width
-# of its column rather than short of it. The smallest stays above the album
-# line below it (0.066): a title set smaller than its own album inverts the
-# hierarchy, and by then a couple of elided words cost less than that.
-TITLE_SIZES = (0.155, 0.140, 0.126, 0.113, 0.102, 0.092, 0.082)
-
-# The single-line fields step down their own short scales, largest first, and
-# are elided only past the smallest size. Each scale's smallest stays clear of
-# the line under it in the hierarchy, so shrinking to fit never reorders the three.
-ARTIST_SIZES = (0.045, 0.040, 0.035)
-ALBUM_SIZES = (0.066, 0.058, 0.050)
-NEXT_SIZES = (0.058, 0.051, 0.045)
-
-# The artist's letter-spacing, as a fraction of its size, so a stepped-down
-# artist keeps the same texture rather than looking more loosely spaced as it
-# shrinks.
-ARTIST_TRACKING = 0.1
-
-# Artist and album wrap once the whole scale has been tried on one line. A
-# second line is room taken from the title, so they get no more than the two.
-PAIR_MAX_LINES = 2
-
 # How short balancing may leave the first line, against the longest line it
 # produced. Evening out three words of similar length only picks which of two
 # lopsided splits to take, and it decides that on a few percent of width; below
@@ -61,17 +36,13 @@ PAIR_MAX_LINES = 2
 # than as a rag, and the greedy split is the better-looking of the two.
 BALANCE_MIN_FIRST_LINE = 2 / 3
 
-# A status screen's "last played" line wraps, but only so far: past this the
-# rest is elided, so a long title can't crowd out the headline above it.
-LAST_PLAYED_MAX_LINES = 3
-
 
 def shaping_available() -> bool:
     """Whether Raqm — HarfBuzz shaping plus FriBiDi — is loadable.
 
     Pillow's wheels compile Raqm in but load FriBiDi at runtime, and quietly
     fall back to an unshaped layout when it isn't found. The two disagree: the
-    bundled serif faces carry their kerning in ``GPOS``, which only the shaped
+    bundled serif faces store their kerning in ``GPOS``, which only the shaped
     layout reads, so the same string measures wider unshaped and wraps, steps
     down a size, or elides where it otherwise wouldn't. Nothing here can tell
     the two apart after the fact, so what's set is worth checking up front.
@@ -89,8 +60,6 @@ class Typesetter:
         self.height = height
         self._fonts: dict[tuple[str, int], FreeTypeFont] = {}
 
-    # -- fonts ----------------------------------------------------------------
-
     def font(self, name: str, fraction: float) -> FreeTypeFont:
         px = max(10, round(self.height * fraction))
         cached = self._fonts.get((name, px))
@@ -107,8 +76,6 @@ class Typesetter:
             font = cast("FreeTypeFont", ImageFont.load_default(px))
         self._fonts[(name, px)] = font
         return font
-
-    # -- metrics --------------------------------------------------------------
 
     def text_h(self, font: FreeTypeFont) -> int:
         bbox = font.getbbox("AgÉ")
@@ -128,6 +95,11 @@ class Typesetter:
         """A step on the spacing scale, in pixels."""
         return round(self.height * _SPACE[step])
 
+    @property
+    def margin(self) -> int:
+        """The margin every screen keeps at the panel's sides."""
+        return self.sp(8)
+
     def band_center(self, font: FreeTypeFont, sample: str) -> float:
         """Vertical center of a sample glyph's band, relative to the draw origin."""
         _, top, _, bottom = font.getbbox(sample)
@@ -146,25 +118,29 @@ class Typesetter:
         """
         return y + self.band_center(ref_font, "x") - self.band_center(font, "H")
 
-    def title_h(self, lines: list[str], font: FreeTypeFont) -> int:
-        """Height of a wrapped title, down to a full descender on its last line.
+    def descender(self, font: FreeTypeFont) -> int:
+        """How far a full descender hangs below the line box.
+
+        The leading is tighter than the font's full extent, so a descender
+        falls past its notional line box by this much.
+        """
+        return round(font.getbbox("Hg")[3]) - self.line_height(font)
+
+    def h_to_descender(self, lines: list[str], font: FreeTypeFont) -> int:
+        """Height of wrapped lines, down to a full descender on the last.
 
         A fixed sample, not the last line's own ink: the space below a title is
-        the same whether or not it happens to end in a descender, which simply
-        hangs into that space. Measuring the actual string instead would drop
-        the artist 20-odd pixels on "One Night" but not on "Slow Burn". The
-        leading is tighter than the font's full extent, so the descender does
-        fall past its notional line box — hence measuring past it here.
+        the same whether or not it happens to end in a descender, which hangs
+        into that space. Measuring the actual string instead would drop the
+        artist 20-odd pixels on "One Night" but not on "Slow Burn".
         """
         if not lines:
             return 0
-        return round(self.line_height(font) * (len(lines) - 1) + font.getbbox("Hg")[3])
+        return self.line_height(font) * len(lines) + self.descender(font)
 
     def block_h(self, lines: list[str], font: FreeTypeFont) -> int:
         """Height of wrapped body text, from its cap line to its last descender."""
         return self.line_height(font) * (len(lines) - 1) + self.text_h(font)
-
-    # -- drawing and measuring text -------------------------------------------
 
     def tracked(
         self,
@@ -196,8 +172,6 @@ class Typesetter:
         if not spacing:
             return draw.textlength(text, font=font)
         return self.tracked_w(draw, text, font, spacing)
-
-    # -- wrapping and fitting -------------------------------------------------
 
     def wrap(
         self,
@@ -256,9 +230,9 @@ class Typesetter:
     ) -> list[str]:
         """Break into lines, each taking as many words as it can hold.
 
-        The gaps between words are carried through as written rather than
-        normalized, so a line that pads a separator wider than a single space
-        keeps that padding.
+        The gaps between words are kept as written rather than normalized, so
+        a line that pads a separator wider than a single space keeps that
+        padding.
         """
         words = re.split(r"(\s+)", text.strip())
         lines: list[str] = []
@@ -288,9 +262,15 @@ class Typesetter:
         return text.rstrip() + "…"
 
     def fit_title(
-        self, draw: ImageDraw, text: str, max_w: float, max_h: float
+        self,
+        draw: ImageDraw,
+        text: str,
+        name: str,
+        sizes: Sequence[float],
+        max_w: float,
+        max_h: float,
     ) -> tuple[list[str], FreeTypeFont]:
-        """Wrap the title, shrinking the font until it fits ``(max_w, max_h)``.
+        """Wrap the title, stepping down ``sizes`` until it fits ``(max_w, max_h)``.
 
         A title one step down the scale that comes out whole on a single line
         beats a wrapped one at the size above it: the step is a size the eye
@@ -300,33 +280,49 @@ class Typesetter:
         was refused has no good break to weigh against the size, so it may go
         as far down the scale as it takes to come out on one line.
         """
-        lines: list[str] = []
-        font = self.font(SERIF_DISPLAY, TITLE_SIZES[0])
-        for i, fraction in enumerate(TITLE_SIZES):
-            font = self.font(SERIF_DISPLAY, fraction)
+        for i, fraction in enumerate(sizes):
+            font = self.font(name, fraction)
             lines, balanced = self._wrap_balanced(draw, text, font, max_w)
-            if self.title_h(lines, font) <= max_h:
+            if self.h_to_descender(lines, font) <= max_h:
                 if len(lines) > 1:
-                    steps = 1 if balanced else len(TITLE_SIZES)
-                    whole = self._single_line_below(draw, text, max_w, i, steps)
+                    steps = 1 if balanced else len(sizes)
+                    whole = self._single_line_below(
+                        draw, text, name, sizes[i + 1 : i + 1 + steps], max_w
+                    )
                     if whole is not None:
                         return whole
                 return lines, font
-        # Smallest tried: cap to the lines that fit; the last shows it was cut.
-        line_h = self.line_height(font)
-        keep = max(1, int(max_h // line_h))
+        return self._cut_title(draw, text, self.font(name, sizes[-1]), max_w, max_h)
+
+    def _cut_title(
+        self,
+        draw: ImageDraw,
+        text: str,
+        font: FreeTypeFont,
+        max_w: float,
+        max_h: float,
+    ) -> tuple[list[str], FreeTypeFont]:
+        """The title at ``font``, capped to the lines that fit; the last shows
+        it was cut."""
+        lines = self.wrap(draw, text, font, max_w)
+        keep = max(1, int(max_h // self.line_height(font)))
         if len(lines) > keep:
             lines = lines[:keep]
             lines[-1] = self.truncate(draw, lines[-1], font, max_w)
         return lines, font
 
     def _single_line_below(
-        self, draw: ImageDraw, text: str, max_w: float, start: int, steps: int
+        self,
+        draw: ImageDraw,
+        text: str,
+        name: str,
+        sizes: Sequence[float],
+        max_w: float,
     ) -> tuple[list[str], FreeTypeFont] | None:
-        """The largest size within ``steps`` under ``start`` setting ``text``
-        whole on one line, if any size does."""
-        for fraction in TITLE_SIZES[start + 1 : start + 1 + steps]:
-            font = self.font(SERIF_DISPLAY, fraction)
+        """The largest of ``sizes`` setting ``text`` whole on one line, if any
+        does."""
+        for fraction in sizes:
+            font = self.font(name, fraction)
             lines = self.wrap(draw, text, font, max_w)
             if len(lines) == 1:
                 return lines, font

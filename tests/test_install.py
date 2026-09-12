@@ -1,10 +1,16 @@
 """What an install from an index amounts to: a config directory and a unit."""
 
 import shlex
+import tomllib
 from pathlib import Path
 
-from now_spinning.config import load_config
+from now_spinning.config import Config, load_config
 from now_spinning.install import service_unit, write_starting_files
+
+# What the starting config sets to something other than the code's default:
+# the device is the one a Pi is wired to, the URL is an example, and the
+# `enabled` flags are the recommendation the file exists to make.
+_RECOMMENDATIONS = {"audio.device", "webhook.url"}
 
 
 def test_the_starting_files_are_written_where_the_config_was_asked_for(
@@ -35,6 +41,26 @@ def test_settings_someone_edited_are_kept(tmp_path: Path) -> None:
 
     assert written == [tmp_path / ".env"]
     assert load_config(path).journal.dir == tmp_path / "mine"
+
+
+def test_the_starting_config_repeats_the_defaults(tmp_path: Path) -> None:
+    """The template writes every setting out beside its explanation, which
+    leaves each value free to drift from the default in the code."""
+    path = tmp_path / "config.toml"
+    write_starting_files(path)
+    template = tomllib.loads(path.read_text(encoding="utf-8"))
+    defaults = Config().snapshot()
+
+    drifted = {
+        f"{section}.{name}": (value, defaults[section][name])
+        for section, settings in template.items()
+        for name, value in settings.items()
+        if name != "enabled"
+        and f"{section}.{name}" not in _RECOMMENDATIONS
+        and value != defaults[section][name]
+    }
+
+    assert drifted == {}
 
 
 def test_the_unit_names_the_config_it_was_given(tmp_path: Path) -> None:

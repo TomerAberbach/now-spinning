@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Any
 
 from ..files import as_array
+from ..journal.entries import CollectionRelease
 
 # A Discogs position is typically a side letter followed by a number ("A1",
 # "B12"), but vinyl also uses bare numbers, dotted forms ("1-1"), and CD-style
@@ -194,20 +195,41 @@ def by_id(releases: Iterable[Release], release_id: int) -> Release | None:
     return next((r for r in releases if r.discogs_id == release_id), None)
 
 
+def _track_fields(track: Track) -> dict[str, Any]:
+    """The fields of a track both codecs write."""
+    return {
+        "position": track.position,
+        "title": track.title,
+        "duration_ms": track.duration_ms,
+        "artists": list(track.artists),
+    }
+
+
+def _track_from(fields: dict[str, Any], *, credits: tuple[Credit, ...] = ()) -> Track:
+    """The track those fields describe: the inverse of :func:`_track_fields`."""
+    return Track(
+        position=fields["position"],
+        title=fields["title"],
+        duration_ms=fields["duration_ms"],
+        artists=tuple(fields.get("artists") or ()),
+        credits=credits,
+    )
+
+
 def as_entry(release: Release) -> dict[str, Any]:
     """A release as plain JSON-shaped data, tracklist and all."""
     return {
         "discogs_id": release.discogs_id,
         "artist": release.artist,
         "title": release.title,
+        # Position, side and index first, for a person scanning the file. The
+        # position key keeps its place when the fields are merged over it.
         "tracklist": tuple(
             {
                 "position": track.position,
                 "side": track.side,
                 "index": track.index,
-                "title": track.title,
-                "duration_ms": track.duration_ms,
-                "artists": list(track.artists),
+                **_track_fields(track),
             }
             for track in release.tracks
         ),
@@ -226,26 +248,22 @@ def from_entry(entry: dict[str, Any]) -> Release:
     cannot be forgotten in the other. ``side`` is read back for a human
     scanning the file; a ``Track`` derives its own.
     """
-    tracklist: list[dict[str, Any]] = list(entry["tracklist"])
     return Release(
         discogs_id=entry["discogs_id"],
         title=entry["title"],
         artist=entry["artist"],
-        tracks=tuple(
-            Track(
-                position=track["position"],
-                title=track["title"],
-                duration_ms=track["duration_ms"],
-                artists=tuple(track.get("artists") or ()),
-            )
-            for track in tracklist
-        ),
+        tracks=tuple(_track_from(track) for track in entry["tracklist"]),
         cover_image=entry.get("cover_image"),
         genres=tuple(entry.get("genres") or ()),
         styles=tuple(entry.get("styles") or ()),
         date_added=entry.get("date_added"),
         rating=entry.get("rating"),
     )
+
+
+def release_of(entry: CollectionRelease) -> Release:
+    """The release a ``collection.release`` entry describes."""
+    return from_entry(asdict(entry))
 
 
 def as_cached(release: Release) -> dict[str, Any]:
@@ -261,10 +279,7 @@ def as_cached(release: Release) -> dict[str, Any]:
         "artist": release.artist,
         "tracks": [
             {
-                "position": track.position,
-                "title": track.title,
-                "duration_ms": track.duration_ms,
-                "artists": list(track.artists),
+                **_track_fields(track),
                 "credits": [asdict(credit) for credit in track.credits],
                 "index": track.index,
                 "side": track.side,
@@ -298,13 +313,7 @@ def from_cached(data: dict[str, Any]) -> Release:
     field existed still loads rather than costing a whole collection fetch.
     """
     tracks = tuple(
-        Track(
-            position=t["position"],
-            title=t["title"],
-            duration_ms=t["duration_ms"],
-            artists=tuple(t.get("artists") or ()),
-            credits=_credits_from_cached(t.get("credits")),
-        )
+        _track_from(t, credits=_credits_from_cached(t.get("credits")))
         for t in data["tracks"]
     )
     return Release(

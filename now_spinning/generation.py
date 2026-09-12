@@ -5,18 +5,17 @@ whatever the session believes by then, which may be a different record, or the
 same record a needle drop ago. Neither is something a result can be applied to:
 a play offset measured against one track seeds the wrong place in another.
 
-So the belief carries a number, whoever offloads work stamps the value it
+So the belief is a number, whoever offloads work stamps the value it
 started under, and the answer is checked against the current one before it is
-allowed to land. The session's own layers bump it — a seed replaces what is
-playing, a playhead reset ends it — and the peers that do the offloading only
+applied. The session's own layers bump it (a seed replaces what is
+playing, a playhead reset ends it), and the peers that do the offloading only
 ever read and compare.
 
 A generation is always named by its owner: this one is the session's, and the
 collection keeps its own for its membership. Offloaded work must stamp or wait
 on the right one. Shared rather than owned by either side, for the same reason
-:mod:`now_spinning.playback` is: identification is one offloaded thing today
-and the fuzzy match behind an unrecognized record wants to be a second, and a
-counter each would drift.
+:mod:`now_spinning.playback` is: identification and the second look both
+offload, and a counter each would drift.
 """
 
 from __future__ import annotations

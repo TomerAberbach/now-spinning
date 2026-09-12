@@ -274,7 +274,7 @@ def test_a_held_screen_is_drawn_on_its_own_grace(held: Status, grace_s: float) -
     )
 
 
-def test_a_standing_screen_owes_a_blank_when_its_hold_elapses() -> None:
+def test_a_standing_screen_is_followed_by_a_blank_when_its_hold_elapses() -> None:
     state = showing(PLAY_NEXT, at=100.0)
 
     assert timers(state)[0] == Timer(

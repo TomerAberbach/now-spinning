@@ -1,24 +1,29 @@
 """Facts about the side that just played.
 
 A listener has just heard this side, so most of what is true about it is
-not worth saying. What survives is what hearing it could not tell them:
+not worth saying. What remains is what hearing it could not tell them:
 where it stands against the rest of the shelf, where else one of its songs
 turns up, and who is on it that the sleeve does not say.
 """
 
 from __future__ import annotations
 
-from .fact import Context, Group, Shape, clock, length, possessive, sides_of
-from .titles import elsewhere
-
-# Below this many records, a superlative about the shelf is a superlative
-# about almost nothing, and reads as one.
-_MIN_SHELF = 10
+from .fact import (
+    MIN_SHELF,
+    Context,
+    Group,
+    Shape,
+    clock,
+    length,
+    possessive,
+    sides_of,
+)
+from .titles import shared_with_shelf
 
 
 def longest_side(context: Context) -> str | None:
     """A2. The side just played is the longest side on the shelf."""
-    if len(context.shelf) < _MIN_SHELF:
+    if len(context.shelf) < MIN_SHELF:
         return None
     played = length(context.played)
     if played is None:
@@ -38,7 +43,7 @@ def longest_side(context: Context) -> str | None:
 
 def longest_track(context: Context) -> str | None:
     """A8. A track on the side just played is the longest on the shelf."""
-    if len(context.shelf) < _MIN_SHELF:
+    if len(context.shelf) < MIN_SHELF:
         return None
     timed = [t for t in context.played if t.duration_ms is not None]
     if not timed:
@@ -60,7 +65,7 @@ def longest_track(context: Context) -> str | None:
 
 def shared_title(context: Context) -> str | None:
     """A3. A song from the side just played is on another record here."""
-    found = elsewhere(context.played, context.others)
+    found = shared_with_shelf(context.played, context.others)
     if found is None:
         return None
     track, release = found

@@ -12,7 +12,7 @@ offline the way matching can (``scripts/recommend``).
 
 **Every record is scored, and none is excluded.** Filtering to the records
 sharing a style with what just played sounds right and is not: across the
-collection this was built against, 49 records carry 38 distinct styles at a
+collection this was built against, 49 records have 38 distinct styles at a
 median of 2 each, and 15 of those styles are on one record alone. A filter
 leaves such a record with no candidates at all, where a score leaves it with
 a worse suggestion, which is the better failure.
@@ -24,8 +24,8 @@ what has been played around this hour before. It decides nothing until the
 history has months in it, which is why it sits below everything else.
 
 **Rarity is what makes a shared tag mean anything.** Sharing Rock, which 28
-of those 49 records carry, says almost nothing; sharing Neo Soul, which 3
-carry, says a great deal. So a tag is weighted by how rare it is in the
+of those 49 records have, says almost nothing; sharing Neo Soul, which 3
+have, says a great deal. So a tag is weighted by how rare it is in the
 collection itself, and genres and styles are weighted the same way rather
 than being ranked against each other: what separates them is granularity,
 and rarity measures that directly.
@@ -50,7 +50,7 @@ from .history import History
 _HOUR_WINDOW = 3
 
 # What an unrated record is worth beside a rated one. Discogs ratings run 1
-# to 5 and about half this collection carries one, so ranking the unrated
+# to 5 and about half this collection has one, so ranking the unrated
 # last would bury half the shelf under every 1-star record. Unrated means no
 # opinion, which belongs above a record its owner rated middling and below
 # one they rated highly.
@@ -58,17 +58,43 @@ _UNRATED = 3.5
 
 
 @dataclass(frozen=True)
+class Seen:
+    """The history saw the record go on, last at ``at``."""
+
+    at: datetime
+
+
+@dataclass(frozen=True)
+class Unseen:
+    """The history has not seen the record go on since ``since``.
+
+    A record owned before the history began was played at some unknown
+    moment before then, or never, and nothing here can tell those apart. A
+    record added after it began cannot have been played before it was
+    owned. Either way ``since`` is the later of the two moments, which is
+    the most recent one still consistent with the record having played
+    while nothing was watching.
+    """
+
+    since: datetime
+
+
+@dataclass(frozen=True)
+class Undated:
+    """Nothing bounds when the record last played: no history, and no
+    record of when it came home."""
+
+
+# When a record last played, as far as anything knows.
+LastPlayed = Seen | Unseen | Undated
+
+
+@dataclass(frozen=True)
 class Suggestion:
     """One record, and what put it where it is in the ordering."""
 
     release: Release
-    # When the record was last played, as far as anything knows: a listen in
-    # the history, or the estimate below where there is none. None where
-    # nothing can be estimated at all.
-    last_played: datetime | None
-    # Whether that moment is a play the history saw, rather than the
-    # earliest it could have been played.
-    observed: bool
+    last_played: LastPlayed
     # How like the record just played this one is, by the weighted tags they
     # share. Zero for a record sharing nothing with it.
     affinity: float
@@ -110,7 +136,7 @@ def rank(
     played, so nothing else about it moves. Zero holds back nothing.
 
     ``now`` also decides what time of day it is, in whatever zone it
-    carries. What has been played around this hour before is the last thing
+    is in. What has been played around this hour before is the last thing
     to separate two records, and the only signal here that is about the
     listener rather than the records.
     """
@@ -138,13 +164,11 @@ def _suggestion(
 ) -> Suggestion:
     tags = _tags(release)
     shared = tuple(sorted(tags & against))
-    observed = history.last_played(release.discogs_id)
-    estimated = _unwatched(release, history) if observed is None else observed
+    seen = history.last_played(release.discogs_id)
     suggested = history.last_suggested(release.discogs_id)
     return Suggestion(
         release=release,
-        last_played=estimated,
-        observed=observed is not None,
+        last_played=_unwatched(release, history) if seen is None else Seen(seen),
         affinity=sum(weights[tag] for tag in shared),
         shared=shared,
         held_back=stale is not None and suggested is not None and suggested > stale,
@@ -166,17 +190,25 @@ def _order(suggestion: Suggestion, seed: str) -> tuple[object, ...]:
     the whole question is which has waited longest and it has waited for as
     long as anything is known.
     """
-    last_played = suggestion.last_played
     rating = suggestion.release.rating
     return (
         suggestion.held_back,
-        last_played is not None,
-        last_played.date() if last_played else date.min,
+        *_waited(suggestion.last_played),
         -suggestion.affinity,
         -suggestion.fits_hour,
         -(_UNRATED if rating is None else rating),
         _shuffle(suggestion.release, seed),
     )
+
+
+def _waited(last_played: LastPlayed) -> tuple[bool, date]:
+    """Undated first, then by the day: the moment a play was seen, or the
+    moment nothing has been seen since."""
+    match last_played:
+        case Undated():
+            return (False, date.min)
+        case Seen(at=at) | Unseen(since=at):
+            return (True, at.date())
 
 
 def _this_hour(
@@ -185,11 +217,11 @@ def _this_hour(
     """How often each tag turns up in what plays around this hour.
 
     Every listen within a few hours of ``now``, on any day, counted by the
-    tags of the record it was: the fraction of them carrying each tag. So a
+    tags of the record it was: the fraction of them with each tag. So a
     shelf played at random scores every tag alike and separates nothing,
     while a jazz-at-breakfast habit scores Jazz near 1 at breakfast.
 
-    Read in whatever zone ``now`` carries, because the question is about
+    Read in whatever zone ``now`` is in, because the question is about
     someone's evening rather than about UTC.
     """
     if now is None:
@@ -212,18 +244,10 @@ def _near(hour: int, of: int) -> bool:
     return min(apart, 24 - apart) <= _HOUR_WINDOW
 
 
-def _unwatched(release: Release, history: History) -> datetime | None:
-    """The earliest moment a record with no listen could have been played.
-
-    A record owned before the history began was played at some unknown
-    moment before then, or never, and nothing here can tell those apart. A
-    record added after it began cannot have been played before it was owned.
-    Either way the answer is the later of the two moments, which is the most
-    recent one that is still consistent with the record never having been
-    played while anything was watching.
-    """
+def _unwatched(release: Release, history: History) -> Unseen | Undated:
+    """Since when a record with no listen has not been seen to play."""
     known = [moment for moment in (history.began_at, release.added_at) if moment]
-    return max(known) if known else None
+    return Unseen(max(known)) if known else Undated()
 
 
 def _tags(release: Release) -> frozenset[str]:
@@ -237,10 +261,10 @@ def _tags(release: Release) -> frozenset[str]:
 
 
 def _weights(releases: Sequence[Release]) -> dict[str, float]:
-    """How much each tag says, by how few records carry it.
+    """How much each tag says, by how few records have it.
 
     The usual inverse document frequency, with the +1 so a tag every record
-    carries scores above nothing rather than exactly nothing: sharing it is
+    has scores above nothing rather than exactly nothing: sharing it is
     weak evidence, not the absence of evidence.
     """
     counts = Counter(tag for release in releases for tag in _tags(release))

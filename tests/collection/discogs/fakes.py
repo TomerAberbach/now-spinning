@@ -42,12 +42,14 @@ class FakeDiscogs:
         collections: dict[str, list[dict[str, Any]]],
         releases: dict[int, dict[str, Any]] | None = None,
         masters: dict[int, dict[str, Any]] | None = None,
+        labels: dict[int, dict[str, Any]] | None = None,
         identity: str = "tomer",
         per_page: int = 100,
     ):
         self._collections = collections
         self._releases = releases or {}
         self._masters = masters or {}
+        self._labels = labels or {}
         self._identity = identity
         self._per_page = per_page
         self.paths: list[str] = []
@@ -78,6 +80,9 @@ class FakeDiscogs:
             return httpx2.Response(
                 200, json=self._masters[int(path.removeprefix("/masters/"))]
             )
+        if path.startswith("/labels/"):
+            label = self._labels.get(int(path.removeprefix("/labels/")))
+            return httpx2.Response(404 if label is None else 200, json=label or {})
         username = path.removeprefix("/users/").split("/")[0]
         return httpx2.Response(200, json=self._page(username, request.url))
 

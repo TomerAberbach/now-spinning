@@ -9,8 +9,8 @@ from now_spinning.collection.cache import JsonReleaseStore
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.release import Release, Track
-from now_spinning.collection.source import AsPublished, ReleaseSource
 from now_spinning.config import DiscogsConfig
+from tests.collection.fakes import FakeLibrary
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -31,33 +31,6 @@ BOUGHT_LATER = Release(
 @pytest.fixture
 def config(tmp_path: Path) -> DiscogsConfig:
     return DiscogsConfig(cache_path=tmp_path / "cache.json")
-
-
-class FakeLibrary(ReleaseSource):
-    """A release source answering with what a test set."""
-
-    def __init__(
-        self,
-        *,
-        all_releases: list[Release] | Exception | None = None,
-        additions: list[Release] | Exception | None = None,
-    ):
-        self._all = all_releases
-        self._additions = additions
-        self.asked_about: list[set[int]] = []
-
-    async def fetch_all(self) -> AsPublished:
-        return AsPublished(_answer(self._all))
-
-    async def fetch_added(self, known_ids: set[int]) -> list[Release]:
-        self.asked_about.append(known_ids)
-        return _answer(self._additions)
-
-
-def _answer(answer: list[Release] | Exception | None) -> list[Release]:
-    if isinstance(answer, Exception):
-        raise answer
-    return answer or []
 
 
 def fetcher_over(config: DiscogsConfig, library: FakeLibrary) -> LiveCollection:

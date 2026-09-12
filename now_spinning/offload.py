@@ -2,7 +2,7 @@
 
 Two things in a session run on a task: the identify call with the fuzzy match
 behind it, and the second look an unrecognized record gets once the collection
-has grown. Both are started under one belief about what is playing and land
+has grown. Both are started under one belief about what is playing and arrive
 under whatever the session believes by then, so both stamp the session's
 generation on the way out and check it on the way in.
 

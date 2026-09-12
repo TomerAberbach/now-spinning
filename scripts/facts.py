@@ -21,21 +21,13 @@ from __future__ import annotations
 import argparse
 import sys
 from collections import Counter
-from pathlib import Path
 
-from now_spinning.collection.cache import read_cache
+from install_args import add_install_arguments, read_install
+
 from now_spinning.collection.release import Release, by_id
-from now_spinning.config import Config, load_config
-from now_spinning.facts import CATALOG, Context, Fact, rank
-from now_spinning.history import History, read
-
-
-def _config(path: str) -> Config:
-    try:
-        return load_config(path)
-    except FileNotFoundError:
-        # Nothing here needs a configured install: the cache can be named.
-        return Config()
+from now_spinning.facts import CATALOG, Context, rank
+from now_spinning.history import History
+from now_spinning.playback import Fact
 
 
 def _ranked(
@@ -72,17 +64,14 @@ def _rates(shelf: list[Release], history: History) -> None:
     """How many side endings each shape can speak about."""
     fired: Counter[str] = Counter()
     endings = 0
+    covered = 0
     for release in shelf:
         for side in release.sides:
             endings += 1
-            for fact in _ranked(release, side, shelf, history):
+            ranked = _ranked(release, side, shelf, history)
+            covered += bool(ranked)
+            for fact in ranked:
                 fired[fact.shape] += 1
-    covered = sum(
-        1
-        for release in shelf
-        for side in release.sides
-        if _ranked(release, side, shelf, history)
-    )
     print(f"{endings} side endings across {len(shelf)} records")
     print(f"{covered} of them have something to say ({covered / endings:.0%})\n")
     width = max(len(shape.id) for shape in CATALOG)
@@ -97,9 +86,7 @@ def _rates(shelf: list[Release], history: History) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="config.toml")
-    parser.add_argument("--collection", type=Path, help="a collection cache to read")
-    parser.add_argument("--history", type=Path, help="a history directory to read")
+    add_install_arguments(parser)
     parser.add_argument("--release", type=int, help="one release id to report on")
     parser.add_argument("--all", action="store_true", help="every record on the shelf")
     parser.add_argument(
@@ -108,13 +95,10 @@ def main() -> int:
     parser.add_argument("--top", type=int, default=3, help="facts to show per side")
     args = parser.parse_args()
 
-    config = _config(args.config)
-    cache = args.collection or config.discogs.cache_path
-    if not cache.exists():
-        print(f"No collection cache at {cache}", file=sys.stderr)
+    install = read_install(args)
+    if install is None:
         return 1
-    shelf = read_cache(cache)
-    history = read(args.history or config.history.dir)
+    _, cache, shelf, history = install
 
     if args.rates:
         _rates(shelf, history)

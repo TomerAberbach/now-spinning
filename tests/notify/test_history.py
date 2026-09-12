@@ -8,7 +8,13 @@ from pathlib import Path
 from typing import Any
 
 from now_spinning.config import HistoryConfig
-from now_spinning.notify.history import Append, HistorySink, Ledger, Replace
+from now_spinning.notify.history import (
+    AppendListen,
+    AppendPlayback,
+    HistorySink,
+    Ledger,
+    Replace,
+)
 from now_spinning.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
@@ -291,7 +297,9 @@ async def test_a_side_is_recorded_with_the_tracks_it_held(tmp_path: Path) -> Non
         identified=[(215, snapshot(track_index=2, position="A3"), False)],
         side_ended=True,
     )
-    await sink.handle(PlaybackEnded(occurred_at=moment(410), ending=SideEnded()))
+    await sink.handle(
+        PlaybackEnded(occurred_at=moment(410), ending=SideEnded(release_id=1, side="A"))
+    )
 
     (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
     assert playback["listens"] == 2
@@ -358,7 +366,7 @@ def test_nothing_settles_until_a_track_ends() -> None:
     assert writes == []
 
 
-def test_a_track_ending_settles_one_listen_in_the_month_it_started() -> None:
+def test_a_track_ending_settles_one_listen_from_where_it_started() -> None:
     ledger = Ledger()
     ledger.apply(TrackStarted(occurred_at=moment(0)))
     ledger.apply(
@@ -371,11 +379,10 @@ def test_a_track_ending_settles_one_listen_in_the_month_it_started() -> None:
 
     (write,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
 
-    assert isinstance(write, Append)
-    assert write.at == moment(0)
-    assert write.line["kind"] == "listen"
-    assert write.line["track"]["title"] == "Eden"
-    assert write.listen is not None
+    assert isinstance(write, AppendListen)
+    assert write.listen.started_at == moment(0)
+    assert write.listen.identity is not None
+    assert write.listen.identity.title == "Eden"
     assert write.listen.seconds == 200
 
 
@@ -392,11 +399,12 @@ def test_a_late_identification_settles_as_a_replacement_of_what_was_written() ->
         )
     )
 
-    assert isinstance(written, Append)
+    assert isinstance(written, AppendListen)
     assert isinstance(write, Replace)
-    assert write.old.line() == written.line
-    assert write.new.line()["track"]["title"] == "Eden"
-    assert write.new.line()["corrected"] is True
+    assert write.old == written.listen
+    assert write.new.identity is not None
+    assert write.new.identity.title == "Eden"
+    assert write.new.corrected is True
 
 
 def test_closing_settles_the_track_and_the_side_still_playing() -> None:
@@ -409,9 +417,7 @@ def test_closing_settles_the_track_and_the_side_still_playing() -> None:
 
     listen, playback = ledger.close()
 
-    assert isinstance(listen, Append) and isinstance(playback, Append)
-    assert (
-        listen.line["ended_at"] == playback.line["ended_at"] == "2026-08-08T20:14:05Z"
-    )
-    assert playback.line["listens"] == 1
+    assert isinstance(listen, AppendListen) and isinstance(playback, AppendPlayback)
+    assert listen.listen.ended_at == playback.playback.ended_at == moment(5)
+    assert playback.playback.listens == 1
     assert ledger.close() == []

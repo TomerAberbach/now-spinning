@@ -18,7 +18,7 @@ import traceback
 from dataclasses import MISSING, dataclass, field, fields
 from typing import Any, ClassVar, NewType, Self, cast, get_origin, get_type_hints
 
-# Journal schema version, carried on session.started. Bumped only when an
+# Journal schema version, written on session.started. Bumped only when an
 # existing kind changes incompatibly; new kinds and new optional fields are
 # additive and readers skip what they don't know.
 SCHEMA = 2
@@ -190,8 +190,8 @@ class Failure(Entry):
 class SessionStarted(Entry):
     """The header every journal file opens with.
 
-    A process writes a succession of files, and each carries this so that any one
-    of them reads — and replays — on its own. ``previous`` names the file
+    A process writes a succession of files, and each contains this so that any one
+    of them reads, and replays, on its own. ``previous`` names the file
     before it, absent only on the first.
     """
 
@@ -334,6 +334,25 @@ class RecordingStopped(Entry):
 
     def message(self) -> str:
         return "Recording saved" + detail(path=self.path)
+
+
+@dataclass(frozen=True)
+class RecordingFailed(Entry):
+    """The recorder's thread raised, so the WAV is missing or cut short.
+
+    The session ran on regardless: a recording is a debugging aid, and its
+    failure is not worth the session that would have been recorded.
+    """
+
+    kind = "recording.failed"
+    level = logging.ERROR
+    path: str
+    detail: str
+
+    def message(self) -> str:
+        return "Recording failed; the WAV is missing or incomplete" + detail(
+            path=self.path, detail=self.detail
+        )
 
 
 @dataclass(frozen=True)
@@ -636,7 +655,7 @@ class IdentifyResponse(Entry):
     level = logging.DEBUG
     matched: bool
     latency_ms: int
-    raw: dict[str, Any] | None = None
+    raw: dict[str, Any]
 
     def message(self) -> str:
         return "The identifier responded" + detail(
@@ -840,16 +859,13 @@ class PlayheadUnsettled(Entry):
 
 @dataclass(frozen=True)
 class PlayheadSettled(Entry):
-    """The readings came down to one, or were given up on."""
+    """The readings were given up on, and the likeliest taken as right."""
 
     kind = "playhead.settled"
     level = logging.DEBUG
-    reason: str  # unnarrowed
 
     def message(self) -> str:
-        return "Took the likeliest record; nothing told them apart" + detail(
-            reason=self.reason
-        )
+        return "Took the likeliest record; nothing told them apart"
 
 
 @dataclass(frozen=True)
@@ -860,8 +876,8 @@ class PlayheadSeeded(Entry):
     rule and the overrun check are armed at all, and which of them may
     advance the playhead locally.
 
-    ``before_music_ms`` is how far inside the quiet the anchor landed, absent
-    where it landed on music. The anchor is not moved for it, because the
+    ``before_music_ms`` is how far inside the quiet the anchor fell, absent
+    where it fell on music. The anchor is not moved for it, because the
     moment it would be moved to is a level crossing and a debounce later than
     the attack. A large one on every track of a record says its offsets are
     being measured against a different edit.
@@ -940,7 +956,7 @@ class PlayheadReset(Entry):
 class DurationDiscarded(Entry):
     """A track's playing time was measured and then thrown away.
 
-    Journaled beside the observations that survive, because a duration that
+    Journaled beside the observations that are kept, because a duration that
     never arrives is otherwise indistinguishable from one nobody measured,
     and the reasons are what say whether the timing model is working.
     """
@@ -1001,7 +1017,7 @@ class CollectionRelease(Entry):
 
     Which tracklist was in force decides the whole timing model, and a
     Discogs edit or an observed-duration overlay changes it under sessions
-    that otherwise look alike. It is also everything a example needs to
+    that otherwise look alike. It is also everything an example needs to
     replay the session without reaching Discogs.
     """
 
@@ -1134,46 +1150,78 @@ class EventDispatched(Entry):
     """What the sinks received, as against the machine's raw transition.
 
     The two differ whenever a gap or run-out is held, which is most of the
-    interesting cases, so both are journaled.
+    interesting cases, so both are journaled. This is the entry for an event
+    that contains nothing but its name and its moment: a playback started
+    and a track started. An event that contains more has an entry of its
+    own below, with the fields that exist for it.
     """
 
     kind = "event.dispatched"
     event: str
     at: str
-    track_position: str | None = None
-    track_title: str | None = None
-    # Whether a track ending also ended the side. None on every other event,
-    # so a journal says what the sinks were told rather than only that they
-    # were told something.
-    side_ended: bool | None = None
-    # Whether an identification replaced an earlier conclusion rather than
-    # naming the track a start had already been reported for. It is the one
-    # break in the ordinary sequence of events, and a journal without it
-    # shows a boundary the sinks had to derive as a bare identification.
-    # None on every event but a track identified.
-    corrects: bool | None = None
-    # What a playback ending carried: whether the record itself was over,
-    # the release suggested next, and the shape of the fact. A display draws
-    # an ending with any of these as the end of the side, so a journal
-    # without them shows the screen and not what put it there. None on
-    # every other event.
-    record_ended: bool | None = None
+
+    def message(self) -> str:
+        return f"Event {self.event}"
+
+
+@dataclass(frozen=True)
+class TrackIdentifiedDispatched(Entry):
+    """A track identified reached the sinks, with the track it named.
+
+    ``corrects`` is whether the identification replaced an earlier
+    conclusion rather than naming the track a start had already been
+    reported for. It is the one break in the ordinary sequence of events,
+    and a journal without it shows a boundary the sinks had to derive as a
+    bare identification.
+    """
+
+    kind = "event.track_identified"
+    at: str
+    track_position: str
+    track_title: str
+    corrects: bool
+
+    def message(self) -> str:
+        return (
+            "Event track_identified: "
+            + track_label(self.track_position, self.track_title)
+            + detail(corrects=self.corrects or None)
+        )
+
+
+@dataclass(frozen=True)
+class TrackEndedDispatched(Entry):
+    """A track ended reached the sinks, and whether it also ended the side,
+    so a journal says what the sinks were told rather than only that they
+    were told something."""
+
+    kind = "event.track_ended"
+    at: str
+    side_ended: bool
+
+    def message(self) -> str:
+        return "Event track_ended" + detail(side_ended=self.side_ended or None)
+
+
+@dataclass(frozen=True)
+class PlaybackEndedDispatched(Entry):
+    """A playback ended reached the sinks, with what the ending included:
+    whether the record itself was over, the release suggested next, and the
+    shape of the fact. A display draws an ending with any of these as the
+    end of the side, so a journal without them shows the screen and not
+    what put it there."""
+
+    kind = "event.playback_ended"
+    at: str
+    record_ended: bool
     play_next_release_id: int | None = None
     fact_shape: str | None = None
 
     def message(self) -> str:
-        line = f"Event {self.event}"
-        if self.track_position is None or self.track_title is None:
-            return line + detail(
-                record_ended=self.record_ended,
-                play_next=self.play_next_release_id,
-                fact=self.fact_shape,
-            )
-        return (
-            line
-            + ": "
-            + track_label(self.track_position, self.track_title)
-            + detail(corrects=self.corrects or None)
+        return "Event playback_ended" + detail(
+            record_ended=self.record_ended,
+            play_next=self.play_next_release_id,
+            fact=self.fact_shape,
         )
 
 
@@ -1329,11 +1377,11 @@ class SideFact(Entry):
 class NoSideFact(Entry):
     """Why a side ending got no sentence.
 
-    A silence has three causes and they are not the same finding. Nothing
-    identified the record, so there was nothing to be about. The record was
-    identified but is absent from the shelf the catalog reads, which is a
-    collection that has not caught up. Or every shape was asked and every
-    one declined, which is the catalog being too narrow for this record.
+    A silence has two causes and they are not the same finding. The record
+    is absent from the shelf the catalog reads, which is a collection that
+    has not caught up. Or every shape was asked and every one declined,
+    which is the catalog being too narrow for this record. An ending
+    nothing identified is never asked about, so it leaves no entry.
     ``shapes`` is how many were asked, so a catalog that ran and found
     nothing is distinguishable from one that was never reached.
     """
@@ -1410,7 +1458,7 @@ class EinkPainted(Entry):
 
 @dataclass(frozen=True)
 class EinkStanding(Entry):
-    """A screen asking to be read was drawn, and the panel owes a blank after
+    """A screen asking to be read was drawn, and the panel must blank after
     its hold.
 
     No event follows an ending, so the blank comes from the sink's own

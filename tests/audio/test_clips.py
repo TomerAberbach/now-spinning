@@ -9,7 +9,6 @@ from now_spinning.audio.clips import (
     build_clip,
     downmix_mono,
     pcm_to_wav_bytes,
-    resample_int16,
     to_int16,
 )
 from tests.fakes import BufferSource
@@ -28,6 +27,13 @@ def level_dbfs(mono: np.ndarray) -> float:
     return 20 * np.log10(rms) if rms > 0 else -np.inf
 
 
+def resampled(mono: np.ndarray, rate: int = _SRC_RATE) -> np.ndarray:
+    """The samples a clip built from ``mono`` at ``rate`` is sent as."""
+    clip = build_clip(BufferSource(mono, sample_rate=rate), seconds=1.0)
+    with wave.open(io.BytesIO(clip.wav)) as wav:
+        return np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
+
+
 def test_downmix_averages_channels() -> None:
     stereo = np.array([[100, 300], [-200, 200]], dtype=np.int16)
     assert list(downmix_mono(stereo)) == [200, 0]
@@ -39,10 +45,10 @@ def test_downmix_passes_mono_through() -> None:
 
 
 def test_resample_preserves_audible_content() -> None:
-    resampled = resample_int16(tone(1_000), _SRC_RATE, _DST_RATE)
+    sent = resampled(tone(1_000))
 
-    assert len(resampled) == _DST_RATE
-    assert level_dbfs(resampled) > -12  # a half-scale sine survives the filter
+    assert len(sent) == _DST_RATE
+    assert level_dbfs(sent) > -12  # a half-scale sine survives the filter
 
 
 def test_resample_rejects_frequencies_above_the_new_nyquist() -> None:
@@ -50,17 +56,16 @@ def test_resample_rejects_frequencies_above_the_new_nyquist() -> None:
     # fingerprints — a 15 kHz tone would reappear at ~1 kHz at full strength,
     # and vinyl's broadband surface noise with it.
     for hz in (5_000, 10_000, 15_000, 20_000):
-        folded = resample_int16(tone(hz), _SRC_RATE, _DST_RATE)
-        assert level_dbfs(folded) < -40, f"{hz} Hz aliased into the band"
+        assert level_dbfs(resampled(tone(hz))) < -40, f"{hz} Hz aliased into the band"
 
 
 def test_resample_is_a_noop_at_the_same_rate() -> None:
-    signal = tone(1_000)
-    assert np.array_equal(resample_int16(signal, _SRC_RATE, _SRC_RATE), signal)
+    signal = tone(1_000, rate=_DST_RATE)
+    assert np.array_equal(resampled(signal, rate=_DST_RATE), signal)
 
 
 def test_resample_handles_an_empty_frame() -> None:
-    assert resample_int16(np.zeros(0, dtype=np.int16), _SRC_RATE, _DST_RATE).size == 0
+    assert resampled(np.zeros(0, dtype=np.int16)).size == 0
 
 
 def test_wav_bytes_round_trip() -> None:

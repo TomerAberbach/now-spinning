@@ -3,7 +3,7 @@
 ``tests/notify/eink/test_eink_snapshots.py`` covers what the panel shows on a normal
 session, so it only ever renders what those sessions happened to contain: an
 identified track, a wrapping-but-not-truncating title, a next track on the same
-side. The edge cases — identification never landing, a title too long for the
+side. The edge cases — identification never arriving, a title too long for the
 panel, an empty or full progress bar, a missing artist — never appear there.
 
 This collection renders them from hand-built events into ``examples/screens/``,
@@ -13,7 +13,7 @@ writes the goldens, ``UPDATE_SNAPSHOTS=1`` rewrites and prunes them.
 
 Every screen uses a real release — a genuine artist, album, tracklist position
 and running time. Records that actually strain the layout exist, so inventing
-one would only prove the layout survives text nobody will ever play.
+one would only prove the layout holds up under text nobody will ever play.
 """
 
 from __future__ import annotations
@@ -29,15 +29,9 @@ pytest.importorskip("PIL")
 
 from PIL.Image import Image
 
-from now_spinning.analyze.turntable import TurntableState
 from now_spinning.config import EinkConfig
 from now_spinning.notify.eink.render import Renderer
-from now_spinning.notify.eink.screen import (
-    Held,
-    LastPlayed,
-    last_played,
-    screen_for,
-)
+from now_spinning.notify.eink.screen import Held, last_played_after, screen_for
 from now_spinning.playback import (
     Fact,
     NowPlayingSnapshot,
@@ -57,14 +51,6 @@ from tests import fakes, goldens
 from tests.paths import EXAMPLES
 
 _W, _H = 960, 680
-
-
-def last_played_of(event: PlaybackEvent | None) -> LastPlayed | None:
-    """What a screen following ``event`` would name as last played."""
-    if not isinstance(event, TrackIdentified):
-        return None
-    return last_played(event.now_playing)
-
 
 _OUT_DIR = EXAMPLES / "screens"
 
@@ -124,7 +110,7 @@ _GLORIA = _track(
 _SOLAR = _track(_EVANS, _VANGUARD, "A3", 3, "Solar", 536_000, play_offset_ms=200_000)
 
 # King Crimson — In the Court of the Crimson King (Island, 1969). Both the
-# album and its track titles carry parenthetical subtitles, which is what makes
+# album and its track titles have parenthetical subtitles, which is what makes
 # them long enough to wrap and to walk down the size scale.
 _CRIMSON = "King Crimson"
 _COURT_LP = "In the Court of the Crimson King (An Observation by King Crimson)"
@@ -288,18 +274,21 @@ def _playing(track: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
     )
 
 
-def _status(
-    state: TurntableState, previous: PlaybackEvent | None = None
-) -> tuple[PlaybackEvent, PlaybackEvent | None]:
-    at = datetime.now(UTC)
-    event = {
-        TurntableState.NEEDLE_DOWN: PlaybackStarted(occurred_at=at),
-        TurntableState.RUN_OUT_GROOVE: TrackEnded(occurred_at=at, side_ended=True),
-        TurntableState.IDLE: PlaybackEnded(occurred_at=at),
-        TurntableState.STOPPED: PlaybackEnded(occurred_at=at),
-        TurntableState.PLAYING: TrackStarted(occurred_at=at),
-    }[state]
-    return event, previous
+def _needle_dropped() -> PlaybackEvent:
+    return PlaybackStarted(occurred_at=datetime.now(UTC))
+
+
+def _side_ran_out() -> PlaybackEvent:
+    return TrackEnded(occurred_at=datetime.now(UTC), side_ended=True)
+
+
+def _lifted() -> PlaybackEvent:
+    return PlaybackEnded(occurred_at=datetime.now(UTC))
+
+
+def _unidentified() -> PlaybackEvent:
+    """Playing has been entered but nothing has named the track yet."""
+    return TrackStarted(occurred_at=datetime.now(UTC))
 
 
 def _play_next(artist: str, title: str, fact: str | None = None) -> PlaybackEnded:
@@ -307,6 +296,8 @@ def _play_next(artist: str, title: str, fact: str | None = None) -> PlaybackEnde
     return PlaybackEnded(
         occurred_at=datetime.now(UTC),
         ending=RecordEnded(
+            release_id=1,
+            side="B",
             play_next=Suggested(
                 release=ReleaseInfo(
                     discogs_id=1, artist=artist, title=title, cover_image=None
@@ -328,7 +319,9 @@ def _fact(text: str) -> PlaybackEnded:
     """
     return PlaybackEnded(
         occurred_at=datetime.now(UTC),
-        ending=SideEnded(fact=Fact(text=text, shape="shape", group="group")),
+        ending=SideEnded(
+            release_id=1, side="A", fact=Fact(text=text, shape="shape", group="group")
+        ),
     )
 
 
@@ -336,28 +329,19 @@ def _fact(text: str) -> PlaybackEnded:
 # "LAST <track>" line on a status screen.
 _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     # -- status screens, with and without a track to look back on ------------
-    ("00__needle_down", *_status(TurntableState.NEEDLE_DOWN)),
-    ("01__idle__blank", *_status(TurntableState.IDLE, _playing(_GLORIA))),
-    ("02__stopped__blank", *_status(TurntableState.STOPPED, _playing(_GLORIA))),
-    ("03__run_out_groove", *_status(TurntableState.RUN_OUT_GROOVE, _playing(_SOLAR))),
+    ("00__needle_down", _needle_dropped(), None),
+    ("01__idle__blank", _lifted(), _playing(_GLORIA)),
+    ("02__stopped__blank", _lifted(), _playing(_GLORIA)),
+    ("03__run_out_groove", _side_ran_out(), _playing(_SOLAR)),
     # Nothing identified all side, so there is no track to name.
-    ("04__run_out_groove__no_last_track", *_status(TurntableState.RUN_OUT_GROOVE)),
-    (
-        "05__run_out_groove__last_track_wraps",
-        *_status(TurntableState.RUN_OUT_GROOVE, _playing(_COURT)),
-    ),
+    ("04__run_out_groove__no_last_track", _side_ran_out(), None),
+    ("05__run_out_groove__last_track_wraps", _side_ran_out(), _playing(_COURT)),
     # Past what the line cap holds, so the rest of the track is elided.
-    (
-        "06__run_out_groove__last_track_elided",
-        *_status(TurntableState.RUN_OUT_GROOVE, _playing(_BLACK_HAWK)),
-    ),
-    # Identification never landed: the playing card has no track to draw, so
+    ("06__run_out_groove__last_track_elided", _side_ran_out(), _playing(_BLACK_HAWK)),
+    # Identification never arrived: the playing card has no track to draw, so
     # the status screen stands in for it.
-    ("07__playing__unidentified", *_status(TurntableState.PLAYING)),
-    (
-        "08__playing__unidentified_after_a_track",
-        *_status(TurntableState.PLAYING, _playing(_GLORIA)),
-    ),
+    ("07__playing__unidentified", _unidentified(), None),
+    ("08__playing__unidentified_after_a_track", _unidentified(), _playing(_GLORIA)),
     # -- the end of a record, which names what to play next ------------------
     ("09__play_next", _play_next("Chet Baker", "Chet Baker Sings"), _playing(_SOLAR)),
     # A record whose artist and title together outrun the line.
@@ -419,7 +403,7 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     # Past two lines at the smallest size, the last one is elided.
     ("23__playing__album_elided", _playing(_FAST_AS_YOU_CAN), None),
     # One of the pair missing, then the other: the gap above whichever line
-    # survives comes from the title, not from its absent partner.
+    # remains comes from the title, not from its absent partner.
     ("24__playing__no_artist", _playing(_GLORIA, artist=None), None),
     ("25__playing__no_album", _playing(_GLORIA, release_title=None), None),
     # Neither reached the tracklist, so the title stands alone.
@@ -448,10 +432,11 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
 def _rendered() -> Iterator[tuple[str, Image]]:
     renderer = Renderer(_W, _H, config=EinkConfig(), rng=cast("Random", _LongestVerb()))
     for label, event, previous in _SCREENS:
-        screen = screen_for(event, last_played_of(previous))
-        # A playing event with nothing identified holds the panel, carrying the
+        context = None if previous is None else last_played_after(previous, None)
+        screen = screen_for(event, context)
+        # A playing event with nothing identified holds the panel, with the
         # screen the sink falls back on once it gives up waiting. That fallback
-        # is what the two "unidentified" entries below collection.
+        # is what the two "unidentified" entries collect.
         if isinstance(screen, Held):
             assert screen.fallback is not None
             yield label, renderer.frame(screen.fallback).image

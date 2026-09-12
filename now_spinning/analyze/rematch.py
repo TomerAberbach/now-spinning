@@ -33,7 +33,8 @@ from ..collection.release import TrackRef
 from ..generation import SessionGeneration
 from ..journal import entries
 from ..offload import Answered, Failed, Offloaded
-from .scheduler import IdentifyAnswer, Resolve
+from .resolve import Resolve
+from .scheduler import Recognized
 
 
 @dataclass
@@ -43,7 +44,7 @@ class _Unmatched:
     # The whole answer rather than its candidates: the second look is judged
     # and anchored like the first, and the moment the clip was taken is on
     # the answer.
-    answer: IdentifyAnswer
+    answer: Recognized
     # The collection generation it failed against. A later one is worth
     # re-matching against.
     collection_generation: int
@@ -71,9 +72,9 @@ class HeldIdentification:
         self._resolve = resolve
         self._session_generation = generation
         self._held: _Unmatched | None = None
-        self._looking: Offloaded[IdentifyAnswer | None] | None = None
+        self._looking: Offloaded[Recognized | None] | None = None
 
-    def hold(self, answer: IdentifyAnswer, prefer: TrackRef | None = None) -> None:
+    def hold(self, answer: Recognized, *, prefer: TrackRef | None) -> None:
         """Keep an identification, and ask for the collection's new additions."""
         collection_generation = self._collection.request_additions()
         if collection_generation is None:
@@ -107,13 +108,13 @@ class HeldIdentification:
         if self._collection.generation == held.collection_generation:
             return
         self._held = None
-        task = asyncio.ensure_future(self._look_again(held))
-        task.set_name("rematch-held")
         self._looking = Offloaded(
-            task, work="rematch", generation=self._session_generation
+            asyncio.create_task(self._look_again(held), name="rematch-held"),
+            work="rematch",
+            generation=self._session_generation,
         )
 
-    async def _look_again(self, held: _Unmatched) -> IdentifyAnswer | None:
+    async def _look_again(self, held: _Unmatched) -> Recognized | None:
         """The held answer, resolved against the collection as it now is."""
         resolution = await self._resolve(held.answer.candidates, held.prefer)
         if resolution is None:
@@ -121,10 +122,10 @@ class HeldIdentification:
         return replace(
             held.answer,
             ident=resolution.identification,
-            resolved=resolution.resolved,
+            readings=resolution.readings,
         )
 
-    def take(self) -> IdentifyAnswer | None:
+    def take(self) -> Recognized | None:
         """What the grown collection made of it, once that has come back.
 
         An answer like the one the identifier gave, with what the lookup
@@ -135,7 +136,7 @@ class HeldIdentification:
             return None
         self._looking = None
         match looking.collect():
-            case Answered(value=IdentifyAnswer() as answer):
+            case Answered(value=Recognized() as answer):
                 return answer
             case Failed(error=error):
                 # A failed match costs one release its name. Left to propagate
@@ -151,7 +152,7 @@ class HeldIdentification:
 
         For a caller driving this by hand rather than on the loop's own
         cadence: :meth:`take` only ever reports an answer that has already
-        landed, so without this there is nothing to wait on.
+        arrived, so without this there is nothing to wait on.
         """
         looking = self._looking
         if looking is not None:

@@ -11,7 +11,7 @@ here: where a fetch is kept is ``cache.py``'s business.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx2
@@ -19,27 +19,19 @@ import httpx2
 from ...config import DiscogsConfig
 from ...files import as_object
 from ..release import Release
-from ..source import AsPublished, ReleaseSource
+from ..source import AsPublished, ContactSource, ReleaseSource
 from .api import Api, RateLimit, opened
 from .documents import (
     UnexpectedPayload,
-    build_tracks,
     formats_are_vinyl,
     normalize_release,
-    parse_duration_ms,
     required_listing,
 )
 
-__all__ = [
-    "DiscogsSource",
-    "RateLimit",
-    "UnexpectedPayload",
-    "build_tracks",
-    "parse_duration_ms",
-]
+__all__ = ["DiscogsSource", "RateLimit", "UnexpectedPayload"]
 
 
-class DiscogsSource(ReleaseSource):
+class DiscogsSource(ReleaseSource, ContactSource):
     """The Discogs collection as somewhere to fetch releases from.
 
     One object rather than two functions each taking the same credentials,
@@ -62,19 +54,9 @@ class DiscogsSource(ReleaseSource):
 
     async def fetch_all(self) -> AsPublished:
         """Page each configured collection and normalize every release."""
-        async with opened(
-            self._config, self._token, self._client, self._rate_limit
-        ) as api:
-            releases: list[Release] = []
-            seen: set[int] = set()
-            for username in await self._usernames(api):
-                async for item in _every_page(api, username):
-                    release = await _release_if_new(api, item, seen)
-                    if release is not None:
-                        releases.append(release)
-            return AsPublished(releases)
+        return await self._fetch(_every_page, set())
 
-    async def fetch_added(self, known_ids: set[int]) -> list[Release]:
+    async def fetch_added(self, known_ids: set[int]) -> AsPublished:
         """Normalize the collection's newest additions that aren't already known.
 
         A full fetch costs one request per release, which answers "did
@@ -84,17 +66,40 @@ class DiscogsSource(ReleaseSource):
         collection plus one per new record: an answer while the first track
         is still playing.
         """
+        return await self._fetch(_newest_page, set(known_ids))
+
+    async def contact(self, company_id: int) -> str | None:
+        """The address block on a company's page, under the same token and
+        pacing as a pass, since Discogs counts it against the same cap.
+
+        A page that could not be fetched is a company with no contact,
+        because what this feeds has a sentence for that already.
+        """
+        async with opened(
+            self._config, self._token, self._client, self._rate_limit
+        ) as api:
+            try:
+                contact = (await api.label(company_id)).get("contact_info")
+            except httpx2.HTTPError:
+                return None
+        return contact if isinstance(contact, str) else None
+
+    async def _fetch(
+        self,
+        listing: Callable[[Api, str], AsyncIterator[dict[str, Any]]],
+        seen: set[int],
+    ) -> AsPublished:
+        """Every release ``listing`` names for each collection and ``seen`` lacks."""
         async with opened(
             self._config, self._token, self._client, self._rate_limit
         ) as api:
             releases: list[Release] = []
-            seen = set(known_ids)
             for username in await self._usernames(api):
-                for item in await _newest_page(api, username):
+                async for item in listing(api, username):
                     release = await _release_if_new(api, item, seen)
                     if release is not None:
                         releases.append(release)
-            return releases
+            return AsPublished(releases)
 
     async def _usernames(self, api: Api) -> list[str]:
         """The collections to merge: those configured, or the token's own.
@@ -112,7 +117,7 @@ async def _release_if_new(
 
     Skipped when it has been seen or isn't vinyl. The format comes from the
     listing entry, so a CD costs nothing: the tracklist a release is wanted
-    for is the request, and the listing carries no tracklist.
+    for is the request, and the listing contains no tracklist.
     """
     info = as_object(item.get("basic_information"))
     release_id = info.get("id")
@@ -154,8 +159,8 @@ async def _every_page(api: Api, username: str) -> AsyncIterator[dict[str, Any]]:
         page += 1
 
 
-async def _newest_page(api: Api, username: str) -> list[dict[str, Any]]:
+async def _newest_page(api: Api, username: str) -> AsyncIterator[dict[str, Any]]:
     """The newest page of a user's collection, sorted by when it was added."""
     payload = await api.collection_page(username, page=1, newest_first=True)
-    listing = required_listing(payload.get("releases"), "the collection page")
-    return [as_object(item) for item in listing]
+    for item in required_listing(payload.get("releases"), "the collection page"):
+        yield as_object(item)

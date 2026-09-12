@@ -28,7 +28,7 @@ _MIN_GAP_DAYS = 90
 _MIN_TIME_OF_DAY_PLAYBACKS = 4
 # What share of a record's plays have to fall in one half of the day before
 # the half is worth naming.
-_LOPSIDED = 0.8
+_MIN_HALF_SHARE = 0.8
 # Sides between milestones. Often enough to turn up, rare enough that the
 # ranking has to hold it back rather than the counter doing it.
 _MILESTONE_EVERY = 10
@@ -60,10 +60,10 @@ def return_after_a_gap(context: Context) -> str | None:
     played = context.watched()
     if played is None or played.plays < 2:
         return None
-    months = _months(played.at[-2], played.at[-1])
-    if months < _MIN_GAP_DAYS / DAYS_PER_MONTH:
+    earlier, later = played.at[-2], played.at[-1]
+    if (later - earlier).days < _MIN_GAP_DAYS:
         return None
-    return f"First time in {months} months"
+    return f"First time in {_months(earlier, later)} months"
 
 
 def longest_gap(context: Context) -> str | None:
@@ -95,7 +95,7 @@ def time_of_day(context: Context) -> str | None:
         (mornings, "before noon"),
         (played.plays - mornings, "after noon"),
     ):
-        if count / played.plays >= _LOPSIDED:
+        if count / played.plays >= _MIN_HALF_SHARE:
             return f"{count} of its {played.plays} recorded plays started {half}"
     return None
 

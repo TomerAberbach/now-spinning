@@ -44,7 +44,7 @@ def _playing(
     started_at: float = 0.0,
     anchored: bool = True,
     duration_ms: int | None = 200_000,
-    duration_seeded: bool = False,
+    seeded_duration_ms: int | None = None,
 ) -> NowPlaying:
     track = RELEASE.tracks[index - 1]
     if duration_ms != track.duration_ms:
@@ -54,7 +54,7 @@ def _playing(
         track=track,
         started_at=started_at,
         fingerprint_id="x" if anchored else None,
-        duration_seeded=duration_seeded,
+        seeded_duration_ms=seeded_duration_ms,
     )
 
 
@@ -125,7 +125,9 @@ def test_a_seeded_duration_does_not_lower_the_floor() -> None:
     """The identification may have matched a different edit, so what it
     says the track runs vouches for nothing."""
     observer, collection = _observer()
-    observer.start(_playing(started_at=10.0, duration_ms=22_000, duration_seeded=True))
+    observer.start(
+        _playing(started_at=10.0, duration_ms=None, seeded_duration_ms=22_000)
+    )
     observer.finish_at(32.5, _at(2))
 
     assert collection.observed == []

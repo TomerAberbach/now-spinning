@@ -19,13 +19,39 @@ from pathlib import Path
 from typing import Any
 
 from ..files import as_object
-from .facts import Told
+from . import facts, playbacks, suggestions
 from .files import lines, moment, release_id_of
 
 # How long a record can sit between two of its sides and still be in the
 # middle of one play. A flip takes a minute, and the same record put on
 # again after dinner is a second play.
 SAME_PLAY = timedelta(hours=1)
+
+
+class Told:
+    """Which facts have been said, and when.
+
+    Two questions, because they are avoided differently. A shape said about
+    one record should not be said about that record again for a long while,
+    and it says nothing about the same shape on a different record. A group
+    used a moment ago should stand aside for another group whatever record
+    it was about, which is what keeps the side just played from being
+    talked about twice running while the side ahead goes unmentioned.
+    """
+
+    def __init__(
+        self,
+        shapes: Mapping[tuple[int, str], datetime],
+        groups: Mapping[str, datetime],
+    ):
+        self._shapes = shapes
+        self._groups = groups
+
+    def shape_told(self, release_id: int, shape: str) -> datetime | None:
+        return self._shapes.get((release_id, shape))
+
+    def group_told(self, group: str) -> datetime | None:
+        return self._groups.get(group)
 
 
 @dataclass(frozen=True)
@@ -146,7 +172,7 @@ def read(directory: Path) -> History:
     case on a fresh install.
     """
     began_at: datetime | None = None
-    playbacks: dict[int, list[tuple[datetime, datetime | None]]] = {}
+    went_on: dict[int, list[tuple[datetime, datetime | None]]] = {}
     on_side: dict[int, dict[str, list[datetime]]] = {}
     suggested: dict[int, datetime] = {}
     shapes: dict[tuple[int, str], datetime] = {}
@@ -161,12 +187,19 @@ def read(directory: Path) -> History:
         if record is None:
             continue
         kind = line.get("kind")
-        if kind == "fact":
-            _note_fact(line, started_at, record, shapes, groups)
-        elif kind == "suggestion":
+        if kind == facts.KIND:
+            fact = as_object(line.get("fact"))
+            shape = fact.get("shape")
+            group = fact.get("group")
+            if isinstance(shape, str):
+                key = (record, shape)
+                shapes[key] = max(started_at, shapes.get(key, started_at))
+            if isinstance(group, str):
+                groups[group] = max(started_at, groups.get(group, started_at))
+        elif kind == suggestions.KIND:
             suggested[record] = max(started_at, suggested.get(record, started_at))
-        elif kind == "playback":
-            playbacks.setdefault(record, []).append(
+        elif kind == playbacks.KIND:
+            went_on.setdefault(record, []).append(
                 (started_at, moment(line.get("ended_at")))
             )
             side = _side(line)
@@ -176,35 +209,17 @@ def read(directory: Path) -> History:
         began_at=began_at,
         records={
             release_id: _played(
-                sides,
+                sides_played,
                 {
                     side: tuple(sorted(at))
                     for side, at in on_side.get(release_id, {}).items()
                 },
             )
-            for release_id, sides in playbacks.items()
+            for release_id, sides_played in went_on.items()
         },
         suggested=suggested,
         told=Told(shapes=shapes, groups=groups),
     )
-
-
-def _note_fact(
-    line: dict[str, Any],
-    at: datetime,
-    release_id: int,
-    shapes: dict[tuple[int, str], datetime],
-    groups: dict[str, datetime],
-) -> None:
-    """Record what one fact line said, and when."""
-    fact = as_object(line.get("fact"))
-    shape = fact.get("shape")
-    group = fact.get("group")
-    if isinstance(shape, str):
-        key = (release_id, shape)
-        shapes[key] = max(at, shapes.get(key, at))
-    if isinstance(group, str):
-        groups[group] = max(at, groups.get(group, at))
 
 
 def _played(

@@ -3,7 +3,7 @@
 Discogs tracklists often lack durations or list a different edit's; a
 played session measures the real thing (a fingerprint-anchored track start
 to the gap that ended it). Observations accumulate in a JSON cache, fill
-duration-less tracks on the next play of the same release, and surface as
+duration-less tracks on the next play of the same release, and appear in
 a report so the Discogs entries can be corrected at the source. Where
 Discogs *does* list a duration it stays authoritative for the timing
 model; the report only makes the disagreement visible.
@@ -24,18 +24,17 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from statistics import median
-from typing import Any, cast
 
 from .. import journal
-from ..files import read_json, write_json
+from ..files import as_array, as_object, read_json, write_json
 from ..journal import entries
 from .release import Release
 from .source import AsPublished
 
 # Observed spans end at the detected gap, which trails the music by up to a
-# few seconds, and start anchors carry play-offset noise; only a larger
+# few seconds, and start anchors include play-offset noise; only a larger
 # disagreement with Discogs is worth reporting.
-MISMATCH_TOLERANCE_MS = 10_000
+_MISMATCH_TOLERANCE_MS = 10_000
 
 # Observations kept per track, newest last. A median wants a handful, not a
 # running log of every play the record has ever had: unbounded, a favourite
@@ -51,28 +50,15 @@ class _Observation:
     at: str  # ISO timestamp of the session that measured it
 
 
-def _mapping(value: object) -> dict[str, Any] | None:
-    """A JSON object as a string-keyed mapping; None for anything else."""
-    return cast("dict[str, Any]", value) if isinstance(value, dict) else None
-
-
 def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
     """Parse the cache file, dropping malformed entries."""
-    cached = _mapping(raw)
-    if cached is None:
-        return {}
     data: dict[str, dict[str, list[_Observation]]] = {}
-    for release_id, positions in cached.items():
-        tracks = _mapping(positions)
-        if tracks is None:
-            continue
-        for position, observations in tracks.items():
-            if not isinstance(observations, list):
-                continue
+    for release_id, positions in as_object(raw).items():
+        for position, observations in as_object(positions).items():
             parsed: list[_Observation] = []
-            for entry in cast("list[Any]", observations):
-                fields = _mapping(entry)
-                if fields is None or not isinstance(fields.get("observed_ms"), int):
+            for entry in as_array(observations):
+                fields = as_object(entry)
+                if not isinstance(fields.get("observed_ms"), int):
                     continue
                 parsed.append(
                     _Observation(
@@ -146,7 +132,7 @@ class DurationCache:
 
         Only blanks are filled: a Discogs-listed duration stays
         authoritative, so a bad observation can't silently degrade tracking.
-        The report is where disagreements surface.
+        The report shows the disagreements.
         """
         result: list[Release] = []
         for release in releases:
@@ -173,16 +159,13 @@ class ReportRow:
 
 
 def build_report(
-    releases: AsPublished,
-    cache: DurationCache,
-    *,
-    tolerance_ms: int = MISMATCH_TOLERANCE_MS,
+    releases: AsPublished, cache: DurationCache
 ) -> list[tuple[Release, list[ReportRow]]]:
     """Tracks whose observed duration is missing from or contradicts Discogs.
 
     Against the published tracklists rather than the overlaid ones: a blank
     an observation already filled in would read as agreement, which is the
-    disagreement this exists to surface.
+    disagreement this exists to report.
     """
     report: list[tuple[Release, list[ReportRow]]] = []
     for release in releases:
@@ -193,7 +176,7 @@ def build_report(
                 continue
             if (
                 track.duration_ms is None
-                or abs(track.duration_ms - observed) > tolerance_ms
+                or abs(track.duration_ms - observed) > _MISMATCH_TOLERANCE_MS
             ):
                 rows.append(
                     ReportRow(

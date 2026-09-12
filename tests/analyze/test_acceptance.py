@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from now_spinning.analyze.acceptance import Accepted, NotInCollection, verdict_for
 from now_spinning.analyze.playhead import NowPlaying
-from now_spinning.analyze.scheduler import IdentifyAnswer
+from now_spinning.analyze.scheduler import Recognized
 from now_spinning.collection.collection import Match, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import Config
@@ -38,9 +38,9 @@ def _verdict(
     playhead: NowPlaying | None = None,
 ) -> Accepted | NotInCollection | object:
     ident = replace(IDENT, confidence=confidence)
-    answer = IdentifyAnswer(
+    answer = Recognized(
         ident=ident,
-        resolved=readings,
+        readings=readings,
         candidates=(ident,),
         attempt=0,
         captured_at=0.0,
@@ -89,18 +89,6 @@ def test_a_confident_fingerprint_no_release_matched_is_not_in_collection() -> No
     # The one verdict that is neither: the caller holds it for a collection
     # that might yet grow into it.
     assert isinstance(_verdict(90, readings=None), NotInCollection)
-
-
-def test_no_fingerprint_at_all_is_rejected() -> None:
-    answer: IdentifyAnswer = IdentifyAnswer(
-        ident=None,
-        resolved=None,
-        candidates=(),
-        attempt=0,
-        captured_at=0.0,
-        clip_s=12.0,
-    )
-    assert not isinstance(verdict_for(answer, config=_CONFIG, playhead=None), Accepted)
 
 
 # -- a weak acceptance must land where the needle could have got to -----------------

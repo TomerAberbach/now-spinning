@@ -1,7 +1,7 @@
 """The session journal: the primary account of a process.
 
 Every process appends JSONL entries on the audio's own time base, and the
-terminal log is a rendering of them — nothing is logged that isn't journaled.
+terminal log is a rendering of them. Everything logged is journaled.
 See docs/journal.md for the format and the entry kinds.
 
 Modules write entries with ``journal.write(entries.SomeThing(...))``. The
@@ -15,7 +15,7 @@ played,
 and where the boundaries fall is decided from playback: a needle drop, an
 identification, a return to idle. Those arrive here as
 :func:`playback_began`, :func:`identified` and :func:`playback_ended`, in the
-same ambient way an entry does, so nothing has to carry a journal around to
+same ambient way an entry does, so nothing has to hold a journal to
 place one. How the files are opened, held and named stays inside ``writer.py``
 and ``segments.py``.
 """
@@ -39,6 +39,7 @@ _segments: JournalSegmenter | None = None
 
 __all__ = [
     "Elapsed",
+    "NamedRecord",
     "close",
     "configure",
     "elapsed",
@@ -145,7 +146,7 @@ def playback_began() -> None:
 
 def identified(playing: NamedRecord) -> None:
     """Settle the hold: what was identified decides which file the held entries
-    land in."""
+    are written to."""
     if _segments is not None:
         _segments.identified(playing)
 

@@ -35,7 +35,7 @@ class OwnedClient:
     def opened(cls, *, timeout_s: float) -> OwnedClient:
         """A client of this object's own, closed when it is.
 
-        It carries :data:`USER_AGENT`, so every service we talk to is told
+        It sends :data:`USER_AGENT`, so every service we talk to is told
         who is calling without any of them being asked to remember.
         """
         return cls(

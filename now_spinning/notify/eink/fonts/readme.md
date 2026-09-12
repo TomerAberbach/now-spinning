@@ -12,7 +12,7 @@ each family's full license (with its copyright notice) sits beside it.
 
 DM Serif Display's copyright names Adobe and the Reserved Font Name "Source":
 the family is built on Source Serif's OFL base, and the font's own embedded
-copyright carries the same notice. The fonts are bundled unmodified.
+copyright contains the same notice. The fonts are bundled unmodified.
 
 JetBrains Mono comes from the upstream release rather than Google Fonts, which
 ships it only as a variable font; these are the static Regular and Bold

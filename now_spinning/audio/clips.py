@@ -2,7 +2,7 @@
 
 Every clip is measured on its way out. A fingerprint that misses says nothing
 about why, so the numbers that would distinguish a record the identifier has
-never indexed from a clip this module damaged travel with the clip: how long
+never indexed from a clip this module damaged are sent with the clip: how long
 it is, how loud, how much of it the anti-alias filter removed, and how much of
 it had to be clamped to fit int16.
 """
@@ -36,7 +36,7 @@ _FINGERPRINT_SAMPLERATE = 8_000
 # to leave the filter a transition band; the taps buy a narrow enough one that
 # the stopband starts before Nyquist. Vinyl's high end is broadband surface
 # noise, so without this filter it folds down at nearly full amplitude and
-# lands on top of the music being fingerprinted.
+# is added to the music being fingerprinted.
 _ANTIALIAS_CUTOFF_FRACTION = 0.42
 _ANTIALIAS_TAPS = 301
 
@@ -70,11 +70,6 @@ def lowpass(
     )
     lead = (_ANTIALIAS_TAPS - 1) // 2
     return filtered[lead : lead + mono.shape[0]]
-
-
-def resample_int16(frame: NDArray[Any], src_rate: int, dst_rate: int) -> Pcm:
-    """Resample a mono int16 signal. Adequate for fingerprinting."""
-    return _resample(frame, src_rate, dst_rate)[0]
 
 
 @dataclass(frozen=True)

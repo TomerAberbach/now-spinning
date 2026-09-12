@@ -4,7 +4,7 @@
 # ACRCloud Identification project credentials (console.acrcloud.com).
 ACR_ACCESS_KEY=your-acr-access-key
 ACR_ACCESS_SECRET=your-acr-access-secret
-# The region host of the ACRCloud project. Defaults to eu-west-1.
+# The region host of the ACRCloud project. Defaults to us-west-2.
 ACR_HOST=identify-us-west-2.acrcloud.com
 
 # Discogs personal access token (discogs.com/settings/developers).

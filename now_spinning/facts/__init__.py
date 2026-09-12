@@ -22,7 +22,7 @@ well it is written and one true of two records reads as a discovery.
 
 Rotation and repetition both need to know what was already said, and
 neither can work it out from the shelf: what a fact competes against is
-what the last few sides were told, which lives in the listening history.
+what the last few sides were told, which is in the listening history.
 An install with no history ranks on rarity alone and repeats itself, which
 is the behaviour it had before any of this.
 """
@@ -32,8 +32,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from ..history import Told
+from ..playback import Fact
 from . import ahead, archive, played, record, shelf
-from .fact import Context, Fact, Group, Shape
+from .fact import Context, Group, Shape
+from .record import PLACED_ROLES
 
 # Every shape, in no significant order: the ranking is what orders them.
 CATALOG: tuple[Shape, ...] = (
@@ -103,7 +105,7 @@ def _group_used(fact: Fact, told: Told) -> datetime:
     A group never used sorts ahead of every used one, since the whole point
     is to reach for what has not been heard lately.
     """
-    return told.group_told(str(fact.group)) or datetime.min.replace(tzinfo=UTC)
+    return told.group_told(fact.group) or datetime.min.replace(tzinfo=UTC)
 
 
-__all__ = ["CATALOG", "Context", "Fact", "Group", "Shape", "Told", "rank"]
+__all__ = ["CATALOG", "PLACED_ROLES", "Context", "Fact", "Group", "Shape", "rank"]

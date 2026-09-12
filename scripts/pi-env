@@ -1,0 +1,14 @@
+# The Pi the scripts beside this file talk to, and where the install is on it.
+# Sourced, never run. Set NOW_SPINNING_PI to reach a Pi other than the default.
+#
+# scripts/pi-setup runs off the web with no checkout to source this from, so it
+# repeats these paths. Change them together.
+#
+# The paths keep their ~, because each is expanded on the Pi, inside a command
+# ssh or rsync is handed, and a journal's name is a slug that no quoting has to
+# protect.
+pi_host="${NOW_SPINNING_PI:-pi@now-spinning.local}"
+pi_install="~/now-spinning"
+pi_journals="$pi_install/journals"
+pi_src="~/now-spinning-src"
+pi_python="~/.local/share/uv/tools/now-spinning/bin/python"

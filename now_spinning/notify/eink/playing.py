@@ -7,17 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from .display import Strip
 from .icons import ICON_RECORD, paste_icon
 from .screen import Card, Progress
-from .typeset import (
-    ALBUM_SIZES,
-    ARTIST_SIZES,
-    ARTIST_TRACKING,
-    MONO,
-    MONO_BOLD,
-    NEXT_SIZES,
-    PAIR_MAX_LINES,
-    SERIF_TEXT,
-    Typesetter,
-)
+from .typeset import MONO, MONO_BOLD, SERIF_DISPLAY, SERIF_TEXT, Typesetter
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -27,10 +17,35 @@ if TYPE_CHECKING:
 _MARK_R = 0.045  # radius of the record mark in the header
 _BAR_HALF = 0.011  # half-height of the progress bar
 
+# Sizes the title steps down through until it fits, largest first: a tenth off
+# at every step. A scale rather than a fitted size, so titles across a session
+# share a few deliberate sizes instead of each ending up on its own; a tenth
+# is the coarsest step that still puts a stepped-down title near the full width
+# of its column rather than short of it. The smallest stays above the album
+# line below it (0.066): a title set smaller than its own album inverts the
+# hierarchy, and by then a couple of elided words cost less than that.
+TITLE_SIZES = (0.155, 0.140, 0.126, 0.113, 0.102, 0.092, 0.082)
+
+# The single-line fields step down their own short scales, largest first, and
+# are elided only past the smallest size. Each scale's smallest stays clear of
+# the line under it in the hierarchy, so shrinking to fit never reorders the three.
+ARTIST_SIZES = (0.045, 0.040, 0.035)
+ALBUM_SIZES = (0.066, 0.058, 0.050)
+NEXT_SIZES = (0.058, 0.051, 0.045)
+
+# The artist's letter-spacing, as a fraction of its size, so a stepped-down
+# artist keeps the same texture rather than looking more loosely spaced as it
+# shrinks.
+ARTIST_TRACKING = 0.1
+
+# Artist and album wrap once the whole scale has been tried on one line. A
+# second line is room taken from the title, so they get no more than the two.
+PAIR_MAX_LINES = 2
+
 
 def draw_card(t: Typesetter, image: Image, draw: ImageDraw, card: Card) -> Strip | None:
     W, H = t.width, t.height
-    m = t.sp(8)
+    m = t.margin
 
     rule_y = _draw_header(t, image, draw, card, m)
 
@@ -39,7 +54,7 @@ def draw_card(t: Typesetter, image: Image, draw: ImageDraw, card: Card) -> Strip
     # always reserved so the bar keeps a stable position with or without one.
     strip = None
     baseline = H - t.sp(4)
-    next_font = t.font(SERIF_TEXT, 0.058)
+    next_font = t.font(SERIF_TEXT, NEXT_SIZES[0])
     bottom = baseline - t.text_h(next_font) - t.sp(1)
     _draw_up_next(t, draw, card.up_next, m, W - m, baseline)
     if card.progress is not None:
@@ -115,10 +130,12 @@ def _draw_info_block(
             album.lines, album.font
         )
 
-    lines, title_font = t.fit_title(draw, card.title, max_w, (bottom - top) - below)
-    title_h = t.title_h(lines, title_font)
+    lines, title_font = t.fit_title(
+        draw, card.title, SERIF_DISPLAY, TITLE_SIZES, max_w, (bottom - top) - below
+    )
+    title_h = t.h_to_descender(lines, title_font)
     y = top + max(0, (bottom - top - (title_h + below)) // 2)
-    _draw_block(t, draw, _Block(lines, title_font, 0), left, y)
+    _draw_block(t, draw, _Fitted(lines, title_font, 0), left, y)
     y += title_h
     if artist:
         y += title_gap
@@ -129,7 +146,7 @@ def _draw_info_block(
         _draw_block(t, draw, album, left, y)
 
 
-class _Block(NamedTuple):
+class _Fitted(NamedTuple):
     """Text fitted to a width: its lines, their font, and their letter-spacing."""
 
     lines: list[str]
@@ -139,11 +156,11 @@ class _Block(NamedTuple):
 
 def _fit_pair(
     t: Typesetter, draw: ImageDraw, card: Card, max_w: float
-) -> tuple[_Block | None, _Block | None]:
+) -> tuple[_Fitted | None, _Fitted | None]:
     """Fit the artist and album to ``max_w``, each down its own size scale."""
     artist = album = None
     if card.artist:
-        artist = _Block(
+        artist = _Fitted(
             *t.fit_line(
                 draw,
                 card.artist.upper(),
@@ -155,7 +172,7 @@ def _fit_pair(
             )
         )
     if card.album:
-        album = _Block(
+        album = _Fitted(
             *t.fit_line(
                 draw,
                 card.album,
@@ -169,7 +186,7 @@ def _fit_pair(
 
 
 def _draw_block(
-    t: Typesetter, draw: ImageDraw, block: _Block, left: int, y: int
+    t: Typesetter, draw: ImageDraw, block: _Fitted, left: int, y: int
 ) -> None:
     """Draw a fitted block's lines from ``y`` down, letter-spaced if it was
     fitted that way."""
@@ -238,8 +255,8 @@ def _draw_up_next(
     left: int,
     right: int,
     bottom: int,
-) -> int:
-    """Draw what follows this track, anchored at ``bottom``; return its top y.
+) -> None:
+    """Draw what follows this track, anchored at ``bottom``.
 
     ``up_next`` is None when this side ends here, and the row then says so: an
     empty reserved slot reads as a missing line rather than as "nothing
@@ -256,7 +273,7 @@ def _draw_up_next(
         text,
         SERIF_TEXT,
         NEXT_SIZES,
-        right - left - round(label_w) - 40,
+        right - left - round(label_w) - t.sp(3),
     )
     # Anchored at the bottom, so a stepped-down size sits on the same
     # baseline and leaves the bar above it where it was.
@@ -274,4 +291,3 @@ def _draw_up_next(
         font=next_font,
         fill=0,
     )
-    return title_y

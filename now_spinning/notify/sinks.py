@@ -26,7 +26,7 @@ from __future__ import annotations
 import asyncio
 from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Coroutine, Sequence
 from types import TracebackType
 from typing import Any, Self
 
@@ -92,13 +92,9 @@ class Enricher(ABC):
     """
 
     @abstractmethod
-    def applies_to(self, event: PlaybackEnded) -> bool:
-        """Whether this ending has anything to be filled in."""
-        ...
-
-    @abstractmethod
-    async def enrich(self, event: PlaybackEnded) -> PlaybackEnded:
-        """The ending with what it is worth filled in."""
+    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded] | None:
+        """The filling in of this ending, or None where it has nothing to be
+        filled in with and goes out as it is."""
         ...
 
 
@@ -164,15 +160,9 @@ class EventDispatcher(EventOutlet):
             self._failed(sink, "stop", error)
 
     async def dispatch(self, event: PlaybackEvent) -> None:
-        enrich = self._enrich
-        if (
-            enrich is not None
-            and isinstance(event, PlaybackEnded)
-            and enrich.applies_to(event)
-        ):
-            filling_in = asyncio.ensure_future(enrich.enrich(event))
-            filling_in.set_name("ending")
-            self._enqueue(filling_in)
+        filling_in = self._filling_in(event)
+        if filling_in is not None:
+            self._enqueue(asyncio.create_task(filling_in, name="ending"))
             return
         if self._queue:
             # An ending ahead of it is still being filled in. It goes out
@@ -180,6 +170,13 @@ class EventDispatcher(EventOutlet):
             self._enqueue(event)
             return
         await self._deliver(event)
+
+    def _filling_in(
+        self, event: PlaybackEvent
+    ) -> Coroutine[Any, Any, PlaybackEnded] | None:
+        if self._enrich is None or not isinstance(event, PlaybackEnded):
+            return None
+        return self._enrich.enrich(event)
 
     async def drain(self) -> None:
         """Wait until every event handed in has gone out."""
@@ -202,20 +199,7 @@ class EventDispatcher(EventOutlet):
             self._draining = None
 
     async def _deliver(self, event: PlaybackEvent) -> None:
-        identified = event if isinstance(event, TrackIdentified) else None
-        now_playing = identified.now_playing if identified else None
-        ending = event.ending if isinstance(event, PlaybackEnded) else None
-        journal.write(
-            entries.EventDispatched(
-                event=event.type,
-                at=event.occurred_at.isoformat(),
-                track_position=now_playing.track.position if now_playing else None,
-                track_title=now_playing.track.title if now_playing else None,
-                side_ended=event.side_ended if isinstance(event, TrackEnded) else None,
-                corrects=identified.corrects if identified else None,
-                **_ending_fields(ending),
-            )
-        )
+        journal.write(_dispatched(event))
         for sink in self._sinks:
             try:
                 await sink.handle(event)
@@ -229,20 +213,39 @@ class EventDispatcher(EventOutlet):
         )
 
 
-def _ending_fields(ending: Ending | None) -> dict[str, Any]:
-    """What a playback ending carried, as the journal entry's fields."""
+def _dispatched(event: PlaybackEvent) -> entries.Entry:
+    """The journal entry for an event going out, with what it contained."""
+    at = event.occurred_at.isoformat()
+    match event:
+        case TrackIdentified(now_playing=now_playing, corrects=corrects):
+            return entries.TrackIdentifiedDispatched(
+                at=at,
+                track_position=now_playing.track.position,
+                track_title=now_playing.track.title,
+                corrects=corrects,
+            )
+        case TrackEnded(side_ended=side_ended):
+            return entries.TrackEndedDispatched(at=at, side_ended=side_ended)
+        case PlaybackEnded(ending=ending):
+            return _ending_dispatched(at, ending)
+        case _:
+            return entries.EventDispatched(event=event.type, at=at)
+
+
+def _ending_dispatched(at: str, ending: Ending) -> entries.PlaybackEndedDispatched:
     match ending:
-        case None:
-            return {}
         case Lifted():
-            return {"record_ended": False}
+            return entries.PlaybackEndedDispatched(at=at, record_ended=False)
         case SideEnded(fact=fact):
-            return {"record_ended": False, "fact_shape": fact.shape if fact else None}
+            return entries.PlaybackEndedDispatched(
+                at=at, record_ended=False, fact_shape=fact.shape if fact else None
+            )
         case RecordEnded(fact=fact, play_next=play_next):
-            return {
-                "record_ended": True,
-                "play_next_release_id": (
+            return entries.PlaybackEndedDispatched(
+                at=at,
+                record_ended=True,
+                play_next_release_id=(
                     play_next.release.discogs_id if play_next else None
                 ),
-                "fact_shape": fact.shape if fact else None,
-            }
+                fact_shape=fact.shape if fact else None,
+            )

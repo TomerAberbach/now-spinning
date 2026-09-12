@@ -187,7 +187,7 @@ class Title:
         """The title without its trailing qualifier, if it has one.
 
         Never scored beside the qualified form, only after it has failed to
-        match anything. A qualifier the identification carries is what tells
+        match anything. A qualifier the identification includes is what tells
         one recording of a song from another, so a record with the studio
         take on one side and the live take on the other matches both at
         once without it. But a tracklist may be the side that omits it, and
@@ -219,14 +219,11 @@ def similar_titles(a: str, b: str) -> float:
     """How alike two tracklist titles are, from 0 to 1.
 
     Both sides are titles a release published, rather than an
-    identification's guess against one, so neither carries the credited
+    identification's guess against one, so neither includes the credited
     source works and featured artists an identification's qualifiers are
     read for. What is left is a title against the same title with a
-    trailing qualifier, or as one part of a medley, and those are scored
-    the way matching scores them.
+    trailing qualifier, as one part of a medley, or with its parentheses
+    dropped, which is what each side answers to as a track, so both sides
+    are scored as tracks.
     """
-    query = Title.parse(a)
-    queries = [query.text, *query.medley_parts]
-    if query.base is not None:
-        queries.append(query.base)
-    return title_similarity(tuple(queries), Title.parse(b))
+    return title_similarity(Title.parse(a).variants(), Title.parse(b))

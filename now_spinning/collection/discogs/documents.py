@@ -36,24 +36,16 @@ def required_listing(value: Any, field: str) -> list[Any]:
     return cast("list[Any]", value)
 
 
-# -- tracklists ----------------------------------------------------------------
-
 # Optional hours, then minutes and seconds: matches both "3:45" and "1:02:33".
 _DURATION_RE = re.compile(r"^\s*(?:(\d+):)?(\d+):(\d{2})\s*$")
 
 
-def parse_duration_ms(duration: str | None) -> int | None:
-    """Parse a Discogs duration string ("3:45", "1:02:33") into milliseconds.
+def _duration_ms(duration: Any) -> int | None:
+    """A Discogs duration ("3:45", "1:02:33") in milliseconds.
 
-    Returns ``None`` for blank or unparseable values.
+    None for a blank or unparseable one.
     """
-    if not duration:
-        return None
-    text = duration.strip()
-    if not text:
-        return None
-
-    match = _DURATION_RE.match(text)
+    match = _DURATION_RE.match(duration) if isinstance(duration, str) else None
     if not match:
         return None
     hours = int(match.group(1)) if match.group(1) else 0
@@ -62,33 +54,27 @@ def parse_duration_ms(duration: str | None) -> int | None:
     return ((hours * 60 + minutes) * 60 + seconds) * 1000
 
 
-def build_tracks(raw_tracklist: list[dict[str, Any]]) -> tuple[Track, ...]:
-    """Convert raw Discogs tracklist entries into :class:`Track` objects.
+def _track(entry: dict[str, Any]) -> Track | None:
+    """One tracklist entry as a track, or None for a heading.
 
-    Each entry exposes ``position``, ``title``, an optional ``duration``, any
-    ``artists`` credited to the track itself and ``credits`` naming who
-    played on it (the shape Discogs serves, also easy to build in examples).
-    Headings and index tracks (blank position) are skipped.
+    A heading and an index track have a blank position.
     """
-    tracks: list[Track] = []
-    for entry in raw_tracklist:
-        position = (entry.get("position") or "").strip()
-        title = (entry.get("title") or "").strip()
-        if not position:
-            continue
-        tracks.append(
-            Track(
-                position=position,
-                title=title,
-                duration_ms=parse_duration_ms(entry.get("duration")),
-                artists=tuple(entry.get("artists") or ()),
-                credits=tuple(entry.get("credits") or ()),
-            )
-        )
-    return tuple(tracks)
+    position = (entry.get("position") or "").strip()
+    if not position:
+        return None
+    return Track(
+        position=position,
+        title=(entry.get("title") or "").strip(),
+        duration_ms=_duration_ms(entry.get("duration")),
+        artists=tuple(_track_artists(entry)),
+        credits=_credits(entry.get("extraartists")),
+    )
 
 
-# -- names ---------------------------------------------------------------------
+def _tracks(release: dict[str, Any]) -> tuple[Track, ...]:
+    entries = (_track(as_object(t)) for t in as_array(release.get("tracklist")))
+    return tuple(track for track in entries if track is not None)
+
 
 # Discogs disambiguates same-named artists with a numeric suffix: "Couch (15)"
 # is the 15th artist named Couch. Nothing outside Discogs knows that suffix, so
@@ -127,20 +113,6 @@ def _track_artists(track: dict[str, Any]) -> list[str]:
     """
     names = (as_object(a).get("name") or "" for a in as_array(track.get("artists")))
     return [_normalize_artist(name) for name in names if name]
-
-
-def _raw_tracklist(release: dict[str, Any]) -> list[dict[str, Any]]:
-    """Pull the fields ``build_tracks`` consumes."""
-    return [
-        {
-            "position": as_object(t).get("position", ""),
-            "title": as_object(t).get("title", ""),
-            "duration": as_object(t).get("duration", ""),
-            "credits": _credits(as_object(t).get("extraartists")),
-            "artists": _track_artists(as_object(t)),
-        }
-        for t in as_array(release.get("tracklist"))
-    ]
 
 
 def formats_are_vinyl(formats: Any) -> bool:
@@ -263,7 +235,7 @@ def normalize_release(
         discogs_id=release["id"],
         title=release.get("title") or "",
         artist=_primary_artist(release),
-        tracks=build_tracks(_raw_tracklist(release)),
+        tracks=_tracks(release),
         cover_image=_cover_image(release),
         genres=_names(release.get("genres")),
         styles=_names(release.get("styles")),

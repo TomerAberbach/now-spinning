@@ -11,14 +11,15 @@
 # Usage: scripts/sync-to-pi [user@host]
 set -euo pipefail
 
-host="${1:-pi@now-spinning.local}"
+source "$(dirname "$0")/pi-env"
+host="${1:-$pi_host}"
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 
 rsync -av --delete \
   --filter=':- .gitignore' \
   --exclude '.git' \
   --exclude '.jj' \
-  "$repo_root/" "$host:~/now-spinning-src/"
+  "$repo_root/" "$host:$pi_src/"
 
-echo "Synced to $host:~/now-spinning-src/"
+echo "Synced to $host:$pi_src/"
 echo "If the service is already installed, restart it: ssh $host sudo systemctl restart now-spinning"

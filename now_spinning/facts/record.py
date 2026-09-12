@@ -21,6 +21,9 @@ from .fact import Context, Group, Shape, possessive
 
 PRESSED_BY = "Pressed By"
 RECORDED_AT = "Recorded At"
+# The roles worth an address. Every other company a release names had no
+# hand in where it was made.
+PLACED_ROLES = (PRESSED_BY, RECORDED_AT)
 
 
 def _one(release: Release, role: str) -> Company | None:
