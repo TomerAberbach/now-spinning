@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
@@ -21,6 +22,7 @@ _QUOTE_FORMS = str.maketrans(
 _AMPERSAND_RE = re.compile(r"\s*&\s*")
 
 
+@functools.lru_cache(maxsize=8192)
 def normalize(text: str) -> str:
     folded = _without_marks(text.lower().translate(_QUOTE_FORMS))
     return " ".join(_AMPERSAND_RE.sub(" and ", folded).split())
@@ -36,6 +38,40 @@ def ratio(na: str, nb: str) -> float:
     if not na or not nb:
         return 0.0
     return SequenceMatcher(None, na, nb).ratio()
+
+
+def best_ratio(
+    queries: Iterable[str], candidates: Iterable[str], *, at_least: float = 0.0
+) -> float:
+    """The best ``ratio`` over every query and candidate pair, where any pair
+    reaches ``at_least``, and otherwise a value below it. A pair is scored
+    only where its cheap upper bounds leave it able to beat the best so far,
+    so the answer is exact wherever it reaches ``at_least`` and the rest of
+    the pairs are never scored."""
+    best = 0.0
+    matcher: SequenceMatcher[str] = SequenceMatcher()
+    for candidate in candidates:
+        if not candidate:
+            continue
+        matcher.set_seq2(candidate)
+        for query in queries:
+            if not query:
+                continue
+            matcher.set_seq1(query)
+            if _cannot_beat(matcher, best, at_least):
+                continue
+            best = max(best, matcher.ratio())
+    return best
+
+
+def _cannot_beat(matcher: SequenceMatcher[str], best: float, at_least: float) -> bool:
+    # Each bound is an upper bound on ratio(), and each is cheaper than the
+    # one after it. A pair bounded at the best so far cannot raise it, and one
+    # bounded under the bar can still reach the bar only by equalling it.
+    for bound in (matcher.real_quick_ratio, matcher.quick_ratio):
+        if (upper := bound()) <= best or upper < at_least:
+            return True
+    return False
 
 
 _PARENTHETICAL_RE = re.compile(r"\(([^)]*)\)")
@@ -131,8 +167,11 @@ class Title:
         return tuple(variants)
 
 
-def title_similarity(queries: tuple[str, ...], title: Title) -> float:
-    return max(ratio(q, v) for q in queries for v in title.variants())
+def title_similarity(
+    queries: tuple[str, ...], title: Title, *, at_least: float = 0.0
+) -> float:
+    """``at_least`` is the bar below which the exact figure is not needed."""
+    return best_ratio(queries, title.variants(), at_least=at_least)
 
 
 def similar_titles(a: str, b: str) -> float:

@@ -112,6 +112,10 @@ def find(
     )
 
 
+# Readings within this of the best similarity tie with it.
+_TIE = 1e-6
+
+
 def _best(
     releases: Sequence[Release],
     title_qs: tuple[str, ...],
@@ -120,27 +124,37 @@ def _best(
     threshold: float,
     preferred_track_ref: TrackRef | None,
 ) -> tuple[Reading, ...]:
+    """A track is scored only as far as it takes to know whether it can still
+    tie the best so far and clear ``threshold``, and its credit only where it
+    can, so the readings kept are exactly those a full scoring would keep."""
     scored_readings: list[Reading] = []
+    best_score = 0.0
     for release in releases:
-        release_sim = _artist_similarity(artist_q, normalize(release.artist))
+        release_sim: float | None = None
         for track in release.tracks:
+            bar = max(threshold, best_score) - _TIE
+            similarity = title_similarity(
+                title_qs, parsed_title(track.title), at_least=bar
+            )
+            if similarity < bar:
+                continue
+            if release_sim is None:
+                release_sim = _artist_similarity(artist_q, normalize(release.artist))
+            best_score = max(best_score, similarity)
             scored_readings.append(
                 Reading(
                     release=release,
                     track=track,
-                    similarity=title_similarity(title_qs, parsed_title(track.title)),
+                    similarity=similarity,
                     artist_similarity=_credit_similarity(artist_q, track, release_sim),
                 )
             )
-    if not scored_readings:
-        return ()
-    best_score = max(reading.similarity for reading in scored_readings)
     if best_score < threshold:
         return ()
     best_readings = [
         reading
         for reading in scored_readings
-        if reading.similarity >= best_score - 1e-6
+        if reading.similarity >= best_score - _TIE
     ]
     return _break_tie(best_readings, query, preferred_track_ref)
 
@@ -158,7 +172,7 @@ def _break_tie(
     credited_readings = [
         reading
         for reading in readings
-        if reading.artist_similarity >= best_artist - 1e-6
+        if reading.artist_similarity >= best_artist - _TIE
     ]
     return _ranked(credited_readings, query, preferred_track_ref)
 
