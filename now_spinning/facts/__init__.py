@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from ..history import Told
 from . import ahead, archive, played, record, shelf
 from .fact import Context, Fact, Group, Shape
 
@@ -51,14 +52,30 @@ CATALOG: tuple[Shape, ...] = (
 REPEAT_AFTER = timedelta(days=180)
 
 
-def rank(context: Context, *, catalog: tuple[Shape, ...] = CATALOG) -> list[Fact]:
-    """Every fact this side ending could be given, best first."""
+def rank(
+    context: Context,
+    *,
+    told: Told | None = None,
+    catalog: tuple[Shape, ...] = CATALOG,
+) -> list[Fact]:
+    """Every fact this side ending could be given, best first.
+
+    ``told`` is what has already been said, and "said lately" is measured
+    against the context's ``now``. Only the ranking reads it, so it is
+    beside the context rather than in it. An install with neither ranks on
+    rarity alone and repeats itself.
+    """
+    said = told or Told({}, {})
     rarity = {shape.id: shape.rarity for shape in catalog}
     facts = [fact for shape in catalog if (fact := shape(context)) is not None]
-    return sorted(facts, key=lambda fact: _order(fact, context, rarity[fact.shape]))
+    return sorted(
+        facts, key=lambda fact: _order(fact, context, said, rarity[fact.shape])
+    )
 
 
-def _order(fact: Fact, context: Context, rarity: float) -> tuple[object, ...]:
+def _order(
+    fact: Fact, context: Context, told: Told, rarity: float
+) -> tuple[object, ...]:
     """Said-before last, then the least recently used group, then rarest.
 
     The group is ordered by when it was last used rather than by how often,
@@ -66,27 +83,27 @@ def _order(fact: Fact, context: Context, rarity: float) -> tuple[object, ...]:
     that fired once last night.
     """
     return (
-        _said_before(fact, context),
-        _group_used(fact, context),
+        _said_before(fact, context, told),
+        _group_used(fact, told),
         -rarity,
         fact.shape,
     )
 
 
-def _said_before(fact: Fact, context: Context) -> bool:
-    told = context.told.shape_told(context.release.discogs_id, fact.shape)
-    if told is None or context.now is None:
+def _said_before(fact: Fact, context: Context, told: Told) -> bool:
+    said = told.shape_told(context.release.discogs_id, fact.shape)
+    if said is None or context.now is None:
         return False
-    return context.now - told < REPEAT_AFTER
+    return context.now - said < REPEAT_AFTER
 
 
-def _group_used(fact: Fact, context: Context) -> datetime:
+def _group_used(fact: Fact, told: Told) -> datetime:
     """When this fact's group was last used, or the beginning of time.
 
     A group never used sorts ahead of every used one, since the whole point
     is to reach for what has not been heard lately.
     """
-    return context.told.group_told(str(fact.group)) or datetime.min.replace(tzinfo=UTC)
+    return told.group_told(str(fact.group)) or datetime.min.replace(tzinfo=UTC)
 
 
-__all__ = ["CATALOG", "Context", "Fact", "Group", "Shape", "rank"]
+__all__ = ["CATALOG", "Context", "Fact", "Group", "Shape", "Told", "rank"]

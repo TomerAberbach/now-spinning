@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from .collection.release import Release
-from .notify.history import History
+from .history import History
 
 # How far either side of the current hour still counts as "this time of
 # day". Wide enough that an evening record played at nine speaks for one

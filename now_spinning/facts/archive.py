@@ -106,11 +106,7 @@ def most_played(context: Context) -> str | None:
     played = context.watched()
     if window is None or played is None or played.plays < _MIN_PLAYBACKS:
         return None
-    others = [
-        other.plays
-        for release_id, other in context.history.records.items()
-        if release_id != context.release.discogs_id
-    ]
+    others = [other.plays for other in context.watched_elsewhere()]
     if not others or played.plays <= max(others):
         return None
     return f"Your most played record since {window}"
@@ -122,11 +118,7 @@ def milestone(context: Context) -> str | None:
     Honest by construction: it counts what the archive saw, which is what
     the sentence claims.
     """
-    sides = sum(
-        len(moments)
-        for played in context.history.records.values()
-        for moments in played.sides.values()
-    )
+    sides = context.sides_watched
     if sides == 0 or sides % _MILESTONE_EVERY:
         return None
     return f"The {sides}th side this turntable has played"
@@ -143,7 +135,7 @@ def tenure(context: Context) -> str | None:
     owned = context.release.added_at
     if played is None or window is None or owned is None:
         return None
-    if context.history.began_at is None or owned >= context.history.began_at:
+    if context.began_at is None or owned >= context.began_at:
         return None
     return (
         f"On the shelf since {owned.strftime('%B %Y')}. "

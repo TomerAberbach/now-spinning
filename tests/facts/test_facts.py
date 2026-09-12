@@ -4,15 +4,16 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from now_spinning.facts import CATALOG, Context, rank
+from now_spinning.facts import CATALOG, Context, Told, rank
 from now_spinning.facts.fact import Fact, Group, Shape, clock
-from now_spinning.notify.history.facts import Told
 from tests.facts.shelf import release
 
 
-def _best(context: Context, *, catalog: tuple[Shape, ...]) -> Fact | None:
+def _best(
+    context: Context, *, catalog: tuple[Shape, ...], told: Told | None = None
+) -> Fact | None:
     """The fact a side ending would be given, which is the top of the ranking."""
-    ranked = rank(context, catalog=catalog)
+    ranked = rank(context, told=told, catalog=catalog)
     return ranked[0] if ranked else None
 
 
@@ -140,14 +141,13 @@ def test_a_shape_said_about_this_record_lately_is_held_behind_the_rest() -> None
         always("said before", rarity=0.99, id="rare"),
         always("new", rarity=0.5, id="common"),
     )
-    context = Context(
-        release(1),
-        "A",
-        told=told(shapes={(1, "rare"): NOW - timedelta(days=1)}),
-        now=NOW,
-    )
+    context = Context(release(1), "A", now=NOW)
 
-    chosen = _best(context, catalog=catalog)
+    chosen = _best(
+        context,
+        catalog=catalog,
+        told=told(shapes={(1, "rare"): NOW - timedelta(days=1)}),
+    )
 
     assert chosen is not None
     assert chosen.text == "new"
@@ -158,14 +158,13 @@ def test_a_shape_said_long_enough_ago_may_be_said_again() -> None:
         always("said before", rarity=0.99, id="rare"),
         always("new", rarity=0.5, id="common"),
     )
-    context = Context(
-        release(1),
-        "A",
-        told=told(shapes={(1, "rare"): NOW - timedelta(days=400)}),
-        now=NOW,
-    )
+    context = Context(release(1), "A", now=NOW)
 
-    chosen = _best(context, catalog=catalog)
+    chosen = _best(
+        context,
+        catalog=catalog,
+        told=told(shapes={(1, "rare"): NOW - timedelta(days=400)}),
+    )
 
     assert chosen is not None
     assert chosen.text == "said before"
@@ -176,14 +175,13 @@ def test_a_shape_said_about_a_different_record_says_nothing_about_this_one() -> 
         always("rare", rarity=0.99, id="rare"),
         always("common", rarity=0.5, id="common"),
     )
-    context = Context(
-        release(1),
-        "A",
-        told=told(shapes={(2, "rare"): NOW - timedelta(days=1)}),
-        now=NOW,
-    )
+    context = Context(release(1), "A", now=NOW)
 
-    chosen = _best(context, catalog=catalog)
+    chosen = _best(
+        context,
+        catalog=catalog,
+        told=told(shapes={(2, "rare"): NOW - timedelta(days=1)}),
+    )
 
     assert chosen is not None
     assert chosen.text == "rare"
@@ -196,14 +194,13 @@ def test_the_group_used_least_recently_wins_over_the_rarer_shape() -> None:
         in_group("about the side just played", Group.PLAYED, rarity=0.99, id="a"),
         in_group("about the side ahead", Group.AHEAD, rarity=0.5, id="b"),
     )
-    context = Context(
-        release(1),
-        "A",
-        told=told(groups={"played": NOW - timedelta(minutes=20)}),
-        now=NOW,
-    )
+    context = Context(release(1), "A", now=NOW)
 
-    chosen = _best(context, catalog=catalog)
+    chosen = _best(
+        context,
+        catalog=catalog,
+        told=told(groups={"played": NOW - timedelta(minutes=20)}),
+    )
 
     assert chosen is not None
     assert chosen.text == "about the side ahead"
@@ -214,14 +211,13 @@ def test_a_group_never_used_comes_before_every_group_that_has_been() -> None:
         in_group("used lately", Group.PLAYED, rarity=0.99, id="a"),
         in_group("never used", Group.SHELF, rarity=0.5, id="b"),
     )
-    context = Context(
-        release(1),
-        "A",
-        told=told(groups={"played": NOW - timedelta(days=400)}),
-        now=NOW,
-    )
+    context = Context(release(1), "A", now=NOW)
 
-    chosen = _best(context, catalog=catalog)
+    chosen = _best(
+        context,
+        catalog=catalog,
+        told=told(groups={"played": NOW - timedelta(days=400)}),
+    )
 
     assert chosen is not None
     assert chosen.text == "never used"

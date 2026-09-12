@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from now_spinning.notify.history import read
+from now_spinning.history import read
 
 AT = datetime(2026, 8, 8, 20, 14, 0, tzinfo=UTC)
 

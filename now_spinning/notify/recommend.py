@@ -22,14 +22,13 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .. import journal, recommend, thread
+from .. import history, journal, recommend, thread
 from ..collection.collection import Collection
 from ..collection.release import Release
 from ..config import RecommendConfig
+from ..history import suggestions
 from ..journal import entries
 from ..playback import Suggested
-from . import history
-from .history import suggestions
 
 
 class Recommender(ABC):

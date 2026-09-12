@@ -20,18 +20,17 @@ needle up.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
-from .. import facts, journal, thread
+from .. import facts, history, journal, thread
 from ..collection.collection import Collection
 from ..collection.places import Home, Place, PlaceBook, locate
 from ..collection.release import Company, Release, by_id
+from ..history import History
+from ..history import facts as told_facts
 from ..journal import entries
 from ..playback import Fact
-from . import history
-from .history import History
-from .history import facts as told_facts
 
 # The roles worth an address. Every other company a release names had no
 # hand in where it was made.
@@ -43,7 +42,7 @@ class FactFinder(ABC):
 
     @abstractmethod
     async def find(
-        self, release_id: int | None, side: str, at: datetime | None = None
+        self, release_id: int | None, side: str, at: datetime
     ) -> Fact | None:
         """A sentence for this side ending, or None where there is none.
 
@@ -51,8 +50,9 @@ class FactFinder(ABC):
         nothing identified it, which is a record there is nothing to say
         about rather than a reason to say nothing about the next one.
 
-        ``at`` is when the side ended, which is what "said lately" is
-        measured against.
+        ``at`` is when the side ended, which is what "said lately" and the
+        play still going are measured against. It comes off the event, so
+        a replay ranks as the session did.
         """
         ...
 
@@ -74,7 +74,7 @@ class CollectionFactFinder(FactFinder):
         self._dir = history_dir
 
     async def find(
-        self, release_id: int | None, side: str, at: datetime | None = None
+        self, release_id: int | None, side: str, at: datetime
     ) -> Fact | None:
         if release_id is None:
             journal.write(entries.NoSideFact(reason="unidentified"))
@@ -85,9 +85,7 @@ class CollectionFactFinder(FactFinder):
             journal.write(entries.NoSideFact(reason="not_on_shelf"))
             return None
         located = await self._locate(release)
-        fact = await thread.to_thread(
-            self._rank, release, side, shelf, located, at or datetime.now(UTC)
-        )
+        fact = await thread.to_thread(self._rank, release, side, shelf, located, at)
         if fact is None:
             journal.write(
                 entries.NoSideFact(reason="no_shape_fired", shapes=len(facts.CATALOG))
@@ -135,7 +133,7 @@ class CollectionFactFinder(FactFinder):
         directory of files, and this is already the hop that keeps the
         shelf comparisons off it.
         """
-        # One pass over the archive, which carries both what was played and
+        # One pass over the archive, which holds both what was played and
         # what has already been said about it.
         archive = History() if self._dir is None else history.read(self._dir)
         ranked = facts.rank(
@@ -145,12 +143,14 @@ class CollectionFactFinder(FactFinder):
                 shelf=shelf,
                 places=places,
                 home=self._home,
-                history=archive,
-                told=archive.told,
-                # In the zone the machine playing the record is set to, so
-                # a shape that says "after noon" means the listener's noon.
-                now=at.astimezone(),
-            )
+                plays=archive.records,
+                began_at=archive.began_at,
+                now=at,
+                # The zone the machine playing the record is set to, so a
+                # shape that says "after noon" means the listener's noon.
+                zone=at.astimezone().tzinfo,
+            ),
+            told=archive.told,
         )
         if not ranked:
             return None
@@ -169,7 +169,7 @@ class CollectionFactFinder(FactFinder):
         if self._dir is not None:
             told_facts.write(
                 self._dir,
-                release_id=release.discogs_id,
+                release,
                 text=chosen.text,
                 shape=chosen.shape,
                 group=str(chosen.group),

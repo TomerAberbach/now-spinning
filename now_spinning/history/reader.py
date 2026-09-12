@@ -6,8 +6,8 @@ recommendation needs both, because a record with no line at all is not one
 that was never played. It is one nothing was watching, and how much that
 says depends on whether the history is a week old or a year.
 
-Everything the file format knows is here and in :mod:`.sink`. A caller
-receives a :class:`History` and never a line.
+Everything the file format knows is in this package. A caller receives a
+:class:`History` and never a line.
 """
 
 from __future__ import annotations
@@ -16,11 +16,11 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-from ...files import as_object
+from ..files import as_object
 from .facts import Told
-from .files import lines, moment
+from .files import lines, moment, release_id_of
 
 # How long a record can sit between two of its sides and still be in the
 # middle of one play. A flip takes a minute, and the same record put on
@@ -157,25 +157,21 @@ def read(directory: Path) -> History:
             continue
         if began_at is None or started_at < began_at:
             began_at = started_at
-        release_id = _release_id(line)
-        if release_id is None:
+        record = release_id_of(line)
+        if record is None:
             continue
         kind = line.get("kind")
         if kind == "fact":
-            _note_fact(line, started_at, release_id, shapes, groups)
+            _note_fact(line, started_at, record, shapes, groups)
         elif kind == "suggestion":
-            suggested[release_id] = max(
-                started_at, suggested.get(release_id, started_at)
-            )
+            suggested[record] = max(started_at, suggested.get(record, started_at))
         elif kind == "playback":
-            playbacks.setdefault(release_id, []).append(
+            playbacks.setdefault(record, []).append(
                 (started_at, moment(line.get("ended_at")))
             )
             side = _side(line)
             if side:
-                on_side.setdefault(release_id, {}).setdefault(side, []).append(
-                    started_at
-                )
+                on_side.setdefault(record, {}).setdefault(side, []).append(started_at)
     return History(
         began_at=began_at,
         records={
@@ -224,15 +220,6 @@ def _played(
             plays.append(started)
         ended_at = ended or started
     return Played(at=tuple(plays), sides=sides, last_ended_at=ended_at)
-
-
-def _release_id(line: dict[str, Any]) -> int | None:
-    """Which record a line is about, where anything identified it."""
-    release = line.get("release")
-    if not isinstance(release, dict):
-        return None
-    release_id = cast("dict[str, Any]", release).get("discogs_id")
-    return release_id if isinstance(release_id, int) else None
 
 
 def _side(line: dict[str, Any]) -> str | None:

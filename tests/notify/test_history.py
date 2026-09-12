@@ -1,4 +1,5 @@
-"""The listening history: what a played track leaves on disk."""
+"""The listening history: what a played track leaves on disk, and what the
+events come to before anything is written."""
 
 import json
 from collections.abc import Sequence
@@ -7,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from now_spinning.config import HistoryConfig
-from now_spinning.notify.history import HistorySink
+from now_spinning.notify.history import Append, HistorySink, Ledger, Replace
 from now_spinning.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
@@ -334,3 +335,77 @@ async def test_a_shutdown_writes_down_the_side_still_playing(
     (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
     assert playback["listens"] == 1
     assert playback["ended_at"] == "2026-08-08T20:14:05Z"
+
+
+# -- what the events come to, before any file --------------------------------
+
+
+def test_nothing_settles_until_a_track_ends() -> None:
+    ledger = Ledger()
+
+    writes = ledger.apply(PlaybackStarted(occurred_at=moment(0)))
+    writes += ledger.apply(TrackStarted(occurred_at=moment(2)))
+    writes += ledger.apply(
+        TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
+    )
+
+    assert writes == []
+
+
+def test_a_track_ending_settles_one_listen_in_the_month_it_started() -> None:
+    ledger = Ledger()
+    ledger.apply(TrackStarted(occurred_at=moment(0)))
+    ledger.apply(
+        TrackIdentified(
+            occurred_at=moment(5),
+            now_playing=snapshot(play_offset_ms=5_000),
+            corrects=False,
+        )
+    )
+
+    (write,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+
+    assert isinstance(write, Append)
+    assert write.at == moment(0)
+    assert write.line["kind"] == "listen"
+    assert write.line["track"]["title"] == "Eden"
+    assert write.listen is not None
+    assert write.listen.seconds == 200
+
+
+def test_a_late_identification_settles_as_a_replacement_of_what_was_written() -> None:
+    ledger = Ledger()
+    ledger.apply(TrackStarted(occurred_at=moment(0)))
+    (written,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+
+    (write,) = ledger.apply(
+        TrackIdentified(
+            occurred_at=moment(210),
+            now_playing=snapshot(play_offset_ms=100_000),
+            corrects=True,
+        )
+    )
+
+    assert isinstance(written, Append)
+    assert isinstance(write, Replace)
+    assert write.old.line() == written.line
+    assert write.new.line()["track"]["title"] == "Eden"
+    assert write.new.line()["corrected"] is True
+
+
+def test_closing_settles_the_track_and_the_side_still_playing() -> None:
+    ledger = Ledger()
+    ledger.apply(PlaybackStarted(occurred_at=moment(0)))
+    ledger.apply(TrackStarted(occurred_at=moment(2)))
+    ledger.apply(
+        TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
+    )
+
+    listen, playback = ledger.close()
+
+    assert isinstance(listen, Append) and isinstance(playback, Append)
+    assert (
+        listen.line["ended_at"] == playback.line["ended_at"] == "2026-08-08T20:14:05Z"
+    )
+    assert playback.line["listens"] == 1
+    assert ledger.close() == []

@@ -12,7 +12,7 @@ from now_spinning.facts.ahead import (
     side_imbalance,
     side_shape_ahead,
 )
-from now_spinning.notify.history import History, Played
+from now_spinning.history import Played
 from tests.facts.shelf import filler, release
 
 # -- a song that comes back ---------------------------------------------------
@@ -141,49 +141,48 @@ BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
 TWO_SIDES = [("A1", "One", 300), ("B1", "Two", 300)]
 
 
-def watched(**sides: tuple[datetime, ...]) -> History:
-    """A history that saw one record play, split by side."""
+def watched(**sides: tuple[datetime, ...]) -> Context:
+    """A side A ending on record 1, whose sides the archive saw play as given."""
     every = tuple(sorted(at for moments in sides.values() for at in moments))
-    return History(began_at=BEGAN, records={1: Played(at=every, sides=dict(sides))})
+    return Context(
+        release(1, tracks=TWO_SIDES),
+        "A",
+        plays={1: Played(at=every, sides=dict(sides))},
+        began_at=BEGAN,
+    )
 
 
 def test_a_side_that_has_not_come_round_in_months_says_when_it_last_did() -> None:
     """Never "you have never played it": the archive cannot tell a side it
     did not watch from one that did not play."""
-    history = watched(A=(BEGAN + timedelta(days=400),), B=(BEGAN + timedelta(days=10),))
+    context = watched(A=(BEGAN + timedelta(days=400),), B=(BEGAN + timedelta(days=10),))
 
-    said = side_gone_cold(Context(release(1, tracks=TWO_SIDES), "A", history=history))
+    said = side_gone_cold(context)
 
     assert said == "Side B has not come round since March 2024"
 
 
 def test_a_side_played_last_month_has_not_gone_cold() -> None:
-    history = watched(A=(BEGAN + timedelta(days=40),), B=(BEGAN + timedelta(days=20),))
+    context = watched(A=(BEGAN + timedelta(days=40),), B=(BEGAN + timedelta(days=20),))
 
-    assert (
-        side_gone_cold(Context(release(1, tracks=TWO_SIDES), "A", history=history))
-        is None
-    )
+    assert side_gone_cold(context) is None
 
 
 def test_a_side_played_far_more_than_the_other_names_both_counts() -> None:
-    history = watched(
+    context = watched(
         A=tuple(BEGAN + timedelta(days=n) for n in range(6)),
         B=(BEGAN + timedelta(days=10),),
     )
 
-    said = side_imbalance(Context(release(1, tracks=TWO_SIDES), "A", history=history))
+    said = side_imbalance(context)
 
     assert said == "Side A has gone on 6 times to side B's 1 since March 2024"
 
 
 def test_two_sides_played_about_as_often_say_nothing() -> None:
-    history = watched(
+    context = watched(
         A=(BEGAN, BEGAN + timedelta(days=1)),
         B=(BEGAN + timedelta(days=2),),
     )
 
-    assert (
-        side_imbalance(Context(release(1, tracks=TWO_SIDES), "A", history=history))
-        is None
-    )
+    assert side_imbalance(context) is None

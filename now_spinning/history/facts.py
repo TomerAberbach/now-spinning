@@ -17,13 +17,14 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
-from .files import SCHEMA, append, stamp
+from ..collection.release import Release
+from .files import SCHEMA, append, release_field, stamp
 
 
 def write(
     directory: Path,
+    release: Release,
     *,
-    release_id: int,
     text: str,
     shape: str,
     group: str,
@@ -36,7 +37,7 @@ def write(
             "v": SCHEMA,
             "kind": "fact",
             "started_at": stamp(at),
-            "release": {"discogs_id": release_id},
+            "release": release_field(release.discogs_id, release.artist, release.title),
             "fact": {"text": text, "shape": shape, "group": group},
         },
         at=at,

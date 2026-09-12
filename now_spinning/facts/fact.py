@@ -16,14 +16,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, tzinfo
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from ..collection.places import Home, Place, miles_between
 from ..collection.release import Company, Release, Track
-from ..notify.history import History, Played
-from ..notify.history.facts import Told
+from ..history import Played
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -99,28 +98,29 @@ class Context:
     # nobody wants: the shapes that would name one name the place instead.
     places: Mapping[int, Place] = field(default_factory=lambda: {})
     home: Home | None = None
-    # What the archive has watched. Empty on an install whose history is
-    # off, which is a group of shapes with nothing to say rather than an
-    # error: everything here is bounded by when the history began anyway.
-    history: History = field(default_factory=History)
-    # What has already been said, and when now is. Both are needed together:
-    # "said lately" is a question about a moment, and an install with
-    # neither ranks on rarity alone and repeats itself.
-    told: Told = field(default_factory=lambda: Told({}, {}))
+    # What the archive has watched of each record, by release id, and when
+    # it began watching. Empty on an install whose history is off, which is
+    # a group of shapes with nothing to say rather than an error: everything
+    # here is bounded by when the history began anyway.
+    plays: Mapping[int, Played] = field(default_factory=lambda: {})
+    began_at: datetime | None = None
+    # When the side ended, which is what the play still going and the width
+    # of the window are measured against. Without one the archive is read
+    # as it stands.
     now: datetime | None = None
+    # The zone of the room the turntable is in, for the shapes that read a
+    # moment off the clock there. None is a context that cannot say where
+    # it is, and the stored moment stands.
+    zone: tzinfo | None = None
 
     def local(self, at: datetime) -> datetime:
         """A moment on the clock in the room the turntable is in.
 
         The history stamps every listen in UTC, and a listener's noon is
         their own: a record put on at nine in the evening in New York is
-        stamped one in the morning. The zone comes from :attr:`now`, which
-        the caller reads off the machine playing the record. Without one the
-        stored moment stands, which is a context that cannot say where it is
-        rather than one that is in UTC.
+        stamped one in the morning.
         """
-        zone = self.now.tzinfo if self.now is not None else None
-        return at if zone is None else at.astimezone(zone)
+        return at if self.zone is None else at.astimezone(self.zone)
 
     def watched(self) -> Played | None:
         """What the archive saw of this record before tonight's play.
@@ -129,10 +129,25 @@ class Context:
         side ending is asked about, and a shape that counted them would be
         telling the listener what they just heard.
         """
-        played = self.history.records.get(self.release.discogs_id)
+        played = self.plays.get(self.release.discogs_id)
         if played is None or self.now is None:
             return played
         return played.before(self.now)
+
+    def watched_elsewhere(self) -> Iterator[Played]:
+        """What the archive saw of every other record."""
+        for release_id, played in self.plays.items():
+            if release_id != self.release.discogs_id:
+                yield played
+
+    @property
+    def sides_watched(self) -> int:
+        """How many sides the archive has seen go on, over every record."""
+        return sum(
+            len(moments)
+            for played in self.plays.values()
+            for moments in played.sides.values()
+        )
 
     @property
     def window(self) -> str | None:
@@ -143,7 +158,7 @@ class Context:
         month the day is what it saw. Over one, the month is a rounding of a
         window at least that long.
         """
-        began = self.history.began_at
+        began = self.began_at
         if began is None:
             return None
         if self.now is not None and (self.now - began).days < DAYS_PER_MONTH:

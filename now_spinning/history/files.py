@@ -16,9 +16,9 @@ import os
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from ...files import replace_durably
+from ..files import replace_durably
 
 # The line format's version, carried on every line. Bumped only when a field
 # changes meaning. A new field is additive and a reader skips what it doesn't
@@ -28,6 +28,21 @@ SCHEMA = 1
 
 def stamp(at: datetime) -> str:
     return at.isoformat().replace("+00:00", "Z")
+
+
+def release_field(discogs_id: int, artist: str, title: str) -> dict[str, Any]:
+    """Which record a line is about, spelled the one way every kind of line
+    spells it, so a reader can find the record on any of them."""
+    return {"discogs_id": discogs_id, "artist": artist, "title": title}
+
+
+def release_id_of(line: dict[str, Any]) -> int | None:
+    """Which record a line is about, where anything identified it."""
+    release = line.get("release")
+    if not isinstance(release, dict):
+        return None
+    discogs_id = cast("dict[str, Any]", release).get("discogs_id")
+    return discogs_id if isinstance(discogs_id, int) else None
 
 
 def path_for(directory: Path, at: datetime) -> Path:

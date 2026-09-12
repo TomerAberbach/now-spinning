@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
 
 from now_spinning.collection.release import Release
-from now_spinning.notify.history import History, Played
+from now_spinning.history import History, Played
 from now_spinning.recommend import Suggestion, rank
 
 BEGAN = datetime(2026, 1, 1, tzinfo=UTC)

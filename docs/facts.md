@@ -79,8 +79,9 @@ filler however well it is written, and one true of two records reads as a
 discovery.
 
 Both of the first two need to know what was already said, so a fact leaves a
-line in the history the way a suggestion does. An install with no history ranks
-on rarity alone and repeats itself.
+line in the history the way a suggestion does. What was said is read back as
+`Told` and handed to `rank` beside the `Context`, because only the ranking reads
+it. An install with no history ranks on rarity alone and repeats itself.
 
 ## Distances
 
@@ -119,6 +120,14 @@ the catalog changes or the shelf grows, and move the numbers to match.
 A shape lives in the module for its group under `now_spinning/facts/`, and is a
 function from a `Context` to a sentence or to `None`. Add it to that module's
 `SHAPES` with the group it belongs to and a rarity from `--rates`.
+
+A `Context` is the record, the side that ended and the shelf, plus what the
+archive has watched: `plays` (what the history saw of each record, by release
+id), `began_at` (when it started watching), `now` (when the side ended, which
+the play still going and the window's width are measured against) and `zone`
+(the clock in the room, for a shape that says "after noon"). A shape reads only
+those, and never a history or a file, so `scripts/facts.py` can build one from a
+collection cache and a history directory.
 
 Two rules. Its "fires when" has to be checkable, so a fact that would be false
 is never built rather than being built and filtered. And it has to fit two

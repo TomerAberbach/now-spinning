@@ -52,7 +52,7 @@ class ScriptedFactFinder(FactFinder):
         self.asked: list[tuple[int | None, str]] = []
 
     async def find(
-        self, release_id: int | None, side: str, at: datetime | None = None
+        self, release_id: int | None, side: str, at: datetime
     ) -> Fact | None:
         self.asked.append((release_id, side))
         return self.answer
@@ -66,7 +66,7 @@ class SlowFactFinder(FactFinder):
         self.let = asyncio.Event()
 
     async def find(
-        self, release_id: int | None, side: str, at: datetime | None = None
+        self, release_id: int | None, side: str, at: datetime
     ) -> Fact | None:
         await self.let.wait()
         return self.answer
@@ -74,7 +74,7 @@ class SlowFactFinder(FactFinder):
 
 class BrokenFactFinder(FactFinder):
     async def find(
-        self, release_id: int | None, side: str, at: datetime | None = None
+        self, release_id: int | None, side: str, at: datetime
     ) -> Fact | None:
         raise RuntimeError("the archive is unreadable")
 

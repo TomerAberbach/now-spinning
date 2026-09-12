@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
-from ...collection.release import Release
-from .files import SCHEMA, append, stamp
+from ..collection.release import Release
+from .files import SCHEMA, append, release_field, stamp
 
 
 def write(
@@ -37,11 +38,7 @@ def write(
     )
 
 
-def _named(release: Release | None) -> dict[str, object] | None:
+def _named(release: Release | None) -> dict[str, Any] | None:
     if release is None:
         return None
-    return {
-        "discogs_id": release.discogs_id,
-        "artist": release.artist,
-        "title": release.title,
-    }
+    return release_field(release.discogs_id, release.artist, release.title)
