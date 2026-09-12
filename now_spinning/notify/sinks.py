@@ -13,11 +13,19 @@ and stopped with the sink.
 
 The dispatcher journals every event itself, so the journal contains what went
 out even with no sink attached (see docs/journal.md).
+
+Events go out in the order they were handed in. An ending that is worth
+filling in (see :mod:`now_spinning.notify.endings`) is filled in on a task,
+and whatever is handed in behind it waits in a queue until it has gone out,
+so the sinks hear the ending before the needle drop that follows it while
+the caller waits for neither.
 """
 
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
+from collections import deque
 from collections.abc import Sequence
 from types import TracebackType
 from typing import Any, Self
@@ -26,6 +34,7 @@ from .. import journal
 from ..journal import entries
 from ..playback import (
     Ending,
+    EventOutlet,
     Lifted,
     PlaybackEnded,
     PlaybackEvent,
@@ -61,16 +70,39 @@ class EventSink(ABC):
         ...
 
 
-class EventDispatcher:
+class Enricher(ABC):
+    """Whatever fills an ending in on its way out.
+
+    Declared here rather than beside its implementation so the dispatcher
+    depends on nothing that reads a sink's files.
+    """
+
+    @abstractmethod
+    def applies_to(self, event: PlaybackEnded) -> bool:
+        """Whether this ending has anything to be filled in."""
+        ...
+
+    @abstractmethod
+    async def enrich(self, event: PlaybackEnded) -> PlaybackEnded:
+        """The ending with what it is worth filled in."""
+        ...
+
+
+class EventDispatcher(EventOutlet):
     """Fans events out to sinks, isolating each from the others' failures."""
 
-    def __init__(self, sinks: Sequence[EventSink]):
+    def __init__(self, sinks: Sequence[EventSink], *, enrich: Enricher | None = None):
         self._sinks = list(sinks)
+        self._enrich = enrich
         # The sinks that opened, in the order they did, so the exit closes
         # those and only those. A sink whose start raised owns nothing to
         # release, and asking it to close something it never opened is how a
         # failure to initialize becomes a second failure on the way out.
         self._opened: list[EventSink] = []
+        # What is waiting to go out, in order: an event, or the task filling
+        # an ending in. Non-empty only while an ending is being filled in.
+        self._queue: deque[PlaybackEvent | asyncio.Task[PlaybackEnded]] = deque()
+        self._draining: asyncio.Task[None] | None = None
 
     async def __aenter__(self) -> Self:
         # Isolated like handle() and the exit: a sink that cannot open its
@@ -79,11 +111,15 @@ class EventDispatcher:
         # process down before the loop starts, and the service manager
         # restarts it into the same failure for as long as the hardware stays
         # broken.
-        for sink in self._sinks:
+        for sink in list(self._sinks):
             try:
                 await sink.start()
             except Exception as error:
                 self._failed(sink, "start", error)
+                # It has nothing to deliver through, so nothing is delivered
+                # to it: an event handed to it anyway would queue behind a
+                # worker that never started.
+                self._sinks.remove(sink)
             else:
                 self._opened.append(sink)
         return self
@@ -94,6 +130,7 @@ class EventDispatcher:
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
+        await self.drain()
         while self._opened:
             sink = self._opened.pop()
             try:
@@ -102,6 +139,44 @@ class EventDispatcher:
                 self._failed(sink, "stop", error)
 
     async def dispatch(self, event: PlaybackEvent) -> None:
+        enrich = self._enrich
+        if (
+            enrich is not None
+            and isinstance(event, PlaybackEnded)
+            and enrich.applies_to(event)
+        ):
+            filling_in = asyncio.ensure_future(enrich.enrich(event))
+            filling_in.set_name("ending")
+            self._enqueue(filling_in)
+            return
+        if self._queue:
+            # An ending ahead of it is still being filled in. It goes out
+            # once that has, so the sinks hear the two in order.
+            self._enqueue(event)
+            return
+        await self._deliver(event)
+
+    async def drain(self) -> None:
+        """Wait until every event handed in has gone out."""
+        draining = self._draining
+        if draining is not None:
+            await draining
+
+    def _enqueue(self, item: PlaybackEvent | asyncio.Task[PlaybackEnded]) -> None:
+        self._queue.append(item)
+        if self._draining is None:
+            self._draining = asyncio.create_task(self._drain(), name="dispatch")
+
+    async def _drain(self) -> None:
+        try:
+            while self._queue:
+                item = self._queue.popleft()
+                event = await item if isinstance(item, asyncio.Task) else item
+                await self._deliver(event)
+        finally:
+            self._draining = None
+
+    async def _deliver(self, event: PlaybackEvent) -> None:
         identified = event if isinstance(event, TrackIdentified) else None
         now_playing = identified.now_playing if identified else None
         ending = event.ending if isinstance(event, PlaybackEnded) else None

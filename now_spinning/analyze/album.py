@@ -687,9 +687,8 @@ class Album:
         journal.poll(now)
 
     async def __aenter__(self) -> Self:
-        """Open the source and the sinks, ready for the first :meth:`step`."""
+        """Open the source, ready for the first :meth:`step`."""
         self._machine.start()
-        await self._reporter.__aenter__()
         journal.write(entries.SessionRunning(state=self._machine.state.value))
         return self
 
@@ -704,4 +703,3 @@ class Album:
         await self._held_identification.aclose()
         self._machine.flush()
         self._machine.stop()
-        await self._reporter.__aexit__(exc_type, exc_value, traceback)

@@ -23,6 +23,7 @@ In an ordinary side each of these follows the one before it::
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 from typing import ClassVar
@@ -159,12 +160,16 @@ class Lifted:
 class SideEnded:
     """A side played out and the record has another to flip to.
 
-    ``fact`` is the sentence the ending is worth, where one was found. It
-    rides on the ending rather than arriving as an event of its own, because
-    it is part of what happened when the side finished and because every
-    sink then has it without a sink having to produce events for the others.
+    ``release_id`` and ``side`` are the record and the side that ended, or
+    None and empty where nothing identified the record. ``fact`` is the
+    sentence the ending is worth, where one was found. It rides on the
+    ending rather than arriving as an event of its own, because it is part
+    of what happened when the side finished and because every sink then has
+    it without a sink having to produce events for the others.
     """
 
+    release_id: int | None = None
+    side: str = ""
     fact: Fact | None = None
 
 
@@ -175,9 +180,11 @@ class RecordEnded:
     Only the tracklist tells that from a side about to be flipped, and
     whoever suggests what to put on next wants the one and not the other.
     ``play_next`` is what to put on, where something was suggested, and
-    ``fact`` is as on :class:`SideEnded`.
+    ``release_id``, ``side`` and ``fact`` are as on :class:`SideEnded`.
     """
 
+    release_id: int | None = None
+    side: str = ""
     fact: Fact | None = None
     play_next: Suggested | None = None
 
@@ -203,3 +210,17 @@ class PlaybackEnded(PlaybackEvent):
     type: ClassVar[str] = "playback_ended"
 
     ending: Ending = Lifted()
+
+
+class EventOutlet(ABC):
+    """Where the events go once they are in this vocabulary.
+
+    What the analysis reports to, and all it knows about the sinks: one
+    coroutine per event, in the order the events happened. Implemented on
+    the ``notify`` side, so the analysis depends on nothing there.
+    """
+
+    @abstractmethod
+    async def dispatch(self, event: PlaybackEvent) -> None:
+        """Take one event, to go out after every event handed in before it."""
+        ...

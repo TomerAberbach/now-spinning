@@ -11,7 +11,8 @@ determines it as surely as a fingerprint would.
 Translating between them takes memory of what the sinks have already been
 told — a track that was never reported cannot end — so that much state lives
 here. Nothing else does: whether a transition is worth reporting at all is
-decided before it arrives.
+decided before it arrives, and what an ending is worth is filled in after it
+leaves.
 
 The wall clock lives here too, and only here. Everything upstream times by a
 monotonic ``now`` handed in, so the one place a calendar instant is wanted is
@@ -21,25 +22,18 @@ as reproducible as the rest of it.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from types import TracebackType
-from typing import Self
 
-from ..notify.facts import FactFinder
-from ..notify.recommend import Recommender
-from ..notify.sinks import EventDispatcher
 from ..playback import (
     Ending,
-    Fact,
+    EventOutlet,
     Lifted,
     PlaybackEnded,
     PlaybackStarted,
     RecordEnded,
     SideEnded,
-    Suggested,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
@@ -72,18 +66,14 @@ class PlaybackReporter:
 
     def __init__(
         self,
-        events: EventDispatcher,
+        events: EventOutlet,
         playhead: Playhead,
         *,
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-        recommender: Recommender | None = None,
-        fact_finder: FactFinder | None = None,
     ):
         self._events = events
         self._playhead = playhead
         self._wall_clock = wall_clock
-        self._recommender = recommender
-        self._fact_finder = fact_finder
         # Whether a track and a side are currently open, so an ending is
         # announced once however many states the machine passes through to
         # get there.
@@ -93,33 +83,10 @@ class PlaybackReporter:
         # what tells the playback ending behind it apart from a lift.
         self._side_ended_last = False
         # The record and side the sinks were last told about. The playhead
-        # is reset before the ending is reported, so what a suggestion and a
-        # fact are measured against are remembered here rather than asked
-        # for then.
+        # is reset before the ending is reported, so what the ending is
+        # about is remembered here rather than asked for then.
         self._release_id: int | None = None
         self._side = ""
-        # The playback ending still being asked about. A side ending is
-        # worth a fact and a record ending a suggestion too, and each is a
-        # read of the archive off the loop that the step would otherwise
-        # wait out. So the asking runs on a task, and whatever is reported
-        # next waits for it first, so the sinks still hear the ending
-        # before what follows it.
-        self._ending: asyncio.Task[None] | None = None
-
-    async def __aenter__(self) -> Self:
-        """Open the sinks, ready to be told things."""
-        await self._events.__aenter__()
-        return self
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        """Close them, and finish what they had in flight."""
-        await self._settle_ending()
-        await self._events.__aexit__(exc_type, exc_value, traceback)
 
     def observe(self, transition: TurntableTransition, now: float) -> Observation:
         """Stamp a transition with what is true about the record right now.
@@ -147,7 +114,6 @@ class PlaybackReporter:
         sinks are told happened is the stamp, and how far into the track the
         needle has got by the time they hear it is ``now``.
         """
-        await self._settle_ending()
         target = observed.transition.next
         at = observed.occurred_at
         if target is TurntableState.NEEDLE_DOWN:
@@ -177,7 +143,6 @@ class PlaybackReporter:
         Sourced from the playhead, which a local advance seeds as completely
         as an identification does, and ``fingerprint_id`` tells them apart.
         """
-        await self._settle_ending()
         await self._now_playing_at(self._wall_clock(), now, corrects=corrects)
 
     async def _now_playing_at(
@@ -193,63 +158,27 @@ class PlaybackReporter:
         )
 
     async def _report_playback_ended(self, at: datetime, *, record_ended: bool) -> None:
-        """End the playback, asking what to put on next and what to say.
+        """End the playback, saying which ending it was and what it was of.
 
-        Both questions are asked here rather than by a sink because the
-        answers belong to every sink, and a sink cannot produce an event for
-        the others. Asking costs a file read on a thread, and the ending
-        goes out once it is answered, on a task, so the step is not held up
-        while nothing is playing and the loop stays on the audio's cadence.
-
-        Which ending this is decides what is asked. A needle lifted mid-side
-        ended no side, so nothing is asked: a fact is for a listener holding
-        the record. A side that will be flipped is worth a fact, because the
-        side ahead is most of what there is to say. Only a finished record is
-        worth a suggestion, since a side A about to be flipped is not a
-        record finishing.
+        A needle lifted mid-side ended no side. A side that ran out ended
+        one, and the record's last side ended the record. What each is worth
+        beyond that, a fact or a suggestion, is filled in on the way to the
+        sinks (see ``notify.endings``): both are reads of the archive, and
+        the step must not wait on them.
         """
         release_id, side = self._release_id, self._side
         side_ended = self._side_ended_last
         self._release_id = None
         self._side = ""
         self._side_ended_last = False
-        if not record_ended and not side_ended:
-            await self._events.dispatch(PlaybackEnded(occurred_at=at, ending=Lifted()))
-            return
-        self._ending = asyncio.create_task(
-            self._end_playback(at, release_id, side, record_ended=record_ended)
-        )
-
-    async def _end_playback(
-        self, at: datetime, release_id: int | None, side: str, *, record_ended: bool
-    ) -> None:
-        fact = await self._fact(release_id, side, at)
-        ending: Ending = (
-            RecordEnded(fact=fact, play_next=await self._suggestion(release_id, at))
-            if record_ended
-            else SideEnded(fact=fact)
-        )
+        ending: Ending
+        if record_ended:
+            ending = RecordEnded(release_id=release_id, side=side)
+        elif side_ended:
+            ending = SideEnded(release_id=release_id, side=side)
+        else:
+            ending = Lifted()
         await self._events.dispatch(PlaybackEnded(occurred_at=at, ending=ending))
-
-    async def _settle_ending(self) -> None:
-        """Wait for the ending still being asked about to go out."""
-        ending, self._ending = self._ending, None
-        if ending is not None:
-            await ending
-
-    async def _fact(
-        self, release_id: int | None, side: str, at: datetime
-    ) -> Fact | None:
-        if self._fact_finder is None:
-            return None
-        return await self._fact_finder.find(release_id, side, at)
-
-    async def _suggestion(
-        self, release_id: int | None, at: datetime
-    ) -> Suggested | None:
-        if self._recommender is None:
-            return None
-        return await self._recommender.suggest(release_id, at)
 
     async def _report_track_ended(self, at: datetime, *, side_ended: bool) -> None:
         if not self._track_open:

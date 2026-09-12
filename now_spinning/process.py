@@ -33,9 +33,7 @@ from .config import Config
 from .generation import SessionGeneration
 from .identify.identification import Identifier
 from .journal import entries
-from .notify.facts import FactFinder
-from .notify.recommend import Recommender
-from .notify.sinks import EventDispatcher
+from .playback import EventOutlet
 
 
 def build_album(
@@ -43,13 +41,11 @@ def build_album(
     source: AudioSource,
     collection: Collection,
     identifier: Identifier,
-    events: EventDispatcher,
+    events: EventOutlet,
     *,
     measure: Callable[[Pcm, int], float] = band_rms_dbfs,
     wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     noise_floor_dbfs: float | None = None,
-    recommender: Recommender | None = None,
-    fact_finder: FactFinder | None = None,
 ) -> Album:
     """Compose the analysis stack, bottom up.
 
@@ -91,13 +87,7 @@ def build_album(
         ),
         HeldIdentification(collection, resolve=resolve, generation=generation),
         DurationObserver(collection),
-        PlaybackReporter(
-            events,
-            playhead,
-            wall_clock=wall_clock,
-            recommender=recommender,
-            fact_finder=fact_finder,
-        ),
+        PlaybackReporter(events, playhead, wall_clock=wall_clock),
         generation,
     )
 
@@ -115,7 +105,7 @@ class Process:
         self._running = False
 
     async def __aenter__(self) -> Self:
-        """Open the source and the sinks, ready for the first :meth:`step`."""
+        """Open the source, ready for the first :meth:`step`."""
         await self._album.__aenter__()
         self._running = True
         return self

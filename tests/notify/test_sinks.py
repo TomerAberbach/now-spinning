@@ -85,6 +85,17 @@ async def test_sink_that_cannot_start_does_not_take_the_session_with_it() -> Non
     assert healthy.seen == ["track_started"]
 
 
+async def test_sink_that_never_opened_receives_nothing() -> None:
+    """It has nothing to deliver through: an event handed to it anyway
+    queues behind a worker that never started, for the life of the process."""
+    broken = UnstartableSink()
+
+    async with EventDispatcher([broken]) as dispatcher:
+        await dispatcher.dispatch(track_started())
+
+    assert broken.seen == []
+
+
 async def test_sink_that_never_opened_is_not_asked_to_close() -> None:
     broken = UnstartableSink()
 

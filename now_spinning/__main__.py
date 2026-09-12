@@ -24,6 +24,7 @@ from .identify.acrcloud import AcrClient
 from .identify.identification import Identifier
 from .install import service_unit, write_starting_files
 from .journal import entries
+from .notify.endings import EndingEnricher
 from .notify.facts import CollectionFactFinder, FactFinder
 from .notify.history import HistorySink
 from .notify.recommend import HistoryRecommender, Recommender
@@ -117,24 +118,24 @@ async def _main(args: Args) -> int:
         collection = await _build_collection(args, config)
 
     identifier = _build_identifier(config)
-    event_dispatcher = EventDispatcher(_build_sinks(config))
+    event_dispatcher = EventDispatcher(
+        _build_sinks(config),
+        enrich=EndingEnricher(
+            fact_finder=_build_fact_finder(config, collection),
+            recommender=_build_recommender(config, collection),
+        ),
+    )
     source, recorder = _build_audio_source(args, config)
     process = Process(
         config,
         source,
-        build_album(
-            config,
-            source,
-            collection,
-            identifier,
-            event_dispatcher,
-            recommender=_build_recommender(config, collection),
-            fact_finder=_build_fact_finder(config, collection),
-        ),
+        build_album(config, source, collection, identifier, event_dispatcher),
     )
 
     _install_signal_handlers(process, notifier, collection)
-    return await _run_process(process, notifier, identifier, recorder, collection)
+    return await _run_process(
+        process, notifier, identifier, recorder, collection, event_dispatcher
+    )
 
 
 def _configure_logging(verbose: bool) -> None:
@@ -324,6 +325,7 @@ async def _run_process(
     identifier: Identifier,
     recorder: WavRecorder | None,
     collection: Collection,
+    event_dispatcher: EventDispatcher,
 ) -> int:
     """Start the background pieces, run until stopped, then tear everything down."""
     reason = "stopped"
@@ -334,6 +336,10 @@ async def _run_process(
             if recorder is not None:
                 await stack.enter_async_context(recorder)
             await stack.enter_async_context(collection)
+            # The sinks, after the collection they read from and before the
+            # process that reports to them, so what the process reports on
+            # its way down still goes out.
+            await stack.enter_async_context(event_dispatcher)
             notifier.ready()
             try:
                 await process.run(heartbeat=notifier.ping)

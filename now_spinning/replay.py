@@ -297,19 +297,20 @@ async def drive(
     def traced_level(block: Pcm, rate: int) -> float:
         return levels[_index()]
 
+    events = EventDispatcher([sink])
     album = build_album(
         config,
         source,
         collection,
         identifier,
-        EventDispatcher([sink]),
+        events,
         measure=traced_level,
         noise_floor_dbfs=example.noise_floor_dbfs,
     )
     process = Process(config, source, album)
 
     with thread.on_the_calling_thread():
-        async with collection, process:
+        async with collection, events, process:
             for tick in range(len(levels)):
                 clock["now"] = tick * block_s
                 await process.step(clock["now"])
