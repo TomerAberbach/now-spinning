@@ -45,17 +45,24 @@ now_spinning/
                      # which flags exclude each other (--record is live-only,
                      # --loop is replay-only). Separate from __main__ so parsing
                      # is testable without building a process
-  process.py         # the loop and composition root: build_album composes the
-                     # stack bottom up, Process steps it on the audio's cadence.
-                     # Contains none of the analysis itself, and takes the album
-                     # already built rather than the pieces it is made of
+  process.py         # the loop and composition root: build_signal, build_machine
+                     # and build_album compose the stack bottom up, and
+                     # build_album returns a Stack holding every piece it made,
+                     # so the tests and the replay drive the one wiring rather
+                     # than copies of it. Process steps the album on the audio's
+                     # cadence and contains none of the analysis itself
   thread.py          # to_thread: blocking work, off the loop, on daemon threads.
                      # Where it runs is this module's decision, not its
                      # callers': on_the_calling_thread() is the one seam
-  replay.py          # drives the real Process.step over an example, stubbing
-                     # only the boundaries (clock, the level measurement, the
-                     # source, ACR, the Discogs fetch). In the package rather
-                     # than in tests/, because export_example.py runs it too
+  replay/            # __init__.py drives the real Process.step over an example,
+                     # stubbing only the boundaries (clock, the level
+                     # measurement, the source, ACR, the Discogs fetch) and
+                     # installing its virtual clock on the journal. example.py
+                     # is the example format (journal entries plus the truth.*
+                     # a journal can't hold), and export.py the truth derivation
+                     # that turns a session journal into one. In the package
+                     # rather than in tests/, because scripts/export_example.py
+                     # runs it too
   config.py          # pydantic-settings: config.toml + the .env beside it,
                      # validated at startup, with every path in it resolved
                      # against the config file's own directory
@@ -73,7 +80,8 @@ now_spinning/
                      # across the cold-cache collection fetch (all no-ops
                      # outside systemd), plus the startup checks whose answer
                      # belongs in the journal (warn_if_clock_is_unset)
-  files.py           # write_json: the crash-safe write every on-disk cache uses
+  files.py           # write_json: the crash-safe write every on-disk cache uses,
+                     # and read_json: a file read or answered nothing
   http.py            # OwnedClient: a client opened here and closed here, or
                      # one borrowed and left alone. Per-phase deadlines
   generation.py      # SessionGeneration: what the session believes is playing,
@@ -85,8 +93,10 @@ now_spinning/
   recommend.py       # what to put on next, ranked: a pure function of the
                      # shelf, the history and the record that just played, so
                      # an ordering can be checked offline (scripts/recommend.py)
-  playback.py        # PlaybackEvent and its kinds, and NowPlayingSnapshot: what
-                     # sinks receive. Above both packages rather than inside
+  playback.py        # PlaybackEvent and its kinds, NowPlayingSnapshot (a
+                     # ReleaseInfo, a TrackInfo, the offset and what follows):
+                     # what sinks receive, and EventOutlet: where the analysis
+                     # hands them. Above both packages rather than inside
                      # either, because it is the vocabulary they agree on —
                      # analyze/ produces these and notify/ consumes them, and
                      # it imports nothing of ours so both can depend on it
@@ -97,22 +107,34 @@ now_spinning/
                      #   is named nowhere else
                      # + acrcloud.py: HMAC-signed multipart identify request (no SDK),
                      #   the one Identifier, built in __main__
-  collection/           # collection.py (the Collection ABC every caller depends on,
+  collection/        # collection.py (the Collection ABC every caller depends on,
+                     #   and InMemoryCollection: a list of releases and nothing
+                     #   else)
+                     # + matching.py (Query: what the shelf is asked about,
                      #   Match and Matches: what a search of the shelf found,
-                     #   Readings: what it found once it found something, the
-                     #   fuzzy match, and InMemoryCollection: a list of
-                     #   releases and nothing else)
+                     #   Readings: what it found once it found something, and
+                     #   find: the search itself)
+                     # + titles.py (the title grammar: which titles count as
+                     #   the same piece)
                      # + live.py (LiveCollection: the collection a running
                      #   session reads — the background fetch, full on the
                      #   cache TTL and targeted when a record goes
                      #   unrecognized, and the observed durations laid over
-                     #   the tracklists matching runs against)
+                     #   the tracklists matching runs against, stamped from
+                     #   the clock it is handed)
                      # + source.py (the ReleaseSource ABC: where releases come
-                     #   from and where they are kept, naming no service)
+                     #   from, naming no service, and AsPublished: the fetched
+                     #   view before anything overlays it)
+                     # + cache.py (the ReleaseStore ABC: where releases are
+                     #   kept between processes, JsonReleaseStore, and
+                     #   load_or_fetch_collection over a source and a store)
                      # + durations.py (observed-duration cache and mismatch report)
-                     # discogs.py is the Discogs API alone (fetch/cache), and knows
-                     #   nothing about matching + tracklist.py (parse positions/durations)
-                     # + release.py (Release/Track, what a collection holds)
+                     # + discogs/ (the Discogs API alone: api.py transport and
+                     #   pacing, documents.py what the documents mean,
+                     #   __init__.py DiscogsSource and its two passes. Knows
+                     #   nothing about matching)
+                     # + release.py (Release/Track, what a collection holds,
+                     #   and both dict codecs of one)
                      # + places.py (where a company is, geocoded once and
                      #   cached, for the facts that name a distance)
   journal/           # the session journal (see docs/journal.md): entries.py (one
@@ -123,24 +145,30 @@ now_spinning/
                      # naming and the pruning, driving a Journal it is handed)
                      # + __init__.py (the process journal: composes those two
                      # and is the whole surface a caller sees)
-                     # + reader.py + example.py (examples/, in the same format:
-                     # journal entries plus the truth.* a journal can't hold)
+                     # + reader.py (a journal read back: raw lines, lines
+                     # parsed through entries.parse into the type each kind
+                     # declares or Unknown, and the one layout of a level
+                     # trace). Imports nothing of ours
   analyze/          # the three analysis layers, each composed over the one below
                      # and reading only its neighbour's public API:
                      # audio.py (layer 1: the AudioSignal ABC layer 2 drives, and
                      #   AudioSourceSignal: the source, level measurement, the
                      #   noise floor, frame classification, the level trace,
                      #   the source's dropped-block report),
-                     # turntable.py (layer 2: TurntableState/TurntableTransition
-                     #   and the transition rules alone, and drives layer 1 so
+                     # turntable.py (layer 2: the Turntable ABC layer 3 drives,
+                     #   TurntableState/TurntableTransition and the transition
+                     #   rules alone in StateMachine, which drives layer 1 so
                      #   the floor learns in the right states),
-                     # album.py (layer 3: the deciding — held gaps/run-outs,
-                     #   the overrun check, the playhead context — composed
-                     #   over the four modules below that hold what a decision
-                     #   needs) + playhead.py (the local playhead: NowPlaying,
+                     # album.py (layer 3: the sequencing of decisions — the
+                     #   overrun check, the playhead context, what a seed or
+                     #   a resume changes — composed over the modules below
+                     #   that each hold one) + holds.py (GapHold and
+                     #   RunOutHold: the gap held until a resume proves it
+                     #   real and the run-out held until it survives its
+                     #   window) + playhead.py (the local playhead: NowPlaying,
                      #   and the readings a match could still be, held against
                      #   one anchor until a track only one of them has settles
-                     #   it)
+                     #   it; seed reports what it changed)
                      # + acceptance.py (whether an identification stands: the
                      #   confidence bars and the playhead's reach. Stateless and
                      #   clockless, so a verdict depends on nothing but the
@@ -158,12 +186,14 @@ now_spinning/
                      #   identification kept back for a collection that might
                      #   yet grow into it)
                      # + report.py (PlaybackReporter: state vocabulary
-                     #   in, sink vocabulary out, and the memory of what the
-                     #   sinks have already been told that the translation
-                     #   needs. Observation: a transition stamped with what was
-                     #   true when it happened, for an event held back)
+                     #   in, sink vocabulary out through an EventOutlet, and
+                     #   the memory of what the sinks have already been told
+                     #   that the translation needs. Observation: a transition
+                     #   stamped with what was true when it happened, for an
+                     #   event held back)
   facts/             # what a side can end with, ranked: fact.py (Fact, Shape,
-                     # Group and the Context a shape reads), titles.py (which
+                     # Group and the Context a shape reads: the plays, the
+                     # window and the zone, never a whole history), titles.py (which
                      # titles count as the same piece, at two bars), and a
                      # module per group holding its shapes (played.py, ahead.py,
                      # record.py, shelf.py, archive.py)
@@ -171,30 +201,46 @@ now_spinning/
                      # surface a caller sees). Pure, like recommend.py: it
                      # reads no file, no clock and no collection, so a catalog
                      # can be run over a real shelf offline (scripts/facts.py)
-  notify/            # sinks.py (EventSink ABC + dispatcher)
+  history/           # the listening history: a line per track played, a file
+                     # per month, never pruned. The archive analytics read, as
+                     # against the journals. files.py (where a line goes, how
+                     # it gets there, and the one spelling of the release
+                     # field) + suggestions.py (the line a suggestion leaves)
+                     # + facts.py (the line a fact leaves, and what it was)
+                     # + reader.py (the archive as the questions asked of it:
+                     # when each record was last played, and how far back the
+                     # account goes). Above notify/ because facts/ and
+                     # recommend.py read it. The format is the package's
+                     # business, and a caller receives neither a line nor a
+                     # file
+  notify/            # sinks.py (the EventSink ABC, with the stop deadline in
+                     #   its contract, and the EventDispatcher: fan-out in
+                     #   order, isolating failures, leaving out a sink whose
+                     #   start raised, and filling an ending in on a task while
+                     #   what follows waits behind it)
+                     # + endings.py (EndingEnricher: the fact a side ending is
+                     #   worth and the suggestion a record ending is, asked on
+                     #   the way to the sinks rather than by the analysis)
                      # + facts.py (CollectionFactFinder: the shelf, the archive
                      #   and the places a shape reads, gathered off the loop)
                      # + webhook.py (webhook sink: payload build + retry/backoff POST queue)
                      # + recommend.py (the Recommender ABC and the one that
                      #   ranks a shelf against a history. Not a sink: the
-                     #   reporter asks it on the ending that finished a record,
+                     #   enricher asks it on the ending that finished a record,
                      #   so the answer rides on the event every sink receives)
-  notify/history/    # the listening history: a line per track played, a file
-                     # per month, never pruned. The archive analytics read, as
-                     # against the journals. files.py (where a line goes and how
-                     # it gets there) + sink.py (the EventSink that assembles a
-                     # listen across the events and appends it) + suggestions.py
-                     # (the line a suggestion leaves) + facts.py (the line a
-                     # fact leaves, and what it was) + reader.py (the archive as
-                     # the questions asked of it: when each record was last
-                     # played, and how far back the account goes). The format is
-                     # the package's business, and a caller receives neither a
-                     # line nor a file
+                     # + history.py (the history sink: a Ledger that turns the
+                     #   events into the appends and replacements a listen
+                     #   takes, and the EventSink that writes them on a thread)
   notify/eink/       # optional Waveshare e-ink now-playing display sink; bundles
                      # fonts/ + images/. screen.py (event + what last played ->
                      # Card/Status/Blank/Held, parsing a NowPlayingSnapshot
-                     # once, on arrival), sink.py (the EventSink: RefreshPolicy,
-                     # worker task, partial vs full), render.py (screen -> frame,
+                     # once, on arrival), schedule.py (the refresh schedule,
+                     # pure: RefreshPolicy, PanelState and its timers, the
+                     # partial/full/skip verdict and the transitions between
+                     # states, so a decision is testable without a panel),
+                     # sink.py (the EventSink: the queue, the worker task, the
+                     # clock, the thread hops, the journal and the panel,
+                     # holding one PanelState it replaces per turn), render.py (screen -> frame,
                      # quantized to 4 gray levels; progress Strip flattened to bilevel),
                      # playing.py + status.py (the two kinds of screen; a
                      # status is an icon, a headline and up to two tagged
@@ -223,12 +269,14 @@ scripts/             # the CI gates, runnable locally (format, lint, typecheck, 
                      # restart and verify it took, refusing mid-record)
                      # + journal/read_journal.py (a session as a timeline),
                      # rematch.py (what matching would make of a journal's
-                     # recorded answers today), recommend.py (what would be
-                     # suggested next, from a collection cache and a history),
-                     # facts.py (what each side of each record would end with,
-                     # and --rates: how often each shape can speak, which is
-                     # the rarity it declares) and discogs (what the API
-                     # actually serves for a release) + export_example.py
+                     # recorded answers today, ranked by the resolver's own
+                     # function), recommend.py (what would be suggested next,
+                     # from a collection cache and a history), facts.py (what
+                     # each side of each record would end with, and --rates:
+                     # how often each shape can speak, which is the rarity it
+                     # declares) and discogs (what the API actually serves for
+                     # a release) + export_example.py (argv and printing over
+                     # replay/export.py)
 .github/workflows/   # ci.yml: format, lint, types, full pytest on 3.11-3.13 x ubuntu/macOS
                      # (macOS installs fribidi, or the e-ink goldens don't run)
 docs/                # everything readme.md's "Docs" section links out to:
@@ -344,7 +392,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   and comes from `scripts/facts.py --rates` over a real shelf, so re-run it when
   the catalog or the collection changes.
 - **The history is the archive; the journals are the account of one session**
-  (`notify/history/`, and docs/history.md). A journal records how a session was
+  (`history/`, written by `notify/history.py`, and docs/history.md). A journal records how a session was
   decided, costs hundreds of kilobytes a record, and is deleted once
   `max_sessions` newer ones exist. The history records what was listened to,
   costs ~300 bytes a track, and is never pruned, because it is what the
@@ -381,8 +429,8 @@ docs/                # everything readme.md's "Docs" section links out to:
   every named journal in minutes.
 - **Where the files divide arrives through `journal.*`, like a record does**
   (`journal/__init__.py`): the boundaries are drawn from playback, so `album`
-  calls `journal.playback_began`, `journal.identified`, `journal.playback_ended`
-  and `journal.poll` the same ambient way it calls `journal.write`. No layer
+  calls `journal.playback_began`, `journal.identified` and
+  `journal.playback_ended` the same ambient way it calls `journal.write`. No layer
   carries a journal object, and none holds an `if journaling` branch: with
   `[journal] enabled` off there is no segmenter and the calls are inert. Keep
   `hold`/`commit`/`rotate`/`rename` off that surface — they are the file
@@ -391,15 +439,15 @@ docs/                # everything readme.md's "Docs" section links out to:
   by a file rather than by the caller: whoever writes an entry once per journal
   (the tracklist in force) must not keep the set that decides it, because only
   the journal knows when a file rotated out from under it.
-- **Idle is traced coarsely** (`analysis.audio._trace_shape`): the level trace
+- **Idle is traced coarsely** (`analyze/audio.py`'s `LevelTrace`): the level trace
   is most of a journal's bulk, and a turntable is idle except while a record
   plays. Per-block idle costs ~12 MB a day to record that the room was quiet.
   Each journaled idle level is the loudest block of an `idle_level_period_s`
   window, since the trace exists to show what crossed a level bound and a mean
   would hide a needle drop that failed to register. `Levels.block_ms` contains
   the resolution the entry was written at, because the stride varies between
-  entries. Anything reading a trace (`example.load`,
-  `export_example.level_trace`) must lay each entry out at its own stride.
+  entries. `journal.reader.trace` is the one layout of a trace, laying each
+  entry out at its own stride, and every reader goes through it.
 - **The program is one asyncio loop, and blocking work goes to a thread**
   (`thread.py`). The executor exists because some work cannot be a coroutine:
   PortAudio's callback is a foreign C thread, the e-ink panel is seconds of
@@ -444,10 +492,14 @@ docs/                # everything readme.md's "Docs" section links out to:
   carries no data from layer 1: it is layer 2's own conclusion, which a replay
   must record and had been reaching through two private attributes for. **The
   layers are built by the composition root and driven by each other**
-  (`session.build_album`). Each still reaches only its neighbour; what a layer
-  no longer does is construct the one below it, so a caller can hand any piece
-  in already made and a test can hold the machine or the playhead it composed
-  rather than exhuming it from the album. The source's health (`stalled`,
+  (`process.build_signal`, `build_machine` and `build_album`, which returns a
+  `Stack` of every piece it made). Each still reaches only its neighbour; what
+  a layer no longer does is construct the one below it, so a caller can hand
+  any piece in already made (a scripted `Turntable` in the tests) and holds
+  the machine or the playhead it composed rather than exhuming it from the
+  album. Each layer takes the config sections it reads rather than the whole
+  `Config`, and the level trace is journal policy built in `build_signal` and
+  handed to layer 1 like the measurement. The source's health (`stalled`,
   `finished`) is not forwarded at all, though it was: `__main__` builds the
   source and hands it to `Process`, so the loop reads the flags off the object
   it already holds rather than through three pass-through properties. Layer 1
@@ -489,14 +541,22 @@ docs/                # everything readme.md's "Docs" section links out to:
   rather than failing.
 - **Event sinks are the plugin point** (`notify/sinks.py`): anything reacting to
   playback events (the log, the webhook, a now-playing display) implements the
-  `EventSink` ABC and joins the `EventDispatcher` list in `__main__.py`.
-  `start`, `stop` and `handle` are coroutines awaited on the analysis loop, so
-  `handle()` must not block it. `start` and `stop` default to doing nothing, so
-  a sink owning no task, device or connection implements `handle` alone. Slow
-  I/O must run on a task or thread the sink owns (see `WebhookSink`). The
-  dispatcher isolates sink failures. It hands over one event and nothing about
-  the ones before it: a sink that wants its predecessor remembers it, which is
-  what both of them did anyway when the parameter existed.
+  `EventSink` ABC and joins the `EventDispatcher` list in `__main__.py`, which
+  enters the dispatcher on its own exit stack. `start`, `stop` and `handle` are
+  coroutines awaited on the analysis loop, so `handle()` must not block it.
+  `start` and `stop` default to doing nothing, so a sink owning no task, device
+  or connection implements `handle` alone. `start` raises where the sink cannot
+  be opened, and the dispatcher then delivers nothing to it. `stop` takes the
+  deadline in its signature, and the dispatcher stops every opened sink
+  together under one budget. Slow I/O must run on a task or thread the sink
+  owns (see `WebhookSink`). The dispatcher isolates sink failures and keeps the
+  events in order: an ending worth a fact or a suggestion is filled in on a
+  task (`notify/endings.py`) and whatever follows waits behind it, so the
+  analysis step never waits on the archive or the geocoder. The analysis sees
+  only the `EventOutlet` ABC in `playback.py`. The dispatcher hands over one
+  event and nothing about the ones before it: a sink that wants its predecessor
+  remembers it, which is what both of them did anyway when the parameter
+  existed.
 - **`sounddevice` is imported lazily** inside the functions that use it, not at
   module top, so the test suite and the file-replay path run without
   PortAudio/hardware. Keep new hardware imports lazy too.
@@ -523,7 +583,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   stays private and unasserted, because a value compared against the constant
   that produced it cannot fail. And a decision worth testing on its own is
   extracted stateless and public, as `analyze/acceptance.py` was and
-  `eink/sink.py`'s `bar_advancing` / `bar_interval_s` now are. Reaching a
+  `eink/schedule.py`'s `PanelState` and `bar_advancing` now are. Reaching a
   private name is none of those, and says the interface is missing something.
 - **An interface is an ABC, and an implementation says which one it
   implements.** Every implementation here is our own class, so a structural
@@ -552,14 +612,17 @@ docs/                # everything readme.md's "Docs" section links out to:
   `examples/*/data.jsonl` level traces are in-band too.
 - **The wall clock lives in `analyze/report.py`, and nowhere else above it.**
   `StateMachine.step` takes a monotonic `now` for all timing/debounce math, and
-  a `TurntableTransition` carries states alone — no moment of its own. The
-  calendar instant a sink reports (`occurred_at`) is stamped where sink
-  vocabulary begins, from a clock `build_album` was handed, so a replay's
-  timestamps are as reproducible as the rest of it. Don't conflate the two
-  clocks, and don't reach for a second wall clock in a layer.
+  a `TurntableTransition` carries states and, into `playing`, the time-base
+  moment the music began — never a clock reading. The calendar instant a sink
+  reports (`occurred_at`) is stamped where sink vocabulary begins, from a clock
+  `build_album` was handed and defaults there alone, so a replay's timestamps
+  are as reproducible as the rest of it. What an ending is worth is asked on
+  the notify side (`notify/endings.py`) with that instant, and `FactFinder`
+  and `Recommender` require it rather than reading a clock. Don't conflate the
+  two clocks, and don't reach for a second wall clock in a layer.
 - **The level measurement is a parameter, not a module attribute**
-  (`AudioSourceSignal(config, source, measure=...)`, defaulted in
-  `build_album`). The whole example-replay mechanism is an example's recorded
+  (`AudioSourceSignal(audio, turntable, source, trace=..., measure=...)`,
+  defaulted in `build_signal`). The whole example-replay mechanism is an example's recorded
   level trace standing in for that one call, and it should not rest on a name
   staying patchable.
 - **`run_out_groove` is reached directly from `playing`**, not via a second
