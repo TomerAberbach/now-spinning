@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Self
+from typing import Self, TypeVar
 
 from . import journal
 from .analyze.album_session import AlbumSession
@@ -27,6 +27,8 @@ from .generation import SessionGeneration
 from .identify.identification import Identifier
 from .journal import entries
 from .playback import EventOutlet
+
+_T = TypeVar("_T")
 
 
 def utc_now() -> datetime:
@@ -137,13 +139,17 @@ class Process:
         self._audio_source = audio_source
         self._album_session = album_session
         self._running = False
+        self._stop_requested = False
 
     def stop(self) -> None:
+        """Stops the loop, or keeps one asked for before the loop began from
+        starting."""
+        self._stop_requested = True
         self._running = False
 
     async def __aenter__(self) -> Self:
         await self._album_session.__aenter__()
-        self._running = True
+        self._running = not self._stop_requested
         return self
 
     async def __aexit__(
@@ -159,8 +165,10 @@ class Process:
         await self._album_session.step(now)
 
     async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
-        block_pacer = _BlockPacer(self._block_ms / 1000.0)
         async with self:
+            # Paced from the first block rather than from before the album
+            # session opened, or a slow open reads as the loop falling behind.
+            block_pacer = _BlockPacer(self._block_ms / 1000.0)
             while self._running:
                 await self.step(time.monotonic())
                 if heartbeat is not None:
@@ -172,6 +180,44 @@ class Process:
                     journal.write(entries.SourceExhausted())
                     break
                 await block_pacer.wait_for_next_block()
+
+
+class StopRequest:
+    """A stop asked for at any point in a process's life: during the startup
+    work before there is a process to stop, and after."""
+
+    def __init__(self) -> None:
+        self._event = asyncio.Event()
+        self._process: Process | None = None
+
+    @property
+    def requested(self) -> bool:
+        return self._event.is_set()
+
+    def request(self) -> None:
+        self._event.set()
+        if self._process is not None:
+            self._process.stop()
+
+    def attach(self, process: Process) -> None:
+        self._process = process
+        if self.requested:
+            process.stop()
+
+    async def unless_requested(self, work: Awaitable[_T]) -> _T | None:
+        """Awaits ``work``, or cancels it and answers None once a stop is
+        requested."""
+        task = asyncio.ensure_future(work)
+        stop = asyncio.ensure_future(self._event.wait())
+        try:
+            await asyncio.wait({task, stop}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            stop.cancel()
+        if task.done():
+            return task.result()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return None
 
 
 class _BlockPacer:

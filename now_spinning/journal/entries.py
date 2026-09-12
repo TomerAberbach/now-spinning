@@ -158,10 +158,11 @@ class ProcessRunning(Entry):
 @dataclass(frozen=True)
 class ProcessStopped(Entry):
     kind = "process.stopped"
-    reason: str
+    reason: str  # stopped | interrupted | crashed | audio_stalled
+    error: str | None = None
 
     def message(self) -> str:
-        return "Now Spinning stopped" + detail(reason=self.reason)
+        return "Now Spinning stopped" + detail(reason=self.reason, error=self.error)
 
 
 @dataclass(frozen=True)

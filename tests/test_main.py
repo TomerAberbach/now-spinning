@@ -1,11 +1,17 @@
+import json
 import logging
 import os
 import time
+import wave
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from now_spinning.__main__ import main
+from now_spinning.collection.cache import JsonReleaseCache
+from now_spinning.collection.source import AsPublished
+from now_spinning.process import Process
 from now_spinning.service import warn_if_clock_is_unset
 
 A_YEAR_S = 365 * 24 * 3600
@@ -68,3 +74,56 @@ def test_a_missing_config_is_left_to_the_config_loader(
         warn_if_clock_is_unset(str(tmp_path / "absent.toml"))
 
     assert caplog.text == ""
+
+
+def an_install(tmp_path: Path) -> Path:
+    """A config, a fresh collection cache and a short WAV, so a replay runs
+    with no device and no network."""
+    (tmp_path / "config.toml").write_text(
+        "[journal]\nenabled = true\n", encoding="utf-8"
+    )
+    (tmp_path / ".env").write_text(
+        "ACR_ACCESS_KEY=key\nACR_ACCESS_SECRET=secret\n", encoding="utf-8"
+    )
+    release_cache = JsonReleaseCache(tmp_path / "discogs_cache.json", [])
+    release_cache.save(AsPublished([]))
+    with wave.open(str(tmp_path / "side-a.wav"), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(8_000)
+        wav.writeframes(bytes(2 * 800))
+    return tmp_path / "config.toml"
+
+
+def stopped_reason(tmp_path: Path) -> dict[str, Any]:
+    (journal_path,) = (tmp_path / "journals").glob("*.jsonl")
+    last = json.loads(journal_path.read_text().splitlines()[-1])
+    assert last["kind"] == "process.stopped"
+    return last
+
+
+def test_a_replay_that_runs_out_stops_cleanly(tmp_path: Path) -> None:
+    config_path = an_install(tmp_path)
+
+    status = main(["--replay", str(tmp_path / "side-a.wav"), "-c", str(config_path)])
+
+    assert status == 0
+    assert stopped_reason(tmp_path)["reason"] == "stopped"
+
+
+def test_a_crash_is_journaled_as_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_path = an_install(tmp_path)
+
+    async def crash(self: Process, *, heartbeat: object = None) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(Process, "run", crash)
+
+    with pytest.raises(RuntimeError):
+        main(["--replay", str(tmp_path / "side-a.wav"), "-c", str(config_path)])
+
+    stopped = stopped_reason(tmp_path)
+    assert stopped["reason"] == "crashed"
+    assert "RuntimeError" in stopped["error"]

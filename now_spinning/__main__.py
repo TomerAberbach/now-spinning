@@ -31,7 +31,13 @@ from .notify.history import HistorySink
 from .notify.recommender import HistoryRecommender, Recommender
 from .notify.sinks import EventDispatcher, EventSink
 from .notify.webhook import WebhookSink
-from .process import Process, build_album_session, build_turntable, utc_now
+from .process import (
+    Process,
+    StopRequest,
+    build_album_session,
+    build_turntable,
+    utc_now,
+)
 from .service import ServiceNotifier, warn_if_clock_is_unset
 
 if TYPE_CHECKING:
@@ -96,8 +102,16 @@ async def _main(run: Run) -> int:
     warn_if_clock_is_unset(run.config_path)
 
     notifier = ServiceNotifier()
+    stop_request = StopRequest()
+    # Installed before the fetch, which can take minutes on a cold cache, so a
+    # stop during it is journaled and closes the journal like any other.
+    _install_stop_handlers(notifier, stop_request)
     async with notifier.starting_slowly():
-        collection = await _build_collection(config)
+        collection = await stop_request.unless_requested(_build_collection(config))
+    if collection is None:
+        _close_journal(reason="stopped")
+        return 0
+    _install_fetch_handler(collection)
 
     identifier = _build_identifier(config)
     event_dispatcher = EventDispatcher(
@@ -118,8 +132,7 @@ async def _main(run: Run) -> int:
     process = Process(
         source, analysis_stack.album_session, block_ms=config.audio.block_ms
     )
-
-    _install_signal_handlers(process, notifier, collection)
+    stop_request.attach(process)
     return await _run_process(
         process, notifier, identifier, wav_writer, collection, event_dispatcher
     )
@@ -253,24 +266,25 @@ def _build_audio_source(
     return DeviceAudioSource(config.audio), None
 
 
-def _install_signal_handlers(
-    process: Process,
-    notifier: ServiceNotifier,
-    collection: Collection,
+def _install_stop_handlers(
+    notifier: ServiceNotifier, stop_request: StopRequest
 ) -> None:
-
     def _handle_signal(signum: int) -> None:
         journal.write(entries.ProcessSignal(signum=signum))
         notifier.stopping()
-        process.stop()
+        stop_request.request()
 
+    loop = asyncio.get_running_loop()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(signum, _handle_signal, signum)
+
+
+def _install_fetch_handler(collection: Collection) -> None:
     def _handle_fetch_signal(signum: int) -> None:
         journal.write(entries.CollectionFetchRequested(signum=signum))
         collection.request_full_fetch()
 
     loop = asyncio.get_running_loop()
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(signum, _handle_signal, signum)
     loop.add_signal_handler(signal.SIGHUP, _handle_fetch_signal, signal.SIGHUP)
 
 
@@ -306,15 +320,18 @@ async def _run_process(
     except AudioStalledError:
         _close_journal(reason="audio_stalled")
         return 1
+    except Exception as error:
+        _close_journal(reason="crashed", error=repr(error))
+        raise
     except BaseException:
-        _close_journal(reason="stopped")
+        _close_journal(reason="interrupted")
         raise
     _close_journal(reason="stopped")
     return 0
 
 
-def _close_journal(*, reason: str) -> None:
-    journal.write(entries.ProcessStopped(reason=reason))
+def _close_journal(*, reason: str, error: str | None = None) -> None:
+    journal.write(entries.ProcessStopped(reason=reason, error=error))
     journal.close()
 
 

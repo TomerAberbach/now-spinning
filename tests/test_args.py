@@ -79,3 +79,9 @@ def test_the_durations_report_is_a_subcommand() -> None:
     args = parse_args(["durations-report", "-c", "other/config.toml"])
 
     assert args == Command("durations-report", config_path="other/config.toml")
+
+
+def test_verbose_is_taken_after_a_subcommand_too() -> None:
+    args = parse_args(["init", "-v"])
+
+    assert args == Command("init", verbose=True)

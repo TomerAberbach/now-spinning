@@ -197,7 +197,7 @@ block. The writer starts before the analysis loop, so the WAV's sample 0 is not
 | ----------------------------- | ------- | -------------------------------------------------------------------------------- |
 | `process.started`             | info    | `schema`, `version`, `started_at`, `config` (secrets omitted), `wav`, `previous` |
 | `process.running`             | info    | `state`                                                                          |
-| `process.stopped`             | info    | `reason`                                                                         |
+| `process.stopped`             | info    | `reason`, `error`                                                                |
 | `process.signal`              | info    | `signum`                                                                         |
 | `journal.held`                | debug   | —                                                                                |
 | `journal.continued`           | debug   | `reason`, `side`                                                                 |
@@ -388,6 +388,13 @@ reader never finds a field that means nothing on the event it is on. A journal
 written before the split holds every event as an `event.dispatched` carrying
 every field. It still parses, as that kind, and the fields the kind no longer
 declares are dropped on the way in, like any key a type does not declare.
+
+`process.stopped`'s `reason` is `stopped` for a stop asked for, `interrupted`
+for an exit the process did not choose (a `KeyboardInterrupt` with no handler
+installed, or the loop being cancelled), `crashed` for an exception, with the
+exception's `repr` in `error`, and `audio_stalled` for a capture device that
+went quiet. A stop asked for while the collection was still loading is a
+`stopped` like any other, because the handlers are installed before that fetch.
 
 `facts.told`'s `passed_over` is every other shape that fired, with its group, in
 the order the ranking put them. The ranking prefers the group used least

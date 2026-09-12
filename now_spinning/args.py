@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
-from typing import Any
 
 from .config import DEFAULT_CONFIG_NAME
 
@@ -40,7 +39,7 @@ Args = Run | Command
 
 def parse_args(argv: list[str] | None = None) -> Args:
     parser = argparse.ArgumentParser(prog="now-spinning")
-    _add_config_argument(parser, default=DEFAULT_CONFIG_NAME)
+    _add_shared_arguments(parser, subcommand=False)
     parser.add_argument(
         "--replay",
         metavar="PATH",
@@ -54,33 +53,31 @@ def parse_args(argv: list[str] | None = None) -> Args:
         metavar="PATH",
         help="Also save the live capture to a WAV file, for a later --replay",
     )
-    parser.add_argument(
-        "-v", "--verbose", action="store_true", help="Enable debug logging"
-    )
 
     subparsers = parser.add_subparsers(dest="command")
     # A subcommand's namespace is copied over the outer one, so any default
-    # but SUPPRESS would overwrite a --config given before the subcommand.
-    _add_config_argument(
+    # but SUPPRESS would overwrite a --config or -v given before the
+    # subcommand.
+    _add_shared_arguments(
         subparsers.add_parser(
             "init", help="Write a starting config file and .env, then exit"
         ),
-        default=argparse.SUPPRESS,
+        subcommand=True,
     )
-    _add_config_argument(
+    _add_shared_arguments(
         subparsers.add_parser(
             "service-unit",
             help="Print a systemd unit that runs this install, then exit",
         ),
-        default=argparse.SUPPRESS,
+        subcommand=True,
     )
-    _add_config_argument(
+    _add_shared_arguments(
         subparsers.add_parser(
             "durations-report",
             help="Print observed track durations that are missing from or "
             "contradict Discogs, then exit",
         ),
-        default=argparse.SUPPRESS,
+        subcommand=True,
     )
 
     namespace = parser.parse_args(argv)
@@ -124,10 +121,18 @@ def _reject_run_flags(
         parser.error(f"{', '.join(flags)} applies to a run, not to {namespace.command}")
 
 
-def _add_config_argument(parser: argparse.ArgumentParser, default: str | Any) -> None:
+def _add_shared_arguments(parser: argparse.ArgumentParser, *, subcommand: bool) -> None:
+    """The arguments a run and every subcommand take, in either position."""
     parser.add_argument(
         "-c",
         "--config",
-        default=default,
+        default=argparse.SUPPRESS if subcommand else DEFAULT_CONFIG_NAME,
         help=f"Path to the config file (default: {DEFAULT_CONFIG_NAME})",
+    )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        default=argparse.SUPPRESS if subcommand else False,
+        help="Enable debug logging",
     )
