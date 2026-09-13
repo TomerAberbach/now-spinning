@@ -61,3 +61,23 @@ def test_a_session_entry_spans_the_blocks_ending_at_its_t() -> None:
 def test_a_span_before_the_origin_is_cut_at_it() -> None:
     laid = trace([Span(-0.2, 100, (-50.0, -49.0, -48.0))])
     assert laid == (100, [-48.0])
+
+
+def test_an_optional_field_the_writer_left_off_parses_as_none(tmp_path: Path) -> None:
+    path = a_file(
+        tmp_path / "s.jsonl",
+        {
+            "seq": 1,
+            "t": 0.5,
+            "kind": "playhead.resume",
+            "gap": "spurious",
+            "advanced": False,
+            "offset_ms": 1000,
+        },
+    )
+
+    assert [line.entry for line in lines(path)] == [
+        entries.PlayheadResume(
+            gap="spurious", advanced=False, ask=None, offset_ms=1000, duration_ms=None
+        )
+    ]

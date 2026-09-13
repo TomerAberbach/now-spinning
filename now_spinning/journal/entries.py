@@ -3,7 +3,18 @@ from __future__ import annotations
 import logging
 import traceback
 from dataclasses import MISSING, dataclass, field, fields
-from typing import Any, ClassVar, NewType, Self, cast, get_origin, get_type_hints
+from types import UnionType
+from typing import (
+    Any,
+    ClassVar,
+    NewType,
+    Self,
+    Union,
+    cast,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 # Moves only when an existing kind changes incompatibly. A new kind or a new
 # optional field is additive, and readers skip what they do not know.
@@ -68,9 +79,16 @@ def parse(raw: dict[str, Any]) -> Entry | Unknown:
             ):
                 value = tuple(cast(list[Any], value))
             values[declared.name] = value
+        elif _admits_none(hints.get(declared.name)):
+            # The writer leaves a None off the line.
+            values[declared.name] = None
         elif declared.default is MISSING and declared.default_factory is MISSING:
             raise ValueError(f"{kind}: no {declared.name!r} on the line")
     return entry_type(**values)
+
+
+def _admits_none(hint: Any) -> bool:
+    return get_origin(hint) in (UnionType, Union) and type(None) in get_args(hint)
 
 
 def detail(**items: Any) -> str:
