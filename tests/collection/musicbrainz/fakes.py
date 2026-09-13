@@ -46,19 +46,50 @@ def artist_document(
     }
 
 
+def release_document(
+    release_id: str,
+    title: str,
+    *,
+    fmt: str = '12" Vinyl',
+    tracks: tuple[tuple[str, int | None], ...] = (),
+) -> dict[str, Any]:
+    return {
+        "id": release_id,
+        "title": title,
+        "track-count": len(tracks),
+        "media": [
+            {
+                "format": fmt,
+                "track-count": len(tracks),
+                "tracks": [
+                    {
+                        "title": track_title,
+                        "length": length,
+                        "recording": {"length": length},
+                    }
+                    for track_title, length in tracks
+                ],
+            }
+        ],
+    }
+
+
 class FakeMusicBrainz:
     """Answers a work search with every work document whose title or alias
-    contains the phrase searched for, and an artist lookup by id."""
+    contains the phrase searched for, a release search with every release
+    document whose title contains it, and a lookup by id."""
 
     def __init__(
         self,
         *,
         works: list[dict[str, Any]] | None = None,
         artists: dict[str, dict[str, Any]] | None = None,
+        releases: list[dict[str, Any]] | None = None,
         count: int | None = None,
     ):
         self._works = works or []
         self._artists = artists or {}
+        self._releases = releases or []
         self._count = count
         self.paths: list[str] = []
         self.queries: list[str] = []
@@ -84,6 +115,30 @@ class FakeMusicBrainz:
             ]
             count = len(works) if self._count is None else self._count
             return httpx2.Response(200, json={"count": count, "works": works})
+        if url.path == "/ws/2/release":
+            query = params["query"][0]
+            self.queries.append(query)
+            phrase = query.split('"')[1].lower()
+            releases = [
+                {key: value for key, value in document.items() if key != "media"}
+                | {
+                    "media": [
+                        {k: v for k, v in m.items() if k != "tracks"}
+                        for m in document["media"]
+                    ]
+                }
+                for document in self._releases
+                if phrase in document["title"].lower()
+            ]
+            return httpx2.Response(
+                200, json={"count": len(releases), "releases": releases}
+            )
+        if url.path.startswith("/ws/2/release/"):
+            release_id = url.path.rsplit("/", 1)[1]
+            for document in self._releases:
+                if document["id"] == release_id:
+                    return httpx2.Response(200, json=document)
+            return httpx2.Response(404, json={"error": "Not Found"})
         if url.path.startswith("/ws/2/artist/"):
             artist_id = url.path.rsplit("/", 1)[1]
             if artist_id not in self._artists:

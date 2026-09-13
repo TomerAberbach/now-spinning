@@ -11,8 +11,16 @@ import httpx2
 from ...config import MusicBrainzConfig
 from ..pacing import Pacer, RateLimit
 from ..source import WorkLookup, WorkSearch, WorkSource
+from ..work import FiledTrack, ReleaseListing
 from .api import PAGE_SIZE, RATE_LIMIT, MusicBrainzApi, opened
-from .documents import parse_artist_names, parse_work_search, works_query
+from .documents import (
+    parse_artist_names,
+    parse_release_search,
+    parse_release_tracks,
+    parse_work_search,
+    releases_query,
+    works_query,
+)
 
 __all__ = ["MusicBrainzLookup", "MusicBrainzSource", "Pacer", "RateLimit"]
 
@@ -44,6 +52,16 @@ class MusicBrainzLookup(WorkLookup):
             names = parse_artist_names(await self._api.artist(artist_id))
             self._artist_names[artist_id] = names
         return names
+
+    async def releases_titled(
+        self, title: str, artist: str
+    ) -> tuple[ReleaseListing, ...]:
+        return parse_release_search(
+            await self._api.search_releases(releases_query(title, artist))
+        )
+
+    async def release_tracks(self, release_id: str) -> tuple[FiledTrack, ...]:
+        return parse_release_tracks(await self._api.release(release_id))
 
 
 class MusicBrainzSource(WorkSource):

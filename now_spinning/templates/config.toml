@@ -77,9 +77,11 @@ min_match_ratio = 0.8   # difflib ratio floor for a track title match
 # of, the work's other names in other languages, and whether every work by
 # that name is the credited artist's. A cover of an orchestral piece is then
 # taken for the piece even though the identifier credits the pianist, and a
-# title in Japanese finds the track listed in English. Learned once per
-# title in the background, one request a second, and kept in the cache.
-# Non-commercial use of the service is free.
+# title in Japanese finds the track listed in English. A tracklist that
+# lists no durations on Discogs borrows them from a pressing filed there
+# with the same tracks. Learned once per title and release in the
+# background, one request a second, and kept in the cache. Non-commercial
+# use of the service is free.
 enabled = true
 cache_path = "musicbrainz_cache.json"
 timeout_s = 15.0

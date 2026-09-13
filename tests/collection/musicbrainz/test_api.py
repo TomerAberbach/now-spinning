@@ -9,6 +9,7 @@ from now_spinning.config import MusicBrainzConfig
 from tests.collection.musicbrainz.fakes import (
     NO_THROTTLE,
     FakeMusicBrainz,
+    release_document,
     unavailable_once,
     work_document,
 )
@@ -98,3 +99,29 @@ async def test_a_search_with_more_works_than_a_page_is_incomplete() -> None:
 
     assert not search.complete
     assert [work.work_id for work in search.works] == ["w1"]
+
+
+async def test_a_release_is_searched_for_by_title_and_a_credit_then_fetched() -> None:
+    musicbrainz = FakeMusicBrainz(
+        releases=[
+            release_document(
+                "r1", "A Symphonic Celebration", tracks=(("Nausicaä", 600_000),)
+            )
+        ]
+    )
+
+    async with _source(musicbrainz.client()).opened() as lookup:
+        [listing] = await lookup.releases_titled(
+            "A Symphonic Celebration", "Joe Hisaishi"
+        )
+        tracks = await lookup.release_tracks(listing.release_id)
+
+    assert musicbrainz.queries == [
+        'release:"A Symphonic Celebration" AND artist:"Joe Hisaishi"'
+    ]
+    assert listing.track_count == 1
+    assert listing.on_vinyl
+    assert [(track.title, track.length_ms) for track in tracks] == [
+        ("Nausicaä", 600_000)
+    ]
+    assert musicbrainz.paths == ["/ws/2/release", "/ws/2/release/r1"]

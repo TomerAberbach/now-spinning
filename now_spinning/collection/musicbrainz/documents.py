@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from ...files import as_array, as_object
-from ..work import Work, WorkCredit
+from ..work import FiledTrack, ReleaseListing, Work, WorkCredit
 
 # Lucene syntax inside a phrase, escaped so a title is searched for as text.
 _PHRASE_SPECIAL_RE = re.compile(r'(["\\])')
@@ -77,3 +77,62 @@ def parse_artist_names(document: dict[str, Any]) -> tuple[str, ...]:
     """The artist's name, sort name and aliases, the name first."""
     names = [document.get("name"), document.get("sort-name"), *_alias_names(document)]
     return tuple(dict.fromkeys(name for name in names if isinstance(name, str)))
+
+
+def releases_query(title: str, artist: str) -> str:
+    """A release filed under ``title`` credited to ``artist``. The credit is
+    searched as a phrase in the combined credit, which finds a first credit
+    however the rest is joined; the field of any one artist's name finds
+    nothing for a credit of two."""
+    return f"release:{phrase(title)} AND artist:{phrase(artist)}"
+
+
+def parse_release_search(payload: dict[str, Any]) -> tuple[ReleaseListing, ...]:
+    return tuple(
+        listing
+        for document in as_array(payload.get("releases"))
+        if (listing := _listing(as_object(document))) is not None
+    )
+
+
+def _listing(document: dict[str, Any]) -> ReleaseListing | None:
+    release_id, title = document.get("id"), document.get("title")
+    if not isinstance(release_id, str) or not isinstance(title, str):
+        return None
+    media = [as_object(medium) for medium in as_array(document.get("media"))]
+    track_count = document.get("track-count")
+    if not isinstance(track_count, int):
+        track_count = sum(
+            count
+            for medium in media
+            if isinstance(count := medium.get("track-count"), int)
+        )
+    return ReleaseListing(
+        release_id=release_id,
+        title=title,
+        formats=tuple(
+            fmt for medium in media if isinstance(fmt := medium.get("format"), str)
+        ),
+        track_count=track_count,
+    )
+
+
+def parse_release_tracks(payload: dict[str, Any]) -> tuple[FiledTrack, ...]:
+    """The tracks across every medium, in order. A length is the track's
+    where the release lists one and the recording's otherwise."""
+    tracks: list[FiledTrack] = []
+    for medium in as_array(payload.get("media")):
+        for track in as_array(as_object(medium).get("tracks")):
+            fields = as_object(track)
+            title = fields.get("title")
+            if not isinstance(title, str):
+                continue
+            length = fields.get("length")
+            if not isinstance(length, int):
+                length = as_object(fields.get("recording")).get("length")
+            tracks.append(
+                FiledTrack(
+                    title=title, length_ms=length if isinstance(length, int) else None
+                )
+            )
+    return tuple(tracks)

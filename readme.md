@@ -32,7 +32,9 @@
     durations, and reports what to fix on Discogs (`durations-report`)
 06. Learns from [MusicBrainz](https://musicbrainz.org/) what work each track is
     a recording of, so a cover of an orchestral piece is taken for the piece
-    though the identifier credits the pianist (optional)
+    though the identifier credits the pianist and a title in Japanese finds the
+    track listed in English, and borrows track durations from a pressing filed
+    there when Discogs lists none (optional)
 07. POSTs a JSON payload to a webhook on every state transition (optional)
 08. Shows now-playing (track, album, artist, side/track, next track, progress)
     on a Waveshare e-ink panel (optional)

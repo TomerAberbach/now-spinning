@@ -49,3 +49,27 @@ class WorkFacts:
         if name is None:
             return self.unambiguous
         return any(other.name == name and other.unambiguous for other in self.names)
+
+
+@dataclass(frozen=True)
+class ReleaseListing:
+    """One release a search found: ``formats`` is every medium's format, and
+    ``track_count`` the tracks across them."""
+
+    release_id: str
+    title: str
+    formats: tuple[str, ...]
+    track_count: int
+
+    @property
+    def on_vinyl(self) -> bool:
+        return any("vinyl" in fmt.lower() for fmt in self.formats)
+
+
+@dataclass(frozen=True)
+class FiledTrack:
+    """One track of a filed release, in tracklist order across its media.
+    ``length_ms`` is None where the source lists none."""
+
+    title: str
+    length_ms: int | None

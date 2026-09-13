@@ -5,7 +5,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 
 from .release import Release
-from .work import Work
+from .work import FiledTrack, ReleaseListing, Work
 
 
 class AsPublished(tuple[Release, ...]):
@@ -53,6 +53,16 @@ class WorkLookup(ABC):
     async def artist_names(self, artist_id: str) -> tuple[str, ...]:
         """Every name the artist is filed under, in any language."""
         ...
+
+    @abstractmethod
+    async def releases_titled(
+        self, title: str, artist: str
+    ) -> tuple[ReleaseListing, ...]:
+        """The releases filed under ``title`` credited to ``artist``."""
+        ...
+
+    @abstractmethod
+    async def release_tracks(self, release_id: str) -> tuple[FiledTrack, ...]: ...
 
 
 class WorkSource(ABC):

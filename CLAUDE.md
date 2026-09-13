@@ -839,7 +839,17 @@ docs/                # everything readme.md's "Docs" section links out to:
   because run-out anchors under-measure fades. Cached medians fill duration-less
   tracklists on the next play as trusted durations. Where Discogs lists a
   duration it stays authoritative, and `durations-report` prints what to fix on
-  Discogs.
+  Discogs. **A tracklist still blank borrows its lengths from a pressing filed
+  on MusicBrainz** (`collection/works.py`'s `lengths_of`), because a third of
+  this collection's tracks list no Discogs duration and every timing rule is
+  disarmed on them until a play has been measured. A pressing lends its lengths
+  only where it lists as many tracks as ours and every title agrees in order,
+  vinyl fetched first because a vinyl edit runs shorter than a CD's, and no more
+  than a few pressings per release. A side's last track is never lent a length:
+  another edit's length there decides where the side ends, and the last-of-side
+  span is never observed, so nothing measured on this pressing would correct it.
+  The overlay order is Discogs, then observed, then learned, so what was
+  measured on this pressing outranks what another pressing lists.
 - **A cover is accepted on the title alone only where the title names one
   artist's work** (`collection/works.py`, `analyze/acceptance.py`). A match
   below `min_confidence` must have its credit agree, because "Money" by The

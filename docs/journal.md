@@ -361,6 +361,9 @@ different edit.
 | kind                                            | level          | payload                                              |
 | ----------------------------------------------- | -------------- | ---------------------------------------------------- |
 | `work.learned`                                  | debug          | `credit`, `title`, `found`, `unambiguous`, `names[]` |
+| `duration.learned`                              | debug          | `release_id`, `tracks`, `formats[]`                  |
+| `duration.unlearned`                            | debug          | `release_id`, `reason`                               |
+| `duration.learn_failed`                         | warning        | `release_id`, `error`                                |
 | `work.pass`                                     | info           | `tracks`                                             |
 | `work.pass_failed`                              | warning        | `error`                                              |
 | `work.learn_failed`                             | warning        | `credit`, `title`, `error`                           |
@@ -369,10 +372,16 @@ different edit.
 `work.learned` is written once per credit and title as the pass learns what
 MusicBrainz files under it: `names` is the other names of the works credited to
 the artist, in any language, and `unambiguous` whether every work filed under
-the title is theirs. `found` is false where nothing is filed under it. What a
-pass learns reaches the tracklists when the pass ends. `work.learn_failed` is a
-title skipped this pass; `work.pass_failed` is the source stopping the pass,
-which runs again after the interval a failed fetch waits.
+the title is theirs. `found` is false where nothing is filed under it.
+`duration.learned` is written once per release listing no duration for some
+track, when a pressing filed elsewhere with the same tracklist lends its
+lengths, never for a side's last track; `duration.unlearned` records why none
+did (`no_release`, `tracklist_differs`). A learned duration reads as `tracklist`
+in `duration_source`, like an observed one, and ranks below both a published and
+an observed duration. What a pass learns reaches the tracklists when the pass
+ends. `work.learn_failed` and `duration.learn_failed` are a title or release
+skipped this pass; `work.pass_failed` is the source stopping the pass, which
+runs again after the interval a failed fetch waits.
 
 `collection.release` is written once per release per session, the first time one
 is matched. Which tracklist was in force decides the timing model, and a Discogs

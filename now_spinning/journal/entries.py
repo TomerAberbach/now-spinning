@@ -977,6 +977,52 @@ class WorkLearned(Entry):
 
 
 @dataclass(frozen=True)
+class DurationsLearned(Entry):
+    """``formats`` is the media of the pressing whose lengths were taken."""
+
+    kind = "duration.learned"
+    log_level = logging.DEBUG
+    release_id: int
+    tracks: int
+    formats: tuple[str, ...] = ()
+
+    def message(self) -> str:
+        return "Learned track durations from a pressing filed elsewhere" + detail(
+            release_id=self.release_id,
+            tracks=self.tracks,
+            formats=", ".join(self.formats),
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class DurationsLearnFailed(Failure):
+    kind = "duration.learn_failed"
+    log_level = logging.WARNING
+    release_id: int
+
+    def message(self) -> str:
+        return "Learning a release's durations failed; skipping it this pass" + detail(
+            release_id=self.release_id, error=self.error
+        )
+
+
+@dataclass(frozen=True)
+class DurationsUnlearned(Entry):
+    """``reason`` is ``no_release`` where none is filed under the title, and
+    ``tracklist_differs`` where none listed the same tracks."""
+
+    kind = "duration.unlearned"
+    log_level = logging.DEBUG
+    release_id: int
+    reason: str
+
+    def message(self) -> str:
+        return "No pressing filed elsewhere lends its track durations" + detail(
+            release_id=self.release_id, reason=self.reason
+        )
+
+
+@dataclass(frozen=True)
 class WorksLearned(Entry):
     kind = "work.pass"
     tracks: int

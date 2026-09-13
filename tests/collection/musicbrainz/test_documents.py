@@ -1,11 +1,17 @@
 from now_spinning.collection.musicbrainz.documents import (
     parse_artist_names,
+    parse_release_search,
+    parse_release_tracks,
     parse_work_search,
     phrase,
     works_query,
 )
-from now_spinning.collection.work import Work, WorkCredit
-from tests.collection.musicbrainz.fakes import artist_document, work_document
+from now_spinning.collection.work import FiledTrack, ReleaseListing, Work, WorkCredit
+from tests.collection.musicbrainz.fakes import (
+    artist_document,
+    release_document,
+    work_document,
+)
 
 
 def test_a_phrase_escapes_what_lucene_reads_as_syntax() -> None:
@@ -73,3 +79,36 @@ def test_an_artists_names_are_its_name_and_its_aliases_the_name_first() -> None:
     )
 
     assert names == ("久石譲", "Joe Hisaishi", "Hisaishi Joe")
+
+
+def test_a_release_listing_counts_its_tracks_across_media() -> None:
+    document = {
+        "id": "r1",
+        "title": "Double",
+        "media": [
+            {"format": '12" Vinyl', "track-count": 5},
+            {"format": '12" Vinyl', "track-count": 4},
+        ],
+    }
+
+    [listing] = parse_release_search({"releases": [document]})
+
+    assert listing == ReleaseListing(
+        "r1", "Double", formats=('12" Vinyl', '12" Vinyl'), track_count=9
+    )
+    assert listing.on_vinyl
+
+
+def test_a_releases_tracks_are_flattened_across_media_in_order() -> None:
+    document = release_document("r1", "One", tracks=(("A1", 100), ("A2", None)))
+    document["media"].append(
+        {"format": "CD", "tracks": [{"title": "B1", "recording": {"length": 300}}]}
+    )
+
+    tracks = parse_release_tracks(document)
+
+    assert tracks == (
+        FiledTrack("A1", 100),
+        FiledTrack("A2", None),
+        FiledTrack("B1", 300),
+    )

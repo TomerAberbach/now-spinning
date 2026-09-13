@@ -33,6 +33,8 @@ RATE_LIMIT = RateLimit(
 
 # The most a search serves on one page.
 PAGE_SIZE = 100
+# Enough releases to hold every pressing of one album.
+RELEASE_PAGE_SIZE = 25
 
 
 class MusicBrainzApi:
@@ -54,6 +56,14 @@ class MusicBrainzApi:
 
     async def artist(self, artist_id: str) -> dict[str, Any]:
         return await self.get(f"/artist/{artist_id}", params={"inc": "aliases"})
+
+    async def search_releases(self, query: str) -> dict[str, Any]:
+        return await self.get(
+            "/release", params={"query": query, "limit": RELEASE_PAGE_SIZE}
+        )
+
+    async def release(self, release_id: str) -> dict[str, Any]:
+        return await self.get(f"/release/{release_id}", params={"inc": "recordings"})
 
     async def get(
         self, path: str, *, params: dict[str, str | int] | None = None
