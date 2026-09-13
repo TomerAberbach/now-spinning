@@ -10,7 +10,7 @@ from now_spinning.collection.source import (
     WorkSource,
     WorkSourceUnavailable,
 )
-from now_spinning.collection.work import Work, WorkCredit, WorkFacts
+from now_spinning.collection.work import Work, WorkCredit, WorkFacts, WorkName
 from now_spinning.collection.works import Learned, WorkCache, WorkLearning, facts_of
 
 NOW = datetime(2026, 9, 13, tzinfo=UTC)
@@ -80,7 +80,12 @@ class FakeWorkSource(WorkSource):
 
 def _lookup(**works: WorkSearch) -> FakeLookup:
     return FakeLookup(
-        {NAUSICAA: works.get("nausicaa", WorkSearch((), True))},
+        {
+            NAUSICAA: works.get("nausicaa", WorkSearch((), True)),
+            "風の谷のナウシカ": works.get(
+                "japanese", WorkSearch((SUITE, IMAGE_SONG), complete=True)
+            ),
+        },
         {"a1": ("久石譲", "Joe Hisaishi"), "a2": ("細野晴臣", "Haruomi Hosono")},
     )
 
@@ -88,11 +93,25 @@ def _lookup(**works: WorkSearch) -> FakeLookup:
 async def test_a_title_every_work_of_which_is_the_artists_is_unambiguous() -> None:
     lookup = _lookup(nausicaa=WorkSearch((SUITE, OPENING), complete=True))
 
-    facts = await facts_of(
-        NAUSICAA, GHIBLI.artist, await lookup.works_named(NAUSICAA), lookup
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup)
+
+    assert facts == WorkFacts(
+        unambiguous=True, names=(WorkName("風の谷のナウシカ", unambiguous=False),)
     )
 
-    assert facts == WorkFacts(names=("風の谷のナウシカ",), unambiguous=True)
+
+async def test_an_other_name_shared_with_no_one_is_unambiguous_itself() -> None:
+    lookup = _lookup(
+        nausicaa=WorkSearch((SUITE,), complete=True),
+        japanese=WorkSearch((SUITE,), complete=True),
+    )
+
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup)
+
+    assert facts == WorkFacts(
+        unambiguous=True, names=(WorkName("風の谷のナウシカ", unambiguous=True),)
+    )
+    assert lookup.asked == [NAUSICAA, "風の谷のナウシカ"]
 
 
 async def test_a_title_someone_else_also_wrote_a_work_under_is_ambiguous() -> None:
@@ -101,37 +120,28 @@ async def test_a_title_someone_else_also_wrote_a_work_under_is_ambiguous() -> No
         {"a1": ("久石譲", "Joe Hisaishi"), "a2": ("細野晴臣", "Haruomi Hosono")},
     )
 
-    facts = await facts_of(
-        "風の谷のナウシカ",
-        GHIBLI.artist,
-        await lookup.works_named("風の谷のナウシカ"),
-        lookup,
-    )
+    facts = await facts_of("風の谷のナウシカ", GHIBLI.artist, lookup)
 
-    assert facts == WorkFacts(
-        names=("Nausicaä of the Valley of the Wind",), unambiguous=False
-    )
+    assert facts is not None
+    assert not facts.unambiguous
+    assert [name.name for name in facts.names] == ["Nausicaä of the Valley of the Wind"]
 
 
 async def test_a_search_the_source_could_not_complete_is_ambiguous() -> None:
     lookup = _lookup(nausicaa=WorkSearch((SUITE,), complete=False))
 
-    facts = await facts_of(
-        NAUSICAA, GHIBLI.artist, await lookup.works_named(NAUSICAA), lookup
-    )
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup)
 
     assert facts is not None
     assert not facts.unambiguous
-    assert facts.names == ("風の谷のナウシカ",)
+    assert [name.name for name in facts.names] == ["風の谷のナウシカ"]
 
 
 async def test_a_work_matched_loosely_is_not_filed_under_the_title() -> None:
     honey = Work(work_id="w9", names=("Money Honey",), credits=(HISAISHI,))
     lookup = _lookup(nausicaa=WorkSearch((honey,), complete=True))
 
-    facts = await facts_of(
-        NAUSICAA, GHIBLI.artist, await lookup.works_named(NAUSICAA), lookup
-    )
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup)
 
     assert facts is None
 
@@ -139,13 +149,11 @@ async def test_a_work_matched_loosely_is_not_filed_under_the_title() -> None:
 async def test_a_credit_in_another_script_matches_through_the_artists_names() -> None:
     lookup = _lookup(nausicaa=WorkSearch((SUITE,), complete=True))
 
-    facts = await facts_of(
-        NAUSICAA, GHIBLI.artist, await lookup.works_named(NAUSICAA), lookup
-    )
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup)
 
     assert facts is not None
     assert facts.unambiguous
-    assert lookup.artists_asked == ["a1"]
+    assert lookup.artists_asked[0] == "a1"
 
 
 async def test_a_credit_that_agrees_as_filed_asks_for_no_names() -> None:
@@ -154,7 +162,7 @@ async def test_a_credit_that_agrees_as_filed_asks_for_no_names() -> None:
     )
     lookup = _lookup(nausicaa=WorkSearch((english,), complete=True))
 
-    await facts_of(NAUSICAA, GHIBLI.artist, await lookup.works_named(NAUSICAA), lookup)
+    await facts_of(NAUSICAA, GHIBLI.artist, lookup)
 
     assert lookup.artists_asked == []
 
@@ -170,12 +178,7 @@ async def test_a_surname_filed_as_an_alias_stands_for_no_namesake() -> None:
         {"a3": ("Carl Philipp Emanuel Bach", "Bach")},
     )
 
-    facts = await facts_of(
-        "Solfeggietto",
-        "Johann Sebastian Bach",
-        await lookup.works_named("Solfeggietto"),
-        lookup,
-    )
+    facts = await facts_of("Solfeggietto", "Johann Sebastian Bach", lookup)
 
     assert facts is not None
     assert not facts.unambiguous
@@ -196,7 +199,7 @@ def test_the_tracks_own_credit_is_the_one_a_work_is_matched_to() -> None:
 
 
 def test_the_cache_keeps_what_was_learned_for_the_next_process(tmp_path: Path) -> None:
-    facts = WorkFacts(names=("風の谷のナウシカ",), unambiguous=True)
+    facts = WorkFacts(unambiguous=True, names=(WorkName("風の谷のナウシカ", True),))
     WorkCache(tmp_path / "works.json").record(GHIBLI.artist, NAUSICAA, facts, at=NOW)
 
     reopened = WorkCache(tmp_path / "works.json")
@@ -207,7 +210,7 @@ def test_the_cache_keeps_what_was_learned_for_the_next_process(tmp_path: Path) -
 
 def test_what_was_learned_is_laid_over_the_tracklist(tmp_path: Path) -> None:
     cache = WorkCache(tmp_path / "works.json")
-    facts = WorkFacts(names=("風の谷のナウシカ",), unambiguous=True)
+    facts = WorkFacts(unambiguous=True, names=(WorkName("風の谷のナウシカ", True),))
     cache.record(GHIBLI.artist, NAUSICAA, facts, at=NOW)
 
     [overlaid] = cache.overlay([GHIBLI])
@@ -270,10 +273,10 @@ async def test_a_pass_learns_every_title_the_cache_lacks(tmp_path: Path) -> None
     learned = await learning.learn([GHIBLI])
 
     assert learned.count == 2
-    assert lookup.asked == [NAUSICAA, "Kiki’s Delivery Service"]
+    assert lookup.asked == [NAUSICAA, "風の谷のナウシカ", "Kiki’s Delivery Service"]
     assert source.opened_times == 1
     assert cache.facts(GHIBLI.artist, NAUSICAA) == WorkFacts(
-        names=("風の谷のナウシカ",), unambiguous=True
+        unambiguous=True, names=(WorkName("風の谷のナウシカ", unambiguous=False),)
     )
     assert cache.learned_at(GHIBLI.artist, "Kiki’s Delivery Service") == NOW
     assert learning.overlay([GHIBLI])[0].tracks[0].work is not None

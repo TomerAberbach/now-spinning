@@ -151,15 +151,16 @@ def _credit_agrees(
 
 
 def _names_their_work(reading: Reading) -> bool:
-    """Whether the title, matched whole, names the credited artist's work
-    and nobody else's, in which case a credit that disagrees is a cover of
-    it. A variant of the title or a medley part matched something other than
-    the title, and what was learned is about the title."""
+    """Whether the name the track was found by, matched whole, names the
+    credited artist's work and nobody else's, in which case a credit that
+    disagrees is a cover of it. A variant of the name or a medley part
+    matched something other than the name, and what was learned is about the
+    name."""
     return (
         reading.matched_whole
         and reading.medley_part is None
         and reading.track.work is not None
-        and reading.track.work.unambiguous
+        and reading.track.work.unambiguous_as(reading.found_as)
     )
 
 

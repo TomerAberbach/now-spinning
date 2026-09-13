@@ -9,7 +9,7 @@ from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import WorkSearch
-from now_spinning.collection.work import Work, WorkCredit, WorkFacts
+from now_spinning.collection.work import Work, WorkCredit, WorkFacts, WorkName
 from now_spinning.collection.works import WorkCache, WorkLearning
 from now_spinning.config import DiscogsConfig
 from tests.collection.fakes import FakeReleaseSource
@@ -280,14 +280,10 @@ async def test_the_works_are_learned_at_start_and_after_each_fetch(
 async def test_what_was_learned_is_laid_over_the_tracklist_when_the_pass_ends(
     config: DiscogsConfig,
 ) -> None:
-    facts = WorkFacts(names=("Uno",), unambiguous=True)
+    facts = WorkFacts(unambiguous=True, names=(WorkName("Uno", unambiguous=True),))
+    uno = Work("w1", ("One", "Uno"), (WorkCredit("a1", "Artist"),))
     lookup = FakeLookup(
-        {
-            "One": WorkSearch(
-                (Work("w1", ("One", "Uno"), (WorkCredit("a1", "Artist"),)),), True
-            )
-        },
-        {},
+        {"One": WorkSearch((uno,), True), "Uno": WorkSearch((uno,), True)}, {}
     )
     learning = WorkLearning(
         WorkCache(config.cache_path.parent / "works.json"),

@@ -20,10 +20,16 @@ from ..thread import to_thread
 from .release import Release, Track
 from .source import WorkLookup, WorkSearch, WorkSource, WorkSourceUnavailable
 from .titles import normalize
-from .work import Work, WorkFacts
+from .work import Work, WorkFacts, WorkName
 
 # Moved when what is kept changes shape.
 _CACHE_VERSION = 1
+
+
+# Each other name is one more search, and a classical work is filed under a
+# name per language and catalogue spelling, so a title keeps this many. A
+# name searched again in a pass is answered from the pass's own memory.
+_MAX_NAMES_SEARCHED = 8
 
 
 @dataclass(frozen=True)
@@ -55,8 +61,15 @@ def _parse(raw: object) -> dict[str, _Learned]:
         facts: WorkFacts | None = None
         if entry.get("found"):
             facts = WorkFacts(
-                names=tuple(str(name) for name in as_array(entry.get("names"))),
                 unambiguous=bool(entry.get("unambiguous")),
+                names=tuple(
+                    WorkName(
+                        name=str(as_object(name).get("name", "")),
+                        unambiguous=bool(as_object(name).get("unambiguous")),
+                    )
+                    for name in as_array(entry.get("names"))
+                    if as_object(name).get("name")
+                ),
             )
         learned[key] = _Learned(facts=facts, at=str(entry.get("at", "")))
     return learned
@@ -92,7 +105,10 @@ class WorkCache:
             "works": {
                 key: {
                     "found": learned.facts is not None,
-                    "names": list(learned.facts.names) if learned.facts else [],
+                    "names": [
+                        {"name": name.name, "unambiguous": name.unambiguous}
+                        for name in (learned.facts.names if learned.facts else ())
+                    ],
                     "unambiguous": bool(learned.facts and learned.facts.unambiguous),
                     "at": learned.at,
                 }
@@ -146,20 +162,19 @@ class WorkCache:
         return list(pending.values())
 
 
-async def facts_of(
-    title: str, credit: str, search: WorkSearch, lookup: WorkLookup
-) -> WorkFacts | None:
+async def facts_of(title: str, credit: str, lookup: WorkLookup) -> WorkFacts | None:
     """What the works found under ``title`` say about a track credited to
     ``credit``. None where none is filed under the title itself: a search
     matches loosely, so a work is counted only where one of its names is the
-    title. The title is unambiguous only where the search was complete,
-    because a title with more works like it than a page holds is a common
-    one."""
+    title. Each other name of the artist's works is then searched for in
+    turn, because a name is shared with whatever else is filed under it, and
+    answers for itself."""
+    search = await lookup.works_named(title)
     filed = [work for work in search.works if _filed_under(work, title)]
     if not filed:
         return None
     theirs = [work for work in filed if await _credited_to(work, credit, lookup)]
-    names = tuple(
+    other_names = tuple(
         dict.fromkeys(
             name
             for work in theirs
@@ -167,10 +182,25 @@ async def facts_of(
             if normalize(name) != normalize(title)
         )
     )
-    return WorkFacts(
-        names=names,
-        unambiguous=search.complete and bool(theirs) and len(theirs) == len(filed),
-    )
+    names: list[WorkName] = []
+    for name in other_names[:_MAX_NAMES_SEARCHED]:
+        names.append(
+            WorkName(name=name, unambiguous=await _unambiguous(name, credit, lookup))
+        )
+    return WorkFacts(unambiguous=_alone(search, filed, theirs), names=tuple(names))
+
+
+async def _unambiguous(name: str, credit: str, lookup: WorkLookup) -> bool:
+    search = await lookup.works_named(name)
+    filed = [work for work in search.works if _filed_under(work, name)]
+    theirs = [work for work in filed if await _credited_to(work, credit, lookup)]
+    return _alone(search, filed, theirs)
+
+
+def _alone(search: WorkSearch, filed: list[Work], theirs: list[Work]) -> bool:
+    """The title is unambiguous only where the search was complete, because
+    a title with more works like it than a page holds is a common one."""
+    return search.complete and bool(theirs) and len(theirs) == len(filed)
 
 
 def _filed_under(work: Work, title: str) -> bool:
@@ -260,9 +290,7 @@ class WorkLearning:
 
     async def _learn_title(self, credit: str, title: str, lookup: WorkLookup) -> bool:
         try:
-            facts = await facts_of(
-                title, credit, await lookup.works_named(title), lookup
-            )
+            facts = await facts_of(title, credit, lookup)
         except WorkSourceUnavailable:
             raise
         except Exception as error:
@@ -275,7 +303,9 @@ class WorkLearning:
                 title=title,
                 found=facts is not None,
                 unambiguous=facts is not None and facts.unambiguous,
-                names=facts.names if facts is not None else (),
+                names=tuple(name.name for name in facts.names)
+                if facts is not None
+                else (),
             )
         )
         return True

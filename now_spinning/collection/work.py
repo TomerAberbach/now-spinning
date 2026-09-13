@@ -24,12 +24,28 @@ class Work:
 
 
 @dataclass(frozen=True)
-class WorkFacts:
-    """What the works filed under a track's title say about it. ``names`` is
-    the other names of the works credited to the track's artist, in any
-    language. ``unambiguous`` is whether every work filed under the title is
-    credited to that artist, so the title alone names their work whoever is
-    performing it."""
+class WorkName:
+    """One other name of a track's work, and whether every work filed under
+    that name is the track's artist's."""
 
-    names: tuple[str, ...] = ()
+    name: str
     unambiguous: bool = False
+
+
+@dataclass(frozen=True)
+class WorkFacts:
+    """What the works filed under a track's title say about it.
+    ``unambiguous`` is whether every work filed under the title is credited
+    to the track's artist, so the title alone names their work whoever is
+    performing it. ``names`` is the other names of the works credited to
+    them, in any language, each answering the same question for itself."""
+
+    unambiguous: bool = False
+    names: tuple[WorkName, ...] = ()
+
+    def unambiguous_as(self, name: str | None) -> bool:
+        """Whether ``name``, the title where None, names the artist's work
+        alone."""
+        if name is None:
+            return self.unambiguous
+        return any(other.name == name and other.unambiguous for other in self.names)

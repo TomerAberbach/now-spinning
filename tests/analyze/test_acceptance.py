@@ -8,7 +8,7 @@ from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.titles import TitleForm
-from now_spinning.collection.work import WorkFacts
+from now_spinning.collection.work import WorkFacts, WorkName
 from now_spinning.config import Config
 from now_spinning.identify.identification import Identification
 
@@ -235,6 +235,7 @@ def _cover_readings(
     title_form: TitleForm = TitleForm.AS_GIVEN,
     medley_part: int | None = None,
     matched_whole: bool = True,
+    found_as: str | None = None,
 ) -> Readings:
     suite = replace(RELEASE.tracks[0], work=work)
     return Readings(
@@ -246,6 +247,7 @@ def _cover_readings(
             title_form=title_form,
             medley_part=medley_part,
             matched_whole=matched_whole,
+            found_as=found_as,
         ),
     )
 
@@ -270,6 +272,20 @@ def test_a_disagreeing_credit_stands_unless_the_whole_title_names_their_work(
     readings: Readings,
 ) -> None:
     assert not isinstance(_verdict(_WEAK, readings=readings), Accepted)
+
+
+def test_a_cover_found_by_an_other_name_is_judged_by_that_name() -> None:
+    shared = WorkFacts(unambiguous=True, names=(WorkName("Uno", unambiguous=False),))
+    theirs_alone = WorkFacts(unambiguous=False, names=(WorkName("Uno", True),))
+
+    assert not isinstance(
+        _verdict(_WEAK, readings=_cover_readings(work=shared, found_as="Uno")),
+        Accepted,
+    )
+    assert isinstance(
+        _verdict(_WEAK, readings=_cover_readings(work=theirs_alone, found_as="Uno")),
+        Accepted,
+    )
 
 
 def test_a_derived_form_onto_a_name_that_is_one_artists_work_takes_the_lower_bar() -> (

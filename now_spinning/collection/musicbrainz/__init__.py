@@ -24,12 +24,19 @@ class MusicBrainzLookup(WorkLookup):
     def __init__(self, api: MusicBrainzApi):
         self._api = api
         self._artist_names: dict[str, tuple[str, ...]] = {}
+        self._searches: dict[str, WorkSearch] = {}
 
     async def works_named(self, title: str) -> WorkSearch:
-        count, works = parse_work_search(
-            await self._api.search_works(works_query(title))
-        )
-        return WorkSearch(works=works, complete=count <= PAGE_SIZE)
+        """A name searched for again in the pass, an other name two works
+        share, is answered from the pass's own memory."""
+        search = self._searches.get(title)
+        if search is None:
+            count, works = parse_work_search(
+                await self._api.search_works(works_query(title))
+            )
+            search = WorkSearch(works=works, complete=count <= PAGE_SIZE)
+            self._searches[title] = search
+        return search
 
     async def artist_names(self, artist_id: str) -> tuple[str, ...]:
         names = self._artist_names.get(artist_id)

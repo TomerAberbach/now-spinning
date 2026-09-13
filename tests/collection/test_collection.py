@@ -3,6 +3,7 @@ import pytest
 from now_spinning.collection.collection import InMemoryCollection, Query
 from now_spinning.collection.release import Release, Track, TrackRef
 from now_spinning.collection.titles import TitleForm
+from now_spinning.collection.work import WorkFacts, WorkName
 
 
 def _release() -> Release:
@@ -353,6 +354,68 @@ def test_a_reading_records_whether_the_title_was_matched_whole() -> None:
     assert whole and whole[0].matched_whole
     assert variant and variant[0].similarity == 1.0
     assert not variant[0].matched_whole
+
+
+def _ghibli_known_as(*names: WorkName) -> InMemoryCollection:
+    return InMemoryCollection(
+        [
+            Release(
+                discogs_id=35860810,
+                title="A Symphonic Celebration",
+                artist="Joe Hisaishi, Royal Philharmonic Orchestra",
+                tracks=(
+                    Track(
+                        "A1",
+                        "Nausicaä Of The Valley Of The Wind",
+                        None,
+                        work=WorkFacts(unambiguous=True, names=names),
+                    ),
+                    Track("A2", "Kiki’s Delivery Service", None),
+                ),
+            )
+        ]
+    )
+
+
+def test_a_track_is_found_by_one_of_its_works_other_names() -> None:
+    collection = _ghibli_known_as(WorkName("風の谷のナウシカ", unambiguous=True))
+
+    readings = collection.find(_query("Tokyo Orchestra", "風の谷のナウシカ"), 0.8)
+
+    assert readings
+    assert readings[0].track.position == "A1"
+    assert readings[0].similarity == 1.0
+    assert readings[0].found_as == "風の谷のナウシカ"
+
+
+def test_a_name_shared_with_other_works_finds_no_track() -> None:
+    collection = _ghibli_known_as(WorkName("風の谷のナウシカ", unambiguous=False))
+
+    readings = collection.find(_query("Tokyo Orchestra", "風の谷のナウシカ"), 0.8)
+
+    assert not readings
+
+
+def test_a_track_found_by_its_title_records_no_other_name() -> None:
+    collection = _ghibli_known_as(WorkName("風の谷のナウシカ", unambiguous=True))
+
+    readings = collection.find(
+        _query("Joe Hisaishi", "Nausicaä Of The Valley Of The Wind"), 0.8
+    )
+
+    assert readings
+    assert readings[0].found_as is None
+
+
+def test_an_other_name_answers_only_where_it_scores_higher_than_the_title() -> None:
+    collection = _ghibli_known_as(WorkName("Nausicaa Of The Valley", unambiguous=True))
+
+    readings = collection.find(
+        _query("Joe Hisaishi", "Nausicaa Of The Valley Of The Wind"), 0.8
+    )
+
+    assert readings
+    assert readings[0].found_as is None
 
 
 def _la_la_land() -> InMemoryCollection:

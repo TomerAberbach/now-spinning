@@ -856,11 +856,18 @@ docs/                # everything readme.md's "Docs" section links out to:
   name that is one artist's work admits one work however it was derived. Four
   rules follow. **The lookup is on the collection's title, never the
   identification's**, so a title in another script costs no translation and the
-  answer is one per track rather than one per answer. **A search the service
-  could not complete is ambiguous** (`WorkSearch.complete`): a title with more
-  works like it than a page holds is a common one, and the page served is not
-  every work of that name. **A credit in another script matches through the
-  artist's other names**, looked up once per artist per pass, because
+  answer is one per track rather than one per answer. The work's other names
+  come back with it, and a track is found by any of them that is the artist's
+  alone (`Reading.found_as`), so an identification naming the piece in Japanese
+  lands on the track listed in English. **A name answers for itself**: an other
+  name is shared with whatever else is filed under it (Hosono's image song is
+  also titled 風の谷のナウシカ), so each is searched for in turn, the first few of a
+  work filed under dozens, and a shared name finds no track, because a shared
+  name is a common word and would admit whatever else carries it. **A search the
+  service could not complete is ambiguous** (`WorkSearch.complete`): a title
+  with more works like it than a page holds is a common one, and the page served
+  is not every work of that name. **A credit in another script matches through
+  the artist's other names**, looked up once per artist per pass, because
   MusicBrainz files Hisaishi as 久石譲 and Discogs as Joe Hisaishi. And **what a
   pass learns reaches the tracklists when the pass ends**, as what an additions
   fetch finds does, so a record bought this afternoon is matched by its works

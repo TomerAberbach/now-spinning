@@ -25,8 +25,10 @@ class Reading:
     the form of the identification's title that found the track.
     ``medley_part`` is set where one side is a medley and the other one of
     its parts, which are different recordings: which part, counted from the
-    medley's start. ``matched_whole`` is whether what was searched by
-    equals the track's title whole, rather than a variant of it."""
+    medley's start. ``found_as`` is the other name of the track's work the
+    track was found by, and None where it was found by its title.
+    ``matched_whole`` is whether what was searched by equals that name
+    whole, rather than a variant of it."""
 
     release: Release
     track: Track
@@ -35,6 +37,7 @@ class Reading:
     title_form: TitleForm = TitleForm.AS_GIVEN
     medley_part: int | None = None
     matched_whole: bool = False
+    found_as: str | None = None
 
 
 @dataclass(frozen=True)
@@ -131,10 +134,10 @@ def _best(
         release_sim: float | None = None
         for track in release.tracks:
             bar = max(threshold, best_score) - _TIE
-            track_title = parsed_title(track.title)
-            similarity = search.similarity(track_title, at_least=bar)
-            if similarity < bar:
+            found = _found(search, track, at_least=bar)
+            if found is None:
                 continue
+            found_as, track_title, similarity = found
             if release_sim is None:
                 release_sim = artist_similarity(artist_q, normalize(release.artist))
             best_score = max(best_score, similarity)
@@ -147,6 +150,7 @@ def _best(
                     title_form=search.form,
                     medley_part=search.medley_part(track_title, similarity),
                     matched_whole=search.matches_whole(track_title),
+                    found_as=found_as,
                 )
             )
     if best_score < threshold:
@@ -157,6 +161,32 @@ def _best(
         if reading.similarity >= best_score - _TIE
     ]
     return _break_tie(best_readings, query, preferred_track_ref)
+
+
+def _found(
+    search: TitleSearch, track: Track, *, at_least: float
+) -> tuple[str | None, Title, float] | None:
+    """The name the track is best found by, its parsed form and the score,
+    or None where no name reaches ``at_least``. The title comes first, so
+    an other name answers only where it scores higher, and only a name that
+    is the artist's alone answers at all."""
+    best: tuple[str | None, Title, float] | None = None
+    # A name shared with other works is a common word, and would admit them.
+    names = (
+        None,
+        *(
+            name.name
+            for name in (track.work.names if track.work else ())
+            if name.unambiguous
+        ),
+    )
+    for name in names:
+        bar = at_least if best is None else best[2] + _TIE
+        parsed = parsed_title(track.title if name is None else name)
+        similarity = search.similarity(parsed, at_least=bar)
+        if similarity >= bar:
+            best = (name, parsed, similarity)
+    return best
 
 
 def _break_tie(
