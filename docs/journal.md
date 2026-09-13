@@ -303,17 +303,17 @@ misplaced needle.
 
 ### Playhead and durations
 
-| kind                                                    | level          | payload                                                                                             |
-| ------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------- |
-| `playhead.seeded`                                       | debug          | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source`, `before_music_ms` |
-| `playhead.resume`                                       | debug          | `gap`, `advanced`, `ask`, `offset_ms`, `duration_ms`                                                |
-| `playhead.overrun`                                      | info           | `position`, `title`, `offset_ms`, `duration_ms`, `overrun_s`                                        |
-| `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                                            |
-| `playhead.settled`                                      | debug          | —                                                                                                   |
-| `playhead.reset`                                        | debug          | —                                                                                                   |
-| `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                                                 |
-| `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                                             |
-| `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path`, `error`                                                                                     |
+| kind                                                    | level          | payload                                                                                                                |
+| ------------------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `playhead.seeded`                                       | debug          | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source`, `before_music_ms`, `before_quiet_ms` |
+| `playhead.resume`                                       | debug          | `gap`, `advanced`, `ask`, `offset_ms`, `duration_ms`                                                                   |
+| `playhead.overrun`                                      | info           | `position`, `title`, `offset_ms`, `duration_ms`, `overrun_s`                                                           |
+| `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                                                               |
+| `playhead.settled`                                      | debug          | —                                                                                                                      |
+| `playhead.reset`                                        | debug          | —                                                                                                                      |
+| `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                                                                    |
+| `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                                                                |
+| `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path`, `error`                                                                                                        |
 
 `duration_source` is `tracklist`, `fingerprint` (seeded from the identification)
 or `none`. Which one was in force decides whether the verify bands, near-end gap
@@ -322,13 +322,19 @@ on them. Cached observed durations reach the tracklist before the playhead reads
 it and are trusted the same way, so they read as `tracklist`.
 
 `before_music_ms` is how far inside the preceding quiet a seed's anchor fell,
-absent where it fell on music. The anchor is not moved for it: the quiet's own
-end is a level crossing plus a debounce, and a soft attack reaches that later
-than it begins, so correcting to it costs more than the error it removes. On one
-reviewed side the attack is at 1973.3 s, the first block over the music
-threshold at 1973.7, and the confirmed transition at 1976.9. A few hundred
-milliseconds on one track is the threshold lag; seconds on every track of a
-record is the identifier measuring its offsets against a different edit.
+absent where it fell on music. `before_quiet_ms` is how far before that quiet
+began it fell, while the track before was still playing. Such an offset was
+measured on an edit with a longer intro than the pressing's, so the anchor
+stands, and where a track was tracked before it the span it would close is
+discarded as `anchor_before_quiet`. The quiet is the first since the tracked
+track's span began that no resume settled as a rest inside it. The anchor is not
+moved for the error: the quiet's own end is a level crossing plus a debounce,
+and a soft attack reaches that later than it begins, so correcting to it costs
+more than the error it removes. On one reviewed side the attack is at 1973.3 s,
+the first block over the music threshold at 1973.7, and the confirmed transition
+at 1976.9. A few hundred milliseconds on one track is the threshold lag; seconds
+on every track of a record is the identifier measuring its offsets against a
+different edit.
 
 ### Collection
 

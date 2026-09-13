@@ -68,7 +68,10 @@ class AlbumSession:
         self._gap_hold = GapHold(playback_reporter)
         self._run_out_hold = RunOutHold()
         self._quiet_since: float | None = None
-        self._last_silence_window: SilenceWindow | None = None
+        # The first quiet since the tracked track's span began that no resume
+        # settled as a rest inside it: what a track change is measured
+        # against. A quiet after it is a rest in whichever track follows.
+        self._boundary_quiet: SilenceWindow | None = None
         self._overrun_checked_track_ref: TrackRef | None = None
         # A resume settled the readings while its events were held, so the
         # sinks have yet to be told the record.
@@ -108,7 +111,7 @@ class AlbumSession:
                 entries.CollectionRelease(**as_entry(reading.release)),
             )
         seeded = self._playhead.seed(
-            readings, identification, now=now, silence_window=self._last_silence_window
+            readings, identification, now=now, silence_window=self._boundary_quiet
         )
         self._name_journal_if_settled()
         journal.write(
@@ -236,16 +239,26 @@ class AlbumSession:
 
     def _note_seed(self, previous_track_ref: TrackRef | None) -> None:
         now_playing = self._playhead.now_playing
+        quiet_at = self._take_boundary_quiet()
         if self._playhead.track_ref() == previous_track_ref:
             self._duration_observer.reanchor(now_playing)
             return
-        if previous_track_ref is not None and now_playing is not None:
+        if previous_track_ref is None:
+            # Nothing was tracked before, so the quiet ended no track.
+            quiet_at = None
+        elif now_playing is not None:
             # Closed at the new track's anchor rather than the held gap's onset,
             # which a quiet tail's false gaps drag early.
             self._duration_observer.finish_at(
-                now_playing.started_at, self._playhead.track_ref()
+                now_playing.started_at, self._playhead.track_ref(), quiet_at=quiet_at
             )
-        self._duration_observer.start(now_playing)
+        self._duration_observer.start(now_playing, quiet_before_at=quiet_at)
+
+    def _take_boundary_quiet(self) -> float | None:
+        """A seed settles every quiet before it: a rest inside the track it
+        confirms, or the gap the track it names resumed from."""
+        quiet, self._boundary_quiet = self._boundary_quiet, None
+        return None if quiet is None else quiet.since
 
     async def _handle(self, transition: TurntableTransition, now: float) -> None:
         to_state = transition.to_state
@@ -319,7 +332,7 @@ class AlbumSession:
         self._overrun_checked_track_ref = None
         self._settled_unreported = False
         self._quiet_since = None
-        self._last_silence_window = None
+        self._boundary_quiet = None
 
     def _hold_gap(self, transition: TurntableTransition, now: float) -> None:
         if not self._gap_hold.holding:
@@ -340,8 +353,9 @@ class AlbumSession:
     ) -> None:
         holding = self._gap_hold.holding
         interrupted_identify = self._gap_hold.take_interrupted()
-        self._close_quiet_window(now, onset=transition.music_since)
+        quiet = self._close_quiet_window(now, onset=transition.music_since)
         resume_verdict = self._advance_playhead(now, transition.music_since)
+        self._note_quiet(quiet, resume_verdict)
         if holding:
             if resume_verdict.gap is GapVerdict.UNDECIDED:
                 self._settled_unreported = resume_verdict.settled_readings
@@ -355,26 +369,47 @@ class AlbumSession:
                     await self._playback_reporter.report_now_playing(now, corrects=True)
                 return
         if resume_verdict.advanced:
-            self._advance_span(now)
+            self._advance_span(now, quiet)
         await self._gap_hold.flush()
         if resume_verdict.gap is GapVerdict.REAL and resume_verdict.ask is not None:
             self._identify_scheduler.schedule(now, resume_verdict.ask)
         await self._playback_reporter.report(transition, now)
 
-    def _close_quiet_window(self, now: float, *, onset: float | None) -> None:
+    def _close_quiet_window(
+        self, now: float, *, onset: float | None
+    ) -> SilenceWindow | None:
         if self._quiet_since is None:
-            return
-        self._last_silence_window = SilenceWindow(
+            return None
+        quiet = SilenceWindow(
             since=self._quiet_since, until=now if onset is None else onset
         )
         self._quiet_since = None
+        return quiet
 
-    def _advance_span(self, now: float) -> None:
+    def _note_quiet(
+        self, quiet: SilenceWindow | None, resume_verdict: ResumeVerdict
+    ) -> None:
+        """A quiet the resume judged spurious with nothing left to ask is a
+        rest inside the track. Any other may be where the track ended, and
+        the first such since its span began is what the next track's anchor
+        is measured against."""
+        if quiet is None or self._boundary_quiet is not None:
+            return
+        if resume_verdict.gap is GapVerdict.SPURIOUS and resume_verdict.ask is None:
+            return
+        self._boundary_quiet = quiet
+
+    def _advance_span(self, now: float, quiet: SilenceWindow | None) -> None:
         gap_began_at = self._gap_hold.began_at
         self._duration_observer.finish_at(
             now if gap_began_at is None else gap_began_at, self._playhead.track_ref()
         )
-        self._duration_observer.start(self._playhead.now_playing)
+        # The gap advanced across is the one that ended the track before.
+        self._duration_observer.start(
+            self._playhead.now_playing,
+            quiet_before_at=None if quiet is None else quiet.since,
+        )
+        self._boundary_quiet = None
 
     def _advance_playhead(self, now: float, music_since: float | None) -> ResumeVerdict:
         now_playing_before = self._playhead.now_playing

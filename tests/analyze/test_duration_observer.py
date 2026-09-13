@@ -205,3 +205,38 @@ def test_a_side_s_last_track_is_not_observed_however_it_closes() -> None:
     observer.finish_at(210.0, two_sided.ref(two_sided.tracks[2]))
 
     assert collection.observations == []
+
+
+def test_a_span_closed_by_an_anchor_before_its_quiet_is_discarded() -> None:
+    # The next track's identification matched an edit with a longer intro,
+    # so its offset places the start while this track was still playing.
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0))
+    observer.finish_at(190.0, _at(2), quiet_at=210.0)
+
+    assert collection.observations == []
+
+
+def test_an_anchor_within_noise_of_the_quiet_still_closes_the_span() -> None:
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0))
+    observer.finish_at(205.0, _at(2), quiet_at=210.0)
+
+    assert collection.observations == [_Observation(1, "A1", 195_000)]
+
+
+def test_a_span_anchored_before_the_quiet_before_it_is_not_observed() -> None:
+    observer, collection = _observer()
+    observer.start(_playing(index=2, started_at=190.0), quiet_before_at=210.0)
+    observer.finish_at(400.0, None)
+
+    assert collection.observations == []
+
+
+def test_a_reseed_before_the_quiet_before_it_does_not_anchor_the_span() -> None:
+    observer, collection = _observer()
+    observer.start(_playing(index=2, started_at=190.0), quiet_before_at=210.0)
+    observer.reanchor(_playing(index=2, started_at=192.0))
+    observer.finish_at(400.0, None)
+
+    assert collection.observations == []

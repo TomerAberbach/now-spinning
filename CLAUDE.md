@@ -792,7 +792,15 @@ docs/                # everything readme.md's "Docs" section links out to:
   gap. Neither is the resume, because the silence between two tracks is on
   neither of them and every observed duration ran seconds long while it was. A
   span closing on any track but the following one is discarded, since the tracks
-  skipped over played unmeasured inside it. Sides' last tracks are excluded,
+  skipped over played unmeasured inside it. So is one closing on an anchor more
+  than an offset's noise before the quiet that ended the track, and the next
+  track's span starts unanchored: the level trace shows the track still playing
+  then, so the offset was measured on an edit with a longer intro, and one
+  session cached a 93 s track at 73 s that way. That quiet is the first since
+  the track's span began that no resume settled as a rest inside it
+  (`AlbumSession._note_quiet`), never merely the latest: a rest inside the next
+  track closes a quiet window too, and measuring against it discarded correct
+  spans and left the new one unanchored. Sides' last tracks are excluded,
   because run-out anchors under-measure fades. Cached medians fill duration-less
   tracklists on the next play as trusted durations. Where Discogs lists a
   duration it stays authoritative, and `durations-report` prints what to fix on

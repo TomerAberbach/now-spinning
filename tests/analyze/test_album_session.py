@@ -633,6 +633,120 @@ async def test_boundary_identification_records_observed_duration(
     assert duration_cache.observed_ms(1, "A1") == 205_000
 
 
+async def _identified_across_a_gap(
+    duration_cache: DurationCache, *, next_play_offset_ms: int
+) -> AlbumSessionUnderTest:
+    """Track One identified at its start, a gap at 150 s and a resume at 160
+    s in the verify band, answered by an identification of track Two at
+    ``next_play_offset_ms`` into the clip taken at 172 s."""
+    under_test = await unseeded_album_session(
+        replace(IDENTIFICATION, play_offset_ms=12_000), duration_cache=duration_cache
+    )
+    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await poll_identify(under_test, 12.0)
+
+    await gap_at(under_test, now=150.0)
+    await resume_at(under_test, now=160.0)
+    under_test.identifier.identification = replace(
+        IDENTIFICATION, title="Two", play_offset_ms=next_play_offset_ms
+    )
+    under_test.collection.readings = (
+        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+    )
+    await poll_identify(under_test, 172.0)
+    return under_test
+
+
+async def test_a_next_track_anchored_inside_the_gap_closes_the_span(
+    tmp_path: Path,
+) -> None:
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    under_test = await _identified_across_a_gap(
+        duration_cache, next_play_offset_ms=15_000
+    )
+
+    assert tracked(under_test).track.title == "Two"
+    assert duration_cache.observed_ms(1, "A1") == 157_000
+
+
+async def test_a_next_track_anchored_while_the_last_still_played_measures_nothing(
+    tmp_path: Path,
+) -> None:
+    # An edit with a 60 s intro this pressing lacks places track Two's start
+    # 38 s before track One went quiet.
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    under_test = await _identified_across_a_gap(
+        duration_cache, next_play_offset_ms=60_000
+    )
+
+    assert tracked(under_test).track.title == "Two"
+    assert duration_cache.observed_ms(1, "A1") is None
+
+
+async def test_a_rest_before_the_first_seed_ends_no_track(tmp_path: Path) -> None:
+    # A quiet at 27 s is a rest inside the track the identification anchors
+    # at 5 s, so the span it starts is anchored all the same.
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    under_test = await unseeded_album_session(
+        replace(IDENTIFICATION, play_offset_ms=45_000), duration_cache=duration_cache
+    )
+    await gap_at(under_test, now=27.0)
+    await resume_at(under_test, now=37.0)
+    await poll_identify(under_test, 50.0)
+    assert tracked(under_test).started_at == 5.0
+
+    await _identified_by_overrun(under_test, 210.0, title="Two", play_offset_ms=0)
+
+    assert duration_cache.observed_ms(1, "A1") == 205_000
+
+
+async def test_a_rest_in_the_next_track_is_not_the_quiet_that_ended_the_last(
+    tmp_path: Path,
+) -> None:
+    # Two pressings keep the readings unsettled, so each gap asks to
+    # reidentify: the real boundary at 150 s and a rest inside track Two at
+    # 190 s. The answer anchors Two at 160 s, on the boundary.
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    under_test = await unseeded_album_session(
+        replace(IDENTIFICATION, play_offset_ms=12_000), duration_cache=duration_cache
+    )
+    under_test.collection.readings = (
+        first_track_of(RELEASE),
+        first_track_of(replace(RELEASE, discogs_id=2)),
+    )
+    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await poll_identify(under_test, 12.0)
+    assert not under_test.playhead.settled
+    await gap_at(under_test, now=150.0)
+    await resume_at(under_test, now=160.0)
+    await gap_at(under_test, now=190.0)
+    await resume_at(under_test, now=193.0)
+
+    under_test.identifier.identification = replace(
+        IDENTIFICATION, title="Two", play_offset_ms=45_000
+    )
+    under_test.collection.readings = (
+        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+    )
+    await poll_identify(under_test, 205.0)
+
+    assert tracked(under_test).started_at == 160.0
+    assert duration_cache.observed_ms(1, "A1") == 160_000
+
+
+async def _identified_by_overrun(
+    under_test: AlbumSessionUnderTest, now: float, *, title: str, play_offset_ms: int
+) -> None:
+    under_test.identifier.identification = replace(
+        IDENTIFICATION, title=title, play_offset_ms=play_offset_ms
+    )
+    under_test.collection.readings = (
+        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+    )
+    under_test.identify_scheduler.schedule(now, ScheduleReason.OVERRUN, delay=0.0)
+    await poll_identify(under_test, now)
+
+
 async def test_a_local_advance_measures_the_track_without_the_gap_after_it(
     tmp_path: Path,
 ) -> None:

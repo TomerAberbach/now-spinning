@@ -754,6 +754,9 @@ class PlayheadSeeded(Entry):
     duration_source: str  # tracklist | fingerprint | none
     # How far inside the quiet the anchor fell. Absent where it fell on music.
     before_music_ms: int | None = None
+    # How far before the quiet began the anchor fell, while the track before
+    # was still playing. Absent where it fell at or after it.
+    before_quiet_ms: int | None = None
 
     def message(self) -> str:
         seeded = track_label(self.position, self.title)
@@ -761,6 +764,7 @@ class PlayheadSeeded(Entry):
             duration_ms=self.duration_ms,
             duration_source=self.duration_source,
             before_music_ms=self.before_music_ms,
+            before_quiet_ms=self.before_quiet_ms,
         )
 
 

@@ -85,6 +85,10 @@ def _duration_of(track: Track, seeded_ms: int | None) -> TrackDuration | None:
     return None if seeded_ms is None else SeededDuration(seeded_ms)
 
 
+def _ms(seconds: float | None) -> int | None:
+    return None if seconds is None else round(seconds * 1000)
+
+
 def _track_info(track: Track, duration_ms: int | None) -> TrackInfo:
     return TrackInfo(
         side=track.side,
@@ -157,6 +161,11 @@ class SilenceWindow:
     def before_music(self, started_at: float) -> float | None:
         if self.since <= started_at < self.until:
             return self.until - started_at
+        return None
+
+    def before_quiet(self, started_at: float) -> float | None:
+        if started_at < self.since:
+            return self.since - started_at
         return None
 
 
@@ -430,11 +439,10 @@ class Playhead:
         self, anchored: _Anchored, silence_window: SilenceWindow | None
     ) -> None:
         reading = anchored.likeliest
-        before_music = (
-            None
-            if silence_window is None
-            else silence_window.before_music(anchored.started_at)
-        )
+        before_music = before_quiet = None
+        if silence_window is not None:
+            before_music = silence_window.before_music(anchored.started_at)
+            before_quiet = silence_window.before_quiet(anchored.started_at)
         journal.write(
             entries.PlayheadSeeded(
                 release_id=reading.release.discogs_id,
@@ -443,9 +451,8 @@ class Playhead:
                 started_t=journal.elapsed(anchored.started_at),
                 duration_ms=reading.duration_ms,
                 duration_source=reading.duration_source,
-                before_music_ms=(
-                    None if before_music is None else round(before_music * 1000)
-                ),
+                before_music_ms=_ms(before_music),
+                before_quiet_ms=_ms(before_quiet),
             )
         )
         if not self.settled:

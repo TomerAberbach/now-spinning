@@ -20,6 +20,7 @@ _MAX_PLAUSIBLE_TRACK_S = 40.0 * 60.0
 
 class SpanDiscardReason(StrEnum):
     UNANCHORED = "unanchored"
+    ANCHOR_BEFORE_QUIET = "anchor_before_quiet"
     NOT_THE_NEXT_TRACK = "not_the_next_track"
     IMPLAUSIBLE = "implausible"
     NO_BOUNDARY = "no_boundary"
@@ -36,6 +37,10 @@ class _TrackSpan:
     # A side's last track ends in the run-out, whose anchors under-measure
     # a fade, so its span is never observed however it closes.
     last_of_side: bool
+    # When the track before this one went quiet. An anchor well before it
+    # is contradicted by the level trace, which shows that track still
+    # playing, so it is another edit's offset and pins nothing.
+    quiet_before_at: float | None
 
     @property
     def plausible_range_ms(self) -> tuple[int, int]:
@@ -52,7 +57,11 @@ class DurationObserver:
         self._collection = collection
         self._span: _TrackSpan | None = None
 
-    def start(self, now_playing: NowPlaying | None) -> None:
+    def start(
+        self, now_playing: NowPlaying | None, *, quiet_before_at: float | None = None
+    ) -> None:
+        """``quiet_before_at`` is when the track before went quiet, where a
+        gap separates the two."""
         if now_playing is None:
             self._span = None
             return
@@ -60,9 +69,11 @@ class DurationObserver:
             track_ref=now_playing.release.ref(now_playing.track),
             position=now_playing.track.position,
             started_at=now_playing.started_at,
-            anchored_by_fingerprint=now_playing.fingerprint_id is not None,
+            anchored_by_fingerprint=now_playing.fingerprint_id is not None
+            and not _before_quiet(now_playing.started_at, quiet_before_at),
             published_ms=now_playing.track.duration_ms,
             last_of_side=_last_of_side(now_playing),
+            quiet_before_at=quiet_before_at,
         )
 
     def reanchor(self, now_playing: NowPlaying | None) -> None:
@@ -72,11 +83,21 @@ class DurationObserver:
         drift = abs(now_playing.started_at - span.started_at)
         if drift > _ANCHOR_DRIFT_S:
             span.anchored_by_fingerprint = False
-        elif not span.anchored_by_fingerprint:
+        elif not span.anchored_by_fingerprint and not _before_quiet(
+            now_playing.started_at, span.quiet_before_at
+        ):
             span.started_at = now_playing.started_at
             span.anchored_by_fingerprint = True
 
-    def finish_at(self, end_anchor: float, ending_track_ref: TrackRef | None) -> None:
+    def finish_at(
+        self,
+        end_anchor: float,
+        ending_track_ref: TrackRef | None,
+        *,
+        quiet_at: float | None = None,
+    ) -> None:
+        """``quiet_at`` is when the track went quiet, where a gap ended it.
+        An ``end_anchor`` well before it is another edit's offset."""
         span = self._span
         self._span = None
         if span is None:
@@ -89,6 +110,9 @@ class DurationObserver:
             return
         if ending_track_ref != span.track_ref.successor():
             _discarded(span, SpanDiscardReason.NOT_THE_NEXT_TRACK)
+            return
+        if _before_quiet(end_anchor, quiet_at):
+            _discarded(span, SpanDiscardReason.ANCHOR_BEFORE_QUIET)
             return
         observed_ms = int((end_anchor - span.started_at) * 1000)
         shortest, longest = span.plausible_range_ms
@@ -103,6 +127,12 @@ class DurationObserver:
         span, self._span = self._span, None
         if span is not None:
             _discarded(span, SpanDiscardReason.NO_BOUNDARY)
+
+
+def _before_quiet(anchor: float, quiet_at: float | None) -> bool:
+    """Whether ``anchor`` falls before the quiet by more than an offset's
+    noise: the track before was still playing then."""
+    return quiet_at is not None and anchor < quiet_at - _ANCHOR_DRIFT_S
 
 
 def _last_of_side(now_playing: NowPlaying) -> bool:
