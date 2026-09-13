@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from typing import Any
 
 from now_spinning.collection.release import (
@@ -14,6 +14,7 @@ from now_spinning.collection.release import (
     parse_side,
     release_of,
 )
+from now_spinning.collection.work import WorkFacts, WorkName
 from now_spinning.journal.entries import CollectionRelease
 
 
@@ -195,3 +196,22 @@ def test_a_release_read_from_a_journal_has_only_what_the_journal_holds() -> None
     assert read.tracks[0].credits == ()
     assert (read.year, read.companies, read.credits) == (None, (), ())
     assert read.added_at == release.added_at
+
+
+def test_the_journal_codec_round_trips_what_was_learned_about_a_work() -> None:
+    release = _release_with_every_field()
+    facts = WorkFacts(unambiguous=True, names=(WorkName("Uno", unambiguous=False),))
+    learned = replace(
+        release, tracks=(replace(release.tracks[0], work=facts), *release.tracks[1:])
+    )
+
+    entry = as_entry(learned)
+    read = from_entry(entry)
+
+    assert entry["tracklist"][0]["work"] == {
+        "unambiguous": True,
+        "names": [{"name": "Uno", "unambiguous": False}],
+    }
+    assert "work" not in entry["tracklist"][1]
+    assert read.tracks[0].work == facts
+    assert read.tracks[1].work is None

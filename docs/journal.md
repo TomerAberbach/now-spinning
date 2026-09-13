@@ -386,8 +386,10 @@ runs again after the interval a failed fetch waits.
 `collection.release` is written once per release per session, the first time one
 is matched. Which tracklist was in force decides the timing model, and a Discogs
 edit or an observed-duration overlay changes it under sessions that otherwise
-look alike. It is also everything a replay needs to run the session again
-without reaching Discogs.
+look alike. A track lists `work` where something was learned about it (see
+`work.learned`), because that decides whether a cover is accepted, and a learned
+duration is in `duration_ms` like an observed one. It is also everything a
+replay needs to run the session again without reaching Discogs.
 
 ### Output
 

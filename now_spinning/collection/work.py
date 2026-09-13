@@ -4,6 +4,7 @@ recordings of, as MusicBrainz files them."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any, cast
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,38 @@ class WorkFacts:
         if name is None:
             return self.unambiguous
         return any(other.name == name and other.unambiguous for other in self.names)
+
+    def as_document(self) -> dict[str, Any]:
+        return {
+            "unambiguous": self.unambiguous,
+            "names": [
+                {"name": name.name, "unambiguous": name.unambiguous}
+                for name in self.names
+            ],
+        }
+
+    @classmethod
+    def from_document(cls, document: dict[str, Any]) -> WorkFacts:
+        return cls(
+            unambiguous=bool(document.get("unambiguous")),
+            names=tuple(
+                WorkName(
+                    name=str(item["name"]), unambiguous=bool(item.get("unambiguous"))
+                )
+                for item in _objects(document.get("names"))
+                if item.get("name")
+            ),
+        )
+
+
+def _objects(value: object) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [
+        cast("dict[str, Any]", item)
+        for item in cast("list[object]", value)
+        if isinstance(item, dict)
+    ]
 
 
 @dataclass(frozen=True)

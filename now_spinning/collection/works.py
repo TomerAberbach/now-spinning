@@ -96,17 +96,7 @@ def _parse(raw: object) -> dict[str, _Learned]:
         entry = as_object(fields)
         facts: WorkFacts | None = None
         if entry.get("found"):
-            facts = WorkFacts(
-                unambiguous=bool(entry.get("unambiguous")),
-                names=tuple(
-                    WorkName(
-                        name=str(as_object(name).get("name", "")),
-                        unambiguous=bool(as_object(name).get("unambiguous")),
-                    )
-                    for name in as_array(entry.get("names"))
-                    if as_object(name).get("name")
-                ),
-            )
+            facts = WorkFacts.from_document(entry)
         learned[key] = _Learned(facts=facts, at=str(entry.get("at", "")))
     return learned
 
@@ -179,11 +169,7 @@ class WorkCache:
             "works": {
                 key: {
                     "found": learned.facts is not None,
-                    "names": [
-                        {"name": name.name, "unambiguous": name.unambiguous}
-                        for name in (learned.facts.names if learned.facts else ())
-                    ],
-                    "unambiguous": bool(learned.facts and learned.facts.unambiguous),
+                    **(learned.facts or WorkFacts()).as_document(),
                     "at": learned.at,
                 }
                 for key, learned in self._learned.items()

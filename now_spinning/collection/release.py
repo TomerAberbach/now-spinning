@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from ..files import as_array, moment
+from ..files import as_array, as_object, moment
 from ..journal.entries import CollectionRelease
 from .work import WorkFacts
 
@@ -130,12 +130,14 @@ def by_id(releases: Iterable[Release], release_id: int) -> Release | None:
 
 
 def _track_from(fields: dict[str, Any]) -> Track:
+    work = fields.get("work")
     return Track(
         position=fields["position"],
         title=fields["title"],
         duration_ms=fields["duration_ms"],
         artists=tuple(fields.get("artists") or ()),
         credits=_credits_from_cached(fields.get("credits")),
+        work=WorkFacts.from_document(as_object(work)) if work else None,
     )
 
 
@@ -161,9 +163,14 @@ def as_entry(release: Release) -> dict[str, Any]:
         # An entry holds tuples where the cache document holds lists.
         "genres": tuple(cached["genres"]),
         "styles": tuple(cached["styles"]),
+        # What was learned about a track's work is in force like an overlaid
+        # duration, so the entry records it, and only where there is any.
         "tracklist": tuple(
             {name: track[name] for name in _ENTRY_TRACK_FIELDS}
-            for track in cached["tracks"]
+            | ({"work": release_track.work.as_document()} if release_track.work else {})
+            for track, release_track in zip(
+                cached["tracks"], release.tracks, strict=True
+            )
         ),
     }
 
