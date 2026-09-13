@@ -17,7 +17,7 @@ from ..source import WorkSourceUnavailable
 _BASE_URL = "https://musicbrainz.org/ws/2"
 
 # MusicBrainz names the caller in the User-Agent in this form, and throttles
-# an agent it cannot contact.
+# an agent it cannot contact (the rate limiting page, linked below).
 _USER_AGENT = (
     f"NowSpinning/{__version__} ( https://github.com/TomerAberbach/now-spinning )"
 )
@@ -25,16 +25,21 @@ _USER_AGENT = (
 _SERVICE_UNAVAILABLE = 503
 
 # MusicBrainz allows one request a second per address and answers 503 past
-# it, with no Retry-After worth reading. The first request after a pause is
-# refused often enough that a refusal is waited out more than once.
+# it, with no Retry-After worth reading. A refusal means every request is
+# declined until the rate drops, and under load it refuses a request spaced
+# well inside the limit several times running, so each wait doubles the last
+# rather than trying again at the same cadence.
+# https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting
 RATE_LIMIT = RateLimit(
-    min_request_interval_s=1.0, max_waits=3, default_retry_after_s=5.0
+    min_request_interval_s=1.0, max_waits=5, default_retry_after_s=5.0
 )
 
 # The most a search serves on one page.
 PAGE_SIZE = 100
 # Enough releases to hold every pressing of one album.
 RELEASE_PAGE_SIZE = 25
+# The artist a credit names ranks first, and a few more catch a namesake.
+ARTIST_PAGE_SIZE = 3
 
 
 class MusicBrainzApi:
@@ -54,8 +59,10 @@ class MusicBrainzApi:
     async def search_works(self, query: str) -> dict[str, Any]:
         return await self.get("/work", params={"query": query, "limit": PAGE_SIZE})
 
-    async def artist(self, artist_id: str) -> dict[str, Any]:
-        return await self.get(f"/artist/{artist_id}", params={"inc": "aliases"})
+    async def search_artists(self, query: str) -> dict[str, Any]:
+        return await self.get(
+            "/artist", params={"query": query, "limit": ARTIST_PAGE_SIZE}
+        )
 
     async def search_releases(self, query: str) -> dict[str, Any]:
         return await self.get(
@@ -78,21 +85,23 @@ class MusicBrainzApi:
             )
             if response.status_code == _SERVICE_UNAVAILABLE:
                 if waits < self._pacer.rate_limit.max_waits:
+                    await asyncio.sleep(self._retry_after_s(response, waits))
                     waits += 1
-                    await asyncio.sleep(self._retry_after_s(response))
                     continue
                 raise WorkSourceUnavailable(f"refused {waits} times: {path}")
             response.raise_for_status()
             return as_object(response.json())
 
-    def _retry_after_s(self, response: httpx2.Response) -> float:
-        default = self._pacer.rate_limit.default_retry_after_s
+    def _retry_after_s(self, response: httpx2.Response, waits: int) -> float:
+        """The header where the service names a wait longer than the backoff,
+        and the backoff otherwise: the default, doubled per wait so far."""
+        backoff = self._pacer.rate_limit.default_retry_after_s * 2**waits
         header = response.headers.get("Retry-After")
         try:
             # The service sends 0, which is no wait at all.
-            return max(float(header), default) if header else default
+            return max(float(header), backoff) if header else backoff
         except ValueError:
-            return default
+            return backoff
 
 
 @asynccontextmanager

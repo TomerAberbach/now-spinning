@@ -19,6 +19,7 @@ from now_spinning.collection.work import (
     WorkName,
 )
 from now_spinning.collection.works import (
+    CreditNames,
     Learned,
     LentLengths,
     WorkCache,
@@ -58,7 +59,7 @@ class FakeLookup(WorkLookup):
     def __init__(
         self,
         works: dict[str, WorkSearch],
-        artists: dict[str, tuple[str, ...]],
+        artists: dict[str, tuple[tuple[str, ...], ...]],
         *,
         fail_on: str | None = None,
         failure: Exception | None = None,
@@ -92,9 +93,9 @@ class FakeLookup(WorkLookup):
             raise self._failure
         return self._works.get(title, WorkSearch(works=(), complete=True))
 
-    async def artist_names(self, artist_id: str) -> tuple[str, ...]:
-        self.artists_asked.append(artist_id)
-        return self._artists.get(artist_id, ())
+    async def artists_named(self, name: str) -> tuple[tuple[str, ...], ...]:
+        self.artists_asked.append(name)
+        return self._artists.get(name, ())
 
 
 class FakeWorkSource(WorkSource):
@@ -116,14 +117,14 @@ def _lookup(**works: WorkSearch) -> FakeLookup:
                 "japanese", WorkSearch((SUITE, IMAGE_SONG), complete=True)
             ),
         },
-        {"a1": ("久石譲", "Joe Hisaishi"), "a2": ("細野晴臣", "Haruomi Hosono")},
+        {"Joe Hisaishi": (("久石譲", "Joe Hisaishi"),)},
     )
 
 
 async def test_a_title_every_work_of_which_is_the_artists_is_unambiguous() -> None:
     lookup = _lookup(nausicaa=WorkSearch((SUITE, OPENING), complete=True))
 
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup)
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup, CreditNames(lookup))
 
     assert facts == WorkFacts(
         unambiguous=True, names=(WorkName("風の谷のナウシカ", unambiguous=False),)
@@ -136,7 +137,7 @@ async def test_an_other_name_shared_with_no_one_is_unambiguous_itself() -> None:
         japanese=WorkSearch((SUITE,), complete=True),
     )
 
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup)
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup, CreditNames(lookup))
 
     assert facts == WorkFacts(
         unambiguous=True, names=(WorkName("風の谷のナウシカ", unambiguous=True),)
@@ -147,10 +148,12 @@ async def test_an_other_name_shared_with_no_one_is_unambiguous_itself() -> None:
 async def test_a_title_someone_else_also_wrote_a_work_under_is_ambiguous() -> None:
     lookup = FakeLookup(
         {"風の谷のナウシカ": WorkSearch((SUITE, IMAGE_SONG), complete=True)},
-        {"a1": ("久石譲", "Joe Hisaishi"), "a2": ("細野晴臣", "Haruomi Hosono")},
+        {"Joe Hisaishi": (("久石譲", "Joe Hisaishi"),)},
     )
 
-    facts = await facts_of("風の谷のナウシカ", GHIBLI.artist, lookup)
+    facts = await facts_of(
+        "風の谷のナウシカ", GHIBLI.artist, lookup, CreditNames(lookup)
+    )
 
     assert facts is not None
     assert not facts.unambiguous
@@ -160,7 +163,7 @@ async def test_a_title_someone_else_also_wrote_a_work_under_is_ambiguous() -> No
 async def test_a_search_the_source_could_not_complete_is_ambiguous() -> None:
     lookup = _lookup(nausicaa=WorkSearch((SUITE,), complete=False))
 
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup)
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup, CreditNames(lookup))
 
     assert facts is not None
     assert not facts.unambiguous
@@ -171,7 +174,7 @@ async def test_a_work_matched_loosely_is_not_filed_under_the_title() -> None:
     honey = Work(work_id="w9", names=("Money Honey",), credits=(HISAISHI,))
     lookup = _lookup(nausicaa=WorkSearch((honey,), complete=True))
 
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup)
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup, CreditNames(lookup))
 
     assert facts is None
 
@@ -179,22 +182,35 @@ async def test_a_work_matched_loosely_is_not_filed_under_the_title() -> None:
 async def test_a_credit_in_another_script_matches_through_the_artists_names() -> None:
     lookup = _lookup(nausicaa=WorkSearch((SUITE,), complete=True))
 
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup)
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup, CreditNames(lookup))
 
     assert facts is not None
     assert facts.unambiguous
-    assert lookup.artists_asked[0] == "a1"
 
 
-async def test_a_credit_that_agrees_as_filed_asks_for_no_names() -> None:
-    english = Work(
-        work_id="w1", names=(NAUSICAA,), credits=(WorkCredit("a1", "Joe Hisaishi"),)
+async def test_the_credit_is_asked_about_once_however_many_works_are_filed() -> None:
+    strangers = tuple(
+        Work(f"w{n}", (NAUSICAA,), (WorkCredit(f"a{n}", f"Composer {n}"),))
+        for n in range(20)
     )
-    lookup = _lookup(nausicaa=WorkSearch((english,), complete=True))
+    lookup = _lookup(nausicaa=WorkSearch(strangers, complete=True))
 
-    await facts_of(NAUSICAA, GHIBLI.artist, lookup)
+    credits = CreditNames(lookup)
+    await facts_of(NAUSICAA, GHIBLI.artist, lookup, credits)
+    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookup, credits)
 
-    assert lookup.artists_asked == []
+    assert facts == WorkFacts(unambiguous=False, names=())
+    assert lookup.artists_asked == ["Joe Hisaishi", "Royal Philharmonic Orchestra"]
+
+
+async def test_a_credited_namesake_ranked_first_is_passed_over() -> None:
+    lookup = FakeLookup(
+        {}, {"Joe Hisaishi": (("Hisaishi Tribute Band",), ("久石譲", "Joe Hisaishi"))}
+    )
+
+    names = await CreditNames(lookup).names_of("Joe Hisaishi")
+
+    assert names == ("Joe Hisaishi", "久石譲")
 
 
 async def test_a_surname_filed_as_an_alias_stands_for_no_namesake() -> None:
@@ -205,10 +221,12 @@ async def test_a_surname_filed_as_an_alias_stands_for_no_namesake() -> None:
     )
     lookup = FakeLookup(
         {"Solfeggietto": WorkSearch((cpe,), complete=True)},
-        {"a3": ("Carl Philipp Emanuel Bach", "Bach")},
+        {"Johann Sebastian Bach": (("Johann Sebastian Bach", "Bach"),)},
     )
 
-    facts = await facts_of("Solfeggietto", "Johann Sebastian Bach", lookup)
+    facts = await facts_of(
+        "Solfeggietto", "Johann Sebastian Bach", lookup, CreditNames(lookup)
+    )
 
     assert facts is not None
     assert not facts.unambiguous
@@ -319,7 +337,7 @@ async def test_a_title_that_fails_on_its_own_is_skipped_and_the_pass_goes_on(
 ) -> None:
     lookup = FakeLookup(
         {"Kiki’s Delivery Service": WorkSearch((), complete=True)},
-        {"a1": ("久石譲", "Joe Hisaishi")},
+        {"Joe Hisaishi": (("久石譲", "Joe Hisaishi"),)},
         fail_on=NAUSICAA,
     )
     cache = WorkCache(tmp_path / "works.json")
@@ -340,7 +358,7 @@ async def test_the_source_refusing_stops_the_pass_and_keeps_what_it_learned(
 ) -> None:
     lookup = FakeLookup(
         {NAUSICAA: WorkSearch((SUITE,), complete=True)},
-        {"a1": ("久石譲", "Joe Hisaishi")},
+        {"Joe Hisaishi": (("久石譲", "Joe Hisaishi"),)},
         fail_on="Kiki’s Delivery Service",
         failure=WorkSourceUnavailable("refused"),
     )

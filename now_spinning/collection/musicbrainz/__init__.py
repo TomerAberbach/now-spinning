@@ -14,7 +14,8 @@ from ..source import WorkLookup, WorkSearch, WorkSource
 from ..work import FiledTrack, ReleaseListing
 from .api import PAGE_SIZE, RATE_LIMIT, MusicBrainzApi, opened
 from .documents import (
-    parse_artist_names,
+    artists_query,
+    parse_artist_search,
     parse_release_search,
     parse_release_tracks,
     parse_work_search,
@@ -26,12 +27,8 @@ __all__ = ["MusicBrainzLookup", "MusicBrainzSource", "Pacer", "RateLimit"]
 
 
 class MusicBrainzLookup(WorkLookup):
-    """An artist is looked up once per pass, because the works of a
-    collection share their composers."""
-
     def __init__(self, api: MusicBrainzApi):
         self._api = api
-        self._artist_names: dict[str, tuple[str, ...]] = {}
         self._searches: dict[str, WorkSearch] = {}
 
     async def works_named(self, title: str) -> WorkSearch:
@@ -46,12 +43,8 @@ class MusicBrainzLookup(WorkLookup):
             self._searches[title] = search
         return search
 
-    async def artist_names(self, artist_id: str) -> tuple[str, ...]:
-        names = self._artist_names.get(artist_id)
-        if names is None:
-            names = parse_artist_names(await self._api.artist(artist_id))
-            self._artist_names[artist_id] = names
-        return names
+    async def artists_named(self, name: str) -> tuple[tuple[str, ...], ...]:
+        return parse_artist_search(await self._api.search_artists(artists_query(name)))
 
     async def releases_titled(
         self, title: str, artist: str

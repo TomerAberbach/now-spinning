@@ -9,6 +9,7 @@ from now_spinning.config import MusicBrainzConfig
 from tests.collection.musicbrainz.fakes import (
     NO_THROTTLE,
     FakeMusicBrainz,
+    artist_document,
     release_document,
     unavailable_once,
     work_document,
@@ -65,6 +66,31 @@ async def test_an_unavailable_answer_is_asked_again_after_the_wait() -> None:
     assert musicbrainz.paths == ["/ws/2/work"]
 
 
+async def test_each_wait_after_a_refusal_doubles_the_last() -> None:
+    refusals = 0
+
+    def _always_refuse(request: httpx2.Request) -> httpx2.Response:
+        nonlocal refusals
+        refusals += 1
+        return httpx2.Response(503, headers={"Retry-After": "0"})
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_always_refuse))
+    started = time.monotonic()
+
+    with pytest.raises(WorkSourceUnavailable):
+        async with _source(
+            client,
+            RateLimit(
+                min_request_interval_s=0.0, max_waits=3, default_retry_after_s=0.02
+            ),
+        ).opened() as lookup:
+            await lookup.works_named("Money")
+
+    # 0.02 + 0.04 + 0.08, and the fourth refusal is raised.
+    assert time.monotonic() - started >= 0.14
+    assert refusals == 4
+
+
 async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
     def _always_refuse(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(503)
@@ -76,19 +102,16 @@ async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
             await lookup.works_named("Money")
 
 
-async def test_an_artist_is_looked_up_once_per_pass() -> None:
+async def test_an_artist_is_searched_for_by_name_or_alias() -> None:
     musicbrainz = FakeMusicBrainz(
-        artists={
-            "a1": {"id": "a1", "name": "久石譲", "aliases": [{"name": "Joe Hisaishi"}]}
-        }
+        artists={"a1": artist_document("a1", "久石譲", aliases=("Joe Hisaishi",))}
     )
 
     async with _source(musicbrainz.client()).opened() as lookup:
-        first = await lookup.artist_names("a1")
-        second = await lookup.artist_names("a1")
+        artists = await lookup.artists_named("Joe Hisaishi")
 
-    assert first == second == ("久石譲", "Joe Hisaishi")
-    assert musicbrainz.paths == ["/ws/2/artist/a1"]
+    assert artists == (("久石譲", "Joe Hisaishi"),)
+    assert musicbrainz.queries == ['artist:"Joe Hisaishi" OR alias:"Joe Hisaishi"']
 
 
 async def test_a_search_with_more_works_than_a_page_is_incomplete() -> None:

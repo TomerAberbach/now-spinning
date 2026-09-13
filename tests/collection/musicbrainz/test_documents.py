@@ -1,5 +1,7 @@
 from now_spinning.collection.musicbrainz.documents import (
+    artists_query,
     parse_artist_names,
+    parse_artist_search,
     parse_release_search,
     parse_release_tracks,
     parse_work_search,
@@ -112,3 +114,22 @@ def test_a_releases_tracks_are_flattened_across_media_in_order() -> None:
         FiledTrack("A2", None),
         FiledTrack("B1", 300),
     )
+
+
+def test_an_artist_is_searched_for_by_name_or_alias() -> None:
+    assert (
+        artists_query("Joe Hisaishi") == 'artist:"Joe Hisaishi" OR alias:"Joe Hisaishi"'
+    )
+
+
+def test_an_artist_search_lists_each_artists_names_best_first() -> None:
+    found = parse_artist_search(
+        {
+            "artists": [
+                artist_document("a1", "久石譲", aliases=("Joe Hisaishi",)),
+                artist_document("a2", "Joe Hisaishi Tribute Band"),
+            ]
+        }
+    )
+
+    assert found == (("久石譲", "Joe Hisaishi"), ("Joe Hisaishi Tribute Band",))

@@ -73,6 +73,22 @@ def _credits(document: dict[str, Any]) -> list[WorkCredit]:
     return credits
 
 
+def artists_query(name: str) -> str:
+    """An artist filed under ``name`` in any language: as their name, or as
+    one of their aliases."""
+    quoted = phrase(name)
+    return f"artist:{quoted} OR alias:{quoted}"
+
+
+def parse_artist_search(payload: dict[str, Any]) -> tuple[tuple[str, ...], ...]:
+    """Each artist found, best first, as every name they are filed under."""
+    return tuple(
+        names
+        for document in as_array(payload.get("artists"))
+        if (names := parse_artist_names(as_object(document)))
+    )
+
+
 def parse_artist_names(document: dict[str, Any]) -> tuple[str, ...]:
     """The artist's name, sort name and aliases, the name first."""
     names = [document.get("name"), document.get("sort-name"), *_alias_names(document)]

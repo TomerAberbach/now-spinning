@@ -50,8 +50,9 @@ class WorkLookup(ABC):
         ...
 
     @abstractmethod
-    async def artist_names(self, artist_id: str) -> tuple[str, ...]:
-        """Every name the artist is filed under, in any language."""
+    async def artists_named(self, name: str) -> tuple[tuple[str, ...], ...]:
+        """The artists filed under ``name`` in any language, best first, each
+        as every name they are filed under."""
         ...
 
     @abstractmethod

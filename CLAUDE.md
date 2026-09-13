@@ -370,6 +370,7 @@ docs/                # everything readme.md's "Docs" section links out to:
 - **Secrets are stored in `.env` only** (`ACR_*`, `DISCOGS_TOKEN`).
   `config.toml` holds non-secret settings. Both are gitignored, and
   `now-spinning init` writes them from `templates/`.
+
 - **The config file's directory is the whole of the install** (`config.py`'s
   `_root_paths_at`). It is installed from PyPI, so there is no checkout to be
   run from and no working directory to resolve against: a relative path in the
@@ -382,6 +383,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   `WorkingDirectory` to that directory, for `lgpio`: it creates its notification
   FIFO under a relative name, and a service started in `/` cannot write there,
   so every `gpiozero` pin factory fails in turn and the panel comes up disabled.
+
 - **A published release names no dependency by URL** (`pyproject.toml`). PyPI
   rejects that metadata, on PEP 440's rule that a public index should not serve
   direct references, so the panel drivers cannot come from Waveshare's repo, the
@@ -400,9 +402,11 @@ docs/                # everything readme.md's "Docs" section links out to:
   together: `[[tool.uv.dependency-metadata]]` for the lock, and a
   `RPi.GPIO; sys_platform == 'never'` override file in `scripts/pi-setup` and in
   CI's Package job, for an install off the index.
+
 - **A file the user needs a copy of ships in the package** (`templates/`), and
   `now-spinning init` writes it out. An install from an index has no checkout,
   so a file left in the repo root is one nobody who installed it can reach.
+
 - **Everything logged is journaled** (`journal/`, and docs/journal.md). Every
   process appends JSONL entries on the audio's own time base, and each terminal
   line is one entry's `message()`. So only `journal/writer.py` emits log lines.
@@ -420,6 +424,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   period, numbers and flags only in the trailing group, `Artist — "Title"` for a
   release and `A1 "Title"` for a track. `tests/journal/test_journal.py` checks
   that shape.
+
 - **Only a section's `enabled` turns an optional feature off, and it defaults
   off.** A setting left unset is a default, never a disabled feature, so an
   enabled `[webhook]` must contain a `url`. A disabled feature is **absent, not
@@ -432,6 +437,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   a fresh Pi still comes up with the journal, webhook, and panel on. Options
   within a section use a different idiom: a bool (`grayscale`, `levels`) or a
   zero that means off (`min_progress_refresh_s`).
+
 - **A journal is read with `scripts/journal`, and a matching change is checked
   with `scripts/rematch.py`.** The first pulls the newest journal off the Pi and
   prints it as a timeline with the level trace dropped and the identify
@@ -443,6 +449,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   from a `uv tool` install that picks a sync up only while it is editable, and
   it refuses while a record is playing, because a restart cuts the album
   session's journal short and resets the playhead.
+
 - **A fact says what the sleeve and the last twenty minutes could not**
   (`facts/`, and docs/facts.md). A side ending is a listener holding the record
   while they flip, so a shape that reads the label back to them, or summarizes
@@ -465,6 +472,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   measure. A shape that ranks the record against the collection fires only at
   `MIN_COLLECTION` records or more, because "the only Modal record" in a
   collection of five is the collection being small.
+
 - **The history is what the analytics read; the journals are the account of one
   album session** (`history/`, written by `notify/history.py`, and
   docs/history.md). A journal records how an album session was decided, costs
@@ -477,12 +485,14 @@ docs/                # everything readme.md's "Docs" section links out to:
   long the track ran and the duration the release publishes. A threshold written
   in would be wrong for every session already recorded. A new field is additive
   and `v` moves only when an existing one changes meaning.
+
 - **Leave `[journal] enabled` on for every process, and pass `--wav` per
   process.** A record's journal is ~500 KB against the ~400 MB of its audio, and
   `max_sessions` bounds the journal directory. Audio is needed only to change
   the layer below the journal: how levels are measured, or what clip goes to the
   identifier. The journal alone covers everything downstream of levels and
   identifier responses.
+
 - **One journal per record played, not per process** (`journal/segments.py`):
   the service runs for months, so a journal per process grows without bound,
   past a gigabyte a year. `max_sessions` never bounds a directory holding one
@@ -502,6 +512,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   first, because a restart loop leaves one per boot and would otherwise evict
   every named journal in minutes, and it never deletes the open file, which an
   unidentified side leaves unnamed and sorted first.
+
 - **Where the files divide arrives through `journal.*`, like a record does**
   (`journal/__init__.py`): the boundaries are drawn from playback, so `album`
   calls `journal.playback_began`, `journal.identified` and
@@ -514,6 +525,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   by a file rather than by the caller: whoever writes an entry once per journal
   (the tracklist in force) must not keep the set that decides it, because only
   the journal knows when a file rotated out from under it.
+
 - **Idle is traced coarsely** (`analyze/audio_signal.py`'s `LevelTrace`): the
   level trace is most of a journal's bulk, and a turntable is idle except while
   a record plays. Per-block idle costs ~12 MB a day to record that the room was
@@ -524,6 +536,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   the stride varies between entries. `journal.reader.trace` is the one layout of
   a trace, laying each entry out at its own stride, and every reader goes
   through it.
+
 - **The program is one asyncio loop, and blocking work goes to a thread**
   (`thread.py`). The executor exists because some work cannot be a coroutine:
   PortAudio's callback is a foreign C thread, the e-ink panel is seconds of
@@ -542,6 +555,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   `mock.patch.object(module, "to_thread", ...)` calls, one per module that had
   imported the name — and the third was found only by debugging a replay that
   had silently stopped reproducing. Never add a fourth.
+
 - **Offloaded work follows staleness rules**, because the album session moves
   while it runs. (1) The coroutine closes over copies (the clip, the attempt,
   the capture time) and never reads mutable analysis state. (2) Anything
@@ -556,6 +570,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   a number threaded through each call: the analysis bumps it, the peers stamp
   and compare, and a second offloaded thing joins the same counter instead of
   growing one that can drift.
+
 - **The analysis is three layers, composed, and each may reach only its
   neighbour** (`analyze/`). `audio` classifies the signal, `turntable` the
   turntable's state, `album` what is on the platter. Each drives the one below
@@ -591,6 +606,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   the floor takes the current level before that level is compared against it. An
   ordering split across two calls would be a convention someone tidies away,
   shifting every threshold decision by a block.
+
 - **Identification is a peer, not a layer** (`analyze/identify_scheduler.py`).
   It requires PCM rather than states, so it is beside the stack, holding the
   clip it was forwarded. The caller supplies `resolve`, where identification
@@ -617,10 +633,12 @@ docs/                # everything readme.md's "Docs" section links out to:
   attempt count, `abandon` discards it, `aclose` waits for the call to stop.
   Each replaced a pair whose order was required and unstated, because dropping
   the call is what counts the attempt, so suspending first forgot it.
+
 - **No layer reads the clock. `now` is always a parameter.** The examples replay
   on a virtual clock injected at `Process.step`, so a layer object calling
   `time.monotonic()` itself silently produces plausible, wrong example output
   rather than failing.
+
 - **Event sinks are the plugin point** (`notify/sinks.py`): anything reacting to
   playback events (the log, the webhook, a now-playing panel) implements the
   `EventSink` ABC and joins the `EventDispatcher` list in
@@ -642,9 +660,11 @@ docs/                # everything readme.md's "Docs" section links out to:
   `EventOutlet` ABC in `playback.py`. The dispatcher hands over one event and
   nothing about the ones before it: a sink that wants its predecessor remembers
   it, which is what both of them did anyway when the parameter existed.
+
 - **`sounddevice` is imported lazily** inside the functions that use it, not at
   module top, so the test suite and the file-replay path run without
   PortAudio/hardware. Keep new hardware imports lazy too.
+
 - **Every HTTP call is ours, over `httpx2`**, pinned rather than floored because
   it is young and releasing fast. ACR's SDK is a compiled C extension awkward to
   build on ARM, and `python3-discogs-client` is synchronous: a pass over the
@@ -653,6 +673,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   are small enough to sign and page ourselves. The rate limit each service
   imposes is then ours to respect: a Discogs pass spaces its requests, and a
   refused identifier call puts that client on a cool-off.
+
 - **A test reaches only what a caller outside the package may reach.**
   `reportPrivateUsage` applies to `tests/` like everywhere else, and there is no
   suppression left to add back. What a private access asks for has one of four
@@ -670,6 +691,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   extracted stateless and public, as `analyze/acceptance.py` was and
   `eink/schedule.py`'s `PanelState` and `bar_advancing` now are. Reaching a
   private name is none of those, and says the interface is missing something.
+
 - **An interface is an ABC, and an implementation says which one it
   implements.** Every implementation here is our own class, so a structural
   `Protocol` bought nothing a base class doesn't and cost the declaration: a
@@ -681,12 +703,14 @@ docs/                # everything readme.md's "Docs" section links out to:
   alone is not a reason for one: where a base class would have the wrong module
   import the right one, the base class moves to a module of its own
   (`collection/source.py`).
+
 - **`audio.source.AudioSource` is an ABC.** `DeviceAudioSource` (live) and
   `WavAudioSource` (WAV replay) are interchangeable. When reading audio, depend
   on the base class, not a concrete source. `finished`, `stalled` and
   `dropped_blocks` are properties on every implementation, including the ones
   answering with a constant, so a reader never has to know which kind it was
   handed.
+
 - **Levels are measured in-band, not broadband** (`audio/levels.py`
   `band_rms_dbfs`, 300 Hz – 5 kHz). Rumble and warp are below that band and are
   often louder than the music, so a quiet passage and a silent groove read alike
@@ -696,6 +720,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   playing stays above −60. Every `[turntable]` level bound is in this domain and
   is 20–30 dB below its broadband equivalent. Don't mix the two.
   `examples/*/data.jsonl` level traces are in-band too.
+
 - **The wall clock lives in `analyze/playback_reporter.py`, and nowhere else
   above it.** `SignalTurntable.step` takes a monotonic `now` for all
   timing/debounce math, and a `TurntableTransition` carries states and, into
@@ -707,11 +732,13 @@ docs/                # everything readme.md's "Docs" section links out to:
   that instant, and `FactFinder` and `Recommender` require it rather than
   reading a clock. Don't conflate the two clocks, and don't reach for a second
   wall clock in a layer.
+
 - **The level measurement is a parameter, not a module attribute**
   (`AudioSourceSignal(audio, turntable, source, trace=..., measure=...)`,
   defaulted in `build_signal`). The whole example-replay mechanism is an
   example's recorded level trace standing in for that one call, and it should
   not rest on a name staying patchable.
+
 - **`run_out` is reached directly from `playing`**, not via a second `silence`:
   a quiet stretch is an inter-track gap mid-side but the run-out on the last
   track, distinguished by the playhead's `at_end_of_side` signal plus residual
@@ -719,6 +746,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   from gap/run-out groove noise by the rolling density of blocks above
   `max_groove_noise_dbfs`. The album session holds a run-out event until it
   persists ~12 s, because a quiet fade can blip into run-out and back.
+
 - **Identify once per track, then track locally:** Now Spinning calls the
   identifier once `playing` is confirmed, deferred `clip_s` so the ring buffer
   holds music rather than the needle drop, retried up to `max_attempts`, then
@@ -749,6 +777,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   short or noisy gaps the strict rules miss. A playhead overrunning the track's
   duration with no gap detected (a segue) triggers one re-identify per track
   (`max_overrun_s`). Don't add per-block or periodic re-identification.
+
 - **The fuzzy match is on the title; the artist only ranks the titles that clear
   it** (`collection/collection.py`). A record's two credits disagree constantly:
   Discogs credits a soundtrack to its composer and the identifier credits each
@@ -756,6 +785,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   track on the tracklist, on the strength of an exact composer credit, and
   rejected an exact title at confidence 100 whose performers the release does
   not name — the same side of the same record, both ways.
+
 - **A match is every reading it could be, and the playhead narrows them**
   (`collection/matching.py`'s `Reading`, `analyze/playhead.py`). One recording
   pressed on two records that are both in the collection gives the collection
@@ -786,6 +816,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   `_MAX_UNSETTLED_BOUNDARIES`, or two releases sharing several titles would
   spend an identify call at every boundary left in the side. And `settled` is
   what says whether anything may be written down against the reading.
+
 - **Weak acceptance must be reachable from the playhead**
   (`analyze/acceptance.py`): `min_confidence_in_collection` lets a match below
   the full bar through on the strength of owning the record, but that only
@@ -795,6 +826,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   Otherwise it is dropped and the local playhead stands. Keep the constraint on
   weak acceptance only, so a confident match can still indicate that the needle
   moved.
+
 - **Missing Discogs durations are seeded from the identifier** (`playhead.seed`
   adopts `identification.duration_ms`, scoped to the current `NowPlaying`): some
   releases list no durations, and that would otherwise disarm the verify bands,
@@ -819,6 +851,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   whatever the tracklist publishes. One session matched "One Summer's Day
   (Japanese Version / from 'Spirited Away')" as a medley of a track named for
   the work, so a slash inside parentheses splits nothing.
+
 - **Observed durations are measured and cached** (`collection/durations.py`,
   `durations_cache.json`): a fingerprint-anchored track start to where the
   track's music stopped, handed to the collection when a boundary confirms. The
@@ -850,6 +883,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   span is never observed, so nothing measured on this pressing would correct it.
   The overlay order is Discogs, then observed, then learned, so what was
   measured on this pressing outranks what another pressing lists.
+
 - **A cover is accepted on the title alone only where the title names one
   artist's work** (`collection/works.py`, `analyze/acceptance.py`). A match
   below `min_confidence` must have its credit agree, because "Money" by The
@@ -877,17 +911,23 @@ docs/                # everything readme.md's "Docs" section links out to:
   service could not complete is ambiguous** (`WorkSearch.complete`): a title
   with more works like it than a page holds is a common one, and the page served
   is not every work of that name. **A credit in another script matches through
-  the artist's other names**, looked up once per artist per pass, because
-  MusicBrainz files Hisaishi as 久石譲 and Discogs as Joe Hisaishi. And **what a
-  pass learns reaches the tracklists when the pass ends**, as what an additions
-  fetch finds does, so a record bought this afternoon is matched by its works
-  this afternoon: the pass runs at start and after each fetch, one request a
-  second under the service's own limit, and records each answer as it comes. A
-  title that fails on its own is skipped and journaled, so one odd title never
-  stops the rest, and a pass the service stopped runs again after the interval a
-  failed fetch waits. The service requires a User-Agent that names the caller
-  and answers 503 past the limit, often on the first request after a pause, so
-  the client waits a refusal out more than once. Non-commercial use is free.
+  the collection artist's other names**, looked up once per credit per pass,
+  because MusicBrainz files Hisaishi as 久石譲 and Discogs as Joe Hisaishi. The
+  lookup is of the collection's artist, never of each filed composer, so a title
+  shared by a hundred works costs the one search rather than a lookup per
+  composer, and a filed name agrees only where it equals one of the artist's
+  names whole, so a surname filed as an alias stands for no namesake. And **what
+  a pass learns reaches the tracklists when the pass ends**, as what an
+  additions fetch finds does, so a record bought this afternoon is matched by
+  its works this afternoon: the pass runs at start and after each fetch, one
+  request a second under the service's own limit, and records each answer as it
+  comes. A title that fails on its own is skipped and journaled, so one odd
+  title never stops the rest, and a pass the service stopped runs again after
+  the interval a failed fetch waits. The service requires a User-Agent that
+  names the caller and answers 503 past the limit, often on the first request
+  after a pause, so the client waits a refusal out with each wait doubling the
+  last. Non-commercial use is free.
+
 - **There is one collection interface, and everything upstream depends only on
   it** (`collection/collection.py`). `Collection` is an ABC over two
   implementations: `InMemoryCollection`, a list of releases and nothing else,
@@ -916,6 +956,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   Discogs fetch produces — so it cannot be handed the overlaid view. A replay is
   given no `ReleaseSource`, because it is offline and its collection is whatever
   the example fixed.
+
 - **A held event is stamped where it happens, not where it goes out**
   (`analyze/playback_reporter.py`'s `StampedTransition`). A gap is reported once
   a resume settles it, which is seconds to half a minute later, and by then the
@@ -928,12 +969,14 @@ docs/                # everything readme.md's "Docs" section links out to:
   arbitration would otherwise report its start early by the whole hold. Don't
   add a back-dating parameter to `emit`; put the answer on the
   `StampedTransition`.
+
 - **Offloaded work is stamped once, in one place** (`offload.py`). `Offloaded`
   holds a task and the session generation it left under, and `take` answers
   `Answered`, `Stale`, `Failed` or `Dropped`. Staleness is journaled there
   because the rule is the same wherever work is offloaded. What a failure is
   worth is not: an identify call that raised is an identifier that could not be
   reached, and a second look that raised costs one record its name.
+
 - **A scoped lifetime is entered, not started** (`__aenter__`/`__aexit__`,
   joined by `__main__`'s `AsyncExitStack`). `stop()` is a coroutine and Python
   has no async destructor, so a worker started in `__init__` would still need
@@ -956,6 +999,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   without being able to keep it: a caller told yes holds an identification, and
   journals that it is holding it, for a fetch nobody makes. Nothing is running,
   nothing is promised.
+
 - **A JSON cache is written through `files.write_json`**, never
   `Path.write_text`: the Pi loses power when its plug is pulled, and a
   truncate-then-write leaves half a file behind. Both caches recover from that
@@ -963,6 +1007,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   duration ever observed. `write_json` writes beside the target, fsyncs, and
   renames over it, so the file is only ever the old contents or the new. Any new
   state a process keeps across restarts goes out the same way.
+
 - **An unrecognized record triggers a collection fetch** (`collection/live.py`):
   a full fetch costs one request per release, so the TTL pass answers "did
   anything change" but is too slow to answer "is this a record I bought this
@@ -973,10 +1018,12 @@ docs/                # everything readme.md's "Docs" section links out to:
   identifier call. The targeted pass is additive only. Removals wait for the
   TTL. Keep the full pass on the TTL, because only it pulls Discogs metadata
   edits (a corrected duration) through. `SIGHUP` forces one on demand.
+
 - **The collection fetch keeps only vinyl** (`_is_vinyl`): a CD entry of the
   same album ties the fuzzy match, and its tracklist is sideless and often
   duration-less, so the timing model lacks the sides and durations it depends
   on.
+
 - **What a partial refresh may be asked for is a `Strip`** (`eink/panel.py`):
   full-width rows, containing black and white alone, whose ink only ever grows.
   Those are the physics below, and stating them in the type is what keeps the
@@ -984,6 +1031,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   re-deriving them. Rotation is a `RotatedPanel` around the panel — including
   that a quarter turn puts the strip on its side and so draws in full — and
   everything above it works in the orientation someone reads the panel in.
+
 - **The panel's two waveforms encode ink differently.** Under the bilevel
   waveform the "new" RAM bank alone is the image and a set bit is paper; under
   4-gray the `(0x24, 0x26)` pair is a two-bit level with the opposite polarity
@@ -1012,6 +1060,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   hold a black solid. Waveshare's own `getbuffer_4Gray`/`display_4Gray` are
   unused: the first collapses two levels into one, and the second sends 163,200
   single-byte SPI writes.
+
 - **The panel's inactive margin is driven separately from the image**, by the
   Border Waveform Control register, and every one of the driver's inits leaves
   it somewhere other than white. The bilevel init follows the black→white row,
@@ -1024,6 +1073,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   the only black frames the panel is given, and nothing after them drives the
   margin back to paper. So the flush keeps the bilevel init's own black→white
   row, whose flash ends where the screen does.
+
 - **Sleeping the panel shuts the bus down, and only `_wake_bus` restores it.**
   The driver's `sleep()` ends in `epdconfig.module_exit()`, which closes the SPI
   device and cuts the module's power pin. Only `module_init()` opens either, and
@@ -1035,6 +1085,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   Each failure appears on the first command after an idle sleep: the bus is a
   closed descriptor, and the mux leaves the panel receiving nothing. So keep
   every panel entry point going through `_wake_bus` first.
+
 - **Type is shaped, and shaping requires fribidi** (`typeset.font`): the bundled
   serif faces store their kerning in `GPOS`, which only Pillow's Raqm layout
   reads. Without it the same string measures wider, and wraps, steps down a
@@ -1053,6 +1104,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   comes up empty. Don't restore a `DYLD_*` export in CI or in a wrapper: it is
   dropped at the next `#!/usr/bin/env` shebang, and looks exactly like fribidi
   being absent.
+
 - **An example is a journal.** `examples/*/data.jsonl` holds the same entries a
   live process writes, plus the `truth.*` ones for what was playing. A journal
   can't record that, since it holds what the pipeline concluded. An example uses
@@ -1070,10 +1122,12 @@ docs/                # everything readme.md's "Docs" section links out to:
   derived any other way never overwrites a reviewed one. The replay ignores the
   config on an example's `process.started` and uses current `Config()` defaults,
   or a threshold change would stop showing up as an `expected.json` diff.
+
 - **`docs/state-machine.md` mirrors the detection code.** When changing
   transition rules in `analyze/turntable.py`, block classification in
   `analyze/audio_signal.py`, resume/identify behavior in
   `analyze/album_session.py`, `analyze/playhead.py` or
   `analyze/identify_scheduler.py`, match acceptance in `analyze/acceptance.py`,
   or their config keys, update the diagrams and tables there in the same change.
+
 - Targets Python ≥3.11 (uses `StrEnum`, `datetime.UTC`, stdlib `tomllib`).

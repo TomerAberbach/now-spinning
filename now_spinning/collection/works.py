@@ -246,18 +246,23 @@ class WorkCache:
         return list(pending.values())
 
 
-async def facts_of(title: str, credit: str, lookup: WorkLookup) -> WorkFacts | None:
+async def facts_of(
+    title: str, credit: str, lookup: WorkLookup, credits: CreditNames
+) -> WorkFacts | None:
     """What the works found under ``title`` say about a track credited to
     ``credit``. None where none is filed under the title itself: a search
     matches loosely, so a work is counted only where one of its names is the
     title. Each other name of the artist's works is then searched for in
     turn, because a name is shared with whatever else is filed under it, and
-    answers for itself."""
+    answers for itself. The credit's own other names are asked for once, and
+    every filed composer is compared against them, so a title shared by a
+    hundred works costs the one search."""
     search = await lookup.works_named(title)
     filed = [work for work in search.works if _filed_under(work, title)]
     if not filed:
         return None
-    theirs = [work for work in filed if await _credited_to(work, credit, lookup)]
+    credit_names = await credits.names_of(credit)
+    theirs = [work for work in filed if _credited_to(work, credit_names)]
     other_names = tuple(
         dict.fromkeys(
             name
@@ -269,15 +274,19 @@ async def facts_of(title: str, credit: str, lookup: WorkLookup) -> WorkFacts | N
     names: list[WorkName] = []
     for name in other_names[:_MAX_NAMES_SEARCHED]:
         names.append(
-            WorkName(name=name, unambiguous=await _unambiguous(name, credit, lookup))
+            WorkName(
+                name=name, unambiguous=await _unambiguous(name, credit_names, lookup)
+            )
         )
     return WorkFacts(unambiguous=_alone(search, filed, theirs), names=tuple(names))
 
 
-async def _unambiguous(name: str, credit: str, lookup: WorkLookup) -> bool:
+async def _unambiguous(
+    name: str, credit_names: tuple[str, ...], lookup: WorkLookup
+) -> bool:
     search = await lookup.works_named(name)
     filed = [work for work in search.works if _filed_under(work, name)]
-    theirs = [work for work in filed if await _credited_to(work, credit, lookup)]
+    theirs = [work for work in filed if _credited_to(work, credit_names)]
     return _alone(search, filed, theirs)
 
 
@@ -291,33 +300,53 @@ def _filed_under(work: Work, title: str) -> bool:
     return any(normalize(name) == normalize(title) for name in work.names)
 
 
-async def _credited_to(work: Work, credit: str, lookup: WorkLookup) -> bool:
-    parts = credit_parts(credit)
-    for work_credit in work.credits:
-        if _agrees(parts, work_credit.name):
-            return True
-        # The other names are one more request, asked for only where the
-        # filed name is in another script or another order.
-        if any(
-            _agrees(parts, name)
-            for name in await lookup.artist_names(work_credit.artist_id)
-        ):
-            return True
-    return False
-
-
-def credit_parts(credit: str) -> tuple[str, ...]:
-    """The artists a credit names, as Discogs joins them, normalized."""
-    return tuple(normalize(part) for part in credit.split(",") if normalize(part)) or (
-        normalize(credit),
+def _credited_to(work: Work, credit_names: tuple[str, ...]) -> bool:
+    return any(
+        names_agree(work_credit.name, credit_names) for work_credit in work.credits
     )
 
 
-def _agrees(parts: tuple[str, ...], name: str) -> bool:
-    """A filed name agrees with a credit where it is one of the artists the
-    credit names, whole. Containment would let a surname filed as an alias
-    stand for every namesake."""
-    return normalize(name) in parts
+def names_agree(name: str, names: tuple[str, ...]) -> bool:
+    """Whether ``name`` is one of ``names``, whole, once normalized.
+    Containment would let a surname filed as an alias stand for every
+    namesake."""
+    name_q = normalize(name)
+    return any(name_q == normalize(other) for other in names)
+
+
+def credit_parts(credit: str) -> tuple[str, ...]:
+    """The artists a credit names, as Discogs joins them."""
+    return tuple(part for part in (p.strip() for p in credit.split(",")) if part) or (
+        credit,
+    )
+
+
+class CreditNames:
+    """Every name a credit's artists are filed under, asked for once per
+    credit in a pass, because the tracks of a collection share their
+    credits. A credit of several artists is looked up a part at a time,
+    since the source files each on their own, and a part takes the first
+    artist found whose own names agree with it, so a namesake ranked above
+    them is passed over. A credit the source does not file is its own
+    names."""
+
+    def __init__(self, lookup: WorkLookup):
+        self._lookup = lookup
+        self._names: dict[str, tuple[str, ...]] = {}
+
+    async def names_of(self, credit: str) -> tuple[str, ...]:
+        names = self._names.get(credit)
+        if names is None:
+            parts = credit_parts(credit)
+            found: list[str] = list(parts)
+            for part in parts:
+                artists = await self._lookup.artists_named(part)
+                found.extend(
+                    next((names for names in artists if names_agree(part, names)), ())
+                )
+            names = tuple(dict.fromkeys(found))
+            self._names[credit] = names
+        return names
 
 
 @dataclass(frozen=True)
@@ -346,7 +375,7 @@ async def lengths_of(release: Release, lookup: WorkLookup) -> LentLengths | str:
     title's base and the first credit, because a subtitle and a second
     credit are spelled differently on every service."""
     listings = await lookup.releases_titled(
-        _base_title(release.title), _first_credit(release.artist)
+        _base_title(release.title), credit_parts(release.artist)[0]
     )
     candidates = [
         listing for listing in listings if listing.track_count == len(release.tracks)
@@ -377,10 +406,6 @@ _TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
 
 def _base_title(title: str) -> str:
     return _TRAILING_PARENTHETICAL_RE.sub("", title).strip() or title
-
-
-def _first_credit(artist: str) -> str:
-    return artist.split(",")[0].strip() or artist
 
 
 def _same_tracklist(release: Release, filed: tuple[FiledTrack, ...]) -> bool:
@@ -433,8 +458,9 @@ class WorkLearning:
         stopped = False
         try:
             async with self._source.opened() as lookup:
+                credits = CreditNames(lookup)
                 for credit, title in pending:
-                    if await self._learn_title(credit, title, lookup):
+                    if await self._learn_title(credit, title, lookup, credits):
                         learned += 1
                 for release in pending_lengths:
                     if await self._learn_lengths(release, lookup):
@@ -446,9 +472,11 @@ class WorkLearning:
             journal.write(entries.WorksLearned(tracks=learned))
         return Learned(count=learned, stopped=stopped)
 
-    async def _learn_title(self, credit: str, title: str, lookup: WorkLookup) -> bool:
+    async def _learn_title(
+        self, credit: str, title: str, lookup: WorkLookup, credits: CreditNames
+    ) -> bool:
         try:
-            facts = await facts_of(title, credit, lookup)
+            facts = await facts_of(title, credit, lookup, credits)
         except WorkSourceUnavailable:
             raise
         except Exception as error:

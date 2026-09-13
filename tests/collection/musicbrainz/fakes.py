@@ -139,11 +139,19 @@ class FakeMusicBrainz:
                 if document["id"] == release_id:
                     return httpx2.Response(200, json=document)
             return httpx2.Response(404, json={"error": "Not Found"})
-        if url.path.startswith("/ws/2/artist/"):
-            artist_id = url.path.rsplit("/", 1)[1]
-            if artist_id not in self._artists:
-                return httpx2.Response(404, json={"error": "Not Found"})
-            return httpx2.Response(200, json=self._artists[artist_id])
+        if url.path == "/ws/2/artist":
+            query = params["query"][0]
+            self.queries.append(query)
+            phrase = query.split('"')[1].lower()
+            artists = [
+                document
+                for document in self._artists.values()
+                if phrase == document["name"].lower()
+                or any(phrase == alias["name"].lower() for alias in document["aliases"])
+            ]
+            return httpx2.Response(
+                200, json={"count": len(artists), "artists": artists}
+            )
         return httpx2.Response(404, json={"error": "Not Found"})
 
 
