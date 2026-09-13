@@ -8,6 +8,7 @@ import pytest
 from now_spinning.collection.titles import (
     Title,
     best_ratio,
+    matched_by_medley_part,
     normalize,
     parsed_title,
     title_similarity,
@@ -75,3 +76,36 @@ def test_empty_titles_score_nothing() -> None:
 
 def test_normalization_is_the_same_answer_each_time() -> None:
     assert normalize("Café ’N & Co") == normalize("Café ’N & Co") == "cafe 'n and co"
+
+
+@pytest.mark.parametrize(
+    ("query", "listed", "expected"),
+    [
+        ("City Of Stars / May Finally Come True", "City Of Stars", 0),
+        ("City Of Stars / May Finally Come True", "May Finally Come True", 1),
+        ("Epilogue", "Epilogue / The End", 0),
+        ("The End", "Epilogue / The End", 1),
+        ("City Of Stars", "City Of Stars", None),
+        ("Epilogue / The End", "Epilogue / The End", None),
+        ("City Of Stars (Humming)", "City Of Stars", None),
+        (
+            "City Of Stars / May Finally Come True (From La La Land)",
+            "City Of Stars / May Finally Come True",
+            None,
+        ),
+        ("Epilogue / The End", "Epilogue / The End (Live)", None),
+        ("Epilogue / The End / Credits", "Epilogue / The End", 0),
+        (
+            "One Summer's Day (Japanese Version / from 'Spirited Away')",
+            "Spirited Away",
+            None,
+        ),
+    ],
+)
+def test_a_match_between_a_medley_and_its_part_is_flagged(
+    query: str, listed: str, expected: int | None
+) -> None:
+    query_title, listed_title = Title.parse(query), Title.parse(listed)
+    similarity = title_similarity(query_title.queries(), listed_title)
+
+    assert matched_by_medley_part(query_title, listed_title, similarity) is expected

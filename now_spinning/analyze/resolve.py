@@ -63,10 +63,14 @@ def best_resolution(
     if not resolutions:
         return None
 
-    def rank(resolution: Resolution) -> tuple[float, float, bool, float]:
+    def rank(resolution: Resolution) -> tuple[float, bool, float, bool, float]:
+        # An identification naming the track outranks one naming a medley it
+        # is part of: the medley is a longer recording, and its length would
+        # be seeded as the track's.
         reading = resolution.readings.likeliest
         return (
             reading.similarity,
+            reading.medley_part is None,
             reading.artist_similarity,
             reading.release.ref(reading.track) == preferred_track_ref,
             resolution.identification.confidence or 0.0,

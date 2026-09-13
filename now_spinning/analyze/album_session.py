@@ -120,6 +120,7 @@ class AlbumSession:
                 confidence=identification.confidence,
                 play_offset_ms=identification.play_offset_ms,
                 sample_end_ms=identification.sample_end_ms,
+                medley_part=likeliest_reading.medley_part,
             )
         )
         return seeded

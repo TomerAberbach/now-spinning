@@ -319,13 +319,19 @@ Identification itself ("identify once per track, then track locally"):
   variants 1.0 once "&" and accents are normalized, and a genuine credit in
   another word order 0.49.
 
-- The seed adopts the identifier's track duration when Discogs lists none.
-  Without a duration the verify bands, near-end rule, and overrun check are
-  disarmed. A seeded duration is kept beside the track rather than written into
-  it, so the track stays as Discogs published it and a span measured against it
-  lowers no plausibility floor. It arms the timing model but is never trusted to
-  advance tracks locally or to hold a spent verify: the identifier may have
-  matched a different edit of the recording.
+- The seed adopts the identifier's track duration when Discogs lists none,
+  unless the identification and the track are a medley and one of its parts,
+  because the medley's length is not the track's. Without a duration the verify
+  bands, near-end rule, and overrun check are disarmed. A seeded duration is
+  kept beside the track rather than written into it, so the track stays as
+  Discogs published it and a span measured against it lowers no plausibility
+  floor. It arms the timing model but is never trusted to advance tracks locally
+  or to hold a spent verify: the identifier may have matched a different edit of
+  the recording. A match on a part of a medley after its first is trusted the
+  same way whatever the tracklist publishes, and it anchors no span, because the
+  play offset is measured from the recording the identifier named, which starts
+  the length of the earlier parts away from the track. A slash inside
+  parentheses separates qualifiers rather than parts.
 
 - Confirmed boundaries also measure durations: fingerprint-anchored track start
   to where the track's music stopped, cached per release/position

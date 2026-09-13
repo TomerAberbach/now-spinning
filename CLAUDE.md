@@ -772,7 +772,18 @@ docs/                # everything readme.md's "Docs" section links out to:
   only against a published duration, since a resume the seeded one places
   mid-track may be the boundary. One session lost two minutes of "Start A Fire"
   to a medley the identifier ranked first, because the verify spent finding the
-  track had been honored against the medley's length.
+  track had been honored against the medley's length. So a medley is never
+  seeded either (`Reading.medley_part`): the grammar lets an identification
+  naming "A / B" match the track "A", which is right about the record and wrong
+  about the length, and among identifications that tie the resolver ranks the
+  one naming the track whole above the one naming a medley of it. The reading
+  records which part matched, because the play offset is measured from the
+  recording the identifier named: a first part starts where the medley does, and
+  a later one the earlier parts' length into it, so a seed on a later part
+  records no `fingerprint_id`, never advances locally and holds no verify,
+  whatever the tracklist publishes. One session matched "One Summer's Day
+  (Japanese Version / from 'Spirited Away')" as a medley of a track named for
+  the work, so a slash inside parentheses splits nothing.
 - **Observed durations are measured and cached** (`collection/durations.py`,
   `durations_cache.json`): a fingerprint-anchored track start to where the
   track's music stopped, handed to the collection when a boundary confirms. The

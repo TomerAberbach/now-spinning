@@ -341,6 +341,14 @@ def test_a_medley_matches_when_either_side_names_one_part() -> None:
     )
     assert readings
     assert readings[0].track.position == "B4"
+    assert readings[0].medley_part == 1
+
+
+def test_a_track_matched_whole_is_not_a_medley_part() -> None:
+    readings = _collection().find(_query("Pink Floyd", "Money"), threshold=0.7)
+
+    assert readings
+    assert readings[0].medley_part is None
 
 
 def test_a_slash_inside_a_word_does_not_split_a_title() -> None:

@@ -500,3 +500,63 @@ def test_a_verify_never_stands_against_a_seeded_duration() -> None:
     assert playhead.resume(now=157.0) == ResumeVerdict(
         GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY
     )
+
+
+def test_a_medley_identification_seeds_no_duration() -> None:
+    playhead = seeded_playhead(track_index=1, duration_ms=None)
+    release = now_playing_of(playhead).release
+    playhead.seed(
+        Readings(
+            Reading(
+                release=release,
+                track=release.tracks[0],
+                similarity=1.0,
+                medley_part=0,
+            )
+        ),
+        replace(IDENTIFICATION, title="One / Two", duration_ms=257_000),
+        now=0.0,
+    )
+
+    assert now_playing_of(playhead).duration_ms is None
+
+
+def _seeded_at_medley_part(part: int) -> Playhead:
+    playhead = seeded_playhead(track_index=1)
+    release = now_playing_of(playhead).release
+    playhead.seed(
+        Readings(
+            Reading(
+                release=release,
+                track=release.tracks[0],
+                similarity=1.0,
+                medley_part=part,
+            )
+        ),
+        replace(IDENTIFICATION, title="Zero / One"),
+        now=0.0,
+    )
+    playhead.mark_verified()
+    return playhead
+
+
+def test_a_match_on_a_medley_first_part_is_anchored_at_the_track_start() -> None:
+    playhead = _seeded_at_medley_part(0)
+
+    assert now_playing_of(playhead).fingerprint_id == "x"
+    assert playhead.resume(now=120.0) == ResumeVerdict(GapVerdict.SPURIOUS)
+    assert playhead.resume(now=195.0) == ResumeVerdict(GapVerdict.REAL, advanced=True)
+
+
+def test_a_match_on_a_later_medley_part_anchors_nothing() -> None:
+    # The identifier measured its play offset from the medley's start, which
+    # is the first part's length before the track's.
+    playhead = _seeded_at_medley_part(1)
+
+    assert now_playing_of(playhead).fingerprint_id is None
+    assert playhead.resume(now=120.0) == ResumeVerdict(
+        GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY
+    )
+    assert playhead.resume(now=195.0) == ResumeVerdict(
+        GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE
+    )

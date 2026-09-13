@@ -1,3 +1,5 @@
+import pytest
+
 from now_spinning.analyze.resolve import resolver_over
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track
@@ -91,3 +93,21 @@ async def test_identifications_of_different_releases_are_separated_by_credit() -
     assert resolution is not None
     assert resolution.readings.likeliest.release.discogs_id == 5179490
     assert resolution.identification.title == "Band Call"
+
+
+@pytest.mark.parametrize("medley_first", [True, False])
+async def test_the_track_named_whole_outranks_a_medley_naming_it(
+    medley_first: bool,
+) -> None:
+    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
+    medley = _identification(
+        "City Of Stars / May Finally Come True", "Justin Hurwitz", 100
+    )
+    whole = _identification("City Of Stars", "Justin Hurwitz", 100)
+
+    resolution = await resolve(
+        (medley, whole) if medley_first else (whole, medley), None
+    )
+
+    assert resolution is not None
+    assert resolution.identification is whole

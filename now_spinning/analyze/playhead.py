@@ -36,6 +36,11 @@ TrackDuration = PublishedDuration | SeededDuration
 
 @dataclass(frozen=True)
 class NowPlaying:
+    """``fingerprint_id`` is the fingerprint that anchored ``started_at`` at
+    the track's own start, and None where a local advance placed it or where
+    the recording identified was a medley the track is a later part of, or
+    a later part of a medley the track is."""
+
     release: Release
     track: Track
     started_at: float  # on the monotonic time base, never the wall clock
@@ -157,23 +162,28 @@ class SilenceWindow:
 
 @dataclass(frozen=True)
 class _Reading:
+    """``medley_part`` records that the identification and the track are a
+    medley and one of its parts, and which part. The medley's length is not
+    the track's, and the identifier measures its play offset from the
+    recording it named, so a part after the first is anchored some unknown
+    length of earlier parts away from the track's own start."""
+
     release: Release
     track: Track
     match_similarity: float | None
     seeded_duration_ms: int | None
+    medley_part: int | None = None
 
     @classmethod
     def of(cls, reading: Reading, identification: Identification) -> _Reading:
         track = reading.track
+        adopt = track.duration_ms is None and reading.medley_part is None
         return cls(
             release=reading.release,
             track=track,
             match_similarity=reading.similarity,
-            seeded_duration_ms=(
-                identification.duration_ms or None
-                if track.duration_ms is None
-                else None
-            ),
+            seeded_duration_ms=identification.duration_ms or None if adopt else None,
+            medley_part=reading.medley_part,
         )
 
     @property
@@ -188,6 +198,19 @@ class _Reading:
     def duration_ms(self) -> int | None:
         duration = self.duration
         return None if duration is None else duration.ms
+
+    @property
+    def anchored_at_start(self) -> bool:
+        """Whether the identifier's play offset was measured from the track's
+        own start, which a medley part after the first is not."""
+        return self.medley_part in (None, 0)
+
+    @property
+    def end_proven(self) -> bool:
+        """Whether ``started_at`` plus the duration is where the track ends: a
+        published length, from an anchor at the track's own start."""
+        duration = self.duration
+        return duration is not None and duration.proven and self.anchored_at_start
 
     @property
     def duration_source(self) -> DurationSource:
@@ -366,10 +389,13 @@ class Playhead:
             tuple(reading for reading in readings.all if self._reaches(reading))
         )
         kept_readings = readings if narrowed_readings is None else narrowed_readings
+        likeliest = _Reading.of(kept_readings.likeliest, identification)
         self._anchored = _Anchored(
             started_at=now - (identification.play_offset_ms or 0) / 1000.0,
-            fingerprint_id=identification.fingerprint_id,
-            likeliest=_Reading.of(kept_readings.likeliest, identification),
+            fingerprint_id=identification.fingerprint_id
+            if likeliest.anchored_at_start
+            else None,
+            likeliest=likeliest,
             alternatives=tuple(
                 _Reading.of(reading, identification)
                 for reading in kept_readings.alternatives
@@ -478,11 +504,11 @@ class Playhead:
         if elapsed_ms < duration.ms * _RESUME_CONFIDENT_FRACTION:
             # A verify already spent stands only where the band it was spent
             # in is proven to be inside the track.
-            verified = anchored.verified and duration.proven
+            verified = anchored.verified and reading.end_proven
             return ResumeVerdict(
                 GapVerdict.SPURIOUS, ask=None if verified else PlayheadAsk.VERIFY
             )
-        if not duration.proven:
+        if not reading.end_proven:
             return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE)
         next_track = reading.release.track_after(reading.track)
         if next_track is None or next_track.side != reading.track.side:

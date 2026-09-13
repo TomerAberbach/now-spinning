@@ -680,6 +680,9 @@ class IdentifyAccepted(Entry):
     # How far into the clip the matched region ended, which play_offset_ms is
     # measured against.
     sample_end_ms: int | None = None
+    # Which part of a medley the identification and the track share, from
+    # 0, where one names a medley the other is part of.
+    medley_part: int | None = None
 
     def message(self) -> str:
         return (
@@ -688,6 +691,7 @@ class IdentifyAccepted(Entry):
                 confidence=self.confidence,
                 play_offset_ms=self.play_offset_ms,
                 sample_end_ms=self.sample_end_ms,
+                medley_part=self.medley_part,
             )
         )
 

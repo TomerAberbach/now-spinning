@@ -5,7 +5,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from .release import Release, Track, TrackRef
-from .titles import Title, normalize, parsed_title, ratio, title_similarity
+from .titles import (
+    Title,
+    matched_by_medley_part,
+    normalize,
+    parsed_title,
+    ratio,
+    title_similarity,
+)
 
 
 @dataclass(frozen=True)
@@ -22,13 +29,17 @@ class Query:
 class Reading:
     """``similarity`` is the titles' agreement, which admits a match, and
     ``artist_similarity`` the credits', which ranks one. ``dropped_qualifier``
-    marks a match found only once the query's trailing qualifier was dropped."""
+    marks a match found only once the query's trailing qualifier was dropped.
+    ``medley_part`` is set where one side is a medley and the other one of
+    its parts, which are different recordings: which part, counted from the
+    medley's start."""
 
     release: Release
     track: Track
     similarity: float
     artist_similarity: float = 0.0
     dropped_qualifier: bool = False
+    medley_part: int | None = None
 
 
 @dataclass(frozen=True)
@@ -92,7 +103,7 @@ def find(
     artist_q = normalize(query.artist)
     title = Title.parse(query.title)
     best_readings = _best(
-        releases, title.queries(), artist_q, query, threshold, preferred_track_ref
+        releases, title, artist_q, query, threshold, preferred_track_ref
     )
     if best_readings:
         return best_readings
@@ -101,7 +112,7 @@ def find(
         return ()
     relaxed_readings = _best(
         releases,
-        unqualified.queries(),
+        unqualified,
         artist_q,
         query,
         threshold,
@@ -118,7 +129,7 @@ _TIE = 1e-6
 
 def _best(
     releases: Sequence[Release],
-    title_qs: tuple[str, ...],
+    title: Title,
     artist_q: str,
     query: Query,
     threshold: float,
@@ -133,9 +144,8 @@ def _best(
         release_sim: float | None = None
         for track in release.tracks:
             bar = max(threshold, best_score) - _TIE
-            similarity = title_similarity(
-                title_qs, parsed_title(track.title), at_least=bar
-            )
+            track_title = parsed_title(track.title)
+            similarity = title_similarity(title.queries(), track_title, at_least=bar)
             if similarity < bar:
                 continue
             if release_sim is None:
@@ -147,6 +157,7 @@ def _best(
                     track=track,
                     similarity=similarity,
                     artist_similarity=_credit_similarity(artist_q, track, release_sim),
+                    medley_part=matched_by_medley_part(title, track_title, similarity),
                 )
             )
     if best_score < threshold:

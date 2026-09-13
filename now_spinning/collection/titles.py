@@ -122,11 +122,8 @@ class Title:
         unparenthesized: str | None = normalize(_PARENTHESES_RE.sub(" ", text))
         if unparenthesized == "" or unparenthesized == text:
             unparenthesized = None
-        parts = _MEDLEY_SEPARATOR_RE.split(text)
-        medley_parts = (
-            tuple(part for part in parts if len(part) >= _MEDLEY_PART_MIN)
-            if len(parts) >= 2
-            else ()
+        medley_parts = tuple(
+            part for part in medley_split(text) if len(part) >= _MEDLEY_PART_MIN
         )
         return cls(text, base, unparenthesized, tuple(qualifiers), medley_parts)
 
@@ -160,11 +157,18 @@ class Title:
         the other matches both."""
         return None if self.base is None else Title.parse(self.base)
 
-    def variants(self) -> tuple[str, ...]:
-        variants = [self.text, *self.medley_parts, *self._without_parentheses()]
+    def undivided(self) -> tuple[str, ...]:
+        """The title as one recording: as given, without its parentheses,
+        without its qualifier, and the works a qualifier credits it to. Two
+        titles agreeing on one of these are the same recording, whatever
+        their medley parts scored."""
+        undivided = [self.text, *self._without_parentheses(), *self.source_works()]
         if self.base is not None:
-            variants.append(self.base)
-        return tuple(variants)
+            undivided.append(self.base)
+        return tuple(undivided)
+
+    def variants(self) -> tuple[str, ...]:
+        return (*self.undivided(), *self.medley_parts)
 
 
 def title_similarity(
@@ -172,6 +176,36 @@ def title_similarity(
 ) -> float:
     """``at_least`` is the bar below which the exact figure is not needed."""
     return best_ratio(queries, title.variants(), at_least=at_least)
+
+
+def medley_split(text: str) -> tuple[str, ...]:
+    """The parts of a medley, in order, and nothing where the title is one
+    piece. A slash inside parentheses separates qualifiers ("Japanese
+    Version / from 'Spirited Away'"), so the split is of the text outside
+    them."""
+    parts = _MEDLEY_SEPARATOR_RE.split(normalize(_PARENTHETICAL_RE.sub(" ", text)))
+    return tuple(parts) if len(parts) >= 2 else ()
+
+
+def matched_by_medley_part(query: Title, title: Title, similarity: float) -> int | None:
+    """Where ``similarity`` was reached only because one side is a medley
+    and the other one of its parts, which part, counted from the medley's
+    start. Every other string the grammar derives names the same recording
+    under another spelling, but a medley is a longer recording containing
+    the track, so its length is not the track's, and a part after the first
+    starts some way into it."""
+    if not query.medley_parts and not title.medley_parts:
+        return None
+    if (
+        best_ratio(query.undivided(), title.undivided(), at_least=similarity)
+        >= similarity
+    ):
+        return None
+    for medley, other in ((query, title.variants()), (title, query.queries())):
+        for part in medley.medley_parts:
+            if best_ratio((part,), other, at_least=similarity) >= similarity:
+                return medley_split(medley.text).index(part)
+    return None
 
 
 def similar_titles(a: str, b: str) -> float:
