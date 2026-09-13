@@ -63,6 +63,27 @@ async def test_a_slow_start_is_not_the_loop_falling_behind(
     assert caplog.messages == []
 
 
+async def test_a_slow_first_step_is_not_the_loop_falling_behind(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The first step is where the capture opens and the first block
+    arrives, which takes seconds on a Pi."""
+    block_s = Config().audio.block_ms / 1000.0
+    process = a_process(SlowToStartSource(start_s=0.0))
+    steps = 0
+
+    def slow_first_step() -> None:
+        nonlocal steps
+        steps += 1
+        if steps == 1:
+            time.sleep(3 * block_s)
+
+    with caplog.at_level(logging.WARNING, logger="now_spinning"):
+        await process.run(heartbeat=slow_first_step)
+
+    assert caplog.messages == []
+
+
 async def test_a_stop_request_cancels_the_startup_work_it_arrives_during() -> None:
     stop_request = StopRequest()
     cancelled = asyncio.Event()

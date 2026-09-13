@@ -163,8 +163,6 @@ class Process:
 
     async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
         async with self:
-            # Paced from the first block rather than from before the album
-            # session opened, or a slow open reads as the loop falling behind.
             block_pacer = _BlockPacer(self._block_ms / 1000.0)
             while self._running:
                 await self.step(time.monotonic())
@@ -218,15 +216,21 @@ class StopRequest:
 
 
 class _BlockPacer:
+    """The cadence is taken from the end of the first step, because the
+    first step is where the capture opens and the first block arrives, which
+    takes seconds on a Pi and is not the loop falling behind."""
+
     def __init__(self, period_s: float):
         self._period_s = period_s
-        self._deadline = time.monotonic()
+        self._deadline: float | None = None
         self._report_behind_at = 0.0
 
     async def wait_for_next_block(self) -> None:
         # Sleeping to a running deadline rather than for a period keeps the
         # loop on the audio's cadence. Sleeping a period after each step would
         # cost a period plus the step, every block.
+        if self._deadline is None:
+            self._deadline = time.monotonic()
         self._deadline += self._period_s
         behind = time.monotonic() - self._deadline
         if behind > self._period_s:
