@@ -110,3 +110,10 @@ visible.
 After changing turntable, playhead or album session behavior on purpose, re-run
 the export against the same journal and review the `expected.json` diff; it
 documents exactly how the behavior changed.
+
+The examples recorded before `[musicbrainz]` existed carry, in their
+`collection.release` entry, the work facts and learned durations a pass run
+after the fact found for their releases, as a session with the section on would
+have journaled. Re-exporting one from its original journal would drop them, so
+keep the entry when re-exporting, or run the section on and export a new session
+instead.
