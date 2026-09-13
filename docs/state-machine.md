@@ -278,6 +278,15 @@ Identification itself ("identify once per track, then track locally"):
   measured, so a track Discogs left blank never loses a tie to one it filled in;
   and a side is played from its top, so the earlier track wins.
 
+- A match below `min_confidence` must also have its credit agree with the
+  release's, at a bar that drops where the playhead corroborates the reading.
+  The bar is set aside for a cover: where the title matched exactly and whole
+  names the credited artist's work and nobody else's, which is learned from
+  MusicBrainz per title when `[musicbrainz]` is on, a disagreeing credit is a
+  performer of their piece, and such a match takes the in-collection confidence
+  bar whichever form of the title found it. A title MusicBrainz files more works
+  under than a page holds is a common one and never qualifies.
+
 - The fuzzy match is on the title alone against `min_match_ratio`; the artist
   only ranks the titles that clear it. A record's two credits disagree
   constantly: Discogs credits a soundtrack to its composer and the identifier

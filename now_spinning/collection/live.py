@@ -23,6 +23,7 @@ from .durations import DurationCache
 from .matching import Reading, find
 from .release import Release, TrackRef
 from .source import AsPublished, ReleaseSource
+from .works import WorkLearning
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -43,12 +44,15 @@ class LiveCollection(Collection):
         config: DiscogsConfig,
         wall_clock: Callable[[], datetime],
         cache_age_s: float = 0.0,
+        works: WorkLearning | None = None,
     ):
         """``cache_age_s`` is how long ago ``releases`` were fetched, so the
         first full pass falls due on the TTL from that fetch rather than from
         this start. A process restarted more often than the TTL would
-        otherwise never run one."""
+        otherwise never run one. ``works`` lays what is filed under each
+        title over the tracklists, and learns it for the titles it lacks."""
         self._source = source
+        self._works = works
         self._cache_age_s = cache_age_s
         self._release_cache = release_cache
         self._duration_cache = duration_cache
@@ -60,6 +64,8 @@ class LiveCollection(Collection):
         self._view = (self._generation, self._overlaid())
         self._wake = asyncio.Event()
         self._worker: asyncio.Task[None] | None = None
+        self._learn_wake = asyncio.Event()
+        self._learner: asyncio.Task[None] | None = None
         self._last_request: float | None = None
         self._full_requested = False
         # Held so the task is not collected mid-write.
@@ -131,7 +137,12 @@ class LiveCollection(Collection):
         self._wake.set()
 
     def _overlaid(self) -> tuple[Release, ...]:
-        return tuple(self._duration_cache.overlay(self._published))
+        # Observed durations first, so what was measured on this pressing
+        # outranks anything learned about it.
+        overlaid = self._duration_cache.overlay(self._published)
+        if self._works is not None:
+            overlaid = self._works.overlay(overlaid)
+        return tuple(overlaid)
 
     def _current(self) -> tuple[Release, ...]:
         generation, view = self._view
@@ -143,6 +154,9 @@ class LiveCollection(Collection):
     async def __aenter__(self) -> Self:
         if self._source is not None:
             self._worker = asyncio.create_task(self._run(), name="collection-fetch")
+        if self._works is not None:
+            self._learn_wake.set()
+            self._learner = asyncio.create_task(self._learn(), name="works-learn")
         return self
 
     async def __aexit__(
@@ -151,10 +165,11 @@ class LiveCollection(Collection):
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        worker, self._worker = self._worker, None
-        if worker is not None:
-            worker.cancel()
-            await asyncio.gather(worker, return_exceptions=True)
+        for task in (self._worker, self._learner):
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self._worker = self._learner = None
         write, self._write = self._write, None
         if write is not None:
             await asyncio.gather(write, return_exceptions=True)
@@ -187,6 +202,25 @@ class LiveCollection(Collection):
                 next_full = time.monotonic() + self.next_full_delay(succeeded=succeeded)
             elif woken:
                 await self.fetch_additions()
+
+    async def _learn(self) -> None:
+        """What a pass learns reaches the tracklists when the pass ends, as
+        what an additions fetch finds does, so a record bought this afternoon
+        is matched by its works this afternoon. A pass the source stopped
+        runs again after the same interval a failed fetch waits."""
+        retry_s: float | None = None
+        while True:
+            try:
+                await asyncio.wait_for(self._learn_wake.wait(), retry_s)
+            except TimeoutError:
+                pass
+            self._learn_wake.clear()
+            if self._works is None:
+                return
+            learned = await self._works.learn(self._published)
+            if learned.count:
+                self._generation += 1
+            retry_s = _RETRY_AFTER_FAILURE_S if learned.stopped else None
 
     async def fetch_full(self) -> bool:
         """Never run beside another pass: two would swap their collections in
@@ -241,3 +275,4 @@ class LiveCollection(Collection):
     def _swap(self, published: AsPublished) -> None:
         self._published = published
         self._generation += 1
+        self._learn_wake.set()

@@ -335,6 +335,26 @@ def test_a_qualifier_shared_across_a_record_matches_no_track_on_it() -> None:
     assert not readings
 
 
+def test_a_reading_records_whether_the_title_was_matched_whole() -> None:
+    collection = InMemoryCollection(
+        [
+            Release(
+                discogs_id=3,
+                title="Nocturnes",
+                artist="Chopin",
+                tracks=(Track("A1", "Nocturne (Op. 9 No. 2)", None),),
+            )
+        ]
+    )
+
+    whole = collection.find(_query("Chopin", "Nocturne (Op. 9 No. 2)"), 0.8)
+    variant = collection.find(_query("A Band", "Nocturne"), 0.8)
+
+    assert whole and whole[0].matched_whole
+    assert variant and variant[0].similarity == 1.0
+    assert not variant[0].matched_whole
+
+
 def _la_la_land() -> InMemoryCollection:
     tracks = (
         Track("A1", "Another Day Of Sun", None),

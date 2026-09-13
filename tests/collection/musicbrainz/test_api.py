@@ -1,0 +1,100 @@
+import time
+
+import httpx2
+import pytest
+
+from now_spinning.collection.musicbrainz import MusicBrainzSource, RateLimit
+from now_spinning.collection.source import WorkSourceUnavailable
+from now_spinning.config import MusicBrainzConfig
+from tests.collection.musicbrainz.fakes import (
+    NO_THROTTLE,
+    FakeMusicBrainz,
+    unavailable_once,
+    work_document,
+)
+
+
+def _source(
+    client: httpx2.AsyncClient, rate_limit: RateLimit = NO_THROTTLE
+) -> MusicBrainzSource:
+    return MusicBrainzSource(MusicBrainzConfig(), client=client, rate_limit=rate_limit)
+
+
+async def test_every_request_names_the_caller_and_asks_for_json() -> None:
+    musicbrainz = FakeMusicBrainz(works=[work_document("w1", "Money")])
+
+    async with _source(musicbrainz.client()).opened() as lookup:
+        await lookup.works_named("Money")
+
+    assert musicbrainz.user_agents == [
+        "NowSpinning/0.1.0 ( https://github.com/TomerAberbach/now-spinning )"
+    ]
+
+
+async def test_a_title_is_searched_for_as_a_phrase_under_both_names() -> None:
+    musicbrainz = FakeMusicBrainz()
+
+    async with _source(musicbrainz.client()).opened() as lookup:
+        await lookup.works_named('Say "Hi"')
+
+    assert musicbrainz.queries == ['work:"Say \\"Hi\\"" OR alias:"Say \\"Hi\\""']
+
+
+async def test_requests_are_spaced_to_stay_inside_the_rate_limit() -> None:
+    musicbrainz = FakeMusicBrainz()
+
+    started = time.monotonic()
+    async with _source(
+        musicbrainz.client(), RateLimit(min_request_interval_s=0.05)
+    ).opened() as lookup:
+        await lookup.works_named("One")
+        await lookup.works_named("Two")
+        await lookup.works_named("Three")
+
+    assert time.monotonic() - started >= 0.1
+
+
+async def test_an_unavailable_answer_is_asked_again_after_the_wait() -> None:
+    musicbrainz = FakeMusicBrainz(works=[work_document("w1", "Money")])
+
+    async with _source(unavailable_once(musicbrainz)).opened() as lookup:
+        search = await lookup.works_named("Money")
+
+    assert [work.work_id for work in search.works] == ["w1"]
+    assert musicbrainz.paths == ["/ws/2/work"]
+
+
+async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
+    def _always_refuse(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(503)
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_always_refuse))
+
+    with pytest.raises(WorkSourceUnavailable):
+        async with _source(client).opened() as lookup:
+            await lookup.works_named("Money")
+
+
+async def test_an_artist_is_looked_up_once_per_pass() -> None:
+    musicbrainz = FakeMusicBrainz(
+        artists={
+            "a1": {"id": "a1", "name": "久石譲", "aliases": [{"name": "Joe Hisaishi"}]}
+        }
+    )
+
+    async with _source(musicbrainz.client()).opened() as lookup:
+        first = await lookup.artist_names("a1")
+        second = await lookup.artist_names("a1")
+
+    assert first == second == ("久石譲", "Joe Hisaishi")
+    assert musicbrainz.paths == ["/ws/2/artist/a1"]
+
+
+async def test_a_search_with_more_works_than_a_page_is_incomplete() -> None:
+    musicbrainz = FakeMusicBrainz(works=[work_document("w1", "Money")], count=1753)
+
+    async with _source(musicbrainz.client()).opened() as lookup:
+        search = await lookup.works_named("Money")
+
+    assert not search.complete
+    assert [work.work_id for work in search.works] == ["w1"]

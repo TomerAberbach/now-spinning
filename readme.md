@@ -30,17 +30,20 @@
     when a record that matches nothing in it turns up
 05. Measures how long each track plays, fills in tracklists that list no
     durations, and reports what to fix on Discogs (`durations-report`)
-06. POSTs a JSON payload to a webhook on every state transition (optional)
-07. Shows now-playing (track, album, artist, side/track, next track, progress)
+06. Learns from [MusicBrainz](https://musicbrainz.org/) what work each track is
+    a recording of, so a cover of an orchestral piece is taken for the piece
+    though the identifier credits the pianist (optional)
+07. POSTs a JSON payload to a webhook on every state transition (optional)
+08. Shows now-playing (track, album, artist, side/track, next track, progress)
     on a Waveshare e-ink panel (optional)
-08. Keeps a listening history, a line per track played, never pruned (optional)
-09. Suggests what to put on next when a record finishes: the record that has
+09. Keeps a listening history, a line per track played, never pruned (optional)
+10. Suggests what to put on next when a record finishes: the record that has
     gone longest unplayed among those most like the one that just played
     (optional)
-10. Journals every album session, one file per record played, on the audio's own
+11. Journals every album session, one file per record played, on the audio's own
     time base, so a session can be read back later and replayed offline from a
     recorded WAV (optional)
-11. Runs unattended on a Raspberry Pi as a systemd service, reporting readiness
+12. Runs unattended on a Raspberry Pi as a systemd service, reporting readiness
     and liveness so a hung process gets restarted (optional)
 
 ## Hardware

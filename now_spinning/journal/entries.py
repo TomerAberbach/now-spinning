@@ -626,6 +626,30 @@ class IdentifyNoCollectionMatch(Entry):
 
 
 @dataclass(frozen=True)
+class IdentifyCreditWaived(Entry):
+    """The title alone names the credited artist's work, so a credit that
+    disagrees is a cover of it."""
+
+    kind = "identify.credit_waived"
+    confidence: float
+    identified: str
+    credited: str
+    title: str
+
+    def message(self) -> str:
+        return (
+            "Credit disagrees but the title names the credited artist's work "
+            "alone; taking it for a cover"
+            + detail(
+                confidence=self.confidence,
+                identified=self.identified,
+                credited=self.credited,
+                title=self.title,
+            )
+        )
+
+
+@dataclass(frozen=True)
 class IdentifyRejectedUnreachable(Entry):
     kind = "identify.rejected_unreachable"
     confidence: float
@@ -927,6 +951,84 @@ class CollectionFetchFailed(Failure):
         return "Collection fetch failed; keeping the current one" + detail(
             error=self.error
         )
+
+
+@dataclass(frozen=True)
+class WorkLearned(Entry):
+    """``names`` is the other names of the works credited to the artist, and
+    ``unambiguous`` whether every work filed under the title is theirs.
+    ``found`` is false where nothing is filed under it."""
+
+    kind = "work.learned"
+    log_level = logging.DEBUG
+    credit: str
+    title: str
+    found: bool
+    unambiguous: bool
+    names: tuple[str, ...] = ()
+
+    def message(self) -> str:
+        if not self.found:
+            return f"Nothing is filed under {_release(self.credit, self.title)}"
+        return (
+            f"Learned what is filed under {_release(self.credit, self.title)}"
+            + detail(unambiguous=self.unambiguous, names=len(self.names))
+        )
+
+
+@dataclass(frozen=True)
+class WorksLearned(Entry):
+    kind = "work.pass"
+    tracks: int
+
+    def message(self) -> str:
+        return "Learned the works behind the tracklists" + detail(tracks=self.tracks)
+
+
+@dataclass(frozen=True, kw_only=True)
+class WorkLearnFailed(Failure):
+    kind = "work.learn_failed"
+    log_level = logging.WARNING
+    credit: str
+    title: str
+
+    def message(self) -> str:
+        return (
+            f"Learning what is filed under {_release(self.credit, self.title)} "
+            "failed; skipping it this pass" + detail(error=self.error)
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class WorksLearnFailed(Failure):
+    kind = "work.pass_failed"
+    log_level = logging.WARNING
+
+    def message(self) -> str:
+        return "Learning the works stopped; the rest wait for the next pass" + detail(
+            error=self.error
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class WorkCacheUnwritable(Failure):
+    kind = "work.cache_unwritable"
+    log_level = logging.WARNING
+    path: str
+
+    def message(self) -> str:
+        return "Work cache is unwritable; what is learned is lost at exit" + detail(
+            path=self.path, error=self.error
+        )
+
+
+@dataclass(frozen=True)
+class WorkCacheWritable(Entry):
+    kind = "work.cache_writable"
+    path: str
+
+    def message(self) -> str:
+        return "Work cache is writable again" + detail(path=self.path)
 
 
 @dataclass(frozen=True)

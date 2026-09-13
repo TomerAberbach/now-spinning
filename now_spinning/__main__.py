@@ -95,7 +95,7 @@ async def _main(run: Run) -> int:
     _install_stop_handlers(notifier, stop_request)
     async with notifier.starting_slowly():
         built = await stop_request.unless_requested(
-            build_collection(config.discogs, config.secrets)
+            build_collection(config.discogs, config.musicbrainz, config.secrets)
         )
     if built is None:
         _close_journal(reason="stopped")

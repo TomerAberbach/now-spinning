@@ -25,7 +25,8 @@ class Reading:
     the form of the identification's title that found the track.
     ``medley_part`` is set where one side is a medley and the other one of
     its parts, which are different recordings: which part, counted from the
-    medley's start."""
+    medley's start. ``matched_whole`` is whether what was searched by
+    equals the track's title whole, rather than a variant of it."""
 
     release: Release
     track: Track
@@ -33,6 +34,7 @@ class Reading:
     artist_similarity: float = 0.0
     title_form: TitleForm = TitleForm.AS_GIVEN
     medley_part: int | None = None
+    matched_whole: bool = False
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,7 @@ class Readings:
 _WORD_RE = re.compile(r"[^\W_]+")
 
 
-def _artist_similarity(na: str, nb: str) -> float:
+def artist_similarity(na: str, nb: str) -> float:
     """Whole-word containment is a full match: an identification credits every
     featured artist and a release credits the primary alone."""
     ta, tb = _WORD_RE.findall(na), _WORD_RE.findall(nb)
@@ -71,7 +73,7 @@ def _credit_similarity(artist_q: str, track: Track, release_sim: float) -> float
     identifier may name either."""
     if not track.artists:
         return release_sim
-    credited = _artist_similarity(artist_q, normalize(", ".join(track.artists)))
+    credited = artist_similarity(artist_q, normalize(", ".join(track.artists)))
     return max(credited, release_sim)
 
 
@@ -134,7 +136,7 @@ def _best(
             if similarity < bar:
                 continue
             if release_sim is None:
-                release_sim = _artist_similarity(artist_q, normalize(release.artist))
+                release_sim = artist_similarity(artist_q, normalize(release.artist))
             best_score = max(best_score, similarity)
             scored_readings.append(
                 Reading(
@@ -144,6 +146,7 @@ def _best(
                     artist_similarity=_credit_similarity(artist_q, track, release_sim),
                     title_form=search.form,
                     medley_part=search.medley_part(track_title, similarity),
+                    matched_whole=search.matches_whole(track_title),
                 )
             )
     if best_score < threshold:

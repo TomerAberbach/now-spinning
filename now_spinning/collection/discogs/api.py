@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-import time
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from typing import Any, cast
 
 import httpx2
@@ -12,53 +10,24 @@ import httpx2
 from ...config import DiscogsConfig
 from ...files import as_object
 from ...http import OwnedClient
+from ..pacing import Pacer, RateLimit
+
+__all__ = ["DiscogsApi", "Pacer", "RateLimit", "opened"]
 
 _BASE_URL = "https://api.discogs.com"
 
 _TOO_MANY_REQUESTS = 429
 
-
-@dataclass(frozen=True)
-class RateLimit:
-    # Discogs allows 60 requests a minute per token over a sliding window and
-    # answers 429 past it.
-    min_request_interval_s: float = 1.0
-    # A rate limit clears in under a minute, so a request still refused after
-    # two waits is not rate limited.
-    max_waits: int = 2
-    default_retry_after_s: float = 60.0
-
+# Discogs allows 60 requests a minute per token over a sliding window and
+# answers 429 past it. A rate limit clears in under a minute, so a request
+# still refused after two waits is not rate limited.
+# https://www.discogs.com/developers#page:home,header:home-rate-limiting
+RATE_LIMIT = RateLimit(
+    min_request_interval_s=1.0, max_waits=2, default_retry_after_s=60.0
+)
 
 # The most Discogs serves on one page.
 _PER_PAGE = 100
-
-
-class Pacer:
-    """The spacing of requests under one token. Discogs counts every request
-    the token makes, so every client of the token shares one pacer."""
-
-    def __init__(
-        self,
-        rate_limit: RateLimit | None = None,
-        *,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-    ):
-        """``clock`` and ``sleep`` are the pacer's own, so a test can pace on
-        a virtual clock rather than wait the intervals out."""
-        self.rate_limit = rate_limit or RateLimit()
-        self._clock = clock
-        self._sleep = sleep
-        self._next_request_at = 0.0
-
-    async def wait_for_a_slot(self) -> None:
-        # The slot is taken before the wait, so two callers waiting together
-        # take two slots.
-        now = self._clock()
-        slot = max(now, self._next_request_at)
-        self._next_request_at = slot + self.rate_limit.min_request_interval_s
-        if slot > now:
-            await self._sleep(slot - now)
 
 
 class DiscogsApi:
@@ -70,7 +39,7 @@ class DiscogsApi:
         client: httpx2.AsyncClient | None = None,
         pacer: Pacer | None = None,
     ):
-        self._pacer = pacer or Pacer()
+        self._pacer = pacer or Pacer(RATE_LIMIT)
         # A header rather than the query string Discogs also accepts, so nothing
         # that logs a URL logs the token.
         self._headers = {"Authorization": f"Discogs token={token}"}

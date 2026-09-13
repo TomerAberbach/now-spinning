@@ -144,12 +144,31 @@ now_spinning/
                      #   the clock it is handed)
                      # + source.py (the ReleaseSource ABC: where releases come
                      #   from, naming no service, ContactSource: where a
-                     #   company's contact block comes from, and AsPublished:
-                     #   the fetched view before anything overlays it)
+                     #   company's contact block comes from, WorkSource and
+                     #   WorkLookup: where works come from, a pass at a
+                     #   time, and AsPublished: the fetched view before
+                     #   anything overlays it)
                      # + cache.py (the ReleaseCache ABC: where releases are
                      #   kept between processes, JsonReleaseCache, and
                      #   load_or_fetch_collection over a source and a store)
                      # + durations.py (observed-duration cache and mismatch report)
+                     # + pacing.py (Pacer and RateLimit: the spacing of
+                     #   requests to a service that counts them, shared by
+                     #   every client of one identity)
+                     # + work.py (Work, WorkCredit and WorkFacts: what a
+                     #   collection holds about the compositions its tracks
+                     #   are recordings of)
+                     # + works.py (WorkCache: what was learned per credit
+                     #   and title, kept between processes and laid over the
+                     #   tracklists; facts_of: what the works found under a
+                     #   title say about a track; WorkLearning: the pass that
+                     #   fills the cache)
+                     # + musicbrainz/ (the MusicBrainz API alone: api.py
+                     #   transport, pacing and the 503 retry, documents.py
+                     #   what a work and an artist document mean,
+                     #   __init__.py MusicBrainzSource, the WorkSource
+                     #   that opens one lookup per pass. Knows nothing
+                     #   about matching)
                      # + discogs/ (the Discogs API alone: api.py transport and
                      #   pacing, documents.py what the documents mean,
                      #   __init__.py DiscogsSource, its two passes and the
@@ -821,6 +840,37 @@ docs/                # everything readme.md's "Docs" section links out to:
   tracklists on the next play as trusted durations. Where Discogs lists a
   duration it stays authoritative, and `durations-report` prints what to fix on
   Discogs.
+- **A cover is accepted on the title alone only where the title names one
+  artist's work** (`collection/works.py`, `analyze/acceptance.py`). A match
+  below `min_confidence` must have its credit agree, because "Money" by The
+  Doors must not seed "Money" by I Fight Dragons. A cover fails that rule the
+  same way: the identifier credits the pianist and Discogs credits the composer.
+  What separates the two is whether the title names one work, which the
+  collection cannot tell (every title is unique in a collection of fifty) and
+  MusicBrainz can: it files works, with their composers and their names in every
+  language. So `[musicbrainz]` learns, per credit and title, whether every work
+  filed under the title is credited to the track's artist
+  (`WorkFacts.unambiguous`), and acceptance sets the credit bar aside only for
+  an exact and whole match onto such a title, and holds that match to the
+  in-collection confidence bar whichever form of the title found it, because a
+  name that is one artist's work admits one work however it was derived. Four
+  rules follow. **The lookup is on the collection's title, never the
+  identification's**, so a title in another script costs no translation and the
+  answer is one per track rather than one per answer. **A search the service
+  could not complete is ambiguous** (`WorkSearch.complete`): a title with more
+  works like it than a page holds is a common one, and the page served is not
+  every work of that name. **A credit in another script matches through the
+  artist's other names**, looked up once per artist per pass, because
+  MusicBrainz files Hisaishi as 久石譲 and Discogs as Joe Hisaishi. And **what a
+  pass learns reaches the tracklists when the pass ends**, as what an additions
+  fetch finds does, so a record bought this afternoon is matched by its works
+  this afternoon: the pass runs at start and after each fetch, one request a
+  second under the service's own limit, and records each answer as it comes. A
+  title that fails on its own is skipped and journaled, so one odd title never
+  stops the rest, and a pass the service stopped runs again after the interval a
+  failed fetch waits. The service requires a User-Agent that names the caller
+  and answers 503 past the limit, often on the first request after a pause, so
+  the client waits a refusal out more than once. Non-commercial use is free.
 - **There is one collection interface, and everything upstream depends only on
   it** (`collection/collection.py`). `Collection` is an ABC over two
   implementations: `InMemoryCollection`, a list of releases and nothing else,

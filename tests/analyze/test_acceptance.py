@@ -8,6 +8,7 @@ from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.titles import TitleForm
+from now_spinning.collection.work import WorkFacts
 from now_spinning.config import Config
 from now_spinning.identify.identification import Identification
 
@@ -226,3 +227,65 @@ def test_a_weak_match_credited_to_someone_else_is_dropped() -> None:
 
     assert not isinstance(_verdict(25, readings=wrong_act_readings), Accepted)
     assert isinstance(_verdict(90, readings=wrong_act_readings), Accepted)
+
+
+def _cover_readings(
+    *,
+    work: WorkFacts | None,
+    title_form: TitleForm = TitleForm.AS_GIVEN,
+    medley_part: int | None = None,
+    matched_whole: bool = True,
+) -> Readings:
+    suite = replace(RELEASE.tracks[0], work=work)
+    return Readings(
+        Reading(
+            release=replace(RELEASE, tracks=(suite, RELEASE.tracks[1])),
+            track=suite,
+            similarity=1.0,
+            artist_similarity=0.13,  # a pianist covering the composer's piece
+            title_form=title_form,
+            medley_part=medley_part,
+            matched_whole=matched_whole,
+        ),
+    )
+
+
+def test_a_cover_of_a_title_that_names_the_artists_work_alone_is_accepted() -> None:
+    readings = _cover_readings(work=WorkFacts(unambiguous=True))
+
+    assert isinstance(_verdict(_WEAK, readings=readings), Accepted)
+
+
+@pytest.mark.parametrize(
+    "readings",
+    [
+        _cover_readings(work=None),
+        _cover_readings(work=WorkFacts(unambiguous=False)),
+        _cover_readings(work=WorkFacts(unambiguous=True), matched_whole=False),
+        _cover_readings(work=WorkFacts(unambiguous=True), medley_part=1),
+    ],
+    ids=["nothing-learned", "ambiguous", "a-variant", "medley-part"],
+)
+def test_a_disagreeing_credit_stands_unless_the_whole_title_names_their_work(
+    readings: Readings,
+) -> None:
+    assert not isinstance(_verdict(_WEAK, readings=readings), Accepted)
+
+
+def test_a_derived_form_onto_a_name_that_is_one_artists_work_takes_the_lower_bar() -> (
+    None
+):
+    readings = _cover_readings(
+        work=WorkFacts(unambiguous=True), title_form=TitleForm.QUALIFIER
+    )
+
+    assert isinstance(_verdict(_WEAK, readings=readings), Accepted)
+    assert not isinstance(
+        _verdict(
+            _WEAK,
+            readings=_cover_readings(
+                work=WorkFacts(unambiguous=False), title_form=TitleForm.QUALIFIER
+            ),
+        ),
+        Accepted,
+    )

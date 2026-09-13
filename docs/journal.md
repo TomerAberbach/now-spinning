@@ -254,6 +254,7 @@ later still.
 | `identify.below_min_confidence`    | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `title_form`                                                                                                                               |
 | `identify.no_collection_match`     | info    | `artist`, `title`, `confidence`                                                                                                                                                                                |
 | `identify.rejected_credit`         | debug   | `confidence`, `identified`, `credited`, `agreement`, `required`                                                                                                                                                |
+| `identify.credit_waived`           | info    | `confidence`, `identified`, `credited`, `title`                                                                                                                                                                |
 | `identify.rejected_unreachable`    | info    | `confidence`, `matched`, `playhead`                                                                                                                                                                            |
 | `identify.accepted_low_confidence` | info    | `confidence`, `position`                                                                                                                                                                                       |
 | `identify.accepted`                | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `sample_end_ms`, `medley_part`                                                                                                    |
@@ -286,6 +287,9 @@ quiet. Don't subtract one from the other. The downmix's own level is this plus
 `antialias_loss_db`.
 
 `identify.rejected_credit` records the bar it held the credit to in `required`.
+`identify.credit_waived` is the one case that bar is set aside: the title, as
+given and whole, names the credited artist's work and nobody else's, as learned
+from MusicBrainz (`work.learned`), so a credit that disagrees is a cover of it.
 A weak match on a record the playhead is already following is held to the track
 beside the needle as well, so a credit agreeing at 0.6 corroborates it. A weak
 match with no playhead behind it rests on the credit alone and is held to 0.8.
@@ -351,6 +355,24 @@ different edit.
 | `collection.awaiting_new`        | info    | `artist`, `title`                                                                                         |
 | `collection.cache_unwritable`    | warning | `path`, `error`                                                                                           |
 | `collection.cache_stale`         | warning | `releases`, `error`                                                                                       |
+
+### Works
+
+| kind                                            | level          | payload                                              |
+| ----------------------------------------------- | -------------- | ---------------------------------------------------- |
+| `work.learned`                                  | debug          | `credit`, `title`, `found`, `unambiguous`, `names[]` |
+| `work.pass`                                     | info           | `tracks`                                             |
+| `work.pass_failed`                              | warning        | `error`                                              |
+| `work.learn_failed`                             | warning        | `credit`, `title`, `error`                           |
+| `work.cache_unwritable` / `work.cache_writable` | warning / info | `path`, `error`                                      |
+
+`work.learned` is written once per credit and title as the pass learns what
+MusicBrainz files under it: `names` is the other names of the works credited to
+the artist, in any language, and `unambiguous` whether every work filed under
+the title is theirs. `found` is false where nothing is filed under it. What a
+pass learns reaches the tracklists when the pass ends. `work.learn_failed` is a
+title skipped this pass; `work.pass_failed` is the source stopping the pass,
+which runs again after the interval a failed fetch waits.
 
 `collection.release` is written once per release per session, the first time one
 is matched. Which tracklist was in force decides the timing model, and a Discogs

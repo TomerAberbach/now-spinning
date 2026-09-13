@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+import asyncio
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -7,8 +8,12 @@ from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.release import Release, Track
+from now_spinning.collection.source import WorkSearch
+from now_spinning.collection.work import Work, WorkCredit, WorkFacts
+from now_spinning.collection.works import WorkCache, WorkLearning
 from now_spinning.config import DiscogsConfig
 from tests.collection.fakes import FakeReleaseSource
+from tests.collection.test_works import FakeLookup, FakeWorkSource
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -241,3 +246,70 @@ def test_a_fresh_fetch_waits_the_whole_ttl(config: DiscogsConfig) -> None:
     collection = collection_fetching(config, [])
 
     assert collection.first_full_delay() == 24 * 3600.0
+
+
+async def test_the_works_are_learned_at_start_and_after_each_fetch(
+    config: DiscogsConfig,
+) -> None:
+    lookup = FakeLookup({}, {})
+    learning = WorkLearning(
+        WorkCache(config.cache_path.parent / "works.json"),
+        FakeWorkSource(lookup),
+        ttl=timedelta(days=30),
+        wall_clock=lambda: NOW,
+    )
+    collection = LiveCollection(
+        [OWNED],
+        source=FakeReleaseSource(all_releases=[OWNED, BOUGHT_LATER]),
+        release_cache=JsonReleaseCache(config.cache_path, config.usernames),
+        duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
+        config=config,
+        wall_clock=lambda: NOW,
+        works=learning,
+    )
+
+    async with collection:
+        await asyncio.sleep(0)
+        assert lookup.asked == ["One"]
+        await collection.fetch_full()
+        await asyncio.sleep(0)
+
+    assert lookup.asked == ["One", "Two"]
+
+
+async def test_what_was_learned_is_laid_over_the_tracklist_when_the_pass_ends(
+    config: DiscogsConfig,
+) -> None:
+    facts = WorkFacts(names=("Uno",), unambiguous=True)
+    lookup = FakeLookup(
+        {
+            "One": WorkSearch(
+                (Work("w1", ("One", "Uno"), (WorkCredit("a1", "Artist"),)),), True
+            )
+        },
+        {},
+    )
+    learning = WorkLearning(
+        WorkCache(config.cache_path.parent / "works.json"),
+        FakeWorkSource(lookup),
+        ttl=timedelta(days=30),
+        wall_clock=lambda: NOW,
+    )
+    collection = LiveCollection(
+        [OWNED],
+        source=FakeReleaseSource(all_releases=[OWNED]),
+        release_cache=JsonReleaseCache(config.cache_path, config.usernames),
+        duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
+        config=config,
+        wall_clock=lambda: NOW,
+        works=learning,
+    )
+
+    async with collection:
+        generation = collection.generation
+        async with asyncio.timeout(5):
+            while collection.generation == generation:
+                await asyncio.sleep(0.01)
+
+    assert collection.generation == generation + 1
+    assert collection.releases[0].tracks[0].work == facts

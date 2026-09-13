@@ -8,6 +8,7 @@ from typing import Any
 
 from ..files import as_array, moment
 from ..journal.entries import CollectionRelease
+from .work import WorkFacts
 
 _SIDE_RE = re.compile(r"^([A-Za-z]+)")
 
@@ -49,7 +50,9 @@ class Company:
 class Track:
     """``artists`` is who Discogs credits the track to where that differs from
     the release's credit, and empty otherwise. ``index`` is 1-based across the
-    whole tracklist, and 0 until a release numbers it."""
+    whole tracklist, and 0 until a release numbers it. ``work`` is what is
+    filed under the title, laid over the tracklist like an observed duration
+    and None until something is."""
 
     position: str
     title: str
@@ -57,6 +60,7 @@ class Track:
     artists: tuple[str, ...] = ()
     credits: tuple[Credit, ...] = ()
     index: int = 0
+    work: WorkFacts | None = None
     side: str = field(init=False)
 
     def __post_init__(self) -> None:

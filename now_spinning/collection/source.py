@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
 
 from .release import Release
+from .work import Work
 
 
 class AsPublished(tuple[Release, ...]):
@@ -23,3 +26,35 @@ class ReleaseSource(ABC):
 
     @abstractmethod
     async def fetch_added(self, known_ids: set[int]) -> AsPublished: ...
+
+
+@dataclass(frozen=True)
+class WorkSearch:
+    """``complete`` is whether ``works`` is every work the source has like
+    the title, rather than as many as it serves at once."""
+
+    works: tuple[Work, ...]
+    complete: bool
+
+
+class WorkSourceUnavailable(Exception):
+    """The source refused a request past what could be waited out."""
+
+
+class WorkLookup(ABC):
+    """One open connection to where works come from, for a pass of lookups."""
+
+    @abstractmethod
+    async def works_named(self, title: str) -> WorkSearch:
+        """The works filed under ``title`` or one of its other names."""
+        ...
+
+    @abstractmethod
+    async def artist_names(self, artist_id: str) -> tuple[str, ...]:
+        """Every name the artist is filed under, in any language."""
+        ...
+
+
+class WorkSource(ABC):
+    @abstractmethod
+    def opened(self) -> AbstractAsyncContextManager[WorkLookup]: ...

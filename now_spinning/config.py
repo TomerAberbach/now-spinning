@@ -125,6 +125,13 @@ class DiscogsConfig(BaseModel):
     min_match_ratio: float = 0.8
 
 
+class MusicBrainzConfig(BaseModel):
+    enabled: bool = False
+    cache_path: Path = Path("musicbrainz_cache.json")
+    timeout_s: float = Field(default=15.0, gt=0)
+    cache_ttl_days: float = Field(default=30.0, gt=0)
+
+
 class WebhookConfig(BaseModel):
     enabled: bool = False
     url: HttpUrl | None = None
@@ -203,6 +210,7 @@ class Config(BaseModel):
     audio: AudioConfig = AudioConfig()
     identify: IdentifyConfig = IdentifyConfig()
     discogs: DiscogsConfig = DiscogsConfig()
+    musicbrainz: MusicBrainzConfig = MusicBrainzConfig()
     webhook: WebhookConfig = WebhookConfig()
     turntable: TurntableConfig = TurntableConfig()
     eink: EinkConfig = EinkConfig()

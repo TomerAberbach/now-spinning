@@ -21,6 +21,7 @@ from now_spinning.analyze.resolve import best_resolution
 from now_spinning.collection.cache import read_cache
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, release_of
+from now_spinning.collection.works import WorkCache
 from now_spinning.config import Config, load_config
 from now_spinning.identify.acrcloud import parse_response
 from now_spinning.journal.entries import (
@@ -93,6 +94,9 @@ def main() -> int:
         for release in _releases_from_journal(journal_lines)
         if release.discogs_id not in known
     ]
+    # What was learned about the works is laid over the tracklists the way
+    # the process lays it, so a cover is judged as the process judges it.
+    releases = WorkCache(config.musicbrainz.cache_path).overlay(releases)
     collection = InMemoryCollection(releases)
     print(f"{len(releases)} releases, {len(journal_lines)} journal entries")
     if not any(track.artists for release in releases for track in release.tracks):

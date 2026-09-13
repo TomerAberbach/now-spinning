@@ -11,7 +11,7 @@ from ...files import as_object
 from ...journal import entries
 from ..release import Release
 from ..source import AsPublished, ContactSource, ReleaseSource
-from .api import DiscogsApi, Pacer, RateLimit, opened
+from .api import RATE_LIMIT, DiscogsApi, Pacer, RateLimit, opened
 from .documents import (
     UnexpectedPayload,
     formats_are_vinyl,
@@ -42,7 +42,7 @@ class DiscogsSource(ReleaseSource, ContactSource):
         self._config = config
         self._token = token
         self._client = client
-        self._pacer = pacer or Pacer(rate_limit)
+        self._pacer = pacer or Pacer(rate_limit or RATE_LIMIT)
 
     @property
     def pacer(self) -> Pacer:

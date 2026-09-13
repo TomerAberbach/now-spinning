@@ -241,6 +241,12 @@ class TitleSearch:
         )
         return best_ratio(self.queries, candidates, at_least=at_least)
 
+    def matches_whole(self, track: Title) -> bool:
+        """Whether one of the strings searched by equals the track's title
+        whole, rather than a variant of it. What is learned about a title is
+        learned about the whole of it."""
+        return track.text in self.queries
+
     def medley_part(self, track: Title, similarity: float) -> int | None:
         """Where ``similarity`` was reached only because one side is a
         medley and the other one of its parts, which part, counted from the

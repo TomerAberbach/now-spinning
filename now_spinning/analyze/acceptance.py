@@ -67,14 +67,17 @@ def _meets_min_confidence(
     # A form derived from the title admits more than the title did: without
     # its qualifier, any recording whose title ends in one matches the plain
     # title, and a qualifier scored as a title matches a plain track named
-    # the same on any record. Owning the record buys such a reading nothing.
+    # the same on any record. Owning the record buys such a reading nothing,
+    # unless what it matched exactly is a name that is one artist's work
+    # alone, which admits one work however the form was derived.
     title_form = (
         TitleForm.AS_GIVEN if readings is None else readings.likeliest.title_form
     )
+    admits_one = readings is not None and _names_their_work(readings.likeliest)
     min_confidence = (
-        identify_config.min_confidence
-        if title_form is not TitleForm.AS_GIVEN or not in_collection
-        else identify_config.min_confidence_in_collection
+        identify_config.min_confidence_in_collection
+        if in_collection and (title_form is TitleForm.AS_GIVEN or admits_one)
+        else identify_config.min_confidence
     )
     confidence = _confidence_below(identification, min_confidence)
     if confidence is None:
@@ -125,6 +128,16 @@ def _credit_agrees(
     if reading.artist_similarity >= bar:
         return True
     credited = reading.track.artists or (reading.release.artist,)
+    if _names_their_work(reading):
+        journal.write(
+            entries.IdentifyCreditWaived(
+                confidence=confidence,
+                identified=identification.artist,
+                credited=", ".join(credited),
+                title=reading.track.title,
+            )
+        )
+        return True
     journal.write(
         entries.IdentifyRejectedCredit(
             confidence=confidence,
@@ -135,6 +148,19 @@ def _credit_agrees(
         )
     )
     return False
+
+
+def _names_their_work(reading: Reading) -> bool:
+    """Whether the title, matched whole, names the credited artist's work
+    and nobody else's, in which case a credit that disagrees is a cover of
+    it. A variant of the title or a medley part matched something other than
+    the title, and what was learned is about the title."""
+    return (
+        reading.matched_whole
+        and reading.medley_part is None
+        and reading.track.work is not None
+        and reading.track.work.unambiguous
+    )
 
 
 def _allowed_by_playhead(

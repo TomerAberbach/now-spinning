@@ -86,6 +86,8 @@ the "Avoid" column is banned for that concept everywhere.
 | **Cache**                         | A JSON file kept between processes: releases, durations, places           | Store, book                 |
 | **Published / observed duration** | A track length Discogs lists / one measured from a span and cached        | Official, measured          |
 | **Place**                         | Latitude and longitude, of a company or of home                           | Home (as a type), location  |
+| **Work**                          | The composition a track is a recording of, as MusicBrainz files it        | Song, piece (in code)       |
+| **Learn**                         | Filling the work cache from MusicBrainz, a title at a time                | Fetch (for this), enrich    |
 
 ## Journal and history
 

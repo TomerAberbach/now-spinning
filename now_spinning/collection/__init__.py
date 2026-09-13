@@ -3,22 +3,27 @@ the offline report reads."""
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from ..clock import utc_now
-from ..config import DiscogsConfig, Secrets
+from ..config import DiscogsConfig, MusicBrainzConfig, Secrets
 from .cache import JsonReleaseCache, load_or_fetch_collection
 from .collection import Collection
 from .discogs import DiscogsSource
 from .durations import DurationCache
 from .live import LiveCollection
+from .musicbrainz import MusicBrainzSource
 from .source import AsPublished
+from .works import WorkCache, WorkLearning
 
 
 async def build_collection(
-    config: DiscogsConfig, secrets: Secrets
+    config: DiscogsConfig, musicbrainz: MusicBrainzConfig, secrets: Secrets
 ) -> tuple[Collection, DiscogsSource]:
     """The collection and the source it was fetched from. The source paces
     every request under the one token, so anything else fetched from Discogs
-    goes through it."""
+    goes through it. The works behind the tracklists are learned only where
+    ``[musicbrainz]`` is on."""
     source, release_cache = _discogs(config, secrets)
     releases = await load_or_fetch_collection(
         source, release_cache, ttl_hours=config.cache_ttl_hours
@@ -31,8 +36,18 @@ async def build_collection(
         config=config,
         wall_clock=utc_now,
         cache_age_s=release_cache.age_s(),
+        works=_work_learning(musicbrainz) if musicbrainz.enabled else None,
     )
     return collection, source
+
+
+def _work_learning(config: MusicBrainzConfig) -> WorkLearning:
+    return WorkLearning(
+        WorkCache(config.cache_path),
+        MusicBrainzSource(config),
+        ttl=timedelta(days=config.cache_ttl_days),
+        wall_clock=utc_now,
+    )
 
 
 async def fetch_published(config: DiscogsConfig, secrets: Secrets) -> AsPublished:

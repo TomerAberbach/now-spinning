@@ -1,0 +1,60 @@
+"""The MusicBrainz API alone: what it serves about works and the artists they
+are credited to, under one pacer. Knows nothing about matching."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+import httpx2
+
+from ...config import MusicBrainzConfig
+from ..pacing import Pacer, RateLimit
+from ..source import WorkLookup, WorkSearch, WorkSource
+from .api import PAGE_SIZE, RATE_LIMIT, MusicBrainzApi, opened
+from .documents import parse_artist_names, parse_work_search, works_query
+
+__all__ = ["MusicBrainzLookup", "MusicBrainzSource", "Pacer", "RateLimit"]
+
+
+class MusicBrainzLookup(WorkLookup):
+    """An artist is looked up once per pass, because the works of a
+    collection share their composers."""
+
+    def __init__(self, api: MusicBrainzApi):
+        self._api = api
+        self._artist_names: dict[str, tuple[str, ...]] = {}
+
+    async def works_named(self, title: str) -> WorkSearch:
+        count, works = parse_work_search(
+            await self._api.search_works(works_query(title))
+        )
+        return WorkSearch(works=works, complete=count <= PAGE_SIZE)
+
+    async def artist_names(self, artist_id: str) -> tuple[str, ...]:
+        names = self._artist_names.get(artist_id)
+        if names is None:
+            names = parse_artist_names(await self._api.artist(artist_id))
+            self._artist_names[artist_id] = names
+        return names
+
+
+class MusicBrainzSource(WorkSource):
+    """Every pass goes through one pacer, so the address is paced as one."""
+
+    def __init__(
+        self,
+        config: MusicBrainzConfig,
+        *,
+        client: httpx2.AsyncClient | None = None,
+        rate_limit: RateLimit | None = None,
+        pacer: Pacer | None = None,
+    ):
+        self._config = config
+        self._client = client
+        self._pacer = pacer or Pacer(rate_limit or RATE_LIMIT)
+
+    @asynccontextmanager
+    async def opened(self) -> AsyncGenerator[WorkLookup]:
+        async with opened(self._config, self._client, self._pacer) as api:
+            yield MusicBrainzLookup(api)

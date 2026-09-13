@@ -1,0 +1,281 @@
+"""What is filed under each track's title, learned from a work source, kept
+between processes and laid over the tracklists.
+
+Two threads reach the cache: the learning pass records on a worker while the
+identify task overlays the cache on a thread of its own. There is no lock, so
+keep every update here to one attribute store.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from .. import journal
+from ..files import as_array, as_object, moment, read_json, write_json
+from ..journal import entries
+from ..thread import to_thread
+from .release import Release, Track
+from .source import WorkLookup, WorkSearch, WorkSource, WorkSourceUnavailable
+from .titles import normalize
+from .work import Work, WorkFacts
+
+# Moved when what is kept changes shape.
+_CACHE_VERSION = 1
+
+
+@dataclass(frozen=True)
+class _Learned:
+    """``facts`` is None where nothing is filed under the title."""
+
+    facts: WorkFacts | None
+    at: str
+    """ISO 8601, when it was learned."""
+
+
+def credit_of(release: Release, track: Track) -> str:
+    """Who the track is credited to: its own credit where Discogs lists one,
+    and the release's otherwise."""
+    return ", ".join(track.artists) if track.artists else release.artist
+
+
+def _key(credit: str, title: str) -> str:
+    return f"{normalize(credit)}\x1f{normalize(title)}"
+
+
+def _parse(raw: object) -> dict[str, _Learned]:
+    payload = as_object(raw)
+    if payload.get("version") != _CACHE_VERSION:
+        return {}
+    learned: dict[str, _Learned] = {}
+    for key, fields in as_object(payload.get("works")).items():
+        entry = as_object(fields)
+        facts: WorkFacts | None = None
+        if entry.get("found"):
+            facts = WorkFacts(
+                names=tuple(str(name) for name in as_array(entry.get("names"))),
+                unambiguous=bool(entry.get("unambiguous")),
+            )
+        learned[key] = _Learned(facts=facts, at=str(entry.get("at", "")))
+    return learned
+
+
+class WorkCache:
+    def __init__(self, path: Path):
+        self._path = path
+        self._unwritable = False
+        self._learned = _parse(read_json(path))
+
+    def facts(self, credit: str, title: str) -> WorkFacts | None:
+        learned = self._learned.get(_key(credit, title))
+        return None if learned is None else learned.facts
+
+    def learned_at(self, credit: str, title: str) -> datetime | None:
+        learned = self._learned.get(_key(credit, title))
+        return None if learned is None else moment(learned.at)
+
+    def record(
+        self, credit: str, title: str, facts: WorkFacts | None, *, at: datetime
+    ) -> None:
+        # A new dict stored once, because an overlay may be reading the old one.
+        self._learned = {
+            **self._learned,
+            _key(credit, title): _Learned(facts=facts, at=at.isoformat()),
+        }
+        self._save()
+
+    def _save(self) -> None:
+        serialized = {
+            "version": _CACHE_VERSION,
+            "works": {
+                key: {
+                    "found": learned.facts is not None,
+                    "names": list(learned.facts.names) if learned.facts else [],
+                    "unambiguous": bool(learned.facts and learned.facts.unambiguous),
+                    "at": learned.at,
+                }
+                for key, learned in self._learned.items()
+            },
+        }
+        try:
+            write_json(self._path, serialized)
+        except OSError as error:
+            if not self._unwritable:
+                journal.write(
+                    entries.WorkCacheUnwritable.of(error, path=str(self._path))
+                )
+            self._unwritable = True
+            return
+        if self._unwritable:
+            journal.write(entries.WorkCacheWritable(path=str(self._path)))
+            self._unwritable = False
+
+    def overlay(self, releases: Sequence[Release]) -> list[Release]:
+        overlaid_releases: list[Release] = []
+        for release in releases:
+            tracks = tuple(
+                replace(track, work=facts)
+                if track.work is None
+                and (facts := self.facts(credit_of(release, track), track.title))
+                is not None
+                else track
+                for track in release.tracks
+            )
+            overlaid_releases.append(
+                replace(release, tracks=tracks) if tracks != release.tracks else release
+            )
+        return overlaid_releases
+
+    def unlearned(
+        self, releases: Sequence[Release], *, now: datetime, ttl: timedelta
+    ) -> list[tuple[str, str]]:
+        """The credits and titles nothing was learned for within ``ttl``,
+        each once, in tracklist order."""
+        pending: dict[str, tuple[str, str]] = {}
+        for release in releases:
+            for track in release.tracks:
+                credit = credit_of(release, track)
+                key = _key(credit, track.title)
+                if key in pending:
+                    continue
+                learned_at = self.learned_at(credit, track.title)
+                if learned_at is None or now - learned_at > ttl:
+                    pending[key] = (credit, track.title)
+        return list(pending.values())
+
+
+async def facts_of(
+    title: str, credit: str, search: WorkSearch, lookup: WorkLookup
+) -> WorkFacts | None:
+    """What the works found under ``title`` say about a track credited to
+    ``credit``. None where none is filed under the title itself: a search
+    matches loosely, so a work is counted only where one of its names is the
+    title. The title is unambiguous only where the search was complete,
+    because a title with more works like it than a page holds is a common
+    one."""
+    filed = [work for work in search.works if _filed_under(work, title)]
+    if not filed:
+        return None
+    theirs = [work for work in filed if await _credited_to(work, credit, lookup)]
+    names = tuple(
+        dict.fromkeys(
+            name
+            for work in theirs
+            for name in work.names
+            if normalize(name) != normalize(title)
+        )
+    )
+    return WorkFacts(
+        names=names,
+        unambiguous=search.complete and bool(theirs) and len(theirs) == len(filed),
+    )
+
+
+def _filed_under(work: Work, title: str) -> bool:
+    return any(normalize(name) == normalize(title) for name in work.names)
+
+
+async def _credited_to(work: Work, credit: str, lookup: WorkLookup) -> bool:
+    parts = credit_parts(credit)
+    for work_credit in work.credits:
+        if _agrees(parts, work_credit.name):
+            return True
+        # The other names are one more request, asked for only where the
+        # filed name is in another script or another order.
+        if any(
+            _agrees(parts, name)
+            for name in await lookup.artist_names(work_credit.artist_id)
+        ):
+            return True
+    return False
+
+
+def credit_parts(credit: str) -> tuple[str, ...]:
+    """The artists a credit names, as Discogs joins them, normalized."""
+    return tuple(normalize(part) for part in credit.split(",") if normalize(part)) or (
+        normalize(credit),
+    )
+
+
+def _agrees(parts: tuple[str, ...], name: str) -> bool:
+    """A filed name agrees with a credit where it is one of the artists the
+    credit names, whole. Containment would let a surname filed as an alias
+    stand for every namesake."""
+    return normalize(name) in parts
+
+
+@dataclass(frozen=True)
+class Learned:
+    """What a pass did: how many titles it learned, and whether the source
+    stopped it before the rest."""
+
+    count: int = 0
+    stopped: bool = False
+
+
+class WorkLearning:
+    """The pass that fills the cache from the source, and the overlay the
+    cache lays over the tracklists. A pass records each answer as it comes,
+    so one that stops leaves the rest to the next."""
+
+    def __init__(
+        self,
+        cache: WorkCache,
+        source: WorkSource,
+        *,
+        ttl: timedelta,
+        wall_clock: Callable[[], datetime],
+    ):
+        self._cache = cache
+        self._source = source
+        self._ttl = ttl
+        self._wall_clock = wall_clock
+
+    def overlay(self, releases: Sequence[Release]) -> list[Release]:
+        return self._cache.overlay(releases)
+
+    async def learn(self, releases: Sequence[Release]) -> Learned:
+        """Never raises. A title that fails on its own is skipped this pass
+        and journaled, so one odd title never stops the rest. The source
+        refusing past what can be waited out ends the pass, since every
+        title after it would be refused too."""
+        pending = self._cache.unlearned(releases, now=self._wall_clock(), ttl=self._ttl)
+        if not pending:
+            return Learned()
+        learned = 0
+        stopped = False
+        try:
+            async with self._source.opened() as lookup:
+                for credit, title in pending:
+                    if await self._learn_title(credit, title, lookup):
+                        learned += 1
+        except Exception as error:
+            journal.write(entries.WorksLearnFailed.of(error))
+            stopped = True
+        if learned:
+            journal.write(entries.WorksLearned(tracks=learned))
+        return Learned(count=learned, stopped=stopped)
+
+    async def _learn_title(self, credit: str, title: str, lookup: WorkLookup) -> bool:
+        try:
+            facts = await facts_of(
+                title, credit, await lookup.works_named(title), lookup
+            )
+        except WorkSourceUnavailable:
+            raise
+        except Exception as error:
+            journal.write(entries.WorkLearnFailed.of(error, credit=credit, title=title))
+            return False
+        await to_thread(self._cache.record, credit, title, facts, at=self._wall_clock())
+        journal.write(
+            entries.WorkLearned(
+                credit=credit,
+                title=title,
+                found=facts is not None,
+                unambiguous=facts is not None and facts.unambiguous,
+                names=facts.names if facts is not None else (),
+            )
+        )
+        return True
