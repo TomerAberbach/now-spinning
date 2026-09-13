@@ -6,6 +6,7 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from enum import StrEnum
 
 _QUOTE_FORMS = str.maketrans(
     {
@@ -84,6 +85,11 @@ _MEDLEY_SEPARATOR_RE = re.compile(r"\s+/\s+")
 # Below this a medley part is an "I" or a "Pt" from a title split where it
 # shouldn't have been.
 _MEDLEY_PART_MIN = 3
+# A qualifier with fewer words is what a dash or parentheses set off ("Live",
+# "Radio Edit"), and a track named for one ("Reprise") must not match it. One
+# with this many is as likely the piece's own name, which a soundtrack lists
+# as the track ("Main Theme - Nausicaä Of The Valley Of The Wind").
+_QUALIFIER_TITLE_MIN_WORDS = 3
 _SOURCE_WORK_RE = re.compile(
     r"^from\s+(?:the\s+(?:film|movie|motion picture)\s+)?(.+)$"
 )
@@ -148,6 +154,33 @@ class Title:
             *self._without_parentheses(),
         )
 
+    def searches(self) -> tuple[TitleSearch, ...]:
+        """The forms the title is searched by, the earlier preferred where
+        two score alike. The title as given comes first. Without its
+        qualifier comes next, because the base is what the identifier gave
+        less what it set off ("Overture - The Phantom Of The Opera" names the
+        overture). A qualifier long enough to be a title of its own comes
+        last, scored against a track's ``unqualified_text`` alone, since two
+        titles sharing a qualifier share nothing."""
+        searches = [TitleSearch(TitleForm.AS_GIVEN, self, self.queries())]
+        unqualified = self.unqualified()
+        if unqualified is not None:
+            searches.append(
+                TitleSearch(TitleForm.UNQUALIFIED, unqualified, unqualified.queries())
+            )
+        named = tuple(
+            qualifier
+            for qualifier in self.qualifiers
+            if len(qualifier.split()) >= _QUALIFIER_TITLE_MIN_WORDS
+        )
+        if named:
+            searches.append(TitleSearch(TitleForm.QUALIFIER, self, named))
+        return tuple(searches)
+
+    @property
+    def unqualified_text(self) -> str:
+        return self.text if self.base is None else self.base
+
     def _without_parentheses(self) -> tuple[str, ...]:
         return () if self.unparenthesized is None else (self.unparenthesized,)
 
@@ -171,13 +204,6 @@ class Title:
         return (*self.undivided(), *self.medley_parts)
 
 
-def title_similarity(
-    queries: tuple[str, ...], title: Title, *, at_least: float = 0.0
-) -> float:
-    """``at_least`` is the bar below which the exact figure is not needed."""
-    return best_ratio(queries, title.variants(), at_least=at_least)
-
-
 def medley_split(text: str) -> tuple[str, ...]:
     """The parts of a medley, in order, and nothing where the title is one
     piece. A slash inside parentheses separates qualifiers ("Japanese
@@ -187,28 +213,59 @@ def medley_split(text: str) -> tuple[str, ...]:
     return tuple(parts) if len(parts) >= 2 else ()
 
 
-def matched_by_medley_part(query: Title, title: Title, similarity: float) -> int | None:
-    """Where ``similarity`` was reached only because one side is a medley
-    and the other one of its parts, which part, counted from the medley's
-    start. Every other string the grammar derives names the same recording
-    under another spelling, but a medley is a longer recording containing
-    the track, so its length is not the track's, and a part after the first
-    starts some way into it."""
-    if not query.medley_parts and not title.medley_parts:
+class TitleForm(StrEnum):
+    """The forms an identification's title is searched by. Each after the
+    first is derived from the title, and admits more than the title did."""
+
+    AS_GIVEN = "as_given"
+    UNQUALIFIED = "unqualified"
+    QUALIFIER = "qualifier"
+
+
+@dataclass(frozen=True)
+class TitleSearch:
+    """One form of an identification's title, with the strings it scores
+    computed once for every track it is scored against."""
+
+    form: TitleForm
+    title: Title
+    queries: tuple[str, ...]
+
+    def similarity(self, track: Title, *, at_least: float = 0.0) -> float:
+        """``at_least`` is the bar below which the exact figure is not
+        needed."""
+        candidates = (
+            (track.unqualified_text,)
+            if self.form is TitleForm.QUALIFIER
+            else track.variants()
+        )
+        return best_ratio(self.queries, candidates, at_least=at_least)
+
+    def medley_part(self, track: Title, similarity: float) -> int | None:
+        """Where ``similarity`` was reached only because one side is a
+        medley and the other one of its parts, which part, counted from the
+        medley's start. Every other string the grammar derives names the
+        same recording under another spelling, but a medley is a longer
+        recording containing the track, so its length is not the track's,
+        and a part after the first starts some way into it."""
+        if self.form is TitleForm.QUALIFIER:
+            return None
+        query = self.title
+        if not query.medley_parts and not track.medley_parts:
+            return None
+        if (
+            best_ratio(query.undivided(), track.undivided(), at_least=similarity)
+            >= similarity
+        ):
+            return None
+        for medley, other in ((query, track.variants()), (track, self.queries)):
+            for part in medley.medley_parts:
+                if best_ratio((part,), other, at_least=similarity) >= similarity:
+                    return medley_split(medley.text).index(part)
         return None
-    if (
-        best_ratio(query.undivided(), title.undivided(), at_least=similarity)
-        >= similarity
-    ):
-        return None
-    for medley, other in ((query, title.variants()), (title, query.queries())):
-        for part in medley.medley_parts:
-            if best_ratio((part,), other, at_least=similarity) >= similarity:
-                return medley_split(medley.text).index(part)
-    return None
 
 
 def similar_titles(a: str, b: str) -> float:
     """Both sides are published titles, so both are scored as tracks rather
     than one as an identification."""
-    return title_similarity(Title.parse(a).variants(), Title.parse(b))
+    return best_ratio(Title.parse(a).variants(), Title.parse(b).variants())

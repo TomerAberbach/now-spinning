@@ -81,3 +81,31 @@ def test_an_optional_field_the_writer_left_off_parses_as_none(tmp_path: Path) ->
             gap="spurious", advanced=False, ask=None, offset_ms=1000, duration_ms=None
         )
     ]
+
+
+def test_a_dropped_qualifier_flag_reads_as_the_title_form(tmp_path: Path) -> None:
+    path = a_file(
+        tmp_path / "s.jsonl",
+        {
+            "seq": 1,
+            "t": 0.5,
+            "kind": "identify.below_min_confidence",
+            "artist": "A",
+            "title": "T",
+            "confidence": 30.0,
+            "min_confidence": 50.0,
+            "in_collection": True,
+            "dropped_qualifier": True,
+        },
+    )
+
+    assert [line.entry for line in lines(path)] == [
+        entries.IdentifyBelowMinConfidence(
+            artist="A",
+            title="T",
+            confidence=30.0,
+            min_confidence=50.0,
+            in_collection=True,
+            title_form="unqualified",
+        )
+    ]

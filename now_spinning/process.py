@@ -4,7 +4,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from types import TracebackType
 from typing import Self, TypeVar
 
@@ -21,6 +21,7 @@ from .analyze.turntable import SignalTurntable, Turntable
 from .audio import Pcm
 from .audio.levels import band_rms_dbfs
 from .audio.source import AudioSource, AudioStalledError
+from .clock import utc_now
 from .collection.collection import Collection
 from .config import Config
 from .generation import SessionGeneration
@@ -29,10 +30,6 @@ from .journal import entries
 from .playback import EventOutlet
 
 _T = TypeVar("_T")
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 @dataclass(frozen=True)

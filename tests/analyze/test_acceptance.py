@@ -1,10 +1,13 @@
 from dataclasses import replace
 
+import pytest
+
 from now_spinning.analyze.acceptance import Accepted, NotInCollection, accept
 from now_spinning.analyze.identify_scheduler import Identified
 from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track
+from now_spinning.collection.titles import TitleForm
 from now_spinning.config import Config
 from now_spinning.identify.identification import Identification
 
@@ -194,13 +197,16 @@ def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() 
     )
 
 
-def test_a_dropped_qualifier_match_must_clear_the_full_bar() -> None:
+@pytest.mark.parametrize("title_form", [TitleForm.UNQUALIFIED, TitleForm.QUALIFIER])
+def test_a_match_on_a_derived_title_must_clear_the_full_bar(
+    title_form: TitleForm,
+) -> None:
     relaxed_readings = Readings(
         Reading(
             release=RELEASE,
             track=RELEASE.tracks[0],
             similarity=1.0,
-            dropped_qualifier=True,
+            title_form=title_form,
         ),
     )
 

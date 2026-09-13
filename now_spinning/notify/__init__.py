@@ -1,0 +1,77 @@
+"""The dispatcher a process hands its events to, built from its config: the
+sinks whose sections are on, and the enricher over the fact finder and the
+recommender the config asks for. A disabled feature is absent rather than
+present and silent, so nothing downstream holds an ``if disabled`` branch."""
+
+from __future__ import annotations
+
+from ..collection.collection import Collection
+from ..collection.geocode import NominatimGeocoder
+from ..collection.places import Place, PlaceCache
+from ..collection.source import ContactSource
+from ..config import Config
+from .endings import EndingEnricher
+from .fact_finder import CollectionFactFinder, FactFinder, PlaceLocator
+from .history import HistorySink
+from .recommender import HistoryRecommender, Recommender
+from .sinks import EventDispatcher, EventSink
+from .webhook import WebhookSink
+
+
+def build_dispatcher(
+    config: Config, collection: Collection, contact_source: ContactSource
+) -> EventDispatcher:
+    return EventDispatcher(
+        _sinks(config),
+        enricher=EndingEnricher(
+            fact_finder=_fact_finder(config, collection, contact_source),
+            recommender=_recommender(config, collection),
+            history_dir=config.history.dir if config.history.enabled else None,
+        ),
+    )
+
+
+def _sinks(config: Config) -> list[EventSink]:
+    sinks: list[EventSink] = []
+    if config.webhook.enabled:
+        sinks.append(WebhookSink(config.webhook))
+    if config.history.enabled:
+        sinks.append(HistorySink(config.history))
+    if config.eink.enabled:
+        from .eink import EinkSink
+
+        sinks.append(EinkSink(config.eink))
+    return sinks
+
+
+def _recommender(config: Config, collection: Collection) -> Recommender | None:
+    if not config.recommend.enabled:
+        return None
+    # The history is on wherever recommending is: Config refuses the other
+    # combination, so the recommender reads and writes it unconditionally.
+    return HistoryRecommender(
+        config.recommend, collection, history_dir=config.history.dir
+    )
+
+
+def _fact_finder(
+    config: Config, collection: Collection, contact_source: ContactSource
+) -> FactFinder | None:
+    if not config.facts.enabled:
+        return None
+    location = config.facts.location
+    locator = (
+        None
+        if location is None
+        else PlaceLocator(
+            Place(*location),
+            PlaceCache.read(config.facts.places_cache),
+            contact_source=contact_source,
+            geocoder=NominatimGeocoder(),
+        )
+    )
+    return CollectionFactFinder(
+        collection,
+        locator=locator,
+        history_dir=config.history.dir if config.history.enabled else None,
+    )

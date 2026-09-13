@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Hashable
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..clock import utc_now
 from .entries import Elapsed, Entry
 from .segments import JournalSegmenter, NamedRelease
 from .writer import JournalFile
@@ -50,7 +51,7 @@ def start(
     config: dict[str, Any],
     wav: str | None = None,
     clock: Callable[[], float] = time.monotonic,
-    wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    wall_clock: Callable[[], datetime] = utc_now,
 ) -> None:
     global _segmenter
     configure(clock=clock)

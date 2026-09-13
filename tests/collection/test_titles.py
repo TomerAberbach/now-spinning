@@ -7,11 +7,11 @@ import pytest
 
 from now_spinning.collection.titles import (
     Title,
+    TitleForm,
+    TitleSearch,
     best_ratio,
-    matched_by_medley_part,
     normalize,
     parsed_title,
-    title_similarity,
 )
 
 _WORDS = (
@@ -30,6 +30,8 @@ def _title(rng: random.Random) -> str:
         text = f"{text} ({rng.choice(_WORDS)} {rng.choice(_WORDS)})"
     elif shape < 0.3:
         text = f"{text} - {rng.choice(_WORDS)}"
+    elif shape < 0.35:
+        text = f"{text} - {' '.join(rng.choice(_WORDS) for _ in range(3))}"
     elif shape < 0.4:
         text = f"{text} / {rng.choice(_WORDS)} {rng.choice(_WORDS)}"
     elif shape < 0.45:
@@ -37,11 +39,16 @@ def _title(rng: random.Random) -> str:
     return text.upper() if rng.random() < 0.1 else text
 
 
-def _every_pair(queries: tuple[str, ...], title: Title) -> float:
+def _every_pair(search: TitleSearch, title: Title) -> float:
+    candidates = (
+        (title.unqualified_text,)
+        if search.form is TitleForm.QUALIFIER
+        else title.variants()
+    )
     return max(
         0.0 if not q or not v else SequenceMatcher(None, q, v).ratio()
-        for q in queries
-        for v in title.variants()
+        for q in search.queries
+        for v in candidates
     )
 
 
@@ -49,18 +56,27 @@ def _every_pair(queries: tuple[str, ...], title: Title) -> float:
 def test_the_bounded_scorer_agrees_with_scoring_every_pair(seed: int) -> None:
     rng = random.Random(seed)
     titles = [parsed_title(_title(rng)) for _ in range(60)]
-    query = Title.parse(_title(rng))
-    queries = query.queries() if rng.random() < 0.7 else query.variants()
+    searches = Title.parse(_title(rng)).searches()
     at_least = rng.choice((0.0, 0.3, 0.6, 0.75, 0.9, 1.0))
 
-    for title in titles:
-        expected = _every_pair(queries, title)
-        bounded = title_similarity(queries, title, at_least=at_least)
-        if expected >= at_least:
-            assert bounded == expected
-        else:
-            assert bounded < at_least
-        assert title_similarity(queries, title) == expected
+    for search in searches:
+        for title in titles:
+            expected = _every_pair(search, title)
+            bounded = search.similarity(title, at_least=at_least)
+            if expected >= at_least:
+                assert bounded == expected
+            else:
+                assert bounded < at_least
+            assert search.similarity(title) == expected
+
+
+def test_a_title_is_searched_as_given_then_unqualified_then_by_its_qualifier() -> None:
+    forms = [
+        s.form for s in Title.parse("Overture - The Phantom Of The Opera").searches()
+    ]
+
+    assert forms == [TitleForm.AS_GIVEN, TitleForm.UNQUALIFIED, TitleForm.QUALIFIER]
+    assert [s.form for s in Title.parse("Money").searches()] == [TitleForm.AS_GIVEN]
 
 
 def test_a_pair_bounded_at_the_bar_is_still_scored() -> None:
@@ -105,7 +121,7 @@ def test_normalization_is_the_same_answer_each_time() -> None:
 def test_a_match_between_a_medley_and_its_part_is_flagged(
     query: str, listed: str, expected: int | None
 ) -> None:
-    query_title, listed_title = Title.parse(query), Title.parse(listed)
-    similarity = title_similarity(query_title.queries(), listed_title)
+    search, listed_title = Title.parse(query).searches()[0], Title.parse(listed)
+    similarity = search.similarity(listed_title)
 
-    assert matched_by_medley_part(query_title, listed_title, similarity) is expected
+    assert search.medley_part(listed_title, similarity) is expected

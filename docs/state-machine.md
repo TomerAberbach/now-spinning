@@ -262,8 +262,16 @@ Identification itself ("identify once per track, then track locally"):
 - A match's confidence must reach `min_confidence`, or
   `min_confidence_in_collection` when it fuzzy-matches a release in the Discogs
   collection (owning the record is a strong prior). Featured-artist credit lists
-  match the primary credit, and a trailing title qualifier ("Song (Intro)",
-  "Song - Live") ties its base title, resolved by artist agreement, then
+  match the primary credit. A title is searched by each of its forms, and the
+  form scoring highest answers, the earlier of two that tie: as given, then
+  without its trailing qualifier ("Song (Intro)", "Song - Live" match "Song"),
+  then a qualifier of three words or more as a title of its own ("Main Theme -
+  Nausicaä Of The Valley Of The Wind" matches the track named for the work). The
+  order matters where forms tie at an exact match, and the score where they do
+  not: "Overture - The Phantom Of The Opera" as given fuzzy-matches the title
+  track, and its base names the overture exactly. A match on a derived form must
+  clear the full `min_confidence`, since each admits more than the title did.
+  Readings that tie on title are resolved by artist agreement, then
   identifier-vs-Discogs duration closeness where every reading publishes one and
   the closest agrees within 20 s, then agreement with the playhead, then the
   earliest position across the whole collection. A duration ranks only what was

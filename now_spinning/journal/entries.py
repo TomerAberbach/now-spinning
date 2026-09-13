@@ -584,7 +584,18 @@ class IdentifyBelowMinConfidence(Entry):
     confidence: float
     min_confidence: float
     in_collection: bool
-    dropped_qualifier: bool = False
+    # The form of the title that found the reading: as_given, unqualified or
+    # qualifier. A form derived from the title must clear the full bar.
+    title_form: str = "as_given"
+
+    @classmethod
+    def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
+        if "dropped_qualifier" not in raw:
+            return raw
+        upgraded = dict(raw)
+        dropped_qualifier = upgraded.pop("dropped_qualifier")
+        upgraded["title_form"] = "unqualified" if dropped_qualifier else "as_given"
+        return upgraded
 
     def message(self) -> str:
         return (
@@ -594,9 +605,7 @@ class IdentifyBelowMinConfidence(Entry):
                 confidence=self.confidence,
                 min_confidence=self.min_confidence,
                 in_collection=self.in_collection,
-                dropped_qualifier=self.dropped_qualifier
-                if self.dropped_qualifier
-                else None,
+                title_form=self.title_form if self.title_form != "as_given" else None,
             )
         )
 

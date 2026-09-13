@@ -3,9 +3,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 
 from .. import journal, thread
+from ..clock import utc_now
 from ..config import HistoryConfig
 from ..history import listens, playbacks
 from ..history.listens import Identity, Listen
@@ -228,10 +229,6 @@ def _anchor(event: TrackIdentified) -> datetime:
     return event.now_playing.started_at(event.occurred_at)
 
 
-def _utc_now() -> datetime:
-    return datetime.now(UTC)
-
-
 class HistorySink(EventSink):
     """``wall_clock`` stamps the shutdown, the one moment the sink writes
     down that no event carries: the track and the side still playing end
@@ -239,7 +236,7 @@ class HistorySink(EventSink):
     then."""
 
     def __init__(
-        self, config: HistoryConfig, *, wall_clock: Callable[[], datetime] = _utc_now
+        self, config: HistoryConfig, *, wall_clock: Callable[[], datetime] = utc_now
     ):
         self._dir = config.dir
         self._ledger = HistoryLedger()

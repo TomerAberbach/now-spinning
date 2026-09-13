@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from .. import journal
 from ..collection.collection import Reading, Readings
+from ..collection.titles import TitleForm
 from ..config import IdentifyConfig
 from ..identify.identification import Identification
 from ..journal import entries
@@ -63,13 +64,16 @@ def _meets_min_confidence(
     identify_config: IdentifyConfig,
 ) -> bool:
     in_collection = readings is not None
-    # Dropping the qualifier lets a truncated tracklist reading, but it also
-    # matches any recording whose title ends in one against the plain title,
-    # so owning the record buys such a reading nothing.
-    dropped_qualifier = readings is not None and readings.likeliest.dropped_qualifier
+    # A form derived from the title admits more than the title did: without
+    # its qualifier, any recording whose title ends in one matches the plain
+    # title, and a qualifier scored as a title matches a plain track named
+    # the same on any record. Owning the record buys such a reading nothing.
+    title_form = (
+        TitleForm.AS_GIVEN if readings is None else readings.likeliest.title_form
+    )
     min_confidence = (
         identify_config.min_confidence
-        if dropped_qualifier or not in_collection
+        if title_form is not TitleForm.AS_GIVEN or not in_collection
         else identify_config.min_confidence_in_collection
     )
     confidence = _confidence_below(identification, min_confidence)
@@ -82,7 +86,7 @@ def _meets_min_confidence(
             confidence=confidence,
             min_confidence=min_confidence,
             in_collection=in_collection,
-            dropped_qualifier=dropped_qualifier,
+            title_form=title_form,
         )
     )
     return False

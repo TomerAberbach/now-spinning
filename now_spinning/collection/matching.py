@@ -2,17 +2,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from .release import Release, Track, TrackRef
-from .titles import (
-    Title,
-    matched_by_medley_part,
-    normalize,
-    parsed_title,
-    ratio,
-    title_similarity,
-)
+from .titles import Title, TitleForm, TitleSearch, normalize, parsed_title, ratio
 
 
 @dataclass(frozen=True)
@@ -28,8 +21,8 @@ class Query:
 @dataclass(frozen=True)
 class Reading:
     """``similarity`` is the titles' agreement, which admits a match, and
-    ``artist_similarity`` the credits', which ranks one. ``dropped_qualifier``
-    marks a match found only once the query's trailing qualifier was dropped.
+    ``artist_similarity`` the credits', which ranks one. ``title_form`` is
+    the form of the identification's title that found the track.
     ``medley_part`` is set where one side is a medley and the other one of
     its parts, which are different recordings: which part, counted from the
     medley's start."""
@@ -38,7 +31,7 @@ class Reading:
     track: Track
     similarity: float
     artist_similarity: float = 0.0
-    dropped_qualifier: bool = False
+    title_form: TitleForm = TitleForm.AS_GIVEN
     medley_part: int | None = None
 
 
@@ -97,30 +90,22 @@ def find(
     """One reading per release, likeliest first. Title similarity admits a
     track, then artist agreement, duration agreement, ``preferred_track_ref``
     and tracklist position rank it. Empty where nothing clears ``threshold``.
-    The query's trailing qualifier is dropped only after the full title matched
-    nothing.
+    The title is searched by each of its forms, and the form scoring highest
+    answers, the earlier of two that tie: the title as given fuzzy-matches a
+    track named for its qualifier alone, and its base names the track
+    exactly.
     """
     artist_q = normalize(query.artist)
-    title = Title.parse(query.title)
-    best_readings = _best(
-        releases, title, artist_q, query, threshold, preferred_track_ref
-    )
-    if best_readings:
-        return best_readings
-    unqualified = title.unqualified()
-    if unqualified is None:
-        return ()
-    relaxed_readings = _best(
-        releases,
-        unqualified,
-        artist_q,
-        query,
-        threshold,
-        preferred_track_ref,
-    )
-    return tuple(
-        replace(reading, dropped_qualifier=True) for reading in relaxed_readings
-    )
+    best_readings: tuple[Reading, ...] = ()
+    for search in Title.parse(query.title).searches():
+        bar = threshold if not best_readings else best_readings[0].similarity
+        readings = _best(releases, search, artist_q, query, bar, preferred_track_ref)
+        if readings and (
+            not best_readings
+            or readings[0].similarity > best_readings[0].similarity + _TIE
+        ):
+            best_readings = readings
+    return best_readings
 
 
 # Readings within this of the best similarity tie with it.
@@ -129,7 +114,7 @@ _TIE = 1e-6
 
 def _best(
     releases: Sequence[Release],
-    title: Title,
+    search: TitleSearch,
     artist_q: str,
     query: Query,
     threshold: float,
@@ -145,7 +130,7 @@ def _best(
         for track in release.tracks:
             bar = max(threshold, best_score) - _TIE
             track_title = parsed_title(track.title)
-            similarity = title_similarity(title.queries(), track_title, at_least=bar)
+            similarity = search.similarity(track_title, at_least=bar)
             if similarity < bar:
                 continue
             if release_sim is None:
@@ -157,7 +142,8 @@ def _best(
                     track=track,
                     similarity=similarity,
                     artist_similarity=_credit_similarity(artist_q, track, release_sim),
-                    medley_part=matched_by_medley_part(title, track_title, similarity),
+                    title_form=search.form,
+                    medley_part=search.medley_part(track_title, similarity),
                 )
             )
     if best_score < threshold:

@@ -1,10 +1,9 @@
-from datetime import UTC, datetime
-
 import pytest
 
 from now_spinning.analyze.playback_reporter import PlaybackReporter
 from now_spinning.analyze.playhead import Playhead
 from now_spinning.analyze.turntable import TurntableState, TurntableTransition
+from now_spinning.clock import utc_now
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
@@ -54,9 +53,7 @@ async def reporting_from(
             IDENTIFICATION,
             now=0.0,
         )
-    playback_reporter = PlaybackReporter(
-        event_dispatcher, playhead, wall_clock=lambda: datetime.now(UTC)
-    )
+    playback_reporter = PlaybackReporter(event_dispatcher, playhead, wall_clock=utc_now)
     await playback_reporter.report(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
@@ -165,9 +162,7 @@ async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> No
         IDENTIFICATION,
         now=0.0,
     )
-    playback_reporter = PlaybackReporter(
-        event_dispatcher, playhead, wall_clock=lambda: datetime.now(UTC)
-    )
+    playback_reporter = PlaybackReporter(event_dispatcher, playhead, wall_clock=utc_now)
     await playback_reporter.report(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
@@ -267,9 +262,7 @@ async def test_a_snapshot_of_an_unsettled_playhead_says_so() -> None:
         IDENTIFICATION,
         now=0.0,
     )
-    playback_reporter = PlaybackReporter(
-        event_dispatcher, playhead, wall_clock=lambda: datetime.now(UTC)
-    )
+    playback_reporter = PlaybackReporter(event_dispatcher, playhead, wall_clock=utc_now)
 
     await playback_reporter.report_now_playing(10.0)
 
@@ -289,9 +282,7 @@ async def test_an_ending_says_whether_the_record_was_settled() -> None:
         IDENTIFICATION,
         now=0.0,
     )
-    playback_reporter = PlaybackReporter(
-        event_dispatcher, playhead, wall_clock=lambda: datetime.now(UTC)
-    )
+    playback_reporter = PlaybackReporter(event_dispatcher, playhead, wall_clock=utc_now)
     await playback_reporter.report(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )

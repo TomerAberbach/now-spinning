@@ -3,10 +3,11 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..clock import utc_now
 from . import entries
 from .writer import JournalFile
 
@@ -135,7 +136,7 @@ class JournalSegmenter:
         version: str,
         config: dict[str, Any],
         wav: str | None = None,
-        wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        wall_clock: Callable[[], datetime] = utc_now,
     ):
         self._journal = journal
         self._directory = directory

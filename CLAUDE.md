@@ -41,7 +41,8 @@ for the one dependency worth typing by hand (`sounddevice`).
 
 ```
 now_spinning/
-  __main__.py        # CLI entry: load config, wire components, signals
+  __main__.py        # CLI entry: load config, call each package's builder,
+                     # signals, and the order things are entered in
   args.py            # parse_args and the Args it answers with: a Run over
                      # a LiveRun or ReplayRun source, or a Command (init,
                      # service-unit, durations-report). The command line
@@ -56,6 +57,9 @@ now_spinning/
                      # and the replay drive the one wiring rather than copies
                      # of it. Process steps the album session on the audio's
                      # cadence and contains none of the analysis itself
+  clock.py           # utc_now: the wall clock, read here alone. Everything
+                     # taking a wall_clock defaults to it, and a replay
+                     # passes its own clock at each. Imports nothing of ours
   thread.py          # to_thread: blocking work, off the loop, on daemon threads.
                      # Where it runs is this module's decision, not its
                      # callers': on_the_calling_thread() is the one override
@@ -105,7 +109,9 @@ now_spinning/
                      # either, because it is the vocabulary they agree on —
                      # analyze/ produces these and notify/ consumes them, and
                      # it imports nothing of ours so both can depend on it
-  audio/             # source.py (the AudioSource ABC and the ring buffer),
+  audio/             # __init__.py (Pcm, and replay_source/live_source: the
+                     # source a run reads, with the hardware imports inside),
+                     # source.py (the AudioSource ABC and the ring buffer),
                      # device.py (DeviceAudioSource: live capture), levels
                      # (in-band dBFS + noise floor), clips, wav.py
                      # (WavAudioSource: WAV replay, and WavWriter: --wav, live
@@ -114,8 +120,14 @@ now_spinning/
                      #   all any layer above knows about identifying a clip. ACRCloud
                      #   is named nowhere else
                      # + acrcloud.py: HMAC-signed multipart identify request (no SDK),
-                     #   the one Identifier, built in __main__
-  collection/        # collection.py (the Collection ABC every caller depends on,
+                     #   the one Identifier
+                     # + __init__.py: build_identifier, the one place that
+                     #   constructs it, from the identify section and the secrets
+  collection/        # __init__.py (build_collection: the LiveCollection a
+                     #   process reads and the source it was fetched from, and
+                     #   fetch_published: the fetched view the durations report
+                     #   reads, both from the discogs section and the secrets)
+                     # + collection.py (the Collection ABC every caller depends on,
                      #   and InMemoryCollection: a list of releases and nothing
                      #   else)
                      # + matching.py (Query: what the collection is asked
@@ -240,7 +252,10 @@ now_spinning/
                      # recommend.py read it. The format is the package's
                      # business, and a caller receives neither a line nor a
                      # file
-  notify/            # sinks.py (the EventSink ABC, with the stop deadline in
+  notify/            # __init__.py (build_dispatcher: the sinks whose sections
+                     #   are on, and the enricher over the fact finder and the
+                     #   recommender the config asks for)
+                     # + sinks.py (the EventSink ABC, with the stop deadline in
                      #   its contract, and the EventDispatcher: fan-out in
                      #   order, isolating failures, leaving out a sink whose
                      #   start raised, and filling an ending in on a task while
@@ -389,15 +404,15 @@ docs/                # everything readme.md's "Docs" section links out to:
 - **Only a section's `enabled` turns an optional feature off, and it defaults
   off.** A setting left unset is a default, never a disabled feature, so an
   enabled `[webhook]` must contain a `url`. A disabled feature is **absent, not
-  present and silent**: `__main__` builds neither `WebhookSink` nor `EinkSink`
-  unless its section is on. So nothing downstream contains an `if disabled`
-  branch, and a journal records nothing about a feature nobody asked for.
-  Defaulting off keeps a feature from running on settings nobody wrote down, and
-  makes `templates/config.toml` the recommendation of what to turn on rather
-  than a copy of the defaults. `now-spinning init` writes it, so a fresh Pi
-  still comes up with the journal, webhook, and panel on. Options within a
-  section use a different idiom: a bool (`grayscale`, `levels`) or a zero that
-  means off (`min_progress_refresh_s`).
+  present and silent**: `notify.build_dispatcher` builds neither `WebhookSink`
+  nor `EinkSink` unless its section is on. So nothing downstream contains an
+  `if disabled` branch, and a journal records nothing about a feature nobody
+  asked for. Defaulting off keeps a feature from running on settings nobody
+  wrote down, and makes `templates/config.toml` the recommendation of what to
+  turn on rather than a copy of the defaults. `now-spinning init` writes it, so
+  a fresh Pi still comes up with the journal, webhook, and panel on. Options
+  within a section use a different idiom: a bool (`grayscale`, `levels`) or a
+  zero that means off (`min_progress_refresh_s`).
 - **A journal is read with `scripts/journal`, and a matching change is checked
   with `scripts/rematch.py`.** The first pulls the newest journal off the Pi and
   prints it as a timeline with the level trace dropped and the identify
@@ -589,14 +604,15 @@ docs/                # everything readme.md's "Docs" section links out to:
   rather than failing.
 - **Event sinks are the plugin point** (`notify/sinks.py`): anything reacting to
   playback events (the log, the webhook, a now-playing panel) implements the
-  `EventSink` ABC and joins the `EventDispatcher` list in `__main__.py`, which
-  enters the dispatcher on its own exit stack. `start`, `stop` and `handle` are
-  coroutines awaited on the analysis loop, so `handle()` must not block it.
-  `start` and `stop` default to doing nothing, so a sink owning no task, device
-  or connection implements `handle` alone. `start` raises where the sink cannot
-  be opened, and the dispatcher then delivers nothing to it. `stop` takes the
-  deadline in its signature, and the dispatcher stops every opened sink together
-  under one budget. Slow I/O must run on a task or thread the sink owns (see
+  `EventSink` ABC and joins the `EventDispatcher` list in
+  `notify.build_dispatcher`, and `__main__` enters the dispatcher on its own
+  exit stack. `start`, `stop` and `handle` are coroutines awaited on the
+  analysis loop, so `handle()` must not block it. `start` and `stop` default to
+  doing nothing, so a sink owning no task, device or connection implements
+  `handle` alone. `start` raises where the sink cannot be opened, and the
+  dispatcher then delivers nothing to it. `stop` takes the deadline in its
+  signature, and the dispatcher stops every opened sink together under one
+  budget. Slow I/O must run on a task or thread the sink owns (see
   `WebhookSink`). The dispatcher isolates sink failures and keeps the events in
   order: an ending worth a fact or a suggestion is filled in on a task
   (`notify/endings.py`) and whatever follows waits behind it, so the analysis
@@ -809,30 +825,30 @@ docs/                # everything readme.md's "Docs" section links out to:
   it** (`collection/collection.py`). `Collection` is an ABC over two
   implementations: `InMemoryCollection`, a list of releases and nothing else,
   and `LiveCollection` (`collection/live.py`), what a running process reads.
-  `__main__` is the only place that knows which is which, so `AlbumSession`
-  takes one collection rather than a collection, a duration cache and a fetcher,
-  and nothing downstream carries an `is None` branch. The fetch and the observed
-  durations are one class rather than collections wrapped around each other,
-  because three things about their order had to be got right and none of them
-  was visible from a call site. `LiveCollection` holds the fetched view, the
-  overlaid view built from it, and the generation that ties them together.
-  **Nothing outside an implementation replaces `releases`**; a collection whose
-  membership changed says so by moving `generation`, which is what an unmatched
-  identification waits on. **The overlay is inside matching, not applied to the
-  match**, because `_break_tie` ranks by how close a track's duration sits to
-  the identifier's recording length, so patching a match afterwards silently
-  picks a different track. **The overlay is rebuilt when the fetch replaces the
-  list and at no other time**, so an observation reaches the tracklists at the
-  next fetch pass rather than mid-side, where a duration measured under the
-  record now playing would arm `near_track_end`, `at_end_of_side` and the
-  overrun check beneath it. And **what is written back to the collection cache
-  is the fetched view**, never the overlaid one; a measured duration cached
-  there returns on the next startup looking like one Discogs published, and the
-  report whose job is spotting that disagreement calls it agreement.
-  `build_report` takes an `AsPublished` — a type only a Discogs fetch produces —
-  so it cannot be handed the overlaid view. A replay is given no
-  `ReleaseSource`, because it is offline and its collection is whatever the
-  example fixed.
+  `collection.build_collection` is the only place that knows which is which, so
+  `AlbumSession` takes one collection rather than a collection, a duration cache
+  and a fetcher, and nothing downstream carries an `is None` branch. The fetch
+  and the observed durations are one class rather than collections wrapped
+  around each other, because three things about their order had to be got right
+  and none of them was visible from a call site. `LiveCollection` holds the
+  fetched view, the overlaid view built from it, and the generation that ties
+  them together. **Nothing outside an implementation replaces `releases`**; a
+  collection whose membership changed says so by moving `generation`, which is
+  what an unmatched identification waits on. **The overlay is inside matching,
+  not applied to the match**, because `_break_tie` ranks by how close a track's
+  duration sits to the identifier's recording length, so patching a match
+  afterwards silently picks a different track. **The overlay is rebuilt when the
+  fetch replaces the list and at no other time**, so an observation reaches the
+  tracklists at the next fetch pass rather than mid-side, where a duration
+  measured under the record now playing would arm `near_track_end`,
+  `at_end_of_side` and the overrun check beneath it. And **what is written back
+  to the collection cache is the fetched view**, never the overlaid one; a
+  measured duration cached there returns on the next startup looking like one
+  Discogs published, and the report whose job is spotting that disagreement
+  calls it agreement. `build_report` takes an `AsPublished` — a type only a
+  Discogs fetch produces — so it cannot be handed the overlaid view. A replay is
+  given no `ReleaseSource`, because it is offline and its collection is whatever
+  the example fixed.
 - **A held event is stamped where it happens, not where it goes out**
   (`analyze/playback_reporter.py`'s `StampedTransition`). A gap is reported once
   a resume settles it, which is seconds to half a minute later, and by then the

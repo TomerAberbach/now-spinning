@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import journal
+from .clock import utc_now
 from .journal import entries
 
 # Long enough for a Discogs request to time out and be retried inside one
@@ -117,7 +118,7 @@ def warn_if_clock_is_unset(config_path: str) -> None:
         written_at = datetime.fromtimestamp(Path(config_path).stat().st_mtime, UTC)
     except OSError:
         return
-    now = datetime.now(UTC)
+    now = utc_now()
     if now < written_at:
         journal.write(
             entries.ClockUnset(

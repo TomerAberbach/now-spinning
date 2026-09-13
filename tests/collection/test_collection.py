@@ -2,6 +2,7 @@ import pytest
 
 from now_spinning.collection.collection import InMemoryCollection, Query
 from now_spinning.collection.release import Release, Track, TrackRef
+from now_spinning.collection.titles import TitleForm
 
 
 def _release() -> Release:
@@ -231,6 +232,105 @@ def test_a_venue_qualifier_is_not_a_source_work(query: str) -> None:
     )
 
     readings = collection.find(_query("A Band", query), threshold=0.7)
+
+    assert not readings
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Nausicaa Main Theme - Nausicaa Of The Valley Of The Wind",
+        "Nausicaa Main Theme (Nausicaa Of The Valley Of The Wind)",
+    ],
+    ids=["after-a-dash", "parenthesized"],
+)
+def test_a_qualifier_naming_the_work_matches_the_track_named_for_it(
+    query: str,
+) -> None:
+    collection = InMemoryCollection(
+        [
+            Release(
+                discogs_id=35860810,
+                title="A Symphonic Celebration",
+                artist="Joe Hisaishi, Royal Philharmonic Orchestra",
+                tracks=(
+                    Track("A1", "Nausicaä Of The Valley Of The Wind", None),
+                    Track("A2", "Kiki’s Delivery Service", None),
+                ),
+            )
+        ]
+    )
+
+    readings = collection.find(_query("Owaru", query), threshold=0.8)
+
+    assert readings
+    assert readings[0].track.position == "A1"
+    assert readings[0].similarity == 1.0
+    assert readings[0].title_form is TitleForm.QUALIFIER
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["Take Me Home - Reprise", "Take Me Home (Radio Edit)"],
+    ids=["one-word", "two-words"],
+)
+def test_a_short_qualifier_does_not_match_a_track_named_for_it(query: str) -> None:
+    collection = InMemoryCollection(
+        [
+            Release(
+                discogs_id=1,
+                title="An Album",
+                artist="A Band",
+                tracks=(Track("A1", "Reprise", None), Track("A2", "Radio Edit", None)),
+            )
+        ]
+    )
+
+    readings = collection.find(_query("A Band", query), threshold=0.8)
+
+    assert not readings
+
+
+def test_a_base_naming_a_track_exactly_beats_a_qualifier_naming_another() -> None:
+    collection = InMemoryCollection(
+        [
+            Release(
+                discogs_id=3,
+                title="The Phantom Of The Opera",
+                artist="Andrew Lloyd Webber",
+                tracks=(
+                    Track("A1", "Overture", None),
+                    Track("A3", "The Phantom Of The Opera", None),
+                ),
+            )
+        ]
+    )
+
+    readings = collection.find(
+        _query("Andrew Lloyd Webber", "Overture - The Phantom Of The Opera"), 0.8
+    )
+
+    assert readings
+    assert readings[0].track.position == "A1"
+    assert readings[0].title_form is TitleForm.UNQUALIFIED
+
+
+def test_a_qualifier_shared_across_a_record_matches_no_track_on_it() -> None:
+    collection = InMemoryCollection(
+        [
+            Release(
+                discogs_id=2,
+                title="Sunshower",
+                artist="Bowen Ricketts",
+                tracks=(
+                    Track("B2", "L.A. (Live in L.A.)", None),
+                    Track("B3", "Let Me Hold You (Live in L.A.)", None),
+                ),
+            )
+        ]
+    )
+
+    readings = collection.find(_query("Bowen Ricketts", "Alright (Live in L.A.)"), 0.8)
 
     assert not readings
 
@@ -591,10 +691,10 @@ def test_a_match_needing_the_qualifier_dropped_says_so() -> None:
     readings = collection.find(_query("The Doors", "Money (Live 1968 Late)"), 0.8)
 
     assert readings
-    assert readings[0].dropped_qualifier
+    assert readings[0].title_form is TitleForm.UNQUALIFIED
     plain_readings = collection.find(_query("I Fight Dragons", "Money"), 0.8)
     assert plain_readings
-    assert not plain_readings[0].dropped_qualifier
+    assert plain_readings[0].title_form is TitleForm.AS_GIVEN
 
 
 def test_a_track_is_matched_against_its_own_credit() -> None:
