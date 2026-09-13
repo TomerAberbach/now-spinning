@@ -708,11 +708,12 @@ docs/                # everything readme.md's "Docs" section links out to:
   from the Discogs tracklist between identifications to keep API usage low. A
   resume past 95% of the expected duration advances locally, before 50% is the
   same track, and the ambiguous band between asks the identifier to arbitrate
-  (`ResumeVerdict.VERIFY`, at most once per track). Near a track's expected end
-  the turntable also arms a looser gap rule based on rolling music density, for
-  the short or noisy gaps the strict rules miss. A playhead overrunning the
-  track's duration with no gap detected (a segue) triggers one re-identify per
-  track (`max_overrun_s`). Don't add per-block or periodic re-identification.
+  (`ResumeVerdict.VERIFY`, once per track against a published duration, and at
+  every such resume against a seeded one). Near a track's expected end the
+  turntable also arms a looser gap rule based on rolling music density, for the
+  short or noisy gaps the strict rules miss. A playhead overrunning the track's
+  duration with no gap detected (a segue) triggers one re-identify per track
+  (`max_overrun_s`). Don't add per-block or periodic re-identification.
 - **The fuzzy match is on the title; the artist only ranks the titles that clear
   it** (`collection/collection.py`). A record's two credits disagree constantly:
   Discogs credits a soundtrack to its composer and the identifier credits each
@@ -763,11 +764,15 @@ docs/                # everything readme.md's "Docs" section links out to:
   adopts `identification.duration_ms`, scoped to the current `NowPlaying`): some
   releases list no durations, and that would otherwise disarm the verify bands,
   near-end gap rule, and overrun check. A local advance into a still
-  duration-less track spends its one identify immediately. The verified-same
-  suppression applies only when a duration is known. A seeded duration never
-  advances the playhead locally, though, because the identifier may have matched
-  a different edit. A resume past its expected end holds both events and lets
-  the identifier arbitrate.
+  duration-less track spends its one identify immediately. A seeded duration
+  arms the timing model and proves nothing, because the identifier may have
+  matched a different edit (`playhead.SeededDuration.proven`): it never advances
+  the playhead locally, a resume past its expected end holds both events and
+  lets the identifier arbitrate, and a verify already spent on the track stands
+  only against a published duration, since a resume the seeded one places
+  mid-track may be the boundary. One session lost two minutes of "Start A Fire"
+  to a medley the identifier ranked first, because the verify spent finding the
+  track had been honored against the medley's length.
 - **Observed durations are measured and cached** (`collection/durations.py`,
   `durations_cache.json`): a fingerprint-anchored track start to where the
   track's music stopped, handed to the collection when a boundary confirms. The

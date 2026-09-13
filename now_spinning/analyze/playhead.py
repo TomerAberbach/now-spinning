@@ -12,6 +12,29 @@ from ..playback import NowPlayingSnapshot, ReleaseInfo, TrackInfo
 
 
 @dataclass(frozen=True)
+class PublishedDuration:
+    """A length the tracklist lists, or one observed on this pressing and
+    overlaid on it. Where it places the track's end is proven."""
+
+    ms: int
+    proven = True
+
+
+@dataclass(frozen=True)
+class SeededDuration:
+    """The identified recording's length, adopted where the tracklist lists
+    none. It arms the timing model, but the identifier may have matched
+    another edit, so a moment it places inside the track may be the
+    boundary. It proves nothing a resume would otherwise ask about."""
+
+    ms: int
+    proven = False
+
+
+TrackDuration = PublishedDuration | SeededDuration
+
+
+@dataclass(frozen=True)
 class NowPlaying:
     release: Release
     track: Track
@@ -21,8 +44,13 @@ class NowPlaying:
     seeded_duration_ms: int | None = None
 
     @property
+    def duration(self) -> TrackDuration | None:
+        return _duration_of(self.track, self.seeded_duration_ms)
+
+    @property
     def duration_ms(self) -> int | None:
-        return _duration_in_force(self.track, self.seeded_duration_ms)
+        duration = self.duration
+        return None if duration is None else duration.ms
 
     def snapshot(
         self, *, play_offset_ms: int, settled: bool = True
@@ -46,10 +74,10 @@ class NowPlaying:
         )
 
 
-def _duration_in_force(track: Track, seeded_ms: int | None) -> int | None:
+def _duration_of(track: Track, seeded_ms: int | None) -> TrackDuration | None:
     if track.duration_ms is not None:
-        return track.duration_ms
-    return seeded_ms
+        return PublishedDuration(track.duration_ms)
+    return None if seeded_ms is None else SeededDuration(seeded_ms)
 
 
 def _track_info(track: Track, duration_ms: int | None) -> TrackInfo:
@@ -153,18 +181,23 @@ class _Reading:
         return self.release.ref(self.track)
 
     @property
+    def duration(self) -> TrackDuration | None:
+        return _duration_of(self.track, self.seeded_duration_ms)
+
+    @property
     def duration_ms(self) -> int | None:
-        return _duration_in_force(self.track, self.seeded_duration_ms)
+        duration = self.duration
+        return None if duration is None else duration.ms
 
     @property
     def duration_source(self) -> DurationSource:
-        if self.track.duration_ms is not None:
-            return DurationSource.TRACKLIST
-        return (
-            DurationSource.NONE
-            if self.seeded_duration_ms is None
-            else DurationSource.FINGERPRINT
-        )
+        match self.duration:
+            case None:
+                return DurationSource.NONE
+            case PublishedDuration():
+                return DurationSource.TRACKLIST
+            case SeededDuration():
+                return DurationSource.FINGERPRINT
 
     def reached_by(self, reading: Reading) -> bool:
         return _reaches(reading, self.release, self.track)
@@ -192,10 +225,16 @@ class _Reading:
 
 @dataclass(frozen=True)
 class _Anchored:
+    """``verified`` records that the identifier has confirmed the likeliest
+    reading since this anchor was set. Against a published duration that is
+    the one verify a track gets. Against a seeded one it holds nothing, so
+    every resume inside the band asks."""
+
     started_at: float
     fingerprint_id: str | None
     likeliest: _Reading
     alternatives: tuple[_Reading, ...] = ()
+    verified: bool = False
 
     @property
     def readings(self) -> tuple[_Reading, ...]:
@@ -229,7 +268,6 @@ class Seeded:
 class Playhead:
     def __init__(self) -> None:
         self._anchored: _Anchored | None = None
-        self._verified_same: TrackRef | None = None
         self._boundaries = 0
 
     @property
@@ -269,17 +307,15 @@ class Playhead:
             play_offset_ms=self.offset_ms(now=now), settled=self.settled
         )
 
-    def mark_verified(self, track_ref: TrackRef | None) -> None:
-        self._verified_same = track_ref
-
-    def _verified_here(self) -> bool:
-        return (
-            self._verified_same is not None and self._verified_same == self.track_ref()
-        )
+    def mark_verified(self) -> None:
+        """The identifier confirmed the anchored track. The next resume inside
+        the verify band asks nothing, where the duration is proof of where the
+        band lies."""
+        if self._anchored is not None:
+            self._anchored = replace(self._anchored, verified=True)
 
     def reset(self) -> None:
         self._anchored = None
-        self._verified_same = None
         self._boundaries = 0
 
     def at_end_of_side(self, *, now: float) -> bool:
@@ -343,7 +379,6 @@ class Playhead:
         # boundaries spent waiting for one to be ruled out still count.
         if self._release_ids() != previous_releases:
             self._boundaries = 0
-        self._verified_same = None
         self._journal_seed(self._anchored, silence_window)
         return Seeded(
             previous_track_ref=previous_track_ref,
@@ -434,20 +469,20 @@ class Playhead:
         self, anchored: _Anchored, *, now: float, onset: float
     ) -> ResumeVerdict:
         reading = anchored.likeliest
-        duration_ms = reading.duration_ms
-        if duration_ms is None:
+        duration = reading.duration
+        if duration is None:
             return ResumeVerdict(GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY)
         elapsed_ms = anchored.elapsed_ms(now)
-        if elapsed_ms < duration_ms * _RESUME_MIN_PLAYED_FRACTION:
+        if elapsed_ms < duration.ms * _RESUME_MIN_PLAYED_FRACTION:
             return ResumeVerdict(GapVerdict.SPURIOUS)
-        if elapsed_ms < duration_ms * _RESUME_CONFIDENT_FRACTION:
+        if elapsed_ms < duration.ms * _RESUME_CONFIDENT_FRACTION:
+            # A verify already spent stands only where the band it was spent
+            # in is proven to be inside the track.
+            verified = anchored.verified and duration.proven
             return ResumeVerdict(
-                GapVerdict.SPURIOUS,
-                ask=None if self._verified_here() else PlayheadAsk.VERIFY,
+                GapVerdict.SPURIOUS, ask=None if verified else PlayheadAsk.VERIFY
             )
-        if reading.track.duration_ms is None:
-            # A seeded duration may be another edit's, so it never advances
-            # the playhead on its own.
+        if not duration.proven:
             return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE)
         next_track = reading.release.track_after(reading.track)
         if next_track is None or next_track.side != reading.track.side:

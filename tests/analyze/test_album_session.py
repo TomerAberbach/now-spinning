@@ -234,6 +234,19 @@ async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:
     assert tracked(under_test).track.position == "A4"
 
 
+def _seed_duration(under_test: AlbumSessionUnderTest, duration_ms: int) -> None:
+    """A duration-less tracklist, anchored by an identification that measured
+    ``duration_ms``."""
+    release = replace(
+        RELEASE, tracks=tuple(replace(x, duration_ms=None) for x in RELEASE.tracks)
+    )
+    under_test.playhead.seed(
+        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        replace(IDENTIFICATION, duration_ms=duration_ms),
+        now=0.0,
+    )
+
+
 def _strip_durations(under_test: AlbumSessionUnderTest) -> None:
     release = replace(
         RELEASE, tracks=tuple(replace(x, duration_ms=None) for x in RELEASE.tracks)
@@ -248,10 +261,21 @@ def _strip_durations(under_test: AlbumSessionUnderTest) -> None:
 async def test_verified_same_guard_skipped_without_a_timing_model() -> None:
     under_test = await seeded_album_session()
     _strip_durations(under_test)
-    under_test.playhead.mark_verified(under_test.playhead.track_ref())
+    under_test.playhead.mark_verified()
 
     await gap_at(under_test, now=100.0)
     await resume_at(under_test, now=104.0)
+
+    assert under_test.identify_scheduler.pending_identify is not None
+
+
+async def test_verified_same_guard_skipped_against_a_seeded_duration() -> None:
+    under_test = await seeded_album_session()
+    _seed_duration(under_test, 257_000)
+    under_test.playhead.mark_verified()
+
+    await gap_at(under_test, now=147.0)
+    await resume_at(under_test, now=157.0)  # 61% of the seeded duration
 
     assert under_test.identify_scheduler.pending_identify is not None
 

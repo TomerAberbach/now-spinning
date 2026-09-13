@@ -143,7 +143,9 @@ the track was already playing. Past the expected end of an identifier-seeded
 duration the number itself is suspect, since the identifier may have matched a
 different edit of the recording. There the fingerprint decides: the collection
 search prefers the next track, and a confirmed track change also counts as that
-track's one verify.
+track's one verify. A verify stands only against a published duration: against
+an identifier-seeded one every resume inside the band asks, since the band
+itself may be the other edit's.
 
 Events the arbitration confirms go out back-dated to when they happened, and
 when identification gives up they are sent rather than dropped. A fresh quiet
@@ -191,10 +193,10 @@ flowchart TD
     HOLD -->|"identification gives up"| REAL
     R -->|"past the side's last track"| REID["gap real, playhead stays<br/>emit silence + playing, ask the identifier"]
     R -->|"&lt; 50%"| SAME["gap spurious<br/>drop both events"]
-    R -->|"50–95% (ambiguous)"| V["gap spurious, ask the identifier<br/>drop events, once per track"]
+    R -->|"50–95% (ambiguous)"| V["gap spurious, ask the identifier<br/>drop events, once per track against a Discogs duration"]
     R -->|"≥ 95% of a Discogs duration"| ADV["gap real, advanced<br/>emit silence + playing, no identify"]
     V -->|"identifier says different track"| UPD["emit playing update"]
-    V -->|"identifier confirms same"| NONE["no events; further ambiguity free"]
+    V -->|"identifier confirms same"| NONE["no events; further ambiguity free<br/>against a Discogs duration"]
     ADV -->|"next track has no duration"| SEED["one identify to seed the identifier's duration"]
     ADV --> ANCHOR["next track anchored where<br/>the music came back, before the debounce"]
     ESC["silence escalates to<br/>run_out / stopped / idle"] --> FLUSH["held gap is real:<br/>emit it first"]
@@ -322,8 +324,8 @@ Identification itself ("identify once per track, then track locally"):
   disarmed. A seeded duration is kept beside the track rather than written into
   it, so the track stays as Discogs published it and a span measured against it
   lowers no plausibility floor. It arms the timing model but is never trusted to
-  advance tracks locally: the identifier may have matched a different edit of
-  the recording.
+  advance tracks locally or to hold a spent verify: the identifier may have
+  matched a different edit of the recording.
 
 - Confirmed boundaries also measure durations: fingerprint-anchored track start
   to where the track's music stopped, cached per release/position

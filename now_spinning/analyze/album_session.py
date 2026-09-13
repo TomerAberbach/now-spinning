@@ -153,7 +153,7 @@ class AlbumSession:
             )
             return
         if seeded.previous_track_ref is not None:
-            self._playhead.mark_verified(seeded.previous_track_ref)
+            self._playhead.mark_verified()
         if settled_learned:
             # The same track, and now the record it is on: what the sinks
             # were told was the likeliest of several.
@@ -461,7 +461,7 @@ class AlbumSession:
             self._gap_hold.drop(held=True)
             return False
         if previous_track_ref is not None:
-            self._playhead.mark_verified(self._playhead.track_ref())
+            self._playhead.mark_verified()
         await self._gap_hold.flush()
         return True
 

@@ -476,3 +476,27 @@ def test_a_reseed_that_narrows_the_readings_starts_the_count_over() -> None:
     playhead.resume(now=880.0)
 
     assert not playhead.settled
+
+
+def test_a_verify_stands_against_a_published_duration() -> None:
+    playhead = seeded_playhead(track_index=1)
+    playhead.mark_verified()
+
+    assert playhead.resume(now=120.0) == ResumeVerdict(GapVerdict.SPURIOUS)
+
+
+def test_a_verify_never_stands_against_a_seeded_duration() -> None:
+    # The identifier matched a 257 s medley of a track this pressing cuts at
+    # 150 s, so the resume at the real boundary lands inside the band.
+    playhead = seeded_playhead(track_index=1, duration_ms=None)
+    release = now_playing_of(playhead).release
+    playhead.seed(
+        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        replace(IDENTIFICATION, title="One", duration_ms=257_000),
+        now=0.0,
+    )
+    playhead.mark_verified()
+
+    assert playhead.resume(now=157.0) == ResumeVerdict(
+        GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY
+    )
