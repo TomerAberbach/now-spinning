@@ -215,3 +215,17 @@ def test_the_journal_codec_round_trips_what_was_learned_about_a_work() -> None:
     assert "work" not in entry["tracklist"][1]
     assert read.tracks[0].work == facts
     assert read.tracks[1].work is None
+
+
+def test_the_journal_codec_marks_a_learned_duration() -> None:
+    release = _release_with_every_field()
+    lent = replace(release.tracks[0], duration_learned=True)
+    learned = replace(release, tracks=(lent, *release.tracks[1:]))
+
+    entry = as_entry(learned)
+    read = from_entry(entry)
+
+    assert entry["tracklist"][0]["duration_learned"] is True
+    assert "duration_learned" not in entry["tracklist"][1]
+    assert read.tracks[0].duration_learned
+    assert not read.tracks[1].duration_learned

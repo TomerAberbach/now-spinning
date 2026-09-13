@@ -233,11 +233,13 @@ def _by_duration(
     ordered_readings: list[Reading], duration_ms: int | None
 ) -> list[Reading]:
     # A blank duration is unmeasured rather than distant, so a duration ranks
-    # only where every reading has one.
+    # only where every reading has one. A lent length is another pressing's,
+    # which the playhead trusts to prove nothing, so it ranks nothing here.
     timed = [
         (reading, track_ms)
         for reading in ordered_readings
         if (track_ms := reading.track.duration_ms) is not None
+        and not reading.track.duration_learned
     ]
     if not duration_ms or len(timed) != len(ordered_readings):
         return ordered_readings

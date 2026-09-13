@@ -418,6 +418,28 @@ def test_an_other_name_answers_only_where_it_scores_higher_than_the_title() -> N
     assert readings[0].found_as is None
 
 
+def test_a_lent_length_ranks_no_reading_out() -> None:
+    published = Release(
+        discogs_id=1,
+        title="Studio",
+        artist="Artist",
+        tracks=(Track("A1", "Same Song", 210_000),),
+    )
+    lent = Release(
+        discogs_id=2,
+        title="Compilation",
+        artist="Artist",
+        tracks=(Track("A1", "Same Song", 310_000, duration_learned=True),),
+    )
+    collection = InMemoryCollection([published, lent])
+
+    readings = collection.find(
+        Query(artist="Artist", title="Same Song", duration_ms=212_000), 0.8
+    )
+
+    assert [reading.release.discogs_id for reading in readings] == [1, 2]
+
+
 def _la_la_land() -> InMemoryCollection:
     tracks = (
         Track("A1", "Another Day Of Sun", None),

@@ -882,7 +882,21 @@ docs/                # everything readme.md's "Docs" section links out to:
   another edit's length there decides where the side ends, and the last-of-side
   span is never observed, so nothing measured on this pressing would correct it.
   The overlay order is Discogs, then observed, then learned, so what was
-  measured on this pressing outranks what another pressing lists.
+  measured on this pressing outranks what another pressing lists. **A learned
+  duration is trusted as a seeded one is** (`Track.duration_learned`,
+  `playhead.LearnedDuration`): it arms the timing model and proves nothing,
+  because the pressing that lent it may be another edit. Run as if proven, the
+  examples showed both faces: a matching edit put every boundary within seconds
+  of the truth at the gap, and a differing one advanced a track ten seconds
+  early on a rest and reported another 87 s late. Unproven, a resume past its
+  end asks the identifier, which costs the call the advance would have saved and
+  never the anchor. The identifier's own length displaces a learned one on the
+  track it fingerprinted, because it measured the recording on the platter and
+  the pressing filed elsewhere is another object: run the other way, a learned
+  259 s stood in for a measured 181 s, the near-end gap rule never armed, and
+  the next track was found at the overrun. A lent length ranks no reading in the
+  duration tie-break, for the same reason, and the seed reports the identifier's
+  length displacing one to the sinks, which were told the other pressing's.
 
 - **A cover is accepted on the title alone only where the title names one
   artist's work** (`collection/works.py`, `analyze/acceptance.py`). A match

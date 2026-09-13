@@ -52,7 +52,8 @@ class Track:
     the release's credit, and empty otherwise. ``index`` is 1-based across the
     whole tracklist, and 0 until a release numbers it. ``work`` is what is
     filed under the title, laid over the tracklist like an observed duration
-    and None until something is."""
+    and None until something is. ``duration_learned`` marks a duration lent
+    by a pressing filed elsewhere, which may be another edit's."""
 
     position: str
     title: str
@@ -61,6 +62,7 @@ class Track:
     credits: tuple[Credit, ...] = ()
     index: int = 0
     work: WorkFacts | None = None
+    duration_learned: bool = False
     side: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -138,6 +140,7 @@ def _track_from(fields: dict[str, Any]) -> Track:
         artists=tuple(fields.get("artists") or ()),
         credits=_credits_from_cached(fields.get("credits")),
         work=WorkFacts.from_document(as_object(work)) if work else None,
+        duration_learned=bool(fields.get("duration_learned")),
     )
 
 
@@ -168,6 +171,7 @@ def as_entry(release: Release) -> dict[str, Any]:
         "tracklist": tuple(
             {name: track[name] for name in _ENTRY_TRACK_FIELDS}
             | ({"work": release_track.work.as_document()} if release_track.work else {})
+            | ({"duration_learned": True} if release_track.duration_learned else {})
             for track, release_track in zip(
                 cached["tracks"], release.tracks, strict=True
             )

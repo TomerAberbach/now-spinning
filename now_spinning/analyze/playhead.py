@@ -31,7 +31,17 @@ class SeededDuration:
     proven = False
 
 
-TrackDuration = PublishedDuration | SeededDuration
+@dataclass(frozen=True)
+class LearnedDuration:
+    """A length a pressing filed elsewhere lent the tracklist, which may be
+    another edit's, so it is trusted as a seeded one is: it arms the timing
+    model and proves nothing."""
+
+    ms: int
+    proven = False
+
+
+TrackDuration = PublishedDuration | SeededDuration | LearnedDuration
 
 
 @dataclass(frozen=True)
@@ -80,9 +90,16 @@ class NowPlaying:
 
 
 def _duration_of(track: Track, seeded_ms: int | None) -> TrackDuration | None:
-    if track.duration_ms is not None:
-        return PublishedDuration(track.duration_ms)
-    return None if seeded_ms is None else SeededDuration(seeded_ms)
+    """The identifier's length displaces a learned one: it measured the
+    recording that fingerprinted on the platter, and a learned length is
+    another pressing's. Neither displaces a published one."""
+    if seeded_ms is not None:
+        return SeededDuration(seeded_ms)
+    if track.duration_ms is None:
+        return None
+    if track.duration_learned:
+        return LearnedDuration(track.duration_ms)
+    return PublishedDuration(track.duration_ms)
 
 
 def _ms(seconds: float | None) -> int | None:
@@ -133,6 +150,7 @@ class PlayheadAsk(StrEnum):
 class DurationSource(StrEnum):
     TRACKLIST = "tracklist"
     FINGERPRINT = "fingerprint"
+    LEARNED = "learned"
     NONE = "none"
 
 
@@ -186,7 +204,9 @@ class _Reading:
     @classmethod
     def of(cls, reading: Reading, identification: Identification) -> _Reading:
         track = reading.track
-        adopt = track.duration_ms is None and reading.medley_part is None
+        adopt = (
+            track.duration_ms is None or track.duration_learned
+        ) and reading.medley_part is None
         return cls(
             release=reading.release,
             track=track,
@@ -230,6 +250,8 @@ class _Reading:
                 return DurationSource.TRACKLIST
             case SeededDuration():
                 return DurationSource.FINGERPRINT
+            case LearnedDuration():
+                return DurationSource.LEARNED
 
     def reached_by(self, reading: Reading) -> bool:
         return _reaches(reading, self.release, self.track)
@@ -289,7 +311,9 @@ class _Anchored:
 @dataclass(frozen=True)
 class Seeded:
     """``settled_learned`` records that the seed narrowed several readings
-    to one."""
+    to one, and ``duration_learned`` that the track's duration is one the
+    sinks were not told: there was none, or the identifier's own length
+    displaced a lent one."""
 
     previous_track_ref: TrackRef | None
     changed: bool
@@ -320,11 +344,8 @@ class Playhead:
         track_ref = self.track_ref()
         return None if track_ref is None else track_ref.successor()
 
-    def _duration_known(self) -> bool:
-        return (
-            self._anchored is not None
-            and self._anchored.likeliest.duration_ms is not None
-        )
+    def _known_duration_ms(self) -> int | None:
+        return None if self._anchored is None else self._anchored.likeliest.duration_ms
 
     def current_snapshot(self, *, now: float) -> NowPlayingSnapshot | None:
         """The offset runs past the published duration, unclamped.
@@ -392,7 +413,7 @@ class Playhead:
         """
         previous_track_ref = self.track_ref()
         previous_releases = self._release_ids()
-        duration_was_known = self._duration_known()
+        duration_before = self._known_duration_ms()
         was_settled = self.settled
         narrowed_readings = Readings.of(
             tuple(reading for reading in readings.all if self._reaches(reading))
@@ -418,7 +439,7 @@ class Playhead:
         return Seeded(
             previous_track_ref=previous_track_ref,
             changed=self.track_ref() != previous_track_ref,
-            duration_learned=not duration_was_known and self._duration_known(),
+            duration_learned=self._known_duration_ms() not in (None, duration_before),
             settled_learned=not was_settled and self.settled,
         )
 

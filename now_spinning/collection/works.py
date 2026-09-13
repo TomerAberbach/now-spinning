@@ -211,7 +211,7 @@ class WorkCache:
             if facts is not None:
                 track = replace(track, work=facts)
         if track.duration_ms is None and (length := lengths.get(track.position)):
-            track = replace(track, duration_ms=length)
+            track = replace(track, duration_ms=length, duration_learned=True)
         return track
 
     def unlearned_lengths(

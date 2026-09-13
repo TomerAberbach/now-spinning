@@ -145,7 +145,9 @@ different edit of the recording. There the fingerprint decides: the collection
 search prefers the next track, and a confirmed track change also counts as that
 track's one verify. A verify stands only against a published duration: against
 an identifier-seeded one every resume inside the band asks, since the band
-itself may be the other edit's.
+itself may be the other edit's. A duration lent by a pressing filed on
+MusicBrainz is trusted the same way as a seeded one, for the same reason, and
+the seeded one displaces it on the track the identifier fingerprinted.
 
 Events the arbitration confirms go out back-dated to when they happened, and
 when identification gives up they are sent rather than dropped. A fresh quiet

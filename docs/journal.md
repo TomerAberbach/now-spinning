@@ -376,12 +376,13 @@ the title is theirs. `found` is false where nothing is filed under it.
 `duration.learned` is written once per release listing no duration for some
 track, when a pressing filed elsewhere with the same tracklist lends its
 lengths, never for a side's last track; `duration.unlearned` records why none
-did (`no_release`, `tracklist_differs`). A learned duration reads as `tracklist`
-in `duration_source`, like an observed one, and ranks below both a published and
-an observed duration. What a pass learns reaches the tracklists when the pass
-ends. `work.learn_failed` and `duration.learn_failed` are a title or release
-skipped this pass; `work.pass_failed` is the source stopping the pass, which
-runs again after the interval a failed fetch waits.
+did (`no_release`, `tracklist_differs`). A learned duration reads as `learned`
+in `duration_source`, is trusted as a seeded one is, and ranks below both a
+published and an observed duration; the tracklist marks it `duration_learned`.
+What a pass learns reaches the tracklists when the pass ends.
+`work.learn_failed` and `duration.learn_failed` are a title or release skipped
+this pass; `work.pass_failed` is the source stopping the pass, which runs again
+after the interval a failed fetch waits.
 
 `collection.release` is written once per release per session, the first time one
 is matched. Which tracklist was in force decides the timing model, and a Discogs

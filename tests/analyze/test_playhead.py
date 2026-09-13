@@ -181,6 +181,60 @@ def test_local_advance_clears_stale_identification_fields() -> None:
     assert now_playing_of(playhead).match_similarity is None
 
 
+def test_resume_past_a_learned_duration_verifies_instead_of_advancing() -> None:
+    playhead = seeded_playhead(track_index=1, duration_ms=None)
+    release = now_playing_of(playhead).release
+    learned = replace(release.tracks[0], duration_ms=180_000, duration_learned=True)
+    release = replace(release, tracks=(learned, *release.tracks[1:]))
+    playhead.seed(
+        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        replace(IDENTIFICATION, duration_ms=None),
+        now=0.0,
+    )
+
+    assert playhead.resume(now=175.0) == ResumeVerdict(
+        GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE
+    )
+    assert now_playing_of(playhead).track.position == "A1"
+    assert now_playing_of(playhead).duration_ms == 180_000
+    assert now_playing_of(playhead).track.duration_learned
+
+
+def test_the_identifiers_length_displaces_a_learned_one() -> None:
+    playhead = seeded_playhead(track_index=1, duration_ms=None)
+    release = now_playing_of(playhead).release
+    learned = replace(release.tracks[0], duration_ms=259_000, duration_learned=True)
+    release = replace(release, tracks=(learned, *release.tracks[1:]))
+    playhead.seed(
+        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        replace(IDENTIFICATION, duration_ms=181_000),
+        now=0.0,
+    )
+
+    assert now_playing_of(playhead).duration_ms == 181_000
+    assert now_playing_of(playhead).seeded_duration_ms == 181_000
+
+
+def test_the_identifiers_length_displacing_a_lent_one_is_reported() -> None:
+    playhead = seeded_playhead(track_index=1, duration_ms=None)
+    release = now_playing_of(playhead).release
+    learned = replace(release.tracks[0], duration_ms=259_000, duration_learned=True)
+    release = replace(release, tracks=(learned, *release.tracks[1:]))
+    readings = Readings(
+        Reading(release=release, track=release.tracks[0], similarity=0.9)
+    )
+    playhead.seed(readings, replace(IDENTIFICATION, duration_ms=None), now=0.0)
+
+    seeded = playhead.seed(
+        readings, replace(IDENTIFICATION, duration_ms=181_000), now=0.0
+    )
+
+    assert seeded.duration_learned
+    assert not playhead.seed(
+        readings, replace(IDENTIFICATION, duration_ms=181_000), now=0.0
+    ).duration_learned
+
+
 def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
     playhead = seeded_playhead(track_index=1, duration_ms=None)
     identification = Identification(

@@ -456,6 +456,7 @@ def test_learned_lengths_fill_blank_durations_and_never_a_listed_one(
     [overlaid] = cache.overlay([listed])
 
     assert [track.duration_ms for track in overlaid.tracks] == [600_000, 210_000]
+    assert [track.duration_learned for track in overlaid.tracks] == [True, False]
 
 
 def replace_track_duration(

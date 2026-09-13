@@ -784,7 +784,7 @@ class PlayheadSeeded(Entry):
     title: str
     started_t: Elapsed
     duration_ms: int | None
-    duration_source: str  # tracklist | fingerprint | none
+    duration_source: str  # tracklist | fingerprint | learned | none
     # How far inside the quiet the anchor fell. Absent where it fell on music.
     before_music_ms: int | None = None
     # How far before the quiet began the anchor fell, while the track before
