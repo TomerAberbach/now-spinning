@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..clock import utc_now
+from . import entries
 from .entries import Elapsed, Entry
 from .segments import JournalSegmenter, NamedRelease
 from .writer import JournalFile
@@ -26,6 +27,7 @@ __all__ = [
     "playback_ended",
     "set_clock",
     "start",
+    "stop",
     "unidentified",
     "write",
     "write_once",
@@ -65,6 +67,12 @@ def start(
         wall_clock=wall_clock,
     )
     _segmenter.start(at)
+
+
+def stop(reason: str, *, error: str | None = None) -> None:
+    """Writes the entry that ends what ``start`` began, then closes."""
+    _journal.write(entries.ProcessStopped(reason=reason, error=error))
+    close()
 
 
 def close() -> None:

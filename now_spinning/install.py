@@ -6,6 +6,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from .config import DEFAULT_CONFIG_NAME
+
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
 
 
@@ -23,7 +25,17 @@ def write_starting_files(config_path: Path) -> list[Path]:
     return written
 
 
+class NoInstall(Exception):
+    """No config at the path, so there is no install to write a unit for."""
+
+    def __init__(self, config_path: Path) -> None:
+        super().__init__(f"No config at {config_path.resolve()}")
+        self.config_path = config_path
+
+
 def service_unit(config_path: Path) -> str:
+    if not config_path.exists():
+        raise NoInstall(config_path)
     template = (_TEMPLATE_DIR / "now-spinning.service").read_text(encoding="utf-8")
     resolved = config_path.resolve()
     # systemd splits ExecStart on whitespace but takes the rest of a
@@ -43,3 +55,10 @@ def _console_script() -> str:
     if invoked.name in ("__main__.py", "now_spinning"):
         return f"{shlex.quote(sys.executable)} -m now_spinning"
     return shlex.quote(str(invoked))
+
+
+def how_to_run(config_path: Path) -> str:
+    """The command that runs the install at ``config_path``."""
+    if config_path.name != DEFAULT_CONFIG_NAME:
+        return f"now-spinning --config {config_path}"
+    return f"cd {config_path.parent} && now-spinning"

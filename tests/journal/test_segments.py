@@ -378,3 +378,18 @@ async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     assert written_kinds.count("journal.held") == 4
     assert written_kinds.count("journal.split") == 0
     assert "identify.accepted" in written_kinds
+
+
+def test_stop_ends_the_journal_with_why(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+
+    journal.stop("crashed", error="RuntimeError('boom')")
+
+    (name,) = journal_names(tmp_path)
+    last = json.loads((tmp_path / name).read_text().splitlines()[-1])
+    assert (last["kind"], last["reason"], last["error"]) == (
+        "process.stopped",
+        "crashed",
+        "RuntimeError('boom')",
+    )

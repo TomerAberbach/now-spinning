@@ -1,5 +1,5 @@
-"""The collection a process reads, built from its config, and the fetched view
-the offline report reads."""
+"""The collection a process reads, built from its config, and the durations
+report: what was observed against what Discogs publishes."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from ..config import DiscogsConfig, MusicBrainzConfig, Secrets
 from .cache import JsonReleaseCache, load_or_fetch_collection
 from .collection import Collection
 from .discogs import DiscogsSource
-from .durations import DurationCache
+from .durations import DurationCache, build_report, format_report
 from .live import LiveCollection
 from .musicbrainz import MusicBrainzSource
 from .source import AsPublished
@@ -48,6 +48,14 @@ def _work_learning(config: MusicBrainzConfig) -> WorkLearning:
         ttl=timedelta(days=config.cache_ttl_days),
         wall_clock=utc_now,
     )
+
+
+async def durations_report(config: DiscogsConfig, secrets: Secrets) -> str:
+    """The observed durations that disagree with the published ones, as a
+    report to act on."""
+    published = await fetch_published(config, secrets)
+    duration_cache = DurationCache(config.durations_cache_path)
+    return format_report(build_report(published, duration_cache))
 
 
 async def fetch_published(config: DiscogsConfig, secrets: Secrets) -> AsPublished:

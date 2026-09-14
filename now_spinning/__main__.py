@@ -14,13 +14,12 @@ from .args import Command, LiveRun, ReplayRun, Run, RunSource, parse_args
 from .audio import live_source, replay_source
 from .audio.source import AudioSource, AudioStalledError
 from .clock import utc_now
-from .collection import build_collection, fetch_published
+from .collection import build_collection, durations_report
 from .collection.collection import Collection
-from .collection.durations import DurationCache, build_report, format_report
-from .config import DEFAULT_CONFIG_NAME, Config, load_config
+from .config import Config, load_config
 from .identify import build_identifier
 from .identify.identification import Identifier
-from .install import service_unit, write_starting_files
+from .install import NoInstall, how_to_run, service_unit, write_starting_files
 from .journal import entries
 from .notify import build_dispatcher
 from .notify.sinks import EventDispatcher
@@ -44,20 +43,22 @@ def _run_command(args: Command) -> int:
         return _init(config_path)
     if args.name == "durations-report":
         _configure_logging(args.verbose)
-        print(asyncio.run(_durations_report(load_config(args.config_path))))
+        config = load_config(args.config_path)
+        print(asyncio.run(durations_report(config.discogs, config.secrets)))
         return 0
     return _service_unit(config_path)
 
 
 def _service_unit(config_path: Path) -> int:
-    if not config_path.exists():
+    try:
+        unit = service_unit(config_path)
+    except NoInstall as error:
         print(
-            f"No config at {config_path.resolve()}. "
-            f"Run: now-spinning init --config {config_path}",
+            f"{error}. Run: now-spinning init --config {config_path}",
             file=sys.stderr,
         )
         return 1
-    print(service_unit(config_path))
+    print(unit)
     return 0
 
 
@@ -70,15 +71,9 @@ def _init(config_path: Path) -> int:
         return 0
     print(
         "Fill in .env (ACR_* and DISCOGS_TOKEN) and edit the config, "
-        f"then run: {_how_to_run(config_path)}"
+        f"then run: {how_to_run(config_path)}"
     )
     return 0
-
-
-def _how_to_run(config_path: Path) -> str:
-    if config_path.name != DEFAULT_CONFIG_NAME:
-        return f"now-spinning --config {config_path}"
-    return f"cd {config_path.parent} && now-spinning"
 
 
 async def _main(run: Run) -> int:
@@ -98,7 +93,7 @@ async def _main(run: Run) -> int:
             build_collection(config.discogs, config.musicbrainz, config.secrets)
         )
     if built is None:
-        _close_journal(reason="stopped")
+        journal.stop("stopped")
         return 0
     collection, contact_source = built
     _install_fetch_handler(collection)
@@ -141,12 +136,6 @@ def _open_journal(config: Config, run: Run, started_at: datetime) -> None:
         config=config.snapshot(),
         wav=run.source.wav_path if isinstance(run.source, LiveRun) else None,
     )
-
-
-async def _durations_report(config: Config) -> str:
-    published = await fetch_published(config.discogs, config.secrets)
-    duration_cache = DurationCache(config.discogs.durations_cache_path)
-    return format_report(build_report(published, duration_cache))
 
 
 def _audio_source(
@@ -209,21 +198,16 @@ async def _run_process(
                 # goes quiet without saying it is shutting down.
                 notifier.stopping()
     except AudioStalledError:
-        _close_journal(reason="audio_stalled")
+        journal.stop("audio_stalled")
         return 1
     except Exception as error:
-        _close_journal(reason="crashed", error=repr(error))
+        journal.stop("crashed", error=repr(error))
         raise
     except BaseException:
-        _close_journal(reason="interrupted")
+        journal.stop("interrupted")
         raise
-    _close_journal(reason="stopped")
+    journal.stop("stopped")
     return 0
-
-
-def _close_journal(*, reason: str, error: str | None = None) -> None:
-    journal.write(entries.ProcessStopped(reason=reason, error=error))
-    journal.close()
 
 
 if __name__ == "__main__":

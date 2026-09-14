@@ -125,8 +125,9 @@ now_spinning/
                      #   constructs it, from the identify section and the secrets
   collection/        # __init__.py (build_collection: the LiveCollection a
                      #   process reads and the source it was fetched from, and
-                     #   fetch_published: the fetched view the durations report
-                     #   reads, both from the discogs section and the secrets)
+                     #   durations_report: observed against published, as the
+                     #   text the CLI prints, both from the discogs section
+                     #   and the secrets)
                      # + collection.py (the Collection ABC every caller depends on,
                      #   and InMemoryCollection: a list of releases and nothing
                      #   else)

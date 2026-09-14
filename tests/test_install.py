@@ -2,8 +2,15 @@ import shlex
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from now_spinning.config import Config, load_config
-from now_spinning.install import service_unit, write_starting_files
+from now_spinning.install import (
+    NoInstall,
+    how_to_run,
+    service_unit,
+    write_starting_files,
+)
 
 _RECOMMENDATIONS = {"audio.device", "webhook.url"}
 
@@ -57,20 +64,20 @@ def test_the_starting_config_repeats_the_defaults(tmp_path: Path) -> None:
 
 
 def test_the_unit_names_the_config_it_was_given(tmp_path: Path) -> None:
-    unit = service_unit(tmp_path / "config.toml")
+    unit = service_unit(_config_at(tmp_path / "config.toml"))
 
     assert f"--config {tmp_path / 'config.toml'}" in unit
     assert "@" not in unit
 
 
 def test_the_unit_names_an_executable_by_absolute_path(tmp_path: Path) -> None:
-    unit = service_unit(tmp_path / "config.toml")
+    unit = service_unit(_config_at(tmp_path / "config.toml"))
 
     assert Path(_exec_start(unit)[0]).is_absolute()
 
 
 def test_a_config_path_with_a_space_stays_one_argument(tmp_path: Path) -> None:
-    config_path = tmp_path / "my configs" / "config.toml"
+    config_path = _config_at(tmp_path / "my configs" / "config.toml")
 
     unit = service_unit(config_path)
 
@@ -78,7 +85,7 @@ def test_a_config_path_with_a_space_stays_one_argument(tmp_path: Path) -> None:
 
 
 def test_the_unit_runs_from_the_install_directory(tmp_path: Path) -> None:
-    unit = service_unit(tmp_path / "config.toml")
+    unit = service_unit(_config_at(tmp_path / "config.toml"))
 
     assert _setting(unit, "WorkingDirectory") == str(tmp_path)
 
@@ -86,9 +93,20 @@ def test_the_unit_runs_from_the_install_directory(tmp_path: Path) -> None:
 def test_an_install_directory_with_a_space_is_left_unquoted(tmp_path: Path) -> None:
     install_dir = tmp_path / "my configs"
 
-    unit = service_unit(install_dir / "config.toml")
+    unit = service_unit(_config_at(install_dir / "config.toml"))
 
     assert _setting(unit, "WorkingDirectory") == str(install_dir)
+
+
+def test_no_unit_is_written_where_there_is_no_config(tmp_path: Path) -> None:
+    with pytest.raises(NoInstall):
+        service_unit(tmp_path / "config.toml")
+
+
+def _config_at(config_path: Path) -> Path:
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text("", encoding="utf-8")
+    return config_path
 
 
 def _exec_start(unit: str) -> list[str]:
@@ -98,3 +116,13 @@ def _exec_start(unit: str) -> list[str]:
 def _setting(unit: str, name: str) -> str:
     [line] = [line for line in unit.splitlines() if line.startswith(f"{name}=")]
     return line.removeprefix(f"{name}=")
+
+
+def test_a_default_named_config_is_run_from_its_directory(tmp_path: Path) -> None:
+    assert how_to_run(tmp_path / "config.toml") == f"cd {tmp_path} && now-spinning"
+
+
+def test_a_config_named_otherwise_is_run_by_path(tmp_path: Path) -> None:
+    config_path = tmp_path / "other.toml"
+
+    assert how_to_run(config_path) == f"now-spinning --config {config_path}"
