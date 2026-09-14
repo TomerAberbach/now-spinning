@@ -2,7 +2,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import httpx2
 from pydantic import HttpUrl
@@ -107,8 +107,7 @@ async def test_sink_posts_payloads_in_order() -> None:
         posted.append(json.loads(request.content))
         return httpx2.Response(200)
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_accept))
-    sink = WebhookSink(ENABLED, client=client)
+    sink = WebhookSink(ENABLED, transport=httpx2.MockTransport(_accept))
 
     await sink.start()
     await sink.handle(playing_event())
@@ -122,21 +121,6 @@ async def test_sink_posts_payloads_in_order() -> None:
         **TRACK_CONTEXT_WIRE,
     }
     assert second["event"] == {"type": "playback_ended"}
-
-
-async def test_stop_leaves_a_borrowed_client_open() -> None:
-    class FakeClient:
-        closed = False
-
-        async def aclose(self) -> None:
-            self.closed = True
-
-    client = FakeClient()
-    sink = WebhookSink(ENABLED, client=cast("httpx2.AsyncClient", client))
-
-    await sink.stop()
-
-    assert not client.closed
 
 
 def test_a_record_ending_carries_what_to_play_next() -> None:
@@ -223,8 +207,7 @@ async def test_a_delivery_that_raises_costs_one_event_and_not_the_ones_after(
         posted.append(event_type)
         return httpx2.Response(200)
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_accept))
-    sink = WebhookSink(ENABLED, client=client)
+    sink = WebhookSink(ENABLED, transport=httpx2.MockTransport(_accept))
 
     await sink.start()
     await sink.handle(playing_event())

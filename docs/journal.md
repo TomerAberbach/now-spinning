@@ -208,6 +208,8 @@ block. The writer starts before the analysis loop, so the WAV's sample 0 is not
 | `wav.first_block`             | debug   | `path`                                                                           |
 | `wav.failed`                  | error   | `path`, `detail`                                                                 |
 | `collection.loaded`           | info    | `releases`                                                                       |
+| `cache.unwritable`            | warning | `path`, `error`                                                                  |
+| `cache.writable`              | info    | `path`                                                                           |
 | `source.exhausted`            | info    | —                                                                                |
 | `audio.stalled`               | error   | `detail`                                                                         |
 | `audio.dropped_blocks`        | warning | `total`, `since_last`                                                            |
@@ -307,17 +309,16 @@ misplaced needle.
 
 ### Playhead and durations
 
-| kind                                                    | level          | payload                                                                                                                |
-| ------------------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `playhead.seeded`                                       | debug          | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source`, `before_music_ms`, `before_quiet_ms` |
-| `playhead.resume`                                       | debug          | `gap`, `advanced`, `ask`, `offset_ms`, `duration_ms`                                                                   |
-| `playhead.overrun`                                      | info           | `position`, `title`, `offset_ms`, `duration_ms`, `overrun_s`                                                           |
-| `playhead.unsettled`                                    | debug          | `readings`, `boundaries`                                                                                               |
-| `playhead.settled`                                      | debug          | —                                                                                                                      |
-| `playhead.reset`                                        | debug          | —                                                                                                                      |
-| `duration.discarded`                                    | debug          | `position`, `reason`, `observed_ms`                                                                                    |
-| `duration.observed`                                     | debug          | `release_id`, `position`, `observed_ms`                                                                                |
-| `duration.cache_unwritable` / `duration.cache_writable` | warning / info | `path`, `error`                                                                                                        |
+| kind                 | level | payload                                                                                                                |
+| -------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------- |
+| `playhead.seeded`    | debug | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source`, `before_music_ms`, `before_quiet_ms` |
+| `playhead.resume`    | debug | `gap`, `advanced`, `ask`, `offset_ms`, `duration_ms`                                                                   |
+| `playhead.overrun`   | info  | `position`, `title`, `offset_ms`, `duration_ms`, `overrun_s`                                                           |
+| `playhead.unsettled` | debug | `readings`, `boundaries`                                                                                               |
+| `playhead.settled`   | debug | —                                                                                                                      |
+| `playhead.reset`     | debug | —                                                                                                                      |
+| `duration.discarded` | debug | `position`, `reason`, `observed_ms`                                                                                    |
+| `duration.observed`  | debug | `release_id`, `position`, `observed_ms`                                                                                |
 
 `duration_source` is `tracklist`, `fingerprint` (seeded from the identification)
 or `none`. Which one was in force decides whether the verify bands, near-end gap
@@ -353,21 +354,19 @@ different edit.
 | `collection.no_additions`        | info    | —                                                                                                         |
 | `collection.additions_failed`    | warning | `error`                                                                                                   |
 | `collection.awaiting_new`        | info    | `artist`, `title`                                                                                         |
-| `collection.cache_unwritable`    | warning | `path`, `error`                                                                                           |
 | `collection.cache_stale`         | warning | `releases`, `error`                                                                                       |
 
 ### Works
 
-| kind                                            | level          | payload                                              |
-| ----------------------------------------------- | -------------- | ---------------------------------------------------- |
-| `work.learned`                                  | debug          | `credit`, `title`, `found`, `unambiguous`, `names[]` |
-| `duration.learned`                              | debug          | `release_id`, `tracks`, `formats[]`                  |
-| `duration.unlearned`                            | debug          | `release_id`, `reason`                               |
-| `duration.learn_failed`                         | warning        | `release_id`, `error`                                |
-| `work.pass`                                     | info           | `tracks`                                             |
-| `work.pass_failed`                              | warning        | `error`                                              |
-| `work.learn_failed`                             | warning        | `credit`, `title`, `error`                           |
-| `work.cache_unwritable` / `work.cache_writable` | warning / info | `path`, `error`                                      |
+| kind                    | level   | payload                                              |
+| ----------------------- | ------- | ---------------------------------------------------- |
+| `work.learned`          | debug   | `credit`, `title`, `found`, `unambiguous`, `names[]` |
+| `duration.learned`      | debug   | `release_id`, `tracks`, `formats[]`                  |
+| `duration.unlearned`    | debug   | `release_id`, `reason`                               |
+| `duration.learn_failed` | warning | `release_id`, `error`                                |
+| `work.pass`             | info    | `tracks`                                             |
+| `work.pass_failed`      | warning | `error`                                              |
+| `work.learn_failed`     | warning | `credit`, `title`, `error`                           |
 
 `work.learned` is written once per credit and title as the pass learns what
 MusicBrainz files under it: `names` is the other names of the works credited to

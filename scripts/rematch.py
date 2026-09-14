@@ -144,7 +144,6 @@ def main() -> int:
                 identification=identification,
                 readings=readings,
                 identifications=identifications,
-                attempt=0,
                 captured_at=0.0,
                 clip_s=config.audio.clip_s,
             ),

@@ -96,9 +96,6 @@ class TruthIdentifier(Identifier):
             return None
         return truth_identifications[min(asked, len(truth_identifications) - 1)]
 
-    async def aclose(self) -> None:
-        pass
-
     async def identify(self, wav: bytes) -> IdentifyOutcome:
         # Every way this stub declines is the same Unrecognized, so a replay is
         # answered as it was before outcomes were told apart.
@@ -242,7 +239,6 @@ async def drive(
             release_cache=None,
             duration_cache=duration_cache,
             config=config.discogs,
-            wall_clock=clock.wall,
         )
     )
 

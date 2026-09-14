@@ -2,11 +2,9 @@ import json
 import threading
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-import now_spinning.collection.cache as cache_module
 from now_spinning.collection.cache import (
     JsonReleaseCache,
     ReleaseCache,
@@ -173,13 +171,9 @@ async def test_unreachable_discogs_with_no_cache_at_all_still_raises(
 
 
 async def test_an_unwritable_cache_does_not_stop_a_fetched_collection(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
-    def _die(path: Path, payload: Any, **kwargs: Any) -> None:
-        raise OSError("read-only file system")
-
-    monkeypatch.setattr(cache_module, "write_json", _die)
-    release_cache = JsonReleaseCache(tmp_path / "cache.json", [])
+    release_cache = JsonReleaseCache(tmp_path / "missing" / "cache.json", [])
     release_source = FakeReleaseSource(all_releases=[_release()])
 
     published = await load_or_fetch_collection(

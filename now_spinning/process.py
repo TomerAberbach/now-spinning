@@ -35,12 +35,9 @@ _T = TypeVar("_T")
 @dataclass(frozen=True)
 class AnalysisStack:
     album_session: AlbumSession
-    turntable: Turntable
     playhead: Playhead
     identify_scheduler: IdentifyScheduler
     held_identification: HeldIdentification
-    duration_observer: DurationObserver
-    playback_reporter: PlaybackReporter
     session_generation: SessionGeneration
 
 
@@ -118,12 +115,9 @@ def build_album_session(
     )
     return AnalysisStack(
         album_session=album_session,
-        turntable=turntable,
         playhead=playhead,
         identify_scheduler=identify_scheduler,
         held_identification=held_identification,
-        duration_observer=duration_observer,
-        playback_reporter=playback_reporter,
         session_generation=session_generation,
     )
 

@@ -90,9 +90,12 @@ now_spinning/
                      # outside systemd), plus the startup checks whose answer
                      # belongs in the journal (warn_if_clock_is_unset)
   files.py           # write_json: the crash-safe write every on-disk cache uses,
-                     # and read_json: a file read or answered nothing
-  http.py            # OwnedClient: a client opened here and closed here, or
-                     # one borrowed and left alone. Per-phase deadlines
+                     # read_json: a file read or answered nothing, and
+                     # CacheFile: both over one path, journaling a write that
+                     # fails once until one succeeds again
+  http.py            # open_client: the one client every service is reached
+                     # through, with per-phase deadlines and a transport a
+                     # test stands in for the network
   generation.py      # SessionGeneration: what the session believes is playing,
                      # as a number offloaded work stamps and checks before it
                      # lands
@@ -145,10 +148,9 @@ now_spinning/
                      #   the clock it is handed)
                      # + source.py (the ReleaseSource ABC: where releases come
                      #   from, naming no service, ContactSource: where a
-                     #   company's contact block comes from, WorkSource and
-                     #   WorkLookup: where works come from, a pass at a
-                     #   time, and AsPublished: the fetched view before
-                     #   anything overlays it)
+                     #   company's contact block comes from, WorkSource:
+                     #   where works come from, and AsPublished: the fetched
+                     #   view before anything overlays it)
                      # + cache.py (the ReleaseCache ABC: where releases are
                      #   kept between processes, JsonReleaseCache, and
                      #   load_or_fetch_collection over a source and a store)
@@ -162,14 +164,15 @@ now_spinning/
                      # + works.py (WorkCache: what was learned per credit
                      #   and title, kept between processes and laid over the
                      #   tracklists; facts_of: what the works found under a
-                     #   title say about a track; WorkLearning: the pass that
-                     #   fills the cache)
+                     #   title say about a track; Lookups: a pass's memory
+                     #   of what it asked the source; WorkLearning: the pass
+                     #   that fills the cache)
                      # + musicbrainz/ (the MusicBrainz API alone: api.py
                      #   transport, pacing and the 503 retry, documents.py
                      #   what a work and an artist document mean,
-                     #   __init__.py MusicBrainzSource, the WorkSource
-                     #   that opens one lookup per pass. Knows nothing
-                     #   about matching)
+                     #   __init__.py MusicBrainzSource, the WorkSource,
+                     #   holding one connection for its lifetime. Knows
+                     #   nothing about matching)
                      # + discogs/ (the Discogs API alone: api.py transport and
                      #   pacing, documents.py what the documents mean,
                      #   __init__.py DiscogsSource, its two passes and the
@@ -834,7 +837,7 @@ docs/                # everything readme.md's "Docs" section links out to:
   near-end gap rule, and overrun check. A local advance into a still
   duration-less track spends its one identify immediately. A seeded duration
   arms the timing model and proves nothing, because the identifier may have
-  matched a different edit (`playhead.SeededDuration.proven`): it never advances
+  matched a different edit (`playhead.TrackDuration.proven`): it never advances
   the playhead locally, a resume past its expected end holds both events and
   lets the identifier arbitrate, and a verify already spent on the track stands
   only against a published duration, since a resume the seeded one places
@@ -885,19 +888,20 @@ docs/                # everything readme.md's "Docs" section links out to:
   The overlay order is Discogs, then observed, then learned, so what was
   measured on this pressing outranks what another pressing lists. **A learned
   duration is trusted as a seeded one is** (`Track.duration_learned`,
-  `playhead.LearnedDuration`): it arms the timing model and proves nothing,
-  because the pressing that lent it may be another edit. Run as if proven, the
-  examples showed both faces: a matching edit put every boundary within seconds
-  of the truth at the gap, and a differing one advanced a track ten seconds
-  early on a rest and reported another 87 s late. Unproven, a resume past its
-  end asks the identifier, which costs the call the advance would have saved and
-  never the anchor. The identifier's own length displaces a learned one on the
-  track it fingerprinted, because it measured the recording on the platter and
-  the pressing filed elsewhere is another object: run the other way, a learned
-  259 s stood in for a measured 181 s, the near-end gap rule never armed, and
-  the next track was found at the overrun. A lent length ranks no reading in the
-  duration tie-break, for the same reason, and the seed reports the identifier's
-  length displacing one to the sinks, which were told the other pressing's.
+  `playhead.DurationSource.LEARNED`): it arms the timing model and proves
+  nothing, because the pressing that lent it may be another edit. Run as if
+  proven, the examples showed both faces: a matching edit put every boundary
+  within seconds of the truth at the gap, and a differing one advanced a track
+  ten seconds early on a rest and reported another 87 s late. Unproven, a resume
+  past its end asks the identifier, which costs the call the advance would have
+  saved and never the anchor. The identifier's own length displaces a learned
+  one on the track it fingerprinted, because it measured the recording on the
+  platter and the pressing filed elsewhere is another object: run the other way,
+  a learned 259 s stood in for a measured 181 s, the near-end gap rule never
+  armed, and the next track was found at the overrun. A lent length ranks no
+  reading in the duration tie-break, for the same reason, and the seed reports
+  the identifier's length displacing one to the sinks, which were told the other
+  pressing's.
 
 - **A cover is accepted on the title alone only where the title names one
   artist's work** (`collection/works.py`, `analyze/acceptance.py`). A match
@@ -1004,10 +1008,9 @@ docs/                # everything readme.md's "Docs" section links out to:
   through three forwarding layers and released by none of them, an `EventSink`'s
   release takes a grace period `__aexit__` cannot carry, and a `Panel` has a
   deliberate don't-close path when a refresh outlives its grace. `aclose()`
-  alone — an `Identifier`, an `IdentifyScheduler`, an `OwnedClient` — is release
-  without acquisition, and an `OwnedClient` in particular must not read as
-  owning a borrowed client. Two rules follow for a collection. A replay builds
-  **no** fetch layer (`_kept_current`), because entering one reaches
+  alone — an `Identifier`, an `IdentifyScheduler`, a `WorkSource` — is release
+  without acquisition. Two rules follow for a collection. A replay builds **no**
+  fetch layer (`_kept_current`), because entering one reaches
   `fetch_new_releases` and a replay is offline. And `request_additions()`
   answers with the generation to wait past, or `None` when nothing will come of
   the request, because a bare yes is a promise an implementation can make

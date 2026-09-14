@@ -175,15 +175,10 @@ def _year(value: Any) -> int | None:
     return value if isinstance(value, int) and value > 0 else None
 
 
-def _country(release_document: dict[str, Any]) -> str | None:
-    country = release_document.get("country")
-    return country.strip() or None if isinstance(country, str) else None
-
-
 def normalize_release(
     release_document: dict[str, Any],
     listing_document: dict[str, Any],
-    master_document: dict[str, Any] | None = None,
+    master_document: dict[str, Any] | None,
 ) -> Release:
     original = _year((master_document or {}).get("year"))
     pressed = _year(release_document.get("year"))
@@ -200,7 +195,5 @@ def normalize_release(
         year=pressed,
         # A master dated the same year as the pressing is the original.
         original_year=original if original != pressed else None,
-        country=_country(release_document),
         companies=_companies(release_document.get("companies")),
-        credits=_credits(release_document.get("extraartists")),
     )

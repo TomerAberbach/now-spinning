@@ -149,7 +149,7 @@ class AlbumSession:
         self._note_seed(seeded.previous_track_ref)
         settled_learned = seeded.settled_learned or self._settled_unreported
         self._settled_unreported = False
-        if await self._resolve_held_resume(now, seeded.previous_track_ref):
+        if await self._resolve_held_resume(seeded.previous_track_ref):
             return
         if seeded.changed:
             await self._playback_reporter.report_now_playing(
@@ -329,23 +329,20 @@ class AlbumSession:
         journal.write(entries.PlayheadReset())
         self._playhead.reset()
         self._session_generation.bump()
+        self._held_identification.cancel()
         self._overrun_checked_track_ref = None
         self._settled_unreported = False
         self._quiet_since = None
         self._boundary_quiet = None
 
     def _hold_gap(self, transition: TurntableTransition, now: float) -> None:
-        if not self._gap_hold.holding:
-            self._quiet_since = now
-            self._gap_hold.hold(
-                self._playback_reporter.stamp(transition, now),
-                interrupted_identify=self._identify_scheduler.interrupt(
-                    ScheduleReason.GAP
-                ),
-            )
+        if self._gap_hold.holding:
+            self._gap_hold.continue_hold()
             return
+        self._quiet_since = now
         self._gap_hold.hold(
-            self._playback_reporter.stamp(transition, now), interrupted_identify=None
+            self._playback_reporter.stamp(transition, now),
+            interrupted_identify=self._identify_scheduler.interrupt(ScheduleReason.GAP),
         )
 
     async def _resume_from_gap(
@@ -478,9 +475,7 @@ class AlbumSession:
         elif self._identify_scheduler.pending_identify is None:
             self._identify_scheduler.schedule(now, ask)
 
-    async def _resolve_held_resume(
-        self, now: float, previous_track_ref: TrackRef | None
-    ) -> bool:
+    async def _resolve_held_resume(self, previous_track_ref: TrackRef | None) -> bool:
         """True where the held gap and resume went out. A spurious pair is
         dropped, so the track change goes out as a playing event."""
         gap_began_at = self._gap_hold.began_at
@@ -519,18 +514,18 @@ class AlbumSession:
             if self._gap_hold.holding:
                 await self._resume_from_gap(transition, now)
             return True
-        await self._confirm_run_out(self._run_out_hold.take(), now)
+        await self._confirm_run_out(self._run_out_hold.take())
         return False
 
     async def _poll_run_out(self, now: float) -> None:
         run_out_transition = self._run_out_hold.take_confirmed(now)
         if run_out_transition is None:
             return
-        await self._confirm_run_out(run_out_transition, now)
+        await self._confirm_run_out(run_out_transition)
         self._identify_scheduler.abandon(ScheduleReason.RUN_OUT)
 
     async def _confirm_run_out(
-        self, run_out_transition: StampedTransition | None, now: float
+        self, run_out_transition: StampedTransition | None
     ) -> None:
         if run_out_transition is None:
             return

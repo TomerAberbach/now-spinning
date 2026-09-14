@@ -1,10 +1,7 @@
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
-import httpx2
 import pytest
 
-from now_spinning.config import IdentifyConfig
 from now_spinning.identify.acrcloud import (
     AcrCloudIdentifier,
     build_signature,
@@ -17,7 +14,7 @@ from now_spinning.identify.identification import (
     Unreachable,
     Unrecognized,
 )
-from tests.fakes import acr_client_against
+from tests.fakes import FakeAcrEndpoint, acr_client_against
 
 
 def test_signature_matches_precomputed_hmac() -> None:
@@ -120,33 +117,8 @@ async def test_a_clip_the_service_cannot_use_is_not_a_no_match() -> None:
     assert endpoint.requests == 2
 
 
-class _FailingAcrEndpoint:
-    def __init__(self, status: int):
-        self._status = status
-        self.requests = 0
-
-    async def post(
-        self, url: str, data: dict[str, str], files: dict[str, Any]
-    ) -> SimpleNamespace:
-        self.requests += 1
-        response = SimpleNamespace(status_code=self._status)
-
-        def raise_for_status() -> None:
-            raise httpx2.HTTPStatusError(
-                f"HTTP {self._status}",
-                request=cast("httpx2.Request", None),
-                response=cast("httpx2.Response", response),
-            )
-
-        response.raise_for_status = raise_for_status
-        return response
-
-
-def _identifier_over(status: int) -> tuple[AcrCloudIdentifier, _FailingAcrEndpoint]:
-    endpoint = _FailingAcrEndpoint(status)
-    return AcrCloudIdentifier(
-        IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
-    ), endpoint
+def _identifier_over(status: int) -> tuple[AcrCloudIdentifier, FakeAcrEndpoint]:
+    return acr_client_against({}, status=status)
 
 
 @pytest.mark.parametrize("status", [401, 403, 429])
@@ -187,4 +159,3 @@ async def test_a_refusal_reports_how_long_identification_is_paused() -> None:
 
     assert isinstance(outcome, Refused)
     assert outcome.retry_after_s > 0
-    assert (outcome.code, outcome.detail) == (3003, "limit exceeded")

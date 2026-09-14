@@ -9,8 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Sequence
-from datetime import datetime
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Self
 
 from .. import journal
@@ -42,7 +41,6 @@ class LiveCollection(Collection):
         release_cache: ReleaseCache | None,
         duration_cache: DurationCache,
         config: DiscogsConfig,
-        wall_clock: Callable[[], datetime],
         cache_age_s: float = 0.0,
         works: WorkLearning | None = None,
     ):
@@ -57,7 +55,6 @@ class LiveCollection(Collection):
         self._release_cache = release_cache
         self._duration_cache = duration_cache
         self._config = config
-        self._wall_clock = wall_clock
         self._published = AsPublished(releases)
         self._generation = 0
         # One tuple, so a reader never sees a new generation beside a stale view.
@@ -101,23 +98,12 @@ class LiveCollection(Collection):
                 release_id=release_id, position=position, observed_ms=observed_ms
             )
         )
-        # Stamped now rather than when the write gets its turn.
-        previous_write, duration_cache, observed_at = (
-            self._write,
-            self._duration_cache,
-            self._wall_clock(),
-        )
+        previous_write, duration_cache = self._write, self._duration_cache
 
         async def write() -> None:
             if previous_write is not None:
                 await asyncio.gather(previous_write, return_exceptions=True)
-            await to_thread(
-                duration_cache.record,
-                release_id,
-                position,
-                observed_ms,
-                at=observed_at,
-            )
+            await to_thread(duration_cache.record, release_id, position, observed_ms)
 
         self._write = asyncio.create_task(write(), name="durations")
 
@@ -173,6 +159,8 @@ class LiveCollection(Collection):
         write, self._write = self._write, None
         if write is not None:
             await asyncio.gather(write, return_exceptions=True)
+        if self._works is not None:
+            await self._works.aclose()
 
     def next_full_delay(self, *, succeeded: bool) -> float:
         interval_s = self._config.cache_ttl_hours * 3600.0

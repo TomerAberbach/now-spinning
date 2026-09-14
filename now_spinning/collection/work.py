@@ -9,9 +9,8 @@ from typing import Any, cast
 
 @dataclass(frozen=True)
 class WorkCredit:
-    """One artist a work is credited to, by the source's own id."""
+    """One artist a work is credited to."""
 
-    artist_id: str
     name: str
 
 
@@ -19,7 +18,6 @@ class WorkCredit:
 class Work:
     """``names`` is every name the work is filed under, its title first."""
 
-    work_id: str
     names: tuple[str, ...]
     credits: tuple[WorkCredit, ...]
 
@@ -90,7 +88,6 @@ class ReleaseListing:
     ``track_count`` the tracks across them."""
 
     release_id: str
-    title: str
     formats: tuple[str, ...]
     track_count: int
 

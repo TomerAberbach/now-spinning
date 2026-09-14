@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 
 from .release import Release
@@ -41,8 +40,8 @@ class WorkSourceUnavailable(Exception):
     """The source refused a request past what could be waited out."""
 
 
-class WorkLookup(ABC):
-    """One open connection to where works come from, for a pass of lookups."""
+class WorkSource(ABC):
+    """Where works come from."""
 
     @abstractmethod
     async def works_named(self, title: str) -> WorkSearch:
@@ -65,7 +64,5 @@ class WorkLookup(ABC):
     @abstractmethod
     async def release_tracks(self, release_id: str) -> tuple[FiledTrack, ...]: ...
 
-
-class WorkSource(ABC):
-    @abstractmethod
-    def opened(self) -> AbstractAsyncContextManager[WorkLookup]: ...
+    async def aclose(self) -> None:  # noqa: B027
+        """Release whatever the source holds open. Holds nothing by default."""

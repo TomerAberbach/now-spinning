@@ -30,7 +30,7 @@ class ScriptedRecommender(Recommender):
         self.asked: list[int] = []
 
     async def suggest(
-        self, after_release_id: int, at: datetime, *, history: History | None = None
+        self, after_release_id: int, at: datetime, *, history: History
     ) -> SuggestedRelease | None:
         self.asked.append(after_release_id)
         return self.answer
@@ -55,7 +55,7 @@ class ScriptedFactFinder(FactFinder):
         side: str,
         at: datetime,
         *,
-        history: History | None = None,
+        history: History,
     ) -> Fact | None:
         self.asked.append((release_id, side))
         return self.answer
@@ -72,7 +72,7 @@ class SlowFactFinder(FactFinder):
         side: str,
         at: datetime,
         *,
-        history: History | None = None,
+        history: History,
     ) -> Fact | None:
         await self.let.wait()
         return self.answer
@@ -85,7 +85,7 @@ class BrokenFactFinder(FactFinder):
         side: str,
         at: datetime,
         *,
-        history: History | None = None,
+        history: History,
     ) -> Fact | None:
         raise RuntimeError("the archive is unreadable")
 
@@ -269,7 +269,7 @@ async def test_a_lookup_that_fails_costs_the_ending_its_fact_and_nothing_else() 
 
 class HistoryNotingFactFinder(FactFinder):
     def __init__(self) -> None:
-        self.histories: list[History | None] = []
+        self.histories: list[History] = []
 
     async def find(
         self,
@@ -277,7 +277,7 @@ class HistoryNotingFactFinder(FactFinder):
         side: str,
         at: datetime,
         *,
-        history: History | None = None,
+        history: History,
     ) -> Fact | None:
         self.histories.append(history)
         return None
@@ -285,10 +285,10 @@ class HistoryNotingFactFinder(FactFinder):
 
 class HistoryNotingRecommender(Recommender):
     def __init__(self) -> None:
-        self.histories: list[History | None] = []
+        self.histories: list[History] = []
 
     async def suggest(
-        self, after_release_id: int, at: datetime, *, history: History | None = None
+        self, after_release_id: int, at: datetime, *, history: History
     ) -> SuggestedRelease | None:
         self.histories.append(history)
         return None
@@ -316,5 +316,4 @@ async def test_a_record_ending_reads_the_history_once_for_both_lookups(
 
     (fact_history,) = fact_finder.histories
     (suggestion_history,) = recommender.histories
-    assert fact_history is not None
     assert fact_history is suggestion_history

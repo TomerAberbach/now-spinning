@@ -880,27 +880,6 @@ class DurationObserved(Entry):
         )
 
 
-@dataclass(frozen=True, kw_only=True)
-class DurationCacheUnwritable(Failure):
-    kind = "duration.cache_unwritable"
-    log_level = logging.WARNING
-    path: str
-
-    def message(self) -> str:
-        return "Cannot write the durations cache; durations are process-only" + detail(
-            path=self.path, error=self.error
-        )
-
-
-@dataclass(frozen=True)
-class DurationCacheWritable(Entry):
-    kind = "duration.cache_writable"
-    path: str
-
-    def message(self) -> str:
-        return "Writing the durations cache again" + detail(path=self.path)
-
-
 @dataclass(frozen=True)
 class CollectionRelease(Entry):
     kind = "collection.release"
@@ -1056,27 +1035,6 @@ class WorksLearnFailed(Failure):
         )
 
 
-@dataclass(frozen=True, kw_only=True)
-class WorkCacheUnwritable(Failure):
-    kind = "work.cache_unwritable"
-    log_level = logging.WARNING
-    path: str
-
-    def message(self) -> str:
-        return "Work cache is unwritable; what is learned is lost at exit" + detail(
-            path=self.path, error=self.error
-        )
-
-
-@dataclass(frozen=True)
-class WorkCacheWritable(Entry):
-    kind = "work.cache_writable"
-    path: str
-
-    def message(self) -> str:
-        return "Work cache is writable again" + detail(path=self.path)
-
-
 @dataclass(frozen=True)
 class CollectionAdditions(Entry):
     kind = "collection.additions"
@@ -1122,15 +1080,24 @@ class CollectionAwaitingNew(Entry):
 
 
 @dataclass(frozen=True, kw_only=True)
-class CollectionCacheUnwritable(Failure):
-    kind = "collection.cache_unwritable"
+class CacheUnwritable(Failure):
+    kind = "cache.unwritable"
     log_level = logging.WARNING
     path: str
 
     def message(self) -> str:
-        return "Cannot write the collection cache; it will be re-fetched" + detail(
+        return "Cannot write the cache; it is kept in memory alone" + detail(
             path=self.path, error=self.error
         )
+
+
+@dataclass(frozen=True)
+class CacheWritable(Entry):
+    kind = "cache.writable"
+    path: str
+
+    def message(self) -> str:
+        return "Writing the cache again" + detail(path=self.path)
 
 
 @dataclass(frozen=True, kw_only=True)

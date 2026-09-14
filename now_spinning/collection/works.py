@@ -17,11 +17,11 @@ from pathlib import Path
 from typing import Any
 
 from .. import journal
-from ..files import as_array, as_object, moment, read_json, write_json
+from ..files import CacheFile, as_object, moment
 from ..journal import entries
 from ..thread import to_thread
 from .release import Release, Track
-from .source import WorkLookup, WorkSearch, WorkSource, WorkSourceUnavailable
+from .source import WorkSearch, WorkSource, WorkSourceUnavailable
 from .titles import normalize, similar_titles
 from .work import FiledTrack, Work, WorkFacts, WorkName
 
@@ -54,7 +54,6 @@ class _Lengths:
     """``by_position`` is None where no pressing lent its lengths."""
 
     by_position: dict[str, int] | None
-    formats: tuple[str, ...]
     at: str
 
 
@@ -80,9 +79,7 @@ def _parse_lengths(payload: dict[str, Any]) -> dict[str, _Lengths]:
                 if isinstance(ms, int)
             }
         lengths[release_id] = _Lengths(
-            by_position=by_position,
-            formats=tuple(str(fmt) for fmt in as_array(entry.get("formats"))),
-            at=str(entry.get("at", "")),
+            by_position=by_position, at=str(entry.get("at", ""))
         )
     return lengths
 
@@ -103,9 +100,8 @@ def _parse(raw: object) -> dict[str, _Learned]:
 
 class WorkCache:
     def __init__(self, path: Path):
-        self._path = path
-        self._unwritable = False
-        raw = read_json(path)
+        self._file = CacheFile(path)
+        raw = self._file.read()
         self._learned = _parse(raw)
         payload = as_object(raw)
         self._lengths = (
@@ -143,14 +139,11 @@ class WorkCache:
         release_id: int,
         by_position: dict[str, int] | None,
         *,
-        formats: tuple[str, ...] = (),
         at: datetime,
     ) -> None:
         self._lengths = {
             **self._lengths,
-            str(release_id): _Lengths(
-                by_position=by_position, formats=formats, at=at.isoformat()
-            ),
+            str(release_id): _Lengths(by_position=by_position, at=at.isoformat()),
         }
         self._save()
 
@@ -161,7 +154,6 @@ class WorkCache:
                 release_id: {
                     "found": lengths.by_position is not None,
                     "lengths": lengths.by_position or {},
-                    "formats": list(lengths.formats),
                     "at": lengths.at,
                 }
                 for release_id, lengths in self._lengths.items()
@@ -175,18 +167,7 @@ class WorkCache:
                 for key, learned in self._learned.items()
             },
         }
-        try:
-            write_json(self._path, serialized)
-        except OSError as error:
-            if not self._unwritable:
-                journal.write(
-                    entries.WorkCacheUnwritable.of(error, path=str(self._path))
-                )
-            self._unwritable = True
-            return
-        if self._unwritable:
-            journal.write(entries.WorkCacheWritable(path=str(self._path)))
-            self._unwritable = False
+        self._file.write(serialized)
 
     def overlay(self, releases: Sequence[Release]) -> list[Release]:
         """What was learned, laid over what the tracklists lack: a track's
@@ -246,9 +227,7 @@ class WorkCache:
         return list(pending.values())
 
 
-async def facts_of(
-    title: str, credit: str, lookup: WorkLookup, credits: CreditNames
-) -> WorkFacts | None:
+async def facts_of(title: str, credit: str, lookups: Lookups) -> WorkFacts | None:
     """What the works found under ``title`` say about a track credited to
     ``credit``. None where none is filed under the title itself: a search
     matches loosely, so a work is counted only where one of its names is the
@@ -257,11 +236,11 @@ async def facts_of(
     answers for itself. The credit's own other names are asked for once, and
     every filed composer is compared against them, so a title shared by a
     hundred works costs the one search."""
-    search = await lookup.works_named(title)
+    search = await lookups.works_named(title)
     filed = [work for work in search.works if _filed_under(work, title)]
     if not filed:
         return None
-    credit_names = await credits.names_of(credit)
+    credit_names = await lookups.names_of(credit)
     theirs = [work for work in filed if _credited_to(work, credit_names)]
     other_names = tuple(
         dict.fromkeys(
@@ -275,16 +254,16 @@ async def facts_of(
     for name in other_names[:_MAX_NAMES_SEARCHED]:
         names.append(
             WorkName(
-                name=name, unambiguous=await _unambiguous(name, credit_names, lookup)
+                name=name, unambiguous=await _unambiguous(name, credit_names, lookups)
             )
         )
     return WorkFacts(unambiguous=_alone(search, filed, theirs), names=tuple(names))
 
 
 async def _unambiguous(
-    name: str, credit_names: tuple[str, ...], lookup: WorkLookup
+    name: str, credit_names: tuple[str, ...], lookups: Lookups
 ) -> bool:
-    search = await lookup.works_named(name)
+    search = await lookups.works_named(name)
     filed = [work for work in search.works if _filed_under(work, name)]
     theirs = [work for work in filed if _credited_to(work, credit_names)]
     return _alone(search, filed, theirs)
@@ -321,26 +300,35 @@ def credit_parts(credit: str) -> tuple[str, ...]:
     )
 
 
-class CreditNames:
-    """Every name a credit's artists are filed under, asked for once per
-    credit in a pass, because the tracks of a collection share their
-    credits. A credit of several artists is looked up a part at a time,
-    since the source files each on their own, and a part takes the first
-    artist found whose own names agree with it, so a namesake ranked above
-    them is passed over. A credit the source does not file is its own
-    names."""
+class Lookups:
+    """A pass's lookups of the source, each asked once and answered from the
+    pass's own memory after that. A title comes up again as an other name
+    two works share, and a credit on every track of a record."""
 
-    def __init__(self, lookup: WorkLookup):
-        self._lookup = lookup
+    def __init__(self, source: WorkSource):
+        self._source = source
+        self._searches: dict[str, WorkSearch] = {}
         self._names: dict[str, tuple[str, ...]] = {}
 
+    async def works_named(self, title: str) -> WorkSearch:
+        search = self._searches.get(title)
+        if search is None:
+            search = await self._source.works_named(title)
+            self._searches[title] = search
+        return search
+
     async def names_of(self, credit: str) -> tuple[str, ...]:
+        """Every name a credit's artists are filed under. A credit of several
+        artists is looked up a part at a time, since the source files each
+        on their own, and a part takes the first artist found whose own
+        names agree with it, so a namesake ranked above them is passed over.
+        A credit the source does not file is its own names."""
         names = self._names.get(credit)
         if names is None:
             parts = credit_parts(credit)
             found: list[str] = list(parts)
             for part in parts:
-                artists = await self._lookup.artists_named(part)
+                artists = await self._source.artists_named(part)
                 found.extend(
                     next((names for names in artists if names_agree(part, names)), ())
                 )
@@ -367,14 +355,14 @@ class LentLengths:
     formats: tuple[str, ...]
 
 
-async def lengths_of(release: Release, lookup: WorkLookup) -> LentLengths | str:
+async def lengths_of(release: Release, source: WorkSource) -> LentLengths | str:
     """The track lengths of a pressing of ``release`` filed elsewhere, or the
     reason none lends them. A pressing lends its lengths only where it lists
     as many tracks as ours and every title agrees in order, vinyl first
     because a vinyl edit runs shorter than a CD's. The search is by the
     title's base and the first credit, because a subtitle and a second
     credit are spelled differently on every service."""
-    listings = await lookup.releases_titled(
+    listings = await source.releases_titled(
         _base_title(release.title), credit_parts(release.artist)[0]
     )
     candidates = [
@@ -384,7 +372,7 @@ async def lengths_of(release: Release, lookup: WorkLookup) -> LentLengths | str:
         return "no_release"
     candidates.sort(key=lambda listing: not listing.on_vinyl)
     for listing in candidates[:_MAX_PRESSINGS_FETCHED]:
-        filed = await lookup.release_tracks(listing.release_id)
+        filed = await source.release_tracks(listing.release_id)
         if _same_tracklist(release, filed):
             last_of_sides = {
                 release.tracks_on_side(side)[-1].position for side in release.sides
@@ -457,14 +445,13 @@ class WorkLearning:
         learned = 0
         stopped = False
         try:
-            async with self._source.opened() as lookup:
-                credits = CreditNames(lookup)
-                for credit, title in pending:
-                    if await self._learn_title(credit, title, lookup, credits):
-                        learned += 1
-                for release in pending_lengths:
-                    if await self._learn_lengths(release, lookup):
-                        learned += 1
+            lookups = Lookups(self._source)
+            for credit, title in pending:
+                if await self._learn_title(credit, title, lookups):
+                    learned += 1
+            for release in pending_lengths:
+                if await self._learn_lengths(release):
+                    learned += 1
         except Exception as error:
             journal.write(entries.WorksLearnFailed.of(error))
             stopped = True
@@ -472,11 +459,12 @@ class WorkLearning:
             journal.write(entries.WorksLearned(tracks=learned))
         return Learned(count=learned, stopped=stopped)
 
-    async def _learn_title(
-        self, credit: str, title: str, lookup: WorkLookup, credits: CreditNames
-    ) -> bool:
+    async def aclose(self) -> None:
+        await self._source.aclose()
+
+    async def _learn_title(self, credit: str, title: str, lookups: Lookups) -> bool:
         try:
-            facts = await facts_of(title, credit, lookup, credits)
+            facts = await facts_of(title, credit, lookups)
         except WorkSourceUnavailable:
             raise
         except Exception as error:
@@ -496,9 +484,9 @@ class WorkLearning:
         )
         return True
 
-    async def _learn_lengths(self, release: Release, lookup: WorkLookup) -> bool:
+    async def _learn_lengths(self, release: Release) -> bool:
         try:
-            lent = await lengths_of(release, lookup)
+            lent = await lengths_of(release, self._source)
         except WorkSourceUnavailable:
             raise
         except Exception as error:
@@ -521,7 +509,6 @@ class WorkLearning:
             self._cache.record_lengths,
             release.discogs_id,
             lent.by_position,
-            formats=lent.formats,
             at=self._wall_clock(),
         )
         journal.write(

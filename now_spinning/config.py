@@ -53,16 +53,6 @@ class TurntableConfig(BaseModel):
     max_needle_down_s: float = 30.0
     max_playing_s: float = 45.0 * 60.0
 
-    @field_validator("min_music_dbfs")
-    @classmethod
-    def music_above_quiet(cls, value: float, info: ValidationInfo) -> float:
-        max_quiet_dbfs = info.data.get("max_quiet_dbfs")
-        if max_quiet_dbfs is not None and value <= max_quiet_dbfs:
-            raise ValueError(
-                "min_music_dbfs must be greater (louder) than max_quiet_dbfs"
-            )
-        return value
-
     @model_validator(mode="after")
     def groove_noise_bound_between_levels(self) -> TurntableConfig:
         if not (self.max_quiet_dbfs < self.max_groove_noise_dbfs < self.min_music_dbfs):

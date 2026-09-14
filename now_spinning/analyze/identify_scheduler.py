@@ -74,17 +74,14 @@ class _InFlight:
 @dataclass(frozen=True)
 class Retrying:
     attempts: int
-    due: float
 
 
 @dataclass(frozen=True)
-class GaveUp:
-    attempts: int
+class GaveUp: ...
 
 
 @dataclass(frozen=True)
-class Waiting:
-    until: float
+class Waiting: ...
 
 
 Rejection = Retrying | GaveUp | Waiting
@@ -95,7 +92,6 @@ class Identified:
     identification: Identification
     readings: Readings | None
     identifications: tuple[Identification, ...]
-    attempt: int
     captured_at: float
     clip_s: float
 
@@ -132,7 +128,6 @@ def _answer(
         ),
         readings=None if resolution is None else resolution.readings,
         identifications=outcome.identifications,
-        attempt=in_flight.attempt,
         captured_at=in_flight.captured_at,
         clip_s=in_flight.clip_s,
     )
@@ -220,7 +215,7 @@ class IdentifyScheduler:
         attempts = interrupted_identify.attempts
         if attempts >= self._identify_config.max_attempts:
             journal.write(entries.IdentifyGaveUp(attempts=attempts))
-            return GaveUp(attempts=attempts)
+            return GaveUp()
         journal.write(
             entries.IdentifyScheduled(reason=reason, delay_s=self._audio_config.clip_s)
         )
@@ -361,7 +356,7 @@ class IdentifyScheduler:
                 reason=ScheduleReason.REFUSED, delay_s=refused.retry_after_s
             )
         )
-        return Waiting(until=self._pending_identify.due)
+        return Waiting()
 
     def rejected(self, now: float) -> Rejection | None:
         pending_identify = self._pending_identify
@@ -371,7 +366,7 @@ class IdentifyScheduler:
         if attempts >= self._identify_config.max_attempts:
             journal.write(entries.IdentifyGaveUp(attempts=attempts))
             self._pending_identify = None
-            return GaveUp(attempts=attempts)
+            return GaveUp()
         due = now + min(
             self._audio_config.clip_s * (1 + _RETRY_GROWTH * attempts),
             _RETRY_MAX_S,
@@ -380,12 +375,12 @@ class IdentifyScheduler:
         journal.write(
             entries.IdentifyScheduled(reason=ScheduleReason.RETRY, delay_s=due - now)
         )
-        return Retrying(attempts=attempts, due=due)
+        return Retrying(attempts=attempts)
 
 
 def _unreachable(error: BaseException, waited_s: float) -> Unreachable:
     if isinstance(error, TimeoutError):
         journal.write(entries.WorkTimedOut(work="identify", waited_s=waited_s))
-        return Unreachable(error="timed out")
+        return Unreachable()
     journal.write(entries.WorkFailed.of(error, work="identify"))
-    return Unreachable(error=repr(error))
+    return Unreachable()

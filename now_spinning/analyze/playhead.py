@@ -11,37 +11,33 @@ from ..journal import entries
 from ..playback import NowPlayingSnapshot, ReleaseInfo, TrackInfo
 
 
-@dataclass(frozen=True)
-class PublishedDuration:
-    """A length the tracklist lists, or one observed on this pressing and
-    overlaid on it. Where it places the track's end is proven."""
+class DurationSource(StrEnum):
+    """Where a track's length came from. A ``TRACKLIST`` length is one
+    Discogs lists, or one observed on this pressing and overlaid on it. A
+    ``FINGERPRINT`` length is the identified recording's, adopted where the
+    tracklist lists none, and the identifier may have matched another edit,
+    so a moment it places inside the track may be the boundary. A
+    ``LEARNED`` length is one a pressing filed elsewhere lent the tracklist,
+    which may be another edit's, so it is trusted as a fingerprint's is."""
 
-    ms: int
-    proven = True
-
-
-@dataclass(frozen=True)
-class SeededDuration:
-    """The identified recording's length, adopted where the tracklist lists
-    none. It arms the timing model, but the identifier may have matched
-    another edit, so a moment it places inside the track may be the
-    boundary. It proves nothing a resume would otherwise ask about."""
-
-    ms: int
-    proven = False
+    TRACKLIST = "tracklist"
+    FINGERPRINT = "fingerprint"
+    LEARNED = "learned"
+    NONE = "none"
 
 
 @dataclass(frozen=True)
-class LearnedDuration:
-    """A length a pressing filed elsewhere lent the tracklist, which may be
-    another edit's, so it is trusted as a seeded one is: it arms the timing
-    model and proves nothing."""
+class TrackDuration:
+    """A track's length and where it came from. Every source arms the timing
+    model. Only a tracklist length proves where the track ends; the others
+    prove nothing a resume would otherwise ask about."""
 
     ms: int
-    proven = False
+    source: DurationSource
 
-
-TrackDuration = PublishedDuration | SeededDuration | LearnedDuration
+    @property
+    def proven(self) -> bool:
+        return self.source is DurationSource.TRACKLIST
 
 
 @dataclass(frozen=True)
@@ -94,12 +90,12 @@ def _duration_of(track: Track, seeded_ms: int | None) -> TrackDuration | None:
     recording that fingerprinted on the platter, and a learned length is
     another pressing's. Neither displaces a published one."""
     if seeded_ms is not None:
-        return SeededDuration(seeded_ms)
+        return TrackDuration(seeded_ms, DurationSource.FINGERPRINT)
     if track.duration_ms is None:
         return None
     if track.duration_learned:
-        return LearnedDuration(track.duration_ms)
-    return PublishedDuration(track.duration_ms)
+        return TrackDuration(track.duration_ms, DurationSource.LEARNED)
+    return TrackDuration(track.duration_ms, DurationSource.TRACKLIST)
 
 
 def _ms(seconds: float | None) -> int | None:
@@ -145,13 +141,6 @@ class PlayheadAsk(StrEnum):
     REIDENTIFY = "reidentify"
     VERIFY = "verify"
     ADVANCED_WITHOUT_DURATION = "advanced_without_duration"
-
-
-class DurationSource(StrEnum):
-    TRACKLIST = "tracklist"
-    FINGERPRINT = "fingerprint"
-    LEARNED = "learned"
-    NONE = "none"
 
 
 class GapVerdict(Enum):
@@ -243,15 +232,8 @@ class _Reading:
 
     @property
     def duration_source(self) -> DurationSource:
-        match self.duration:
-            case None:
-                return DurationSource.NONE
-            case PublishedDuration():
-                return DurationSource.TRACKLIST
-            case SeededDuration():
-                return DurationSource.FINGERPRINT
-            case LearnedDuration():
-                return DurationSource.LEARNED
+        duration = self.duration
+        return DurationSource.NONE if duration is None else duration.source
 
     def reached_by(self, reading: Reading) -> bool:
         return _reaches(reading, self.release, self.track)

@@ -5,7 +5,6 @@ import queue
 import threading
 import time
 import wave
-from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -25,9 +24,7 @@ class WavAudioSource(AudioSource):
         path: str,
         *,
         loop: bool = False,
-        clock: Callable[[], float] = time.monotonic,
     ):
-        self._clock = clock
         with wave.open(path, "rb") as wav:
             self.sample_rate = wav.getframerate()
             self.channels = wav.getnchannels()
@@ -42,30 +39,25 @@ class WavAudioSource(AudioSource):
         self._total = data.shape[0]
         self._loop = loop
         self._start_time: float | None = None
-        self._lock = threading.Lock()
 
     def start(self) -> None:
-        with self._lock:
-            self._start_time = self._clock()
+        self._start_time = time.monotonic()
 
     def stop(self) -> None:
-        with self._lock:
-            self._start_time = None
+        self._start_time = None
 
     @property
     def finished(self) -> bool:
-        with self._lock:
-            return self._playhead() >= self._total and not self._loop
+        return self._playhead() >= self._total and not self._loop
 
     def _playhead(self) -> int:
         if self._start_time is None:
             return 0
-        elapsed = self._clock() - self._start_time
+        elapsed = time.monotonic() - self._start_time
         return int(elapsed * self.sample_rate)
 
     def read_latest(self, frames: int) -> Pcm:
-        with self._lock:
-            head = self._playhead()
+        head = self._playhead()
         if self._loop and self._total > 0:
             head %= self._total
             if frames >= self._total:

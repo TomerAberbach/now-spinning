@@ -23,7 +23,6 @@ def release(
     companies: Sequence[Company] = (),
     styles: Sequence[str] = (),
     added: str | None = None,
-    release_credits: Sequence[Credit] = (),
 ) -> Release:
     guests_by_position = guests or {}
     credits_by_position = credits or {}
@@ -46,7 +45,6 @@ def release(
         companies=tuple(companies),
         styles=tuple(styles),
         date_added=added,
-        credits=tuple(release_credits),
     )
 
 

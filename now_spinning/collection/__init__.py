@@ -34,7 +34,6 @@ async def build_collection(
         release_cache=release_cache,
         duration_cache=DurationCache(config.durations_cache_path),
         config=config,
-        wall_clock=utc_now,
         cache_age_s=release_cache.age_s(),
         works=_work_learning(musicbrainz) if musicbrainz.enabled else None,
     )

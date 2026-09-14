@@ -44,7 +44,6 @@ def _verdict(
         identification=identification,
         readings=readings,
         identifications=(identification,),
-        attempt=0,
         captured_at=0.0,
         clip_s=12.0,
     )

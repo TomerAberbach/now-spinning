@@ -54,9 +54,6 @@ class _Identifier(Identifier):
             return Unrecognized()
         return Recognized((self._identification,))
 
-    async def aclose(self) -> None:
-        pass
-
 
 def build_scheduler(
     identifier: _Identifier | None = None,
@@ -205,7 +202,7 @@ async def test_a_rejected_answer_keeps_the_attempts_moving() -> None:
 
     rejection = scheduler.rejected(now=20.0)
 
-    assert rejection == Retrying(attempts=1, due=scheduled(scheduler).due)
+    assert rejection == Retrying(attempts=1)
     assert scheduled(scheduler).due > 20.0
 
 
@@ -216,7 +213,7 @@ async def test_using_every_attempt_gives_up() -> None:
     for _ in range(spent - 1):
         scheduler.rejected(now=20.0)
 
-    assert scheduler.rejected(now=20.0) == GaveUp(attempts=spent)
+    assert scheduler.rejected(now=20.0) == GaveUp()
     assert scheduler.pending_identify is None
 
 

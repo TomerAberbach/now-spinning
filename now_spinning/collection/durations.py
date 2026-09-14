@@ -8,13 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime
 from pathlib import Path
 from statistics import median
 
-from .. import journal
-from ..files import as_array, as_object, read_json, write_json
-from ..journal import entries
+from ..files import CacheFile, as_array, as_object
 from ..playback import clock_text
 from .release import Release
 from .source import AsPublished
@@ -31,8 +28,6 @@ _MAX_OBSERVATIONS = 9
 @dataclass(frozen=True)
 class _Observation:
     observed_ms: int
-    at: str
-    """ISO 8601, when it was measured."""
 
 
 def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
@@ -44,12 +39,7 @@ def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
                 fields = as_object(entry)
                 if not isinstance(fields.get("observed_ms"), int):
                     continue
-                observations.append(
-                    _Observation(
-                        observed_ms=fields["observed_ms"],
-                        at=str(fields.get("at", "")),
-                    )
-                )
+                observations.append(_Observation(observed_ms=fields["observed_ms"]))
             if observations:
                 observations_by_release.setdefault(release_id, {})[position] = (
                     observations[-_MAX_OBSERVATIONS:]
@@ -59,15 +49,12 @@ def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
 
 class DurationCache:
     def __init__(self, path: Path):
-        self._path = path
-        self._unwritable = False
-        self._observations_by_release = _parse(read_json(path))
+        self._file = CacheFile(path)
+        self._observations_by_release = _parse(self._file.read())
 
-    def record(
-        self, release_id: int, position: str, observed_ms: int, *, at: datetime
-    ) -> None:
+    def record(self, release_id: int, position: str, observed_ms: int) -> None:
         positions = self._observations_by_release.setdefault(str(release_id), {})
-        observation = _Observation(observed_ms=observed_ms, at=at.isoformat())
+        observation = _Observation(observed_ms=observed_ms)
         # A new list stored once, because the median may be reading the old one.
         positions[position] = [*positions.get(position, []), observation][
             -_MAX_OBSERVATIONS:
@@ -82,18 +69,7 @@ class DurationCache:
             }
             for release_id, positions in self._observations_by_release.items()
         }
-        try:
-            write_json(self._path, serialized)
-        except OSError as error:
-            if not self._unwritable:
-                journal.write(
-                    entries.DurationCacheUnwritable.of(error, path=str(self._path))
-                )
-            self._unwritable = True
-            return
-        if self._unwritable:
-            journal.write(entries.DurationCacheWritable(path=str(self._path)))
-            self._unwritable = False
+        self._file.write(serialized)
 
     def observed_ms(self, release_id: int, position: str) -> int | None:
         observations = self._observations_by_release.get(str(release_id), {}).get(

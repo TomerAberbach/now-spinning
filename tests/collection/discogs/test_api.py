@@ -22,7 +22,7 @@ async def test_the_token_goes_in_a_header_and_never_in_the_url() -> None:
     await DiscogsSource(
         DiscogsConfig(),
         "s3cret",
-        client=discogs.client(),
+        transport=discogs.transport(),
         rate_limit=NO_THROTTLE,
     ).fetch_all()
 
@@ -40,7 +40,7 @@ async def test_requests_are_spaced_to_stay_inside_the_rate_limit() -> None:
     await DiscogsSource(
         DiscogsConfig(usernames=["tomer"]),
         "token",
-        client=discogs.client(),
+        transport=discogs.transport(),
         rate_limit=RateLimit(min_request_interval_s=0.05),
     ).fetch_all()
 
@@ -54,11 +54,11 @@ async def test_a_rate_limited_request_is_made_again_after_the_wait() -> None:
     def _refuse_once(request: httpx2.Request) -> httpx2.Response:
         return answers.pop() if answers else discogs.answer(request)
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_refuse_once))
+    transport = httpx2.MockTransport(_refuse_once)
     releases = await DiscogsSource(
         DiscogsConfig(usernames=["tomer"]),
         "token",
-        client=client,
+        transport=transport,
         rate_limit=NO_THROTTLE,
     ).fetch_all()
 
@@ -74,13 +74,13 @@ async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
         refusals += 1
         return httpx2.Response(429)
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_always_refuse))
+    transport = httpx2.MockTransport(_always_refuse)
 
     with pytest.raises(httpx2.HTTPStatusError):
         await DiscogsSource(
             DiscogsConfig(usernames=["tomer"]),
             "token",
-            client=client,
+            transport=transport,
             rate_limit=RateLimit(
                 min_request_interval_s=0.0, max_waits=2, default_retry_after_s=0.0
             ),
@@ -93,13 +93,13 @@ async def test_an_error_from_discogs_reaches_the_caller() -> None:
     def _fail(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(500)
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_fail))
+    transport = httpx2.MockTransport(_fail)
 
     with pytest.raises(httpx2.HTTPStatusError):
         await DiscogsSource(
             DiscogsConfig(usernames=["tomer"]),
             "token",
-            client=client,
+            transport=transport,
             rate_limit=NO_THROTTLE,
         ).fetch_all()
 
@@ -145,7 +145,7 @@ async def test_a_company_page_during_a_pass_is_paced_with_the_pass() -> None:
     source = DiscogsSource(
         DiscogsConfig(usernames=["tomer"]),
         "token",
-        client=discogs.client(),
+        transport=discogs.transport(),
         pacer=paced(virtual_time, interval_s),
     )
 
@@ -153,31 +153,4 @@ async def test_a_company_page_during_a_pass_is_paced_with_the_pass() -> None:
 
     assert len(discogs.answered_at) == 4
     gaps = [later - earlier for earlier, later in pairwise(discogs.answered_at)]
-    assert all(gap >= interval_s for gap in gaps), gaps
-
-
-async def test_a_second_source_handed_the_pacer_is_paced_as_one() -> None:
-    virtual_time = VirtualTime()
-    discogs = FakeDiscogs(
-        collections={"tomer": [listing_entry(1)]},
-        releases={1: release_document(1, "One")},
-        labels={7: {"id": 7, "contact_info": "Haarlem"}},
-        clock=virtual_time.clock,
-    )
-    interval_s = 1.0
-    config = DiscogsConfig(usernames=["tomer"])
-    release_source = DiscogsSource(
-        config,
-        "token",
-        client=discogs.client(),
-        pacer=paced(virtual_time, interval_s),
-    )
-    contact_source = DiscogsSource(
-        config, "token", client=discogs.client(), pacer=release_source.pacer
-    )
-
-    await asyncio.gather(release_source.fetch_all(), contact_source.contact(7))
-
-    gaps = [later - earlier for earlier, later in pairwise(discogs.answered_at)]
-    assert len(gaps) == 2
     assert all(gap >= interval_s for gap in gaps), gaps

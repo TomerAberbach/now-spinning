@@ -17,7 +17,6 @@ from .resolve import Resolver
 class _HeldAnswer:
     answer: Identified
     collection_generation: int
-    session_generation: int
     # Where the needle was for the clip, read when the answer is held: an
     # ambiguous fingerprint defers to that, not to where the playhead has
     # since got to.
@@ -59,16 +58,12 @@ class HeldIdentification:
         self._held_answer = _HeldAnswer(
             answer=answer,
             collection_generation=collection_generation,
-            session_generation=self._session_generation.value,
             preferred_track_ref=preferred_track_ref,
         )
 
     async def poll(self) -> None:
         held_answer = self._held_answer
         if held_answer is None or self._rematch_offloaded is not None:
-            return
-        if not self._session_generation.still_current(held_answer.session_generation):
-            self._held_answer = None
             return
         if self._collection.generation == held_answer.collection_generation:
             return

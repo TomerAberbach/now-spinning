@@ -37,9 +37,9 @@ RELEASE = Release(
 def test_observations_persist_and_median_wins(tmp_path: Path) -> None:
     path = tmp_path / "durations.json"
     duration_cache = DurationCache(path)
-    duration_cache.record(7, "A2", 180_000, at=NOW)
-    duration_cache.record(7, "A2", 300_000, at=NOW)
-    duration_cache.record(7, "A2", 182_000, at=NOW)
+    duration_cache.record(7, "A2", 180_000)
+    duration_cache.record(7, "A2", 300_000)
+    duration_cache.record(7, "A2", 182_000)
 
     reloaded_duration_cache = DurationCache(path)
 
@@ -49,8 +49,8 @@ def test_observations_persist_and_median_wins(tmp_path: Path) -> None:
 
 def test_overlay_fills_only_missing_durations(tmp_path: Path) -> None:
     duration_cache = DurationCache(tmp_path / "durations.json")
-    duration_cache.record(7, "A1", 500_000, at=NOW)
-    duration_cache.record(7, "A2", 180_000, at=NOW)
+    duration_cache.record(7, "A1", 500_000)
+    duration_cache.record(7, "A2", 180_000)
 
     [overlaid_release] = duration_cache.overlay([RELEASE])
 
@@ -60,8 +60,8 @@ def test_overlay_fills_only_missing_durations(tmp_path: Path) -> None:
 
 def test_report_lists_missing_and_mismatched_only(tmp_path: Path) -> None:
     duration_cache = DurationCache(tmp_path / "durations.json")
-    duration_cache.record(7, "A1", 202_000, at=NOW)
-    duration_cache.record(7, "A2", 180_000, at=NOW)
+    duration_cache.record(7, "A1", 202_000)
+    duration_cache.record(7, "A2", 180_000)
 
     report = build_report(AsPublished([RELEASE]), duration_cache)
 
@@ -69,8 +69,8 @@ def test_report_lists_missing_and_mismatched_only(tmp_path: Path) -> None:
     assert release.discogs_id == 7
     assert [(row.position, row.discogs_ms) for row in rows] == [("A2", None)]
 
-    duration_cache.record(7, "A1", 90_000, at=NOW)
-    duration_cache.record(7, "A1", 90_000, at=NOW)
+    duration_cache.record(7, "A1", 90_000)
+    duration_cache.record(7, "A1", 90_000)
     [(release, rows)] = build_report(AsPublished([RELEASE]), duration_cache)
     assert [row.position for row in rows] == ["A1", "A2"]
 
@@ -81,18 +81,22 @@ def test_format_report_smoke(tmp_path: Path) -> None:
         build_report(AsPublished([RELEASE]), duration_cache)
     )
 
-    duration_cache.record(7, "A2", 181_000, at=NOW)
+    duration_cache.record(7, "A2", 181_000)
     text = format_report(build_report(AsPublished([RELEASE]), duration_cache))
     assert "A2" in text and "3:01" in text and "missing" in text
 
 
-def test_an_observation_is_stamped_with_the_moment_handed_in(tmp_path: Path) -> None:
+def test_a_cache_written_with_a_moment_per_observation_still_reads(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "durations.json"
-    DurationCache(path).record(7, "A2", 180_000, at=NOW)
+    path.write_text(
+        json.dumps(
+            {"7": {"A2": [{"observed_ms": 180_000, "at": "2026-01-01T00:00:00+00:00"}]}}
+        )
+    )
 
-    stored = json.loads(path.read_text(encoding="utf-8"))
-
-    assert stored["7"]["A2"][0]["at"] == "2026-01-01T00:00:00+00:00"
+    assert DurationCache(path).observed_ms(7, "A2") == 180_000
 
 
 def test_corrupt_cache_file_starts_empty(tmp_path: Path) -> None:
@@ -128,7 +132,7 @@ def test_a_track_played_many_times_keeps_only_recent_observations(
     path = tmp_path / "durations.json"
     duration_cache = DurationCache(path)
     for _ in range(50):
-        duration_cache.record(7, "A2", 180_000, at=NOW)
+        duration_cache.record(7, "A2", 180_000)
 
     stored = json.loads(path.read_text(encoding="utf-8"))
 
@@ -140,10 +144,10 @@ def test_observations_that_age_out_stop_counting_toward_the_median(
 ) -> None:
     duration_cache = DurationCache(tmp_path / "durations.json")
     for _ in range(9):
-        duration_cache.record(7, "A2", 300_000, at=NOW)
+        duration_cache.record(7, "A2", 300_000)
 
     for _ in range(9):
-        duration_cache.record(7, "A2", 180_000, at=NOW)
+        duration_cache.record(7, "A2", 180_000)
 
     assert duration_cache.observed_ms(7, "A2") == 180_000
 
@@ -160,20 +164,10 @@ def test_an_oversized_cache_from_an_older_version_is_trimmed_on_load(
     assert duration_cache.observed_ms(7, "A2") == 180_035
 
 
-def unwritable(monkeypatch: pytest.MonkeyPatch) -> None:
-    def _die(path: Path, payload: Any, **kwargs: Any) -> None:
-        raise OSError("read-only file system")
+def test_an_unwritable_cache_does_not_stop_the_session(tmp_path: Path) -> None:
+    duration_cache = DurationCache(tmp_path / "missing" / "durations.json")
 
-    monkeypatch.setattr("now_spinning.collection.durations.write_json", _die)
-
-
-def test_an_unwritable_cache_does_not_stop_the_session(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    duration_cache = DurationCache(tmp_path / "durations.json")
-    unwritable(monkeypatch)
-
-    duration_cache.record(7, "A2", 180_000, at=NOW)
+    duration_cache.record(7, "A2", 180_000)
 
     assert duration_cache.observed_ms(7, "A2") == 180_000
 
@@ -203,13 +197,12 @@ def collection_timed_by(
         release_cache=None,
         duration_cache=duration_cache,
         config=DiscogsConfig(),
-        wall_clock=lambda: NOW,
     )
 
 
 def test_a_blank_duration_is_filled_from_what_was_observed(tmp_path: Path) -> None:
     duration_cache = DurationCache(tmp_path / "durations.json")
-    duration_cache.record(BLANK.discogs_id, "A1", 190_000, at=NOW)
+    duration_cache.record(BLANK.discogs_id, "A1", 190_000)
 
     collection = collection_timed_by(duration_cache, BLANK)
 
@@ -227,7 +220,7 @@ def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
         ),
     )
     duration_cache = DurationCache(tmp_path / "durations.json")
-    duration_cache.record(two_takes_release.discogs_id, "A2", 190_000, at=NOW)
+    duration_cache.record(two_takes_release.discogs_id, "A2", 190_000)
 
     # Both tracks match the title, so only the filled duration can pick A2.
     readings = collection_timed_by(duration_cache, two_takes_release).find(
@@ -249,10 +242,9 @@ async def test_an_observation_reaches_the_tracklist_only_once_the_collection_swa
         release_cache=None,
         duration_cache=duration_cache,
         config=config,
-        wall_clock=lambda: NOW,
     )
 
-    duration_cache.record(BLANK.discogs_id, "A1", 190_000, at=NOW)
+    duration_cache.record(BLANK.discogs_id, "A1", 190_000)
 
     assert collection.releases[0].tracks[0].duration_ms is None
 
@@ -277,14 +269,13 @@ async def test_a_fetch_does_not_write_observed_durations_to_the_collection_cache
 ) -> None:
     config = DiscogsConfig(cache_path=tmp_path / "duration_cache.json")
     duration_cache = DurationCache(tmp_path / "durations.json")
-    duration_cache.record(BLANK.discogs_id, "A1", 190_000, at=NOW)
+    duration_cache.record(BLANK.discogs_id, "A1", 190_000)
     collection = LiveCollection(
         [],
         source=FakeReleaseSource(additions=[BLANK]),
         release_cache=JsonReleaseCache(config.cache_path, config.usernames),
         duration_cache=duration_cache,
         config=config,
-        wall_clock=lambda: NOW,
     )
 
     await collection.fetch_additions()
@@ -300,13 +291,13 @@ def test_a_median_being_read_is_unmoved_by_an_observation_recorded_meanwhile(
     list it is reading is never edited under it."""
     duration_cache = DurationCache(tmp_path / "durations.json")
     for _ in range(9):
-        duration_cache.record(7, "A2", 300_000, at=NOW)
+        duration_cache.record(7, "A2", 300_000)
     seen: list[int] = []
 
     def _median_while_recording(observed: Any) -> int:
         for observed_ms in observed:
             if not seen:
-                duration_cache.record(7, "A2", 180_000, at=NOW)
+                duration_cache.record(7, "A2", 180_000)
             seen.append(observed_ms)
         return seen[len(seen) // 2]
 

@@ -18,8 +18,8 @@ from .sinks import Enricher
 
 class EndingEnricher(Enricher):
     """``history_dir`` is where the listening history is, read once per
-    ending and handed to the finder and the recommender, or None where each
-    reads its own."""
+    ending and handed to the finder and the recommender, or None where there
+    is none."""
 
     def __init__(
         self,
@@ -66,9 +66,9 @@ class EndingEnricher(Enricher):
         )
         return replace(event, ending=replace(ending, fact=fact, suggestion=suggestion))
 
-    async def _history(self) -> History | None:
+    async def _history(self) -> History:
         if self._history_dir is None:
-            return None
+            return History()
         try:
             return await thread.to_thread(read, self._history_dir)
         except Exception as error:
@@ -76,7 +76,7 @@ class EndingEnricher(Enricher):
             return History()
 
     async def _fact(
-        self, release_id: int, side: str, at: datetime, history: History | None
+        self, release_id: int, side: str, at: datetime, history: History
     ) -> Fact | None:
         if self._fact_finder is None:
             return None
@@ -87,7 +87,7 @@ class EndingEnricher(Enricher):
             return None
 
     async def _suggestion(
-        self, release_id: int, at: datetime, history: History | None
+        self, release_id: int, at: datetime, history: History
     ) -> SuggestedRelease | None:
         if self._recommender is None:
             return None

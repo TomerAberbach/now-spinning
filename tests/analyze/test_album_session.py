@@ -939,9 +939,7 @@ class _RefusingIdentifier(FakeIdentifier):
     async def identify(self, wav: bytes, /) -> IdentifyOutcome:
         self.calls += 1
         if self.retry_after_s:
-            return Refused(
-                code=3003, detail="limit exceeded", retry_after_s=self.retry_after_s
-            )
+            return Refused(retry_after_s=self.retry_after_s)
         return await super().identify(wav)
 
 

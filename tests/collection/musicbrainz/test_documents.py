@@ -42,9 +42,8 @@ def test_a_work_document_becomes_its_names_and_its_writing_credits() -> None:
     assert count == 1
     assert works == (
         Work(
-            work_id="w1",
             names=("風の谷のナウシカ", "Nausicaä of the Valley of the Wind"),
-            credits=(WorkCredit(artist_id="a1", name="久石譲"),),
+            credits=(WorkCredit(name="久石譲"),),
         ),
     )
 
@@ -96,7 +95,7 @@ def test_a_release_listing_counts_its_tracks_across_media() -> None:
     [listing] = parse_release_search({"releases": [document]})
 
     assert listing == ReleaseListing(
-        "r1", "Double", formats=('12" Vinyl', '12" Vinyl'), track_count=9
+        "r1", formats=('12" Vinyl', '12" Vinyl'), track_count=9
     )
     assert listing.on_vinyl
 

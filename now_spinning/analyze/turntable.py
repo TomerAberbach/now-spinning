@@ -88,17 +88,15 @@ class _Rejected(Enum):
 
 
 class _DensityMeter:
-    def __init__(self):
-        self.restart(None)
+    def __init__(self, now: float):
+        self.restart(now)
 
-    def restart(self, now: float | None) -> None:
+    def restart(self, now: float) -> None:
         self._blocks = 0
         self._hits = 0
         self._window_start = now
 
     def count(self, hit: bool, now: float) -> None:
-        if self._window_start is None:
-            self._window_start = now
         self._blocks += 1
         if hit:
             self._hits += 1
@@ -109,7 +107,7 @@ class _DensityMeter:
     def settled(self, now: float, window_s: float) -> float | None:
         """None until the window has run ``window_s``, then its fraction, and
         the next window starts."""
-        if self._window_start is None or now - self._window_start < window_s:
+        if now - self._window_start < window_s:
             return None
         fraction = self.fraction()
         self.restart(now)
@@ -248,7 +246,7 @@ class SignalTurntable(Turntable):
         self._onset_timer = _Timer()
         self._quiet_timer = _Timer()
         self._music_clock = _MusicClock(turntable_config)
-        self._gap_meter = _DensityMeter()
+        self._gap_meter = _DensityMeter(0.0)
         self._end_gap_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
         # Not ``_quiet_music``: its wider window still holds the music from
         # before the collapse.
@@ -260,7 +258,10 @@ class SignalTurntable(Turntable):
         self, now: float, *, side_expectation: SideExpectation
     ) -> TurntableTransition | None:
         if self._state_since is None:
+            # The initial state is entered at the first step, as ``_to``
+            # enters every other.
             self._state_since = now
+            self._gap_meter.restart(now)
 
         classification = self._audio_signal.classify(
             now, learning=self.state in _FLOOR_LEARN_STATES

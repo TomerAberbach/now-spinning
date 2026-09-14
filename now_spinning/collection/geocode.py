@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 
 import httpx2
 
-from ..http import OwnedClient
+from ..http import open_client
 from .places import Place
 
 _NOMINATIM = "https://nominatim.openstreetmap.org/search"
@@ -33,15 +33,12 @@ class NominatimGeocoder(Geocoder):
     an install."""
 
     async def geocode(self, contact: str) -> Place | None:
-        owned_client = OwnedClient.opened(timeout_s=_TIMEOUT_S)
-        try:
+        async with open_client(timeout_s=_TIMEOUT_S) as client:
             for address in address_queries(contact):
-                place = await _geocode(owned_client.client, address)
+                place = await _geocode(client, address)
                 if place is not None:
                     return place
             return None
-        finally:
-            await owned_client.aclose()
 
 
 def address_queries(contact: str) -> list[str]:

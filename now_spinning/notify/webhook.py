@@ -9,7 +9,7 @@ import httpx2
 from .. import journal
 from ..config import WebhookConfig
 from ..history.files import stamp
-from ..http import OwnedClient
+from ..http import open_client
 from ..journal import entries
 from ..playback import (
     Ending,
@@ -116,10 +116,13 @@ class _Delivery:
 
 class WebhookSink(EventSink):
     def __init__(
-        self, config: WebhookConfig, *, client: httpx2.AsyncClient | None = None
+        self,
+        config: WebhookConfig,
+        *,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ):
         self._config = config
-        self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
+        self._client = open_client(timeout_s=config.timeout_s, transport=transport)
         self._queue: asyncio.Queue[_Delivery] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
         self._previous_event: PlaybackEvent | None = None
@@ -140,7 +143,7 @@ class WebhookSink(EventSink):
             self._worker.cancel()
             await asyncio.gather(self._worker, return_exceptions=True)
             self._worker = None
-        await self._http.aclose()
+        await self._client.aclose()
 
     async def handle(self, event: PlaybackEvent) -> None:
         self._queue.put_nowait(
@@ -173,7 +176,7 @@ class WebhookSink(EventSink):
         delay = self._config.backoff_base_s
         for attempt in range(1, self._config.max_retries + 1):
             try:
-                response = await self._http.client.post(url, json=delivery.payload)
+                response = await self._client.post(url, json=delivery.payload)
                 response.raise_for_status()
                 journal.write(
                     entries.WebhookPosted(event=delivery.event_type, attempt=attempt)

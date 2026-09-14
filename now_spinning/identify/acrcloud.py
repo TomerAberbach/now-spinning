@@ -5,7 +5,6 @@ import base64
 import hashlib
 import hmac
 import time
-from dataclasses import dataclass
 from typing import Any
 
 import httpx2
@@ -13,7 +12,7 @@ import httpx2
 from .. import journal
 from ..config import IdentifyConfig
 from ..files import as_object
-from ..http import OwnedClient
+from ..http import open_client
 from ..journal import entries
 from .identification import (
     ClipUnusable,
@@ -45,22 +44,6 @@ _REFUSING_STATUSES = frozenset({401, 403, 429})
 # Long enough to stop calling a service that said no, short enough that a
 # lifted limit is picked up the same evening.
 _COOL_OFF_S = 600.0
-
-
-@dataclass(frozen=True)
-class _CoolOff:
-    refused: Refused
-    until: float
-
-    def in_force(self, now: float) -> Refused | None:
-        remaining = self.until - now
-        if remaining <= 0:
-            return None
-        return Refused(
-            code=self.refused.code,
-            detail=self.refused.detail,
-            retry_after_s=remaining,
-        )
 
 
 def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
@@ -131,25 +114,25 @@ class AcrCloudIdentifier(Identifier):
         access_secret: str,
         *,
         host: str | None = None,
-        client: httpx2.AsyncClient | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ):
         if not access_key or not access_secret:
             raise ValueError("ACR_ACCESS_KEY and ACR_ACCESS_SECRET are required")
         self._access_key = access_key
         self._access_secret = access_secret
         self._url = f"https://{host or DEFAULT_HOST}{_ENDPOINT}"
-        self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
+        self._client = open_client(timeout_s=config.timeout_s, transport=transport)
         self._timeout_s = config.timeout_s
-        self._cool_off: _CoolOff | None = None
+        self._refused_until: float | None = None
 
     async def aclose(self) -> None:
-        await self._http.aclose()
+        await self._client.aclose()
 
     async def identify(self, wav_bytes: bytes, /) -> IdentifyOutcome:
-        if self._cool_off is not None:
-            still_refused = self._cool_off.in_force(time.monotonic())
-            if still_refused is not None:
-                return still_refused
+        if self._refused_until is not None:
+            remaining = self._refused_until - time.monotonic()
+            if remaining > 0:
+                return Refused(retry_after_s=remaining)
         timestamp = str(int(time.time()))
         signature = build_signature(self._access_key, self._access_secret, timestamp)
         form_fields = {
@@ -167,7 +150,7 @@ class AcrCloudIdentifier(Identifier):
             # request that keeps barely making progress outlives ``timeout_s``
             # several times over.
             async with asyncio.timeout(self._timeout_s):
-                response = await self._http.client.post(
+                response = await self._client.post(
                     self._url, data=form_fields, files=files
                 )
                 response.raise_for_status()
@@ -179,17 +162,17 @@ class AcrCloudIdentifier(Identifier):
             status = error.response.status_code
             if status in _REFUSING_STATUSES:
                 return self._begin_cool_off(status, f"HTTP {status}")
-            return Unreachable(error=repr(error))
+            return Unreachable()
         except (httpx2.HTTPError, ValueError, TimeoutError) as error:
             self._journal_response(
                 started, matched=False, payload={"error": repr(error)}
             )
-            return Unreachable(error=repr(error))
+            return Unreachable()
         # A 200 with no readable code is not a refusal: treating it as one
         # stops identification for the whole cool-off over a garbled body.
         if status_code(payload) is None:
             self._journal_response(started, matched=False, payload=payload)
-            return Unreachable(error="no status code in response")
+            return Unreachable()
         refusal_code_and_detail = refused(payload)
         if refusal_code_and_detail is not None:
             self._journal_response(started, matched=False, payload=payload)
@@ -198,12 +181,7 @@ class AcrCloudIdentifier(Identifier):
         self._journal_response(started, matched=bool(identifications), payload=payload)
         if identifications:
             return Recognized(identifications=identifications)
-        unusable_code = _audio_rejection(payload)
-        return (
-            Unrecognized()
-            if unusable_code is None
-            else ClipUnusable(code=unusable_code)
-        )
+        return Unrecognized() if _audio_rejection(payload) is None else ClipUnusable()
 
     @staticmethod
     def _journal_response(
@@ -221,6 +199,5 @@ class AcrCloudIdentifier(Identifier):
         journal.write(
             entries.IdentifyRefused(code=code, detail=message, cool_off_s=_COOL_OFF_S)
         )
-        refused = Refused(code=code, detail=message, retry_after_s=_COOL_OFF_S)
-        self._cool_off = _CoolOff(refused, until=time.monotonic() + _COOL_OFF_S)
-        return refused
+        self._refused_until = time.monotonic() + _COOL_OFF_S
+        return Refused(retry_after_s=_COOL_OFF_S)

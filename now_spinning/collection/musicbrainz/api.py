@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx2
@@ -10,7 +8,7 @@ import httpx2
 from ... import __version__
 from ...config import MusicBrainzConfig
 from ...files import as_object
-from ...http import OwnedClient
+from ...http import open_client
 from ..pacing import Pacer, RateLimit
 from ..source import WorkSourceUnavailable
 
@@ -47,14 +45,14 @@ class MusicBrainzApi:
         self,
         config: MusicBrainzConfig,
         *,
-        client: httpx2.AsyncClient | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
         pacer: Pacer | None = None,
     ):
         self._pacer = pacer or Pacer(RATE_LIMIT)
-        self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
+        self._client = open_client(timeout_s=config.timeout_s, transport=transport)
 
     async def aclose(self) -> None:
-        await self._http.aclose()
+        await self._client.aclose()
 
     async def search_works(self, query: str) -> dict[str, Any]:
         return await self.get("/work", params={"query": query, "limit": PAGE_SIZE})
@@ -78,7 +76,7 @@ class MusicBrainzApi:
         waits = 0
         while True:
             await self._pacer.wait_for_a_slot()
-            response = await self._http.client.get(
+            response = await self._client.get(
                 f"{_BASE_URL}{path}",
                 params={**(params or {}), "fmt": "json"},
                 headers={"User-Agent": _USER_AGENT, "Accept": "application/json"},
@@ -102,16 +100,3 @@ class MusicBrainzApi:
             return max(float(header), backoff) if header else backoff
         except ValueError:
             return backoff
-
-
-@asynccontextmanager
-async def opened(
-    config: MusicBrainzConfig,
-    client: httpx2.AsyncClient | None,
-    pacer: Pacer | None = None,
-) -> AsyncGenerator[MusicBrainzApi]:
-    api = MusicBrainzApi(config, client=client, pacer=pacer)
-    try:
-        yield api
-    finally:
-        await api.aclose()

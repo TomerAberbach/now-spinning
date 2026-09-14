@@ -235,11 +235,11 @@ def test_answers_pair_each_response_with_its_request_and_acceptance() -> None:
     paired_answers = answers(lines)
 
     assert [
-        (answer.clip_start_t, answer.clip_end_t, answer.t, answer.position)
+        (answer.clip_start_t, answer.clip_end_t, answer.position)
         for answer in paired_answers
     ] == [
-        (10.0, 20.0, 21.0, "A1"),
-        (30.0, 40.0, 41.0, None),
+        (10.0, 20.0, "A1"),
+        (30.0, 40.0, None),
     ]
     assert (
         paired_answers[0].identification is not None
@@ -292,9 +292,9 @@ def test_an_answer_with_no_offset_times_nothing() -> None:
 
 def test_retries_of_one_track_collapse_to_their_median() -> None:
     given_answers = [
-        Answer(10.0, 20.0, 21.0, _identification("Mama Bling", 3000), "A1"),
-        Answer(15.0, 25.0, 26.0, _identification("Mama Bling", 8200), "A1"),
-        Answer(20.0, 30.0, 31.0, _identification("Mama Bling", 13100), "A1"),
+        Answer(10.0, 20.0, _identification("Mama Bling", 3000), "A1"),
+        Answer(15.0, 25.0, _identification("Mama Bling", 8200), "A1"),
+        Answer(20.0, 30.0, _identification("Mama Bling", 13100), "A1"),
     ]
     named, unnamed = measured_starts(given_answers, RELEASE)
     assert named == {"A1": 11.9}
@@ -302,15 +302,13 @@ def test_retries_of_one_track_collapse_to_their_median() -> None:
 
 
 def test_an_unaccepted_answer_is_named_by_its_title() -> None:
-    given_answers = [Answer(10.0, 20.0, 21.0, _identification("dogs", 3000), None)]
+    given_answers = [Answer(10.0, 20.0, _identification("dogs", 3000), None)]
     named, _ = measured_starts(given_answers, RELEASE)
     assert named == {"A2": 12.0}
 
 
 def test_a_title_the_tracklist_lacks_comes_back_unnamed() -> None:
-    given_answers = [
-        Answer(10.0, 20.0, 21.0, _identification("Hidden Track", 3000), None)
-    ]
+    given_answers = [Answer(10.0, 20.0, _identification("Hidden Track", 3000), None)]
     named, unnamed = measured_starts(given_answers, RELEASE)
     assert named == {}
     assert unnamed == [(12.0, "Hidden Track")]
@@ -318,8 +316,8 @@ def test_a_title_the_tracklist_lacks_comes_back_unnamed() -> None:
 
 def test_a_second_playing_of_the_side_is_left_out() -> None:
     given_answers = [
-        Answer(10.0, 20.0, 21.0, _identification("Mama Bling", 3000), "A1"),
-        Answer(310.0, 320.0, 321.0, _identification("Mama Bling", 3000), "A1"),
+        Answer(10.0, 20.0, _identification("Mama Bling", 3000), "A1"),
+        Answer(310.0, 320.0, _identification("Mama Bling", 3000), "A1"),
     ]
     named, _ = measured_starts(given_answers, RELEASE)
     assert named == {"A1": 12.0}
@@ -452,8 +450,8 @@ def test_with_nothing_committed_the_starts_stand() -> None:
 
 def test_an_answer_is_filed_under_the_track_playing_when_the_clip_ended() -> None:
     given_answers = [
-        Answer(10.0, 20.0, 21.0, _identification("Mama Bling", 3000), "A1"),
-        Answer(30.0, 40.0, 41.0, None, None),
+        Answer(10.0, 20.0, _identification("Mama Bling", 3000), "A1"),
+        Answer(30.0, 40.0, None, None),
     ]
     truth_identifications = identifications(
         given_answers, RELEASE, [TrackStart(5.0, "A1"), TrackStart(25.0, "A2")]
@@ -466,7 +464,7 @@ def test_an_answer_is_filed_under_the_track_playing_when_the_clip_ended() -> Non
 
 def test_only_what_differs_from_the_tracklist_is_recorded() -> None:
     given_answers = [
-        Answer(10.0, 20.0, 21.0, _identification("Mama Bling (Live)", 3000), "A1")
+        Answer(10.0, 20.0, _identification("Mama Bling (Live)", 3000), "A1")
     ]
     (truth_identification,) = identifications(
         given_answers, RELEASE, [TrackStart(5.0, "A1")]
@@ -477,7 +475,7 @@ def test_only_what_differs_from_the_tracklist_is_recorded() -> None:
 
 
 def test_an_answer_before_the_first_track_is_dropped() -> None:
-    given_answers = [Answer(0.0, 2.0, 3.0, _identification("Mama Bling", 3000), "A1")]
+    given_answers = [Answer(0.0, 2.0, _identification("Mama Bling", 3000), "A1")]
     assert identifications(given_answers, RELEASE, [TrackStart(5.0, "A1")]) == []
 
 

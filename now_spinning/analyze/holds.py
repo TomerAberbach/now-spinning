@@ -41,17 +41,19 @@ class GapHold:
     def hold(
         self, stamped: StampedTransition, interrupted_identify: PendingIdentify | None
     ) -> None:
-        """A hold while one is held continues it: the resume held with it is
-        dropped and ``interrupted_identify`` is ignored, or each flap of a very quiet
-        next track would re-defer the arbitrating identification."""
-        if self._held_gap is not None:
-            self._held_gap.resume_transition = None
-            journal.write(entries.GapContinued())
-            return
+        assert self._held_gap is None
         self._held_gap = _HeldGap(
             stamped=stamped, interrupted_identify=interrupted_identify
         )
         journal.write(entries.GapHeld())
+
+    def continue_hold(self) -> None:
+        """The resume held with the gap is dropped, and nothing is interrupted,
+        or each flap of a very quiet next track would re-defer the arbitrating
+        identification."""
+        assert self._held_gap is not None
+        self._held_gap.resume_transition = None
+        journal.write(entries.GapContinued())
 
     def take_interrupted(self) -> PendingIdentify | None:
         if self._held_gap is None:
@@ -89,8 +91,7 @@ class GapHold:
 
 
 class RunOutHold:
-    def __init__(self, *, confirm_s: float = RUN_OUT_CONFIRM_S):
-        self._confirm_s = confirm_s
+    def __init__(self):
         self._run_out_transition: StampedTransition | None = None
 
     @property
@@ -107,7 +108,10 @@ class RunOutHold:
 
     def take_confirmed(self, now: float) -> StampedTransition | None:
         run_out_transition = self._run_out_transition
-        if run_out_transition is None or now - run_out_transition.now < self._confirm_s:
+        if (
+            run_out_transition is None
+            or now - run_out_transition.now < RUN_OUT_CONFIRM_S
+        ):
             return None
         return self.take()
 

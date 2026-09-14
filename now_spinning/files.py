@@ -6,6 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
+from . import journal
+from .journal import entries
+
 
 def as_object(value: Any) -> dict[str, Any]:
     return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
@@ -32,8 +35,32 @@ def moment(value: Any) -> datetime | None:
         return None
 
 
-def write_json(path: Path, payload: object, *, indent: int = 2) -> None:
-    replace_durably(path, json.dumps(payload, indent=indent))
+def write_json(path: Path, payload: object) -> None:
+    replace_durably(path, json.dumps(payload, indent=2))
+
+
+class CacheFile:
+    """A JSON file kept between processes. A write that fails is journaled
+    once, and the cache goes on in memory until a write succeeds again."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._unwritable = False
+
+    def read(self) -> object | None:
+        return read_json(self.path)
+
+    def write(self, payload: object) -> None:
+        try:
+            write_json(self.path, payload)
+        except OSError as error:
+            if not self._unwritable:
+                journal.write(entries.CacheUnwritable.of(error, path=str(self.path)))
+            self._unwritable = True
+            return
+        if self._unwritable:
+            journal.write(entries.CacheWritable(path=str(self.path)))
+            self._unwritable = False
 
 
 def replace_durably(path: Path, text: str) -> None:

@@ -54,8 +54,8 @@ class FakeDiscogs:
         self.tokens: list[str] = []
         self.answered_at: list[float] = []
 
-    def client(self) -> httpx2.AsyncClient:
-        return httpx2.AsyncClient(transport=httpx2.MockTransport(self.answer))
+    def transport(self) -> httpx2.MockTransport:
+        return httpx2.MockTransport(self.answer)
 
     @property
     def releases_fetched(self) -> list[int]:
@@ -108,7 +108,7 @@ def source_over(
     return DiscogsSource(
         config or DiscogsConfig(usernames=["tomer"]),
         "token",
-        client=discogs.client(),
+        transport=discogs.transport(),
         rate_limit=NO_THROTTLE,
     )
 

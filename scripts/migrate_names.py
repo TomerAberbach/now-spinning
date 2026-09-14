@@ -36,6 +36,11 @@ KINDS = {
     "identify.no_match": "identify.unrecognized",
     "history.recorded": "history.listen_recorded",
     "history.corrected": "history.listen_corrected",
+    "duration.cache_unwritable": "cache.unwritable",
+    "duration.cache_writable": "cache.writable",
+    "work.cache_unwritable": "cache.unwritable",
+    "work.cache_writable": "cache.writable",
+    "collection.cache_unwritable": "cache.unwritable",
 }
 FIELDS = {
     "prev": "from_state",

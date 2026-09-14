@@ -86,9 +86,7 @@ class Release:
     rating: int | None = None
     year: int | None = None
     original_year: int | None = None
-    country: str | None = None
     companies: tuple[Company, ...] = ()
-    credits: tuple[Credit, ...] = ()
 
     @property
     def added_at(self) -> datetime | None:
@@ -211,9 +209,7 @@ def as_cached(release: Release) -> dict[str, Any]:
         "rating": release.rating,
         "year": release.year,
         "original_year": release.original_year,
-        "country": release.country,
         "companies": [asdict(company) for company in release.companies],
-        "credits": [asdict(credit) for credit in release.credits],
     }
 
 
@@ -243,7 +239,6 @@ def from_cached(cached: dict[str, Any]) -> Release:
         rating=cached.get("rating"),
         year=cached.get("year"),
         original_year=cached.get("original_year"),
-        country=cached.get("country"),
         companies=tuple(
             Company(
                 discogs_id=cached_company["discogs_id"],
@@ -252,5 +247,4 @@ def from_cached(cached: dict[str, Any]) -> Release:
             )
             for cached_company in as_array(cached.get("companies"))
         ),
-        credits=_credits_from_cached(cached.get("credits")),
     )

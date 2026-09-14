@@ -1,18 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from typing import Any, cast
 
 import httpx2
 
 from ...config import DiscogsConfig
 from ...files import as_object
-from ...http import OwnedClient
+from ...http import open_client
 from ..pacing import Pacer, RateLimit
 
-__all__ = ["DiscogsApi", "Pacer", "RateLimit", "opened"]
+__all__ = ["DiscogsApi", "Pacer", "RateLimit"]
 
 _BASE_URL = "https://api.discogs.com"
 
@@ -36,17 +34,17 @@ class DiscogsApi:
         config: DiscogsConfig,
         token: str,
         *,
-        client: httpx2.AsyncClient | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
         pacer: Pacer | None = None,
     ):
         self._pacer = pacer or Pacer(RATE_LIMIT)
         # A header rather than the query string Discogs also accepts, so nothing
         # that logs a URL logs the token.
         self._headers = {"Authorization": f"Discogs token={token}"}
-        self._http = OwnedClient.own_or_borrow(client, timeout_s=config.timeout_s)
+        self._client = open_client(timeout_s=config.timeout_s, transport=transport)
 
     async def aclose(self) -> None:
-        await self._http.aclose()
+        await self._client.aclose()
 
     async def identity(self) -> str:
         return cast("str", (await self.get("/oauth/identity"))["username"])
@@ -77,7 +75,7 @@ class DiscogsApi:
         waits = 0
         while True:
             await self._pacer.wait_for_a_slot()
-            response = await self._http.client.get(
+            response = await self._client.get(
                 f"{_BASE_URL}{path}", params=params, headers=self._headers
             )
             if (
@@ -98,17 +96,3 @@ class DiscogsApi:
         except ValueError:
             # Retry-After may also be a date, which is worth no parser here.
             return default
-
-
-@asynccontextmanager
-async def opened(
-    config: DiscogsConfig,
-    token: str,
-    client: httpx2.AsyncClient | None,
-    pacer: Pacer | None = None,
-) -> AsyncGenerator[DiscogsApi]:
-    api = DiscogsApi(config, token, client=client, pacer=pacer)
-    try:
-        yield api
-    finally:
-        await api.aclose()

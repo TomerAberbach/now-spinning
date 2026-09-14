@@ -1,5 +1,5 @@
 from now_spinning.collection.geocode import address_queries
-from now_spinning.http import USER_AGENT, OwnedClient
+from now_spinning.http import USER_AGENT, open_client
 
 URP = "[Since 2017]\n453 Allied Drive\nNashville, TN 37211\nUSA\n+1 (615) 259-9396"
 MPO = "MPO International\n6228 Boulevard de l'Europe\n53700 Villaines-la-Juhel\nFrance"
@@ -37,6 +37,6 @@ def test_a_contact_block_with_no_address_in_it_is_asked_nothing() -> None:
 
 
 def test_a_client_we_open_names_us_to_whoever_answers() -> None:
-    owned_client = OwnedClient.opened(timeout_s=5.0)
+    client = open_client(timeout_s=5.0)
 
-    assert owned_client.client.headers["User-Agent"] == USER_AGENT
+    assert client.headers["User-Agent"] == USER_AGENT

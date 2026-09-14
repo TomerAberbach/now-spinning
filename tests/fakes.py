@@ -3,9 +3,8 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
-from types import SimpleNamespace
-from typing import Any, cast
+from datetime import datetime
+from typing import Any
 
 import httpx2
 import numpy as np
@@ -235,38 +234,31 @@ class FakeIdentifier(Identifier):
             return Unrecognized()
         return Recognized((self.identification,))
 
-    async def aclose(self) -> None:
-        pass
-
 
 class FakeAcrEndpoint:
-    def __init__(self, payload: dict[str, Any]):
+    """Answers every request with one status and payload, counting them."""
+
+    def __init__(self, payload: dict[str, Any], *, status: int = 200):
         self._payload = payload
+        self._status = status
         self.requests = 0
 
-    async def post(
-        self,
-        url: str,
-        data: dict[str, str],
-        files: dict[str, Any],
-    ) -> SimpleNamespace:
+    def answer(self, request: httpx2.Request) -> httpx2.Response:
         self.requests += 1
-        return SimpleNamespace(
-            raise_for_status=lambda: None, json=lambda: self._payload
-        )
+        return httpx2.Response(self._status, json=self._payload)
 
 
 def acr_client_against(
-    payload: dict[str, Any],
+    payload: dict[str, Any], *, status: int = 200
 ) -> tuple[AcrCloudIdentifier, FakeAcrEndpoint]:
-    endpoint = FakeAcrEndpoint(payload)
+    endpoint = FakeAcrEndpoint(payload, status=status)
     identifier = AcrCloudIdentifier(
-        IdentifyConfig(), "key", "secret", client=cast("httpx2.AsyncClient", endpoint)
+        IdentifyConfig(),
+        "key",
+        "secret",
+        transport=httpx2.MockTransport(endpoint.answer),
     )
     return identifier, endpoint
-
-
-OBSERVED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class FakeCollection(InMemoryCollection):
@@ -305,9 +297,7 @@ class FakeCollection(InMemoryCollection):
         self, release_id: int, position: str, observed_ms: int
     ) -> None:
         if self._duration_cache is not None:
-            self._duration_cache.record(
-                release_id, position, observed_ms, at=OBSERVED_AT
-            )
+            self._duration_cache.record(release_id, position, observed_ms)
 
 
 @dataclass
@@ -320,8 +310,6 @@ class AlbumSessionUnderTest:
     session_generation: SessionGeneration
     collection: FakeCollection
     identifier: FakeIdentifier
-    audio_source: AudioSource
-    event_dispatcher: EventDispatcher
     sink: FakeSink
     config: Config
 
@@ -363,8 +351,6 @@ def album_session(
         session_generation=analysis_stack.session_generation,
         collection=collection,
         identifier=identifier,
-        audio_source=audio_source,
-        event_dispatcher=event_dispatcher,
         sink=sink,
         config=config,
     )

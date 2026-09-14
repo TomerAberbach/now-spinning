@@ -40,13 +40,11 @@ def parse_work_search(payload: dict[str, Any]) -> tuple[int, tuple[Work, ...]]:
 
 
 def _work(document: dict[str, Any]) -> Work | None:
-    work_id = document.get("id")
     title = document.get("title")
-    if not isinstance(work_id, str) or not isinstance(title, str):
+    if not isinstance(document.get("id"), str) or not isinstance(title, str):
         return None
     names = [title, *_alias_names(document)]
     return Work(
-        work_id=work_id,
         names=tuple(dict.fromkeys(name for name in names if name)),
         credits=tuple(_credits(document)),
     )
@@ -67,9 +65,9 @@ def _credits(document: dict[str, Any]) -> list[WorkCredit]:
         if fields.get("type") not in _WRITING_ROLES:
             continue
         artist = as_object(fields.get("artist"))
-        artist_id, name = artist.get("id"), artist.get("name")
-        if isinstance(artist_id, str) and isinstance(name, str):
-            credits.append(WorkCredit(artist_id=artist_id, name=name))
+        name = artist.get("name")
+        if isinstance(artist.get("id"), str) and isinstance(name, str):
+            credits.append(WorkCredit(name=name))
     return credits
 
 
@@ -112,8 +110,8 @@ def parse_release_search(payload: dict[str, Any]) -> tuple[ReleaseListing, ...]:
 
 
 def _listing(document: dict[str, Any]) -> ReleaseListing | None:
-    release_id, title = document.get("id"), document.get("title")
-    if not isinstance(release_id, str) or not isinstance(title, str):
+    release_id = document.get("id")
+    if not isinstance(release_id, str):
         return None
     media = [as_object(medium) for medium in as_array(document.get("media"))]
     track_count = document.get("track-count")
@@ -125,7 +123,6 @@ def _listing(document: dict[str, Any]) -> ReleaseListing | None:
         )
     return ReleaseListing(
         release_id=release_id,
-        title=title,
         formats=tuple(
             fmt for medium in media if isinstance(fmt := medium.get("format"), str)
         ),

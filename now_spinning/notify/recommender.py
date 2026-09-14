@@ -9,7 +9,6 @@ from ..collection.collection import Collection
 from ..collection.release import Release, by_id
 from ..config import RecommendConfig
 from ..history import History
-from ..history import read as read_history
 from ..history import suggestions as suggestion_lines
 from ..journal import entries
 from ..playback import ReleaseInfo, SuggestedRelease
@@ -19,11 +18,11 @@ from ..recommend import LastPlayed, Seen, Undated, Unseen
 class Recommender(ABC):
     @abstractmethod
     async def suggest(
-        self, after_release_id: int, at: datetime, *, history: History | None = None
+        self, after_release_id: int, at: datetime, *, history: History
     ) -> SuggestedRelease | None:
         """``after_release_id`` is the release that just finished, and
-        ``history`` the listening history as already read by the caller, or
-        None to read it here. None where there is nothing to say."""
+        ``history`` the listening history as already read by the caller. None
+        where there is nothing to say."""
 
 
 class HistoryRecommender(Recommender):
@@ -39,11 +38,9 @@ class HistoryRecommender(Recommender):
         self._dir = history_dir
 
     async def suggest(
-        self, after_release_id: int, at: datetime, *, history: History | None = None
+        self, after_release_id: int, at: datetime, *, history: History
     ) -> SuggestedRelease | None:
         just_played_release = by_id(self._collection.releases, after_release_id)
-        if history is None:
-            history = await thread.to_thread(read_history, self._dir)
         suggestion = await thread.to_thread(
             self._rank_and_record, just_played_release, at, history
         )

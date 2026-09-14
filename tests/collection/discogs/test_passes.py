@@ -123,12 +123,8 @@ async def test_a_release_whose_master_is_gone_comes_back_undated() -> None:
     assert (release.year, release.original_year) == (1977, None)
 
 
-def _answering(document: dict[str, Any]) -> httpx2.AsyncClient:
-    return httpx2.AsyncClient(
-        transport=httpx2.MockTransport(
-            lambda request: httpx2.Response(200, json=document)
-        )
-    )
+def _answering(document: dict[str, Any]) -> httpx2.MockTransport:
+    return httpx2.MockTransport(lambda request: httpx2.Response(200, json=document))
 
 
 async def test_a_page_that_lists_no_releases_at_all_is_an_error() -> None:
@@ -136,7 +132,7 @@ async def test_a_page_that_lists_no_releases_at_all_is_an_error() -> None:
         await DiscogsSource(
             DiscogsConfig(usernames=["tomer"]),
             "token",
-            client=_answering({"message": "You are not authorized"}),
+            transport=_answering({"message": "You are not authorized"}),
             rate_limit=NO_THROTTLE,
         ).fetch_all()
 
@@ -151,7 +147,7 @@ async def test_a_listed_release_without_an_id_is_an_error() -> None:
         await DiscogsSource(
             DiscogsConfig(usernames=["tomer"]),
             "token",
-            client=_answering(page_document),
+            transport=_answering(page_document),
             rate_limit=NO_THROTTLE,
         ).fetch_all()
 

@@ -95,8 +95,8 @@ class FakeMusicBrainz:
         self.queries: list[str] = []
         self.user_agents: list[str] = []
 
-    def client(self) -> httpx2.AsyncClient:
-        return httpx2.AsyncClient(transport=httpx2.MockTransport(self.answer))
+    def transport(self) -> httpx2.MockTransport:
+        return httpx2.MockTransport(self.answer)
 
     def answer(self, request: httpx2.Request) -> httpx2.Response:
         url = urlparse(str(request.url))
@@ -155,10 +155,10 @@ class FakeMusicBrainz:
         return httpx2.Response(404, json={"error": "Not Found"})
 
 
-def unavailable_once(fake: FakeMusicBrainz) -> httpx2.AsyncClient:
+def unavailable_once(fake: FakeMusicBrainz) -> httpx2.MockTransport:
     refusals = [httpx2.Response(503, headers={"Retry-After": "0"})]
 
     def _refuse_once(request: httpx2.Request) -> httpx2.Response:
         return refusals.pop() if refusals else fake.answer(request)
 
-    return httpx2.AsyncClient(transport=httpx2.MockTransport(_refuse_once))
+    return httpx2.MockTransport(_refuse_once)

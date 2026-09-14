@@ -115,7 +115,6 @@ def played_release(lines: list[Line]) -> Release:
 class Answer:
     clip_start_t: float
     clip_end_t: float
-    t: float
     identification: Identification | None
     position: str | None = None
 
@@ -138,7 +137,6 @@ def answers(lines: list[Line]) -> list[Answer]:
                     Answer(
                         clip_start_t=identify_request.clip_start_t,
                         clip_end_t=identify_request.clip_end_t,
-                        t=line.t,
                         identification=(
                             identifications[0] if identifications else None
                         ),

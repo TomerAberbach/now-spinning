@@ -51,8 +51,8 @@ class Suggestion:
     last_played: LastPlayed
     affinity: float
     shared: tuple[str, ...]
-    fits_hour: float = 0.0
-    held_back: bool = False
+    fits_hour: float
+    held_back: bool
 
 
 def rank(

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from .. import journal
-from ..files import as_array, as_object, read_json, write_json
+from ..files import CacheFile, as_array, as_object, read_json
 from ..journal import entries
 from ..thread import to_thread
 from .release import Release, as_cached, from_cached
@@ -31,11 +31,11 @@ class ReleaseCache(ABC):
 
 class JsonReleaseCache(ReleaseCache):
     def __init__(self, path: Path, usernames: Sequence[str]):
-        self._path = path
+        self._file = CacheFile(path)
         self._usernames = list(usernames)
 
     def load(self, ttl_hours: float) -> AsPublished | None:
-        payload = as_object(read_json(self._path))
+        payload = as_object(self._file.read())
         if not payload:
             return None
         try:
@@ -56,7 +56,7 @@ class JsonReleaseCache(ReleaseCache):
     def age_s(self) -> float:
         """How long ago the kept releases were fetched, or zero where nothing
         is kept."""
-        payload = as_object(read_json(self._path))
+        payload = as_object(self._file.read())
         fetched_at = payload.get("fetched_at")
         if not isinstance(fetched_at, (int, float)):
             return 0.0
@@ -69,12 +69,7 @@ class JsonReleaseCache(ReleaseCache):
             "usernames": self._usernames,
             "releases": [as_cached(release) for release in published],
         }
-        try:
-            write_json(self._path, payload)
-        except OSError as error:
-            journal.write(
-                entries.CollectionCacheUnwritable.of(error, path=str(self._path))
-            )
+        self._file.write(payload)
 
 
 def read_cache(path: Path) -> list[Release]:

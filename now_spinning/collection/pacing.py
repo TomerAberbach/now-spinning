@@ -25,14 +25,14 @@ class Pacer:
 
     def __init__(
         self,
-        rate_limit: RateLimit | None = None,
+        rate_limit: RateLimit,
         *,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
         """``clock`` and ``sleep`` are the pacer's own, so a test can pace on
         a virtual clock rather than wait the intervals out."""
-        self.rate_limit = rate_limit or RateLimit()
+        self.rate_limit = rate_limit
         self._clock = clock
         self._sleep = sleep
         self._next_request_at = 0.0

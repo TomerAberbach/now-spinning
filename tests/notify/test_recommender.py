@@ -6,6 +6,7 @@ from typing import Any
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import RecommendConfig
+from now_spinning.history import read
 from now_spinning.notify.recommender import HistoryRecommender
 from now_spinning.playback import ReleaseInfo, SuggestedRelease
 
@@ -56,7 +57,9 @@ def suggestions(tmp_path: Path) -> list[dict[str, Any]]:
 async def test_a_finished_record_is_answered_with_one_like_it(tmp_path: Path) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ, ROCK)
 
-    suggested_release = await recommender.suggest(JAZZ.discogs_id, AT)
+    suggested_release = await recommender.suggest(
+        JAZZ.discogs_id, AT, history=read(tmp_path)
+    )
 
     assert suggested_release == SuggestedRelease(
         release=ReleaseInfo(
@@ -72,7 +75,9 @@ async def test_a_finished_record_is_answered_with_one_like_it(tmp_path: Path) ->
 async def test_the_record_that_just_played_is_not_the_answer(tmp_path: Path) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
 
-    suggested_release = await recommender.suggest(JAZZ.discogs_id, AT)
+    suggested_release = await recommender.suggest(
+        JAZZ.discogs_id, AT, history=read(tmp_path)
+    )
 
     assert suggested_release is not None
     assert suggested_release.release.discogs_id == MORE_JAZZ.discogs_id
@@ -81,7 +86,9 @@ async def test_the_record_that_just_played_is_not_the_answer(tmp_path: Path) -> 
 async def test_a_shelf_of_one_record_has_nothing_to_say(tmp_path: Path) -> None:
     recommender = a_recommender(tmp_path, JAZZ)
 
-    assert await recommender.suggest(JAZZ.discogs_id, AT) is None
+    assert (
+        await recommender.suggest(JAZZ.discogs_id, AT, history=read(tmp_path)) is None
+    )
     assert suggestions(tmp_path) == []
 
 
@@ -90,7 +97,9 @@ async def test_a_record_the_shelf_no_longer_holds_is_answered_by_the_history_alo
 ) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
 
-    suggested_release = await recommender.suggest(ROCK.discogs_id, AT)
+    suggested_release = await recommender.suggest(
+        ROCK.discogs_id, AT, history=read(tmp_path)
+    )
 
     assert suggested_release is not None
     assert suggested_release.shared == ()
@@ -102,7 +111,7 @@ async def test_what_was_suggested_is_written_down_beside_what_was_played(
 ) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
 
-    await recommender.suggest(JAZZ.discogs_id, AT)
+    await recommender.suggest(JAZZ.discogs_id, AT, history=read(tmp_path))
 
     (suggestion,) = suggestions(tmp_path)
     assert suggestion["started_at"] == "2026-08-08T21:30:00Z"
@@ -115,8 +124,12 @@ async def test_a_record_suggested_and_declined_is_not_suggested_again(
 ) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ, ROCK)
 
-    first_suggested_release = await recommender.suggest(JAZZ.discogs_id, AT)
-    second_suggested_release = await recommender.suggest(JAZZ.discogs_id, AT)
+    first_suggested_release = await recommender.suggest(
+        JAZZ.discogs_id, AT, history=read(tmp_path)
+    )
+    second_suggested_release = await recommender.suggest(
+        JAZZ.discogs_id, AT, history=read(tmp_path)
+    )
 
     assert first_suggested_release is not None and second_suggested_release is not None
     assert first_suggested_release.release.discogs_id == MORE_JAZZ.discogs_id

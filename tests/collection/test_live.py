@@ -13,7 +13,7 @@ from now_spinning.collection.work import Work, WorkCredit, WorkFacts, WorkName
 from now_spinning.collection.works import WorkCache, WorkLearning
 from now_spinning.config import DiscogsConfig
 from tests.collection.fakes import FakeReleaseSource
-from tests.collection.test_works import FakeLookup, FakeWorkSource
+from tests.collection.test_works import FakeWorkSource
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -45,7 +45,6 @@ def collection_over(
         release_cache=JsonReleaseCache(config.cache_path, config.usernames),
         duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
         config=config,
-        wall_clock=lambda: NOW,
     )
 
 
@@ -219,7 +218,6 @@ def test_the_first_pass_falls_due_on_the_ttl_from_the_cached_fetch(
         release_cache=None,
         duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
         config=config,
-        wall_clock=lambda: NOW,
         cache_age_s=20 * 3600.0,
     )
 
@@ -234,7 +232,6 @@ def test_a_cache_past_the_ttl_is_fetched_at_once(config: DiscogsConfig) -> None:
         release_cache=None,
         duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
         config=config,
-        wall_clock=lambda: NOW,
         cache_age_s=30 * 3600.0,
     )
 
@@ -251,10 +248,10 @@ def test_a_fresh_fetch_waits_the_whole_ttl(config: DiscogsConfig) -> None:
 async def test_the_works_are_learned_at_start_and_after_each_fetch(
     config: DiscogsConfig,
 ) -> None:
-    lookup = FakeLookup({}, {})
+    lookup = FakeWorkSource({}, {})
     learning = WorkLearning(
         WorkCache(config.cache_path.parent / "works.json"),
-        FakeWorkSource(lookup),
+        lookup,
         ttl=timedelta(days=30),
         wall_clock=lambda: NOW,
     )
@@ -264,7 +261,6 @@ async def test_the_works_are_learned_at_start_and_after_each_fetch(
         release_cache=JsonReleaseCache(config.cache_path, config.usernames),
         duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
         config=config,
-        wall_clock=lambda: NOW,
         works=learning,
     )
 
@@ -281,13 +277,13 @@ async def test_what_was_learned_is_laid_over_the_tracklist_when_the_pass_ends(
     config: DiscogsConfig,
 ) -> None:
     facts = WorkFacts(unambiguous=True, names=(WorkName("Uno", unambiguous=True),))
-    uno = Work("w1", ("One", "Uno"), (WorkCredit("a1", "Artist"),))
-    lookup = FakeLookup(
+    uno = Work(("One", "Uno"), (WorkCredit("Artist"),))
+    lookup = FakeWorkSource(
         {"One": WorkSearch((uno,), True), "Uno": WorkSearch((uno,), True)}, {}
     )
     learning = WorkLearning(
         WorkCache(config.cache_path.parent / "works.json"),
-        FakeWorkSource(lookup),
+        lookup,
         ttl=timedelta(days=30),
         wall_clock=lambda: NOW,
     )
@@ -297,7 +293,6 @@ async def test_what_was_learned_is_laid_over_the_tracklist_when_the_pass_ends(
         release_cache=JsonReleaseCache(config.cache_path, config.usernames),
         duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
         config=config,
-        wall_clock=lambda: NOW,
         works=learning,
     )
 

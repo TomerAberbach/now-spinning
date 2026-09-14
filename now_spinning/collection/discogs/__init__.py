@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
 from typing import Any
 
 import httpx2
@@ -11,7 +12,7 @@ from ...files import as_object
 from ...journal import entries
 from ..release import Release
 from ..source import AsPublished, ContactSource, ReleaseSource
-from .api import RATE_LIMIT, DiscogsApi, Pacer, RateLimit, opened
+from .api import RATE_LIMIT, DiscogsApi, Pacer, RateLimit
 from .documents import (
     UnexpectedPayload,
     formats_are_vinyl,
@@ -27,26 +28,21 @@ _GONE = (404, 410)
 
 class DiscogsSource(ReleaseSource, ContactSource):
     """Every request a source makes, a pass or a company page, goes through
-    one pacer. A second source on the same token is handed the first's
-    ``pacer``, so the token is paced as one."""
+    one pacer, so the token is paced as one."""
 
     def __init__(
         self,
         config: DiscogsConfig,
         token: str,
         *,
-        client: httpx2.AsyncClient | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
         rate_limit: RateLimit | None = None,
         pacer: Pacer | None = None,
     ):
         self._config = config
         self._token = token
-        self._client = client
+        self._transport = transport
         self._pacer = pacer or Pacer(rate_limit or RATE_LIMIT)
-
-    @property
-    def pacer(self) -> Pacer:
-        return self._pacer
 
     async def fetch_all(self) -> AsPublished:
         return await self._fetch(_every_page, set())
@@ -55,7 +51,7 @@ class DiscogsSource(ReleaseSource, ContactSource):
         return await self._fetch(_newest_page, set(known_ids))
 
     async def contact(self, company_id: int) -> str | None:
-        async with opened(self._config, self._token, self._client, self._pacer) as api:
+        async with aclosing(self._api()) as api:
             try:
                 contact = (await api.label(company_id)).get("contact_info")
             except httpx2.HTTPError:
@@ -67,7 +63,7 @@ class DiscogsSource(ReleaseSource, ContactSource):
         page_through: Callable[[DiscogsApi, str], AsyncIterator[dict[str, Any]]],
         seen_ids: set[int],
     ) -> AsPublished:
-        async with opened(self._config, self._token, self._client, self._pacer) as api:
+        async with aclosing(self._api()) as api:
             releases: list[Release] = []
             for username in await self._usernames(api):
                 async for listing_document in page_through(api, username):
@@ -75,6 +71,11 @@ class DiscogsSource(ReleaseSource, ContactSource):
                     if release is not None:
                         releases.append(release)
             return AsPublished(releases)
+
+    def _api(self) -> DiscogsApi:
+        return DiscogsApi(
+            self._config, self._token, transport=self._transport, pacer=self._pacer
+        )
 
     async def _usernames(self, api: DiscogsApi) -> list[str]:
         return self._config.usernames or [await api.identity()]

@@ -106,14 +106,14 @@ async def test_a_cd_pressing_of_the_same_album_is_left_out_unfetched() -> None:
 
 
 async def test_the_year_a_pressing_was_made_comes_back_with_it() -> None:
-    document = release_document(1, "AlbumSession") | {"year": 1978, "country": "US"}
+    document = release_document(1, "AlbumSession") | {"year": 1978}
     discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]}, releases={1: document}
     )
 
     (release,) = await fetch_all(discogs)
 
-    assert (release.year, release.country) == (1978, "US")
+    assert release.year == 1978
 
 
 async def test_a_reissue_carries_the_year_the_recording_came_out() -> None:
@@ -179,90 +179,70 @@ async def test_the_plant_and_the_studio_come_back_with_the_record() -> None:
     ]
 
 
-async def test_someone_credited_for_several_things_is_credited_once_each() -> None:
-    document = release_document(1, "AlbumSession") | {
-        "extraartists": [{"name": "Paul McCartney", "role": "Bass, Vocals"}]
-    }
-    discogs = FakeDiscogs(
-        collections={"tomer": [listing_entry(1)]}, releases={1: document}
-    )
+def test_someone_credited_for_several_things_is_credited_once_each() -> None:
+    release = release_with_credits([{"name": "Paul McCartney", "role": "Bass, Vocals"}])
 
-    (release,) = await fetch_all(discogs)
-
-    assert [(credit.name, credit.role) for credit in release.credits] == [
+    assert [(credit.name, credit.role) for credit in release.tracks[0].credits] == [
         ("Paul McCartney", "Bass"),
         ("Paul McCartney", "Vocals"),
     ]
 
 
-async def test_a_player_the_sleeve_does_not_name_is_marked_as_uncredited() -> None:
-    document = release_document(1, "AlbumSession") | {
-        "extraartists": [{"name": "George Martin", "role": "Organ [Uncredited]"}]
-    }
-    discogs = FakeDiscogs(
-        collections={"tomer": [listing_entry(1)]}, releases={1: document}
+def test_a_player_the_sleeve_does_not_name_is_marked_as_uncredited() -> None:
+    release = release_with_credits(
+        [{"name": "George Martin", "role": "Organ [Uncredited]"}]
     )
 
-    (release,) = await fetch_all(discogs)
-
-    assert [(credit.role, credit.uncredited) for credit in release.credits] == [
-        ("Organ", True)
-    ]
+    assert [
+        (credit.role, credit.uncredited) for credit in release.tracks[0].credits
+    ] == [("Organ", True)]
 
 
-async def test_a_track_carries_the_people_credited_on_it_alone() -> None:
-    document = release_document(1, "AlbumSession") | {
-        "tracklist": [
+def test_a_track_carries_the_people_credited_on_it_alone() -> None:
+    release = release_with_tracklist(
+        [
             {
                 "position": "A1",
                 "title": "One",
                 "duration": "3:20",
                 "extraartists": [{"name": "Billy Preston", "role": "Organ"}],
-            }
+            },
+            {"position": "A2", "title": "Two", "duration": "3:20"},
         ]
-    }
-    discogs = FakeDiscogs(
-        collections={"tomer": [listing_entry(1)]}, releases={1: document}
     )
-
-    (release,) = await fetch_all(discogs)
 
     assert [(credit.name, credit.role) for credit in release.tracks[0].credits] == [
         ("Billy Preston", "Organ")
     ]
+    assert release.tracks[1].credits == ()
 
 
-async def test_a_comma_inside_a_roles_qualifier_does_not_split_it() -> None:
-    document = release_document(1, "AlbumSession") | {
-        "extraartists": [
-            {"name": "George Harrison", "role": "Guitar [Acoustic, Electric], Vocals"}
-        ]
-    }
-    discogs = FakeDiscogs(
-        collections={"tomer": [listing_entry(1)]}, releases={1: document}
+def test_a_comma_inside_a_roles_qualifier_does_not_split_it() -> None:
+    release = release_with_credits(
+        [{"name": "George Harrison", "role": "Guitar [Acoustic, Electric], Vocals"}]
     )
 
-    (release,) = await fetch_all(discogs)
+    assert [credit.role for credit in release.tracks[0].credits] == [
+        "Guitar",
+        "Vocals",
+    ]
 
-    assert [credit.role for credit in release.credits] == ["Guitar", "Vocals"]
+
+def test_a_credited_name_loses_its_same_name_suffix_like_an_artist() -> None:
+    release = release_with_credits([{"name": "Mick Jones (2)", "role": "Guitar"}])
+
+    assert [credit.name for credit in release.tracks[0].credits] == ["Mick Jones"]
 
 
-async def test_a_credited_name_loses_its_same_name_suffix_like_an_artist() -> None:
-    document = release_document(1, "AlbumSession") | {
-        "extraartists": [{"name": "Mick Jones (2)", "role": "Guitar"}]
-    }
-    discogs = FakeDiscogs(
-        collections={"tomer": [listing_entry(1)]}, releases={1: document}
+def release_with_credits(extraartists: list[dict[str, Any]]) -> Release:
+    return release_with_tracklist(
+        [{"position": "A1", "title": "One", "extraartists": extraartists}]
     )
-
-    (release,) = await fetch_all(discogs)
-
-    assert [credit.name for credit in release.credits] == ["Mick Jones"]
 
 
 def release_with_tracklist(tracklist: list[dict[str, Any]]) -> Release:
     document = release_document(1, "AlbumSession") | {"tracklist": tracklist}
-    return normalize_release(document, listing_entry(1))
+    return normalize_release(document, listing_entry(1), None)
 
 
 @pytest.mark.parametrize(

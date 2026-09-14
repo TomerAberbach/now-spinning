@@ -101,13 +101,11 @@ class Typesetter:
         text: str,
         font: FreeTypeFont,
         spacing: float,
-        fill: int = 0,
-    ) -> float:
+    ) -> None:
         x, y = xy
         for ch in text:
-            draw.text((x, y), ch, font=font, fill=fill)
+            draw.text((x, y), ch, font=font, fill=0)
             x += draw.textlength(ch, font=font) + spacing
-        return x - spacing
 
     def tracked_w(
         self, draw: ImageDraw, text: str, font: FreeTypeFont, spacing: float
@@ -175,7 +173,7 @@ class Typesetter:
         current = words[0] if words else ""
         for gap, word in zip(words[1::2], words[2::2], strict=True):
             trial = f"{current}{gap}{word}"
-            if not current or self.measure(draw, trial, font, spacing) <= max_w:
+            if self.measure(draw, trial, font, spacing) <= max_w:
                 current = trial
             else:
                 lines.append(current)

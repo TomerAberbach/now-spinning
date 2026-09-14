@@ -11,7 +11,6 @@ from ..collection.places import Geography, Place, PlaceCache, Unplaced
 from ..collection.release import Company, Release, by_id
 from ..collection.source import ContactSource
 from ..history import History
-from ..history import reader as history_lines
 from ..history.facts import write as write_told_fact
 from ..journal import entries
 from ..playback import Fact
@@ -25,11 +24,11 @@ class FactFinder(ABC):
         side: str,
         at: datetime,
         *,
-        history: History | None = None,
+        history: History,
     ) -> Fact | None:
         """``at`` is when the side ended, and ``history`` the listening
-        history as already read by the caller, or None to read it here. None
-        where nothing is worth saying."""
+        history as already read by the caller. None where nothing is worth
+        saying."""
 
 
 class PlaceLocator:
@@ -100,7 +99,7 @@ class CollectionFactFinder(FactFinder):
         side: str,
         at: datetime,
         *,
-        history: History | None = None,
+        history: History,
     ) -> Fact | None:
         releases = list(self._collection.releases)
         release = by_id(releases, release_id)
@@ -115,12 +114,6 @@ class CollectionFactFinder(FactFinder):
             if self._locator is None
             else await self._locator.look_up(_companies(release))
         )
-        if history is None:
-            history = (
-                History()
-                if self._dir is None
-                else await thread.to_thread(history_lines.read, self._dir)
-            )
         fact = await thread.to_thread(
             self._choose, release, side, releases, looked_up_places, at, history
         )

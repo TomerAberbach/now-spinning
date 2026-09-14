@@ -40,20 +40,16 @@ class Unrecognized: ...
 
 
 @dataclass(frozen=True)
-class ClipUnusable:
-    code: int
+class ClipUnusable: ...
 
 
 @dataclass(frozen=True)
 class Refused:
-    code: int
-    detail: str
     retry_after_s: float
 
 
 @dataclass(frozen=True)
-class Unreachable:
-    error: str
+class Unreachable: ...
 
 
 IdentifyOutcome = Recognized | Unrecognized | ClipUnusable | Refused | Unreachable
@@ -63,5 +59,5 @@ class Identifier(ABC):
     @abstractmethod
     async def identify(self, wav_bytes: bytes, /) -> IdentifyOutcome: ...
 
-    @abstractmethod
-    async def aclose(self) -> None: ...
+    async def aclose(self) -> None:  # noqa: B027
+        """Release whatever the identifier holds open. Holds nothing by default."""

@@ -52,9 +52,7 @@ def _release_with_every_field() -> Release:
         rating=5,
         year=2016,
         original_year=1973,
-        country="UK",
         companies=(Company(discogs_id=7, name="EMI", role="Pressed By"),),
-        credits=(Credit(name="Alan Parsons", role="Engineer"),),
     )
 
 
@@ -130,9 +128,7 @@ CACHED: dict[str, Any] = {
     "rating": 5,
     "year": 2016,
     "original_year": 1973,
-    "country": "UK",
     "companies": [{"discogs_id": 7, "name": "EMI", "role": "Pressed By"}],
-    "credits": [{"name": "Alan Parsons", "role": "Engineer", "uncredited": False}],
 }
 
 ENTRY: dict[str, Any] = {
@@ -194,7 +190,7 @@ def test_a_release_read_from_a_journal_has_only_what_the_journal_holds() -> None
     read = from_entry(as_entry(release))
 
     assert read.tracks[0].credits == ()
-    assert (read.year, read.companies, read.credits) == (None, (), ())
+    assert (read.year, read.companies) == (None, ())
     assert read.added_at == release.added_at
 
 
