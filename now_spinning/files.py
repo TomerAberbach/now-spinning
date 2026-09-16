@@ -64,6 +64,7 @@ class CacheFile:
 
 
 def replace_durably(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f"{path.name}.new")
     with temp.open("w", encoding="utf-8") as handle:
         handle.write(text)

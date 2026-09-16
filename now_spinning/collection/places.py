@@ -45,6 +45,10 @@ class Unplaced(Enum):
     UNPLACEABLE = "unplaceable"
 
 
+def place_cache_path(cache_dir: Path) -> Path:
+    return cache_dir / "places.json"
+
+
 class PlaceCache:
     def __init__(self, path: Path, places: dict[int, Place | None] | None = None):
         self._path = path

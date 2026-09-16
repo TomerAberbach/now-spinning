@@ -12,6 +12,10 @@
 # doing, identify the music, resolve it against the collection, send the events,
 # and write it all down.
 
+# Where every cache is kept: the collection, the observed durations, what
+# MusicBrainz filed about the works, and the pressing plants' places.
+cache_dir = "cache"
+
 [audio]
 # Substring matched against input device names. Omit this line to use the system
 # default input. Find names with `python -m sounddevice`.
@@ -59,7 +63,6 @@ max_overrun_s = 10.0            # Playhead this far past a track's end with no g
 # Collections to merge (e.g. yours and your partner's). Omit to use the token
 # owner's collection. Any other listed collection must be public on Discogs.
 # usernames = ["your-discogs-username", "partners-discogs-username"]
-cache_path = "discogs_cache.json"
 cache_ttl_hours = 24.0  # also the interval of the in-process full re-fetch
 # Deadline on one Discogs request. A fetch gives up on the first that expires
 # and runs again on the TTL, so a slow answer is worth waiting for.
@@ -68,7 +71,6 @@ timeout_s = 15.0
 # recent additions, no more often than this. Send SIGHUP to force a full
 # re-fetch (e.g. after editing durations on Discogs).
 min_additions_interval_s = 3600.0
-durations_cache_path = "durations_cache.json"  # observed track durations
 min_match_ratio = 0.8   # difflib ratio floor for a query title against a track title
 
 [musicbrainz]
@@ -82,7 +84,6 @@ min_match_ratio = 0.8   # difflib ratio floor for a query title against a track 
 # background, one request a second, and kept in the cache. Non-commercial
 # use of the service is free.
 enabled = true
-cache_path = "musicbrainz_cache.json"
 timeout_s = 15.0
 cache_ttl_days = 30.0   # how long what was learned about a title stands
 
@@ -146,7 +147,7 @@ enabled = true
 # Where the turntable is, which is what "12 miles from here" is measured to.
 # Leave both out and a fact names the pressing plant without the distance;
 # nothing else changes. The plant's address comes from Discogs and is turned
-# into a point once per plant, then kept in places_cache.json forever.
+# into a point once per plant, then kept in the cache directory forever.
 # latitude = 52.3676
 # longitude = 4.9041
 

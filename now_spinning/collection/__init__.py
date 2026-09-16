@@ -4,27 +4,31 @@ report: what was observed against what Discogs publishes."""
 from __future__ import annotations
 
 from datetime import timedelta
+from pathlib import Path
 
 from ..clock import utc_now
 from ..config import DiscogsConfig, MusicBrainzConfig, Secrets
-from .cache import JsonReleaseCache, load_or_fetch_collection
+from .cache import JsonReleaseCache, load_or_fetch_collection, release_cache_path
 from .collection import Collection
 from .discogs import DiscogsSource
-from .durations import DurationCache, build_report, format_report
+from .durations import DurationCache, build_report, duration_cache_path, format_report
 from .live import LiveCollection
 from .musicbrainz import MusicBrainzSource
 from .source import AsPublished
-from .works import WorkCache, WorkLearning
+from .works import WorkCache, WorkLearning, work_cache_path
 
 
 async def build_collection(
-    config: DiscogsConfig, musicbrainz: MusicBrainzConfig, secrets: Secrets
+    config: DiscogsConfig,
+    musicbrainz: MusicBrainzConfig,
+    cache_dir: Path,
+    secrets: Secrets,
 ) -> tuple[Collection, DiscogsSource]:
     """The collection and the source it was fetched from. The source paces
     every request under the one token, so anything else fetched from Discogs
     goes through it. The works behind the tracklists are learned only where
     ``[musicbrainz]`` is on."""
-    source, release_cache = _discogs(config, secrets)
+    source, release_cache = _discogs(config, cache_dir, secrets)
     releases = await load_or_fetch_collection(
         source, release_cache, ttl_hours=config.cache_ttl_hours
     )
@@ -32,42 +36,46 @@ async def build_collection(
         releases,
         source=source,
         release_cache=release_cache,
-        duration_cache=DurationCache(config.durations_cache_path),
+        duration_cache=DurationCache(duration_cache_path(cache_dir)),
         config=config,
         cache_age_s=release_cache.age_s(),
-        works=_work_learning(musicbrainz) if musicbrainz.enabled else None,
+        works=_work_learning(musicbrainz, cache_dir) if musicbrainz.enabled else None,
     )
     return collection, source
 
 
-def _work_learning(config: MusicBrainzConfig) -> WorkLearning:
+def _work_learning(config: MusicBrainzConfig, cache_dir: Path) -> WorkLearning:
     return WorkLearning(
-        WorkCache(config.cache_path),
+        WorkCache(work_cache_path(cache_dir)),
         MusicBrainzSource(config),
         ttl=timedelta(days=config.cache_ttl_days),
         wall_clock=utc_now,
     )
 
 
-async def durations_report(config: DiscogsConfig, secrets: Secrets) -> str:
+async def durations_report(
+    config: DiscogsConfig, cache_dir: Path, secrets: Secrets
+) -> str:
     """The observed durations that disagree with the published ones, as a
     report to act on."""
-    published = await fetch_published(config, secrets)
-    duration_cache = DurationCache(config.durations_cache_path)
+    published = await fetch_published(config, cache_dir, secrets)
+    duration_cache = DurationCache(duration_cache_path(cache_dir))
     return format_report(build_report(published, duration_cache))
 
 
-async def fetch_published(config: DiscogsConfig, secrets: Secrets) -> AsPublished:
-    source, release_cache = _discogs(config, secrets)
+async def fetch_published(
+    config: DiscogsConfig, cache_dir: Path, secrets: Secrets
+) -> AsPublished:
+    source, release_cache = _discogs(config, cache_dir, secrets)
     return await load_or_fetch_collection(
         source, release_cache, ttl_hours=config.cache_ttl_hours
     )
 
 
 def _discogs(
-    config: DiscogsConfig, secrets: Secrets
+    config: DiscogsConfig, cache_dir: Path, secrets: Secrets
 ) -> tuple[DiscogsSource, JsonReleaseCache]:
     return (
         DiscogsSource(config, secrets.discogs_token),
-        JsonReleaseCache(config.cache_path, config.usernames),
+        JsonReleaseCache(release_cache_path(cache_dir), config.usernames),
     )

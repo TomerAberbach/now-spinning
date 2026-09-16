@@ -31,31 +31,40 @@ BOUGHT_LATER = Release(
 )
 
 
+class DiscogsConfigAt(DiscogsConfig):
+    """A Discogs config with the directory its caches are kept in, which the
+    process passes beside the config and a test needs in one hand."""
+
+    cache_dir: Path
+
+
 @pytest.fixture
-def config(tmp_path: Path) -> DiscogsConfig:
-    return DiscogsConfig(cache_path=tmp_path / "cache.json")
+def config(tmp_path: Path) -> DiscogsConfigAt:
+    return DiscogsConfigAt(cache_dir=tmp_path)
 
 
 def collection_over(
-    config: DiscogsConfig, release_source: FakeReleaseSource
+    config: DiscogsConfigAt, release_source: FakeReleaseSource
 ) -> LiveCollection:
     return LiveCollection(
         [OWNED],
         source=release_source,
-        release_cache=JsonReleaseCache(config.cache_path, config.usernames),
-        duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
+        release_cache=JsonReleaseCache(
+            config.cache_dir / "discogs.json", config.usernames
+        ),
+        duration_cache=DurationCache(config.cache_dir / "durations.json"),
         config=config,
     )
 
 
 def collection_fetching(
-    config: DiscogsConfig, releases: list[Release] | Exception
+    config: DiscogsConfigAt, releases: list[Release] | Exception
 ) -> LiveCollection:
     return collection_over(config, FakeReleaseSource(all_releases=releases))
 
 
 async def test_fetch_picks_up_a_release_added_after_startup(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     collection = collection_fetching(config, [OWNED, BOUGHT_LATER])
 
@@ -65,7 +74,7 @@ async def test_fetch_picks_up_a_release_added_after_startup(
 
 
 async def test_failed_fetch_keeps_the_collection_it_already_had(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     collection = collection_fetching(config, ConnectionError("discogs is down"))
 
@@ -76,24 +85,26 @@ async def test_failed_fetch_keeps_the_collection_it_already_had(
 
 
 async def test_fetch_rewrites_the_cache_for_the_next_startup(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     collection = collection_fetching(config, [OWNED, BOUGHT_LATER])
 
     await collection.fetch_full()
 
-    assert "Bought Later" in config.cache_path.read_text(encoding="utf-8")
+    assert "Bought Later" in (config.cache_dir / "discogs.json").read_text(
+        encoding="utf-8"
+    )
 
 
 def collection_finding_additions(
-    config: DiscogsConfig, additions: list[Release] | Exception
+    config: DiscogsConfigAt, additions: list[Release] | Exception
 ) -> tuple[LiveCollection, list[set[int]]]:
     release_source = FakeReleaseSource(additions=additions)
     return collection_over(config, release_source), release_source.asked_about
 
 
 async def test_targeted_pass_appends_a_release_bought_since_startup(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     collection, asked_about = collection_finding_additions(config, [BOUGHT_LATER])
 
@@ -104,7 +115,7 @@ async def test_targeted_pass_appends_a_release_bought_since_startup(
 
 
 async def test_targeted_pass_leaves_the_collection_alone_when_nothing_is_new(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     collection, _ = collection_finding_additions(config, [])
 
@@ -115,7 +126,7 @@ async def test_targeted_pass_leaves_the_collection_alone_when_nothing_is_new(
 
 
 async def test_failed_targeted_pass_keeps_the_collection_it_already_had(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     collection, _ = collection_finding_additions(
         config, ConnectionError("discogs is down")
@@ -128,13 +139,15 @@ async def test_failed_targeted_pass_keeps_the_collection_it_already_had(
 
 
 async def test_targeted_pass_rewrites_the_cache_for_the_next_startup(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     collection, _ = collection_finding_additions(config, [BOUGHT_LATER])
 
     await collection.fetch_additions()
 
-    assert "Bought Later" in config.cache_path.read_text(encoding="utf-8")
+    assert "Bought Later" in (config.cache_dir / "discogs.json").read_text(
+        encoding="utf-8"
+    )
 
 
 @pytest.mark.parametrize(
@@ -142,7 +155,7 @@ async def test_targeted_pass_rewrites_the_cache_for_the_next_startup(
     [("fetch_full", [OWNED, BOUGHT_LATER]), ("fetch_additions", [BOUGHT_LATER])],
 )
 async def test_a_swapped_collection_announces_a_new_generation(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
     fetch_pass: str,
     additions: list[Release],
 ) -> None:
@@ -157,7 +170,7 @@ async def test_a_swapped_collection_announces_a_new_generation(
 
 
 def test_a_request_is_refused_while_nothing_is_fetching(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     config.min_additions_interval_s = 0.0
     collection, _ = collection_finding_additions(config, [])
@@ -166,7 +179,7 @@ def test_a_request_is_refused_while_nothing_is_fetching(
 
 
 async def test_a_second_request_within_the_interval_is_refused(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     config.min_additions_interval_s = 3600.0
     collection, _ = collection_finding_additions(config, [])
@@ -180,7 +193,7 @@ async def test_a_second_request_within_the_interval_is_refused(
 
 
 async def test_a_request_is_allowed_again_once_the_interval_has_passed(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     config.min_additions_interval_s = 0.0
     collection, _ = collection_finding_additions(config, [])
@@ -191,7 +204,7 @@ async def test_a_request_is_allowed_again_once_the_interval_has_passed(
         assert collection.request_additions() is not None
 
 
-def test_a_failed_pass_retries_well_inside_the_ttl(config: DiscogsConfig) -> None:
+def test_a_failed_pass_retries_well_inside_the_ttl(config: DiscogsConfigAt) -> None:
     config.cache_ttl_hours = 24.0
     collection = collection_fetching(config, ConnectionError("discogs is down"))
 
@@ -200,7 +213,7 @@ def test_a_failed_pass_retries_well_inside_the_ttl(config: DiscogsConfig) -> Non
 
 
 def test_a_ttl_shorter_than_the_retry_is_not_made_less_frequent(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     config.cache_ttl_hours = 0.05
     collection = collection_fetching(config, [])
@@ -209,14 +222,14 @@ def test_a_ttl_shorter_than_the_retry_is_not_made_less_frequent(
 
 
 def test_the_first_pass_falls_due_on_the_ttl_from_the_cached_fetch(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     config.cache_ttl_hours = 24.0
     collection = LiveCollection(
         [OWNED],
         source=FakeReleaseSource(all_releases=[]),
         release_cache=None,
-        duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
+        duration_cache=DurationCache(config.cache_dir / "durations.json"),
         config=config,
         cache_age_s=20 * 3600.0,
     )
@@ -224,13 +237,13 @@ def test_the_first_pass_falls_due_on_the_ttl_from_the_cached_fetch(
     assert collection.first_full_delay() == pytest.approx(4 * 3600.0)
 
 
-def test_a_cache_past_the_ttl_is_fetched_at_once(config: DiscogsConfig) -> None:
+def test_a_cache_past_the_ttl_is_fetched_at_once(config: DiscogsConfigAt) -> None:
     config.cache_ttl_hours = 24.0
     collection = LiveCollection(
         [OWNED],
         source=FakeReleaseSource(all_releases=[]),
         release_cache=None,
-        duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
+        duration_cache=DurationCache(config.cache_dir / "durations.json"),
         config=config,
         cache_age_s=30 * 3600.0,
     )
@@ -238,7 +251,7 @@ def test_a_cache_past_the_ttl_is_fetched_at_once(config: DiscogsConfig) -> None:
     assert collection.first_full_delay() == 0.0
 
 
-def test_a_fresh_fetch_waits_the_whole_ttl(config: DiscogsConfig) -> None:
+def test_a_fresh_fetch_waits_the_whole_ttl(config: DiscogsConfigAt) -> None:
     config.cache_ttl_hours = 24.0
     collection = collection_fetching(config, [])
 
@@ -246,11 +259,11 @@ def test_a_fresh_fetch_waits_the_whole_ttl(config: DiscogsConfig) -> None:
 
 
 async def test_the_works_are_learned_at_start_and_after_each_fetch(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     lookup = FakeWorkSource({}, {})
     learning = WorkLearning(
-        WorkCache(config.cache_path.parent / "works.json"),
+        WorkCache(config.cache_dir / "works.json"),
         lookup,
         ttl=timedelta(days=30),
         wall_clock=lambda: NOW,
@@ -258,8 +271,10 @@ async def test_the_works_are_learned_at_start_and_after_each_fetch(
     collection = LiveCollection(
         [OWNED],
         source=FakeReleaseSource(all_releases=[OWNED, BOUGHT_LATER]),
-        release_cache=JsonReleaseCache(config.cache_path, config.usernames),
-        duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
+        release_cache=JsonReleaseCache(
+            config.cache_dir / "discogs.json", config.usernames
+        ),
+        duration_cache=DurationCache(config.cache_dir / "durations.json"),
         config=config,
         works=learning,
     )
@@ -274,7 +289,7 @@ async def test_the_works_are_learned_at_start_and_after_each_fetch(
 
 
 async def test_what_was_learned_is_laid_over_the_tracklist_when_the_pass_ends(
-    config: DiscogsConfig,
+    config: DiscogsConfigAt,
 ) -> None:
     facts = WorkFacts(unambiguous=True, names=(WorkName("Uno", unambiguous=True),))
     uno = Work(("One", "Uno"), (WorkCredit("Artist"),))
@@ -282,7 +297,7 @@ async def test_what_was_learned_is_laid_over_the_tracklist_when_the_pass_ends(
         {"One": WorkSearch((uno,), True), "Uno": WorkSearch((uno,), True)}, {}
     )
     learning = WorkLearning(
-        WorkCache(config.cache_path.parent / "works.json"),
+        WorkCache(config.cache_dir / "works.json"),
         lookup,
         ttl=timedelta(days=30),
         wall_clock=lambda: NOW,
@@ -290,8 +305,10 @@ async def test_what_was_learned_is_laid_over_the_tracklist_when_the_pass_ends(
     collection = LiveCollection(
         [OWNED],
         source=FakeReleaseSource(all_releases=[OWNED]),
-        release_cache=JsonReleaseCache(config.cache_path, config.usernames),
-        duration_cache=DurationCache(config.cache_path.parent / "durations.json"),
+        release_cache=JsonReleaseCache(
+            config.cache_dir / "discogs.json", config.usernames
+        ),
+        duration_cache=DurationCache(config.cache_dir / "durations.json"),
         config=config,
         works=learning,
     )

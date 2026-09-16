@@ -1,6 +1,7 @@
 import shlex
 import tomllib
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -52,15 +53,32 @@ def test_the_starting_config_repeats_the_defaults(tmp_path: Path) -> None:
     defaults = Config().snapshot()
 
     drifted = {
-        f"{section}.{name}": (value, defaults[section][name])
-        for section, settings in template.items()
-        for name, value in settings.items()
-        if name != "enabled"
-        and f"{section}.{name}" not in _RECOMMENDATIONS
-        and value != defaults[section][name]
+        key: (value, default)
+        for key, value, default in _settings_beside_defaults(template, defaults)
+        if not key.endswith(".enabled")
+        and key not in _RECOMMENDATIONS
+        and value != default
     }
 
     assert drifted == {}
+
+
+def _settings_beside_defaults(
+    template: dict[str, Any], defaults: dict[str, Any]
+) -> list[tuple[str, Any, Any]]:
+    """Every setting in the template, top-level or in a section, beside the
+    default it repeats."""
+    settings: list[tuple[str, Any, Any]] = []
+    for key, value in template.items():
+        if isinstance(value, dict):
+            section = cast(dict[str, Any], value)
+            settings += [
+                (f"{key}.{name}", setting, defaults[key][name])
+                for name, setting in section.items()
+            ]
+        else:
+            settings.append((key, value, defaults[key]))
+    return settings
 
 
 def test_the_unit_names_the_config_it_was_given(tmp_path: Path) -> None:

@@ -44,7 +44,11 @@ def _run_command(args: Command) -> int:
     if args.name == "durations-report":
         _configure_logging(args.verbose)
         config = load_config(args.config_path)
-        print(asyncio.run(durations_report(config.discogs, config.secrets)))
+        print(
+            asyncio.run(
+                durations_report(config.discogs, config.cache_dir, config.secrets)
+            )
+        )
         return 0
     return _service_unit(config_path)
 
@@ -90,7 +94,9 @@ async def _main(run: Run) -> int:
     _install_stop_handlers(notifier, stop_request)
     async with notifier.starting_slowly():
         built = await stop_request.unless_requested(
-            build_collection(config.discogs, config.musicbrainz, config.secrets)
+            build_collection(
+                config.discogs, config.musicbrainz, config.cache_dir, config.secrets
+            )
         )
     if built is None:
         journal.stop("stopped")

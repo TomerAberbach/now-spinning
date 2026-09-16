@@ -98,6 +98,10 @@ def _parse(raw: object) -> dict[str, _Learned]:
     return learned
 
 
+def work_cache_path(cache_dir: Path) -> Path:
+    return cache_dir / "musicbrainz.json"
+
+
 class WorkCache:
     def __init__(self, path: Path):
         self._file = CacheFile(path)

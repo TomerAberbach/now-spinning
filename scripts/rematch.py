@@ -18,10 +18,10 @@ from now_spinning.analyze.acceptance import Accepted, NotInCollection, accept
 from now_spinning.analyze.identify_scheduler import Identified
 from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.analyze.resolve import best_resolution
-from now_spinning.collection.cache import read_cache
+from now_spinning.collection.cache import read_cache, release_cache_path
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, release_of
-from now_spinning.collection.works import WorkCache
+from now_spinning.collection.works import WorkCache, work_cache_path
 from now_spinning.config import Config, load_config
 from now_spinning.identify.acrcloud import parse_response
 from now_spinning.journal.entries import (
@@ -86,7 +86,7 @@ def main() -> int:
     config = load_config(args.config) if args.config else Config()
     journal_lines = list(lines(args.journal))
 
-    cache_path = args.collection or config.discogs.cache_path
+    cache_path = args.collection or release_cache_path(config.cache_dir)
     releases = read_cache(cache_path) if cache_path.exists() else []
     known = {release.discogs_id for release in releases}
     releases += [
@@ -96,7 +96,7 @@ def main() -> int:
     ]
     # What was learned about the works is laid over the tracklists the way
     # the process lays it, so a cover is judged as the process judges it.
-    releases = WorkCache(config.musicbrainz.cache_path).overlay(releases)
+    releases = WorkCache(work_cache_path(config.cache_dir)).overlay(releases)
     collection = InMemoryCollection(releases)
     print(f"{len(releases)} releases, {len(journal_lines)} journal entries")
     if not any(track.artists for release in releases for track in release.tracks):

@@ -354,15 +354,15 @@ Identification itself ("identify once per track, then track locally"):
 
 - Confirmed boundaries also measure durations: fingerprint-anchored track start
   to where the track's music stopped, cached per release/position
-  (`durations_cache.json`). A span the playhead closes on any track but the
-  following one is discarded, because whatever played in between went
-  unidentified inside it and the span timed those tracks too. Cached medians
-  fill duration-less tracklists on the next play as trusted durations (sides'
-  last tracks are never measured, whatever closes the span: run-out anchors
-  under-measure fades; a same-track re-seed that moves the start anchor > 10 s
-  distrusts the whole span). A local advance stops at the side's last track
-  rather than following the tracklist onto the next side, so the run-out stays
-  detectable and the last track stays unmeasured. `durations-report` lists
+  (`durations.json` in the cache directory). A span the playhead closes on any
+  track but the following one is discarded, because whatever played in between
+  went unidentified inside it and the span timed those tracks too. Cached
+  medians fill duration-less tracklists on the next play as trusted durations
+  (sides' last tracks are never measured, whatever closes the span: run-out
+  anchors under-measure fades; a same-track re-seed that moves the start anchor
+  \> 10 s distrusts the whole span). A local advance stops at the side's last
+  track rather than following the tracklist onto the next side, so the run-out
+  stays detectable and the last track stays unmeasured. `durations-report` lists
   observations missing from or contradicting Discogs.
 
 - A playhead running `max_overrun_s` past the track's expected end with no gap

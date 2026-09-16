@@ -29,6 +29,10 @@ class ReleaseCache(ABC):
     def save(self, published: AsPublished) -> None: ...
 
 
+def release_cache_path(cache_dir: Path) -> Path:
+    return cache_dir / "discogs.json"
+
+
 class JsonReleaseCache(ReleaseCache):
     def __init__(self, path: Path, usernames: Sequence[str]):
         self._file = CacheFile(path)

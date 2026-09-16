@@ -85,7 +85,7 @@ def an_install(tmp_path: Path) -> Path:
     (tmp_path / ".env").write_text(
         "ACR_ACCESS_KEY=key\nACR_ACCESS_SECRET=secret\n", encoding="utf-8"
     )
-    release_cache = JsonReleaseCache(tmp_path / "discogs_cache.json", [])
+    release_cache = JsonReleaseCache(tmp_path / "cache/discogs.json", [])
     release_cache.save(AsPublished([]))
     with wave.open(str(tmp_path / "side-a.wav"), "wb") as wav:
         wav.setnchannels(1)

@@ -47,6 +47,10 @@ def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
     return observations_by_release
 
 
+def duration_cache_path(cache_dir: Path) -> Path:
+    return cache_dir / "durations.json"
+
+
 class DurationCache:
     def __init__(self, path: Path):
         self._file = CacheFile(path)

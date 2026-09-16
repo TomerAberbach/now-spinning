@@ -234,14 +234,13 @@ def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
 async def test_an_observation_reaches_the_tracklist_only_once_the_collection_swaps(
     tmp_path: Path,
 ) -> None:
-    config = DiscogsConfig(cache_path=tmp_path / "duration_cache.json")
     duration_cache = DurationCache(tmp_path / "durations.json")
     collection = LiveCollection(
         [BLANK],
         source=FakeReleaseSource(additions=[OTHER]),
         release_cache=None,
         duration_cache=duration_cache,
-        config=config,
+        config=DiscogsConfig(),
     )
 
     duration_cache.record(BLANK.discogs_id, "A1", 190_000)
@@ -267,13 +266,14 @@ async def test_an_observed_duration_is_written_off_the_loop(tmp_path: Path) -> N
 async def test_a_fetch_does_not_write_observed_durations_to_the_collection_cache(
     tmp_path: Path,
 ) -> None:
-    config = DiscogsConfig(cache_path=tmp_path / "duration_cache.json")
+    config = DiscogsConfig()
+    release_cache_path = tmp_path / "discogs.json"
     duration_cache = DurationCache(tmp_path / "durations.json")
     duration_cache.record(BLANK.discogs_id, "A1", 190_000)
     collection = LiveCollection(
         [],
         source=FakeReleaseSource(additions=[BLANK]),
-        release_cache=JsonReleaseCache(config.cache_path, config.usernames),
+        release_cache=JsonReleaseCache(release_cache_path, config.usernames),
         duration_cache=duration_cache,
         config=config,
     )
@@ -281,7 +281,7 @@ async def test_a_fetch_does_not_write_observed_durations_to_the_collection_cache
     await collection.fetch_additions()
 
     assert collection.releases[0].tracks[0].duration_ms == 190_000
-    assert '"duration_ms": null' in config.cache_path.read_text(encoding="utf-8")
+    assert '"duration_ms": null' in release_cache_path.read_text(encoding="utf-8")
 
 
 def test_a_median_being_read_is_unmoved_by_an_observation_recorded_meanwhile(

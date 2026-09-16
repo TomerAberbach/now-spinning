@@ -8,12 +8,11 @@ Turn it on with `[facts] enabled` in `config.toml`. It ranks against the
 collection, so it needs one. The shapes that read the listening history need
 `[history] enabled` as well, and the rest work without it.
 
-| Setting        | Default             | What it does                                     |
-| -------------- | ------------------- | ------------------------------------------------ |
-| `enabled`      | `false`             | Say something when a side ends                   |
-| `latitude`     | unset               | Where the turntable is, for "12 miles from here" |
-| `longitude`    | unset               | The same                                         |
-| `places_cache` | `places_cache.json` | Where the places looked up so far are kept       |
+| Setting     | Default | What it does                                     |
+| ----------- | ------- | ------------------------------------------------ |
+| `enabled`   | `false` | Say something when a side ends                   |
+| `latitude`  | unset   | Where the turntable is, for "12 miles from here" |
+| `longitude` | unset   | The same                                         |
 
 ## When it fires
 
@@ -103,7 +102,7 @@ not give directly. The release names the plant, the plant has a page with a
 street address on it, and that address becomes a point through
 [Nominatim](https://nominatim.org). The page is fetched under the same token and
 pacing as a collection fetch, because Discogs counts it against the same cap.
-Both answers are kept in `places_cache.json` forever, because a pressing plant
+Both answers are kept in the cache directory forever, because a pressing plant
 does not move.
 
 A country is not enough for this. The centroid of the US is in Kansas and

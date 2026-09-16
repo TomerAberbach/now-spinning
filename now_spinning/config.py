@@ -107,17 +107,14 @@ class IdentifyConfig(BaseModel):
 
 class DiscogsConfig(BaseModel):
     usernames: list[str] = []
-    cache_path: Path = Path("discogs_cache.json")
     cache_ttl_hours: float = 24.0
     timeout_s: float = Field(default=15.0, gt=0)
     min_additions_interval_s: float = Field(default=3600.0, ge=0)
-    durations_cache_path: Path = Path("durations_cache.json")
     min_match_ratio: float = 0.8
 
 
 class MusicBrainzConfig(BaseModel):
     enabled: bool = False
-    cache_path: Path = Path("musicbrainz_cache.json")
     timeout_s: float = Field(default=15.0, gt=0)
     cache_ttl_days: float = Field(default=30.0, gt=0)
 
@@ -158,7 +155,6 @@ class FactsConfig(BaseModel):
     enabled: bool = False
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
-    places_cache: Path = Path("places_cache.json")
 
     @model_validator(mode="after")
     def location_is_both_coordinates_or_neither(self) -> FactsConfig:
@@ -197,6 +193,9 @@ class Secrets(BaseSettings):
 
 
 class Config(BaseModel):
+    # Where every cache is kept: the releases, the observed durations, the
+    # works and the places.
+    cache_dir: Path = Path("cache")
     audio: AudioConfig = AudioConfig()
     identify: IdentifyConfig = IdentifyConfig()
     discogs: DiscogsConfig = DiscogsConfig()
@@ -238,9 +237,13 @@ def load_config(config_path: str | Path = DEFAULT_CONFIG_NAME) -> Config:
 
 
 def _root_paths_at(config: Config, directory: Path) -> None:
+    _root_fields_at(config, directory)
     for section in vars(config).values():
-        if not isinstance(section, BaseModel):
-            continue
-        for name, value in vars(section).items():
-            if isinstance(value, Path):
-                setattr(section, name, directory / value)
+        if isinstance(section, BaseModel):
+            _root_fields_at(section, directory)
+
+
+def _root_fields_at(model: BaseModel, directory: Path) -> None:
+    for name, value in vars(model).items():
+        if isinstance(value, Path):
+            setattr(model, name, directory / value)

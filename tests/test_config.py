@@ -93,12 +93,12 @@ def test_a_relative_path_lands_beside_the_config(tmp_path: Path) -> None:
 
 
 def test_an_absolute_path_is_left_where_it_points(tmp_path: Path) -> None:
-    elsewhere = tmp_path / "elsewhere" / "discogs_cache.json"
-    path = install_at(tmp_path, f'[discogs]\ncache_path = "{elsewhere}"\n')
+    elsewhere = tmp_path / "elsewhere" / "cache"
+    path = install_at(tmp_path, f'cache_dir = "{elsewhere}"\n')
 
     config = load_config(path)
 
-    assert config.discogs.cache_path == elsewhere
+    assert config.cache_dir == elsewhere
 
 
 def test_secrets_come_from_the_env_beside_the_config(
@@ -124,7 +124,7 @@ def test_the_working_directory_is_not_where_the_install_is(
 
     config = load_config(tmp_path / "config.toml")
 
-    assert config.discogs.cache_path == tmp_path / "discogs_cache.json"
+    assert config.cache_dir == tmp_path / "cache"
     assert config.secrets.discogs_token == "the-one-that-applies"
 
 

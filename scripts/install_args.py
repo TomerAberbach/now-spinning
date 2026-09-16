@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from now_spinning.collection.cache import read_cache
+from now_spinning.collection.cache import read_cache, release_cache_path
 from now_spinning.collection.release import Release
 from now_spinning.config import DEFAULT_CONFIG_NAME, Config, load_config
 from now_spinning.history import History, read
@@ -20,7 +20,7 @@ def read_install(
     args: argparse.Namespace,
 ) -> tuple[Config, Path, list[Release], History] | None:
     config = _config(args.config)
-    cache_path: Path = args.collection or config.discogs.cache_path
+    cache_path: Path = args.collection or release_cache_path(config.cache_dir)
     if not cache_path.exists():
         print(f"No collection cache at {cache_path}", file=sys.stderr)
         return None

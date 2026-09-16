@@ -10,6 +10,6 @@ __pycache__/
 # starting config shipped in now_spinning/templates/ stays tracked.
 /.env
 /config.toml
-/discogs_cache.json
-/durations_cache.json
+/cache/
+/history/
 /journals/
