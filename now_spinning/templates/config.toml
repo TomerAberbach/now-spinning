@@ -19,7 +19,7 @@ device = "USB Audio"
 sample_rate = 44100
 channels = 2
 block_ms = 100    # Analysis block length pulled from the ring buffer
-clip_s = 12.0     # Length of the clip sent to ACRCloud (fingerprint window)
+clip_s = 12.0     # Length of the clip sent to the identifier (fingerprint window)
 ring_s = 20.0     # Ring buffer capacity, which must exceed clip_s
 
 [turntable]
@@ -34,7 +34,6 @@ min_music_dbfs = -44.0           # At least this loud is "music"
 max_groove_noise_dbfs = -66.0    # Between this and `min_music_dbfs` is quiet playing
 noise_floor_margin_db = 6.0      # This far above the noise floor is surface noise
 
-# Durations are in seconds.
 min_needle_down_signal_s = 0.5   # Sound above `max_quiet_dbfs` this long, music or not, is a needle down
 max_needle_down_s = 30.0         # A needle down that never becomes music this long is hum, not a needle
 min_playing_music_s = 1.5        # Music this long is a track playing
@@ -48,9 +47,9 @@ min_idle_silence_s = 8.0         # Quiet this long with no surface noise is the 
 [identify]
 # Credentials and the service host are stored in .env.
 timeout_s = 10.0
-min_confidence = 50.0                # At least this match confidence (0-100)
+min_confidence = 50.0                # At least this identification confidence (0-100)
                                      # settles the track. Below it, identify again
-min_confidence_in_collection = 25.0  # Lower bar when the match is in the collection
+min_confidence_in_collection = 25.0  # Lower bar when the identification is in the collection
 max_attempts = 6                # Identify attempts per entry into "playing"
                                 # (~12s, 30s, 54s, 84s, 120s, 162s in: a whole track)
 max_overrun_s = 10.0            # Playhead this far past a track's end with no gap
@@ -62,7 +61,7 @@ max_overrun_s = 10.0            # Playhead this far past a track's end with no g
 # usernames = ["your-discogs-username", "partners-discogs-username"]
 cache_path = "discogs_cache.json"
 cache_ttl_hours = 24.0  # also the interval of the in-process full re-fetch
-# Deadline on one Discogs request. A pass gives up on the first that expires
+# Deadline on one Discogs request. A fetch gives up on the first that expires
 # and runs again on the TTL, so a slow answer is worth waiting for.
 timeout_s = 15.0
 # A record the collection doesn't recognize triggers a targeted fetch of
@@ -70,7 +69,7 @@ timeout_s = 15.0
 # re-fetch (e.g. after editing durations on Discogs).
 min_additions_interval_s = 3600.0
 durations_cache_path = "durations_cache.json"  # observed track durations
-min_match_ratio = 0.8   # difflib ratio floor for a track title match
+min_match_ratio = 0.8   # difflib ratio floor for a query title against a track title
 
 [musicbrainz]
 # What MusicBrainz files under each track's title: the work it is a recording
@@ -99,10 +98,10 @@ max_retries = 5
 backoff_base_s = 1.0
 
 [eink]
-# Now-playing display on a Waveshare e-ink panel. When enabled, an unwired
-# panel or a missing driver leaves the display off, and the rest of the app
-# runs unaffected. It needs the `eink` extra and Waveshare's driver, which
-# docs/setup.md covers installing. Set enabled = false to leave the display off.
+# Now playing on a Waveshare e-ink panel. When enabled, an unwired panel or a
+# missing driver leaves the panel off, and the rest of the process runs
+# unaffected. It needs the `eink` extra and Waveshare's driver, which
+# docs/setup.md covers installing.
 enabled = true
 driver = "epd13in3k"   # Waveshare's driver module for the panel (13.3" mono HAT)
 rotate = 0             # 0/90/180/270 to match how the panel is mounted
@@ -120,9 +119,9 @@ min_progress_refresh_s = 30.0
 
 [history]
 # The listening history: one line per track played, appended to a file per
-# month and never pruned. This is the history the analytics read, as against
-# the journals, which record how a session was decided and are deleted within
-# weeks. A line is ~300 bytes, so a year of listening is about a megabyte.
+# month and never pruned. The journals, by contrast, record how a session was
+# decided and are deleted within weeks. A line is ~300 bytes, so a year of
+# listening is about a megabyte.
 # See docs/history.md.
 enabled = true
 dir = "history"
@@ -140,7 +139,7 @@ min_repeat_interval_days = 14
 
 [facts]
 # When a side ends, say one thing about the record that a sleeve and twenty
-# minutes of listening could not have told you: where a song turns up again,
+# minutes of listening could not have told you: where a track turns up again,
 # how the side ahead compares, where the record stands in the collection. It
 # ranks against the collection, so it needs one. See docs/facts.md.
 enabled = true

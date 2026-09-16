@@ -41,9 +41,9 @@ narrow it.
 
 1. Read the journal as a timeline, keeping a copy for step 5:
    `scripts/journal --save <copy.jsonl> [name]`. With no name it takes the
-   newest journal from `pi@now-spinning.local` and prints which one it took.
-   `--host` names another Pi, and `name` may be a file on the Pi or a local
-   path. Read the whole journal before forming a view, then use `--from`/`--to`
+   newest journal from the Pi `scripts/pi-env` names and prints which one it
+   took. `--host` names another Pi, and `name` may be a file on the Pi or a
+   local path. Read the whole journal before forming a view, then use `--from`/`--to`
    to re-read a window closely, and `--levels` when a finding turns on the
    signal rather than on the decisions
 2. Establish what played, from the arguments where they give it, and otherwise
@@ -75,13 +75,13 @@ two answer different questions: `t` is when the pipeline concluded something;
 `docs/journal.md` lists every entry kind and its fields. Some contain more than
 their names suggest:
 
-- `state.transition` contains a `rule` as well as the two states. Three rules
+- `turntable.transitioned` contains a `rule` as well as the two states. Three rules
   find a gap and two end a side, so the states alone don't show which one fired
 - `identify.response` contains every candidate the identifier ranked, which
   `scripts/journal` expands. That ranking is the identifier's, and the match may
   be a candidate it ranked lower
 - every identify call ends in exactly one outcome entry, and that entry records
-  why the answer stood or was rejected. `identify.no_match` and
+  why the answer stood or was rejected. `identify.unrecognized` and
   `identify.refused` are ends in themselves. An answer that named a record is
   followed by one of `identify.accepted`, `identify.accepted_low_confidence`,
   `identify.below_min_confidence`, `identify.no_collection_match`,
@@ -120,7 +120,7 @@ level that was still music, or on quiet too brief to mean anything. Re-read the
 window with `--levels` before calling it: a decrescendo through the deadband
 counts as quiet to the timer, and one dip can end a side.
 
-**A value read on the wrong side of a hold.** A `gap.held` or `runout.held`
+**A value read on the wrong side of a hold.** A `gap.held` or `run_out.held`
 settles later, and the session moves in between. Anything the settled event
 reports must describe the moment of the hold: check `event.dispatched`'s
 `side_ended` against where the playhead was when the quiet began, not where it
@@ -141,8 +141,8 @@ boundary with neither that entry nor `duration.observed` had no span open.
 Durations that never accumulate leave the timing model disarmed on the next
 play.
 
-**A hold that settled wrongly.** A `gap.suppressed` that should have been real,
-a `runout.held` that never confirmed, a `playhead.unsettled` that never
+**A hold that settled wrongly.** A `gap.dropped` that should have been real,
+a `run_out.held` that never confirmed, a `playhead.unsettled` that never
 narrowed, a journal that split where it should have continued, or continued
 where it should have split.
 
