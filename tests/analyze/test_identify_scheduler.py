@@ -143,7 +143,7 @@ async def test_a_retry_over_the_whole_ring_anchors_where_the_match_ended() -> No
     await settle(scheduler)
 
     answer = recognized(scheduler)
-    assert answer.clip_s == Config().audio.ring_s
+    assert answer.clip_s == Config().audio.max_clip_s
     assert answer.measured_at() == 100.0 - (20.0 - 9.5)
 
 
@@ -234,7 +234,7 @@ async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
     assert interrupted_identify is not None
     scheduler.resume(50.0, interrupted_identify)
     assert scheduled(scheduler).attempts == 1
-    assert scheduled(scheduler).due == 50.0 + Config().audio.clip_s
+    assert scheduled(scheduler).due == 50.0 + Config().audio.min_clip_s
 
 
 async def test_an_interrupted_call_counts_its_attempt() -> None:

@@ -55,7 +55,7 @@ class DeviceAudioSource(AudioSource):
         self._clock = clock
         self.sample_rate = audio_config.sample_rate
         self.channels = audio_config.channels
-        capacity = frames_for(audio_config.ring_s, audio_config.sample_rate)
+        capacity = frames_for(audio_config.max_clip_s, audio_config.sample_rate)
         self._ring = RingBuffer(capacity, audio_config.channels)
         self._stream: Any = None
         self._on_block = on_block

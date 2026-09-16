@@ -71,9 +71,9 @@ def test_collection_confidence_bar_cannot_exceed_the_strict_bar() -> None:
         IdentifyConfig(min_confidence=50.0, min_confidence_in_collection=60.0)
 
 
-def test_ring_must_hold_a_full_clip() -> None:
+def test_a_max_clip_shorter_than_the_min_clip_is_rejected() -> None:
     with pytest.raises(ValidationError):
-        AudioConfig(clip_s=12.0, ring_s=10.0)
+        AudioConfig(min_clip_s=12.0, max_clip_s=10.0)
 
 
 def install_at(directory: Path, config: str = "", env: str = "") -> Path:

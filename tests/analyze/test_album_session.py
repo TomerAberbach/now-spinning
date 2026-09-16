@@ -491,7 +491,7 @@ async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken() -> Non
 
 async def test_the_seed_lands_where_the_match_ended_not_where_the_clip_did() -> None:
     captured_at, unmatched_s = 40.0, 2.5
-    clip_s = Config().audio.clip_s
+    clip_s = Config().audio.min_clip_s
     under_test = await unseeded_album_session(
         replace(
             IDENTIFICATION,

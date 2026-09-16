@@ -61,7 +61,7 @@ def _attempts(scheduler: IdentifyScheduler) -> int:
     return scheduler.pending_identify.attempts
 
 
-_REFUSED_AT = Config().audio.clip_s
+_REFUSED_AT = Config().audio.min_clip_s
 
 
 async def _refused_once() -> tuple[IdentifyScheduler, FakeAcrEndpoint]:

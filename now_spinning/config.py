@@ -25,15 +25,15 @@ class AudioConfig(BaseModel):
     sample_rate: int = Field(default=44_100, gt=0)
     channels: int = Field(default=2, gt=0)
     block_ms: int = Field(default=100, gt=0)
-    clip_s: float = Field(default=12.0, gt=0)
-    ring_s: float = Field(default=20.0, gt=0)
+    min_clip_s: float = Field(default=12.0, gt=0)
+    max_clip_s: float = Field(default=20.0, gt=0)
 
-    @field_validator("ring_s")
+    @field_validator("max_clip_s")
     @classmethod
-    def ring_must_hold_a_clip(cls, value: float, info: ValidationInfo) -> float:
-        clip_s = info.data.get("clip_s", 0.0)
-        if value <= clip_s:
-            raise ValueError("ring_s must be > clip_s")
+    def max_clip_exceeds_min_clip(cls, value: float, info: ValidationInfo) -> float:
+        min_clip_s = info.data.get("min_clip_s", 0.0)
+        if value <= min_clip_s:
+            raise ValueError("max_clip_s must be > min_clip_s")
         return value
 
 

@@ -51,7 +51,11 @@ FIELDS = {
 STATES = {"run_out_groove": "run_out"}
 GROUPS = {"shelf": "collection", "archive": "history"}
 WORK = {"rematch": "held_identification"}
-CONFIG_KEYS = {"max_music_gap_s": "max_music_dropout_s"}
+CONFIG_KEYS = {
+    "max_music_gap_s": "max_music_dropout_s",
+    "clip_s": "min_clip_s",
+    "ring_s": "max_clip_s",
+}
 
 
 def migrate_journal_line(entry: dict[str, Any]) -> dict[str, Any]:

@@ -229,7 +229,7 @@ class AlbumSession:
                 )
             )
             self._overrun_checked_track_ref = track_ref
-            # The ring already holds music, so the usual clip_s wait is skipped.
+            # The ring already holds music, so the usual min_clip_s wait is skipped.
             self._identify_scheduler.schedule(now, ScheduleReason.OVERRUN, delay=0)
 
     async def _apply_new_releases(self, now: float) -> None:

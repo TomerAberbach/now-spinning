@@ -145,7 +145,7 @@ def main() -> int:
                 readings=readings,
                 identifications=identifications,
                 captured_at=0.0,
-                clip_s=config.audio.clip_s,
+                clip_s=config.audio.min_clip_s,
             ),
             identify_config=config.identify,
             now_playing=_seeded_playhead(playhead_seeded, releases),

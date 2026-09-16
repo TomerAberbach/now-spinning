@@ -27,7 +27,7 @@ from ..thread import to_thread
 from .playhead import PlayheadAsk
 from .resolve import Resolution, Resolver
 
-# Each retry waits this much longer than the last, as a fraction of clip_s,
+# Each retry waits this much longer than the last, as a fraction of min_clip_s,
 # so later clips drift past an intro that failed to fingerprint. The cap
 # keeps a long run of attempts sampling the track regularly.
 _RETRY_GROWTH = 0.5
@@ -167,7 +167,7 @@ class IdentifyScheduler:
         delay: float | None = None,
     ) -> None:
         if delay is None:
-            delay = self._audio_config.clip_s
+            delay = self._audio_config.min_clip_s
         journal.write(entries.IdentifyScheduled(reason=reason, delay_s=delay))
         self._pending_identify = PendingIdentify(due=now + delay)
 
@@ -175,7 +175,7 @@ class IdentifyScheduler:
         pending_identify = self._pending_identify
         if pending_identify is None or pending_identify.deferrals >= _MAX_DEFERRALS:
             return
-        deferred = now + self._audio_config.clip_s
+        deferred = now + self._audio_config.min_clip_s
         if deferred <= pending_identify.due:
             return
         self._pending_identify = replace(
@@ -184,7 +184,7 @@ class IdentifyScheduler:
         journal.write(
             entries.IdentifyDeferred(
                 deferrals=self._pending_identify.deferrals,
-                delay_s=self._audio_config.clip_s,
+                delay_s=self._audio_config.min_clip_s,
             )
         )
 
@@ -217,10 +217,12 @@ class IdentifyScheduler:
             journal.write(entries.IdentifyGaveUp(attempts=attempts))
             return GaveUp()
         journal.write(
-            entries.IdentifyScheduled(reason=reason, delay_s=self._audio_config.clip_s)
+            entries.IdentifyScheduled(
+                reason=reason, delay_s=self._audio_config.min_clip_s
+            )
         )
         self._pending_identify = PendingIdentify(
-            due=now + self._audio_config.clip_s, attempts=attempts
+            due=now + self._audio_config.min_clip_s, attempts=attempts
         )
         return None
 
@@ -268,7 +270,9 @@ class IdentifyScheduler:
         # the identifier more to discriminate with. On the first attempt it
         # would reach back into the needle drop.
         seconds = (
-            self._audio_config.clip_s if attempt == 0 else self._audio_config.ring_s
+            self._audio_config.min_clip_s
+            if attempt == 0
+            else self._audio_config.max_clip_s
         )
         clip = await to_thread(self._make_clip, seconds)
         measurement = clip.measurement
@@ -368,7 +372,7 @@ class IdentifyScheduler:
             self._pending_identify = None
             return GaveUp()
         due = now + min(
-            self._audio_config.clip_s * (1 + _RETRY_GROWTH * attempts),
+            self._audio_config.min_clip_s * (1 + _RETRY_GROWTH * attempts),
             _RETRY_MAX_S,
         )
         self._pending_identify = replace(pending_identify, attempts=attempts, due=due)
