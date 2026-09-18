@@ -102,7 +102,7 @@ async def settle(scheduler: IdentifyScheduler) -> None:
 
 async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
     scheduler = build_scheduler()
-    await scheduler.submit(100.0, preferred_track_ref=None)
+    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = recognized(scheduler)
@@ -115,7 +115,7 @@ async def test_the_anchor_backs_off_the_clip_the_identifier_left_unmatched() -> 
     scheduler = build_scheduler(
         _Identifier(replace(IDENTIFICATION, sample_end_ms=matched_to_ms))
     )
-    await scheduler.submit(100.0, preferred_track_ref=None)
+    await scheduler.submit(100.0, music_since=88.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = recognized(scheduler)
@@ -127,19 +127,19 @@ async def test_the_clip_ends_the_anchor_when_the_matched_region_is_unknown() -> 
     scheduler = build_scheduler(
         _Identifier(replace(IDENTIFICATION, sample_end_ms=None))
     )
-    await scheduler.submit(100.0, preferred_track_ref=None)
+    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = recognized(scheduler)
     assert answer.measured_at() == 100.0
 
 
-async def test_a_retry_over_the_whole_ring_anchors_where_the_match_ended() -> None:
+async def test_a_clip_over_the_whole_ring_anchors_where_the_match_ended() -> None:
     matched_to_ms = 9_500
     scheduler = build_scheduler(
         _Identifier(replace(IDENTIFICATION, sample_end_ms=matched_to_ms))
     )
-    await scheduler.submit(100.0, preferred_track_ref=None, attempt=1)
+    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = recognized(scheduler)
@@ -150,7 +150,7 @@ async def test_a_retry_over_the_whole_ring_anchors_where_the_match_ended() -> No
 async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:
     session_generation = SessionGeneration()
     scheduler = build_scheduler(session_generation=session_generation)
-    await scheduler.submit(100.0, preferred_track_ref=None)
+    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     session_generation.bump()
@@ -162,7 +162,7 @@ async def test_an_answer_about_a_replaced_belief_still_costs_its_call() -> None:
     session_generation = SessionGeneration()
     scheduler = build_scheduler(session_generation=session_generation)
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await scheduler.submit(12.0, preferred_track_ref=None)
+    await scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     session_generation.bump()
@@ -178,7 +178,7 @@ async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
 
     scheduler = build_scheduler(_Exploding())
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await scheduler.submit(12.0, preferred_track_ref=None)
+    await scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = scheduler.take()
@@ -189,7 +189,7 @@ async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
 
 async def test_nothing_comes_back_before_the_call_does() -> None:
     scheduler = build_scheduler()
-    await scheduler.submit(0.0, preferred_track_ref=None)
+    await scheduler.submit(0.0, music_since=0.0, preferred_track_ref=None)
 
     assert scheduler.take() is None
     await settle(scheduler)
@@ -240,7 +240,7 @@ async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
 async def test_an_interrupted_call_counts_its_attempt() -> None:
     scheduler = build_scheduler()
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await scheduler.submit(12.0, preferred_track_ref=None)
+    await scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
 
     interrupted_identify = scheduler.interrupt(ScheduleReason.GAP)
 
@@ -256,7 +256,7 @@ async def test_a_fuzzy_match_that_never_returns_is_bounded_like_the_call() -> No
         return None
 
     scheduler = build_scheduler(resolve=resolve_forever, backstop_s=0.01)
-    await scheduler.submit(100.0, preferred_track_ref=None)
+    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = scheduler.take()
@@ -281,7 +281,7 @@ async def test_a_stale_answer_that_raised_is_journaled(journal_file: Path) -> No
 
     session_generation = SessionGeneration()
     scheduler = build_scheduler(_Exploding(), session_generation=session_generation)
-    await scheduler.submit(100.0, preferred_track_ref=None)
+    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
     session_generation.bump()
 

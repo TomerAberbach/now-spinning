@@ -245,16 +245,23 @@ class IdentifyScheduler:
         self,
         now: float,
         *,
-        playing: bool,
+        music_since: float | None,
         preferred_track_ref: TrackRef | None,
     ) -> None:
+        """``music_since`` is where the music now playing began, or None while
+        nothing plays. A call waits for ``min_clip_s`` of that music."""
         pending_identify = self._pending_identify
-        if pending_identify is None or self._in_flight is not None or not playing:
+        if (
+            pending_identify is None
+            or self._in_flight is not None
+            or music_since is None
+        ):
             return
-        if now < pending_identify.due:
+        if now < max(pending_identify.due, music_since + self._audio_config.min_clip_s):
             return
         await self.submit(
             now,
+            music_since=music_since,
             preferred_track_ref=preferred_track_ref,
             attempt=pending_identify.attempts,
         )
@@ -263,17 +270,12 @@ class IdentifyScheduler:
         self,
         now: float,
         *,
+        music_since: float,
         preferred_track_ref: TrackRef | None,
         attempt: int = 0,
     ) -> None:
-        # By retry time the ring holds only music, and a longer clip gives
-        # the identifier more to discriminate with. On the first attempt it
-        # would reach back into the needle drop.
-        seconds = (
-            self._audio_config.min_clip_s
-            if attempt == 0
-            else self._audio_config.max_clip_s
-        )
+        # Before the music began is the needle drop or the silence of a gap.
+        seconds = min(self._audio_config.max_clip_s, now - music_since)
         clip = await to_thread(self._make_clip, seconds)
         measurement = clip.measurement
         journal.write(

@@ -40,7 +40,7 @@ def _scheduler_over(identifier: object) -> IdentifyScheduler:
 
 
 async def _attempt(scheduler: IdentifyScheduler, now: float) -> None:
-    await scheduler.poll(now, playing=True, preferred_track_ref=None)
+    await scheduler.poll(now, music_since=0.0, preferred_track_ref=None)
     await scheduler.wait_for_answer()
     match scheduler.take():
         case Unidentified(outcome=Refused() as refused):

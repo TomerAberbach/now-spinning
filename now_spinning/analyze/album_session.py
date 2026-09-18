@@ -68,6 +68,7 @@ class AlbumSession:
         self._gap_hold = GapHold(playback_reporter)
         self._run_out_hold = RunOutHold()
         self._quiet_since: float | None = None
+        self._music_since: float | None = None
         # The first quiet since the tracked track's span began that no resume
         # settled as a rest inside it: what a track change is measured
         # against. A quiet after it is a rest in whichever track follows.
@@ -267,7 +268,12 @@ class AlbumSession:
             journal.playback_began()
 
         if to_state is TurntableState.PLAYING:
+            self._music_since = (
+                now if transition.music_since is None else transition.music_since
+            )
             self._identify_scheduler.defer(now)
+        else:
+            self._music_since = None
 
         if (
             to_state is TurntableState.SILENCE
@@ -550,10 +556,11 @@ class AlbumSession:
         )
         if transition is not None:
             await self._handle(transition, now)
-        playing = self._turntable.state is TurntableState.PLAYING
         await self._apply_identify(now)
         await self._identify_scheduler.poll(
-            now, playing=playing, preferred_track_ref=self._preferred_track_ref()
+            now,
+            music_since=self._music_since,
+            preferred_track_ref=self._preferred_track_ref(),
         )
         await self._apply_new_releases(now)
         await self._held_identification.poll()

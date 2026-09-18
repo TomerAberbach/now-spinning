@@ -76,12 +76,18 @@ async def seeded_album_session(
     return under_test
 
 
-async def _already_playing(under_test: AlbumSessionUnderTest) -> None:
+async def _already_playing(
+    under_test: AlbumSessionUnderTest, *, music_since: float | None = None
+) -> None:
     await transition_at(
         under_test, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=0.0
     )
     await transition_at(
-        under_test, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=0.0
+        under_test,
+        TurntableState.NEEDLE_DOWN,
+        TurntableState.PLAYING,
+        now=0.0,
+        music_since=music_since,
     )
     under_test.sink.sent.clear()
     under_test.sink.received.clear()
@@ -354,7 +360,7 @@ def failing_album_session(
 async def test_identify_retries_back_off_and_send_longer_samples() -> None:
     source = fakes.ClipLoggingSource()
     under_test = failing_album_session(audio_source=source)
-    under_test.turntable.state = TurntableState.PLAYING
+    await _already_playing(under_test)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
     attempted: list[float] = []
@@ -366,10 +372,29 @@ async def test_identify_retries_back_off_and_send_longer_samples() -> None:
     assert source.requested == [12.0] + [20.0] * 5
 
 
+async def test_an_attempt_after_a_resume_sends_only_what_played_since() -> None:
+    source = fakes.ClipLoggingSource()
+    under_test = failing_album_session(audio_source=source)
+    await transition_at(
+        under_test, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=0.0
+    )
+    await transition_at(
+        under_test, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=0.0
+    )
+    await under_test.album_session.step(12.0)
+    await gap_at(under_test, now=13.0)
+    resumed_at, sent_at = 23.0, 35.0
+    await resume_at(under_test, now=resumed_at)
+
+    await under_test.album_session.step(sent_at)
+
+    assert source.requested[-1] <= sent_at - resumed_at
+
+
 async def test_retry_spacing_stops_growing_at_the_cap() -> None:
     under_test = failing_album_session()
     under_test.config.identify.max_attempts = 12
-    under_test.turntable.state = TurntableState.PLAYING
+    await _already_playing(under_test)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
     gaps: list[float] = []
@@ -406,7 +431,7 @@ async def test_flapping_quiet_cannot_keep_re_spending_identify_attempts() -> Non
         IDENTIFICATION,
         now=0.0,
     )
-    under_test.turntable.state = TurntableState.PLAYING
+    await _already_playing(under_test)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
     calls = 0
@@ -432,7 +457,9 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     journal_file: Path,
 ) -> None:
     under_test = fakes.album_session(identifier=_BrokenIdentifier())
-    await under_test.identify_scheduler.submit(0.0, preferred_track_ref=None)
+    await under_test.identify_scheduler.submit(
+        0.0, music_since=0.0, preferred_track_ref=None
+    )
     await settle(under_test)
 
     under_test.identify_scheduler.interrupt(ScheduleReason.GAP)
@@ -448,7 +475,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
 
 async def test_repeated_flapping_stops_deferring_the_identification() -> None:
     under_test = failing_album_session()
-    under_test.turntable.state = TurntableState.PLAYING
+    await _already_playing(under_test)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
     for start in (5.0, 25.0, 45.0, 65.0, 85.0):
@@ -491,7 +518,7 @@ async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken() -> Non
 
 async def test_the_seed_lands_where_the_match_ended_not_where_the_clip_did() -> None:
     captured_at, unmatched_s = 40.0, 2.5
-    clip_s = Config().audio.min_clip_s
+    clip_s = Config().audio.max_clip_s
     under_test = await unseeded_album_session(
         replace(
             IDENTIFICATION,
@@ -839,17 +866,19 @@ class _CountingIdentifier(FakeIdentifier):
 BOUGHT_TODAY = Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)
 
 
-def album_session_over(
+async def album_session_over(
     collection: FakeCollection, identifier: FakeIdentifier
 ) -> AlbumSessionUnderTest:
     under_test = fakes.album_session(collection=collection, identifier=identifier)
-    under_test.turntable.state = TurntableState.PLAYING
+    await _already_playing(under_test, music_since=-Config().audio.max_clip_s)
     return under_test
 
 
 async def test_unrecognized_record_asks_for_the_collections_new_additions() -> None:
     collection = _GrowingCollection()
-    under_test = album_session_over(collection, _CountingIdentifier(IDENTIFICATION))
+    under_test = await album_session_over(
+        collection, _CountingIdentifier(IDENTIFICATION)
+    )
 
     identified = await identify_once(under_test, 0.0)
 
@@ -861,7 +890,7 @@ async def test_a_record_the_fetch_turns_up_is_matched_without_identifying_again(
     None
 ):
     collection, identifier = _GrowingCollection(), _CountingIdentifier(IDENTIFICATION)
-    under_test = album_session_over(collection, identifier)
+    under_test = await album_session_over(collection, identifier)
     await identify_once(under_test, 0.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
@@ -874,9 +903,9 @@ async def test_a_record_the_fetch_turns_up_is_matched_without_identifying_again(
 
 async def test_a_record_the_fetch_turns_up_starts_where_the_clip_was_taken() -> None:
     collection, identifier = _GrowingCollection(), _CountingIdentifier(IDENTIFICATION)
-    under_test = album_session_over(collection, identifier)
+    under_test = await album_session_over(collection, identifier)
     await identify_once(under_test, 0.0)
-    first_time_under_test = album_session_over(
+    first_time_under_test = await album_session_over(
         FakeCollection(BOUGHT_TODAY), _CountingIdentifier(IDENTIFICATION)
     )
     await identify_once(first_time_under_test, 0.0)
@@ -890,7 +919,9 @@ async def test_a_record_the_fetch_turns_up_starts_where_the_clip_was_taken() -> 
 
 async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
     collection = _GrowingCollection()
-    under_test = album_session_over(collection, _CountingIdentifier(IDENTIFICATION))
+    under_test = await album_session_over(
+        collection, _CountingIdentifier(IDENTIFICATION)
+    )
     await identify_once(under_test, 0.0)
 
     collection.add(BOUGHT_TODAY)
@@ -902,7 +933,9 @@ async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
 
 async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
     collection = _GrowingCollection()
-    under_test = album_session_over(collection, _CountingIdentifier(IDENTIFICATION))
+    under_test = await album_session_over(
+        collection, _CountingIdentifier(IDENTIFICATION)
+    )
     await identify_once(under_test, 0.0)
 
     await transition_at(
@@ -912,12 +945,14 @@ async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
     await rematch_at(under_test, now=5.0)
 
     assert under_test.playhead.now_playing is None
-    assert under_test.sink.sent == []
+    assert _identified(under_test) == []
 
 
 async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
     collection = _GrowingCollection(accepts_requests=False)
-    under_test = album_session_over(collection, _CountingIdentifier(IDENTIFICATION))
+    under_test = await album_session_over(
+        collection, _CountingIdentifier(IDENTIFICATION)
+    )
     await identify_once(under_test, 0.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
@@ -943,17 +978,17 @@ class _RefusingIdentifier(FakeIdentifier):
         return await super().identify(wav)
 
 
-def refused_album_session(
+async def refused_album_session(
     retry_after_s: float,
 ) -> tuple[AlbumSessionUnderTest, _RefusingIdentifier]:
     identifier = _RefusingIdentifier(retry_after_s)
     under_test = fakes.album_session(identifier=identifier)
-    under_test.turntable.state = TurntableState.PLAYING
+    await _already_playing(under_test)
     return under_test, identifier
 
 
 async def test_a_refusal_spends_no_identify_attempts() -> None:
-    under_test, _ = refused_album_session(600.0)
+    under_test, _ = await refused_album_session(600.0)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
     for now in (12.0, 700.0, 1400.0):
@@ -963,7 +998,7 @@ async def test_a_refusal_spends_no_identify_attempts() -> None:
 
 
 async def test_a_refusal_waits_out_what_the_service_asked_for() -> None:
-    under_test, _ = refused_album_session(60.0)
+    under_test, _ = await refused_album_session(60.0)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
     await poll_identify(under_test, 12.0)
@@ -972,7 +1007,7 @@ async def test_a_refusal_waits_out_what_the_service_asked_for() -> None:
 
 
 async def test_identification_resumes_once_the_service_answers_again() -> None:
-    under_test, identifier = refused_album_session(60.0)
+    under_test, identifier = await refused_album_session(60.0)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     await poll_identify(under_test, 12.0)
 
@@ -1122,7 +1157,7 @@ async def test_a_gap_settling_into_the_run_out_ends_the_side() -> None:
 
 async def test_a_held_identification_waits_out_a_fetch_that_found_nothing() -> None:
     collection, identifier = _GrowingCollection(), _CountingIdentifier(IDENTIFICATION)
-    under_test = album_session_over(collection, identifier)
+    under_test = await album_session_over(collection, identifier)
     await identify_once(under_test, 0.0)
     collection.finds_nothing_new()
     await rematch_at(under_test, now=5.0)
@@ -1137,7 +1172,7 @@ async def test_a_held_identification_waits_out_a_fetch_that_found_nothing() -> N
 async def test_a_later_answer_is_held_against_a_fetch_already_promised() -> None:
     collection = _RateLimitedCollection()
     identifier = _CountingIdentifier(IDENTIFICATION)
-    under_test = album_session_over(collection, identifier)
+    under_test = await album_session_over(collection, identifier)
     await identify_once(under_test, 0.0)
     identifier.identification = replace(IDENTIFICATION, play_offset_ms=5_000)
     await identify_once(under_test, 100.0)
@@ -1203,7 +1238,10 @@ async def test_giving_up_after_an_interrupted_call_settles_the_journal(
     for _ in range(under_test.config.identify.max_attempts - 1):
         under_test.identify_scheduler.rejected(0.0)
     await under_test.identify_scheduler.submit(
-        5.0, preferred_track_ref=None, attempt=pending_identify(under_test).attempts
+        5.0,
+        music_since=0.0,
+        preferred_track_ref=None,
+        attempt=pending_identify(under_test).attempts,
     )
 
     await gap_at(under_test, now=10.0)  # the interrupted call spends the last attempt
@@ -1216,7 +1254,9 @@ async def test_giving_up_after_an_interrupted_call_settles_the_journal(
 async def test_arbitration_after_an_interrupted_call_keeps_its_attempts() -> None:
     under_test = await unseeded_album_session(None)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await under_test.identify_scheduler.submit(12.0, preferred_track_ref=None)
+    await under_test.identify_scheduler.submit(
+        12.0, music_since=0.0, preferred_track_ref=None
+    )
 
     await gap_at(under_test, now=27.0)
     await resume_at(under_test, now=37.0)
@@ -1227,7 +1267,9 @@ async def test_arbitration_after_an_interrupted_call_keeps_its_attempts() -> Non
 async def test_a_verify_after_an_interrupted_call_keeps_its_attempts() -> None:
     under_test = await seeded_album_session()
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await under_test.identify_scheduler.submit(12.0, preferred_track_ref=None)
+    await under_test.identify_scheduler.submit(
+        12.0, music_since=0.0, preferred_track_ref=None
+    )
 
     await gap_at(under_test, now=145.0)
     await resume_at(under_test, now=150.0)  # 75% in: verified, not advanced
@@ -1334,7 +1376,9 @@ async def test_a_second_look_that_raised_before_being_dropped_is_journaled(
     journal_file: Path,
 ) -> None:
     collection = _BreakableCollection()
-    under_test = album_session_over(collection, _CountingIdentifier(IDENTIFICATION))
+    under_test = await album_session_over(
+        collection, _CountingIdentifier(IDENTIFICATION)
+    )
     await identify_once(under_test, 0.0)
     collection.breaks()
     await under_test.album_session.step(5.0)
@@ -1361,7 +1405,7 @@ async def test_a_seed_that_settles_the_readings_tells_the_sinks_the_record() -> 
         Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
         Reading(release=_TWIN, track=_TWIN.tracks[0], similarity=0.9),
     )
-    await identify_once(under_test, 0.0)
+    await identify_once(under_test, 12.0)
     under_test.collection.readings = (
         Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
     )
