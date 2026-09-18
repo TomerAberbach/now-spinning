@@ -151,13 +151,9 @@ class GapVerdict(Enum):
 
 @dataclass(frozen=True)
 class ResumeVerdict:
-    """``settled_readings`` records that this resume gave up telling the
-    readings apart and took the likeliest."""
-
     gap: GapVerdict
     advanced: bool = False
     ask: PlayheadAsk | None = None
-    settled_readings: bool = False
 
 
 @dataclass(frozen=True)
@@ -472,34 +468,32 @@ class Playhead:
         anchored = self._anchored
         if anchored is None:
             return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE)
-        settled_readings = False
         if anchored.alternatives:
-            verdict = self._ask_to_narrow(anchored)
-            if verdict is not None:
-                return verdict
-            anchored = self._stop_narrowing(anchored)
-            settled_readings = True
-        verdict = self._advance(
+            # Still telling the readings apart: the identifier is asked at
+            # the boundary, and the playhead stays where it is.
+            return ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)
+        return self._advance(
             anchored, now=now, onset=now if music_since is None else music_since
         )
-        return replace(verdict, settled_readings=settled_readings)
 
-    def _ask_to_narrow(self, anchored: _Anchored) -> ResumeVerdict | None:
+    def settle_readings(self) -> bool:
+        """Counts one more boundary the readings could not be told apart at,
+        and past the last one takes the likeliest as right. True when this
+        boundary settled them, which the sinks are owed a correction for."""
+        anchored = self._anchored
+        if anchored is None or not anchored.alternatives:
+            return False
         self._boundaries += 1
-        if self._boundaries > _MAX_UNSETTLED_BOUNDARIES:
-            return None
-        journal.write(
-            entries.PlayheadUnsettled(
-                readings=len(anchored.readings), boundaries=self._boundaries
+        if self._boundaries <= _MAX_UNSETTLED_BOUNDARIES:
+            journal.write(
+                entries.PlayheadUnsettled(
+                    readings=len(anchored.readings), boundaries=self._boundaries
+                )
             )
-        )
-        return ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)
-
-    def _stop_narrowing(self, anchored: _Anchored) -> _Anchored:
-        anchored = replace(anchored, alternatives=())
-        self._anchored = anchored
+            return False
+        self._anchored = replace(anchored, alternatives=())
         journal.write(entries.PlayheadSettled())
-        return anchored
+        return True
 
     def _advance(
         self, anchored: _Anchored, *, now: float, onset: float

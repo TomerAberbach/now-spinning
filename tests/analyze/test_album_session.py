@@ -1442,3 +1442,32 @@ async def test_giving_up_on_the_readings_tells_the_sinks_the_likeliest() -> None
     assert settled.now_playing.settled
     assert settled.corrects
     assert settled.now_playing.track.position == "A1"
+
+
+async def test_readings_settled_at_a_real_gap_correct_the_track_that_ended() -> None:
+    under_test = fakes.album_session()
+    under_test.playhead.seed(
+        Readings(
+            Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
+            (Reading(release=_TWIN, track=_TWIN.tracks[0], similarity=0.9),),
+        ),
+        IDENTIFICATION,
+        now=0.0,
+    )
+    await _already_playing(under_test)
+    for boundary in (10.0, 20.0, 30.0):
+        await gap_at(under_test, now=boundary)
+        await resume_at(under_test, now=boundary + 2.0)
+    under_test.sink.received.clear()
+
+    await gap_at(under_test, now=195.0)  # the fourth boundary, at the track's end
+    await resume_at(under_test, now=197.0)
+
+    corrected, advanced = _identified(under_test)
+    assert corrected.corrects
+    assert corrected.now_playing.settled
+    assert corrected.now_playing.track.position == "A1"
+    assert not advanced.corrects
+    assert advanced.now_playing.track.position == "A2"
+    events = [type(e).__name__ for e in under_test.sink.received]
+    assert events.index("TrackIdentified") < events.index("TrackEnded")

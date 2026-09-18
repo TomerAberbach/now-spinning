@@ -76,7 +76,6 @@ class AlbumSession:
         self._overrun_checked_track_ref: TrackRef | None = None
         # A resume settled the readings while its events were held, so the
         # sinks have yet to be told the record.
-        self._settled_unreported = False
         self._session_generation = session_generation
 
     @property
@@ -148,8 +147,7 @@ class AlbumSession:
 
     async def _settle_seed(self, now: float, seeded: Seeded) -> None:
         self._note_seed(seeded.previous_track_ref)
-        settled_learned = seeded.settled_learned or self._settled_unreported
-        self._settled_unreported = False
+        settled_learned = seeded.settled_learned
         if await self._resolve_held_resume(seeded.previous_track_ref):
             return
         if seeded.changed:
@@ -337,7 +335,6 @@ class AlbumSession:
         self._session_generation.bump()
         self._held_identification.cancel()
         self._overrun_checked_track_ref = None
-        self._settled_unreported = False
         self._quiet_since = None
         self._boundary_quiet = None
 
@@ -357,19 +354,22 @@ class AlbumSession:
         holding = self._gap_hold.holding
         interrupted_identify = self._gap_hold.take_interrupted()
         quiet = self._close_quiet_window(now, onset=transition.music_since)
+        if self._playhead.settle_readings():
+            # Given up on telling the readings apart: the likeliest stands,
+            # and the sinks were told it was one of several. Reported before
+            # the playhead moves, so the correction names the track they hold.
+            self._name_journal_if_settled()
+            await self._playback_reporter.report_now_playing(now, corrects=True)
         resume_verdict = self._advance_playhead(now, transition.music_since)
         self._note_quiet(quiet, resume_verdict)
         if holding:
             if resume_verdict.gap is GapVerdict.UNDECIDED:
-                self._settled_unreported = resume_verdict.settled_readings
                 await self._hold_for_arbitration(
                     transition, resume_verdict, interrupted_identify, now
                 )
                 return
             if resume_verdict.gap is GapVerdict.SPURIOUS:
                 await self._drop_spurious_gap(resume_verdict, interrupted_identify, now)
-                if resume_verdict.settled_readings:
-                    await self._playback_reporter.report_now_playing(now, corrects=True)
                 return
         if resume_verdict.advanced:
             self._advance_span(now, quiet)
@@ -417,11 +417,7 @@ class AlbumSession:
     def _advance_playhead(self, now: float, music_since: float | None) -> ResumeVerdict:
         now_playing_before = self._playhead.now_playing
         offset_ms = self._playhead.offset_ms(now=now)
-        settled_before = self._playhead.settled
         resume_verdict = self._playhead.resume(now=now, music_since=music_since)
-        if not settled_before:
-            # Given up on telling the readings apart: the likeliest stands.
-            self._name_journal_if_settled()
         journal.write(
             entries.PlayheadResume(
                 gap=resume_verdict.gap.name.lower(),

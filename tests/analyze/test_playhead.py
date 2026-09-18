@@ -460,13 +460,20 @@ def test_readings_nothing_tells_apart_are_given_up_on() -> None:
     playhead = Playhead()
     playhead.seed(_both(), _identification("Don't You"), now=0.0)
 
-    verdicts = [playhead.resume(now=t) for t in (220.0, 440.0, 660.0)]
+    verdicts = [_boundary(playhead, now=t) for t in (220.0, 440.0, 660.0)]
 
     assert verdicts == [ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)] * 3
     assert not playhead.settled
+    assert playhead.settle_readings()
     playhead.resume(now=880.0)
     assert playhead.settled
     assert playhead.track_ref() is not None
+
+
+def _boundary(playhead: Playhead, *, now: float) -> ResumeVerdict:
+    """A gap and its resume, as the album session drives them."""
+    playhead.settle_readings()
+    return playhead.resume(now=now)
 
 
 def test_a_local_advance_stops_at_the_last_track_of_the_side() -> None:
@@ -508,10 +515,10 @@ def test_reseeds_that_narrow_nothing_still_count_toward_giving_up() -> None:
     playhead = Playhead()
     playhead.seed(_both(), _identification("Don't You"), now=0.0)
     for boundary in (220.0, 440.0, 660.0):
-        playhead.resume(now=boundary)
+        _boundary(playhead, now=boundary)
         playhead.seed(_both(), _identification("Don't You"), now=boundary + 12.0)
 
-    playhead.resume(now=880.0)
+    _boundary(playhead, now=880.0)
 
     assert playhead.settled
 
@@ -524,10 +531,10 @@ def test_a_reseed_that_narrows_the_readings_starts_the_count_over() -> None:
         now=0.0,
     )
     for boundary in (220.0, 440.0, 660.0):
-        playhead.resume(now=boundary)
+        _boundary(playhead, now=boundary)
     playhead.seed(_both(), _identification("Don't You"), now=672.0)
 
-    playhead.resume(now=880.0)
+    _boundary(playhead, now=880.0)
 
     assert not playhead.settled
 
