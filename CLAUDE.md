@@ -130,8 +130,11 @@ now-spinning
 │   └── deploy-to-pi          # Sync + restart + verify (refuses mid-record)
 │
 ├── typings/                  # Stubs for sounddevice and epaper
-├── docs/                     # hardware, setup, state-machine, webhook, journal, history,
-│                             # recommend, facts: what readme.md's Docs section links to
+├── docs/                     # One document per feature, for a user: hardware, setup,
+│                             # running, audio-signal, turntable, identification, playhead,
+│                             # collection, durations, webhook, eink, history, facts,
+│                             # recommend, journal, debugging. Code names go in each
+│                             # document's appendix, never inline
 ├── .claude/skills/           # audit-journal and export-example, the two journal workflows
 ├── glossary.md
 └── readme.md
@@ -315,9 +318,10 @@ uv run python scripts/migrate_names.py <install>  # Rewrite an install to the cu
   composition root builds the layers so a test can hand any piece in already
   made (`tests.fakes.ScriptedTurntable`). `AudioSignal.classify` stays one call
   because the floor must take the level before that level is classified
-- `docs/state-machine.md` mirrors the detection code. Update it in the same
-  change as a transition rule, block classification, resume/identify behavior,
-  acceptance, or their config keys
+- `docs/audio-signal.md`, `docs/turntable.md`, `docs/identification.md` and
+  `docs/playhead.md` mirror the detection code. Update the one concerned in the
+  same change as a block classification, a transition rule, resume/identify
+  behavior, acceptance, or their config keys
 
 ### Identifying
 

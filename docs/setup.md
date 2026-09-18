@@ -1,37 +1,39 @@
-# Setup: from blank SD card to running service
+# Setup
 
-Have the parts to hand before you start: [hardware.md](hardware.md) covers what
-to buy and how to wire it. Now Spinning installs from PyPI, so the Pi needs no
-checkout. One script does the work of every step marked **[script]**.
+Have the parts from [hardware.md](hardware.md) to hand. Now Spinning installs
+from PyPI, so the Pi needs no checkout. The config directory is described in
+[running](running.md), the sentences a side ends with in [facts](facts.md), and
+replaying a recording in [debugging](debugging.md).
 
-## 1. Flash the SD card (on your computer)
+## 1. Flash the SD card
 
-Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/)
-(`brew install --cask raspberry-pi-imager` on macOS):
+On your computer, use
+[Raspberry Pi Imager](https://www.raspberrypi.com/software/):
 
-1. **OS:** Raspberry Pi OS Lite (64-bit), since nothing here needs a desktop. In
-   the Imager it sits under **Raspberry Pi OS (other)** → **Raspberry Pi OS Lite
-   (64-bit)**.
+1. **OS:** Raspberry Pi OS Lite (64-bit), under **Raspberry Pi OS (other)**.
+   Nothing here needs a desktop.
 2. **Storage:** your SD card.
-3. When prompted to apply OS customisation, say yes and set:
-   - hostname: `now-spinning`
-   - username `pi` + a password
-   - your Wi-Fi credentials (skip if using Ethernet)
-   - **enable SSH** (Services tab)
-   - the time zone the turntable is in. A fact that says "after noon" means the
-     listener's noon, and it reads the clock the Pi is set to. Change it later
-     with `sudo timedatectl set-timezone America/New_York`.
-4. Write, eject, and insert the card into the Pi.
+3. Apply OS customisation when asked:
+   - hostname `now-spinning`
+   - username `pi` and a password
+   - your Wi-Fi credentials, unless the Pi is on Ethernet
+   - SSH enabled, under Services
+   - the time zone the turntable is in. A fact such as "after noon", the
+     sentence shown when a side ends, is measured against the Pi's local clock.
+     Change it later with `sudo timedatectl set-timezone America/New_York`.
+4. Write the card, eject it, and put it in the Pi.
 
 ## 2. Boot and connect
 
-Plug in the USB audio interface, power the Pi, wait a minute, then:
+Plug in the
+[USB audio interface](https://en.wikipedia.org/wiki/Audio_interface), power the
+Pi, wait a minute, then:
 
 ```bash
 ssh pi@now-spinning.local
 ```
 
-## 3. Install Now Spinning **[script]**
+## 3. Install Now Spinning
 
 On the Pi:
 
@@ -39,22 +41,39 @@ On the Pi:
 curl -LsSf https://raw.githubusercontent.com/TomerAberbach/now-spinning/main/scripts/pi-setup | bash
 ```
 
-This installs `libportaudio2` and `uv`, installs Now Spinning as a `uv` tool,
-writes a config directory at `~/now-spinning`, ensures your user is in the
-`audio` group, and sets up the e-ink panel (see below). Pass `--no-eink` to skip
-the panel, or a path to put the config directory somewhere else:
+The script:
+
+- installs the PortAudio and text-shaping runtimes and `uv`
+- installs Now Spinning as a `uv` tool
+- writes a config directory at `~/now-spinning`
+- adds your user to the `audio` group
+- enables persistent system logs
+
+For the panel, it also:
+
+- enables [SPI](https://en.wikipedia.org/wiki/Serial_Peripheral_Interface)
+- installs the C toolchain the
+  [GPIO](https://en.wikipedia.org/wiki/General-purpose_input/output) library
+  compiles against
+- installs the `eink` extra
+
+Pass `--no-eink` to skip the panel, or a path to put the config directory
+elsewhere:
 
 ```bash
-curl -LsSf .../scripts/pi-setup | bash -s -- --no-eink /srv/now-spinning
+curl -LsSf https://raw.githubusercontent.com/TomerAberbach/now-spinning/main/scripts/pi-setup | bash -s -- --no-eink /srv/now-spinning
 ```
 
-The config directory is the whole of the install. Every path in `config.toml` is
-resolved against it, so the caches and the journals are written beside the
-config wherever the service is started from.
+With `--no-eink` the config the script writes has `[eink] enabled = false`. The
+script leaves a config already in the directory as it is.
+
+The config directory is the whole of the install: the caches (the files kept
+between processes, such as the collection) and the journals (one account of each
+record played) are written there, wherever the command is run from.
 
 **Then exit and re-enter SSH.** The `uv` installer puts `~/.local/bin` on your
-`PATH` via `~/.profile`, and that takes effect only on a new login shell. Until
-then, `now-spinning` fails with `bash: now-spinning: command not found`:
+`PATH` through `~/.profile`, and the `audio` group applies at the next login.
+Until then, `now-spinning` fails with `command not found`:
 
 ```bash
 exit
@@ -63,90 +82,87 @@ ssh pi@now-spinning.local
 
 ## 4. Configure
 
-### ACRCloud project
+### An ACRCloud project
 
-At [console.acrcloud.com](https://console.acrcloud.com), create an
+ACRCloud is the identifier: the service asked what a clip, an excerpt of the
+audio, is. At [console.acrcloud.com](https://console.acrcloud.com), create an
 **Identification** project (Audio & Video Recognition) with:
 
-| Setting                  | Value                                                                                              |
-| ------------------------ | -------------------------------------------------------------------------------------------------- |
-| Audio Source             | **Recorded Audio**, since vinyl has surface noise; "Line-in" means clean digital streams and files |
-| Audio Engine             | **Audio Fingerprinting**                                                                           |
-| Buckets                  | **ACRCloud Music**                                                                                 |
-| 3rd Party ID Integration | none: leave every box unchecked, since the payload contains ACR and Discogs metadata only          |
-| Include Works            | unchecked                                                                                          |
+| Setting                  | Value                                                                                    |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| Audio Source             | **Recorded Audio**, since vinyl has surface noise. "Line-in" means clean digital streams |
+| Audio Engine             | **[Audio Fingerprinting](https://en.wikipedia.org/wiki/Acoustic_fingerprint)**           |
+| Buckets                  | **ACRCloud Music**                                                                       |
+| 3rd Party ID Integration | none. Leave every box unchecked, because only the identifier's own metadata is read      |
+| Include Works            | unchecked                                                                                |
 
-The new project's page lists the **Host**, **Access Key**, and **Secret Key**
-that go into `.env` below.
+The project's page lists the **Host**, **Access Key** and **Secret Key** that go
+into `.env`.
+
+### A Discogs token
+
+Create a personal access token at
+[discogs.com/settings/developers](https://www.discogs.com/settings/developers).
+The collection it reads, the releases you own, is the token owner's, unless
+`[discogs] usernames` lists others, which must then be public.
 
 ### On the Pi
 
 Edit the files the setup script wrote into `~/now-spinning`:
 
-- **`.env`** (secrets): `ACR_ACCESS_KEY`, `ACR_ACCESS_SECRET`, `ACR_HOST` (from
-  the ACRCloud project above, e.g. `identify-us-west-2.acrcloud.com`) and
-  `DISCOGS_TOKEN` (from `discogs.com/settings/developers`). They are read from
-  this file alone, the one beside `config.toml`.
+- **`.env`** holds the secrets. They are read from this file alone.
 
-- **`config.toml`** (non-secrets): at minimum `[audio] device`, and
-  `[webhook] url` once you have a receiver. Until then set
-  `[webhook] enabled = false`, because the transitions are journaled either way.
-  Find your interface's device name with:
+  | Variable            | What goes in it                                               |
+  | ------------------- | ------------------------------------------------------------- |
+  | `ACR_ACCESS_KEY`    | The ACRCloud project's access key                             |
+  | `ACR_ACCESS_SECRET` | The ACRCloud project's secret key                             |
+  | `ACR_HOST`          | The project's host, such as `identify-us-west-2.acrcloud.com` |
+  | `DISCOGS_TOKEN`     | The Discogs personal access token                             |
+
+- **`config.toml`** holds everything else, with a comment on every setting. At
+  minimum set `[audio] device` to a substring of your interface's name, found
+  with:
 
   ```bash
   ~/.local/share/uv/tools/now-spinning/bin/python -m sounddevice
   ```
 
-  `uv tool install` puts the `now-spinning` command on your `PATH` and holds its
-  dependencies in an environment of its own, so anything reached as a module is
-  run through the interpreter in that environment.
+  `uv tool install` keeps the dependencies in that interpreter.
+
+  Set `[webhook] url` once you have a receiver. Until then leave
+  `[webhook] enabled = false`. The transitions, the changes of state such as
+  idle to playing, are journaled either way.
 
 ## 5. Test in the foreground
 
-Every command below reads `config.toml` from the directory it runs in, so run
-them from the config directory:
+Every command reads `config.toml` from the directory it runs in, so work from
+the config directory:
 
 ```bash
 cd ~/now-spinning
-```
-
-With the turntable playing:
-
-```bash
 now-spinning -v
 ```
 
-Watch for state transitions and a successful identification. With `-v`, a
-`level=… floor=…` line prints every second. When transitions fire at the wrong
-time, compare those numbers against the `[turntable]` bounds in `config.toml`.
-The interface must receive line-level audio: a bare phono signal is too quiet
-and breaks the level bounds (see [hardware.md](hardware.md)).
+Put a record on and watch for state transitions and an identification, the
+identifier naming the track. With `-v`, the levels print as well: the measured
+signal strength in [dBFS](https://en.wikipedia.org/wiki/DBFS) that the
+transitions are decided from. When transitions fire at the wrong time, compare
+those levels against the `[turntable]` bounds in `config.toml`. An interface fed
+a [phono](https://en.wikipedia.org/wiki/Phono_stage) signal rather than
+[line level](https://en.wikipedia.org/wiki/Line_level) reads as idle throughout.
 
-### Debugging misbehaving state detection
-
-Record an album session to a WAV while running live:
+To keep the audio captured while it runs, for a later replay, add `--wav`:
 
 ```bash
 now-spinning -v --wav session.wav
 ```
 
-Then copy it to your computer
-(`scp pi@now-spinning.local:now-spinning/session.wav .`) and replay the same
-session through the full pipeline without the hardware:
-
-```bash
-now-spinning -v --replay session.wav
-```
-
 ## 6. Install as a service
 
-`service-unit` prints a systemd unit naming the user, the executable and the
-config directory of the install it is run from. The config path in it is
-absolute, so the service starts from anywhere. It runs from the install
-directory even so, because `lgpio` creates its notification FIFO under a
-relative name, and a service started in `/` cannot write there. Without it every
-`gpiozero` pin factory fails in turn and the panel comes up disabled. From the
-config directory:
+`now-spinning service-unit` prints a
+[systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install it is run
+from, with your user, the absolute path of the executable, the config directory
+and the config path filled in. From the config directory:
 
 ```bash
 now-spinning service-unit | sudo tee /etc/systemd/system/now-spinning.service
@@ -154,46 +170,19 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now now-spinning
 ```
 
-Run all three again to update the unit after an upgrade or a move.
-`daemon-reload` is what makes systemd read the rewritten file rather than the
-one it already loaded.
+Run them again after an upgrade or a move, so systemd reads the rewritten file.
 
-Follow logs with:
+Follow the service's output with:
 
 ```bash
 journalctl -u now-spinning -f
 ```
 
-## e-ink now-playing panel
+## 7. The e-ink panel
 
-`pi-setup` sets up a Waveshare e-ink panel by default: it enables SPI, installs
-the C toolchain `lgpio` compiles against, and installs the `eink` extra, which
-contains Pillow, the GPIO/SPI packages and the panel drivers. The starting
-config ships `[eink] enabled = true`, so the `config.toml` it writes has the
-panel on. Pass `--no-eink` to skip all of that and leave the panel off. To add
-the panel to an install made without it, install the extra:
-
-```bash
-echo "RPi.GPIO; sys_platform == 'never'" >/tmp/overrides.txt
-uv tool install --overrides /tmp/overrides.txt "now-spinning[eink]"
-```
-
-The override drops `RPi.GPIO`, which `waveshare-epaper` declares and its
-Raspberry Pi path never imports: it drives the panel through `gpiozero` and
-`spidev`, installed beside it. `RPi.GPIO` publishes wheels for armv6l alone, so
-64-bit Raspberry Pi OS compiles it from source to install a library nothing
-loads, and the library fails on a Pi 5.
-
-The drivers come from
-[`waveshare-epaper`](https://pypi.org/project/waveshare-epaper/), a
-redistribution of Waveshare's own, pinned to the release whose files match the
-commit the panel driver was written against. Waveshare publishes them to no
-index. A release can't name their repo, because PyPI rejects a package whose
-dependencies point at a URL. `[eink] driver` names one of those modules and is
-imported at runtime, so a panel whose driver is missing leaves the panel off and
-the rest of the app running.
-
-All that's left is matching the panel in `config.toml`:
+The setup script installed the drivers and enabled SPI, and the config it wrote
+has `[eink] enabled = true`. SPI takes effect at the next reboot. Match the
+panel in `config.toml`:
 
 ```toml
 [eink]
@@ -202,52 +191,38 @@ driver = "epd13in3k"   # Waveshare's driver module for your exact panel
 rotate = 0             # 0/90/180/270 to match how the panel is mounted
 ```
 
-See [hardware.md](hardware.md#e-ink-panel) for picking `driver` and `rotate`,
-and for how Now Spinning protects the panel while it runs. Reboot to apply SPI,
-then restart the service and watch `journalctl -u now-spinning -f` for the panel
-to come up, or for the warning that explains why it didn't.
+Reboot, restart the service, and watch `journalctl -u now-spinning -f` for the
+panel to come up, or for the warning that it did not. A panel that cannot be
+opened leaves the rest of the service running.
 
-To check the panel directly, draw a test frame:
+To check the panel on its own, paint a test frame:
 
 ```bash
 panel=~/.local/share/uv/tools/now-spinning/bin/python
-$panel -m now_spinning.notify.eink                      # uses config.toml's driver
-$panel -m now_spinning.notify.eink --driver epd13in3k   # try another panel
+$panel -m now_spinning.notify.eink                      # the driver from config.toml
+$panel -m now_spinning.notify.eink --driver epd13in3k   # try another driver
 ```
 
-It prints the panel size and paints the frame, or explains why the panel failed
-to open.
+It prints the panel's size and paints the frame, or prints that the panel failed
+to open and what to check. The frame stays up until something else paints.
 
-## Debugging a past album session
+To add the panel to an install made with `--no-eink`:
 
-Every process writes journals: one JSONL entry per thing that happened, on the
-audio's own time base, including every identifier request and response and every
-decision the playhead made. The journal ignores the log level, so a session that
-misbehaved can be diagnosed after the fact. Pull the newest one off the Pi:
+1. Install the extra:
 
-```bash
-scp "pi@now-spinning.local:now-spinning/journals/$(
-  ssh pi@now-spinning.local ls -t now-spinning/journals | head -1)" .
-```
+   ```bash
+   echo "RPi.GPIO; sys_platform == 'never'" >/tmp/overrides.txt
+   uv tool install --force --overrides /tmp/overrides.txt "now-spinning[eink]"
+   ```
 
-See [journal.md](journal.md) for the entry kinds.
-`jq -r 'select(.kind != "levels")'` gives a readable session summary.
+   The override drops a package the driver library declares but never imports on
+   a Pi, and which fails to build on a Pi 5.
 
-`pi-setup` enables persistent journald storage, so the terminal logs remain
-after a reboot as well. If you set your Pi up before that existed, re-run it
-once. Those logs render the same entries:
+2. Enable SPI with `sudo raspi-config nonint do_spi 0`.
 
-```bash
-ssh pi@now-spinning.local journalctl -u now-spinning --since "-2h" > session.log
-```
+3. Reboot.
 
-`--since`/`--until` take `"-2h"`-style offsets or `"2026-07-10 13:00"`
-timestamps, and `-b` limits to the current boot.
-
-The journal reconstructs everything but the audio. To answer a question about
-the level measurement itself, or about what the identifier was given, record the
-next session with `--wav` as in step 5. That WAV replays offline through
-`--replay`, and can become a regression example (see `examples/readme.md`).
+4. Set `[eink] enabled = true`.
 
 ## Updating later
 
@@ -258,10 +233,52 @@ uv tool upgrade now-spinning
 sudo systemctl restart now-spinning
 ```
 
-An upgrade leaves your config directory untouched, since the package holds no
+An upgrade leaves the config directory untouched, because the package holds no
 part of it.
 
-To run a change you have not released, install from your checkout instead of
-from PyPI. `scripts/sync-to-pi` rsyncs the repo to `~/now-spinning-src`, and
-`uv tool install --force --editable ~/now-spinning-src` points the same command
-at it.
+To run a change that is not released, install from a checkout:
+
+1. From your computer, `scripts/sync-to-pi` copies the checkout to
+   `~/now-spinning-src` on the Pi.
+
+2. On the Pi, point the command at it once:
+
+   ```bash
+   uv tool install --force --editable ~/now-spinning-src
+   ```
+
+3. After that, `scripts/deploy-to-pi` from your computer syncs, restarts the
+   service, and verifies that the service runs from the checkout. It refuses
+   while a record is playing, because a restart cuts the album session's journal
+   short and resets the playhead, the tracked position within the side. Pass
+   `--force` to restart anyway.
+
+Both scripts take a `user@host` argument, and the `NOW_SPINNING_PI` environment
+variable changes the default.
+
+## On your own computer
+
+The same package runs on a laptop, to replay a recorded side through the full
+pipeline. It needs the PortAudio runtime and a config directory:
+
+```bash
+sudo apt install libportaudio2       # Linux only; macOS needs nothing
+uv tool install now-spinning         # or: pipx install now-spinning
+now-spinning init                    # writes config.toml and .env here
+now-spinning --replay side-a.wav -v
+```
+
+`init` skips a file that exists. A replay fetches the collection and calls the
+identifier like a live run, so fill in `.env` first. Pass `--loop` to repeat the
+file.
+
+## Appendix: in the code
+
+- `scripts/pi-setup`: step 3, including the `--no-eink` edit of the config
+- `scripts/pi-env`: the host and paths the Pi scripts share
+- `scripts/sync-to-pi` and `scripts/deploy-to-pi`: updating from a checkout
+- `now_spinning/install.py`: `init` and `service-unit`
+- `now_spinning/templates/`: the starting `config.toml`, `.env` and unit
+- `now_spinning/notify/eink/selftest.py`: the test frame
+- `now_spinning/service.py`: the unset-clock warning and the systemd protocol
+- `pyproject.toml`: the `eink` extra and the override it documents

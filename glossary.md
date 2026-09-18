@@ -5,28 +5,28 @@ the "Avoid" column is banned for that concept everywhere.
 
 ## Process and audio
 
-| Term               | Definition                                                                                 | Avoid                        |
-| ------------------ | ------------------------------------------------------------------------------------------ | ---------------------------- |
-| **Process**        | One invocation of the service, from start to exit                                          | Session, run, boot, launch   |
-| **Run**            | The CLI's default mode: a process over a live or replayed audio source                     | —                            |
-| **Audio source**   | Where blocks come from: a device or a WAV file                                             | Capture, input, stream       |
-| **Replay**         | Running the process over recorded input: a WAV file, or an example                         | File mode, offline, simulate |
-| **Block**          | The fixed-size chunk of PCM the source delivers                                            | Frame, buffer, chunk         |
-| **Time base**      | The audio's own clock `t`: seconds of audio since the process began                        | Wall clock, timestamp        |
-| **Level**          | An in-band (300 Hz – 5 kHz) RMS measurement in dBFS, never broadband                       | Volume, amplitude, loudness  |
-| **Level range**    | Where a block's level falls against the bounds: quiet, groove noise, faint music, or music | Band (for a level)           |
-| **Deadband**       | The groove noise and faint music ranges, where one block proves neither a gap nor music    | —                            |
-| **Noise floor**    | The adaptive estimate of the groove and room quiet level                                   | Baseline                     |
-| **Audio signal**   | Layer 1: the source measured, floored and classified, block by block                       | Audio layer                  |
-| **Classification** | One block's verdicts: music, audible, quiet, surface noise                                 | Frame classification         |
-| **Music**          | A block loud enough to call music                                                          | —                            |
-| **Audible**        | A block louder than plausible groove noise: music, or faint music                          | Musicish, music-like         |
-| **Quiet**          | One block at or below the quiet bound: a property of a moment                              | Silence (for a block)        |
-| **Surface noise**  | A quiet block above the noise floor: the needle is down                                    | Above-floor                  |
-| **At the floor**   | A quiet block within the margin of the noise floor: the needle lifted or the platter still | —                            |
-| **Silence**        | Quiet sustained past a debounce: the state, and the stretch it lasts                       | Quiet (for a stretch)        |
-| **True silence**   | Silence with no surface noise: the needle lifted or the platter still                      | Dead air                     |
-| **Clip**           | The PCM excerpt sent for identification                                                    | Sample, snippet              |
+| Term               | Definition                                                                                                 | Avoid                        |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| **Process**        | One invocation of the service, from start to exit                                                          | Session, run, boot, launch   |
+| **Run**            | The CLI's default mode: a process over a live or replayed audio source                                     | —                            |
+| **Audio source**   | Where blocks come from: a device or a WAV file                                                             | Capture, input, stream       |
+| **Replay**         | Running the process over recorded input: a WAV file, or an example                                         | File mode, offline, simulate |
+| **Block**          | The fixed-size chunk of PCM the source delivers                                                            | Frame, buffer, chunk         |
+| **Time base**      | The clock `t` every layer is given: monotonic seconds since the process began, or a replay's virtual clock | Wall clock, timestamp        |
+| **Level**          | An in-band (300 Hz – 5 kHz) RMS measurement in dBFS, never broadband                                       | Volume, amplitude, loudness  |
+| **Level range**    | Where a block's level falls against the bounds: quiet, groove noise, faint music, or music                 | Band (for a level)           |
+| **Deadband**       | The groove noise and faint music ranges, where one block proves neither a gap nor music                    | —                            |
+| **Noise floor**    | The level of quiet when nothing is left to play, learned from the audio                                    | Baseline                     |
+| **Audio signal**   | Layer 1: the source measured, floored and classified, block by block                                       | Audio layer                  |
+| **Classification** | One block's verdicts: music, audible, quiet, surface noise                                                 | Frame classification         |
+| **Music**          | A block loud enough to call music                                                                          | —                            |
+| **Audible**        | A block louder than plausible groove noise: music, or faint music                                          | Musicish, music-like         |
+| **Quiet**          | One block at or below the quiet bound: a property of a moment                                              | Silence (for a block)        |
+| **Surface noise**  | A quiet block above the noise floor: the needle is down                                                    | Above-floor                  |
+| **At the floor**   | A quiet block within the margin of the noise floor: the needle lifted or the platter still                 | —                            |
+| **Silence**        | Quiet sustained past a debounce: the state, and the stretch it lasts                                       | Quiet (for a stretch)        |
+| **True silence**   | Silence with no surface noise: the needle lifted or the platter still                                      | Dead air                     |
+| **Clip**           | The PCM excerpt sent for identification                                                                    | Sample, snippet              |
 
 ## Turntable
 
@@ -36,7 +36,7 @@ the "Avoid" column is banned for that concept everywhere.
 | **State**            | idle, needle_down, playing, silence, run_out, stopped                        | Mode, phase                 |
 | **Transition**       | A change from one state to another, plus the music onset that proved it      | State change                |
 | **Rule**             | The named condition that concluded a transition                              | Reason (for this)           |
-| **Needle drop**      | The moment the stylus lands                                                  | Onset                       |
+| **Needle drop**      | The moment the needle lands                                                  | Onset, stylus               |
 | **Gap**              | The silence between two tracks mid-side                                      | Pause, break                |
 | **Run-out**          | The silence at the end of a side                                             | Lead-out, dead wax          |
 | **Side expectation** | What the playhead tells the turntable: at the side's end, near a track's end | —                           |
@@ -75,22 +75,23 @@ the "Avoid" column is banned for that concept everywhere.
 
 ## Collection
 
-| Term                              | Definition                                                                | Avoid                       |
-| --------------------------------- | ------------------------------------------------------------------------- | --------------------------- |
-| **Collection**                    | The releases the user owns                                                | Shelf, library, catalog     |
-| **Release**                       | One pressing's catalogue entry: artist, title, tracklist. What code holds | Record (in code), album     |
-| **Track**                         | One tracklist entry, with a position (A1) and maybe a duration            | Song                        |
-| **Track ref**                     | A release id and track index: the handle passed above the collection      | Context, prefer, key, ref   |
-| **Query**                         | What the collection is asked: artist, title, duration                     | —                           |
-| **Reading**                       | One release and track an identification could be                          | Match, candidate, contender |
-| **Readings**                      | The readings a search found, likeliest first                              | Matches                     |
-| **Find**                          | The search of the collection for a query                                  | Match (the verb)            |
-| **Fetch**                         | Pulling releases from Discogs: full, or additions only                    | Refresh, sync, pass         |
-| **Cache**                         | A JSON file kept between processes: releases, durations, places           | Store, book                 |
-| **Published / observed duration** | A track length Discogs lists / one measured from a span and cached        | Official, measured          |
-| **Place**                         | Latitude and longitude, of a company or of home                           | Home (as a type), location  |
-| **Work**                          | The composition a track is a recording of, as MusicBrainz files it        | Song, piece (in code)       |
-| **Learn**                         | Filling the work cache from MusicBrainz, a title at a time                | Fetch (for this), enrich    |
+| Term                              | Definition                                                                               | Avoid                       |
+| --------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------- |
+| **Collection**                    | The releases the user owns                                                               | Shelf, library, catalog     |
+| **Release**                       | One pressing's catalogue entry: artist, title, tracklist. What code holds                | Record (in code), album     |
+| **Track**                         | One tracklist entry, with a position (A1) and maybe a duration                           | Song                        |
+| **Track ref**                     | A release id and track index: the handle passed above the collection                     | Context, prefer, key, ref   |
+| **Query**                         | What the collection is asked: artist, title, duration                                    | —                           |
+| **Reading**                       | One release and track an identification could be                                         | Match, candidate, contender |
+| **Readings**                      | The readings a search found, likeliest first                                             | Matches                     |
+| **Find**                          | The search of the collection for a query                                                 | Match (the verb)            |
+| **Fetch**                         | Pulling releases from Discogs: full, or additions only                                   | Refresh, sync, pass         |
+| **Cache**                         | A JSON file kept between processes: releases, durations, places                          | Store, book                 |
+| **Published / observed duration** | A track length Discogs lists / one measured from a span and cached                       | Official, measured          |
+| **Seeded / learned duration**     | The identification's own length / one a pressing filed on MusicBrainz lent the tracklist | Identifier's, borrowed      |
+| **Place**                         | Latitude and longitude, of a company or of home                                          | Home (as a type), location  |
+| **Work**                          | The composition a track is a recording of, as MusicBrainz files it                       | Song, piece (in code)       |
+| **Learn**                         | Filling the work cache from MusicBrainz, a title at a time                               | Fetch (for this), enrich    |
 
 ## Journal and history
 
@@ -98,6 +99,7 @@ the "Avoid" column is banned for that concept everywhere.
 | --------------------- | ------------------------------------------------------------------------------- | -------------------------- |
 | **Journal**           | The JSONL account of one album session; every log line is one entry's rendering | Log, segment               |
 | **Entry**             | One journal line: a frozen dataclass with a kind and a log level                | Record, log line           |
+| **Level trace**       | The journal's record of every block's level, with the noise floor beside it     | Level log, meter           |
 | **Journal segmenter** | What decides which file the next entries go to, names it and prunes             | Splitter                   |
 | **Example**           | A real session in journal format under `examples/`, plus its truth              | Fixture                    |
 | **Truth**             | What was playing during an example                                              | Ground truth, expected     |

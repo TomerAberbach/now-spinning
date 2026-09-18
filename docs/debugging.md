@@ -1,0 +1,258 @@
+# Debugging a session
+
+When a record played and the wrong thing was shown, identified or written down,
+the [journal](journal.md) of that record holds the answer.
+
+## Which tool answers which question
+
+```mermaid
+flowchart TD
+    Q[What went wrong?] --> D[What the pipeline decided]
+    Q --> M[Whether the right record was found]
+    Q --> A[How the audio was measured]
+    D --> J["scripts/journal"]
+    M --> R["scripts/rematch.py and scripts/discogs"]
+    A --> W["--wav, then --replay"]
+```
+
+The journal records every decision and reconstructs everything but the audio. A
+question about the measurement itself, or about what the identifier was given,
+requires a [WAV](https://en.wikipedia.org/wiki/WAV) recorded alongside.
+
+## Reading a journal
+
+`scripts/journal` prints a journal as a timeline. With no argument it copies the
+newest journal from the Pi and prints which one it took:
+
+```bash
+scripts/journal                        # the newest journal on the Pi
+scripts/journal --list                 # every journal on the Pi, newest first
+scripts/journal <name>                 # one journal on the Pi, by file name
+scripts/journal path/to/local.jsonl    # a file on this machine
+scripts/journal --save copy.jsonl      # keep the copy, and print it
+scripts/journal --host pi@other.local  # a Pi other than the default
+```
+
+Use `--save` when a later step requires the file, because the journal on the Pi
+is still being written and two copies can differ. The default Pi is
+`pi@now-spinning.local`, and `NOW_SPINNING_PI` in the environment overrides it.
+
+Each line of the timeline is one entry: its `t`, its kind, and its fields. Flags
+shape the rendering:
+
+| Flag              | Effect                                                                         |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `--levels`        | Keep the level trace, which is hidden by default because it is most of a file  |
+| `--from T --to T` | Show only entries between two moments on the time base, in seconds             |
+| `--raw`           | Print every field, including the config snapshot and the identifier's raw body |
+
+Two kinds are expanded under their line. An `identify.response` shows every
+identification the identifier ranked, with its confidence, duration and offset,
+so a reading from a lower-ranked identification is visible. A
+`collection.release` shows the tracklist in force, with each track's duration
+and credits.
+
+### Walking a session
+
+Read the whole journal before forming a view, then re-read a window with
+`--from` and `--to`. Build the sequence in this order: the transitions, what was
+identified and accepted, where the playhead went, and what reached the sinks.
+
+- **Transitions.** A `turntable.transitioned` entry contains the rule that
+  concluded it. More than one rule finds a gap and more than one ends a side, so
+  the states alone leave open which rule fired. Re-read a transition whose rule
+  fired on a level that was still music, or on quiet blocks too few to mean
+  anything, with `--levels`.
+- **Identification.** Every identify call ends in exactly one outcome entry, and
+  that entry records why the answer stood or fell. Count `identify.request`
+  against `identify.accepted` to find calls spent on a track already identified,
+  or attempts after the answer was already right.
+- **The playhead.** The playhead is the tracked position within the side. A
+  `playhead.overrun` means the gap rules missed a boundary and the overrun check
+  caught it, at the cost of an identify call and a late track start. One or two
+  in a side are ordinary. An overrun on most of a side's tracks means gap
+  detection failed on that pressing.
+- **Durations.** A `duration.discarded` records why a track span, one track's
+  timed playback, was discarded instead of becoming an observed duration. A
+  boundary with neither that entry nor `duration.observed` had no span open, and
+  durations that never accumulate leave the timing model disarmed on the next
+  playback.
+- **The sinks.** `event.dispatched` and its siblings are what left the process.
+  They can differ from what the turntable concluded, because a gap or run-out is
+  held until what follows settles it.
+
+A journal records what the pipeline concluded, never what was on the platter.
+Knowing what played, and what the panel or webhook showed at the time, turns a
+guess into a check.
+
+## Re-running the find
+
+`scripts/rematch.py` takes a journal and re-runs the find and acceptance over
+every identification it recorded, as the code stands now, and so separates a bug
+that is still live from one already fixed:
+
+```bash
+uv run python scripts/rematch.py copy.jsonl
+uv run python scripts/rematch.py copy.jsonl --collection cache.json --config config.toml
+```
+
+It prints one line per `identify.response` entry: the moment, the top
+identification's confidence and title, and the acceptance, `ACCEPTED`, `HELD`
+for an identification not in the collection, or `REJECTED`, with the readings
+the collection found.
+
+The releases come from the collection cache, with the tracklists the journal
+itself holds added, so a record no longer in the collection still replays. Each
+identification is judged against the playhead the journal had seeded before it,
+which is what constrains a weak acceptance. With no `--config` the defaults
+apply, and with no `--collection` the cache is read from the default cache
+directory.
+
+## What Discogs serves
+
+`scripts/discogs` prints what the Discogs API serves for a release, as the
+program reads it: the credit, the title, the format, and the tracklist with each
+track's position, duration and credits. It shows whether the tracklist or the
+find was at fault.
+
+```bash
+scripts/discogs <release-id>           # the tracklist, as parsed
+scripts/discogs <release-id> --raw     # the whole JSON body
+```
+
+The release id is `release_id` on `identify.accepted` or `playhead.seeded`. The
+token is `DISCOGS_TOKEN`, read from the first of these that has it:
+
+1. The environment
+2. The `.env` in the current directory
+3. The `.env` on the Pi
+
+## Replaying the audio
+
+A question about how levels were measured, or about what the identifier was
+given, requires the audio. Record the audio of the next process to a WAV while
+running live:
+
+```bash
+now-spinning -v --wav session.wav
+```
+
+`--wav` applies to a live audio source alone, and the recording is opt-in
+because a 20-minute side is about 210 MB. Copy it to your computer, then replay
+it through the whole pipeline with no hardware:
+
+```bash
+scp pi@now-spinning.local:now-spinning/session.wav .
+now-spinning -v --replay session.wav
+now-spinning -v --replay session.wav --loop   # start again when the file ends
+```
+
+A replay is a process like any other. It requires a config directory, reads the
+collection from the cache, calls the identifier, and writes a journal of its
+own. With `-v` the terminal shows a level and floor line every second, which is
+what to compare against the `[turntable]` bounds when transitions fire at the
+wrong time.
+
+The WAV's first sample is not `t=0` on the journal's time base, because the
+recorder starts before the analysis loop. The `wav.first_block` entry records
+the offset, so align on it when cutting audio out at an entry's `t`.
+
+## Examples
+
+An example is a real album session committed under `examples/<name>/`, replayed
+by the tests. It holds:
+
+- `data.jsonl` is the session's journal, distilled to the tracklist, the level
+  trace, and truth entries, which record what was playing: which track started
+  when, what the identifier answered, and where the
+  [noise floor](https://en.wikipedia.org/wiki/Noise_floor) stood. It holds no
+  audio.
+- `expected.json` is what the pipeline must produce for that session: the events
+  the sinks received, the number of identifier calls, and the final state.
+
+The test replays every example through the real loop, with the identifier
+answered from the truth entries and the network off, and compares the output
+with `expected.json`. The replay uses the current default settings rather than
+the config the session ran with, so a threshold change shows up as a diff in
+`expected.json`.
+
+```bash
+scripts/test tests/test_examples.py
+```
+
+### Turning a journal into an example
+
+```bash
+uv run python scripts/export_example.py copy.jsonl [name]
+```
+
+With no name, the release's title is used. The export reads the journal, derives
+where each track started, and writes `data.jsonl` and `expected.json`. It
+refuses a journal with no level trace, one where nothing was identified, and one
+in which more than one record played.
+
+A journal cannot supply the truth by itself, because it records what the
+pipeline concluded, and a track the pipeline missed leaves nothing to recover it
+from. So each track start is printed with how it was derived, and the ones
+marked `REVIEW` rest on no track having been skipped:
+
+| Anchor         | How the start was found                                                    | Check    |
+| -------------- | -------------------------------------------------------------------------- | -------- |
+| `fingerprint`  | The identifier named the track and measured how far into it the needle was | Nothing  |
+| `mismatch`     | The identifier measured the time under a title the tracklist lacks         | Identity |
+| `boundary`     | Music rose out of the gap before it, read off the level trace              | Identity |
+| `extrapolated` | Durations run out from the last placed track                               | Both     |
+| `manual`       | Someone listened and corrected it                                          | Nothing  |
+| `legacy`       | From an example written before anchors were recorded                       | Nothing  |
+
+Correct a start by editing the `t` on its `truth.track_start` line and setting
+its `anchor` to `manual`. A track printed as `NOT PLACED` has no start at all,
+so write the line by hand. Re-exporting is safe: a
+[fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) may overwrite
+anything, and no other anchor overwrites a start marked `manual` or `legacy`.
+Re-run the export after correcting, because `expected.json` is derived from the
+starts as they stood.
+
+Then review `expected.json` against what happened. An example is a committed
+assertion that the behavior it records is correct, so a session with a mistake
+in it becomes a test that requires the mistake.
+
+A new example also requires the panel goldens, one PNG per screen the panel
+would show during the session. Generate them, look at each one, and commit them:
+
+```bash
+UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py
+```
+
+The truth entries are specified in [examples/readme.md](../examples/readme.md).
+
+## Migrating an old install
+
+An install written before the journal and history vocabulary was renamed holds
+files under the old names. With the service stopped, rewrite them once:
+
+```bash
+uv run python scripts/migrate_names.py /path/to/install
+```
+
+It renames the entry kinds and fields in every journal and history file, and the
+config keys it lists, and leaves a file already in the current vocabulary
+unchanged.
+
+## Appendix: in the code
+
+- `scripts/journal` fetches and prints. `scripts/read_journal.py` renders the
+  timeline, and `scripts/pi-env` holds the Pi's host and paths.
+- `scripts/rematch.py` runs `analyze.resolve.best_resolution` and
+  `analyze.acceptance.accept` over `identify.response` entries, laying what was
+  learned about the works over the tracklists the way the process does.
+- `scripts/discogs` calls the Discogs API directly.
+- `scripts/export_example.py` and `now_spinning/example/export.py` derive an
+  example. `example/__init__.py` holds the `truth.*` kinds and `Anchor`, and
+  `example/replay.py` runs the pipeline over one.
+- `scripts/migrate_names.py` holds the rename tables.
+- `now_spinning/args.py` parses `--replay`, `--loop`, `--wav`, `-v` and `-c`.
+- `tests/test_examples.py` replays every example, and
+  `tests/notify/eink/test_eink_snapshots.py` writes and compares the goldens.
+- `.claude/skills/audit-journal` and `export-example` are the journal workflows,
+  as Claude Code skills.

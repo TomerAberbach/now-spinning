@@ -1,29 +1,28 @@
 # The listening history
 
-What was played, kept for good, in the format the analytics read. A line per
-track, appended to a file per month:
+The history records what was listened to: a line per track played, appended to a
+file per month, and never pruned. It is the file your own analytics read, and
+what [recommending](recommend.md) and [facts](facts.md) rank against. Turn it on
+with `[history] enabled`.
 
 ```
 history/2026-07.jsonl
 history/2026-08.jsonl
 ```
 
-Turn it on with `[history] enabled` in `config.toml`. `dir` is resolved against
-the config file's directory like every other path, so the history is written
-beside the caches and the journals.
-
-A journal records how one album session was decided, runs to hundreds of
-kilobytes a record, and is deleted once `max_sessions` newer ones exist. The
-history records what was listened to, costs about 300 bytes a track, and is
-never pruned. See [journal.md](./journal.md) for the journals.
+`[history] dir` is resolved against the config file's directory, so the history
+is written beside the caches and the journals. A line goes to the month its
+`started_at` falls in. A [journal](journal.md) records how one album session,
+the playing of one record, was decided and is deleted once enough newer ones
+exist. The history costs about 300 bytes a track and is kept for good.
 
 ## The lines
 
-Each line is one JSON object, and `kind` contains `listen`, `playback`,
-`suggestion` or `fact`. `v` is the format version, bumped only when a field
-changes meaning. A new field is additive, so read the ones you know and skip the
-rest. Every kind contains `started_at` and `release`, so a reader that wants
-only when each record came up can read those two and ignore the kind.
+Each line is one JSON object. `kind` is `listen`, `playback`, `suggestion` or
+`fact`. `v` is the format version, and moves only when an existing field changes
+meaning. A new field is additive, so read the fields you know and skip the rest.
+Every kind contains `started_at` and `release`, so a reader that needs only when
+each record came up reads those and ignores the kind. Every instant is UTC.
 
 ### `listen`
 
@@ -43,32 +42,32 @@ One track played.
   "track": {
     "side": "A",
     "position": "A2",
-    "index": 1,
+    "index": 2,
     "title": "Eden",
     "duration_ms": 380000
   },
   "anchored_by": "fingerprint",
-  "match_similarity": 94.0,
+  "match_similarity": 0.94,
   "corrected": false,
   "ended_side": false
 }
 ```
 
-| Field              | Meaning                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `started_at`       | When the track began, anchored to the fingerprint's own measurement where there was one                       |
-| `ended_at`         | When it stopped, at the gap, the run-out, the lift, or the wall-clock instant the process was stopped at      |
-| `release`          | The Discogs release it was matched to, or null for a track nothing identified or nothing settled              |
-| `track`            | Its place in the tracklist, and the duration the release publishes, or null alongside a null `release`        |
-| `anchored_by`      | `fingerprint` where the identifier confirmed the track, `tracklist` where the local playhead advanced onto it |
-| `match_similarity` | How close the fuzzy match was, 0-100                                                                          |
-| `corrected`        | The start came from a re-identification rather than from a detected gap: a missed segue, or an arbitration    |
-| `ended_side`       | This was the side's last track, played out                                                                    |
+| Field              | Meaning                                                                                                                                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `started_at`       | When the track began. Where a [fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) measured it, that measurement.                                                                         |
+| `ended_at`         | When it stopped: the gap, the run-out, the lift, or the instant the process was stopped at.                                                                                                            |
+| `release`          | The Discogs release, or null for a track nothing identified or nothing settled.                                                                                                                        |
+| `track`            | Its place in the tracklist and the track's duration, or null beside a null `release`.                                                                                                                  |
+| `anchored_by`      | `fingerprint` where the identifier, the service asked what is playing, confirmed the track. `tracklist` where the playhead, the tracked position within the side, advanced onto it from the tracklist. |
+| `match_similarity` | How closely the identified title agreed with the tracklist's, 0 to 1.                                                                                                                                  |
+| `corrected`        | The start came from a re-identification rather than a detected gap: a missed [segue](https://en.wikipedia.org/wiki/Segue), or a late arbitration.                                                      |
+| `ended_side`       | This was the side's last track, played out.                                                                                                                                                            |
 
 ### `playback`
 
 One side, from the needle drop to the return to idle. It is written even when
-nothing on the record could be identified, the case a `listen` cannot cover.
+nothing on the record was identified, the case a `listen` cannot cover.
 
 ```json
 {
@@ -87,11 +86,16 @@ nothing on the record could be identified, the case a `listen` cannot cover.
 }
 ```
 
+| Field             | Meaning                                                                 |
+| ----------------- | ----------------------------------------------------------------------- |
+| `listens`         | How many `listen` lines the side produced.                              |
+| `ended_side`      | The side played out rather than being lifted.                           |
+| `release`, `side` | The Discogs release and the side, or null where nothing was identified. |
+
 ### `suggestion`
 
 What was suggested to play next when a record ended, beside the record it
-followed (see [recommend.md](./recommend.md)). `after` is null for a record the
-collection no longer holds.
+followed. `after` is null for a record the collection no longer holds.
 
 ```json
 {
@@ -105,9 +109,9 @@ collection no longer holds.
 
 ### `fact`
 
-What was said about a record when a side of it ended (see
-[facts.md](./facts.md)). `shape` and `group` are what the ranking reads back, so
-a sentence already said about a record is held behind the rest.
+The fact told about a record when a side of it ended. The ranking reads `shape`
+and `group` back, so a sentence already told about a record is held behind the
+rest.
 
 ```json
 {
@@ -123,61 +127,87 @@ a sentence already said about a record is held behind the rest.
 }
 ```
 
-## Reading it
+## How a listen is written
 
-`now_spinning.history.read` answers the two questions the app itself asks: when
-each record was last played, and the earliest moment the history holds anything.
-How often a record has gone on is counted from its `playback` lines, never from
-its `listen` lines: a listen is a track, so counting those answers how many
-tracks a record has as much as how often anyone puts it on. That second one is
-what a record with no line of its own is measured against, since such a record
-was not necessarily never played. It was played where nothing was watching, or
-not at all, and the history cannot tell those apart. Two `playback` lines within
-an hour of each other are one play, because a playback is a side and a record
-played through is every side of it.
+A `listen` opens when music begins and closes when the track ends, and the line
+is written at the close.
 
-**Decide what counts as a listen yourself.** A line records how long the track
-ran and the duration the release publishes, and no more. A track cut short and
-one played out are both there, so filter on `ended_at - started_at` against
-`track.duration_ms` at whatever fraction you choose. A threshold applied at
-write time would be wrong for every session already written.
+**The start.** A fingerprint measures how far into the track its clip was taken,
+so a track it identifies starts before the answer arrived. The tracklist
+supplies a start only where nothing measured one, and never moves a start a
+fingerprint measured. No start reaches back past the end of the line written
+before it.
 
-**A `fingerprint` line is the confirmed one.** The identifier matched that
-track. A `tracklist` line is the playhead advancing through a release it was
-seeded into. That is right where the side played straight through, and wrong
-where the needle was moved by hand.
+**A missed segue.** An identification for a different track, arriving while one
+is open, ends the open track where the new one is measured to have started and
+opens the new one there, marked `corrected`. Where the new track is measured to
+have started before the open one did, the open one was never played, and the new
+one replaces it.
 
-**Group by `release.discogs_id`, not by title.** Two pressings of a record share
-a title.
-
-**Expect a torn last line.** The Pi loses power when its plug is pulled. Each
-line is appended and fsynced, and a new month's file is fsynced into its
-directory, so the worst case is a final line that fails to parse. Skip it and
-everything before it is intact.
-
-The lines are written on a task of the sink's own, so the analysis never waits
-on the SD card. A stop flushes what is queued within the shutdown budget, and
-ends the track and the side still playing at the instant of the stop.
+**The shutdown.** Stopping the process ends the track and the side still playing
+at the instant of the stop, or at the last event where that came later, with
+`ended_side` false.
 
 ## A record in doubt
 
-One recording pressed on two records that are both in the collection gives the
-match nothing to choose with, so the playhead holds both readings until a track
-only one of them has settles it. A `listen` written while the two are still in
-doubt names neither: `release` and `track` are null, as for a track nothing
-identified, and a `playback` closed in doubt names no release either. Once the
-readings settle, the settled identification reaches the sink as a correction and
-names the track, in place where its line is on disk and in memory where it is
-still playing. A record that never settles is written as played and unnamed.
+One recording pressed on two records in the collection leaves nothing to choose
+between them, so the playhead holds both readings, one per record it could be,
+until a track only one of them has settles it. A `listen` written while the two
+are in doubt contains neither: `release` and `track` are null, as for a track
+nothing identified, and a `playback` closed in doubt contains no release either.
+Once the readings settle, the settled identification reaches the history as a
+correction, and the track is named in place. A record that never settles is
+written as played and unnamed.
 
 ## Corrections
 
 An identification can arrive after its track is on disk: a collection that grew
-into a record it failed to recognize, an arbitration that came back late. Where
-the moment being identified falls inside a track already written, the sink
-rewrites that line through a temporary file renamed over the original, and sets
-`corrected`. So a line can change after it is written, though only the most
-recent one, and only until the next track ends. Where the moment falls at or
-before the start of the track still playing, that track was never played: the
-identification replaces it rather than ending it, and its start reaches no
-further back than the end of the line before it.
+to contain a record it failed to recognize, or an arbitration that came back
+late. Where the moment identified falls inside the track last written, that line
+is rewritten with the release and track, and `corrected` set. So a line can
+change after it is written, though only the most recent one, and only until the
+next track ends.
+
+## Reading it
+
+**Count plays from `playback` lines, never from `listen` lines.** A listen is a
+track, so counting listens answers how many tracks a record has as much as how
+often it went on. Two `playback` lines within an hour of each other are one
+play, because a flip takes a minute and a record played through is every side of
+it.
+
+**A record with no line may have been played where nothing was watching.** The
+earliest `started_at` in the history is what such a record is measured against.
+
+**Decide what counts as a listen yourself.** A line records how long the track
+ran and the track's duration, and no more. A track cut short and one played out
+are both there, so filter on `ended_at - started_at` against `track.duration_ms`
+at whatever fraction you choose. A threshold applied at write time would be
+wrong for every session already written.
+
+**A `fingerprint` line is the confirmed one.** The identifier named that track.
+A `tracklist` line is the playhead advancing through the tracklist of a release
+an earlier identification placed it in. That is right where the side played
+straight through, and wrong where the needle was moved by hand.
+
+**Group by `release.discogs_id`.** Two pressings of a record share a title.
+
+**Expect a torn last line.** The Pi loses power when its plug is pulled. Each
+line is flushed to disk before the next, so the worst case is a final line that
+fails to parse. Skip it, and everything before it is intact.
+
+## Appendix: in the code
+
+- `now_spinning/history/`: the line writers (`listens.py`, `playbacks.py`,
+  `suggestions.py`, `facts.py`), the durable append and the line replacement
+  (`files.py`), and the reader that counts plays (`reader.py`, `SAME_PLAY`).
+- `now_spinning/notify/history.py`: the sink, and the bookkeeping that turns
+  events into lines (`HistoryLedger`).
+- `now_spinning/notify/recommender.py` and `notify/fact_finder.py` write the
+  `suggestion` and `fact` lines.
+- Config: `HistoryConfig` in `now_spinning/config.py`, `[history]` in
+  `now_spinning/templates/config.toml`.
+- Journal entry kinds: `history.listen_recorded`, `history.listen_corrected`,
+  `history.write_failed`.
+- Tests: `tests/notify/test_history.py`, `tests/history/test_reader.py`,
+  `tests/history/test_facts.py`.

@@ -33,7 +33,7 @@
 06. Learns from [MusicBrainz](https://musicbrainz.org/) what work each track is
     a recording of, so a cover of an orchestral piece is taken for the piece
     though the identifier credits the pianist and a title in Japanese finds the
-    track listed in English, and borrows track durations from a pressing filed
+    track listed in English, and learns track durations from a pressing filed
     there when Discogs lists none (optional)
 07. POSTs a JSON payload to a webhook on every state transition (optional)
 08. Shows now-playing (track, album, artist, side/track, next track, progress)
@@ -42,9 +42,9 @@
 10. Suggests what to put on next when a record finishes: the record that has
     gone longest unplayed among those most like the one that just played
     (optional)
-11. Journals every album session, one file per record played, on the audio's own
-    time base, so a session can be read back later and replayed offline from a
-    recorded WAV (optional)
+11. Journals every album session, one file per record played, timed from when
+    the process began, so a session can be read back later and replayed offline
+    from a recorded WAV (optional)
 12. Runs unattended on a Raspberry Pi as a systemd service, reporting readiness
     and liveness so a hung process gets restarted (optional)
 
@@ -62,8 +62,7 @@ The preamp is the part that's easy to miss. Most interfaces have no phono preamp
 one. A bare phono signal is too quiet and bass-light, so it breaks the level
 bounds.
 [docs/hardware.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/hardware.md)
-covers the rest: picking a panel, and how Now Spinning refreshes and sleeps it
-to avoid burn-in.
+covers the rest, picking a panel included.
 
 ## Setup
 
@@ -89,24 +88,44 @@ command is run from.
 ## Docs
 
 - [docs/hardware.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/hardware.md)
-  — the parts, the wiring, picking an e-ink panel, and panel care
+  — the parts, the wiring, why line level is required, and picking a panel
 - [docs/setup.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/setup.md)
-  — blank SD card to running service, e-ink panel included, plus how to debug a
-  past album session
-- [docs/state-machine.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/state-machine.md)
-  — the detection: states, transition rules, and when the identifier is called
+  — blank SD card to running service, e-ink panel included, and updating later
+- [docs/running.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/running.md)
+  — the config directory and its sections, the command line, signals and the
+  service
+- [docs/audio-signal.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/audio-signal.md)
+  — how audio is measured: blocks, in-band levels, the noise floor and block
+  classification
+- [docs/turntable.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/turntable.md)
+  — the playback states, and the rule behind every transition
+- [docs/identification.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/identification.md)
+  — when the identifier is asked, the attempts, and what makes an answer stand
+- [docs/playhead.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/playhead.md)
+  — tracking the track between identifications: seeding, resumes, overruns,
+  readings in doubt
+- [docs/collection.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/collection.md)
+  — what is fetched from Discogs and when, how a query is matched, and what
+  MusicBrainz adds
+- [docs/durations.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/durations.md)
+  — published, observed, seeded and learned durations, and the
+  `durations-report` command
 - [docs/webhook.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/webhook.md)
-  — the payload, its fields, and what it guarantees about delivery
-- [docs/journal.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/journal.md)
-  — the journal every process writes: format, entry kinds, message style
+  — the events, the payload and its fields, and what delivery guarantees
+- [docs/eink.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/eink.md)
+  — what the panel shows, when it refreshes, and how it sleeps
 - [docs/history.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/history.md)
-  — the listening history the analytics read: the line format, and what to
-  filter on
-- [docs/recommend.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/recommend.md)
-  — what to play next when a record finishes, and what decides it
+  — the listening history: the line kinds, their fields, and how to read them
 - [docs/facts.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/facts.md)
   — what a side ends with: the groups, what decides which one, and what it
   refuses to say
+- [docs/recommend.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/recommend.md)
+  — what to play next when a record finishes, and what decides it
+- [docs/journal.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/journal.md)
+  — the journal every process writes: format, files, levels and every entry kind
+- [docs/debugging.md](https://github.com/TomerAberbach/now-spinning/blob/main/docs/debugging.md)
+  — reading a past session, re-running matching, replaying a recording, and the
+  examples
 
 ## Contributing
 

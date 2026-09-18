@@ -124,9 +124,10 @@ class Title:
         )
 
     def unqualified(self) -> Title | None:
-        """Scored only after the qualified form matched nothing: without the
-        qualifier, a record with a studio take on one side and a live take on
-        the other matches both."""
+        """Searched after the qualified form, and answers only where it scores
+        higher. Without the qualifier, a record with a studio take on one side
+        and a live take on the other matches both, so the qualified form keeps
+        the live take wherever it names it as well."""
         return None if self.base is None else Title.parse(self.base)
 
     @classmethod

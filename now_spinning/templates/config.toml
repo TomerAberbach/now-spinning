@@ -116,7 +116,7 @@ grayscale = true
 # on a long track ticks more slowly than this, so its ticks fit between
 # clean-up flashes. Because every refresh counts toward the panel's ~1M-refresh
 # life, keep this at 15-30s and avoid low values (e.g. 3s) on an always-on
-# build. See docs/hardware.md "Panel care".
+# build. See docs/eink.md.
 min_progress_refresh_s = 30.0
 
 [history]
@@ -172,6 +172,6 @@ idle_level_period_s = 1.0
                       # quiet has outlasted every rule that judges it. The
                       # turntable is idle except while a record plays, and
                       # tracing that per block costs ~12 MB a day to record
-                      # that the room was quiet. Each level is the loudest
+                      # that nothing was playing. Each level is the loudest
                       # block in its span, not the mean, so a needle drop
                       # still shows

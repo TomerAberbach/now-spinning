@@ -1,133 +1,133 @@
 # What to play next
 
 When a record finishes, Now Spinning suggests one to put on next: the record
-that has gone longest unplayed among those most like the one that just played.
+that has gone longest unplayed, among those most like the one that just played.
+The **suggestion** is one record. Every place a record ending is shown receives
+it: the [e-ink panel](eink.md) shows it on the end-of-side screen, the
+[webhook](webhook.md) includes it, and the [history](history.md) keeps a line of
+it. A record ends as [the playhead](playhead.md) determines.
 
-Turn it on with `[recommend] enabled` in `config.toml`. It ranks on the
-listening history and writes what it suggested back into it, so it needs
-`[history] enabled` too and says so at startup rather than running on nothing.
+Turn it on with `[recommend] enabled`. The ranking reads the listening history
+and writes what it suggested back into it, so `[history] enabled` is required. A
+config with one and not the other is refused at startup.
 
-| Setting                    | Default | What it does                                            |
-| -------------------------- | ------- | ------------------------------------------------------- |
-| `enabled`                  | `false` | Suggest a record when one finishes                      |
-| `min_repeat_interval_days` | `14`    | How long a suggested record waits before being repeated |
+## When a suggestion is made
 
-## When it fires
+A suggestion is made at the end of a record. The end of a side with another side
+after it means a flip, and nothing is up for decision.
 
-At the end of a record, not the end of a side. Side A being over means a flip,
-and nothing is up for decision. The two are told apart by the tracklist alone
-(see [state-machine.md](./state-machine.md)), so a record nothing identified is
-never the end of a record, and nothing is suggested after it.
+A record in doubt gets no suggestion. Where the playhead was holding two
+pressings of one recording and no track settled which one played, the ending is
+named for the likelier record, and a suggestion built on it could follow a
+record that did not play.
+
+The record that just finished is never suggested. When the collection holds no
+other record, nothing is suggested.
 
 ## What decides it
 
-**The day a record last played**, oldest first. Not the moment: a record played
-forty days ago and one played forty-one are not meaningfully different, and
-ordering by the moment would put every record in a bucket of its own, where
-nothing below could ever decide anything.
+Every record in the collection is scored, and none is filtered out for sharing
+no style with the one that finished, so a record whose styles are its own still
+has something to follow it. Each step separates only the records the steps
+before it left tied, and the first record wins.
 
-A record the history never saw was not necessarily never played. It was played
-where nothing was watching, or not at all. So it is dated to the later of when
-the history began and when it was bought, which is the most recent moment still
-consistent with it never having been played. A record bought last week therefore
-does not jump ahead of one last played in March.
+1. **A record suggested within `min_repeat_interval_days` goes last.** Declining
+   a suggestion changes nothing about the record: it played no more recently, it
+   is filed the same way, and its rating is the same. Without this, a record put
+   forward once would be put forward every night. It is held back rather than
+   dropped, so a window longer than the collection still leaves something to
+   say. Set the window to 0 to suggest whatever ranks first, however lately it
+   was put forward.
 
-**How like the record that just played it is**, most alike first, among the
-records that last played on the same day. A shared genre or style counts for how
-rare it is in your own collection: sharing Rock, which more than half a
-collection has, says almost nothing, and sharing Cool Jazz says a great deal.
-Genres and styles count the same way rather than being ranked against each
-other, because what separates them is how finely they cut and rarity already
-measures that.
+2. **The day a record last played, oldest first.** The day, not the moment. A
+   record played forty days ago and one played forty-one differ by nothing that
+   matters. Ordering by the moment would put every record in a bucket of its
+   own, where nothing further down could decide anything. Records are bought in
+   batches, so a day is shared with a handful of others.
 
-Nothing is filtered out. Requiring a shared style sounds right and is not: a
-style can easily be on one record alone, and that record would have nothing to
-follow it. Scoring instead leaves it with a worse suggestion, which is a better
-answer than none.
+   A record with no play in the history was played where nothing was watching,
+   or not at all.
 
-**What you rated it**, best first, among records nothing above separates.
-Unrated ranks between a 3 and a 4, since an unrated record is one you have not
-said anything about rather than one you dislike.
+   | Last play                                                                       | Dated to                                                                                                                                         |
+   | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | In the history                                                                  | The day it played                                                                                                                                |
+   | Not in the history                                                              | The later of when the history began and when the record was added to the collection, the most recent moment it could still have played unwatched |
+   | Not in the history, while the history is empty and the record has no added date | Before every dated record                                                                                                                        |
 
-**What usually plays at this hour**, among records nothing above separates.
-Every time a record went on within three hours of now, on any day, counted by
-how the records were filed: if two thirds of what plays around nine in the
-evening is filed under Jazz, a jazz record scores two thirds here. It reads the
-hour in your own timezone, and it decides nothing until the history has months
-in it, which is why it sits this far down.
+   A record bought last week therefore stays behind one last played in March.
 
-**A shuffle seeded by the date**, for records nothing separates at all. It holds
-through an evening and moves the next day, rather than naming the same record
-every night until you give in and play it.
+3. **How like the record that finished it is, most alike first.** Genres and
+   styles count the same way, as tags. A shared tag counts for how rare it is in
+   the collection: sharing Rock, which half a collection has, counts for little,
+   and sharing Cool Jazz for a great deal. A tag every record has still counts a
+   little, because sharing it is weak evidence rather than none. When the record
+   that finished is no longer in the collection, this step separates nothing.
 
-## On the panel
+4. **What usually plays at this hour.** The hour is read on the listener's
+   clock, as is the hour of every earlier play, so nine in the evening is nine
+   in the evening whatever the history files record. Every play in the history
+   within three hours of that hour, on any day, is counted by the tags of the
+   record played. A record scores the share of those plays its best tag has: if
+   two thirds of what plays around nine in the evening is Jazz, a Jazz record
+   scores two thirds. This decides little until the history has months in it.
 
-The e-ink panel names one record, under what just finished, on the end-of-side
-screen:
+5. **Its rating, best first.** Ratings run 1 to 5. An unrated record counts as
+   3.5, between a 3 and a 4, because about half a collection is unrated and
+   ranking those last would bury them under every 1-star record.
 
-```
-                     End of side
+6. **A shuffle seeded by the date**, for records nothing separates. It holds
+   through an evening and moves the next day, so the same record is not named
+   every night until the listener gives in and plays it. The date is read on the
+   listener's clock, as the hour is, so the shuffle turns at local midnight.
 
-            LAST   A3  Solar  ·  Bill Evans Trio
+## What it shows and writes
 
-           NEXT?   Chet Baker Sings  ·  Chet Baker
-```
+| Where           | What                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| The e-ink panel | The record under `NEXT?`, beneath the `LAST` line naming the track that just finished.                                  |
+| The webhook     | A `suggestion` object in the playback-ended payload, with the record and the tags it shares with the one that finished. |
+| The history     | A `suggestion` line beside the listens, with the record suggested and the record it followed.                           |
 
-The tag asks rather than announces, because nothing says the record will go on
-next. One record rather than a shortlist, because the panel is meant to be read
-across a room. It is a line on the screen that was already going up rather than
-a screen of its own: the side ending and the record ending arrive within a step
-of each other, and a panel that drew both would flash twice to add one line.
+The `NEXT?` tag asks rather than announces, because nothing guarantees the
+record will go on next. Whether a suggestion was taken shows in the listens
+after it rather than in the history line.
 
-The screen stands for `[eink] suggestion_hold_s` (five minutes by default) and
-then the panel blanks, because a held image burns in and nothing else would
-clear this one. A needle drop replaces it at once, whether or not it was the
-record suggested.
+## Checking it without a turntable
 
-The suggestion rides on the `playback_ended` event as `suggestion`, rather than
-arriving as an event of its own. A record finishing and what to put on next are
-one thing that happened, and putting it there means every sink has it without
-one sink having to produce events for the others.
-
-## Not suggesting the same record forever
-
-Declining a suggestion changes nothing about the record: it played no more
-recently, it is filed the same way, you rated it the same. So a record put
-forward once would be put forward every night, and the only trace that anyone
-ever suggested it is the line it left behind.
-
-A record suggested inside `min_repeat_interval_days` (a fortnight by default) is
-held behind every record that was not. Held back rather than dropped, so a
-window longer than the collection still leaves something to say. Set it to 0 to
-suggest whatever ranks first, however lately it was last put forward.
-
-## What it writes
-
-A `suggestion` line in the history, beside the listens (see
-[history.md](./history.md)):
-
-```json
-{
-  "v": 1,
-  "kind": "suggestion",
-  "started_at": "2026-08-08T21:30:00Z",
-  "release": { "discogs_id": 3, "artist": "Chet Baker", "title": "Chet Baker Sings" },
-  "after": { "discogs_id": 1, "artist": "Miles Davis", "title": "Kind Of Blue" }
-}
-```
-
-Whether you took the suggestion is answered by the listens after it rather than
-by anything in the line. `after` is null where the record that just played was
-never identified.
-
-## Checking it
-
-`scripts/recommend.py` runs the same ranking over a collection cache and a
-history with no turntable and no waiting for a record to end:
+The same ranking runs over the collection cache and the history directory of an
+install, with no record ending to wait for:
 
 ```bash
+uv run python scripts/recommend.py --after 2825456          # after this release
 uv run python scripts/recommend.py --after 2825456 --top 5
+uv run python scripts/recommend.py                          # by the history alone
+uv run python scripts/recommend.py --seed 2026-08-10        # a given evening's shuffle
 ```
 
-Each row says whether the date is a play the history saw or only the earliest
-the record could have been played, which on a young history is most of them.
+Each row shows the record, the day it last played, how alike it is to the one
+named by `--after`, its rating, how well it fits the hour, the tags it shares,
+and whether it was suggested lately. A last-played day prefixed with `<` is the
+earliest the record could have been played rather than a play the history
+recorded. On a young history that is most of them.
+
+`--config`, `--collection` and `--history` point the script at another install,
+another collection cache, or another history directory.
+
+## Appendix: in the code
+
+- `now_spinning/recommend.py`: `rank`, the pure ranking over releases and a
+  history. `Seen`, `Unseen` and `Undated` are the ways a record's last play is
+  known. Tag weights are inverse document frequency, `log(1 + total / count)`.
+- `now_spinning/notify/recommender.py`: `HistoryRecommender` runs the ranking on
+  a thread, converts the instant to the listener's clock for the shuffle's day
+  and the hour, writes the `suggestion` history line and journals the result
+  with what decided it.
+- `now_spinning/notify/endings.py`: `EndingEnricher` attaches the suggestion to
+  a settled `RecordEnded`, and swallows a recommender that raised.
+- `now_spinning/history/suggestions.py` and `reader.py`: the `suggestion` line
+  and `History.last_suggested`, which the repeat window reads.
+- `now_spinning/config.py`: `RecommendConfig`, and the validator that refuses
+  `[recommend]` without `[history]`.
+- `now_spinning/playback.py`: `SuggestedRelease`, what a sink receives.
+- Journal entry kinds: `recommend.suggested`, `recommend.nothing`.
+- Tests: `tests/test_recommend.py`, `tests/notify/test_recommender.py`.

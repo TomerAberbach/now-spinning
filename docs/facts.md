@@ -1,154 +1,235 @@
 # What a side ends with
 
-When a side ends, Now Spinning says one thing about the record: where a song
-turns up again, how the side ahead compares, where the record was pressed, how
-often it has gone on.
+When a side ends, Now Spinning tells you one thing about the record: where a
+track turns up again, how the side ahead compares, where the record was pressed,
+how often it has gone on. The sentence is a **fact**. Every place a side ending
+is shown receives it: the [e-ink panel](eink.md) shows it under the last track,
+and the [webhook](webhook.md) includes it. A side ends as
+[the playhead](playhead.md) determines.
 
-Turn it on with `[facts] enabled` in `config.toml`. It ranks against the
-collection, so it needs one. The shapes that read the listening history need
-`[history] enabled` as well, and the rest work without it.
+Turn it on with `[facts] enabled`. Facts rank the record against the collection,
+so a collection is required. The shapes that read the
+[listening history](history.md) need `[history] enabled` as well.
 
-| Setting     | Default | What it does                                     |
-| ----------- | ------- | ------------------------------------------------ |
-| `enabled`   | `false` | Say something when a side ends                   |
-| `latitude`  | unset   | Where the turntable is, for "12 miles from here" |
-| `longitude` | unset   | The same                                         |
+## When a fact is told
 
-## When it fires
+A fact is told at the end of every side, the last side of the record included. A
+side ends when the run-out, the silence at the end of the side, is heard or the
+record ends. Lifting the needle mid-side ends no side, so no fact is told.
 
-At the end of every side, not the end of every record. That is the opposite of
-[what to play next](./recommend.md), and on purpose: the side ahead is most of
-what there is to say, and only a side that will be flipped has one.
+A record in doubt gets no fact. One recording pressed on two records in the
+collection leaves the playhead holding both until a track only one of them has
+settles it. A side that ends before then is named for the likelier record, and a
+fact about it could be about a record that did not play.
 
-The fact rides on the `playback_ended` event, so every sink receives it: the
-e-ink panel draws it under `LAST` and `NEXT?`, and the webhook includes it as
-`fact` (see [webhook.md](./webhook.md)).
+```mermaid
+flowchart TD
+    E[A side or record ends] --> S{Settled on one record?}
+    S -- no --> N[No fact]
+    S -- yes --> R{Is the record in the collection?}
+    R -- no --> N
+    R -- yes --> F[Every shape is asked, the ranking picks one]
+    F --> T{Any shape applied?}
+    T -- no --> N
+    T -- yes --> Told[The fact is told and written to the history]
+```
 
-## What it will not say
+## What a fact refuses to say
 
-**Nothing the sleeve says.** A listener holding the record can read the label,
-the catalogue number and the year off it while they flip. Saying those back
-tells them what they are looking at. The year a reissue was *recorded* is not on
-the sleeve, and neither is the plant that pressed it, so those are said.
+**Nothing the sleeve says.** A listener flipping the record can read the label,
+the catalogue number and the year off it. The year a reissue was recorded and
+the plant that pressed it are not on the sleeve, so those are told.
 
-**Nothing they just heard.** A side that has finished playing needs no summary.
-What remains is what hearing it could not tell them: where the side stands
-against the collection, and who is on it that the sleeve leaves out.
+**Nothing they just heard.** What remains after a side is what hearing it could
+not tell them: where the side stands against the collection, and who is on it
+that the sleeve leaves out.
 
 **Nothing about the time before the history began.** A record with no listen in
-the history was not played for the first time tonight. It was played at some
-unknown moment before anything was watching, and nothing can tell those apart.
-So no fact says *never*, *ever*, *first* or *yet*, and every count and gap names
-the window it was measured over: "Played nine times since March 2024", not
-"Played nine times". The window is named no wider than it was watched, so a
-history younger than a month names the day it began rather than the month, which
-would claim the weeks before it.
-
-A gap is measured from the last play the history holds to the moment the side
-ended. The play in progress is written after the fact is chosen, and the sides
-of it already played tonight are cut, so the last play in the history is the one
-before tonight's. A milestone counts the side that just ended for the same
-reason.
-
-**Nothing about a record in doubt.** One recording pressed on two records in the
-collection leaves the playhead holding both until a track only one of them has
-settles it. A side that ends before that is a side of the likelier one, and a
-fact about it would be about a record that may not have played, so no fact is
-offered and nothing is suggested to follow it.
+the history was played at some unknown moment before anything was watching, or
+not at all. Nothing distinguishes those, so no fact says "never", "ever",
+"first" or "yet", and every count and gap states the window it was measured
+over: "Played 9 times since March 2024". A history younger than a month states
+the day it began rather than the month, because a month name claims the weeks
+before it.
 
 **No verdict on a measurement.** A fact states what was measured. A threshold
 written into a sentence would be wrong for every record it was not tuned on.
 
-## The groups
+## The groups and their shapes
 
-A fact belongs to one group, by what it is about. The group is what the ranking
-rotates over.
+A **shape** is one kind of sentence, with a condition for when it applies. Each
+shape belongs to one **group**, by what it is about. The ranking rotates over
+the groups.
 
-| Group        | About                                          | Example                                      |
-| ------------ | ---------------------------------------------- | -------------------------------------------- |
-| `played`     | The side that just played                      | `"Caravan" is also on Ellington's "Indigos"` |
-| `ahead`      | The side still to come                         | `"Wasted Time" comes back on side B`         |
-| `record`     | The record itself, where and when it was made  | `Recorded in 1956, pressed in 2023`          |
-| `collection` | This record against the rest of the collection | `The only Modal record on the shelf`         |
-| `history`    | What the listening history has watched         | `Played nine times since March 2024`         |
+The shapes that compare the record to the rest of the collection apply only once
+the collection holds at least 20 records, because "the longest side on the
+shelf" means little among five.
 
-## What decides which one
+### `played`: the side that just played
 
-**A shape already said about this record** goes behind everything else, for six
-months. The same sentence twice about the same record reads as a panel that has
-run out of things to say.
+| Shape                | Example                                                                        |
+| -------------------- | ------------------------------------------------------------------------------ |
+| `longest_side`       | You just heard the longest side on the shelf                                   |
+| `longest_track`      | "Sister Ray" is the longest track on the shelf, at 17:28                       |
+| `shared_title`       | "Caravan" is also on Duke Ellington's "Indigos"                                |
+| `one_writer`         | Joni Mitchell wrote every track on that side                                   |
+| `side_scoped_player` | Chet Baker played on that side alone                                           |
+| `uncredited`         | Paul McCartney plays drums on "Back In The U.S.S.R.", uncredited on the sleeve |
 
-**Then the group used least recently.** Ordered by when it was last used rather
-than by how often, so a group that fired twice a year ago does not stay buried
-under one that fired last night. Without this the side just played goes
-unmentioned for weeks while the rarest shape, wherever it happens to live, wins
-every time.
+A shared title is claimed only for a distinctive one: a title shorter than six
+letters, or a generic one such as "Intro" or "Theme", collides by chance. One
+writer is claimed only when every track on the side credits the same single
+writer. A side written by a partnership names nobody, because naming one of them
+credits the wrong half.
 
-**Then the rarest shape.** How few records a shape can speak about is most of
-what makes a fact feel like one: a sentence true of half the collection reads as
-filler however well it is written, and one true of two records reads as a
-discovery.
+### `ahead`: the side still to come
 
-Both of the first two need to know what was already said, so a fact leaves a
-line in the history the way a suggestion does. What was said is read back as
-`ToldFacts` and handed to `rank` beside the `FactContext`, because only the
-ranking reads it. An install with no history ranks on rarity alone and repeats
-itself.
+The side ahead is the next one in tracklist order, which in a set of two records
+may be on the other record.
+
+| Shape                | Example                                                   |
+| -------------------- | --------------------------------------------------------- |
+| `side_gone_cold`     | Side B has not come round since March 2025                |
+| `side_imbalance`     | Side A has gone on 6 times to side B's 2 since March 2024 |
+| `reprise_ahead`      | "Wasted Time" comes back on side D                        |
+| `guest_ahead`        | Ry Cooder turns up on side B                              |
+| `long_track_ahead`   | Side B holds the longest track on the record, at 11:03    |
+| `side_shape_ahead`   | Side B runs 4:10 longer                                   |
+| `shared_title_ahead` | "So What" is on side B and on Miles Davis' "Kind Of Blue" |
+
+### `record`: where and when it was made
+
+| Shape                   | Example                                                   |
+| ----------------------- | --------------------------------------------------------- |
+| `recorded_then_pressed` | Recorded in 1959, pressed in 2021                         |
+| `plant_distance`        | Pressed at Pallas, 412 miles from here                    |
+| `studio_distance`       | Recorded at Van Gelder Studio, 3451 miles from here       |
+| `plant`                 | Pressed at Pallas                                         |
+| `studio`                | Recorded at Van Gelder Studio                             |
+| `same_plant`            | Pressed at the same plant as Nina Simone's "Pastel Blues" |
+| `same_studio`           | Recorded where John Coltrane's "Blue Train" was           |
+
+A plant or studio is named only when the release credits exactly one. The
+distance shapes need `latitude` and `longitude`.
+
+### `collection`: this record against the rest
+
+| Shape              | Example                                                  |
+| ------------------ | -------------------------------------------------------- |
+| `style_isolate`    | The only Bossa Nova record on the shelf                  |
+| `oldest`           | The oldest recording on the shelf, by 4 years            |
+| `artist_depth`     | One of 5 Bill Evans records on this shelf                |
+| `arrived_together` | Arrived the same week as Chet Baker's "Chet Baker Sings" |
+
+The oldest recording is claimed only with a margin of at least two years,
+because a year apart is two records from the same era.
+
+### `history`: what the listening history has watched
+
+| Shape                | Example                                                     |
+| -------------------- | ----------------------------------------------------------- |
+| `play_count`         | Played 9 times since March 2024                             |
+| `return_after_a_gap` | Back on after 5 months; last played April 2025              |
+| `longest_gap`        | The longest this has sat unplayed since March 2024          |
+| `time_of_day`        | 4 of its 5 plays since March 2024 started after noon        |
+| `most_played`        | Your most played record since March 2024                    |
+| `milestone`          | The 50th side since March 2024                              |
+| `tenure`             | On the shelf since June 2019. Played twice since March 2024 |
+
+A **play** is the record put on, however many of its sides went on within an
+hour of each other. The same record put on again after dinner is a second play.
+A time of day is read on the clock in the room.
+
+The sides of this record already played tonight are cut before a history shape
+counts, so a count states what happened before tonight rather than what the
+listener just heard. A gap is measured from the last play before tonight to the
+moment the side ended.
+
+## What decides which fact
+
+Every shape is asked, and the ones that apply are ranked. The first wins.
+
+1. **A shape already told about this record goes behind everything else** for
+   180 days. The same sentence twice about the same record reads as a panel that
+   has run out of things to say.
+2. **The group used least recently comes first.** Groups are ordered by when
+   each was last used rather than by how often, so a group that fired twice a
+   year ago is not buried under one that fired last night. A group never used
+   comes before every group that has been.
+3. **The rarest shape comes first.** Each shape declares a **rarity**: how few
+   side endings in a collection it applies to, from 0 to 1. A sentence true of
+   half the collection reads as filler, and one true of two records reads as a
+   discovery.
+
+The first two steps read what was told before, so a fact leaves a `fact` line in
+the history beside the listens. An install without the history ranks on rarity
+alone and repeats itself.
 
 ## Distances
 
-`Pressed at Record Industry, 12 miles from here` needs two things Discogs does
-not give directly. The release names the plant, the plant has a page with a
-street address on it, and that address becomes a point through
-[Nominatim](https://nominatim.org). The page is fetched under the same token and
-pacing as a collection fetch, because Discogs counts it against the same cap.
-Both answers are kept in the cache directory forever, because a pressing plant
-does not move.
+"Pressed at Pallas, 412 miles from here" needs two things the release lacks. The
+release credits the plant, the plant's Discogs page contains a street address,
+and that address is turned into a point through
+[Nominatim](https://nominatim.org). The point is kept in the cache directory. A
+pressing plant does not move, so a company is looked up once in the life of an
+install.
 
-A country is not enough for this. The centroid of the US is in Kansas and
-nothing was pressed there, so a distance is only ever measured to a real
-address.
+```mermaid
+flowchart TD
+    C[A plant or studio the release credits] --> K{In the place cache?}
+    K -- placed --> M[Distance in miles]
+    K -- unplaceable --> P[The sentence without a distance]
+    K -- not yet asked --> L[Fetch the address, geocode it]
+    L -- a point --> M
+    L -- no address, nothing geocoded --> U[Remembered as unplaceable] --> P
+    L -- lookup failed --> R[Left unasked, tried again next time] --> P
+```
 
-Everything here fails closed. A plant with no address, a geocoder that answers
-nothing, a `latitude` nobody set: each leaves `Pressed at Record Industry`,
-which is the sentence that would have been said anyway. A lookup that raised, a
-Discogs or a geocoder that could not be reached, leaves the same sentence and
-the company unasked, so it is looked up again at the next side ending instead of
-being remembered as unplaceable. A location left unset is a distance nobody can
-measure rather than a feature nobody turned on, which is why it is a plain
-setting and not an `enabled` flag.
+Everything here fails closed. A plant with no address, a
+[geocoder](https://en.wikipedia.org/wiki/Address_geocoding) that answers
+nothing, or no location configured leaves "Pressed at Pallas", the sentence that
+would have been told anyway.
 
 ## Checking it without a turntable
 
-Every shape is a pure function of the record, the side that ended, the
-collection and the history, so what a side would say can be asked offline:
+Every shape is a function of the record, the side that ended, the collection and
+the history, so what a side would say can be asked offline from the collection
+cache and the history directory of an install:
 
 ```bash
-uv run python scripts/facts.py --all             # every record, every side
-uv run python scripts/facts.py --release 13310956
-uv run python scripts/facts.py --rates           # how often each shape can speak
+uv run python scripts/facts.py                    # the first five records
+uv run python scripts/facts.py --all              # every record, every side
+uv run python scripts/facts.py --release 13310956 # one record
+uv run python scripts/facts.py --rates            # how often each shape applies
 ```
 
-`--rates` is what the `rarity` each shape declares comes from. Re-run it when
-the catalog changes or the collection grows, and move the numbers to match.
+Each side prints its top three facts with the shape that made each. `--top`
+changes how many. `--rates` reports, for every shape, how many side endings it
+applies to, and what rarity that suggests beside the rarity the shape declares.
+`--config`, `--collection` and `--history` point the script at another install,
+another collection cache, or another history directory.
 
-## Adding a shape
+## Appendix: in the code
 
-A shape is defined in the module for its group under `now_spinning/facts/`, and
-is a function from a `FactContext` to a sentence or to `None`. Add it to that
-module's `SHAPES` with the group it belongs to and a rarity from `--rates`.
-
-A `FactContext` is the record, the side that ended and the collection, plus
-`geography` (where the companies the record names are, and where the turntable
-is, or `None` where no location is configured) and what the history has watched:
-`plays` (what the history saw of each record, by release id), `began_at` (when
-it started watching), `now` (when the side ended, which the play still going,
-the gap just closed and the window's width are measured against) and `zone` (the
-clock in the room, for a shape that says "after noon"). A shape reads only
-those, and never a history or a file, so `scripts/facts.py` can build one from a
-collection cache and a history directory.
-
-Two rules. Its "fires when" has to be checkable, so a fact that would be false
-is never built rather than being built and filtered. And it has to fit two
-wrapped lines on the panel with at most one number in it, because a sentence
-that elides is worse than the shorter one it displaced.
+- `now_spinning/facts/`: the shapes and the ranking (`__init__.py`), the context
+  a shape reads (`fact.py`), one module per group (`played.py`, `ahead.py`,
+  `record.py`, `collection.py`, `history.py`) and the title comparison
+  (`titles.py`). A shape is a function from a `FactContext` to a sentence or
+  `None`, listed in its module's `SHAPES` with its group and a rarity from
+  `scripts/facts.py --rates`. A shape that would be false is never built rather
+  than built and filtered, and its sentence must fit two wrapped lines on the
+  panel with at most one number in it.
+- `now_spinning/notify/fact_finder.py`: `CollectionFactFinder` builds the
+  context from the collection and the history and runs the ranking on a thread.
+  `PlaceLocator` looks companies up and keeps `PlaceCache`.
+- `now_spinning/notify/endings.py`: `EndingEnricher` attaches the fact to a
+  settled `SideEnded` or `RecordEnded`, and swallows a finder that raised.
+- `now_spinning/collection/places.py` and `geocode.py`: `Place`, `Geography`,
+  the haversine distance, the place cache (`places.json` in the cache directory)
+  and `NominatimGeocoder`.
+- `now_spinning/history/facts.py` and `reader.py`: the `fact` history line and
+  `ToldFacts`, what the ranking reads back.
+- `now_spinning/config.py`: `FactsConfig`.
+- Journal entry kinds: `facts.told`, `facts.nothing`, `facts.place_unresolved`,
+  `facts.place_lookup_failed`.
+- Tests: `tests/facts/`, `tests/notify/test_fact_finder.py`.

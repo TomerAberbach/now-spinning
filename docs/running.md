@@ -1,0 +1,165 @@
+# Running
+
+A process is one invocation of `now-spinning`, from start to exit.
+
+## The config directory
+
+The directory holding `config.toml` is the whole of the install. Every relative
+path in the config is resolved against that directory, and the secrets are read
+from the `.env` beside it. The working directory is never read, so a process
+started from anywhere with `--config` writes the same files.
+
+```
+now-spinning/
+  config.toml      # every setting, with a comment on each
+  .env             # the secrets alone
+  cache/           # the collection, observed durations, works and places
+  journals/        # the journals: one account of each record played
+  history/         # the history: a line per track played, a file per month
+```
+
+`now-spinning init` writes `config.toml` and `.env` from templates and skips a
+file that exists. The config lists every setting, so it is the reference for
+defaults. A section's `enabled` turns its optional feature on and defaults off,
+and the written config is the recommendation of what to turn on.
+
+`.env` holds the keys for the identifier, ACRCloud, the service asked what a
+clip of audio is, and for Discogs, where the collection, the releases you own,
+is read from:
+
+| Variable            | What it is                                                               |
+| ------------------- | ------------------------------------------------------------------------ |
+| `ACR_ACCESS_KEY`    | The ACRCloud project's access key                                        |
+| `ACR_ACCESS_SECRET` | The ACRCloud project's secret key                                        |
+| `ACR_HOST`          | The project's region host. Defaults to `identify-us-west-2.acrcloud.com` |
+| `DISCOGS_TOKEN`     | A Discogs personal access token                                          |
+
+## The sections
+
+`config.toml` follows the signal's path.
+
+| Section         | What it controls                                                                                                                                 | Document                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| `cache_dir`     | Where every cache is kept                                                                                                                        | [collection.md](collection.md)         |
+| `[audio]`       | The input device, [sample rate](<https://en.wikipedia.org/wiki/Sampling_(signal_processing)>), block length, and the clip sent to the identifier | [audio-signal.md](audio-signal.md)     |
+| `[turntable]`   | The level bounds and the durations that conclude each state                                                                                      | [turntable.md](turntable.md)           |
+| `[identify]`    | The confidence bars, attempts and overrun that decide when to identify                                                                           | [identification.md](identification.md) |
+| `[discogs]`     | Whose collections to merge, how often to fetch, and how close a title must match                                                                 | [collection.md](collection.md)         |
+| `[musicbrainz]` | Learning each track's work, the composition it records, and learning durations (optional)                                                        | [collection.md](collection.md)         |
+| `[webhook]`     | Posting every playback event (a playback or track starting or ending) to a URL (optional)                                                        | [webhook.md](webhook.md)               |
+| `[eink]`        | The panel, its driver, rotation and refresh rate (optional)                                                                                      | [eink.md](eink.md)                     |
+| `[history]`     | The listening history, a line per track played (optional)                                                                                        | [history.md](history.md)               |
+| `[recommend]`   | Suggesting what to play next when a record ends (optional, needs the history)                                                                    | [recommend.md](recommend.md)           |
+| `[facts]`       | A fact about the record when a side ends, and where the turntable is (optional)                                                                  | [facts.md](facts.md)                   |
+| `[journal]`     | The journal files, how many to keep, and the level trace                                                                                         | [journal.md](journal.md)               |
+
+The process validates the config on load, so on a contradiction such as a
+webhook enabled without a URL it refuses to start rather than misbehaving.
+
+## The command line
+
+```
+now-spinning [-c PATH] [-v] [--replay PATH [--loop] | --wav PATH]
+now-spinning [-c PATH] [-v] init
+now-spinning [-c PATH] [-v] service-unit
+now-spinning [-c PATH] [-v] durations-report
+```
+
+The default mode is a run: a process over a live or replayed audio source. The
+subcommands do one thing and exit.
+
+| Flag or command       | What it does                                                                                                                                    |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c`, `--config PATH` | The config file. Defaults to `config.toml` in the working directory                                                                             |
+| `-v`, `--verbose`     | Show debug-level journal entries on the terminal, including the level trace. The files are unaffected                                           |
+| `--replay PATH`       | Replay a recorded [WAV](https://en.wikipedia.org/wiki/WAV) through the full pipeline instead of reading the audio device                        |
+| `--loop`              | Repeat the replayed WAV. Only with `--replay`                                                                                                   |
+| `--wav PATH`          | Save the audio device's blocks to a 16-bit WAV, for a later `--replay`. Only with a device source                                               |
+| `init`                | Write a starting `config.toml` and `.env` beside it, then print the command that runs the install                                               |
+| `service-unit`        | Print a [systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install, filled in from where it is run. Fails when the config is missing |
+| `durations-report`    | Print the observed track durations that are missing from or contradict Discogs. See [durations.md](durations.md)                                |
+
+`-c` and `-v` may come before or after a subcommand. A run flag given with a
+subcommand is an error.
+
+A replay runs the same process as a live run: it fetches the collection, calls
+the identifier, posts to the webhook, refreshes the panel and writes the
+history. Only the audio source differs, and a WAV that ends stops the process.
+The journal is on the time base, so a replay's journal lines up with the live
+run's.
+
+## What a run does
+
+1. Loads the config and opens the journal, when `[journal] enabled` is on.
+2. Fetches the collection. On a cold cache this pages the whole Discogs
+   collection, a request per release, and can take minutes.
+3. Builds the identifier, the event sinks (the webhook, the panel and the
+   history) and the audio source.
+4. Reports readiness and runs the loop: one block of audio every
+   `[audio] block_ms`, measured, classified, and passed up through the
+   turntable, which reads the audio as states such as idle and playing, to the
+   album session, which tracks the record and track playing.
+
+| Exit             | When                                                     |
+| ---------------- | -------------------------------------------------------- |
+| 0                | A requested stop                                         |
+| 1                | The audio device stops delivering audio for five seconds |
+| With a traceback | A crash                                                  |
+
+## Signals
+
+| Signal              | What happens                                                                                                                      |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `SIGINT`, `SIGTERM` | The process stops. The loop ends, the last events reach the webhook, the panel and the history, and the journal ends              |
+| `SIGHUP`            | The collection is fetched again in full. Use it after editing a release on Discogs, because only a full fetch pulls edits through |
+
+A stop is journaled with the signal that caused it. `Ctrl+C` in the foreground
+sends `SIGINT`, and `systemctl stop` sends `SIGTERM`. Stopping takes some
+seconds with an [e-ink](https://en.wikipedia.org/wiki/Electronic_paper) panel,
+because the panel is blanked on the way out.
+
+## As a service
+
+`now-spinning service-unit` prints a systemd unit with the user, the absolute
+path of the executable, the install directory and the config path filled in from
+the install it is run from. The unit:
+
+- **Waits for the network and a time sync** before starting, because every event
+  is stamped with the wall clock and a Pi lacks a battery-backed clock.
+- **Is a notify service.** The process reports readiness once the collection is
+  fetched and the loop is about to start. Startup is allowed 60 seconds, and the
+  process extends that deadline for as long as the fetch runs, so a large
+  collection on a cold cache is not killed for taking long.
+- **Has a 60-second [watchdog](https://en.wikipedia.org/wiki/Watchdog_timer).**
+  The process pings systemd from the loop, after a block it measured, four times
+  per deadline, so a ping proves the loop is turning. A loop that stops turning
+  without exiting, such as a wedged driver call, is restarted.
+- **Restarts always**, five seconds after an exit, with no limit on how often. A
+  device left unplugged for a week must still come back when plugged in.
+- **Caps memory at 512 MB** as a backstop.
+- **Sets the working directory** to the install directory, because the
+  [GPIO](https://en.wikipedia.org/wiki/General-purpose_input/output) library
+  creates a file under a relative name, and without a writable directory the
+  panel comes up disabled.
+
+Secrets are read from `.env`, so the unit holds none. Follow the service's
+output with `journalctl -u now-spinning -f`. Every line it shows is a
+[journal](journal.md) entry.
+
+## Appendix: in the code
+
+- `now_spinning/__main__.py`: the entry point, the signal handlers, and the
+  order things are built and torn down in
+- `now_spinning/args.py`: the command line
+- `now_spinning/config.py`: the sections, their defaults and validators, and the
+  rooting of relative paths at the config directory
+- `now_spinning/install.py`: `init` and `service-unit`
+- `now_spinning/service.py`: readiness, the watchdog pings (four per deadline),
+  the start-deadline extension, the `STOPPING=1` notification, and the
+  unset-clock warning
+- `now_spinning/process.py`: the loop and the stop request
+- `now_spinning/audio/device.py` and `now_spinning/audio/wav.py`: the live and
+  replayed sources, and the stall that exits with 1
+- `now_spinning/templates/`: `config.toml`, `env` and `now-spinning.service`
+- `tests/test_args.py`, `tests/test_config.py`, `tests/test_install.py`,
+  `tests/test_main.py`, `tests/test_service.py`

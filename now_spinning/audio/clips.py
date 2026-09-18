@@ -15,18 +15,26 @@ from .source import AudioSource
 
 @dataclass(frozen=True)
 class ClipMeasurement:
-    """``rms_dbfs`` and ``peak_dbfs`` are of the clip as sent: everything above
-    the filter's cutoff removed and everything below 300 Hz kept, so neither
-    compares with the level trace. ``antialias_loss_db`` and
-    ``above_cutoff_db`` are None where no filter ran."""
-
+    # The sample rate of the clip as sent, in Hz.
     rate: int
+    # The clip's length in mono samples at `rate`.
     samples: int
+    # The level of the source's loudest channel minus its quietest, before the
+    # downmix. 0 for a mono source.
     channel_imbalance_db: float
+    # The RMS level of the clip as sent, with everything above the anti-alias
+    # filter's cutoff removed and everything below 300 Hz kept, so its band
+    # differs from the level trace's.
     rms_dbfs: float
+    # The peak level, over the same signal as `rms_dbfs`.
     peak_dbfs: float
+    # Samples the resampling pushed past int16 full scale, clamped to it.
     clamped: int
+    # The level the anti-alias filter removed, relative to the unfiltered
+    # signal. None where no filter ran or the signal was at or below one LSB.
     antialias_loss_db: float | None
+    # The level above the filter's cutoff, relative to the unfiltered signal.
+    # None under the same conditions as `antialias_loss_db`.
     above_cutoff_db: float | None
 
 
@@ -36,7 +44,10 @@ class Clip:
     measurement: ClipMeasurement
 
 
-# Fingerprinting works from low-rate audio, and the clip goes over the network.
+# The identifier's fingerprinting library takes 8 kHz mono audio, so a higher rate
+# or a second channel adds nothing a fingerprint uses. At 8 kHz mono a 20 s clip
+# is 320 KB, where the source's 44.1 kHz stereo would be 3.5 MB. Resampling costs
+# tens of milliseconds.
 _FINGERPRINT_SAMPLERATE = 8_000
 
 
@@ -65,7 +76,7 @@ def downmix_mono(pcm: NDArray[Any]) -> Pcm:
 @dataclass(frozen=True)
 class _Filtering:
     """``loss_db`` is the level the filter removed and ``above_cutoff_db`` the
-    level that sat above its cutoff, both relative to the unfiltered signal."""
+    level above its cutoff, both relative to the unfiltered signal."""
 
     loss_db: float
     above_cutoff_db: float
@@ -94,7 +105,8 @@ def _resample(pcm: NDArray[Any], src_rate: int, dst_rate: int) -> tuple[Pcm, _Sh
         signal = filtered
     src_idx = np.linspace(0, src_len - 1, dst_len)
     resampled = np.interp(src_idx, np.arange(src_len), signal)
-    # Half an LSB past full scale would have rounded to it anyway.
+    # A sample within half an LSB past full scale rounds to full scale without
+    # the clip, so it isn't counted.
     clamped = int(
         np.count_nonzero(
             (resampled < _INT16_MIN - 0.5) | (resampled > _INT16_MAX + 0.5)
@@ -112,9 +124,9 @@ def lowpass(
     taps = np.arange(_ANTIALIAS_TAPS) - (_ANTIALIAS_TAPS - 1) / 2
     kernel = np.sinc(2 * cutoff_hz / sample_rate * taps) * np.hamming(_ANTIALIAS_TAPS)
     kernel /= kernel.sum()
-    # Not mode="same": that returns the longer input, so a clip shorter than
-    # the kernel would come back longer than it went in. The cast is for
-    # numpy's stubs, which widen the result to complex.
+    # Not mode="same", which returns the length of the longer input and so
+    # lengthens a clip shorter than the kernel. The cast narrows the result,
+    # which numpy's stubs widen to complex.
     filtered = cast(
         "NDArray[np.float64]", np.convolve(mono.astype(np.float64), kernel, mode="full")
     )
@@ -124,16 +136,17 @@ def lowpass(
 
 _ANTIALIAS_TAPS = 301
 
-# The cutoff sits under the destination Nyquist to give the filter a transition
-# band, and the taps make that band narrow enough for the stopband to begin
-# before Nyquist.
+# The cutoff is below the destination Nyquist to leave the filter a transition
+# band. The taps make that band narrow enough for the stopband to begin before
+# Nyquist.
 _ANTIALIAS_CUTOFF_FRACTION = 0.42
 
 
 def _filtering(
     signal: NDArray[np.float64], filtered: NDArray[np.float64]
 ) -> _Filtering | None:
-    """None for a silent signal, which has no level to be relative to."""
+    """None for a signal at or below one LSB, which has no level to measure
+    against."""
     whole = _rms_dbfs(signal)
     if whole <= _QUIETEST_DBFS:
         return None
@@ -204,8 +217,8 @@ def _dbfs(amplitude: float) -> float:
     return max(_QUIETEST_DBFS, dbfs(amplitude))
 
 
-# One LSB, the quietest level int16 represents. Reported instead of negative
-# infinity, which no JSON reader takes.
+# One LSB, the quietest level int16 represents. A measurement reports it in place
+# of negative infinity, which JSON lacks.
 _QUIETEST_DBFS = -90.3
 
 

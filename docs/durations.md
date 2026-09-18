@@ -1,0 +1,168 @@
+# Track durations
+
+A track's duration is what lets [the playhead](playhead.md), the tracked
+position within the side, follow a side between identifications: it sets when
+the track should end, so silence near that moment is a gap before the next track
+and silence well before it is a rest inside the track. Discogs lists a duration
+for many tracks and none for many others. Durations fill the progress bar on
+[the panel](eink.md), and the caches and the MusicBrainz learning pass are in
+[the collection](collection.md).
+
+## Kinds of duration
+
+A track takes the first kind it has, in this order:
+
+| Kind      | What it is                                                                                                  | Taken when                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Published | The duration Discogs lists on the tracklist                                                                 | Discogs lists one                                              |
+| Observed  | One the process measured on this pressing, from one identified track start to the next, and kept in a cache | Discogs lists none                                             |
+| Seeded    | The identification's own length, adopted for the rest of that playback                                      | Discogs lists none and nothing was observed                    |
+| Learned   | One MusicBrainz lists for another pressing of the same album                                                | The track has none of the others, with `[musicbrainz] enabled` |
+
+A seeded length is never adopted where the identification was a medley and the
+track one of its parts, because the medley is a longer recording than the track.
+
+## What a duration proves
+
+Every kind of duration arms the timing model: the playhead uses it to judge a
+gap, to expect the side's end, and to fill the progress bar. Only a published or
+observed duration proves where the track ends, because a seeded or learned
+duration may be another edit's.
+
+| Duration  | Arms the timing model | Proves the track's end |
+| --------- | --------------------- | ---------------------- |
+| Published | yes                   | yes                    |
+| Observed  | yes                   | yes                    |
+| Seeded    | yes                   | no                     |
+| Learned   | yes                   | no                     |
+
+An observed duration is laid over the tracklist before matching and tracking
+run, so the playhead treats it as a published one. When music resumes after a
+gap near the end of a track with a seeded or learned duration, the identifier
+arbitrates instead of the playhead advancing onto the next track.
+
+## Observing a duration
+
+A track span is one track's timed playback, from the moment its start was pinned
+to the moment the next track's start was. A span that closes cleanly becomes an
+observed duration.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: a track starts
+    Open --> Open: re-identified on the same track
+    Open --> Observed: the next track starts, cleanly
+    Open --> Discarded: playback ends, or a condition fails
+    Observed --> [*]
+    Discarded --> [*]
+```
+
+A span opens when a track starts, whether an identification seeded it or the
+playhead advanced onto it locally, and closes when the track after it starts.
+Only a span that meets every condition is observed. Each failed condition is
+journaled with its reason.
+
+- A [fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) pinned the
+  span's start. A start the playhead placed by counting forward from an earlier
+  track proves nothing.
+- The track that started next is this track's successor on the tracklist. A span
+  that ends on some other track measured a skip.
+- Neither the start nor the end is more than ten seconds before the gap the
+  level trace shows. Such an anchor is another edit's offset.
+- The measurement is between thirty seconds and forty minutes.
+- The track is not the last of its side. The side's last track ends in the
+  run-out, and a fade into the run-out is measured short however the span
+  closes.
+
+A span is discarded whenever playback ends before the next track starts: the
+needle lifts, or the side runs out.
+
+## The observed-duration cache
+
+An observation is appended to `durations.json` under the release and the track's
+position. The cache keeps the last nine observations per track, and the duration
+used is their median, so observations of a pressing since replaced, or a Discogs
+entry since corrected, are outvoted by newer ones.
+
+The cache overlays the tracklist when the collection is loaded and again when a
+fetch replaces it, never mid-side. An observed duration fills only a track that
+Discogs lists no duration for. Where Discogs lists one, the published figure
+stands in matching and tracking, and the disagreement shows up in the report
+instead. The cache is written crash-safely, like every cache.
+
+## Learned durations
+
+With `[musicbrainz] enabled`, the learning pass also looks for a release whose
+tracklist lists no duration for some track. It searches MusicBrainz for a
+pressing of the same album, by the album's title and its first credited artist,
+and takes one that lists the same number of tracks with every title agreeing in
+order. Vinyl pressings are tried first, because a vinyl edit runs shorter than a
+CD's.
+
+A learned duration fills a track with neither a published nor an observed
+duration. The last track of each side is never learned, for the same reason it
+is never observed. What was learned, or the reason nothing was, is journaled and
+kept for `[musicbrainz] cache_ttl_days` before it is looked up again.
+
+## The durations report
+
+```bash
+uv run now-spinning durations-report
+```
+
+The report lists every track whose observed duration disagrees with Discogs,
+grouped by release:
+
+```
+Miles Davis — Kind Of Blue (2825456)
+  A1   So What                          observed   9:22  Discogs   9:04  mismatch
+  A2   Freddie Freeloader               observed   9:46  Discogs      —  missing on Discogs
+1 release(s), 2 track(s) to fix on Discogs
+```
+
+| Row      | Condition                                                                     |
+| -------- | ----------------------------------------------------------------------------- |
+| mismatch | The observed duration differs from the published one by more than ten seconds |
+| missing  | Discogs lists no duration and the process has observed one                    |
+
+An observed span ends at the detected gap, a few seconds after the music, and
+starts on a play offset with its own noise, so a difference of ten seconds or
+less is measurement rather than an error on Discogs. A learned duration counts
+as missing, because Discogs lists none.
+
+To act on a row, edit the release on Discogs and enter the observed duration,
+then send `SIGHUP` to the running service so the correction is fetched before
+the next [TTL](https://en.wikipedia.org/wiki/Time_to_live). Once Discogs lists
+the duration, it is published and the observed figure is used only in this
+report.
+
+## Appendix: in the code
+
+- `now_spinning/analyze/duration_observer.py`, `DurationObserver`: the track
+  span, its conditions and its discard reasons. The plausibility bounds, the
+  lower bound's drop to half the published duration, and the ten-second drift
+  are constants there. A later identification of the same track re-pins the
+  start, and one that moves it by more than the drift unanchors the span for
+  good.
+- `now_spinning/analyze/playhead.py`, `DurationSource` and `TrackDuration`: the
+  kinds of duration, and `proven`, which only a tracklist duration satisfies.
+  `_Reading.of` adopts the seeded length.
+- `now_spinning/analyze/album_session.py`: opens, re-anchors, closes and
+  discards spans at seeds, local advances and playback ends.
+- `now_spinning/collection/durations.py`, `DurationCache`: the cache, the
+  median, the overlay, and `build_report` and `format_report`. The report reads
+  the collection cache, fetching first when it is older than the TTL.
+- `now_spinning/collection/live.py`: the observation is written on a thread
+  after the journal entry, and the overlay is rebuilt only when a fetch replaces
+  the list.
+- `now_spinning/collection/works.py`, `lengths_of`: learning lengths from a
+  pressing filed on MusicBrainz, at most `_MAX_PRESSINGS_FETCHED` per album per
+  pass. `Track.duration_learned` marks a learned duration.
+- `now_spinning/collection/matching.py`, `_by_duration`: a learned duration
+  ranks no reading.
+- `now_spinning/collection/__init__.py`, `durations_report`, reached from
+  `now_spinning/__main__.py` and declared in `now_spinning/args.py`.
+- Journal entry kinds: `duration.observed`, `duration.discarded`,
+  `duration.learned`, `duration.unlearned`, `duration.learn_failed`.
+- Tests: `tests/analyze/test_duration_observer.py`,
+  `tests/collection/test_durations.py`, `tests/collection/test_works.py`.

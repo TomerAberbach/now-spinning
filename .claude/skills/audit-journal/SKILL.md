@@ -67,10 +67,11 @@ narrow it.
 
 # Reading a session
 
-The `t` on every entry is seconds of audio since the process began, and it is
-the clock to reason on. A wall-clock `at` appears on dispatched events, and the
-two answer different questions: `t` is when the pipeline concluded something;
-`at` is when a sink was told.
+The `t` on every entry is seconds since the process began on the time base, a
+monotonic clock or a replay's virtual one, and it is the clock to reason on. A
+wall-clock `at` appears on dispatched events, and the two answer different
+questions: `t` is when the pipeline concluded something; `at` is when a sink was
+told.
 
 `docs/journal.md` lists every entry kind and its fields. Some contain more than
 their names suggest:
