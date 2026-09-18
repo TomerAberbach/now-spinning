@@ -50,7 +50,9 @@ def studio(context: FactContext) -> str | None:
     return None if studio_company is None else f"Recorded at {studio_company.name}"
 
 
-def _shared(context: FactContext, role: str, phrase: str) -> str | None:
+def _shared(
+    context: FactContext, role: str, phrase: str, suffix: str = ""
+) -> str | None:
     for company in context.release.made_by(role):
         others = [
             release
@@ -64,6 +66,7 @@ def _shared(context: FactContext, role: str, phrase: str) -> str | None:
             other_release = others[0]
             return (
                 f'{phrase} {possessive(other_release.artist)} "{other_release.title}"'
+                f"{suffix}"
             )
     return None
 
@@ -73,7 +76,7 @@ def same_plant(context: FactContext) -> str | None:
 
 
 def same_studio(context: FactContext) -> str | None:
-    return _shared(context, RECORDED_AT, "Recorded where")
+    return _shared(context, RECORDED_AT, "Recorded where", suffix=" was")
 
 
 SHAPES = (

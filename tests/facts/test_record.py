@@ -84,7 +84,7 @@ def test_a_studio_shared_with_one_record_counts_though_others_were_used() -> Non
 
     text = same_studio(FactContext(this_release, "A", [this_release, other_release]))
 
-    assert text == 'Recorded where Couch\'s "Gravy"'
+    assert text == 'Recorded where Couch\'s "Gravy" was'
 
 
 def test_a_record_sharing_a_plant_with_nothing_here_says_nothing() -> None:
