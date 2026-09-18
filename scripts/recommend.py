@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from install_args import add_install_arguments, read_install
 
@@ -94,7 +94,7 @@ def main() -> int:
         history,
         just_played_release=just_played_release,
         seed=args.seed,
-        now=datetime.now(UTC),
+        now=datetime.now().astimezone(),
         repeat_after=timedelta(days=config.recommend.min_repeat_interval_days),
     )
     _print(
