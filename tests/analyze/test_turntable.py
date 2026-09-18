@@ -17,7 +17,7 @@ FLOOR = -95.0
 DT = 0.1  # one block at the default block_ms
 
 MUSIC = -30.0  # above min_music_dbfs (-44)
-QUIET_MUSIC = -55.0  # deadband, above max_groove_noise_dbfs (-66)
+FAINT_MUSIC = -55.0  # deadband, above max_groove_noise_dbfs (-66)
 LEAD_IN = -68.0  # deadband, below max_groove_noise_dbfs (-66)
 SURFACE = -80.0  # at max_quiet_dbfs, above FLOOR plus noise_floor_margin_db (-89)
 SILENCE = -110.0  # below FLOOR
@@ -204,7 +204,7 @@ QUIET_MID_SIDE = [
         id="brief-deadband-dip",
     ),
     pytest.param(
-        [(MUSIC, 2.0, False), (QUIET_MUSIC, 10.0, False), (MUSIC, 2.0, False)],
+        [(MUSIC, 2.0, False), (FAINT_MUSIC, 10.0, False), (MUSIC, 2.0, False)],
         [],
         id="quiet-passage-above-the-groove-bound",
     ),
@@ -243,7 +243,7 @@ def test_quiet_tail_at_end_of_side_is_not_run_out() -> None:
         rig,
         [
             (MUSIC, 2.0, True),
-            (QUIET_MUSIC, 10.0, True),
+            (FAINT_MUSIC, 10.0, True),
             (SURFACE, 10.0, True),
         ],
     )
@@ -295,10 +295,10 @@ def test_near_track_end_short_noisy_gap_detected() -> None:
 
 def test_near_track_end_gap_is_judged_over_the_window_it_declares() -> None:
     rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.PLAYING)
-    # 0.5 s of quiet music is 5 of the 2.5 s window's 25 blocks: exactly the
+    # 0.5 s of faint music is 5 of the 2.5 s window's 25 blocks: exactly the
     # 0.2 bound, which a window one block wider would miss.
     order = drive_near_end(
-        rig, [(MUSIC, 3.0), (QUIET_MUSIC, 0.5), (LEAD_IN, 2.0), (MUSIC, 3.0)]
+        rig, [(MUSIC, 3.0), (FAINT_MUSIC, 0.5), (LEAD_IN, 2.0), (MUSIC, 3.0)]
     )
 
     assert order == [TurntableState.SILENCE, TurntableState.PLAYING]
@@ -442,7 +442,7 @@ def test_a_decrescendo_at_end_of_side_does_not_stop_the_side() -> None:
         rig,
         [
             (MUSIC, 2.0, True),
-            (QUIET_MUSIC, 8.0, True),  # as long as min_idle_silence_s
+            (FAINT_MUSIC, 8.0, True),  # as long as min_idle_silence_s
             (SILENCE, 0.2, True),
             (MUSIC, 4.0, True),
         ],
@@ -457,7 +457,7 @@ def test_a_decrescendo_that_really_ends_still_stops_the_side() -> None:
         rig,
         [
             (MUSIC, 2.0, True),
-            (QUIET_MUSIC, 8.0, True),
+            (FAINT_MUSIC, 8.0, True),
             (SILENCE, 10.0, True),
         ],
     )

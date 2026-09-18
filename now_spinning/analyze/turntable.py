@@ -74,7 +74,7 @@ _TRACK_END_MUSIC_MAX_FRACTION = 0.08
 
 # Measured: quiet passages keep at least ~0.25 of blocks above the groove-noise
 # bound, while gaps and run-out grooves, clicks included, stay at or under ~0.15.
-_QUIET_MUSIC_MAX_FRACTION = 0.2
+_AUDIBLE_MAX_FRACTION = 0.2
 
 
 class _Rejected(Enum):
@@ -248,10 +248,10 @@ class SignalTurntable(Turntable):
         self._music_clock = _MusicClock(turntable_config)
         self._gap_meter = _DensityMeter(0.0)
         self._end_gap_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
-        # Not ``_quiet_music``: its wider window still holds the music from
+        # Not ``_audible_density``: its wider window still holds the music from
         # before the collapse.
-        self._end_quiet_music_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
-        self._quiet_music_density = _RollingDensity(turntable_config.max_gap_silence_s)
+        self._end_audible_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
+        self._audible_density = _RollingDensity(turntable_config.max_gap_silence_s)
         self._rejected: _Rejected | None = None
 
     def step(
@@ -365,35 +365,34 @@ class SignalTurntable(Turntable):
                 TransitionRule.PLAYED_TOO_LONG,
                 rejected=_Rejected.MUSIC,
             )
-        self._quiet_music_density.count(classification.musicish, now)
+        self._audible_density.count(classification.audible, now)
         if near_track_end and not at_end_of_side:
             self._end_gap_density.count(classification.music, now)
-            self._end_quiet_music_density.count(classification.musicish, now)
+            self._end_audible_density.count(classification.audible, now)
             if (
                 self._end_gap_density.full(now)
                 and self._end_gap_density.fraction() <= _TRACK_END_MUSIC_MAX_FRACTION
-                and self._end_quiet_music_density.fraction()
-                <= _QUIET_MUSIC_MAX_FRACTION
+                and self._end_audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
             ):
                 return self._to(
                     TurntableState.SILENCE, now, TransitionRule.NEAR_TRACK_END_DENSITY
                 )
         else:
             self._end_gap_density.reset()
-            self._end_quiet_music_density.reset()
+            self._end_audible_density.reset()
         if classification.music:
             self._music_clock.mark_music(now)
             self._quiet_timer.reset()
             return None
         if at_end_of_side:
-            # The musicish bound holds for the true-silence exit too: a long
+            # The audible bound holds for the true-silence exit too: a long
             # decrescendo sits in the deadband, which the quiet timer counts,
             # and one dip below the floor would end the side mid-orchestra.
             quiet_elapsed = self._quiet_timer.elapsed(now)
             if (
                 quiet_elapsed >= turntable_config.min_run_out_silence_s
                 and classification.above_floor
-                and self._quiet_music_density.fraction() <= _QUIET_MUSIC_MAX_FRACTION
+                and self._audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
             ):
                 return self._to(
                     TurntableState.RUN_OUT,
@@ -403,7 +402,7 @@ class SignalTurntable(Turntable):
             if (
                 quiet_elapsed >= turntable_config.min_idle_silence_s
                 and not classification.above_floor
-                and self._quiet_music_density.fraction() <= _QUIET_MUSIC_MAX_FRACTION
+                and self._audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
             ):
                 return self._to(
                     TurntableState.STOPPED,
@@ -415,7 +414,7 @@ class SignalTurntable(Turntable):
             if (
                 self._music_clock.music_absent_for(now)
                 >= turntable_config.max_gap_silence_s
-                and self._quiet_music_density.fraction() <= _QUIET_MUSIC_MAX_FRACTION
+                and self._audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
             ):
                 return self._to(
                     TurntableState.SILENCE, now, TransitionRule.NO_MUSIC_IN_DEADBAND
@@ -539,6 +538,6 @@ class SignalTurntable(Turntable):
             self._music_clock.forget_debounce()
         self._gap_meter.restart(now)
         self._end_gap_density.reset()
-        self._end_quiet_music_density.reset()
-        self._quiet_music_density.reset()
+        self._end_audible_density.reset()
+        self._audible_density.reset()
         return _Concluded(transition, rule)

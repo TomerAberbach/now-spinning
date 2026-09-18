@@ -5,25 +5,28 @@ the "Avoid" column is banned for that concept everywhere.
 
 ## Process and audio
 
-| Term               | Definition                                                             | Avoid                        |
-| ------------------ | ---------------------------------------------------------------------- | ---------------------------- |
-| **Process**        | One invocation of the service, from start to exit                      | Session, run, boot, launch   |
-| **Run**            | The CLI's default mode: a process over a live or replayed audio source | —                            |
-| **Audio source**   | Where blocks come from: a device or a WAV file                         | Capture, input, stream       |
-| **Replay**         | Running the process over recorded input: a WAV file, or an example     | File mode, offline, simulate |
-| **Block**          | The fixed-size chunk of PCM the source delivers                        | Frame, buffer, chunk         |
-| **Time base**      | The audio's own clock `t`: seconds of audio since the process began    | Wall clock, timestamp        |
-| **Level**          | An in-band (300 Hz – 5 kHz) RMS measurement in dBFS, never broadband   | Volume, amplitude, loudness  |
-| **Noise floor**    | The adaptive estimate of the groove and room quiet level               | Baseline                     |
-| **Audio signal**   | Layer 1: the source measured, floored and classified, block by block   | Audio layer                  |
-| **Classification** | One block's verdicts: music, musicish, quiet, surface noise            | Frame classification         |
-| **Music**          | A block loud enough to call music                                      | —                            |
-| **Musicish**       | A block louder than plausible groove noise                             | Music-like                   |
-| **Quiet**          | One block at or below the quiet bound: a property of a moment          | Silence (for a block)        |
-| **Surface noise**  | A quiet block above the noise floor: the needle is down                | Above-floor                  |
-| **Silence**        | Quiet sustained past a debounce: the state, and the stretch it lasts   | Quiet (for a stretch)        |
-| **True silence**   | Silence with no surface noise: the needle lifted or the platter still  | Dead air                     |
-| **Clip**           | The PCM excerpt sent for identification                                | Sample, snippet              |
+| Term               | Definition                                                                                 | Avoid                        |
+| ------------------ | ------------------------------------------------------------------------------------------ | ---------------------------- |
+| **Process**        | One invocation of the service, from start to exit                                          | Session, run, boot, launch   |
+| **Run**            | The CLI's default mode: a process over a live or replayed audio source                     | —                            |
+| **Audio source**   | Where blocks come from: a device or a WAV file                                             | Capture, input, stream       |
+| **Replay**         | Running the process over recorded input: a WAV file, or an example                         | File mode, offline, simulate |
+| **Block**          | The fixed-size chunk of PCM the source delivers                                            | Frame, buffer, chunk         |
+| **Time base**      | The audio's own clock `t`: seconds of audio since the process began                        | Wall clock, timestamp        |
+| **Level**          | An in-band (300 Hz – 5 kHz) RMS measurement in dBFS, never broadband                       | Volume, amplitude, loudness  |
+| **Level range**    | Where a block's level falls against the bounds: quiet, groove noise, faint music, or music | Band (for a level)           |
+| **Deadband**       | The groove noise and faint music ranges, where one block proves neither a gap nor music    | —                            |
+| **Noise floor**    | The adaptive estimate of the groove and room quiet level                                   | Baseline                     |
+| **Audio signal**   | Layer 1: the source measured, floored and classified, block by block                       | Audio layer                  |
+| **Classification** | One block's verdicts: music, audible, quiet, surface noise                                 | Frame classification         |
+| **Music**          | A block loud enough to call music                                                          | —                            |
+| **Audible**        | A block louder than plausible groove noise: music, or faint music                          | Musicish, music-like         |
+| **Quiet**          | One block at or below the quiet bound: a property of a moment                              | Silence (for a block)        |
+| **Surface noise**  | A quiet block above the noise floor: the needle is down                                    | Above-floor                  |
+| **At the floor**   | A quiet block within the margin of the noise floor: the needle lifted or the platter still | —                            |
+| **Silence**        | Quiet sustained past a debounce: the state, and the stretch it lasts                       | Quiet (for a stretch)        |
+| **True silence**   | Silence with no surface noise: the needle lifted or the platter still                      | Dead air                     |
+| **Clip**           | The PCM excerpt sent for identification                                                    | Sample, snippet              |
 
 ## Turntable
 

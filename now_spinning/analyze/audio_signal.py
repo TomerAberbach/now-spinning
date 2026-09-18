@@ -3,6 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum, auto
 
 from .. import journal
 from ..audio import Pcm, frames_for
@@ -23,17 +24,50 @@ _COARSEN_QUIET_MULTIPLE = 2.0
 _DROPPED_BLOCKS_REPORT_INTERVAL_S = 60.0
 
 
+class LevelRange(Enum):
+    """Where a block's level falls against the ``[turntable]`` bounds, which the
+    config keeps ordered, so each block is in exactly one range."""
+
+    QUIET = auto()  # at or under max_quiet_dbfs
+    GROOVE_NOISE = auto()  # over quiet, under max_groove_noise_dbfs
+    FAINT_MUSIC = auto()  # at or over max_groove_noise_dbfs, under min_music_dbfs
+    MUSIC = auto()  # at or over min_music_dbfs
+
+
+@dataclass(frozen=True)
+class Floor:
+    dbfs: float
+    margin_db: float
+
+
 @dataclass(frozen=True)
 class Classification:
-    """``floor_dbfs`` is None until a floor has been learned, and ``above_floor``
-    is False until then."""
+    """``floor`` is None until a floor has been learned."""
 
-    music: bool
-    quiet: bool
-    above_floor: bool
-    musicish: bool
     level_dbfs: float
-    floor_dbfs: float | None = None
+    level_range: LevelRange
+    floor: Floor | None = None
+
+    @property
+    def music(self) -> bool:
+        return self.level_range is LevelRange.MUSIC
+
+    @property
+    def audible(self) -> bool:
+        return self.level_range in (LevelRange.FAINT_MUSIC, LevelRange.MUSIC)
+
+    @property
+    def quiet(self) -> bool:
+        return self.level_range is LevelRange.QUIET
+
+    @property
+    def above_floor(self) -> bool:
+        floor = self.floor
+        return floor is not None and self.level_dbfs > floor.dbfs + floor.margin_db
+
+    @property
+    def floor_dbfs(self) -> float | None:
+        return None if self.floor is None else self.floor.dbfs
 
     @property
     def noisy(self) -> bool:
@@ -43,14 +77,20 @@ class Classification:
 def classify(
     level_dbfs: float, floor_dbfs: float | None, turntable_config: TurntableConfig
 ) -> Classification:
+    if level_dbfs >= turntable_config.min_music_dbfs:
+        level_range = LevelRange.MUSIC
+    elif level_dbfs >= turntable_config.max_groove_noise_dbfs:
+        level_range = LevelRange.FAINT_MUSIC
+    elif level_dbfs > turntable_config.max_quiet_dbfs:
+        level_range = LevelRange.GROOVE_NOISE
+    else:
+        level_range = LevelRange.QUIET
     return Classification(
-        music=level_dbfs >= turntable_config.min_music_dbfs,
-        quiet=level_dbfs <= turntable_config.max_quiet_dbfs,
-        above_floor=floor_dbfs is not None
-        and level_dbfs > floor_dbfs + turntable_config.noise_floor_margin_db,
-        musicish=level_dbfs >= turntable_config.max_groove_noise_dbfs,
         level_dbfs=level_dbfs,
-        floor_dbfs=floor_dbfs,
+        level_range=level_range,
+        floor=None
+        if floor_dbfs is None
+        else Floor(floor_dbfs, turntable_config.noise_floor_margin_db),
     )
 
 
