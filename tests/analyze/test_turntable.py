@@ -334,6 +334,18 @@ def test_unlearned_floor_surface_noise_at_end_of_side_reads_stopped() -> None:
     assert order == [TurntableState.STOPPED]
 
 
+def test_a_long_silence_over_surface_noise_is_the_run_out_even_mid_side() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.PLAYING)
+    order = drive(rig, [(MUSIC, 0.5, False), (SURFACE, 70.0, False)])
+    assert order == [TurntableState.SILENCE, TurntableState.RUN_OUT]
+
+
+def test_a_silence_shorter_than_the_bound_stays_a_gap_mid_side() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.PLAYING)
+    order = drive(rig, [(MUSIC, 0.5, False), (SURFACE, 50.0, False)])
+    assert order == [TurntableState.SILENCE]
+
+
 def test_run_out_settles_to_idle_without_learned_floor() -> None:
     rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.RUN_OUT)
     order = drive(rig, [(SURFACE, 9.0, True)], floor=None)

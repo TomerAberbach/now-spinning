@@ -45,6 +45,7 @@ class TransitionRule(StrEnum):
     SUSTAINED_QUIET = "sustained_quiet"
     MUSIC_RESUMED = "music_resumed"
     RUN_OUT_AFTER_GAP = "run_out_after_gap"
+    RUN_OUT_AFTER_LONG_SILENCE = "run_out_after_long_silence"
     TRUE_SILENCE_AFTER_GAP = "true_silence_after_gap"
     RUN_OUT_SETTLED = "run_out_settled"
     QUIET_AFTER_STOP = "quiet_after_stop"
@@ -451,9 +452,19 @@ class SignalTurntable(Turntable):
         # after a noisy stretch is still seen, while one block at the floor
         # right after a restart is a fraction of nothing.
         noisy = self._gap_meter.settled(now, turntable_config.min_idle_silence_s)
-        if noisy is not None and noisy < _SURFACE_NOISE_MIN_FRACTION:
+        if noisy is None:
+            return None
+        if noisy < _SURFACE_NOISE_MIN_FRACTION:
             return self._to(
                 TurntableState.STOPPED, now, TransitionRule.TRUE_SILENCE_AFTER_GAP
+            )
+        # Surface noise this long is the needle circling a run-out the playhead
+        # did not expect: nothing identified the side, or its last track was
+        # published longer than it plays. Without this the state lasts until
+        # the needle lifts, because the floor learns nothing in silence.
+        if quiet_elapsed >= turntable_config.max_silence_s:
+            return self._to(
+                TurntableState.RUN_OUT, now, TransitionRule.RUN_OUT_AFTER_LONG_SILENCE
             )
         return None
 

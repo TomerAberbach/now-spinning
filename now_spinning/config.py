@@ -50,6 +50,7 @@ class TurntableConfig(BaseModel):
     max_gap_silence_s: float = 4.0
     min_run_out_silence_s: float = 6.0
     min_idle_silence_s: float = 8.0
+    max_silence_s: float = 60.0
     max_needle_down_s: float = 30.0
     max_playing_s: float = 45.0 * 60.0
 
@@ -73,6 +74,12 @@ class TurntableConfig(BaseModel):
                 "silence windows must escalate: max_gap_silence_s <= "
                 "min_run_out_silence_s <= min_idle_silence_s"
             )
+        return self
+
+    @model_validator(mode="after")
+    def a_long_silence_outlasts_a_lifted_needle(self) -> TurntableConfig:
+        if self.max_silence_s <= self.min_idle_silence_s:
+            raise ValueError("max_silence_s must be > min_idle_silence_s")
         return self
 
     @model_validator(mode="after")

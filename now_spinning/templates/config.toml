@@ -47,6 +47,7 @@ min_gap_silence_s = 0.5          # Quiet this long mid-side is a gap, not a fade
 max_gap_silence_s = 4.0          # Quiet past this is more than a gap between tracks
 min_run_out_silence_s = 6.0      # Quiet this long over surface noise, on the side's last track, is the run-out
 min_idle_silence_s = 8.0         # Quiet this long with no surface noise is the needle lifted
+max_silence_s = 60.0             # Quiet this long over surface noise is the run-out, wherever the playhead is
 
 [identify]
 # Credentials and the service host are stored in .env.
