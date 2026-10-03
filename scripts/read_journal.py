@@ -28,50 +28,6 @@ from now_spinning.journal.entries import (
 from now_spinning.journal.reader import read
 from now_spinning.journal.writer import RESERVED
 
-_BULK = {Levels.kind}
-
-
-def _render_response(identify_response: IdentifyResponse) -> list[str]:
-    identifications = parse_response(identify_response.raw)
-    if not identifications:
-        return ["    (no result)"]
-    return [
-        f"    {identification.confidence!s:>3}  {identification.artist[:34]:36} "
-        f"{identification.title[:40]!r}  duration={identification.duration_ms} "
-        f"offset={identification.play_offset_ms}"
-        for identification in identifications
-    ]
-
-
-def _render_release(collection_release: CollectionRelease) -> list[str]:
-    release = release_of(collection_release)
-    lines = [f"    {release.artist} — {release.title}"]
-    for track in release.tracks:
-        credits = ", ".join(track.artists)
-        lines.append(
-            f"      {track.position:4} {track.title[:38]!r:40} {track.duration_ms}"
-            + (f"  [{credits}]" if credits else "")
-        )
-    return lines
-
-
-def _expanded(raw_line: dict[str, Any]) -> list[str]:
-    match parse(raw_line):
-        case IdentifyResponse() as identify_response:
-            return _render_response(identify_response)
-        case CollectionRelease() as collection_release:
-            return _render_release(collection_release)
-        case _:
-            return []
-
-
-def _rest(raw_line: dict[str, Any], *, raw: bool) -> str:
-    fields = {k: v for k, v in raw_line.items() if k not in RESERVED}
-    if not raw:
-        fields = {k: v for k, v in fields.items() if k not in ("config", "raw")}
-    rendered = json.dumps(fields, ensure_ascii=False)
-    return "" if rendered == "{}" else f" {rendered}"
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -105,6 +61,51 @@ def main() -> int:
             f"\n({shown} entries; {dropped} level entries hidden, --levels shows them)"
         )
     return 0
+
+
+_BULK = {Levels.kind}
+
+
+def _rest(raw_line: dict[str, Any], *, raw: bool) -> str:
+    fields = {k: v for k, v in raw_line.items() if k not in RESERVED}
+    if not raw:
+        fields = {k: v for k, v in fields.items() if k not in ("config", "raw")}
+    rendered = json.dumps(fields, ensure_ascii=False)
+    return "" if rendered == "{}" else f" {rendered}"
+
+
+def _expanded(raw_line: dict[str, Any]) -> list[str]:
+    match parse(raw_line):
+        case IdentifyResponse() as identify_response:
+            return _render_response(identify_response)
+        case CollectionRelease() as collection_release:
+            return _render_release(collection_release)
+        case _:
+            return []
+
+
+def _render_response(identify_response: IdentifyResponse) -> list[str]:
+    identifications = parse_response(identify_response.raw)
+    if not identifications:
+        return ["    (no result)"]
+    return [
+        f"    {identification.confidence!s:>3}  {identification.artist[:34]:36} "
+        f"{identification.title[:40]!r}  duration={identification.duration_ms} "
+        f"offset={identification.play_offset_ms}"
+        for identification in identifications
+    ]
+
+
+def _render_release(collection_release: CollectionRelease) -> list[str]:
+    release = release_of(collection_release)
+    lines = [f"    {release.artist} — {release.title}"]
+    for track in release.tracks:
+        credits = ", ".join(track.artists)
+        lines.append(
+            f"      {track.position:4} {track.title[:38]!r:40} {track.duration_ms}"
+            + (f"  [{credits}]" if credits else "")
+        )
+    return lines
 
 
 if __name__ == "__main__":

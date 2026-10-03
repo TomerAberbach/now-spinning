@@ -104,6 +104,29 @@ async def test_an_error_from_discogs_reaches_the_caller() -> None:
         ).fetch_all()
 
 
+async def test_a_company_page_during_a_pass_is_paced_with_the_pass() -> None:
+    virtual_time = VirtualTime()
+    discogs = FakeDiscogs(
+        collections={"tomer": [listing_entry(1), listing_entry(2)]},
+        releases={1: release_document(1, "One"), 2: release_document(2, "Two")},
+        labels={7: {"id": 7, "contact_info": "Haarlem"}},
+        clock=virtual_time.clock,
+    )
+    interval_s = 1.0
+    source = DiscogsSource(
+        DiscogsConfig(usernames=["tomer"]),
+        "token",
+        transport=discogs.transport(),
+        pacer=paced(virtual_time, interval_s),
+    )
+
+    await asyncio.gather(source.fetch_all(), source.contact(7))
+
+    assert len(discogs.answered_at) == 4
+    gaps = [later - earlier for earlier, later in pairwise(discogs.answered_at)]
+    assert all(gap >= interval_s for gap in gaps), gaps
+
+
 class VirtualTime:
     """A clock that moves only when something sleeps on it, waking the sleeper
     due first before the clock passes it."""
@@ -131,26 +154,3 @@ def paced(virtual_time: VirtualTime, interval_s: float) -> Pacer:
         clock=virtual_time.clock,
         sleep=virtual_time.sleep,
     )
-
-
-async def test_a_company_page_during_a_pass_is_paced_with_the_pass() -> None:
-    virtual_time = VirtualTime()
-    discogs = FakeDiscogs(
-        collections={"tomer": [listing_entry(1), listing_entry(2)]},
-        releases={1: release_document(1, "One"), 2: release_document(2, "Two")},
-        labels={7: {"id": 7, "contact_info": "Haarlem"}},
-        clock=virtual_time.clock,
-    )
-    interval_s = 1.0
-    source = DiscogsSource(
-        DiscogsConfig(usernames=["tomer"]),
-        "token",
-        transport=discogs.transport(),
-        pacer=paced(virtual_time, interval_s),
-    )
-
-    await asyncio.gather(source.fetch_all(), source.contact(7))
-
-    assert len(discogs.answered_at) == 4
-    gaps = [later - earlier for earlier, later in pairwise(discogs.answered_at)]
-    assert all(gap >= interval_s for gap in gaps), gaps

@@ -16,36 +16,6 @@ from ..playback import clock_text
 from .release import Release
 from .source import AsPublished
 
-# An observed span ends at the detected gap, a few seconds after the music, and
-# starts on a play offset with its own noise.
-_MISMATCH_TOLERANCE_MS = 10_000
-
-# Odd, so the median is an observation. Bounded, so observations of a pressing
-# or a Discogs entry since corrected are outvoted.
-_MAX_OBSERVATIONS = 9
-
-
-@dataclass(frozen=True)
-class _Observation:
-    observed_ms: int
-
-
-def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
-    observations_by_release: dict[str, dict[str, list[_Observation]]] = {}
-    for release_id, positions in as_object(raw).items():
-        for position, raw_observations in as_object(positions).items():
-            observations: list[_Observation] = []
-            for entry in as_array(raw_observations):
-                fields = as_object(entry)
-                if not isinstance(fields.get("observed_ms"), int):
-                    continue
-                observations.append(_Observation(observed_ms=fields["observed_ms"]))
-            if observations:
-                observations_by_release.setdefault(release_id, {})[position] = (
-                    observations[-_MAX_OBSERVATIONS:]
-                )
-    return observations_by_release
-
 
 def duration_cache_path(cache_dir: Path) -> Path:
     return cache_dir / "durations.json"
@@ -75,14 +45,6 @@ class DurationCache:
         }
         self._file.write(serialized)
 
-    def observed_ms(self, release_id: int, position: str) -> int | None:
-        observations = self._observations_by_release.get(str(release_id), {}).get(
-            position, []
-        )
-        if not observations:
-            return None
-        return int(median(observation.observed_ms for observation in observations))
-
     def overlay(self, releases: Sequence[Release]) -> list[Release]:
         overlaid_releases: list[Release] = []
         for release in releases:
@@ -100,6 +62,41 @@ class DurationCache:
                 replace(release, tracks=tracks) if tracks != release.tracks else release
             )
         return overlaid_releases
+
+    def observed_ms(self, release_id: int, position: str) -> int | None:
+        observations = self._observations_by_release.get(str(release_id), {}).get(
+            position, []
+        )
+        if not observations:
+            return None
+        return int(median(observation.observed_ms for observation in observations))
+
+
+@dataclass(frozen=True)
+class _Observation:
+    observed_ms: int
+
+
+def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
+    observations_by_release: dict[str, dict[str, list[_Observation]]] = {}
+    for release_id, positions in as_object(raw).items():
+        for position, raw_observations in as_object(positions).items():
+            observations: list[_Observation] = []
+            for entry in as_array(raw_observations):
+                fields = as_object(entry)
+                if not isinstance(fields.get("observed_ms"), int):
+                    continue
+                observations.append(_Observation(observed_ms=fields["observed_ms"]))
+            if observations:
+                observations_by_release.setdefault(release_id, {})[position] = (
+                    observations[-_MAX_OBSERVATIONS:]
+                )
+    return observations_by_release
+
+
+# Odd, so the median is an observation. Bounded, so observations of a pressing
+# or a Discogs entry since corrected are outvoted.
+_MAX_OBSERVATIONS = 9
 
 
 @dataclass(frozen=True)
@@ -135,6 +132,11 @@ def build_report(
         if rows:
             report.append((release, rows))
     return report
+
+
+# An observed span ends at the detected gap, a few seconds after the music, and
+# starts on a play offset with its own noise.
+_MISMATCH_TOLERANCE_MS = 10_000
 
 
 def format_report(report: list[tuple[Release, list[ReportRow]]]) -> str:

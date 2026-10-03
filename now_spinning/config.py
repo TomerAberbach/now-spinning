@@ -14,8 +14,6 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEFAULT_CONFIG_NAME = "config.toml"
-
 
 class AudioConfig(BaseModel):
     device: str | None = Field(
@@ -35,6 +33,51 @@ class AudioConfig(BaseModel):
         if value <= min_clip_s:
             raise ValueError("max_clip_s must be > min_clip_s")
         return value
+
+
+class IdentifyConfig(BaseModel):
+    timeout_s: float = 10.0
+    min_confidence: float = 50.0
+    # Live sessions show correct in-collection matches down to about 31.
+    min_confidence_in_collection: float = 25.0
+    max_attempts: int = Field(default=6, ge=1)
+    max_overrun_s: float = Field(default=10.0, ge=0)
+
+    @field_validator("min_confidence_in_collection")
+    @classmethod
+    def collection_bar_not_stricter(cls, value: float, info: ValidationInfo) -> float:
+        min_confidence = info.data.get("min_confidence")
+        if min_confidence is not None and value > min_confidence:
+            raise ValueError("min_confidence_in_collection must be <= min_confidence")
+        return value
+
+
+class DiscogsConfig(BaseModel):
+    usernames: list[str] = []
+    cache_ttl_hours: float = 24.0
+    timeout_s: float = Field(default=15.0, gt=0)
+    min_additions_interval_s: float = Field(default=3600.0, ge=0)
+    min_match_ratio: float = 0.8
+
+
+class MusicBrainzConfig(BaseModel):
+    enabled: bool = False
+    timeout_s: float = Field(default=15.0, gt=0)
+    cache_ttl_days: float = Field(default=30.0, gt=0)
+
+
+class WebhookConfig(BaseModel):
+    enabled: bool = False
+    url: HttpUrl | None = None
+    timeout_s: float = Field(default=5.0, gt=0)
+    max_retries: int = Field(default=5, ge=1)
+    backoff_base_s: float = Field(default=1.0, gt=0)
+
+    @model_validator(mode="after")
+    def enabling_needs_a_url(self) -> WebhookConfig:
+        if self.enabled and self.url is None:
+            raise ValueError("url is required when the webhook is enabled")
+        return self
 
 
 class TurntableConfig(BaseModel):
@@ -92,51 +135,6 @@ class TurntableConfig(BaseModel):
     def playing_is_the_most_patient_state(self) -> TurntableConfig:
         if self.max_playing_s <= self.max_needle_down_s:
             raise ValueError("max_playing_s must be > max_needle_down_s")
-        return self
-
-
-class IdentifyConfig(BaseModel):
-    timeout_s: float = 10.0
-    min_confidence: float = 50.0
-    # Live sessions show correct in-collection matches down to about 31.
-    min_confidence_in_collection: float = 25.0
-    max_attempts: int = Field(default=6, ge=1)
-    max_overrun_s: float = Field(default=10.0, ge=0)
-
-    @field_validator("min_confidence_in_collection")
-    @classmethod
-    def collection_bar_not_stricter(cls, value: float, info: ValidationInfo) -> float:
-        min_confidence = info.data.get("min_confidence")
-        if min_confidence is not None and value > min_confidence:
-            raise ValueError("min_confidence_in_collection must be <= min_confidence")
-        return value
-
-
-class DiscogsConfig(BaseModel):
-    usernames: list[str] = []
-    cache_ttl_hours: float = 24.0
-    timeout_s: float = Field(default=15.0, gt=0)
-    min_additions_interval_s: float = Field(default=3600.0, ge=0)
-    min_match_ratio: float = 0.8
-
-
-class MusicBrainzConfig(BaseModel):
-    enabled: bool = False
-    timeout_s: float = Field(default=15.0, gt=0)
-    cache_ttl_days: float = Field(default=30.0, gt=0)
-
-
-class WebhookConfig(BaseModel):
-    enabled: bool = False
-    url: HttpUrl | None = None
-    timeout_s: float = Field(default=5.0, gt=0)
-    max_retries: int = Field(default=5, ge=1)
-    backoff_base_s: float = Field(default=1.0, gt=0)
-
-    @model_validator(mode="after")
-    def enabling_needs_a_url(self) -> WebhookConfig:
-        if self.enabled and self.url is None:
-            raise ValueError("url is required when the webhook is enabled")
         return self
 
 
@@ -226,6 +224,9 @@ class Config(BaseModel):
 
     def snapshot(self) -> dict[str, Any]:
         return self.model_dump(mode="json", exclude={"secrets"})
+
+
+DEFAULT_CONFIG_NAME = "config.toml"
 
 
 def load_config(config_path: str | Path = DEFAULT_CONFIG_NAME) -> Config:

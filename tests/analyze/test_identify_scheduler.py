@@ -32,73 +32,6 @@ from now_spinning.identify.identification import (
 )
 from tests.fakes import clip_of
 
-IDENTIFICATION = Identification(
-    title="One",
-    artist="Artist",
-    album="AlbumSession",
-    fingerprint_id="x",
-    duration_ms=200_000,
-    play_offset_ms=4_000,
-    confidence=90,
-)
-
-
-class _Identifier(Identifier):
-    def __init__(self, identification: Identification | None = IDENTIFICATION):
-        self._identification = identification
-        self.calls = 0
-
-    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
-        self.calls += 1
-        if self._identification is None:
-            return Unrecognized()
-        return Recognized((self._identification,))
-
-
-def build_scheduler(
-    identifier: _Identifier | None = None,
-    *,
-    reading: Reading | None = None,
-    session_generation: SessionGeneration | None = None,
-    resolve: Resolver | None = None,
-    backstop_s: float | None = None,
-) -> IdentifyScheduler:
-    async def resolve_to_reading(
-        identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
-    ) -> Resolution | None:
-        if reading is None:
-            return None
-        return Resolution(identification=identifications[0], readings=Readings(reading))
-
-    def make_clip(seconds: float) -> Clip:
-        return clip_of()
-
-    config = Config()
-    return IdentifyScheduler(
-        config.audio,
-        config.identify,
-        identifier or _Identifier(),
-        make_clip=make_clip,
-        resolve=resolve or resolve_to_reading,
-        session_generation=session_generation or SessionGeneration(),
-        **({} if backstop_s is None else {"backstop_s": backstop_s}),
-    )
-
-
-def recognized(scheduler: IdentifyScheduler) -> Identified:
-    answer = scheduler.take()
-    assert isinstance(answer, Identified)
-    return answer
-
-
-def scheduled(scheduler: IdentifyScheduler) -> PendingIdentify:
-    assert scheduler.pending_identify is not None
-    return scheduler.pending_identify
-
-
-async def settle(scheduler: IdentifyScheduler) -> None:
-    await scheduler.wait_for_answer()
-
 
 async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
     scheduler = build_scheduler()
@@ -145,6 +78,12 @@ async def test_a_clip_over_the_whole_ring_anchors_where_the_match_ended() -> Non
     answer = recognized(scheduler)
     assert answer.clip_s == Config().audio.max_clip_s
     assert answer.measured_at() == 100.0 - (20.0 - 9.5)
+
+
+def recognized(scheduler: IdentifyScheduler) -> Identified:
+    answer = scheduler.take()
+    assert isinstance(answer, Identified)
+    return answer
 
 
 async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:
@@ -237,6 +176,11 @@ async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
     assert scheduled(scheduler).due == 50.0 + Config().audio.min_clip_s
 
 
+def scheduled(scheduler: IdentifyScheduler) -> PendingIdentify:
+    assert scheduler.pending_identify is not None
+    return scheduler.pending_identify
+
+
 async def test_an_interrupted_call_counts_its_attempt() -> None:
     scheduler = build_scheduler()
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
@@ -265,15 +209,6 @@ async def test_a_fuzzy_match_that_never_returns_is_bounded_like_the_call() -> No
     assert isinstance(answer.outcome, Unreachable)
 
 
-def _failures(journal_file: Path) -> list[str]:
-    journal.close()
-    return [
-        json.loads(line)["work"]
-        for line in journal_file.read_text().splitlines()
-        if json.loads(line)["kind"] == "work.failed"
-    ]
-
-
 async def test_a_stale_answer_that_raised_is_journaled(journal_file: Path) -> None:
     class _Exploding(_Identifier):
         async def identify(self, wav: bytes, /) -> IdentifyOutcome:
@@ -288,3 +223,69 @@ async def test_a_stale_answer_that_raised_is_journaled(journal_file: Path) -> No
     assert scheduler.take() is None
 
     assert _failures(journal_file) == ["identify"]
+
+
+IDENTIFICATION = Identification(
+    title="One",
+    artist="Artist",
+    album="AlbumSession",
+    fingerprint_id="x",
+    duration_ms=200_000,
+    play_offset_ms=4_000,
+    confidence=90,
+)
+
+
+class _Identifier(Identifier):
+    def __init__(self, identification: Identification | None = IDENTIFICATION):
+        self._identification = identification
+        self.calls = 0
+
+    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
+        self.calls += 1
+        if self._identification is None:
+            return Unrecognized()
+        return Recognized((self._identification,))
+
+
+def build_scheduler(
+    identifier: _Identifier | None = None,
+    *,
+    reading: Reading | None = None,
+    session_generation: SessionGeneration | None = None,
+    resolve: Resolver | None = None,
+    backstop_s: float | None = None,
+) -> IdentifyScheduler:
+    async def resolve_to_reading(
+        identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
+    ) -> Resolution | None:
+        if reading is None:
+            return None
+        return Resolution(identification=identifications[0], readings=Readings(reading))
+
+    def make_clip(seconds: float) -> Clip:
+        return clip_of()
+
+    config = Config()
+    return IdentifyScheduler(
+        config.audio,
+        config.identify,
+        identifier or _Identifier(),
+        make_clip=make_clip,
+        resolve=resolve or resolve_to_reading,
+        session_generation=session_generation or SessionGeneration(),
+        **({} if backstop_s is None else {"backstop_s": backstop_s}),
+    )
+
+
+async def settle(scheduler: IdentifyScheduler) -> None:
+    await scheduler.wait_for_answer()
+
+
+def _failures(journal_file: Path) -> list[str]:
+    journal.close()
+    return [
+        json.loads(line)["work"]
+        for line in journal_file.read_text().splitlines()
+        if json.loads(line)["kind"] == "work.failed"
+    ]

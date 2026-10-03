@@ -29,8 +29,6 @@ from now_spinning.notify.eink.screen import (
     bar,
 )
 
-POLICY = RefreshPolicy()
-CONFIG = EinkConfig(min_progress_refresh_s=30)
 SIX_MINUTES_MS = 360_000
 
 
@@ -49,36 +47,21 @@ def card_screen(
     return CardScreen(**{**fields, **overrides})
 
 
+POLICY = RefreshPolicy()
+CONFIG = EinkConfig(min_progress_refresh_s=30)
 END_OF_SIDE_SCREEN = StatusScreen(StatusKind.END_OF_SIDE)
 SUGGESTION_SCREEN = StatusScreen(
     StatusKind.END_OF_SIDE,
     suggestion_line=SuggestionLine(artist="Chet Baker", title="Sings"),
 )
 UNIDENTIFIED_SCREEN = StatusScreen(StatusKind.UNIDENTIFIED)
-NEEDLE_DOWN_SCREEN = StatusScreen(StatusKind.NEEDLE_DOWN)
 
 
 def showing(screen: Drawable, at: float = 0.0, **fields: Any) -> PanelState:
     return PanelState(painted=Timed(screen, at), awake_since=at, **fields)
 
 
-def refresh_for(
-    state: PanelState, screen: Drawable, now: float = 0.0, *, force: bool = False
-) -> FullRefresh | PartialRefresh | SkippedRefresh:
-    return state.refresh_for(
-        screen, now, force=force, frame_has_strip=bar(screen) is not None, policy=POLICY
-    )
-
-
-def timers(state: PanelState, now: float = 0.0) -> list[PanelTimer]:
-    return state.timers(now, policy=POLICY, config=CONFIG)
-
-
-def ticked_to_ms(timer: PanelTimer) -> int:
-    assert isinstance(timer.job, DrawJob) and timer.job.ticks
-    progress = bar(timer.job.screen)
-    assert progress is not None
-    return progress.elapsed_ms
+NEEDLE_DOWN_SCREEN = StatusScreen(StatusKind.NEEDLE_DOWN)
 
 
 @pytest.mark.parametrize(
@@ -208,6 +191,14 @@ def test_a_refused_blank_leaves_the_held_screen_held() -> None:
     assert isinstance(refresh, SkippedRefresh)
 
     assert state.after_skip(refresh).deferred == Timed(UNIDENTIFIED_SCREEN, 5.0)
+
+
+def refresh_for(
+    state: PanelState, screen: Drawable, now: float = 0.0, *, force: bool = False
+) -> FullRefresh | PartialRefresh | SkippedRefresh:
+    return state.refresh_for(
+        screen, now, force=force, frame_has_strip=bar(screen) is not None, policy=POLICY
+    )
 
 
 @pytest.mark.parametrize(
@@ -353,6 +344,13 @@ def test_a_turn_that_comes_late_ticks_the_bar_to_where_it_is_now() -> None:
     assert ticked_to_ms(tick_timer) == 100_000
 
 
+def ticked_to_ms(timer: PanelTimer) -> int:
+    assert isinstance(timer.job, DrawJob) and timer.job.ticks
+    progress = bar(timer.job.screen)
+    assert progress is not None
+    return progress.elapsed_ms
+
+
 def test_a_tick_that_drew_nothing_still_moves_the_cadence_on() -> None:
     arrived_card_screen = card_screen(0)
     state = (
@@ -423,16 +421,6 @@ def test_a_bar_drawn_full_stops_ticking_so_the_panel_can_sleep() -> None:
     )
 
 
-def interval_for(duration_ms: int, *, partials: int = 0) -> float:
-    return bar_interval_s(
-        config=CONFIG,
-        policy=POLICY,
-        showing=card_screen(0, duration_ms),
-        elapsed_s=0.0,
-        partials=partials,
-    )
-
-
 def test_a_track_that_fits_the_partial_budget_keeps_the_configured_cadence() -> None:
     assert interval_for(SIX_MINUTES_MS) == 30
 
@@ -453,6 +441,16 @@ def test_ticks_re_pace_around_partials_already_spent() -> None:
     nearly_spent = interval_for(twenty_minutes_ms, partials=POLICY.max_partials - 5)
 
     assert nearly_spent > unspent
+
+
+def interval_for(duration_ms: int, *, partials: int = 0) -> float:
+    return bar_interval_s(
+        config=CONFIG,
+        policy=POLICY,
+        showing=card_screen(0, duration_ms),
+        elapsed_s=0.0,
+        partials=partials,
+    )
 
 
 def test_after_a_failed_draw_no_draw_is_due_until_the_retry_interval() -> None:
@@ -478,6 +476,10 @@ def test_a_failed_draw_leaves_the_sleep_where_it_was() -> None:
     state = showing(NEEDLE_DOWN_SCREEN, at=100.0).after_failure(100.0)
 
     assert PanelTimer(100.0 + POLICY.sleep_grace_s, SleepJob()) in timers(state)
+
+
+def timers(state: PanelState, now: float = 0.0) -> list[PanelTimer]:
+    return state.timers(now, policy=POLICY, config=CONFIG)
 
 
 def test_a_draw_that_succeeded_ends_the_failure_streak() -> None:

@@ -27,10 +27,6 @@ from .works import WorkLearning
 if TYPE_CHECKING:
     from types import TracebackType
 
-# A brief network outage is the common failure and clears in minutes, so a
-# failed pass retries well inside the TTL.
-_RETRY_AFTER_FAILURE_S = 900.0
-
 
 class LiveCollection(Collection):
     def __init__(
@@ -90,6 +86,21 @@ class LiveCollection(Collection):
             preferred_track_ref=preferred_track_ref,
         )
 
+    def _current(self) -> tuple[Release, ...]:
+        generation, view = self._view
+        if self._generation != generation:
+            view = self._overlaid()
+            self._view = (self._generation, view)
+        return view
+
+    def _overlaid(self) -> tuple[Release, ...]:
+        # Observed durations first, so what was measured on this pressing
+        # outranks anything learned about it.
+        overlaid = self._duration_cache.overlay(self._published)
+        if self._works is not None:
+            overlaid = self._works.overlay(overlaid)
+        return tuple(overlaid)
+
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
     ) -> None:
@@ -122,21 +133,6 @@ class LiveCollection(Collection):
         self._full_requested = True
         self._wake.set()
 
-    def _overlaid(self) -> tuple[Release, ...]:
-        # Observed durations first, so what was measured on this pressing
-        # outranks anything learned about it.
-        overlaid = self._duration_cache.overlay(self._published)
-        if self._works is not None:
-            overlaid = self._works.overlay(overlaid)
-        return tuple(overlaid)
-
-    def _current(self) -> tuple[Release, ...]:
-        generation, view = self._view
-        if self._generation != generation:
-            view = self._overlaid()
-            self._view = (self._generation, view)
-        return view
-
     async def __aenter__(self) -> Self:
         if self._source is not None:
             self._worker = asyncio.create_task(self._run(), name="collection-fetch")
@@ -144,34 +140,6 @@ class LiveCollection(Collection):
             self._learn_wake.set()
             self._learner = asyncio.create_task(self._learn(), name="works-learn")
         return self
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        for task in (self._worker, self._learner):
-            if task is not None:
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-        self._worker = self._learner = None
-        write, self._write = self._write, None
-        if write is not None:
-            await asyncio.gather(write, return_exceptions=True)
-        if self._works is not None:
-            await self._works.aclose()
-
-    def next_full_delay(self, *, succeeded: bool) -> float:
-        interval_s = self._config.cache_ttl_hours * 3600.0
-        if succeeded:
-            return interval_s
-        return min(_RETRY_AFTER_FAILURE_S, interval_s)
-
-    def first_full_delay(self) -> float:
-        """The TTL less the age of what was loaded, and no delay once it has
-        expired."""
-        return max(0.0, self.next_full_delay(succeeded=True) - self._cache_age_s)
 
     async def _run(self) -> None:
         next_full = time.monotonic() + self.first_full_delay()
@@ -191,24 +159,16 @@ class LiveCollection(Collection):
             elif woken:
                 await self.fetch_additions()
 
-    async def _learn(self) -> None:
-        """What a pass learns reaches the tracklists when the pass ends, as
-        what an additions fetch finds does, so a record bought this afternoon
-        is matched by its works this afternoon. A pass the source stopped
-        runs again after the same interval a failed fetch waits."""
-        retry_s: float | None = None
-        while True:
-            try:
-                await asyncio.wait_for(self._learn_wake.wait(), retry_s)
-            except TimeoutError:
-                pass
-            self._learn_wake.clear()
-            if self._works is None:
-                return
-            learned = await self._works.learn(self._published)
-            if learned.count:
-                self._generation += 1
-            retry_s = _RETRY_AFTER_FAILURE_S if learned.stopped else None
+    def first_full_delay(self) -> float:
+        """The TTL less the age of what was loaded, and no delay once it has
+        expired."""
+        return max(0.0, self.next_full_delay(succeeded=True) - self._cache_age_s)
+
+    def next_full_delay(self, *, succeeded: bool) -> float:
+        interval_s = self._config.cache_ttl_hours * 3600.0
+        if succeeded:
+            return interval_s
+        return min(_RETRY_AFTER_FAILURE_S, interval_s)
 
     async def fetch_full(self) -> bool:
         """Never run beside another pass: two would swap their collections in
@@ -264,3 +224,44 @@ class LiveCollection(Collection):
         self._published = published
         self._generation += 1
         self._learn_wake.set()
+
+    async def _learn(self) -> None:
+        """What a pass learns reaches the tracklists when the pass ends, as
+        what an additions fetch finds does, so a record bought this afternoon
+        is matched by its works this afternoon. A pass the source stopped
+        runs again after the same interval a failed fetch waits."""
+        retry_s: float | None = None
+        while True:
+            try:
+                await asyncio.wait_for(self._learn_wake.wait(), retry_s)
+            except TimeoutError:
+                pass
+            self._learn_wake.clear()
+            if self._works is None:
+                return
+            learned = await self._works.learn(self._published)
+            if learned.count:
+                self._generation += 1
+            retry_s = _RETRY_AFTER_FAILURE_S if learned.stopped else None
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        for task in (self._worker, self._learner):
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self._worker = self._learner = None
+        write, self._write = self._write, None
+        if write is not None:
+            await asyncio.gather(write, return_exceptions=True)
+        if self._works is not None:
+            await self._works.aclose()
+
+
+# A brief network outage is the common failure and clears in minutes, so a
+# failed pass retries well inside the TTL.
+_RETRY_AFTER_FAILURE_S = 900.0

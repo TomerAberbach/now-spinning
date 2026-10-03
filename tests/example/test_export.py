@@ -28,125 +28,6 @@ from now_spinning.example.export import (
 )
 from now_spinning.journal.reader import Line, parsed
 
-RELEASE = Release(
-    discogs_id=1,
-    title="Marbled",
-    artist="Abhi the Nomad",
-    tracks=(
-        Track("A1", "Mama Bling", 20_000),
-        Track("A2", "Dogs", 20_000),
-        Track("A3", "Marbled", None),
-    ),
-)
-
-
-def release_line(release: Release = RELEASE, t: float = 0.0) -> dict[str, Any]:
-    return {
-        "t": t,
-        "kind": "collection.release",
-        "discogs_id": release.discogs_id,
-        "artist": release.artist,
-        "title": release.title,
-        "tracklist": [
-            {
-                "position": track.position,
-                "side": track.side,
-                "index": track.index,
-                "title": track.title,
-                "duration_ms": track.duration_ms,
-            }
-            for track in release.tracks
-        ],
-    }
-
-
-def levels_line(t: float, dbfs: list[float], block_ms: int = 100) -> dict[str, Any]:
-    return {"t": t, "kind": "levels", "block_ms": block_ms, "dbfs": dbfs}
-
-
-def transition(
-    t: float, next_state: str, floor: float | None = -85.0
-) -> dict[str, Any]:
-    return {
-        "t": t,
-        "kind": "turntable.transitioned",
-        "from_state": "silence",
-        "to_state": next_state,
-        "level_dbfs": -50.0,
-        "floor": floor,
-        "rule": "x",
-    }
-
-
-def acr(
-    title: str, play_offset_ms: int, sample_end_ms: int = 5000, **rest: Any
-) -> dict[str, Any]:
-    music = {
-        "title": title,
-        "score": 90,
-        "play_offset_ms": play_offset_ms,
-        "sample_end_time_offset_ms": sample_end_ms,
-        "artists": [{"name": "Abhi the Nomad"}],
-        "album": {"name": "Marbled"},
-        "duration_ms": 20_000,
-        **rest,
-    }
-    return {"status": {"code": 0}, "metadata": {"music": [music]}}
-
-
-NO_RESULT = {"status": {"code": 1001}}
-
-
-def identify(
-    t: float, raw: dict[str, Any], *, accepted: str | None = None, clip_s: float = 10.0
-) -> list[dict[str, Any]]:
-    raw_lines = [
-        {
-            "t": t,
-            "kind": "identify.request",
-            "attempt": 1,
-            "seconds": clip_s,
-            "clip_start_t": t - clip_s,
-            "clip_end_t": t,
-            "bytes": 1,
-        },
-        {
-            "t": t + 1.0,
-            "kind": "identify.response",
-            "matched": True,
-            "latency_ms": 1000,
-            "raw": raw,
-        },
-    ]
-    if accepted is not None:
-        raw_lines.append(accepted_line(t + 1.0, accepted, *seeded_from(raw, 0)))
-    return raw_lines
-
-
-def seeded_from(raw: dict[str, Any], rank: int) -> tuple[int, int]:
-    music = raw["metadata"]["music"][rank]
-    return music["play_offset_ms"], music["sample_end_time_offset_ms"]
-
-
-def accepted_line(
-    t: float, position: str, play_offset_ms: int, sample_end_ms: int
-) -> dict[str, Any]:
-    return {
-        "t": t,
-        "kind": "identify.accepted",
-        "release_id": RELEASE.discogs_id,
-        "artist": RELEASE.artist,
-        "position": position,
-        "title": "x",
-        "confidence": 90,
-        "play_offset_ms": play_offset_ms,
-        "sample_end_ms": sample_end_ms,
-    }
-
-
-def read(*raws: dict[str, Any]) -> list[Line]:
-    return list(parsed(list(raws)))
-
 
 def test_rebase_shifts_every_time_base_key_to_the_traces_own_origin() -> None:
     shifted = rebase(
@@ -290,6 +171,9 @@ def test_an_answer_with_no_offset_times_nothing() -> None:
     assert fingerprinted_start(answer) is None
 
 
+NO_RESULT = {"status": {"code": 1001}}
+
+
 def test_retries_of_one_track_collapse_to_their_median() -> None:
     given_answers = [
         Answer(10.0, 20.0, _identification("Mama Bling", 3000), "A1"),
@@ -323,12 +207,6 @@ def test_a_second_playing_of_the_side_is_left_out() -> None:
     assert named == {"A1": 12.0}
 
 
-def _identification(title: str, play_offset_ms: int) -> Any:
-    from now_spinning.identify.acrcloud import parse_response
-
-    return parse_response(acr(title, play_offset_ms))[0]
-
-
 def test_a_music_onset_is_walked_back_to_the_last_quiet_block() -> None:
     levels = [-85.0] * 10 + [-30.0] * 10
     lines = read(transition(1.5, "playing"))
@@ -340,6 +218,10 @@ def test_the_noise_floor_is_the_first_transitions() -> None:
         transition(1.0, "playing", floor=None), transition(2.0, "silence", floor=-84.26)
     )
     assert noise_floor(lines) == -84.3
+
+
+def read(*raws: dict[str, Any]) -> list[Line]:
+    return list(parsed(list(raws)))
 
 
 def test_no_transition_means_no_floor() -> None:
@@ -379,15 +261,6 @@ def test_a_fingerprint_given_another_title_times_the_next_unplaced_track() -> No
 
 def test_a_track_with_nothing_to_place_it_is_left_out() -> None:
     assert place_tracks(RELEASE, {}, [], []) == []
-
-
-def previous_example(a1: Anchor, a2: Anchor) -> Example:
-    return Example(
-        release=RELEASE,
-        block_ms=100,
-        levels=[],
-        track_starts=[TrackStart(5.0, "A1", a1), TrackStart(30.0, "A2", a2)],
-    )
 
 
 def test_a_reviewed_start_outlives_a_guess() -> None:
@@ -443,6 +316,15 @@ def test_a_track_this_export_could_not_place_keeps_what_it_had() -> None:
     ]
 
 
+def previous_example(a1: Anchor, a2: Anchor) -> Example:
+    return Example(
+        release=RELEASE,
+        block_ms=100,
+        levels=[],
+        track_starts=[TrackStart(5.0, "A1", a1), TrackStart(30.0, "A2", a2)],
+    )
+
+
 def test_with_nothing_committed_the_starts_stand() -> None:
     track_starts = [TrackStart(5.0, "A1", Anchor.BOUNDARY)]
     assert keep_reviewed_starts(None, track_starts) == track_starts
@@ -479,6 +361,12 @@ def test_an_answer_before_the_first_track_is_dropped() -> None:
     assert identifications(given_answers, RELEASE, [TrackStart(5.0, "A1")]) == []
 
 
+def _identification(title: str, play_offset_ms: int) -> Any:
+    from now_spinning.identify.acrcloud import parse_response
+
+    return parse_response(acr(title, play_offset_ms))[0]
+
+
 def test_derive_builds_the_example_a_session_supports() -> None:
     quiet, loud = [-85.0] * 10, [-30.0] * 10
     journal_contents = read_journal(
@@ -506,3 +394,116 @@ def test_derive_builds_the_example_a_session_supports() -> None:
         (15.0, TruthIdentification(position="A1", confidence=90))
     ]
     assert export.unplaced == ()
+
+
+def levels_line(t: float, dbfs: list[float], block_ms: int = 100) -> dict[str, Any]:
+    return {"t": t, "kind": "levels", "block_ms": block_ms, "dbfs": dbfs}
+
+
+RELEASE = Release(
+    discogs_id=1,
+    title="Marbled",
+    artist="Abhi the Nomad",
+    tracks=(
+        Track("A1", "Mama Bling", 20_000),
+        Track("A2", "Dogs", 20_000),
+        Track("A3", "Marbled", None),
+    ),
+)
+
+
+def release_line(release: Release = RELEASE, t: float = 0.0) -> dict[str, Any]:
+    return {
+        "t": t,
+        "kind": "collection.release",
+        "discogs_id": release.discogs_id,
+        "artist": release.artist,
+        "title": release.title,
+        "tracklist": [
+            {
+                "position": track.position,
+                "side": track.side,
+                "index": track.index,
+                "title": track.title,
+                "duration_ms": track.duration_ms,
+            }
+            for track in release.tracks
+        ],
+    }
+
+
+def identify(
+    t: float, raw: dict[str, Any], *, accepted: str | None = None, clip_s: float = 10.0
+) -> list[dict[str, Any]]:
+    raw_lines = [
+        {
+            "t": t,
+            "kind": "identify.request",
+            "attempt": 1,
+            "seconds": clip_s,
+            "clip_start_t": t - clip_s,
+            "clip_end_t": t,
+            "bytes": 1,
+        },
+        {
+            "t": t + 1.0,
+            "kind": "identify.response",
+            "matched": True,
+            "latency_ms": 1000,
+            "raw": raw,
+        },
+    ]
+    if accepted is not None:
+        raw_lines.append(accepted_line(t + 1.0, accepted, *seeded_from(raw, 0)))
+    return raw_lines
+
+
+def accepted_line(
+    t: float, position: str, play_offset_ms: int, sample_end_ms: int
+) -> dict[str, Any]:
+    return {
+        "t": t,
+        "kind": "identify.accepted",
+        "release_id": RELEASE.discogs_id,
+        "artist": RELEASE.artist,
+        "position": position,
+        "title": "x",
+        "confidence": 90,
+        "play_offset_ms": play_offset_ms,
+        "sample_end_ms": sample_end_ms,
+    }
+
+
+def seeded_from(raw: dict[str, Any], rank: int) -> tuple[int, int]:
+    music = raw["metadata"]["music"][rank]
+    return music["play_offset_ms"], music["sample_end_time_offset_ms"]
+
+
+def acr(
+    title: str, play_offset_ms: int, sample_end_ms: int = 5000, **rest: Any
+) -> dict[str, Any]:
+    music = {
+        "title": title,
+        "score": 90,
+        "play_offset_ms": play_offset_ms,
+        "sample_end_time_offset_ms": sample_end_ms,
+        "artists": [{"name": "Abhi the Nomad"}],
+        "album": {"name": "Marbled"},
+        "duration_ms": 20_000,
+        **rest,
+    }
+    return {"status": {"code": 0}, "metadata": {"music": [music]}}
+
+
+def transition(
+    t: float, next_state: str, floor: float | None = -85.0
+) -> dict[str, Any]:
+    return {
+        "t": t,
+        "kind": "turntable.transitioned",
+        "from_state": "silence",
+        "to_state": next_state,
+        "level_dbfs": -50.0,
+        "floor": floor,
+        "rule": "x",
+    }

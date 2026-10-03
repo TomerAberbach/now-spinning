@@ -5,63 +5,6 @@ from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track, TrackRef
 
-RELEASE = Release(
-    discogs_id=1,
-    title="AlbumSession",
-    artist="Artist",
-    tracks=(
-        Track(position="A1", title="One", duration_ms=200_000),
-        Track(position="A2", title="Two", duration_ms=200_000),
-    ),
-)
-
-
-@dataclass
-class _Observation:
-    release_id: int
-    position: str
-    observed_ms: int
-
-
-class _RecordingCollection(InMemoryCollection):
-    def __init__(self) -> None:
-        super().__init__([RELEASE])
-        self.observations: list[_Observation] = []
-
-    def observe_duration(
-        self, release_id: int, position: str, observed_ms: int
-    ) -> None:
-        self.observations.append(_Observation(release_id, position, observed_ms))
-
-
-def _playing(
-    index: int = 1,
-    *,
-    started_at: float = 0.0,
-    anchored: bool = True,
-    duration_ms: int | None = 200_000,
-    seeded_duration_ms: int | None = None,
-) -> NowPlaying:
-    track = RELEASE.tracks[index - 1]
-    if duration_ms != track.duration_ms:
-        track = replace(track, duration_ms=duration_ms)
-    return NowPlaying(
-        release=RELEASE,
-        track=track,
-        started_at=started_at,
-        fingerprint_id="x" if anchored else None,
-        seeded_duration_ms=seeded_duration_ms,
-    )
-
-
-def _at(index: int) -> TrackRef:
-    return RELEASE.ref(RELEASE.tracks[index - 1])
-
-
-def _observer() -> tuple[DurationObserver, _RecordingCollection]:
-    collection = _RecordingCollection()
-    return DurationObserver(collection), collection
-
 
 def test_a_fingerprinted_span_is_observed() -> None:
     observer, collection = _observer()
@@ -225,6 +168,10 @@ def test_an_anchor_within_noise_of_the_quiet_still_closes_the_span() -> None:
     assert collection.observations == [_Observation(1, "A1", 195_000)]
 
 
+def _at(index: int) -> TrackRef:
+    return RELEASE.ref(RELEASE.tracks[index - 1])
+
+
 def test_a_span_anchored_before_the_quiet_before_it_is_not_observed() -> None:
     observer, collection = _observer()
     observer.start(_playing(index=2, started_at=190.0), quiet_before_at=210.0)
@@ -240,3 +187,57 @@ def test_a_reseed_before_the_quiet_before_it_does_not_anchor_the_span() -> None:
     observer.finish_at(400.0, None)
 
     assert collection.observations == []
+
+
+class _RecordingCollection(InMemoryCollection):
+    def __init__(self) -> None:
+        super().__init__([RELEASE])
+        self.observations: list[_Observation] = []
+
+    def observe_duration(
+        self, release_id: int, position: str, observed_ms: int
+    ) -> None:
+        self.observations.append(_Observation(release_id, position, observed_ms))
+
+
+@dataclass
+class _Observation:
+    release_id: int
+    position: str
+    observed_ms: int
+
+
+def _observer() -> tuple[DurationObserver, _RecordingCollection]:
+    collection = _RecordingCollection()
+    return DurationObserver(collection), collection
+
+
+def _playing(
+    index: int = 1,
+    *,
+    started_at: float = 0.0,
+    anchored: bool = True,
+    duration_ms: int | None = 200_000,
+    seeded_duration_ms: int | None = None,
+) -> NowPlaying:
+    track = RELEASE.tracks[index - 1]
+    if duration_ms != track.duration_ms:
+        track = replace(track, duration_ms=duration_ms)
+    return NowPlaying(
+        release=RELEASE,
+        track=track,
+        started_at=started_at,
+        fingerprint_id="x" if anchored else None,
+        seeded_duration_ms=seeded_duration_ms,
+    )
+
+
+RELEASE = Release(
+    discogs_id=1,
+    title="AlbumSession",
+    artist="Artist",
+    tracks=(
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=200_000),
+    ),
+)

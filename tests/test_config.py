@@ -76,14 +76,6 @@ def test_a_max_clip_shorter_than_the_min_clip_is_rejected() -> None:
         AudioConfig(min_clip_s=12.0, max_clip_s=10.0)
 
 
-def install_at(directory: Path, config: str = "", env: str = "") -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / "config.toml"
-    path.write_text(config, encoding="utf-8")
-    (directory / ".env").write_text(env, encoding="utf-8")
-    return path
-
-
 def test_a_relative_path_lands_beside_the_config(tmp_path: Path) -> None:
     path = install_at(tmp_path, '[journal]\ndir = "journals"\n')
 
@@ -135,6 +127,14 @@ def test_the_environment_still_wins_over_the_env_file(
     monkeypatch.setenv("DISCOGS_TOKEN", "from-the-environment")
 
     assert load_config(path).secrets.discogs_token == "from-the-environment"
+
+
+def install_at(directory: Path, config: str = "", env: str = "") -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "config.toml"
+    path.write_text(config, encoding="utf-8")
+    (directory / ".env").write_text(env, encoding="utf-8")
+    return path
 
 
 def test_a_missing_config_says_how_to_write_one(tmp_path: Path) -> None:

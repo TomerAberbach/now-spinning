@@ -11,25 +11,6 @@ from now_spinning.audio.clips import (
 )
 from tests.fakes import BufferSource
 
-_SRC_RATE = 44_100
-_DST_RATE = 8_000
-
-
-def tone(hz: float, seconds: float = 1.0, rate: int = _SRC_RATE) -> np.ndarray:
-    t = np.arange(int(rate * seconds)) / rate
-    return np.round(0.5 * np.sin(2 * np.pi * hz * t) * 32767).astype(np.int16)
-
-
-def level_dbfs(mono: np.ndarray) -> float:
-    rms = np.sqrt(np.mean(mono.astype(np.float64) ** 2)) / 32768
-    return 20 * np.log10(rms) if rms > 0 else -np.inf
-
-
-def resampled(mono: np.ndarray, rate: int = _SRC_RATE) -> np.ndarray:
-    clip = build_clip(BufferSource(mono, sample_rate=rate), seconds=1.0)
-    with wave.open(io.BytesIO(clip.wav)) as wav:
-        return np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
-
 
 def test_downmix_averages_channels() -> None:
     stereo = np.array([[100, 300], [-200, 200]], dtype=np.int16)
@@ -53,6 +34,11 @@ def test_resample_rejects_frequencies_above_the_new_nyquist() -> None:
         assert level_dbfs(resampled(tone(hz))) < -40, f"{hz} Hz aliased into the band"
 
 
+def level_dbfs(mono: np.ndarray) -> float:
+    rms = np.sqrt(np.mean(mono.astype(np.float64) ** 2)) / 32768
+    return 20 * np.log10(rms) if rms > 0 else -np.inf
+
+
 def test_resample_is_a_noop_at_the_same_rate() -> None:
     signal = tone(1_000, rate=_DST_RATE)
     assert np.array_equal(resampled(signal, rate=_DST_RATE), signal)
@@ -60,6 +46,15 @@ def test_resample_is_a_noop_at_the_same_rate() -> None:
 
 def test_resample_handles_empty_pcm() -> None:
     assert resampled(np.zeros(0, dtype=np.int16)).size == 0
+
+
+_SRC_RATE = 44_100
+
+
+def resampled(mono: np.ndarray, rate: int = _SRC_RATE) -> np.ndarray:
+    clip = build_clip(BufferSource(mono, sample_rate=rate), seconds=1.0)
+    with wave.open(io.BytesIO(clip.wav)) as wav:
+        return np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
 
 
 def test_wav_bytes_round_trip() -> None:
@@ -140,6 +135,9 @@ def test_clip_reports_a_short_read() -> None:
     assert measurement.samples == _DST_RATE // 4
 
 
+_DST_RATE = 8_000
+
+
 def test_clip_counts_the_samples_that_would_not_fit() -> None:
     rate = _SRC_RATE
     t = np.arange(rate) / rate
@@ -162,3 +160,8 @@ def test_clip_measures_the_channels_before_the_downmix() -> None:
     assert balanced_measurement.channel_imbalance_db == 0.0
     assert one_dead_measurement.channel_imbalance_db > 60
     assert one_dead_measurement.rms_dbfs < -14
+
+
+def tone(hz: float, seconds: float = 1.0, rate: int = _SRC_RATE) -> np.ndarray:
+    t = np.arange(int(rate * seconds)) / rate
+    return np.round(0.5 * np.sin(2 * np.pi * hz * t) * 32767).astype(np.int16)

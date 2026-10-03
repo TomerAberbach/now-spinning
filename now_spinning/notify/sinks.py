@@ -106,6 +106,11 @@ class EventDispatcher(EventOutlet):
             opened, self._opened = self._opened, []
             await asyncio.gather(*(self._stop(sink, remaining) for sink in opened))
 
+    async def drain(self) -> None:
+        draining = self._draining
+        if draining is not None:
+            await draining
+
     async def _stop(self, sink: EventSink, deadline_s: float) -> None:
         try:
             await sink.stop(deadline_s=deadline_s)
@@ -132,11 +137,6 @@ class EventDispatcher(EventOutlet):
         if self._enricher is None or not isinstance(event, PlaybackEnded):
             return None
         return self._enricher.enrich(event)
-
-    async def drain(self) -> None:
-        draining = self._draining
-        if draining is not None:
-            await draining
 
     def _enqueue(self, queued: PlaybackEvent | _Enriching) -> None:
         self._queue.append(queued)

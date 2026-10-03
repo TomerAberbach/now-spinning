@@ -10,8 +10,6 @@ from ..collection.release import Company, Release, Track
 from ..history import ReleasePlays
 from ..playback import Fact
 
-DAYS_PER_MONTH = 30.44
-
 MIN_COLLECTION = 20
 
 
@@ -21,21 +19,6 @@ class FactGroup(StrEnum):
     RECORD = "record"
     COLLECTION = "collection"
     HISTORY = "history"
-
-
-@dataclass(frozen=True)
-class FactShape:
-    """``rarity`` is how few records the shape can speak about, 0 to 1,
-    measured with ``scripts/facts.py --rates``."""
-
-    id: str
-    group: FactGroup
-    rarity: float
-    find: Callable[[FactContext], str | None]
-
-    def __call__(self, context: FactContext) -> Fact | None:
-        text = self.find(context)
-        return None if text is None else Fact(text, self.id, self.group)
 
 
 @dataclass(frozen=True)
@@ -96,14 +79,6 @@ class FactContext:
         return self.geography.miles_to(company.discogs_id)
 
     @property
-    def next_side(self) -> str | None:
-        sides = self.release.sides
-        if self.side not in sides:
-            return None
-        after = sides[sides.index(self.side) + 1 :]
-        return after[0] if after else None
-
-    @property
     def played(self) -> list[Track]:
         return self.release.tracks_on_side(self.side)
 
@@ -111,6 +86,14 @@ class FactContext:
     def ahead(self) -> list[Track]:
         after = self.next_side
         return [] if after is None else self.release.tracks_on_side(after)
+
+    @property
+    def next_side(self) -> str | None:
+        sides = self.release.sides
+        if self.side not in sides:
+            return None
+        after = sides[sides.index(self.side) + 1 :]
+        return after[0] if after else None
 
     @property
     def later(self) -> list[Track]:
@@ -127,6 +110,24 @@ class FactContext:
             for release in self.releases
             if release.discogs_id != self.release.discogs_id
         ]
+
+
+DAYS_PER_MONTH = 30.44
+
+
+@dataclass(frozen=True)
+class FactShape:
+    """``rarity`` is how few records the shape can speak about, 0 to 1,
+    measured with ``scripts/facts.py --rates``."""
+
+    id: str
+    group: FactGroup
+    rarity: float
+    find: Callable[[FactContext], str | None]
+
+    def __call__(self, context: FactContext) -> Fact | None:
+        text = self.find(context)
+        return None if text is None else Fact(text, self.id, self.group)
 
 
 def length(tracks: Iterable[Track]) -> int | None:

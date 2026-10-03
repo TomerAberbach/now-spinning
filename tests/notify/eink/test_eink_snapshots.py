@@ -30,10 +30,23 @@ from now_spinning.playback import PlaybackEvent, TrackIdentified
 from tests import goldens
 from tests.paths import EXAMPLES as _EXAMPLES_DIR
 
-_W, _H = 960, 680
-_BAR_TICK_S = 120
-
 EXAMPLES = sorted(p.parent for p in _EXAMPLES_DIR.glob("*/data.jsonl"))
+
+
+@pytest.mark.parametrize(
+    "example", EXAMPLES or [None], ids=[e.name for e in EXAMPLES] or ["no-examples"]
+)
+async def test_transition_snapshots(example: Path | None) -> None:
+    if example is None:
+        pytest.skip("no examples recorded yet")
+    captured = await _capture(load_example(example / "data.jsonl"))
+
+    stale = goldens.compare(example / "eink", _screens(captured))
+
+    assert not stale, (
+        f"{example.name}: goldens out of date — if intended, rerun with "
+        "UPDATE_SNAPSHOTS=1:\n  " + "\n  ".join(stale)
+    )
 
 
 Captured = list[tuple[PlaybackEvent, PlaybackEvent | None, float]]
@@ -54,20 +67,6 @@ async def _capture(example: Example) -> Captured:
 
     await drive(example, _Sink)
     return captured
-
-
-def _desc(event: PlaybackEvent, previous_event: PlaybackEvent | None) -> str:
-    prev = previous_event.type if previous_event is not None else "start"
-    track = (
-        event.now_playing.track.position if isinstance(event, TrackIdentified) else None
-    )
-    name = f"{prev}__{event.type}"
-    return f"{name}_{track}" if track else name
-
-
-def _at(offset_ms: int) -> str:
-    total = offset_ms // 1000
-    return f"__at{total // 60:02d}m{total % 60:02d}s"
 
 
 def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
@@ -110,17 +109,21 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
             k += 1
 
 
-@pytest.mark.parametrize(
-    "example", EXAMPLES or [None], ids=[e.name for e in EXAMPLES] or ["no-examples"]
-)
-async def test_transition_snapshots(example: Path | None) -> None:
-    if example is None:
-        pytest.skip("no examples recorded yet")
-    captured = await _capture(load_example(example / "data.jsonl"))
+_W, _H = 960, 680
 
-    stale = goldens.compare(example / "eink", _screens(captured))
 
-    assert not stale, (
-        f"{example.name}: goldens out of date — if intended, rerun with "
-        "UPDATE_SNAPSHOTS=1:\n  " + "\n  ".join(stale)
+def _desc(event: PlaybackEvent, previous_event: PlaybackEvent | None) -> str:
+    prev = previous_event.type if previous_event is not None else "start"
+    track = (
+        event.now_playing.track.position if isinstance(event, TrackIdentified) else None
     )
+    name = f"{prev}__{event.type}"
+    return f"{name}_{track}" if track else name
+
+
+_BAR_TICK_S = 120
+
+
+def _at(offset_ms: int) -> str:
+    total = offset_ms // 1000
+    return f"__at{total // 60:02d}m{total % 60:02d}s"

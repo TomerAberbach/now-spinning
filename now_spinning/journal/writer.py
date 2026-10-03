@@ -12,33 +12,7 @@ from typing import Any
 from .entries import Elapsed, Entry
 
 logger = logging.getLogger("now_spinning")
-
-
-@dataclass(frozen=True)
-class _Parked:
-    entry: Entry
-    t: float
-    once_key: Hashable | None
-
-
 RESERVED = frozenset({"seq", "t", "kind"})
-
-
-def line(entry: Entry, *, seq: int, t: float) -> dict[str, Any]:
-    named = ((f.name, getattr(entry, f.name)) for f in fields(entry))
-    written = {key: value for key, value in named if value is not None}
-    return {"seq": seq, "t": round(t, 3), "kind": entry.kind, **written}
-
-
-def dumps(raw_line: dict[str, Any]) -> str:
-    return json.dumps(raw_line, default=str)
-
-
-def _log(entry: Entry) -> None:
-    # Rendering costs more than the level check, and a production terminal
-    # drops every debug entry.
-    if logger.isEnabledFor(entry.log_level):
-        logger.log(entry.log_level, "%s", entry.message())
 
 
 class JournalFile:
@@ -119,6 +93,18 @@ class JournalFile:
                 self._record(first_entry)
             self._release()
 
+    def _record(self, entry: Entry) -> None:
+        _log(entry)
+        self._emit(entry, self._now())
+
+    def _now(self) -> float:
+        return self._clock() - self._origin
+
+    def _open(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._path = path
+        self._file = path.open("a", encoding="utf-8")
+
     def rename(self, path: Path) -> None:
         with self._lock:
             if self._file is None or self._path is None or path == self._path:
@@ -133,25 +119,6 @@ class JournalFile:
                 self._file.close()
                 self._file = None
 
-    def _now(self) -> float:
-        return self._clock() - self._origin
-
-    def _record(self, entry: Entry) -> None:
-        _log(entry)
-        self._emit(entry, self._now())
-
-    def _open(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._path = path
-        self._file = path.open("a", encoding="utf-8")
-
-    def _emit(self, entry: Entry, t: float) -> None:
-        if self._file is None:
-            return
-        self._seq += 1
-        self._file.write(dumps(line(entry, seq=self._seq, t=t)) + "\n")
-        self._file.flush()
-
     def _release(self) -> None:
         parked_entries, self._parked = self._parked, None
         for parked in parked_entries or ():
@@ -160,3 +127,34 @@ class JournalFile:
                 # entries are landing in the new one.
                 self._once_keys.add(parked.once_key)
             self._emit(parked.entry, parked.t)
+
+    def _emit(self, entry: Entry, t: float) -> None:
+        if self._file is None:
+            return
+        self._seq += 1
+        self._file.write(dumps(line(entry, seq=self._seq, t=t)) + "\n")
+        self._file.flush()
+
+
+@dataclass(frozen=True)
+class _Parked:
+    entry: Entry
+    t: float
+    once_key: Hashable | None
+
+
+def _log(entry: Entry) -> None:
+    # Rendering costs more than the level check, and a production terminal
+    # drops every debug entry.
+    if logger.isEnabledFor(entry.log_level):
+        logger.log(entry.log_level, "%s", entry.message())
+
+
+def dumps(raw_line: dict[str, Any]) -> str:
+    return json.dumps(raw_line, default=str)
+
+
+def line(entry: Entry, *, seq: int, t: float) -> dict[str, Any]:
+    named = ((f.name, getattr(entry, f.name)) for f in fields(entry))
+    written = {key: value for key, value in named if value is not None}
+    return {"seq": seq, "t": round(t, 3), "kind": entry.kind, **written}

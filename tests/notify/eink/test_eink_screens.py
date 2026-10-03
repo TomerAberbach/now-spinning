@@ -33,9 +33,112 @@ from now_spinning.playback import (
 from tests import fakes, goldens
 from tests.paths import EXAMPLES
 
-_W, _H = 960, 680
+
+def test_screen_catalog_snapshots() -> None:
+    stale = goldens.compare(_OUT_DIR, _rendered())
+
+    assert not stale, (
+        "screen goldens out of date — if intended, rerun with "
+        "UPDATE_SNAPSHOTS=1:\n  " + "\n  ".join(stale)
+    )
+
 
 _OUT_DIR = EXAMPLES / "screens"
+
+
+def _rendered() -> Iterator[tuple[str, Image]]:
+    renderer = FrameRenderer(
+        _W, _H, config=EinkConfig(), rng=cast("Random", _LongestVerb())
+    )
+    for label, event, previous_event in _SCREENS:
+        last_track_line = (
+            None if previous_event is None else last_played_after(previous_event, None)
+        )
+        screen = screen_for(event, last_track_line)
+        if isinstance(screen, HeldScreen):
+            assert screen.fallback_screen is not None
+            yield label, renderer.frame(screen.fallback_screen).image
+            continue
+        yield label, renderer.frame(screen).image
+
+
+_W, _H = 960, 680
+
+
+class _LongestVerb:
+    """Stands in for the renderer's RNG: a fixed pick keeps the needle-down
+    golden stable, and the longest verb is the widest label the screen holds."""
+
+    def choice(self, options: Sequence[str]) -> str:
+        return max(options, key=len)
+
+
+def test_labels_are_unique() -> None:
+    labels = [label for label, _, _ in _SCREENS]
+
+    assert len(set(labels)) == len(labels)
+
+
+def _needle_dropped() -> PlaybackEvent:
+    return PlaybackStarted(occurred_at=datetime.now(UTC))
+
+
+def _lifted() -> PlaybackEvent:
+    return PlaybackEnded(occurred_at=datetime.now(UTC))
+
+
+def _playing(now_playing: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
+    return TrackIdentified(
+        occurred_at=datetime.now(UTC),
+        now_playing=fakes.snapshot_with(now_playing, **overrides),
+    )
+
+
+def _side_ran_out() -> PlaybackEvent:
+    return TrackEnded(occurred_at=datetime.now(UTC), side_ended=True)
+
+
+def _unidentified() -> PlaybackEvent:
+    return TrackStarted(occurred_at=datetime.now(UTC))
+
+
+def _suggestion(artist: str, title: str, fact: str | None = None) -> PlaybackEnded:
+    return PlaybackEnded(
+        occurred_at=datetime.now(UTC),
+        ending=RecordEnded(
+            release_id=1,
+            side="B",
+            suggestion=SuggestedRelease(
+                release=ReleaseInfo(
+                    discogs_id=1, artist=artist, title=title, cover_image=None
+                ),
+                shared=("Cool Jazz",),
+            ),
+            fact=None
+            if fact is None
+            else Fact(text=fact, shape="shape", group="group"),
+        ),
+    )
+
+
+def _fact(text: str) -> PlaybackEnded:
+    return PlaybackEnded(
+        occurred_at=datetime.now(UTC),
+        ending=SideEnded(
+            release_id=1, side="A", fact=Fact(text=text, shape="shape", group="group")
+        ),
+    )
+
+
+_TOPOGRAPHIC = "Tales from Topographic Oceans"
+_CRIMSON = "King Crimson"
+_COURT_LP = "In the Court of the Crimson King (An Observation by King Crimson)"
+_COURT_TRACK = (
+    "The Court of the Crimson King (Including The Return of the Fire Witch "
+    "and The Dance of the Puppets)"
+)
+
+_ILLINOIS = "Illinois"
 
 
 def _now_playing(
@@ -65,6 +168,10 @@ def _now_playing(
     )
 
 
+_EVANS = "Bill Evans Trio"
+_VANGUARD = "Sunday at the Village Vanguard"
+
+
 def _next_track(position: str, index: int, title: str, duration_ms: int) -> TrackInfo:
     return TrackInfo(
         side=position[:1] if position[:1].isalpha() else "",
@@ -75,8 +182,6 @@ def _next_track(position: str, index: int, title: str, duration_ms: int) -> Trac
     )
 
 
-_EVANS = "Bill Evans Trio"
-_VANGUARD = "Sunday at the Village Vanguard"
 _GLORIA = _now_playing(
     _EVANS,
     _VANGUARD,
@@ -91,12 +196,6 @@ _SOLAR = _now_playing(
     _EVANS, _VANGUARD, "A3", 3, "Solar", 536_000, play_offset_ms=200_000
 )
 
-_CRIMSON = "King Crimson"
-_COURT_LP = "In the Court of the Crimson King (An Observation by King Crimson)"
-_COURT_TRACK = (
-    "The Court of the Crimson King (Including The Return of the Fire Witch "
-    "and The Dance of the Puppets)"
-)
 _MOONCHILD = _now_playing(
     _CRIMSON,
     _COURT_LP,
@@ -117,7 +216,6 @@ _COURT = _now_playing(
     play_offset_ms=240_000,
 )
 
-_ILLINOIS = "Illinois"
 _MARY_TODD = _now_playing(
     "Sufjan Stevens",
     _ILLINOIS,
@@ -175,7 +273,6 @@ _KARN_EVIL = _now_playing(
     play_offset_ms=120_000,
 )
 
-_TOPOGRAPHIC = "Tales from Topographic Oceans"
 _REVEALING = _now_playing(
     "Yes",
     _TOPOGRAPHIC,
@@ -220,66 +317,6 @@ _AGUAS = _now_playing(
     play_offset_ms=75_000,
     next_track=_next_track("A2", 2, "Pois É", 168_000),
 )
-
-
-class _LongestVerb:
-    """Stands in for the renderer's RNG: a fixed pick keeps the needle-down
-    golden stable, and the longest verb is the widest label the screen holds."""
-
-    def choice(self, options: Sequence[str]) -> str:
-        return max(options, key=len)
-
-
-def _playing(now_playing: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
-    return TrackIdentified(
-        occurred_at=datetime.now(UTC),
-        now_playing=fakes.snapshot_with(now_playing, **overrides),
-    )
-
-
-def _needle_dropped() -> PlaybackEvent:
-    return PlaybackStarted(occurred_at=datetime.now(UTC))
-
-
-def _side_ran_out() -> PlaybackEvent:
-    return TrackEnded(occurred_at=datetime.now(UTC), side_ended=True)
-
-
-def _lifted() -> PlaybackEvent:
-    return PlaybackEnded(occurred_at=datetime.now(UTC))
-
-
-def _unidentified() -> PlaybackEvent:
-    return TrackStarted(occurred_at=datetime.now(UTC))
-
-
-def _suggestion(artist: str, title: str, fact: str | None = None) -> PlaybackEnded:
-    return PlaybackEnded(
-        occurred_at=datetime.now(UTC),
-        ending=RecordEnded(
-            release_id=1,
-            side="B",
-            suggestion=SuggestedRelease(
-                release=ReleaseInfo(
-                    discogs_id=1, artist=artist, title=title, cover_image=None
-                ),
-                shared=("Cool Jazz",),
-            ),
-            fact=None
-            if fact is None
-            else Fact(text=fact, shape="shape", group="group"),
-        ),
-    )
-
-
-def _fact(text: str) -> PlaybackEnded:
-    return PlaybackEnded(
-        occurred_at=datetime.now(UTC),
-        ending=SideEnded(
-            release_id=1, side="A", fact=Fact(text=text, shape="shape", group="group")
-        ),
-    )
-
 
 _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     ("00__needle_down", _needle_dropped(), None),
@@ -355,37 +392,6 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     ),
     ("28__playing__diacritics", _playing(_AGUAS), None),
 ]
-
-
-def _rendered() -> Iterator[tuple[str, Image]]:
-    renderer = FrameRenderer(
-        _W, _H, config=EinkConfig(), rng=cast("Random", _LongestVerb())
-    )
-    for label, event, previous_event in _SCREENS:
-        last_track_line = (
-            None if previous_event is None else last_played_after(previous_event, None)
-        )
-        screen = screen_for(event, last_track_line)
-        if isinstance(screen, HeldScreen):
-            assert screen.fallback_screen is not None
-            yield label, renderer.frame(screen.fallback_screen).image
-            continue
-        yield label, renderer.frame(screen).image
-
-
-def test_screen_catalog_snapshots() -> None:
-    stale = goldens.compare(_OUT_DIR, _rendered())
-
-    assert not stale, (
-        "screen goldens out of date — if intended, rerun with "
-        "UPDATE_SNAPSHOTS=1:\n  " + "\n  ".join(stale)
-    )
-
-
-def test_labels_are_unique() -> None:
-    labels = [label for label, _, _ in _SCREENS]
-
-    assert len(set(labels)) == len(labels)
 
 
 def test_the_straining_releases_are_still_the_long_ones() -> None:

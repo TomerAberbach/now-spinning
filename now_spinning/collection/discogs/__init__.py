@@ -22,9 +22,6 @@ from .documents import (
 
 __all__ = ["DiscogsSource", "Pacer", "RateLimit", "UnexpectedPayload"]
 
-# What Discogs answers for a release merged into another or deleted.
-_GONE = (404, 410)
-
 
 class DiscogsSource(ReleaseSource, ContactSource):
     """Every request a source makes, a pass or a company page, goes through
@@ -50,14 +47,6 @@ class DiscogsSource(ReleaseSource, ContactSource):
     async def fetch_added(self, known_ids: set[int]) -> AsPublished:
         return await self._fetch(_newest_page, set(known_ids))
 
-    async def contact(self, company_id: int) -> str | None:
-        async with aclosing(self._api()) as api:
-            try:
-                contact = (await api.label(company_id)).get("contact_info")
-            except httpx2.HTTPError:
-                return None
-        return contact if isinstance(contact, str) else None
-
     async def _fetch(
         self,
         page_through: Callable[[DiscogsApi, str], AsyncIterator[dict[str, Any]]],
@@ -72,13 +61,45 @@ class DiscogsSource(ReleaseSource, ContactSource):
                         releases.append(release)
             return AsPublished(releases)
 
+    async def _usernames(self, api: DiscogsApi) -> list[str]:
+        return self._config.usernames or [await api.identity()]
+
+    async def contact(self, company_id: int) -> str | None:
+        async with aclosing(self._api()) as api:
+            try:
+                contact = (await api.label(company_id)).get("contact_info")
+            except httpx2.HTTPError:
+                return None
+        return contact if isinstance(contact, str) else None
+
     def _api(self) -> DiscogsApi:
         return DiscogsApi(
             self._config, self._token, transport=self._transport, pacer=self._pacer
         )
 
-    async def _usernames(self, api: DiscogsApi) -> list[str]:
-        return self._config.usernames or [await api.identity()]
+
+async def _every_page(api: DiscogsApi, username: str) -> AsyncIterator[dict[str, Any]]:
+    page = 1
+    while True:
+        page_document = await api.collection_page(
+            username, page=page, newest_first=False
+        )
+        for listing_document in required_listing(
+            page_document.get("releases"), "the collection page"
+        ):
+            yield as_object(listing_document)
+        pages = as_object(page_document.get("pagination")).get("pages") or 1
+        if page >= int(pages):
+            return
+        page += 1
+
+
+async def _newest_page(api: DiscogsApi, username: str) -> AsyncIterator[dict[str, Any]]:
+    page_document = await api.collection_page(username, page=1, newest_first=True)
+    for listing_document in required_listing(
+        page_document.get("releases"), "the collection page"
+    ):
+        yield as_object(listing_document)
 
 
 async def _release_if_new(
@@ -127,25 +148,5 @@ async def _master(
         raise
 
 
-async def _every_page(api: DiscogsApi, username: str) -> AsyncIterator[dict[str, Any]]:
-    page = 1
-    while True:
-        page_document = await api.collection_page(
-            username, page=page, newest_first=False
-        )
-        for listing_document in required_listing(
-            page_document.get("releases"), "the collection page"
-        ):
-            yield as_object(listing_document)
-        pages = as_object(page_document.get("pagination")).get("pages") or 1
-        if page >= int(pages):
-            return
-        page += 1
-
-
-async def _newest_page(api: DiscogsApi, username: str) -> AsyncIterator[dict[str, Any]]:
-    page_document = await api.collection_page(username, page=1, newest_first=True)
-    for listing_document in required_listing(
-        page_document.get("releases"), "the collection page"
-    ):
-        yield as_object(listing_document)
+# What Discogs answers for a release merged into another or deleted.
+_GONE = (404, 410)

@@ -23,16 +23,6 @@ from tests.paths import EXAMPLES
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
-RELEASE = Release(
-    discogs_id=7,
-    title="AlbumSession",
-    artist="Artist",
-    tracks=(
-        Track(position="A1", title="One", duration_ms=200_000),
-        Track(position="A2", title="Two", duration_ms=None),
-    ),
-)
-
 
 def test_observations_persist_and_median_wins(tmp_path: Path) -> None:
     path = tmp_path / "durations.json"
@@ -84,6 +74,17 @@ def test_format_report_smoke(tmp_path: Path) -> None:
     duration_cache.record(7, "A2", 181_000)
     text = format_report(build_report(AsPublished([RELEASE]), duration_cache))
     assert "A2" in text and "3:01" in text and "missing" in text
+
+
+RELEASE = Release(
+    discogs_id=7,
+    title="AlbumSession",
+    artist="Artist",
+    tracks=(
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=None),
+    ),
+)
 
 
 def test_a_cache_written_with_a_moment_per_observation_still_reads(
@@ -172,34 +173,6 @@ def test_an_unwritable_cache_does_not_stop_the_session(tmp_path: Path) -> None:
     assert duration_cache.observed_ms(7, "A2") == 180_000
 
 
-BLANK = Release(
-    discogs_id=9,
-    title="Blank",
-    artist="Artist",
-    tracks=(Track(position="A1", title="One", duration_ms=None),),
-)
-OTHER = Release(
-    discogs_id=10,
-    title="Other",
-    artist="Artist",
-    tracks=(Track(position="A1", title="Two", duration_ms=200_000),),
-)
-
-QUERY = Query(artist="Artist", title="One", duration_ms=190_000)
-
-
-def collection_timed_by(
-    duration_cache: DurationCache, *releases: Release
-) -> LiveCollection:
-    return LiveCollection(
-        releases,
-        source=None,
-        release_cache=None,
-        duration_cache=duration_cache,
-        config=DiscogsConfig(),
-    )
-
-
 def test_a_blank_duration_is_filled_from_what_was_observed(tmp_path: Path) -> None:
     duration_cache = DurationCache(tmp_path / "durations.json")
     duration_cache.record(BLANK.discogs_id, "A1", 190_000)
@@ -229,6 +202,22 @@ def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
 
     assert readings
     assert readings[0].track.position == "A2"
+
+
+BLANK = Release(
+    discogs_id=9,
+    title="Blank",
+    artist="Artist",
+    tracks=(Track(position="A1", title="One", duration_ms=None),),
+)
+OTHER = Release(
+    discogs_id=10,
+    title="Other",
+    artist="Artist",
+    tracks=(Track(position="A1", title="Two", duration_ms=200_000),),
+)
+
+QUERY = Query(artist="Artist", title="One", duration_ms=190_000)
 
 
 async def test_an_observation_reaches_the_tracklist_only_once_the_collection_swaps(
@@ -261,6 +250,18 @@ async def test_an_observed_duration_is_written_off_the_loop(tmp_path: Path) -> N
         assert duration_cache.observed_ms(BLANK.discogs_id, "A1") is None
 
     assert duration_cache.observed_ms(BLANK.discogs_id, "A1") == 190_000
+
+
+def collection_timed_by(
+    duration_cache: DurationCache, *releases: Release
+) -> LiveCollection:
+    return LiveCollection(
+        releases,
+        source=None,
+        release_cache=None,
+        duration_cache=duration_cache,
+        config=DiscogsConfig(),
+    )
 
 
 async def test_a_fetch_does_not_write_observed_durations_to_the_collection_cache(

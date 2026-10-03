@@ -8,8 +8,6 @@ from pathlib import Path
 
 from .config import DEFAULT_CONFIG_NAME
 
-_TEMPLATE_DIR = Path(__file__).parent / "templates"
-
 
 def write_starting_files(config_path: Path) -> list[Path]:
     config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -25,14 +23,6 @@ def write_starting_files(config_path: Path) -> list[Path]:
     return written
 
 
-class NoInstall(Exception):
-    """No config at the path, so there is no install to write a unit for."""
-
-    def __init__(self, config_path: Path) -> None:
-        super().__init__(f"No config at {config_path.resolve()}")
-        self.config_path = config_path
-
-
 def service_unit(config_path: Path) -> str:
     if not config_path.exists():
         raise NoInstall(config_path)
@@ -46,6 +36,17 @@ def service_unit(config_path: Path) -> str:
         .replace("@WORKDIR@", str(resolved.parent))
         .replace("@CONFIG@", shlex.quote(str(resolved)))
     )
+
+
+_TEMPLATE_DIR = Path(__file__).parent / "templates"
+
+
+class NoInstall(Exception):
+    """No config at the path, so there is no install to write a unit for."""
+
+    def __init__(self, config_path: Path) -> None:
+        super().__init__(f"No config at {config_path.resolve()}")
+        self.config_path = config_path
 
 
 def _console_script() -> str:

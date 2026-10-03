@@ -7,8 +7,6 @@ from pathlib import Path
 from .files import SCHEMA, append, stamp
 from .listens import Identity, release_document
 
-KIND = "playback"
-
 
 @dataclass(frozen=True)
 class Playback:
@@ -35,3 +33,6 @@ def write(directory: Path, playback: Playback) -> Path:
         },
         at=playback.started_at,
     )
+
+
+KIND = "playback"

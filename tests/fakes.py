@@ -48,55 +48,6 @@ from now_spinning.playback import (
 from now_spinning.process import build_album_session
 
 
-class FakeSink(EventSink):
-    def __init__(self) -> None:
-        self.received: list[PlaybackEvent] = []
-
-    async def handle(self, event: PlaybackEvent) -> None:
-        self.received.append(event)
-
-    @property
-    def sent(self) -> list[tuple[str, NowPlayingSnapshot | None]]:
-        return [
-            (
-                event.type,
-                event.now_playing if isinstance(event, TrackIdentified) else None,
-            )
-            for event in self.received
-        ]
-
-
-def clip_of(wav: bytes = b"wav") -> Clip:
-    return Clip(
-        wav=wav,
-        measurement=ClipMeasurement(
-            rate=8_000,
-            samples=160_000,
-            channel_imbalance_db=0.4,
-            rms_dbfs=-24.0,
-            peak_dbfs=-6.0,
-            clamped=0,
-            antialias_loss_db=2.0,
-            above_cutoff_db=-9.0,
-        ),
-    )
-
-
-def dispatcher_with_sink() -> tuple[EventDispatcher, FakeSink]:
-    sink = FakeSink()
-    return EventDispatcher([sink]), sink
-
-
-_RELEASE_OVERRIDES = {"artist": "artist", "release_title": "title"}
-_TRACK_OVERRIDES = {
-    "side": "side",
-    "track_position": "position",
-    "track_index": "index",
-    "track_title": "title",
-    "duration_ms": "duration_ms",
-}
-
-
 def snapshot_with(snapshot: NowPlayingSnapshot, **overrides: Any) -> NowPlayingSnapshot:
     release = replace(
         snapshot.release,
@@ -122,117 +73,38 @@ def snapshot_with(snapshot: NowPlayingSnapshot, **overrides: Any) -> NowPlayingS
     return replace(snapshot, release=release, track=track, **rest)
 
 
+_RELEASE_OVERRIDES = {"artist": "artist", "release_title": "title"}
+_TRACK_OVERRIDES = {
+    "side": "side",
+    "track_position": "position",
+    "track_index": "index",
+    "track_title": "title",
+    "duration_ms": "duration_ms",
+}
+
+
+class FakeSink(EventSink):
+    def __init__(self) -> None:
+        self.received: list[PlaybackEvent] = []
+
+    async def handle(self, event: PlaybackEvent) -> None:
+        self.received.append(event)
+
+    @property
+    def sent(self) -> list[tuple[str, NowPlayingSnapshot | None]]:
+        return [
+            (
+                event.type,
+                event.now_playing if isinstance(event, TrackIdentified) else None,
+            )
+            for event in self.received
+        ]
+
+
 def now_playing_of(sink: FakeSink, index: int) -> NowPlayingSnapshot:
     now_playing = sink.sent[index][1]
     assert now_playing is not None
     return now_playing
-
-
-class FakeSource(AudioSource):
-    sample_rate = 8_000
-    channels = 1
-
-    def start(self) -> None:
-        pass
-
-    def stop(self) -> None:
-        pass
-
-    def read_latest(self, frames: int) -> Pcm:
-        return np.zeros((max(1, frames), self.channels), dtype=np.int16)
-
-    def read_seconds(self, seconds: float) -> Pcm:
-        return np.zeros((int(self.sample_rate * seconds), 1), dtype=np.int16)
-
-
-class BufferSource(FakeSource):
-    def __init__(self, mono_pcm: Pcm, sample_rate: int = 44_100):
-        self._mono_pcm = mono_pcm
-        self.sample_rate = sample_rate
-
-    def read_seconds(self, seconds: float) -> Pcm:
-        return self._mono_pcm
-
-    def read_latest(self, frames: int) -> Pcm:
-        return self._mono_pcm[:frames]
-
-
-class ClipLoggingSource(FakeSource):
-    def __init__(self) -> None:
-        self.requested: list[float] = []
-
-    def read_seconds(self, seconds: float) -> Pcm:
-        self.requested.append(seconds)
-        return super().read_seconds(seconds)
-
-
-class SilentSource(FakeSource):
-    def __init__(self, *, stalled: bool):
-        self._stalled = stalled
-        self.stopped = False
-
-    @property
-    def stalled(self) -> bool:
-        return self._stalled
-
-    def stop(self) -> None:
-        self.stopped = True
-
-
-class ScriptedTurntable(Turntable):
-    def __init__(
-        self,
-        *,
-        initial: TurntableState = TurntableState.IDLE,
-        source: AudioSource | None = None,
-    ):
-        self.state = initial
-        self._source = source
-        self._queued: deque[TurntableTransition] = deque()
-
-    def emit(
-        self,
-        before: TurntableState,
-        after: TurntableState,
-        *,
-        music_since: float | None = None,
-    ) -> None:
-        self._queued.append(TurntableTransition(before, after, music_since))
-
-    def step(
-        self, now: float, *, side_expectation: SideExpectation | None = None
-    ) -> TurntableTransition | None:
-        if not self._queued:
-            return None
-        transition = self._queued.popleft()
-        self.state = transition.to_state
-        return transition
-
-    def clip(self, seconds: float) -> Clip:
-        if self._source is None:
-            return clip_of()
-        return build_clip(self._source, seconds=seconds)
-
-    def flush(self) -> None:
-        pass
-
-    def start(self) -> None:
-        if self._source is not None:
-            self._source.start()
-
-    def stop(self) -> None:
-        if self._source is not None:
-            self._source.stop()
-
-
-class FakeIdentifier(Identifier):
-    def __init__(self, identification: Identification | None):
-        self.identification = identification
-
-    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
-        if self.identification is None:
-            return Unrecognized()
-        return Recognized((self.identification,))
 
 
 class FakeAcrEndpoint:
@@ -300,6 +172,62 @@ class FakeCollection(InMemoryCollection):
             self._duration_cache.record(release_id, position, observed_ms)
 
 
+class FakeIdentifier(Identifier):
+    def __init__(self, identification: Identification | None):
+        self.identification = identification
+
+    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
+        if self.identification is None:
+            return Unrecognized()
+        return Recognized((self.identification,))
+
+
+class ScriptedTurntable(Turntable):
+    def __init__(
+        self,
+        *,
+        initial: TurntableState = TurntableState.IDLE,
+        source: AudioSource | None = None,
+    ):
+        self.state = initial
+        self._source = source
+        self._queued: deque[TurntableTransition] = deque()
+
+    def emit(
+        self,
+        before: TurntableState,
+        after: TurntableState,
+        *,
+        music_since: float | None = None,
+    ) -> None:
+        self._queued.append(TurntableTransition(before, after, music_since))
+
+    def step(
+        self, now: float, *, side_expectation: SideExpectation | None = None
+    ) -> TurntableTransition | None:
+        if not self._queued:
+            return None
+        transition = self._queued.popleft()
+        self.state = transition.to_state
+        return transition
+
+    def clip(self, seconds: float) -> Clip:
+        if self._source is None:
+            return clip_of()
+        return build_clip(self._source, seconds=seconds)
+
+    def flush(self) -> None:
+        pass
+
+    def start(self) -> None:
+        if self._source is not None:
+            self._source.start()
+
+    def stop(self) -> None:
+        if self._source is not None:
+            self._source.stop()
+
+
 @dataclass
 class AlbumSessionUnderTest:
     album_session: AlbumSession
@@ -354,3 +282,75 @@ def album_session(
         sink=sink,
         config=config,
     )
+
+
+def clip_of(wav: bytes = b"wav") -> Clip:
+    return Clip(
+        wav=wav,
+        measurement=ClipMeasurement(
+            rate=8_000,
+            samples=160_000,
+            channel_imbalance_db=0.4,
+            rms_dbfs=-24.0,
+            peak_dbfs=-6.0,
+            clamped=0,
+            antialias_loss_db=2.0,
+            above_cutoff_db=-9.0,
+        ),
+    )
+
+
+def dispatcher_with_sink() -> tuple[EventDispatcher, FakeSink]:
+    sink = FakeSink()
+    return EventDispatcher([sink]), sink
+
+
+class FakeSource(AudioSource):
+    sample_rate = 8_000
+    channels = 1
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+    def read_latest(self, frames: int) -> Pcm:
+        return np.zeros((max(1, frames), self.channels), dtype=np.int16)
+
+    def read_seconds(self, seconds: float) -> Pcm:
+        return np.zeros((int(self.sample_rate * seconds), 1), dtype=np.int16)
+
+
+class BufferSource(FakeSource):
+    def __init__(self, mono_pcm: Pcm, sample_rate: int = 44_100):
+        self._mono_pcm = mono_pcm
+        self.sample_rate = sample_rate
+
+    def read_seconds(self, seconds: float) -> Pcm:
+        return self._mono_pcm
+
+    def read_latest(self, frames: int) -> Pcm:
+        return self._mono_pcm[:frames]
+
+
+class ClipLoggingSource(FakeSource):
+    def __init__(self) -> None:
+        self.requested: list[float] = []
+
+    def read_seconds(self, seconds: float) -> Pcm:
+        self.requested.append(seconds)
+        return super().read_seconds(seconds)
+
+
+class SilentSource(FakeSource):
+    def __init__(self, *, stalled: bool):
+        self._stalled = stalled
+        self.stopped = False
+
+    @property
+    def stalled(self) -> bool:
+        return self._stalled
+
+    def stop(self) -> None:
+        self.stopped = True

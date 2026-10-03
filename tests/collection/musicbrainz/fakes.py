@@ -6,11 +6,6 @@ import httpx2
 from now_spinning.collection.musicbrainz import RateLimit
 
 NO_THROTTLE = RateLimit(min_request_interval_s=0.0, default_retry_after_s=0.0)
-"""Space requests as closely as a test is willing to wait.
-
-The interval a session runs at is a second, which is MusicBrainz's cap
-rather than anything these tests are about.
-"""
 
 
 def work_document(
@@ -162,3 +157,10 @@ def unavailable_once(fake: FakeMusicBrainz) -> httpx2.MockTransport:
         return refusals.pop() if refusals else fake.answer(request)
 
     return httpx2.MockTransport(_refuse_once)
+
+
+"""Space requests as closely as a test is willing to wait.
+
+The interval a session runs at is a second, which is MusicBrainz's cap
+rather than anything these tests are about.
+"""

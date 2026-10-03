@@ -20,31 +20,6 @@ def clock() -> FakeClock:
     return FakeClock()
 
 
-def block(frames: int, channels: int = 2) -> Pcm:
-    return np.ones((frames, channels), dtype=np.int16)
-
-
-class FakeStream:
-    def __init__(self, **settings: object) -> None:
-        self.settings = settings
-        self.started = False
-
-    def start(self) -> None:
-        self.started = True
-
-    def stop(self) -> None:
-        self.started = False
-
-    def close(self) -> None:
-        pass
-
-
-def started_source(clock: FakeClock) -> DeviceAudioSource:
-    source = DeviceAudioSource(AudioConfig(), clock=clock, open_stream=FakeStream)
-    source.start()
-    return source
-
-
 def test_ring_returns_the_most_recent_frames_in_arrival_order() -> None:
     ring_buffer = RingBuffer(capacity_frames=4, channels=1)
 
@@ -107,3 +82,28 @@ def test_dropped_blocks_are_counted_rather_than_logged(clock: FakeClock) -> None
     source.accept_block(block(4410), overflowed=True)
 
     assert source.dropped_blocks == 2
+
+
+def started_source(clock: FakeClock) -> DeviceAudioSource:
+    source = DeviceAudioSource(AudioConfig(), clock=clock, open_stream=FakeStream)
+    source.start()
+    return source
+
+
+class FakeStream:
+    def __init__(self, **settings: object) -> None:
+        self.settings = settings
+        self.started = False
+
+    def start(self) -> None:
+        self.started = True
+
+    def stop(self) -> None:
+        self.started = False
+
+    def close(self) -> None:
+        pass
+
+
+def block(frames: int, channels: int = 2) -> Pcm:
+    return np.ones((frames, channels), dtype=np.int16)

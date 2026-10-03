@@ -6,8 +6,6 @@ from pathlib import Path
 from ..collection.release import Release
 from .files import SCHEMA, append, release_field, stamp
 
-KIND = "fact"
-
 
 def write(
     directory: Path,
@@ -29,3 +27,6 @@ def write(
         },
         at=at,
     )
+
+
+KIND = "fact"

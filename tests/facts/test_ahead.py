@@ -132,23 +132,6 @@ def test_a_song_still_to_come_on_no_other_record_says_nothing() -> None:
     )
 
 
-BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
-TWO_SIDES = [("A1", "One", 300), ("B1", "Two", 300)]
-
-
-def watched(
-    *, now: datetime | None = None, **sides: tuple[datetime, ...]
-) -> FactContext:
-    every = tuple(sorted(at for moments in sides.values() for at in moments))
-    return FactContext(
-        release(1, tracks=TWO_SIDES),
-        "A",
-        plays={1: ReleasePlays(at=every, sides=dict(sides), last_ended_at=every[-1])},
-        began_at=BEGAN,
-        now=now,
-    )
-
-
 def test_a_side_that_has_not_come_round_in_months_says_when_it_last_did() -> None:
     context = watched(B=(BEGAN + timedelta(days=10),), now=BEGAN + timedelta(days=400))
 
@@ -190,3 +173,20 @@ def test_two_sides_played_about_as_often_say_nothing() -> None:
     )
 
     assert side_imbalance(context) is None
+
+
+def watched(
+    *, now: datetime | None = None, **sides: tuple[datetime, ...]
+) -> FactContext:
+    every = tuple(sorted(at for moments in sides.values() for at in moments))
+    return FactContext(
+        release(1, tracks=TWO_SIDES),
+        "A",
+        plays={1: ReleasePlays(at=every, sides=dict(sides), last_ended_at=every[-1])},
+        began_at=BEGAN,
+        now=now,
+    )
+
+
+TWO_SIDES = [("A1", "One", 300), ("B1", "Two", 300)]
+BEGAN = datetime(2024, 3, 1, tzinfo=UTC)

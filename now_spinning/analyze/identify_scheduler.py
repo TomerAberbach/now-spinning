@@ -27,21 +27,12 @@ from ..thread import to_thread
 from .playhead import PlayheadAsk
 from .resolve import Resolution, Resolver
 
-# Each retry waits this much longer than the last, as a fraction of min_clip_s,
-# so later clips drift past an intro that failed to fingerprint. The cap
-# keeps a long run of attempts sampling the track regularly.
-_RETRY_GROWTH = 0.5
-_RETRY_MAX_S = 45.0
 
-# A track flapping in and out of quiet must not defer its identification
-# for the whole side. A clip with some quiet in it can still fail.
-_MAX_DEFERRALS = 3
-
-# Not the request's deadline: the identifier bounds its own call. This
-# bounds the whole task, so it catches the fuzzy match behind the call,
-# which runs on a thread and cannot be interrupted, and nothing else would
-# ever clear the flight.
-_TASK_BACKSTOP_S = 120.0
+@dataclass(frozen=True)
+class PendingIdentify:
+    due: float
+    attempts: int = 0
+    deferrals: int = 0
 
 
 class ScheduleReason(StrEnum):
@@ -54,37 +45,6 @@ class ScheduleReason(StrEnum):
     RESUMED = "resumed"
     REFUSED = "refused"
     RETRY = "retry"
-
-
-@dataclass(frozen=True)
-class PendingIdentify:
-    due: float
-    attempts: int = 0
-    deferrals: int = 0
-
-
-@dataclass
-class _InFlight:
-    offloaded: Offloaded[tuple[IdentifyOutcome, Resolution | None]]
-    attempt: int
-    captured_at: float
-    clip_s: float
-
-
-@dataclass(frozen=True)
-class Retrying:
-    attempts: int
-
-
-@dataclass(frozen=True)
-class GaveUp: ...
-
-
-@dataclass(frozen=True)
-class Waiting: ...
-
-
-Rejection = Retrying | GaveUp | Waiting
 
 
 @dataclass(frozen=True)
@@ -117,20 +77,34 @@ class Unidentified:
 IdentifyAnswer = Identified | Unidentified
 
 
-def _answer(
-    in_flight: _InFlight, outcome: IdentifyOutcome, resolution: Resolution | None
-) -> IdentifyAnswer:
-    if not isinstance(outcome, Recognized):
-        return Unidentified(outcome=outcome, attempt=in_flight.attempt)
-    return Identified(
-        identification=(
-            outcome.best if resolution is None else resolution.identification
-        ),
-        readings=None if resolution is None else resolution.readings,
-        identifications=outcome.identifications,
-        captured_at=in_flight.captured_at,
-        clip_s=in_flight.clip_s,
-    )
+@dataclass
+class _InFlight:
+    offloaded: Offloaded[tuple[IdentifyOutcome, Resolution | None]]
+    attempt: int
+    captured_at: float
+    clip_s: float
+
+
+@dataclass(frozen=True)
+class GaveUp: ...
+
+
+@dataclass(frozen=True)
+class Waiting: ...
+
+
+@dataclass(frozen=True)
+class Retrying:
+    attempts: int
+
+
+Rejection = Retrying | GaveUp | Waiting
+
+# Not the request's deadline: the identifier bounds its own call. This
+# bounds the whole task, so it catches the fuzzy match behind the call,
+# which runs on a thread and cannot be interrupted, and nothing else would
+# ever clear the flight.
+_TASK_BACKSTOP_S = 120.0
 
 
 class IdentifyScheduler:
@@ -204,6 +178,15 @@ class IdentifyScheduler:
         if in_flight is not None:
             await in_flight.offloaded.wait()
 
+    def _cancel(self, reason: ScheduleReason) -> None:
+        in_flight = self._in_flight
+        if in_flight is None:
+            return
+        self._in_flight = None
+        in_flight.offloaded.cancel()
+        journal.write(entries.WorkStale(work="identify", reason=reason))
+        self._count_attempt(in_flight)
+
     def resume(
         self,
         now: float,
@@ -225,21 +208,6 @@ class IdentifyScheduler:
             due=now + self._audio_config.min_clip_s, attempts=attempts
         )
         return None
-
-    def _count_attempt(self, in_flight: _InFlight) -> None:
-        if self._pending_identify is not None:
-            self._pending_identify = replace(
-                self._pending_identify, attempts=in_flight.attempt + 1
-            )
-
-    def _cancel(self, reason: ScheduleReason) -> None:
-        in_flight = self._in_flight
-        if in_flight is None:
-            return
-        self._in_flight = None
-        in_flight.offloaded.cancel()
-        journal.write(entries.WorkStale(work="identify", reason=reason))
-        self._count_attempt(in_flight)
 
     async def poll(
         self,
@@ -347,6 +315,12 @@ class IdentifyScheduler:
                 outcome, resolution = _unreachable(error, self._backstop_s), None
         return _answer(in_flight, outcome, resolution)
 
+    def _count_attempt(self, in_flight: _InFlight) -> None:
+        if self._pending_identify is not None:
+            self._pending_identify = replace(
+                self._pending_identify, attempts=in_flight.attempt + 1
+            )
+
     def stop_asking(self) -> None:
         self._pending_identify = None
 
@@ -384,9 +358,37 @@ class IdentifyScheduler:
         return Retrying(attempts=attempts)
 
 
+# A track flapping in and out of quiet must not defer its identification
+# for the whole side. A clip with some quiet in it can still fail.
+_MAX_DEFERRALS = 3
+
+
 def _unreachable(error: BaseException, waited_s: float) -> Unreachable:
     if isinstance(error, TimeoutError):
         journal.write(entries.WorkTimedOut(work="identify", waited_s=waited_s))
         return Unreachable()
     journal.write(entries.WorkFailed.of(error, work="identify"))
     return Unreachable()
+
+
+def _answer(
+    in_flight: _InFlight, outcome: IdentifyOutcome, resolution: Resolution | None
+) -> IdentifyAnswer:
+    if not isinstance(outcome, Recognized):
+        return Unidentified(outcome=outcome, attempt=in_flight.attempt)
+    return Identified(
+        identification=(
+            outcome.best if resolution is None else resolution.identification
+        ),
+        readings=None if resolution is None else resolution.readings,
+        identifications=outcome.identifications,
+        captured_at=in_flight.captured_at,
+        clip_s=in_flight.clip_s,
+    )
+
+
+# Each retry waits this much longer than the last, as a fraction of min_clip_s,
+# so later clips drift past an intro that failed to fingerprint. The cap
+# keeps a long run of attempts sampling the track regularly.
+_RETRY_GROWTH = 0.5
+_RETRY_MAX_S = 45.0

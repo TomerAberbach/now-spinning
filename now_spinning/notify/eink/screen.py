@@ -20,57 +20,6 @@ from ...playback import (
 
 
 @dataclass(frozen=True)
-class TrackProgress:
-    """``elapsed_ms`` is clamped into the running time: the playhead counts on
-    past a track whose end it missed."""
-
-    elapsed_ms: int
-    duration_ms: int
-
-    def __post_init__(self) -> None:
-        if self.duration_ms <= 0:
-            raise ValueError("a progress bar needs a running time")
-        object.__setattr__(
-            self, "elapsed_ms", min(max(0, self.elapsed_ms), self.duration_ms)
-        )
-
-    @property
-    def fraction(self) -> float:
-        return self.elapsed_ms / self.duration_ms
-
-    @property
-    def shown_elapsed(self) -> str:
-        return clock_text(self.elapsed_ms)
-
-    @property
-    def shown_duration(self) -> str:
-        return clock_text(self.duration_ms)
-
-    def advanced_by(self, ms: int) -> TrackProgress:
-        return replace(self, elapsed_ms=self.elapsed_ms + ms)
-
-    def completed(self) -> TrackProgress:
-        return replace(self, elapsed_ms=self.duration_ms)
-
-
-@dataclass(frozen=True)
-class CardScreen:
-    title: str
-    artist: str | None
-    album: str | None
-    side: str  # "" on a tracklist numbered straight through
-    number: str
-    progress: TrackProgress | None
-    next_track: str | None  # None: the side ends with this track
-
-
-class StatusKind(StrEnum):
-    NEEDLE_DOWN = "needle_down"
-    END_OF_SIDE = "end_of_side"
-    UNIDENTIFIED = "unidentified"
-
-
-@dataclass(frozen=True)
 class LastTrackLine:
     position: str
     title: str
@@ -87,14 +36,8 @@ class LastTrackLine:
 
 
 @dataclass(frozen=True)
-class SuggestionLine:
-    artist: str
-    title: str
-
-    @property
-    def text(self) -> str:
-        # Record first: that is what to look for on the shelf.
-        return f"{self.title}   ·   {self.artist}" if self.artist else self.title
+class BlankScreen:
+    """Idle can last days, and a held image burns in."""
 
 
 @dataclass(frozen=True)
@@ -106,16 +49,22 @@ class StatusScreen:
 
 
 @dataclass(frozen=True)
-class BlankScreen:
-    """Idle can last days, and a held image burns in."""
-
-
-@dataclass(frozen=True)
 class HeldScreen:
     """The panel keeps what it shows. ``fallback_screen`` is drawn after a
     grace unless an event completes the hold first."""
 
     fallback_screen: StatusScreen | None = None
+
+
+@dataclass(frozen=True)
+class CardScreen:
+    title: str
+    artist: str | None
+    album: str | None
+    side: str  # "" on a tracklist numbered straight through
+    number: str
+    progress: TrackProgress | None
+    next_track: str | None  # None: the side ends with this track
 
 
 Drawable = CardScreen | StatusScreen | BlankScreen
@@ -163,12 +112,31 @@ def _text(fact: Fact | None) -> str | None:
     return None if fact is None else fact.text
 
 
-def bar(screen: Screen) -> TrackProgress | None:
-    return screen.progress if isinstance(screen, CardScreen) else None
-
-
 def is_end_of_side(screen: Screen | None) -> bool:
     return isinstance(screen, StatusScreen) and screen.kind is StatusKind.END_OF_SIDE
+
+
+class StatusKind(StrEnum):
+    NEEDLE_DOWN = "needle_down"
+    END_OF_SIDE = "end_of_side"
+    UNIDENTIFIED = "unidentified"
+
+
+@dataclass(frozen=True)
+class SuggestionLine:
+    artist: str
+    title: str
+
+    @property
+    def text(self) -> str:
+        # Record first: that is what to look for on the shelf.
+        return f"{self.title}   ·   {self.artist}" if self.artist else self.title
+
+
+def signature(screen: Screen) -> tuple[Screen, str | None]:
+    progress = bar(screen)
+    # To the second shown, so a tick that prints the same time is unchanged.
+    return (content_key(screen), progress.shown_elapsed if progress else None)
 
 
 def content_key(screen: Screen) -> Screen:
@@ -178,10 +146,38 @@ def content_key(screen: Screen) -> Screen:
     return replace(screen, progress=replace(progress, elapsed_ms=0))
 
 
-def signature(screen: Screen) -> tuple[Screen, str | None]:
-    progress = bar(screen)
-    # To the second shown, so a tick that prints the same time is unchanged.
-    return (content_key(screen), progress.shown_elapsed if progress else None)
+@dataclass(frozen=True)
+class TrackProgress:
+    """``elapsed_ms`` is clamped into the running time: the playhead counts on
+    past a track whose end it missed."""
+
+    elapsed_ms: int
+    duration_ms: int
+
+    def __post_init__(self) -> None:
+        if self.duration_ms <= 0:
+            raise ValueError("a progress bar needs a running time")
+        object.__setattr__(
+            self, "elapsed_ms", min(max(0, self.elapsed_ms), self.duration_ms)
+        )
+
+    @property
+    def fraction(self) -> float:
+        return self.elapsed_ms / self.duration_ms
+
+    @property
+    def shown_elapsed(self) -> str:
+        return clock_text(self.elapsed_ms)
+
+    @property
+    def shown_duration(self) -> str:
+        return clock_text(self.duration_ms)
+
+    def advanced_by(self, ms: int) -> TrackProgress:
+        return replace(self, elapsed_ms=self.elapsed_ms + ms)
+
+    def completed(self) -> TrackProgress:
+        return replace(self, elapsed_ms=self.duration_ms)
 
 
 def _card(snapshot: NowPlayingSnapshot) -> CardScreen:
@@ -197,6 +193,10 @@ def _card(snapshot: NowPlayingSnapshot) -> CardScreen:
         else None,
         next_track=_next_track_title(snapshot, track.side),
     )
+
+
+def bar(screen: Screen) -> TrackProgress | None:
+    return screen.progress if isinstance(screen, CardScreen) else None
 
 
 def _next_track_title(snapshot: NowPlayingSnapshot, side: str) -> str | None:

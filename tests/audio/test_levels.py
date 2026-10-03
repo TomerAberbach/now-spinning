@@ -9,18 +9,6 @@ from now_spinning.audio.levels import (
     dbfs,
 )
 
-RATE = 44100
-
-
-def _sine(hz: float, amplitude: int = 32767, seconds: float = 1.0) -> np.ndarray:
-    t = np.linspace(0, seconds, int(RATE * seconds), endpoint=False)
-    return (amplitude * np.sin(2 * np.pi * hz * t)).astype(np.int16)
-
-
-def _broadband_dbfs(pcm: np.ndarray) -> float:
-    samples = pcm.reshape(-1).astype(np.float64) / 32768.0
-    return 20.0 * float(np.log10(np.sqrt(np.mean(samples**2))))
-
 
 def test_full_scale_sine_in_the_band_is_near_minus_three_dbfs() -> None:
     assert -3.2 < band_rms_dbfs(_sine(1000), RATE) < -2.8
@@ -52,6 +40,11 @@ def test_rumble_hides_a_quiet_passage_from_plain_rms_but_not_the_band() -> None:
 
     assert _broadband_dbfs(both) - _broadband_dbfs(rumble) < 1.0
     assert band_rms_dbfs(both, RATE) - band_rms_dbfs(quiet_music, RATE) < 1.0
+
+
+def _broadband_dbfs(pcm: np.ndarray) -> float:
+    samples = pcm.reshape(-1).astype(np.float64) / 32768.0
+    return 20.0 * float(np.log10(np.sqrt(np.mean(samples**2))))
 
 
 def test_band_level_averages_channels() -> None:
@@ -165,3 +158,11 @@ def test_repeated_measurements_of_a_block_agree() -> None:
     sine = _sine(1000)
 
     assert band_rms_dbfs(sine, RATE) == band_rms_dbfs(sine, RATE)
+
+
+def _sine(hz: float, amplitude: int = 32767, seconds: float = 1.0) -> np.ndarray:
+    t = np.linspace(0, seconds, int(RATE * seconds), endpoint=False)
+    return (amplitude * np.sin(2 * np.pi * hz * t)).astype(np.int16)
+
+
+RATE = 44100

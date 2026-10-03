@@ -6,35 +6,6 @@ from now_spinning.collection.titles import TitleForm
 from now_spinning.collection.work import WorkFacts, WorkName
 
 
-def _release() -> Release:
-    tracks = (
-        Track("A1", "Speak to Me", 67000),
-        Track("A2", "Breathe (In the Air)", 163000),
-        Track("A3", "On the Run", 216000),
-        Track("B1", "Money", 382000),
-    )
-    return Release(
-        discogs_id=123456,
-        title="The Dark Side of the Moon",
-        artist="Pink Floyd",
-        tracks=tracks,
-    )
-
-
-def _collection() -> InMemoryCollection:
-    other_release = Release(
-        discogs_id=999,
-        title="Abbey Road",
-        artist="The Beatles",
-        tracks=(Track("A1", "Come Together", 259000),),
-    )
-    return InMemoryCollection([_release(), other_release])
-
-
-def _query(artist: str, title: str) -> Query:
-    return Query(artist=artist, title=title)
-
-
 def test_exact_match_resolves_track() -> None:
     readings = _collection().find(_query("Pink Floyd", "Money"), threshold=0.7)
     assert readings
@@ -78,35 +49,6 @@ def test_containment_requires_whole_words() -> None:
         _query("Pink Floydian Slip Collective", "Unrelated Song"), threshold=0.7
     )
     assert not readings
-
-
-def _at(collection: InMemoryCollection, position: str) -> TrackRef:
-    release = collection.releases[0]
-    track = next(track for track in release.tracks if track.position == position)
-    return release.ref(track)
-
-
-def _submarine(durations: bool = False) -> InMemoryCollection:
-    tracks = (
-        Track("A1", "Stuck On The Puzzle (Intro)", 55000 if durations else None),
-        Track("A2", "Hiding Tonight", 220000 if durations else None),
-        Track("B5", "Stuck On The Puzzle", 201000 if durations else None),
-        Track("B6", "Piledriver Waltz", 205000 if durations else None),
-    )
-    return InMemoryCollection(
-        [
-            Release(
-                discogs_id=8750122,
-                title="Submarine",
-                artist="Alex Turner",
-                tracks=tracks,
-            )
-        ]
-    )
-
-
-def _query_with_duration(title: str, duration_ms: int | None) -> Query:
-    return Query(artist="Alex Turner", title=title, duration_ms=duration_ms)
 
 
 def test_title_variant_resolved_by_identified_duration() -> None:
@@ -163,6 +105,29 @@ def test_duration_evidence_beats_the_context_hint() -> None:
     )
     assert readings
     assert readings[0].track.position == "A1"
+
+
+def _submarine(durations: bool = False) -> InMemoryCollection:
+    tracks = (
+        Track("A1", "Stuck On The Puzzle (Intro)", 55000 if durations else None),
+        Track("A2", "Hiding Tonight", 220000 if durations else None),
+        Track("B5", "Stuck On The Puzzle", 201000 if durations else None),
+        Track("B6", "Piledriver Waltz", 205000 if durations else None),
+    )
+    return InMemoryCollection(
+        [
+            Release(
+                discogs_id=8750122,
+                title="Submarine",
+                artist="Alex Turner",
+                tracks=tracks,
+            )
+        ]
+    )
+
+
+def _query_with_duration(title: str, duration_ms: int | None) -> Query:
+    return Query(artist="Alex Turner", title=title, duration_ms=duration_ms)
 
 
 @pytest.mark.parametrize(
@@ -356,27 +321,6 @@ def test_a_reading_records_whether_the_title_was_matched_whole() -> None:
     assert not variant[0].matched_whole
 
 
-def _ghibli_known_as(*names: WorkName) -> InMemoryCollection:
-    return InMemoryCollection(
-        [
-            Release(
-                discogs_id=35860810,
-                title="A Symphonic Celebration",
-                artist="Joe Hisaishi, Royal Philharmonic Orchestra",
-                tracks=(
-                    Track(
-                        "A1",
-                        "Nausicaä Of The Valley Of The Wind",
-                        None,
-                        work=WorkFacts(unambiguous=True, names=names),
-                    ),
-                    Track("A2", "Kiki’s Delivery Service", None),
-                ),
-            )
-        ]
-    )
-
-
 def test_a_track_is_found_by_one_of_its_works_other_names() -> None:
     collection = _ghibli_known_as(WorkName("風の谷のナウシカ", unambiguous=True))
 
@@ -418,6 +362,27 @@ def test_an_other_name_answers_only_where_it_scores_higher_than_the_title() -> N
     assert readings[0].found_as is None
 
 
+def _ghibli_known_as(*names: WorkName) -> InMemoryCollection:
+    return InMemoryCollection(
+        [
+            Release(
+                discogs_id=35860810,
+                title="A Symphonic Celebration",
+                artist="Joe Hisaishi, Royal Philharmonic Orchestra",
+                tracks=(
+                    Track(
+                        "A1",
+                        "Nausicaä Of The Valley Of The Wind",
+                        None,
+                        work=WorkFacts(unambiguous=True, names=names),
+                    ),
+                    Track("A2", "Kiki’s Delivery Service", None),
+                ),
+            )
+        ]
+    )
+
+
 def test_a_lent_length_ranks_no_reading_out() -> None:
     published = Release(
         discogs_id=1,
@@ -440,24 +405,6 @@ def test_a_lent_length_ranks_no_reading_out() -> None:
     assert [reading.release.discogs_id for reading in readings] == [1, 2]
 
 
-def _la_la_land() -> InMemoryCollection:
-    tracks = (
-        Track("A1", "Another Day Of Sun", None),
-        Track("A2", "Someone In The Crowd", None),
-        Track("A6", "City Of Stars", None),
-    )
-    return InMemoryCollection(
-        [
-            Release(
-                discogs_id=9713132,
-                title="La La Land (Original Motion Picture Soundtrack)",
-                artist="Justin Hurwitz",
-                tracks=tracks,
-            )
-        ]
-    )
-
-
 def test_the_performers_credit_still_matches_the_composers_release() -> None:
     readings = _la_la_land().find(
         _query(
@@ -475,6 +422,24 @@ def test_an_exact_artist_does_not_carry_a_title_naming_no_track() -> None:
     readings = _la_la_land().find(_query("Justin Hurwitz", "Credits"), threshold=0.7)
 
     assert not readings
+
+
+def _la_la_land() -> InMemoryCollection:
+    tracks = (
+        Track("A1", "Another Day Of Sun", None),
+        Track("A2", "Someone In The Crowd", None),
+        Track("A6", "City Of Stars", None),
+    )
+    return InMemoryCollection(
+        [
+            Release(
+                discogs_id=9713132,
+                title="La La Land (Original Motion Picture Soundtrack)",
+                artist="Justin Hurwitz",
+                tracks=tracks,
+            )
+        ]
+    )
 
 
 def test_artist_agreement_separates_releases_sharing_a_title() -> None:
@@ -641,28 +606,6 @@ def test_a_qualifier_is_dropped_on_either_side(query: str, listed: str) -> None:
     assert readings[0].track.position == "A3"
 
 
-def _owned_twice() -> InMemoryCollection:
-    ep_release = Release(
-        discogs_id=17542006,
-        title="Cool Is Just A Number",
-        artist="I Fight Dragons",
-        tracks=(
-            Track("A1", "Power Up (Intro)", None),
-            Track("A2", "Don't You?", None),
-        ),
-    )
-    album_release = Release(
-        discogs_id=25144504,
-        title="KABOOM!",
-        artist="I Fight Dragons",
-        tracks=(
-            Track("A1", "Fanfare", 30_000),
-            Track("B3", "Don't You?", 225_000),
-        ),
-    )
-    return InMemoryCollection([album_release, ep_release])
-
-
 def test_a_published_duration_does_not_outrank_a_blank_one() -> None:
     # Close enough to the album's 225 s that a ranking by duration would pick it.
     query = Query(artist="I Fight Dragons", title="Don't You", duration_ms=219_000)
@@ -710,6 +653,28 @@ def test_two_records_with_the_song_are_both_returned() -> None:
     readings = _owned_twice().find(_query("I Fight Dragons", "Don't You?"), 0.8)
 
     assert [reading.release.discogs_id for reading in readings] == [17542006, 25144504]
+
+
+def _owned_twice() -> InMemoryCollection:
+    ep_release = Release(
+        discogs_id=17542006,
+        title="Cool Is Just A Number",
+        artist="I Fight Dragons",
+        tracks=(
+            Track("A1", "Power Up (Intro)", None),
+            Track("A2", "Don't You?", None),
+        ),
+    )
+    album_release = Release(
+        discogs_id=25144504,
+        title="KABOOM!",
+        artist="I Fight Dragons",
+        tracks=(
+            Track("A1", "Fanfare", 30_000),
+            Track("B3", "Don't You?", 225_000),
+        ),
+    )
+    return InMemoryCollection([album_release, ep_release])
 
 
 def test_two_tracks_of_one_record_are_one_reading() -> None:
@@ -779,6 +744,12 @@ def test_the_tracking_context_orders_what_duration_ties() -> None:
     )
 
     assert [reading.track.position for reading in readings] == ["B1"]
+
+
+def _at(collection: InMemoryCollection, position: str) -> TrackRef:
+    release = collection.releases[0]
+    track = next(track for track in release.tracks if track.position == position)
+    return release.ref(track)
 
 
 def test_a_match_needing_the_qualifier_dropped_says_so() -> None:
@@ -873,3 +844,32 @@ def test_a_credit_naming_another_act_still_disagrees() -> None:
 
     assert readings
     assert readings[0].artist_similarity < 0.5
+
+
+def _collection() -> InMemoryCollection:
+    other_release = Release(
+        discogs_id=999,
+        title="Abbey Road",
+        artist="The Beatles",
+        tracks=(Track("A1", "Come Together", 259000),),
+    )
+    return InMemoryCollection([_release(), other_release])
+
+
+def _release() -> Release:
+    tracks = (
+        Track("A1", "Speak to Me", 67000),
+        Track("A2", "Breathe (In the Air)", 163000),
+        Track("A3", "On the Run", 216000),
+        Track("B1", "Money", 382000),
+    )
+    return Release(
+        discogs_id=123456,
+        title="The Dark Side of the Moon",
+        artist="Pink Floyd",
+        tracks=tracks,
+    )
+
+
+def _query(artist: str, title: str) -> Query:
+    return Query(artist=artist, title=title)

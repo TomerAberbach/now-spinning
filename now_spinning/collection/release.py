@@ -10,22 +10,6 @@ from ..files import as_array, as_object, moment
 from ..journal.entries import CollectionRelease
 from .work import WorkFacts
 
-_SIDE_RE = re.compile(r"^([A-Za-z]+)")
-
-
-def parse_side(position: str) -> str:
-    side_match = _SIDE_RE.match(position.strip())
-    return side_match.group(1).upper() if side_match else ""
-
-
-@dataclass(frozen=True)
-class TrackRef:
-    release_id: int
-    track_index: int
-
-    def successor(self) -> TrackRef:
-        return TrackRef(self.release_id, self.track_index + 1)
-
 
 @dataclass(frozen=True)
 class Credit:
@@ -36,14 +20,7 @@ class Credit:
     uncredited: bool = False
 
 
-@dataclass(frozen=True)
-class Company:
-    """``role`` is Discogs's ``entity_type_name``: "Pressed By", "Recorded
-    At", "Mastered At"."""
-
-    discogs_id: int
-    name: str
-    role: str
+_SIDE_RE = re.compile(r"^([A-Za-z]+)")
 
 
 @dataclass(frozen=True)
@@ -67,6 +44,25 @@ class Track:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "side", parse_side(self.position))
+
+
+@dataclass(frozen=True)
+class Company:
+    """``role`` is Discogs's ``entity_type_name``: "Pressed By", "Recorded
+    At", "Mastered At"."""
+
+    discogs_id: int
+    name: str
+    role: str
+
+
+@dataclass(frozen=True)
+class TrackRef:
+    release_id: int
+    track_index: int
+
+    def successor(self) -> TrackRef:
+        return TrackRef(self.release_id, self.track_index + 1)
 
 
 @dataclass(frozen=True)
@@ -123,10 +119,43 @@ class Release:
         return TrackRef(release_id=self.discogs_id, track_index=track.index)
 
 
-def by_id(releases: Iterable[Release], release_id: int) -> Release | None:
-    return next(
-        (release for release in releases if release.discogs_id == release_id), None
+def release_of(entry: CollectionRelease) -> Release:
+    return from_entry(asdict(entry))
+
+
+def from_entry(entry: dict[str, Any]) -> Release:
+    return from_cached({**entry, "tracks": entry["tracklist"]})
+
+
+def from_cached(cached: dict[str, Any]) -> Release:
+    """A field the entry lacks is its default, so a cache written before the
+    field existed still loads."""
+    return Release(
+        discogs_id=cached["discogs_id"],
+        title=cached["title"],
+        artist=cached["artist"],
+        tracks=tuple(_track_from(cached_track) for cached_track in cached["tracks"]),
+        cover_image=cached.get("cover_image"),
+        genres=tuple(cached.get("genres") or ()),
+        styles=tuple(cached.get("styles") or ()),
+        date_added=cached.get("date_added"),
+        rating=cached.get("rating"),
+        year=cached.get("year"),
+        original_year=cached.get("original_year"),
+        companies=tuple(
+            Company(
+                discogs_id=cached_company["discogs_id"],
+                name=cached_company["name"],
+                role=cached_company["role"],
+            )
+            for cached_company in as_array(cached.get("companies"))
+        ),
     )
+
+
+def parse_side(position: str) -> str:
+    side_match = _SIDE_RE.match(position.strip())
+    return side_match.group(1).upper() if side_match else ""
 
 
 def _track_from(fields: dict[str, Any]) -> Track:
@@ -142,19 +171,21 @@ def _track_from(fields: dict[str, Any]) -> Track:
     )
 
 
-# The journal entry is the cache document less the fields the journal has no
-# use for, in the key order each format was first written in.
-_ENTRY_FIELDS = (
-    "discogs_id",
-    "artist",
-    "title",
-    "cover_image",
-    "genres",
-    "styles",
-    "date_added",
-    "rating",
-)
-_ENTRY_TRACK_FIELDS = ("position", "side", "index", "title", "duration_ms", "artists")
+def _credits_from_cached(listed: Any) -> tuple[Credit, ...]:
+    return tuple(
+        Credit(
+            name=cached_credit["name"],
+            role=cached_credit["role"],
+            uncredited=cached_credit.get("uncredited", False),
+        )
+        for cached_credit in as_array(listed)
+    )
+
+
+def by_id(releases: Iterable[Release], release_id: int) -> Release | None:
+    return next(
+        (release for release in releases if release.discogs_id == release_id), None
+    )
 
 
 def as_entry(release: Release) -> dict[str, Any]:
@@ -175,14 +206,6 @@ def as_entry(release: Release) -> dict[str, Any]:
             )
         ),
     }
-
-
-def from_entry(entry: dict[str, Any]) -> Release:
-    return from_cached({**entry, "tracks": entry["tracklist"]})
-
-
-def release_of(entry: CollectionRelease) -> Release:
-    return from_entry(asdict(entry))
 
 
 def as_cached(release: Release) -> dict[str, Any]:
@@ -213,38 +236,16 @@ def as_cached(release: Release) -> dict[str, Any]:
     }
 
 
-def _credits_from_cached(listed: Any) -> tuple[Credit, ...]:
-    return tuple(
-        Credit(
-            name=cached_credit["name"],
-            role=cached_credit["role"],
-            uncredited=cached_credit.get("uncredited", False),
-        )
-        for cached_credit in as_array(listed)
-    )
-
-
-def from_cached(cached: dict[str, Any]) -> Release:
-    """A field the entry lacks is its default, so a cache written before the
-    field existed still loads."""
-    return Release(
-        discogs_id=cached["discogs_id"],
-        title=cached["title"],
-        artist=cached["artist"],
-        tracks=tuple(_track_from(cached_track) for cached_track in cached["tracks"]),
-        cover_image=cached.get("cover_image"),
-        genres=tuple(cached.get("genres") or ()),
-        styles=tuple(cached.get("styles") or ()),
-        date_added=cached.get("date_added"),
-        rating=cached.get("rating"),
-        year=cached.get("year"),
-        original_year=cached.get("original_year"),
-        companies=tuple(
-            Company(
-                discogs_id=cached_company["discogs_id"],
-                name=cached_company["name"],
-                role=cached_company["role"],
-            )
-            for cached_company in as_array(cached.get("companies"))
-        ),
-    )
+# The journal entry is the cache document less the fields the journal has no
+# use for, in the key order each format was first written in.
+_ENTRY_FIELDS = (
+    "discogs_id",
+    "artist",
+    "title",
+    "cover_image",
+    "genres",
+    "styles",
+    "date_added",
+    "rating",
+)
+_ENTRY_TRACK_FIELDS = ("position", "side", "index", "title", "duration_ms", "artists")

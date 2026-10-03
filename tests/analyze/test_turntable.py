@@ -13,104 +13,6 @@ from now_spinning.audio.clips import Clip
 from now_spinning.config import TurntableConfig
 from tests.fakes import clip_of
 
-FLOOR = -95.0
-DT = 0.1  # one block at the default block_ms
-
-MUSIC = -30.0  # above min_music_dbfs (-44)
-FAINT_MUSIC = -55.0  # deadband, above max_groove_noise_dbfs (-66)
-LEAD_IN = -68.0  # deadband, below max_groove_noise_dbfs (-66)
-SURFACE = -80.0  # at max_quiet_dbfs, above FLOOR plus noise_floor_margin_db (-89)
-SILENCE = -110.0  # below FLOOR
-
-
-class _ScriptedSignal(AudioSignal):
-    def __init__(self, turntable_config: TurntableConfig):
-        self._turntable_config = turntable_config
-        self.level = SILENCE
-        self.floor: float | None = FLOOR
-        self.learned = 0
-
-    def classify(self, now: float, *, learning: bool) -> Classification:
-        if learning:
-            self.learned += 1
-        return classify(self.level, self.floor, self._turntable_config)
-
-    def clip(self, seconds: float) -> Clip:
-        return clip_of()
-
-    def flush(self) -> None:
-        pass
-
-    def start(self) -> None:
-        pass
-
-    def stop(self) -> None:
-        pass
-
-
-class TurntableRig:
-    def __init__(
-        self,
-        turntable_config: TurntableConfig | None = None,
-        *,
-        initial_state: TurntableState = TurntableState.IDLE,
-    ):
-        turntable_config = turntable_config or TurntableConfig()
-        self.audio_signal = _ScriptedSignal(turntable_config)
-        self.turntable = SignalTurntable(
-            turntable_config, self.audio_signal, initial_state=initial_state
-        )
-
-    @property
-    def state(self) -> TurntableState:
-        return self.turntable.state
-
-    def step(
-        self,
-        level: float,
-        floor: float | None,
-        now: float,
-        *,
-        at_end_of_side: bool = False,
-        near_track_end: bool = False,
-    ) -> TurntableTransition | None:
-        self.audio_signal.level = level
-        self.audio_signal.floor = floor
-        return self.turntable.step(
-            now,
-            side_expectation=SideExpectation(
-                at_end_of_side=at_end_of_side, near_track_end=near_track_end
-            ),
-        )
-
-
-def drive_transitions(
-    rig: TurntableRig,
-    segments: Sequence[tuple[float, float, bool]],
-    floor: float | None = FLOOR,
-) -> list[TurntableTransition]:
-    """Feed (level, seconds, at_end_of_side) segments and collect the transitions."""
-    transitions: list[TurntableTransition] = []
-    t = 0.0
-    for level, seconds, at_end in segments:
-        steps = max(1, round(seconds / DT))
-        for _ in range(steps):
-            transition = rig.step(level, floor, t, at_end_of_side=at_end)
-            if transition is not None:
-                transitions.append(transition)
-            t += DT
-    return transitions
-
-
-def drive(
-    rig: TurntableRig,
-    segments: Sequence[tuple[float, float, bool]],
-    floor: float | None = FLOOR,
-) -> list[TurntableState]:
-    return [
-        transition.to_state for transition in drive_transitions(rig, segments, floor)
-    ]
-
 
 def test_full_session_transition_order() -> None:
     rig = TurntableRig(TurntableConfig())
@@ -190,6 +92,11 @@ def test_music_dip_within_grace_keeps_accumulating() -> None:
     assert order == [TurntableState.PLAYING]
 
 
+FAINT_MUSIC = -55.0  # deadband, above max_groove_noise_dbfs (-66)
+LEAD_IN = -68.0  # deadband, below max_groove_noise_dbfs (-66)
+MUSIC = -30.0  # above min_music_dbfs (-44)
+SURFACE = -80.0  # at max_quiet_dbfs, above FLOOR plus noise_floor_margin_db (-89)
+
 QUIET_MID_SIDE = [
     # 4.5 s: past max_gap_silence_s (4)
     pytest.param(
@@ -262,20 +169,6 @@ def test_stopped_when_true_silence_mid_side() -> None:
     )
     assert TurntableState.STOPPED in order
     assert order[0] is TurntableState.SILENCE
-
-
-def drive_near_end(
-    rig: TurntableRig, segments: Sequence[tuple[float, float]]
-) -> list[TurntableState]:
-    transitions: list[TurntableState] = []
-    t = 0.0
-    for level, seconds in segments:
-        for _ in range(max(1, round(seconds / DT))):
-            transition = rig.step(level, FLOOR, t, near_track_end=True)
-            if transition is not None:
-                transitions.append(transition.to_state)
-            t += DT
-    return transitions
 
 
 def test_near_track_end_short_noisy_gap_detected() -> None:
@@ -392,9 +285,6 @@ def test_quiet_restores_belief_in_a_bare_signal() -> None:
     ]
 
 
-BRIEF_SIDE = TurntableConfig(max_playing_s=60.0)  # must exceed max_needle_down_s (30)
-
-
 def test_music_that_never_gaps_gives_up_on_playing_and_does_not_start_again() -> None:
     rig = TurntableRig(BRIEF_SIDE)
 
@@ -446,6 +336,9 @@ def test_an_ordinary_gap_restarts_the_patience_for_a_side() -> None:
         TurntableState.SILENCE,
         TurntableState.PLAYING,
     ]
+
+
+BRIEF_SIDE = TurntableConfig(max_playing_s=60.0)  # must exceed max_needle_down_s (30)
 
 
 def test_a_decrescendo_at_end_of_side_does_not_stop_the_side() -> None:
@@ -573,3 +466,113 @@ def test_a_record_played_over_a_rejected_signal_clears_the_rejection() -> None:
         TurntableState.IDLE,
         TurntableState.NEEDLE_DOWN,
     ]
+
+
+class TurntableRig:
+    def __init__(
+        self,
+        turntable_config: TurntableConfig | None = None,
+        *,
+        initial_state: TurntableState = TurntableState.IDLE,
+    ):
+        turntable_config = turntable_config or TurntableConfig()
+        self.audio_signal = _ScriptedSignal(turntable_config)
+        self.turntable = SignalTurntable(
+            turntable_config, self.audio_signal, initial_state=initial_state
+        )
+
+    @property
+    def state(self) -> TurntableState:
+        return self.turntable.state
+
+    def step(
+        self,
+        level: float,
+        floor: float | None,
+        now: float,
+        *,
+        at_end_of_side: bool = False,
+        near_track_end: bool = False,
+    ) -> TurntableTransition | None:
+        self.audio_signal.level = level
+        self.audio_signal.floor = floor
+        return self.turntable.step(
+            now,
+            side_expectation=SideExpectation(
+                at_end_of_side=at_end_of_side, near_track_end=near_track_end
+            ),
+        )
+
+
+class _ScriptedSignal(AudioSignal):
+    def __init__(self, turntable_config: TurntableConfig):
+        self._turntable_config = turntable_config
+        self.level = SILENCE
+        self.floor: float | None = FLOOR
+        self.learned = 0
+
+    def classify(self, now: float, *, learning: bool) -> Classification:
+        if learning:
+            self.learned += 1
+        return classify(self.level, self.floor, self._turntable_config)
+
+    def clip(self, seconds: float) -> Clip:
+        return clip_of()
+
+    def flush(self) -> None:
+        pass
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+
+SILENCE = -110.0  # below FLOOR
+FLOOR = -95.0
+
+
+def drive(
+    rig: TurntableRig,
+    segments: Sequence[tuple[float, float, bool]],
+    floor: float | None = FLOOR,
+) -> list[TurntableState]:
+    return [
+        transition.to_state for transition in drive_transitions(rig, segments, floor)
+    ]
+
+
+def drive_transitions(
+    rig: TurntableRig,
+    segments: Sequence[tuple[float, float, bool]],
+    floor: float | None = FLOOR,
+) -> list[TurntableTransition]:
+    """Feed (level, seconds, at_end_of_side) segments and collect the transitions."""
+    transitions: list[TurntableTransition] = []
+    t = 0.0
+    for level, seconds, at_end in segments:
+        steps = max(1, round(seconds / DT))
+        for _ in range(steps):
+            transition = rig.step(level, floor, t, at_end_of_side=at_end)
+            if transition is not None:
+                transitions.append(transition)
+            t += DT
+    return transitions
+
+
+def drive_near_end(
+    rig: TurntableRig, segments: Sequence[tuple[float, float]]
+) -> list[TurntableState]:
+    transitions: list[TurntableState] = []
+    t = 0.0
+    for level, seconds in segments:
+        for _ in range(max(1, round(seconds / DT))):
+            transition = rig.step(level, FLOOR, t, near_track_end=True)
+            if transition is not None:
+                transitions.append(transition.to_state)
+            t += DT
+    return transitions
+
+
+DT = 0.1  # one block at the default block_ms

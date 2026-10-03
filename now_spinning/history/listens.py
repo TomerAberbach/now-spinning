@@ -8,8 +8,6 @@ from typing import Any
 
 from .files import SCHEMA, append, path_for, release_field, replace_line, stamp
 
-KIND = "listen"
-
 
 @dataclass(frozen=True)
 class Identity:
@@ -78,6 +76,9 @@ def _line(listen: Listen) -> dict[str, Any]:
         "corrected": listen.corrected,
         "ended_side": listen.ended_side,
     }
+
+
+KIND = "listen"
 
 
 def release_document(identity: Identity) -> dict[str, Any]:

@@ -10,8 +10,6 @@ from now_spinning.facts.played import (
 )
 from tests.facts.releases import filler, release
 
-A_COLLECTION = 24
-
 
 def test_the_longest_side_on_the_shelf_is_named() -> None:
     this_release = release(tracks=[("A1", "Long one", 600), ("B1", "Short one", 300)])
@@ -93,12 +91,7 @@ def test_a_song_on_no_other_record_says_nothing() -> None:
     )
 
 
-def wrote(name: str) -> Credit:
-    return Credit(name=name, role="Written-By")
-
-
-def played(name: str, instrument: str, *, uncredited: bool = False) -> Credit:
-    return Credit(name=name, role=instrument, uncredited=uncredited)
+A_COLLECTION = 24
 
 
 def test_one_person_writing_the_whole_side_is_named() -> None:
@@ -129,6 +122,10 @@ def test_a_writing_partnership_credited_throughout_names_neither_half() -> None:
     )
 
     assert one_writer(FactContext(this_release, "A")) is None
+
+
+def wrote(name: str) -> Credit:
+    return Credit(name=name, role="Written-By")
 
 
 def test_a_player_on_this_side_and_no_other_is_named() -> None:
@@ -176,3 +173,7 @@ def test_a_player_the_sleeve_names_is_not_an_uncredited_one() -> None:
     )
 
     assert uncredited(FactContext(this_release, "A")) is None
+
+
+def played(name: str, instrument: str, *, uncredited: bool = False) -> Credit:
+    return Credit(name=name, role=instrument, uncredited=uncredited)

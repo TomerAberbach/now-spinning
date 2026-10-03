@@ -13,26 +13,6 @@ from .fact import (
 )
 from .titles import repeats_within, same, shared_with_collection
 
-_LONG_TRACK_MS = 6 * 60 * 1000
-_SIDE_DIFFERENCE_MS = 3 * 60 * 1000
-
-
-_COLD_MONTHS = 3
-# Two plays against one clears the ratio and is a coin landing the same way
-# twice, so the favoured side needs more before the ratio means anything.
-_MIN_PLAY_RATIO = 2
-_MIN_SIDE_PLAYBACKS = 3
-
-
-def _side_history(
-    context: FactContext,
-) -> tuple[tuple[datetime, ...], tuple[datetime, ...]] | None:
-    release_plays = context.watched()
-    after = context.next_side
-    if release_plays is None or after is None:
-        return None
-    return release_plays.on_side(context.side), release_plays.on_side(after)
-
 
 def side_gone_cold(context: FactContext) -> str | None:
     after = context.next_side
@@ -147,3 +127,25 @@ SHAPES = (
         "shared_title_ahead", FactGroup.AHEAD, rarity=0.93, find=shared_title_ahead
     ),
 )
+
+_COLD_MONTHS = 3
+
+
+def _side_history(
+    context: FactContext,
+) -> tuple[tuple[datetime, ...], tuple[datetime, ...]] | None:
+    release_plays = context.watched()
+    after = context.next_side
+    if release_plays is None or after is None:
+        return None
+    return release_plays.on_side(context.side), release_plays.on_side(after)
+
+
+_MIN_SIDE_PLAYBACKS = 3
+
+# Two plays against one clears the ratio and is a coin landing the same way
+# twice, so the favoured side needs more before the ratio means anything.
+_MIN_PLAY_RATIO = 2
+
+_LONG_TRACK_MS = 6 * 60 * 1000
+_SIDE_DIFFERENCE_MS = 3 * 60 * 1000

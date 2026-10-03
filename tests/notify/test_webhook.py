@@ -22,52 +22,6 @@ from now_spinning.playback import (
     TrackInfo,
 )
 
-NOW_PLAYING = NowPlayingSnapshot(
-    release=ReleaseInfo(
-        discogs_id=1, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
-    ),
-    track=TrackInfo(
-        side="A", position="A4", index=4, title="Let's Get Lost", duration_ms=210_000
-    ),
-    play_offset_ms=15_000,
-    fingerprint_id="acr-1",
-    match_similarity=92.0,
-    next_track=TrackInfo(
-        side="A", position="A5", index=5, title="Daybreak", duration_ms=None
-    ),
-)
-TRACK_CONTEXT_WIRE: dict[str, Any] = {
-    "artist": "Chet Baker",
-    "release_title": "Chet Baker Sings",
-    "discogs_release_id": 1,
-    "side": "A",
-    "track_position": "A4",
-    "track_index": 4,
-    "track_title": "Let's Get Lost",
-    "play_offset_ms": 15_000,
-    "duration_ms": 210_000,
-    "fingerprint_id": "acr-1",
-    "match_similarity": 92.0,
-    "settled": True,
-    "cover_image": None,
-    "next_track": {
-        "side": "A",
-        "track_position": "A5",
-        "track_index": 5,
-        "track_title": "Daybreak",
-        "duration_ms": None,
-    },
-}
-ENABLED = WebhookConfig(enabled=True, url=HttpUrl("https://example.com/now-playing"))
-
-
-def playing_event() -> TrackIdentified:
-    return TrackIdentified(occurred_at=datetime.now(UTC), now_playing=NOW_PLAYING)
-
-
-def stopped_event() -> PlaybackEnded:
-    return PlaybackEnded(occurred_at=datetime.now(UTC))
-
 
 def test_playing_payload_spreads_context_into_event() -> None:
     payload = build_payload(playing_event(), None)
@@ -121,6 +75,30 @@ async def test_sink_posts_payloads_in_order() -> None:
         **TRACK_CONTEXT_WIRE,
     }
     assert second["event"] == {"type": "playback_ended"}
+
+
+TRACK_CONTEXT_WIRE: dict[str, Any] = {
+    "artist": "Chet Baker",
+    "release_title": "Chet Baker Sings",
+    "discogs_release_id": 1,
+    "side": "A",
+    "track_position": "A4",
+    "track_index": 4,
+    "track_title": "Let's Get Lost",
+    "play_offset_ms": 15_000,
+    "duration_ms": 210_000,
+    "fingerprint_id": "acr-1",
+    "match_similarity": 92.0,
+    "settled": True,
+    "cover_image": None,
+    "next_track": {
+        "side": "A",
+        "track_position": "A5",
+        "track_index": 5,
+        "track_title": "Daybreak",
+        "duration_ms": None,
+    },
+}
 
 
 def test_a_record_ending_carries_what_to_play_next() -> None:
@@ -218,3 +196,30 @@ async def test_a_delivery_that_raises_costs_one_event_and_not_the_ones_after(
     journal.close()
     kinds = [json.loads(line)["kind"] for line in journal_file.read_text().splitlines()]
     assert "webhook.failed" in kinds
+
+
+def playing_event() -> TrackIdentified:
+    return TrackIdentified(occurred_at=datetime.now(UTC), now_playing=NOW_PLAYING)
+
+
+NOW_PLAYING = NowPlayingSnapshot(
+    release=ReleaseInfo(
+        discogs_id=1, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
+    ),
+    track=TrackInfo(
+        side="A", position="A4", index=4, title="Let's Get Lost", duration_ms=210_000
+    ),
+    play_offset_ms=15_000,
+    fingerprint_id="acr-1",
+    match_similarity=92.0,
+    next_track=TrackInfo(
+        side="A", position="A5", index=5, title="Daybreak", duration_ms=None
+    ),
+)
+
+
+def stopped_event() -> PlaybackEnded:
+    return PlaybackEnded(occurred_at=datetime.now(UTC))
+
+
+ENABLED = WebhookConfig(enabled=True, url=HttpUrl("https://example.com/now-playing"))

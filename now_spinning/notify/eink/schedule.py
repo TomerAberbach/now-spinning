@@ -17,8 +17,13 @@ from .screen import (
     signature,
 )
 
-# The playhead's own bar for counting a track over once music resumes.
-_BAR_DONE_FRACTION = 0.95
+S = TypeVar("S", bound=Screen)
+
+
+@dataclass(frozen=True)
+class Timed(Generic[S]):
+    screen: S
+    at: float
 
 
 @dataclass(frozen=True)
@@ -42,52 +47,25 @@ class RefreshPolicy:
     retry_after_failure_s: float = 60
 
 
-def bar_advancing(
-    *, config: EinkConfig, showing: Screen, painted: Drawable | None
-) -> bool:
-    if config.min_progress_refresh_s <= 0:
-        return False
-    progress = bar(showing)
-    if progress is None:
-        return False
-    drawn_progress = bar(painted) if painted is not None else None
-    return drawn_progress is None or drawn_progress.elapsed_ms < progress.duration_ms
-
-
-def bar_interval_s(
-    *,
-    config: EinkConfig,
-    policy: RefreshPolicy,
-    showing: Screen,
-    elapsed_s: float,
-    partials: int,
-) -> float:
-    """The configured cadence, stretched so the rest of the track fits the
-    partials left before a full refresh would flash mid-track."""
-    configured = config.min_progress_refresh_s
-    remaining_s = _bar_remaining_s(showing, elapsed_s)
-    if remaining_s is None:
-        return configured
-    # One partial is held back for the completion at the track's end.
-    budget = max(1, policy.max_partials - partials - 1)
-    return max(configured, remaining_s / budget)
-
-
-def _bar_remaining_s(showing: Screen, elapsed_s: float) -> float | None:
-    progress = bar(showing)
-    if progress is None:
-        return None
-    elapsed_ms = progress.elapsed_ms + elapsed_s * 1000
-    return max(0.0, (progress.duration_ms - elapsed_ms) / 1000)
-
-
-S = TypeVar("S", bound=Screen)
+@dataclass(frozen=True)
+class SkippedRefresh:
+    reason: SkipReason
 
 
 @dataclass(frozen=True)
-class Timed(Generic[S]):
-    screen: S
-    at: float
+class PartialRefresh: ...
+
+
+@dataclass(frozen=True)
+class FullRefresh: ...
+
+
+Refresh = PartialRefresh | FullRefresh | SkippedRefresh
+
+
+class SkipReason(StrEnum):
+    UNCHANGED = "unchanged"
+    STANDING = "standing"
 
 
 @dataclass(frozen=True)
@@ -110,27 +88,6 @@ class PanelTimer:
 
 
 @dataclass(frozen=True)
-class PartialRefresh: ...
-
-
-@dataclass(frozen=True)
-class FullRefresh: ...
-
-
-class SkipReason(StrEnum):
-    UNCHANGED = "unchanged"
-    STANDING = "standing"
-
-
-@dataclass(frozen=True)
-class SkippedRefresh:
-    reason: SkipReason
-
-
-Refresh = PartialRefresh | FullRefresh | SkippedRefresh
-
-
-@dataclass(frozen=True)
 class PanelState:
     # What the panel holds. Not every arrival is drawn (a gap is held through,
     # an unidentified track deferred), so the anti-burn-in redraw and the
@@ -149,10 +106,6 @@ class PanelState:
     # When the last draw failed, None once one has succeeded. Every timed
     # draw waits a retry interval past it.
     failed_at: float | None = None
-
-    @property
-    def showing(self) -> Drawable | None:
-        return self.painted.screen if self.painted is not None else None
 
     def arrived(self, screen: Screen, at: float) -> PanelState:
         return replace(self, current=Timed(screen, at))
@@ -208,18 +161,6 @@ class PanelState:
             return None
         return replace(card_screen, progress=progress.completed())
 
-    def standing_until(self, policy: RefreshPolicy) -> float | None:
-        """When the panel may let go of a screen that asks to be read, the end
-        of a side or the record to play next. None for any other screen."""
-        painted = self.painted
-        if painted is None:
-            return None
-        if _asks_for_a_record(painted.screen):
-            return painted.at + policy.suggestion_hold_s
-        if is_end_of_side(painted.screen):
-            return painted.at + policy.end_of_side_hold_s
-        return None
-
     def refresh_for(
         self,
         screen: Drawable,
@@ -248,6 +189,22 @@ class PanelState:
         ):
             return PartialRefresh()
         return FullRefresh()
+
+    def _standing(self, now: float, policy: RefreshPolicy) -> bool:
+        until = self.standing_until(policy)
+        return until is not None and now < until
+
+    def due(
+        self, now: float, *, policy: RefreshPolicy, config: EinkConfig
+    ) -> PanelTimer | None:
+        return next(
+            (
+                timer
+                for timer in self.timers(now, policy=policy, config=config)
+                if timer.at <= now
+            ),
+            None,
+        )
 
     def timers(
         self, now: float, *, policy: RefreshPolicy, config: EinkConfig
@@ -298,21 +255,17 @@ class PanelState:
             )
         return timers
 
-    def due(
-        self, now: float, *, policy: RefreshPolicy, config: EinkConfig
-    ) -> PanelTimer | None:
-        return next(
-            (
-                timer
-                for timer in self.timers(now, policy=policy, config=config)
-                if timer.at <= now
-            ),
-            None,
-        )
-
-    def _standing(self, now: float, policy: RefreshPolicy) -> bool:
-        until = self.standing_until(policy)
-        return until is not None and now < until
+    def standing_until(self, policy: RefreshPolicy) -> float | None:
+        """When the panel may let go of a screen that asks to be read, the end
+        of a side or the record to play next. None for any other screen."""
+        painted = self.painted
+        if painted is None:
+            return None
+        if _asks_for_a_record(painted.screen):
+            return painted.at + policy.suggestion_hold_s
+        if is_end_of_side(painted.screen):
+            return painted.at + policy.end_of_side_hold_s
+        return None
 
     def _progress_tick(
         self, now: float, policy: RefreshPolicy, config: EinkConfig
@@ -346,6 +299,21 @@ class PanelState:
             at=at, job=DrawJob(ticked_card_screen, cause="tick", ticks=True)
         )
 
+    @property
+    def showing(self) -> Drawable | None:
+        return self.painted.screen if self.painted is not None else None
+
+
+# The playhead's own bar for counting a track over once music resumes.
+_BAR_DONE_FRACTION = 0.95
+
+
+def _bar_grew(screen: Drawable, shown_screen: Drawable) -> bool:
+    progress, shown_progress = bar(screen), bar(shown_screen)
+    if progress is None or shown_progress is None:
+        return False
+    return progress.elapsed_ms >= shown_progress.elapsed_ms
+
 
 def _grace_s(policy: RefreshPolicy, screen: StatusScreen) -> float:
     if is_end_of_side(screen):
@@ -357,8 +325,40 @@ def _asks_for_a_record(screen: Drawable) -> bool:
     return isinstance(screen, StatusScreen) and screen.suggestion_line is not None
 
 
-def _bar_grew(screen: Drawable, shown_screen: Drawable) -> bool:
-    progress, shown_progress = bar(screen), bar(shown_screen)
-    if progress is None or shown_progress is None:
+def bar_advancing(
+    *, config: EinkConfig, showing: Screen, painted: Drawable | None
+) -> bool:
+    if config.min_progress_refresh_s <= 0:
         return False
-    return progress.elapsed_ms >= shown_progress.elapsed_ms
+    progress = bar(showing)
+    if progress is None:
+        return False
+    drawn_progress = bar(painted) if painted is not None else None
+    return drawn_progress is None or drawn_progress.elapsed_ms < progress.duration_ms
+
+
+def bar_interval_s(
+    *,
+    config: EinkConfig,
+    policy: RefreshPolicy,
+    showing: Screen,
+    elapsed_s: float,
+    partials: int,
+) -> float:
+    """The configured cadence, stretched so the rest of the track fits the
+    partials left before a full refresh would flash mid-track."""
+    configured = config.min_progress_refresh_s
+    remaining_s = _bar_remaining_s(showing, elapsed_s)
+    if remaining_s is None:
+        return configured
+    # One partial is held back for the completion at the track's end.
+    budget = max(1, policy.max_partials - partials - 1)
+    return max(configured, remaining_s / budget)
+
+
+def _bar_remaining_s(showing: Screen, elapsed_s: float) -> float | None:
+    progress = bar(showing)
+    if progress is None:
+        return None
+    elapsed_ms = progress.elapsed_ms + elapsed_s * 1000
+    return max(0.0, (progress.duration_ms - elapsed_ms) / 1000)

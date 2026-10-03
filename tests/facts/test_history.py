@@ -14,42 +14,6 @@ from now_spinning.facts.history import (
 from now_spinning.history import History, ReleasePlays
 from tests.facts.releases import release
 
-BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
-
-
-def at(days: int, hour: int = 20) -> datetime:
-    return BEGAN + timedelta(days=days, hours=hour)
-
-
-def watched(
-    *, began: datetime | None = BEGAN, **release_plays_by_name: ReleasePlays
-) -> History:
-    return History(
-        began_at=began,
-        plays={
-            int(name.lstrip("r")): release_plays
-            for name, release_plays in release_plays_by_name.items()
-        },
-    )
-
-
-def seen(
-    this_release: Release,
-    side: str,
-    history: History,
-    *,
-    now: datetime | None = None,
-    zone: tzinfo | None = None,
-) -> FactContext:
-    return FactContext(
-        this_release,
-        side,
-        plays=history.plays,
-        began_at=history.began_at,
-        now=now,
-        zone=zone,
-    )
-
 
 def test_a_play_count_names_the_window_it_was_counted_over() -> None:
     history = watched(r1=ReleasePlays(at=(at(0), at(30), at(60))))
@@ -185,11 +149,6 @@ def test_a_record_tied_for_most_played_is_not_the_most_played() -> None:
     assert most_played(seen(release(1), "A", history)) is None
 
 
-def sides(count: int) -> ReleasePlays:
-    moments = tuple(at(day) for day in range(count))
-    return ReleasePlays(at=moments, sides={"A": moments})
-
-
 def test_the_side_that_just_ended_makes_a_round_number_a_milestone() -> None:
     history = watched(r1=sides(9))
 
@@ -213,6 +172,11 @@ def test_a_milestone_counts_sides_rather_than_plays() -> None:
     text = milestone(seen(release(1), "A", history))
 
     assert text == "The 10th side since March 2024"
+
+
+def sides(count: int) -> ReleasePlays:
+    moments = tuple(at(day) for day in range(count))
+    return ReleasePlays(at=moments, sides={"A": moments})
 
 
 def test_owning_it_and_playing_it_are_two_windows_with_two_dates() -> None:
@@ -254,3 +218,40 @@ def test_a_record_the_archive_first_saw_tonight_has_no_count() -> None:
     )
 
     assert text is None
+
+
+BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
+
+
+def watched(
+    *, began: datetime | None = BEGAN, **release_plays_by_name: ReleasePlays
+) -> History:
+    return History(
+        began_at=began,
+        plays={
+            int(name.lstrip("r")): release_plays
+            for name, release_plays in release_plays_by_name.items()
+        },
+    )
+
+
+def at(days: int, hour: int = 20) -> datetime:
+    return BEGAN + timedelta(days=days, hours=hour)
+
+
+def seen(
+    this_release: Release,
+    side: str,
+    history: History,
+    *,
+    now: datetime | None = None,
+    zone: tzinfo | None = None,
+) -> FactContext:
+    return FactContext(
+        this_release,
+        side,
+        plays=history.plays,
+        began_at=history.began_at,
+        now=now,
+        zone=zone,
+    )

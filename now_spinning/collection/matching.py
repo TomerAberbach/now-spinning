@@ -9,16 +9,6 @@ from .titles import Title, TitleForm, TitleSearch, normalize, parsed_title, rati
 
 
 @dataclass(frozen=True)
-class Query:
-    """``duration_ms`` is the identified recording's length, where measured,
-    and ranks tracks that tie on title."""
-
-    artist: str
-    title: str
-    duration_ms: int | None = None
-
-
-@dataclass(frozen=True)
 class Reading:
     """``similarity`` is the titles' agreement, which admits a match, and
     ``artist_similarity`` the credits', which ranks one. ``title_form`` is
@@ -56,33 +46,14 @@ class Readings:
         return (self.likeliest, *self.alternatives)
 
 
-_WORD_RE = re.compile(r"[^\W_]+")
+@dataclass(frozen=True)
+class Query:
+    """``duration_ms`` is the identified recording's length, where measured,
+    and ranks tracks that tie on title."""
 
-
-def artist_similarity(na: str, nb: str) -> float:
-    """Whole-word containment is a full match: an identification credits every
-    featured artist and a release credits the primary alone."""
-    ta, tb = _WORD_RE.findall(na), _WORD_RE.findall(nb)
-    short, long = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
-    if short and any(
-        long[i : i + len(short)] == short for i in range(len(long) - len(short) + 1)
-    ):
-        return 1.0
-    return ratio(na, nb)
-
-
-def _credit_similarity(artist_q: str, track: Track, release_sim: float) -> float:
-    """The better of the track's own credit and the release's, since the
-    identifier may name either."""
-    if not track.artists:
-        return release_sim
-    credited = artist_similarity(artist_q, normalize(", ".join(track.artists)))
-    return max(credited, release_sim)
-
-
-# Pressings and masters of one recording differ by a few seconds. A different
-# edit differs by far more.
-_DURATION_AGREEMENT_MS = 20_000
+    artist: str
+    title: str
+    duration_ms: int | None = None
 
 
 def find(
@@ -111,10 +82,6 @@ def find(
         ):
             best_readings = readings
     return best_readings
-
-
-# Readings within this of the best similarity tie with it.
-_TIE = 1e-6
 
 
 def _best(
@@ -189,6 +156,30 @@ def _found(
     return best
 
 
+def _credit_similarity(artist_q: str, track: Track, release_sim: float) -> float:
+    """The better of the track's own credit and the release's, since the
+    identifier may name either."""
+    if not track.artists:
+        return release_sim
+    credited = artist_similarity(artist_q, normalize(", ".join(track.artists)))
+    return max(credited, release_sim)
+
+
+def artist_similarity(na: str, nb: str) -> float:
+    """Whole-word containment is a full match: an identification credits every
+    featured artist and a release credits the primary alone."""
+    ta, tb = _WORD_RE.findall(na), _WORD_RE.findall(nb)
+    short, long = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
+    if short and any(
+        long[i : i + len(short)] == short for i in range(len(long) - len(short) + 1)
+    ):
+        return 1.0
+    return ratio(na, nb)
+
+
+_WORD_RE = re.compile(r"[^\W_]+")
+
+
 def _break_tie(
     readings: list[Reading],
     query: Query,
@@ -207,8 +198,8 @@ def _break_tie(
     return _ranked(credited_readings, query, preferred_track_ref)
 
 
-def _position_key(reading: Reading) -> tuple[str, int]:
-    return (reading.track.side, reading.track.index)
+# Readings within this of the best similarity tie with it.
+_TIE = 1e-6
 
 
 def _ranked(
@@ -227,6 +218,21 @@ def _ranked(
             )
         )
     return _one_per_release(_by_duration(ordered_readings, query.duration_ms))
+
+
+def _position_key(reading: Reading) -> tuple[str, int]:
+    return (reading.track.side, reading.track.index)
+
+
+def _one_per_release(ordered_readings: list[Reading]) -> tuple[Reading, ...]:
+    seen_release_ids: set[int] = set()
+    readings: list[Reading] = []
+    for reading in ordered_readings:
+        if reading.release.discogs_id in seen_release_ids:
+            continue
+        seen_release_ids.add(reading.release.discogs_id)
+        readings.append(reading)
+    return tuple(readings)
 
 
 def _by_duration(
@@ -255,12 +261,6 @@ def _by_duration(
     return [reading for reading, _ in by_duration]
 
 
-def _one_per_release(ordered_readings: list[Reading]) -> tuple[Reading, ...]:
-    seen_release_ids: set[int] = set()
-    readings: list[Reading] = []
-    for reading in ordered_readings:
-        if reading.release.discogs_id in seen_release_ids:
-            continue
-        seen_release_ids.add(reading.release.discogs_id)
-        readings.append(reading)
-    return tuple(readings)
+# Pressings and masters of one recording differ by a few seconds. A different
+# edit differs by far more.
+_DURATION_AGREEMENT_MS = 20_000

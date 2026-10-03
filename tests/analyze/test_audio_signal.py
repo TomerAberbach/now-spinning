@@ -18,54 +18,6 @@ from now_spinning.audio.source import AudioSource
 from now_spinning.config import Config, TurntableConfig
 from now_spinning.process import build_signal
 
-DT = 0.1  # one block at the default block_ms
-
-MUSIC = -30.0
-QUIET = -90.0  # below max_quiet_dbfs (-80)
-SURFACE = -78.0  # above max_quiet_dbfs (-80), so never quiet
-
-
-class _Blocks(AudioSource):
-    sample_rate = 44100
-    channels = 1
-
-    @property
-    def dropped_blocks(self) -> int:
-        return 0
-
-    def start(self) -> None: ...
-
-    def stop(self) -> None: ...
-
-    def read_latest(self, frames: int) -> Pcm:
-        return np.zeros((max(1, frames), self.channels), dtype=np.int16)
-
-    def read_seconds(self, seconds: float) -> Pcm:
-        return np.zeros((10, self.channels), dtype=np.int16)
-
-
-def trace(journal_file: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
-    current = {"level": 0.0}
-
-    def traced_level(block: Pcm, rate: int) -> float:
-        return current["level"]
-
-    signal = build_signal(Config(), _Blocks(), measure=traced_level)
-    for tick, level in enumerate(levels):
-        current["level"] = level
-        signal.classify(tick * DT, learning=False)
-    signal.flush()
-    journal.close()
-    return [
-        json.loads(line)
-        for line in journal_file.read_text().splitlines()
-        if json.loads(line)["kind"] == "levels"
-    ]
-
-
-def shapes(entries: list[dict[str, Any]]) -> list[tuple[int, int]]:
-    return [(r["block_ms"], len(r["dbfs"])) for r in entries]
-
 
 def test_no_learned_floor_leaves_nothing_above_it() -> None:
     classification = classify(-90.0, None, TurntableConfig())
@@ -109,6 +61,10 @@ def test_settled_quiet_is_traced_a_second_at_a_time(journal_file: Path) -> None:
     assert entries[-1]["dbfs"] == [QUIET] * 60
 
 
+def shapes(entries: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    return [(r["block_ms"], len(r["dbfs"])) for r in entries]
+
+
 def test_returning_signal_closes_the_coarse_batch_off(journal_file: Path) -> None:
     entries = trace(
         journal_file, [QUIET] * (int(_coarsen_blocks()) + 20) + [MUSIC] * 10
@@ -126,10 +82,22 @@ def test_an_inter_track_gap_keeps_full_resolution(journal_file: Path) -> None:
     assert {record["block_ms"] for record in entries} == {100}
 
 
+MUSIC = -30.0
+
+
 def test_signal_that_never_goes_quiet_keeps_full_resolution(journal_file: Path) -> None:
     entries = trace(journal_file, [SURFACE] * (int(_coarsen_blocks()) + 100))
 
     assert {record["block_ms"] for record in entries} == {100}
+
+
+def _coarsen_blocks() -> int:
+    config = Config()
+    after = coarsen_after_s(config.turntable)
+    return round(after * 1000 / config.audio.block_ms)
+
+
+SURFACE = -78.0  # above max_quiet_dbfs (-80), so never quiet
 
 
 def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over(
@@ -148,32 +116,46 @@ def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over(
     assert {record["block_ms"] for record in entries} == {100}
 
 
-def _coarsen_blocks() -> int:
-    config = Config()
-    after = coarsen_after_s(config.turntable)
-    return round(after * 1000 / config.audio.block_ms)
+def trace(journal_file: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
+    current = {"level": 0.0}
 
+    def traced_level(block: Pcm, rate: int) -> float:
+        return current["level"]
 
-class _Dropping(_Blocks):
-    def __init__(self) -> None:
-        self.dropped = 0
-
-    @property
-    def dropped_blocks(self) -> int:
-        return self.dropped
-
-
-def journaled_dropped_blocks(journal_file: Path) -> list[dict[str, Any]]:
+    signal = build_signal(Config(), _Blocks(), measure=traced_level)
+    for tick, level in enumerate(levels):
+        current["level"] = level
+        signal.classify(tick * DT, learning=False)
+    signal.flush()
     journal.close()
     return [
         json.loads(line)
         for line in journal_file.read_text().splitlines()
-        if json.loads(line)["kind"] == "audio.dropped_blocks"
+        if json.loads(line)["kind"] == "levels"
     ]
 
 
-def observing_signal(source: _Blocks) -> AudioSourceSignal:
-    return build_signal(Config(), source)
+class _Blocks(AudioSource):
+    sample_rate = 44100
+    channels = 1
+
+    @property
+    def dropped_blocks(self) -> int:
+        return 0
+
+    def start(self) -> None: ...
+
+    def stop(self) -> None: ...
+
+    def read_latest(self, frames: int) -> Pcm:
+        return np.zeros((max(1, frames), self.channels), dtype=np.int16)
+
+    def read_seconds(self, seconds: float) -> Pcm:
+        return np.zeros((10, self.channels), dtype=np.int16)
+
+
+DT = 0.1  # one block at the default block_ms
+QUIET = -90.0  # below max_quiet_dbfs (-80)
 
 
 def test_dropped_blocks_are_journaled_as_the_count_grows(journal_file: Path) -> None:
@@ -210,3 +192,25 @@ def test_a_healthy_interface_journals_nothing(journal_file: Path) -> None:
     signal.classify(500.0, learning=False)
 
     assert journaled_dropped_blocks(journal_file) == []
+
+
+class _Dropping(_Blocks):
+    def __init__(self) -> None:
+        self.dropped = 0
+
+    @property
+    def dropped_blocks(self) -> int:
+        return self.dropped
+
+
+def observing_signal(source: _Blocks) -> AudioSourceSignal:
+    return build_signal(Config(), source)
+
+
+def journaled_dropped_blocks(journal_file: Path) -> list[dict[str, Any]]:
+    journal.close()
+    return [
+        json.loads(line)
+        for line in journal_file.read_text().splitlines()
+        if json.loads(line)["kind"] == "audio.dropped_blocks"
+    ]

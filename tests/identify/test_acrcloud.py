@@ -117,10 +117,6 @@ async def test_a_clip_the_service_cannot_use_is_not_a_no_match() -> None:
     assert endpoint.requests == 2
 
 
-def _identifier_over(status: int) -> tuple[AcrCloudIdentifier, FakeAcrEndpoint]:
-    return acr_client_against({}, status=status)
-
-
 @pytest.mark.parametrize("status", [401, 403, 429])
 async def test_a_status_that_turns_us_away_stops_the_calls(status: int) -> None:
     identifier, endpoint = _identifier_over(status)
@@ -139,6 +135,10 @@ async def test_a_server_error_is_worth_trying_again_sooner(status: int) -> None:
 
     assert all(isinstance(outcome, Unreachable) for outcome in outcomes)
     assert endpoint.requests == 4
+
+
+def _identifier_over(status: int) -> tuple[AcrCloudIdentifier, FakeAcrEndpoint]:
+    return acr_client_against({}, status=status)
 
 
 async def test_a_response_with_no_status_code_is_not_a_refusal() -> None:

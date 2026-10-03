@@ -12,46 +12,6 @@ if TYPE_CHECKING:
     from PIL.ImageDraw import ImageDraw
     from PIL.ImageFont import FreeTypeFont
 
-# Set centered at a fixed size, so a long verb runs off the panel.
-NEEDLE_DOWN_VERBS = (
-    "Bopping",
-    "Crackling",
-    "Grooving",
-    "Harmonizing",
-    "Rocking",
-    "Spinning",
-    "Syncopating",
-    "Swinging",
-    "Vibing",
-    "Whirring",
-)
-
-# Fractions of the panel's height.
-_STATUS_ICON_R = 0.17
-
-HEADLINE_SIZE = 0.13
-TEXT_SIZE = 0.05
-FACT_SIZE = 0.042
-TAG_SIZE = 0.03
-TAG_TRACKING = 4
-TAG_GAP_STEP = 3
-
-TAGGED_MAX_LINES = 3
-
-LAST_TAG = "LAST"
-# A question: nothing says the record will go on.
-_NEXT_TAG = "NEXT?"
-
-
-def headline(kind: StatusKind, rng: random.Random) -> str:
-    match kind:
-        case StatusKind.NEEDLE_DOWN:
-            return f"{rng.choice(NEEDLE_DOWN_VERBS)}…"
-        case StatusKind.UNIDENTIFIED:
-            return "Playing"
-        case StatusKind.END_OF_SIDE:
-            return "End of side"
-
 
 def draw_status(
     typesetter: Typesetter,
@@ -109,33 +69,48 @@ def draw_status(
         _draw_centered(typesetter, draw, fact_lines, fact_font, cx, y)
 
 
-def _draw_centered(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    lines: list[str],
-    font: FreeTypeFont,
-    cx: int,
-    y: int,
-) -> None:
-    line_h = typesetter.line_height(font)
-    for n, line in enumerate(lines):
-        draw.text(
-            (cx - draw.textlength(line, font=font) / 2, y + n * line_h),
-            line,
-            font=font,
-            fill=0,
-        )
+# Fractions of the panel's height.
+_STATUS_ICON_R = 0.17
 
 
-def _group_h(
-    typesetter: Typesetter, blocks: list[_TaggedLines], font: FreeTypeFont, gap: int
-) -> int:
-    lines = sum(len(block.lines) for block in blocks)
-    return (
-        lines * typesetter.line_height(font)
-        + gap * (len(blocks) - 1)
-        + typesetter.descender(font)
-    )
+def headline(kind: StatusKind, rng: random.Random) -> str:
+    match kind:
+        case StatusKind.NEEDLE_DOWN:
+            return f"{rng.choice(NEEDLE_DOWN_VERBS)}…"
+        case StatusKind.UNIDENTIFIED:
+            return "Playing"
+        case StatusKind.END_OF_SIDE:
+            return "End of side"
+
+
+# Set centered at a fixed size, so a long verb runs off the panel.
+NEEDLE_DOWN_VERBS = (
+    "Bopping",
+    "Crackling",
+    "Grooving",
+    "Harmonizing",
+    "Rocking",
+    "Spinning",
+    "Syncopating",
+    "Swinging",
+    "Vibing",
+    "Whirring",
+)
+
+HEADLINE_SIZE = 0.13
+TEXT_SIZE = 0.05
+
+
+class _Tag(NamedTuple):
+    text: str
+    font: FreeTypeFont
+    width: float
+    gap: int
+
+
+class _TaggedLines(NamedTuple):
+    tag: _Tag
+    lines: list[str]
 
 
 def _tagged(
@@ -172,16 +147,9 @@ def _tagged(
     ]
 
 
-class _Tag(NamedTuple):
-    text: str
-    font: FreeTypeFont
-    width: float
-    gap: int
-
-
-class _TaggedLines(NamedTuple):
-    tag: _Tag
-    lines: list[str]
+LAST_TAG = "LAST"
+# A question: nothing says the record will go on.
+_NEXT_TAG = "NEXT?"
 
 
 def _tag(typesetter: Typesetter, draw: ImageDraw, text: str) -> _Tag:
@@ -191,6 +159,35 @@ def _tag(typesetter: Typesetter, draw: ImageDraw, text: str) -> _Tag:
         font,
         typesetter.tracked_w(draw, text, font, TAG_TRACKING),
         typesetter.sp(TAG_GAP_STEP),
+    )
+
+
+TAG_SIZE = 0.03
+TAG_GAP_STEP = 3
+
+
+def wrapped(
+    typesetter: Typesetter, draw: ImageDraw, text: str, font: FreeTypeFont, max_w: float
+) -> list[str]:
+    lines = typesetter.wrap(draw, text, font, max_w) or [""]
+    if len(lines) > TAGGED_MAX_LINES:
+        lines = lines[:TAGGED_MAX_LINES]
+        lines[-1] = typesetter.truncate(draw, lines[-1], font, max_w)
+    return lines
+
+
+TAGGED_MAX_LINES = 3
+FACT_SIZE = 0.042
+
+
+def _group_h(
+    typesetter: Typesetter, blocks: list[_TaggedLines], font: FreeTypeFont, gap: int
+) -> int:
+    lines = sum(len(block.lines) for block in blocks)
+    return (
+        lines * typesetter.line_height(font)
+        + gap * (len(blocks) - 1)
+        + typesetter.descender(font)
     )
 
 
@@ -227,11 +224,22 @@ def _draw_tagged(
         y += len(block.lines) * line_h + gap_between
 
 
-def wrapped(
-    typesetter: Typesetter, draw: ImageDraw, text: str, font: FreeTypeFont, max_w: float
-) -> list[str]:
-    lines = typesetter.wrap(draw, text, font, max_w) or [""]
-    if len(lines) > TAGGED_MAX_LINES:
-        lines = lines[:TAGGED_MAX_LINES]
-        lines[-1] = typesetter.truncate(draw, lines[-1], font, max_w)
-    return lines
+TAG_TRACKING = 4
+
+
+def _draw_centered(
+    typesetter: Typesetter,
+    draw: ImageDraw,
+    lines: list[str],
+    font: FreeTypeFont,
+    cx: int,
+    y: int,
+) -> None:
+    line_h = typesetter.line_height(font)
+    for n, line in enumerate(lines):
+        draw.text(
+            (cx - draw.textlength(line, font=font) / 2, y + n * line_h),
+            line,
+            font=font,
+            fill=0,
+        )

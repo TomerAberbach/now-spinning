@@ -29,16 +29,20 @@ from .identify.identification import Identifier
 from .journal import entries
 from .playback import EventOutlet
 
-_T = TypeVar("_T")
 
-
-@dataclass(frozen=True)
-class AnalysisStack:
-    album_session: AlbumSession
-    playhead: Playhead
-    identify_scheduler: IdentifyScheduler
-    held_identification: HeldIdentification
-    session_generation: SessionGeneration
+def build_turntable(
+    config: Config,
+    audio_source: AudioSource,
+    *,
+    measure: Callable[[Pcm, int], float] = band_rms_dbfs,
+    noise_floor_dbfs: float | None = None,
+) -> SignalTurntable:
+    return SignalTurntable(
+        config.turntable,
+        build_signal(
+            config, audio_source, measure=measure, noise_floor_dbfs=noise_floor_dbfs
+        ),
+    )
 
 
 def build_signal(
@@ -63,19 +67,13 @@ def build_signal(
     )
 
 
-def build_turntable(
-    config: Config,
-    audio_source: AudioSource,
-    *,
-    measure: Callable[[Pcm, int], float] = band_rms_dbfs,
-    noise_floor_dbfs: float | None = None,
-) -> SignalTurntable:
-    return SignalTurntable(
-        config.turntable,
-        build_signal(
-            config, audio_source, measure=measure, noise_floor_dbfs=noise_floor_dbfs
-        ),
-    )
+@dataclass(frozen=True)
+class AnalysisStack:
+    album_session: AlbumSession
+    playhead: Playhead
+    identify_scheduler: IdentifyScheduler
+    held_identification: HeldIdentification
+    session_generation: SessionGeneration
 
 
 def build_album_session(
@@ -152,9 +150,6 @@ class Process:
         self._running = False
         await self._album_session.__aexit__(exc_type, exc_value, traceback)
 
-    async def step(self, now: float) -> None:
-        await self._album_session.step(now)
-
     async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
         async with self:
             block_pacer = _BlockPacer(self._block_ms / 1000.0)
@@ -170,43 +165,8 @@ class Process:
                     break
                 await block_pacer.wait_for_next_block()
 
-
-class StopRequest:
-    """A stop asked for at any point in a process's life: during the startup
-    work before there is a process to stop, and after."""
-
-    def __init__(self) -> None:
-        self._event = asyncio.Event()
-        self._process: Process | None = None
-
-    @property
-    def requested(self) -> bool:
-        return self._event.is_set()
-
-    def request(self) -> None:
-        self._event.set()
-        if self._process is not None:
-            self._process.stop()
-
-    def attach(self, process: Process) -> None:
-        self._process = process
-        if self.requested:
-            process.stop()
-
-    async def unless_requested(self, work: Awaitable[_T]) -> _T | None:
-        """Awaits ``work``, or cancels it and answers None once a stop is
-        requested."""
-        task = asyncio.ensure_future(work)
-        stop = asyncio.ensure_future(self._event.wait())
-        try:
-            await asyncio.wait({task, stop}, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            stop.cancel()
-        if task.done():
-            return task.result()
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-        return None
+    async def step(self, now: float) -> None:
+        await self._album_session.step(now)
 
 
 class _BlockPacer:
@@ -243,3 +203,42 @@ class _BlockPacer:
 
 
 _LOOP_BEHIND_REPORT_S = 60.0
+_T = TypeVar("_T")
+
+
+class StopRequest:
+    """A stop asked for at any point in a process's life: during the startup
+    work before there is a process to stop, and after."""
+
+    def __init__(self) -> None:
+        self._event = asyncio.Event()
+        self._process: Process | None = None
+
+    def request(self) -> None:
+        self._event.set()
+        if self._process is not None:
+            self._process.stop()
+
+    def attach(self, process: Process) -> None:
+        self._process = process
+        if self.requested:
+            process.stop()
+
+    @property
+    def requested(self) -> bool:
+        return self._event.is_set()
+
+    async def unless_requested(self, work: Awaitable[_T]) -> _T | None:
+        """Awaits ``work``, or cancels it and answers None once a stop is
+        requested."""
+        task = asyncio.ensure_future(work)
+        stop = asyncio.ensure_future(self._event.wait())
+        try:
+            await asyncio.wait({task, stop}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            stop.cancel()
+        if task.done():
+            return task.result()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return None

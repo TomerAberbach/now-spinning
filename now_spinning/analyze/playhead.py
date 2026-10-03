@@ -54,15 +54,6 @@ class NowPlaying:
     fingerprint_id: str | None = None
     seeded_duration_ms: int | None = None
 
-    @property
-    def duration(self) -> TrackDuration | None:
-        return _duration_of(self.track, self.seeded_duration_ms)
-
-    @property
-    def duration_ms(self) -> int | None:
-        duration = self.duration
-        return None if duration is None else duration.ms
-
     def snapshot(
         self, *, play_offset_ms: int, settled: bool = True
     ) -> NowPlayingSnapshot:
@@ -84,6 +75,15 @@ class NowPlaying:
             settled=settled,
         )
 
+    @property
+    def duration_ms(self) -> int | None:
+        duration = self.duration
+        return None if duration is None else duration.ms
+
+    @property
+    def duration(self) -> TrackDuration | None:
+        return _duration_of(self.track, self.seeded_duration_ms)
+
 
 def _duration_of(track: Track, seeded_ms: int | None) -> TrackDuration | None:
     """The identifier's length displaces a learned one: it measured the
@@ -96,64 +96,6 @@ def _duration_of(track: Track, seeded_ms: int | None) -> TrackDuration | None:
     if track.duration_learned:
         return TrackDuration(track.duration_ms, DurationSource.LEARNED)
     return TrackDuration(track.duration_ms, DurationSource.TRACKLIST)
-
-
-def _ms(seconds: float | None) -> int | None:
-    return None if seconds is None else round(seconds * 1000)
-
-
-def _track_info(track: Track, duration_ms: int | None) -> TrackInfo:
-    return TrackInfo(
-        side=track.side,
-        position=track.position,
-        index=track.index,
-        title=track.title,
-        duration_ms=duration_ms,
-    )
-
-
-# Fractions of the expected duration. A resume before the first is a quiet
-# passage inside the track. One past the second is the next track. Between
-# them a quiet tail reads as a gap well before the track's end, so an
-# identification arbitrates. Past the third the looser near-end gap rule is
-# armed.
-_RESUME_MIN_PLAYED_FRACTION = 0.5
-_RESUME_CONFIDENT_FRACTION = 0.95
-_NEAR_END_FRACTION = 0.8
-# Two releases sharing several titles never narrow, and each boundary left in
-# the side would cost an identify call.
-_MAX_UNSETTLED_BOUNDARIES = 3
-
-
-def reachable_from(reading: Reading, now_playing: NowPlaying) -> bool:
-    return _reaches(reading, now_playing.release, now_playing.track)
-
-
-def _reaches(reading: Reading, release: Release, track: Track) -> bool:
-    return (
-        reading.release.discogs_id == release.discogs_id
-        and 0 <= reading.track.index - track.index <= 1
-    )
-
-
-class PlayheadAsk(StrEnum):
-    ARBITRATE = "arbitrate"
-    REIDENTIFY = "reidentify"
-    VERIFY = "verify"
-    ADVANCED_WITHOUT_DURATION = "advanced_without_duration"
-
-
-class GapVerdict(Enum):
-    SPURIOUS = auto()
-    REAL = auto()
-    UNDECIDED = auto()
-
-
-@dataclass(frozen=True)
-class ResumeVerdict:
-    gap: GapVerdict
-    advanced: bool = False
-    ask: PlayheadAsk | None = None
 
 
 @dataclass(frozen=True)
@@ -170,6 +112,19 @@ class SilenceWindow:
         if started_at < self.since:
             return self.since - started_at
         return None
+
+
+@dataclass(frozen=True)
+class Seeded:
+    """``settled_learned`` records that the seed narrowed several readings
+    to one, and ``duration_learned`` that the track's duration is one the
+    sinks were not told: there was none, or the identifier's own length
+    displaced a lent one."""
+
+    previous_track_ref: TrackRef | None
+    changed: bool
+    duration_learned: bool
+    settled_learned: bool
 
 
 @dataclass(frozen=True)
@@ -205,26 +160,17 @@ class _Reading:
         return self.release.ref(self.track)
 
     @property
-    def duration(self) -> TrackDuration | None:
-        return _duration_of(self.track, self.seeded_duration_ms)
-
-    @property
-    def duration_ms(self) -> int | None:
+    def end_proven(self) -> bool:
+        """Whether ``started_at`` plus the duration is where the track ends: a
+        published length, from an anchor at the track's own start."""
         duration = self.duration
-        return None if duration is None else duration.ms
+        return duration is not None and duration.proven and self.anchored_at_start
 
     @property
     def anchored_at_start(self) -> bool:
         """Whether the identifier's play offset was measured from the track's
         own start, which a medley part after the first is not."""
         return self.medley_part in (None, 0)
-
-    @property
-    def end_proven(self) -> bool:
-        """Whether ``started_at`` plus the duration is where the track ends: a
-        published length, from an anchor at the track's own start."""
-        duration = self.duration
-        return duration is not None and duration.proven and self.anchored_at_start
 
     @property
     def duration_source(self) -> DurationSource:
@@ -234,11 +180,11 @@ class _Reading:
     def reached_by(self, reading: Reading) -> bool:
         return _reaches(reading, self.release, self.track)
 
-    def near_track_end(self, elapsed_ms: int) -> bool:
-        duration_ms = self.duration_ms
-        return (
-            duration_ms is not None and elapsed_ms >= duration_ms * _NEAR_END_FRACTION
-        )
+    def at_end_of_record(self, elapsed_ms: int) -> bool:
+        if not self.at_end_of_side(elapsed_ms):
+            return False
+        sides = {track.side for track in self.release.tracks}
+        return self.track.side == max(sides)
 
     def at_end_of_side(self, elapsed_ms: int) -> bool:
         next_track = self.release.track_after(self.track)
@@ -248,11 +194,20 @@ class _Reading:
             return True
         return self.near_track_end(elapsed_ms)
 
-    def at_end_of_record(self, elapsed_ms: int) -> bool:
-        if not self.at_end_of_side(elapsed_ms):
-            return False
-        sides = {track.side for track in self.release.tracks}
-        return self.track.side == max(sides)
+    def near_track_end(self, elapsed_ms: int) -> bool:
+        duration_ms = self.duration_ms
+        return (
+            duration_ms is not None and elapsed_ms >= duration_ms * _NEAR_END_FRACTION
+        )
+
+    @property
+    def duration_ms(self) -> int | None:
+        duration = self.duration
+        return None if duration is None else duration.ms
+
+    @property
+    def duration(self) -> TrackDuration | None:
+        return _duration_of(self.track, self.seeded_duration_ms)
 
 
 @dataclass(frozen=True)
@@ -286,17 +241,24 @@ class _Anchored:
         )
 
 
-@dataclass(frozen=True)
-class Seeded:
-    """``settled_learned`` records that the seed narrowed several readings
-    to one, and ``duration_learned`` that the track's duration is one the
-    sinks were not told: there was none, or the identifier's own length
-    displaced a lent one."""
+class GapVerdict(Enum):
+    SPURIOUS = auto()
+    REAL = auto()
+    UNDECIDED = auto()
 
-    previous_track_ref: TrackRef | None
-    changed: bool
-    duration_learned: bool
-    settled_learned: bool
+
+class PlayheadAsk(StrEnum):
+    ARBITRATE = "arbitrate"
+    REIDENTIFY = "reidentify"
+    VERIFY = "verify"
+    ADVANCED_WITHOUT_DURATION = "advanced_without_duration"
+
+
+@dataclass(frozen=True)
+class ResumeVerdict:
+    gap: GapVerdict
+    advanced: bool = False
+    ask: PlayheadAsk | None = None
 
 
 class Playhead:
@@ -304,26 +266,9 @@ class Playhead:
         self._anchored: _Anchored | None = None
         self._boundaries = 0
 
-    @property
-    def now_playing(self) -> NowPlaying | None:
-        return None if self._anchored is None else self._anchored.now_playing()
-
-    @property
-    def settled(self) -> bool:
-        return self._anchored is None or not self._anchored.alternatives
-
-    def offset_ms(self, *, now: float) -> int:
-        return 0 if self._anchored is None else self._anchored.elapsed_ms(now)
-
-    def track_ref(self) -> TrackRef | None:
-        return None if self._anchored is None else self._anchored.likeliest.track_ref
-
     def next_track_ref(self) -> TrackRef | None:
         track_ref = self.track_ref()
         return None if track_ref is None else track_ref.successor()
-
-    def _known_duration_ms(self) -> int | None:
-        return None if self._anchored is None else self._anchored.likeliest.duration_ms
 
     def current_snapshot(self, *, now: float) -> NowPlayingSnapshot | None:
         """The offset runs past the published duration, unclamped.
@@ -337,6 +282,13 @@ class Playhead:
         return now_playing.snapshot(
             play_offset_ms=self.offset_ms(now=now), settled=self.settled
         )
+
+    @property
+    def now_playing(self) -> NowPlaying | None:
+        return None if self._anchored is None else self._anchored.now_playing()
+
+    def offset_ms(self, *, now: float) -> int:
+        return 0 if self._anchored is None else self._anchored.elapsed_ms(now)
 
     def mark_verified(self) -> None:
         """The identifier confirmed the anchored track. The next resume inside
@@ -421,11 +373,17 @@ class Playhead:
             settled_learned=not was_settled and self.settled,
         )
 
+    def track_ref(self) -> TrackRef | None:
+        return None if self._anchored is None else self._anchored.likeliest.track_ref
+
     def _release_ids(self) -> frozenset[int]:
         anchored = self._anchored
         if anchored is None:
             return frozenset()
         return frozenset(reading.release.discogs_id for reading in anchored.readings)
+
+    def _known_duration_ms(self) -> int | None:
+        return None if self._anchored is None else self._anchored.likeliest.duration_ms
 
     def _reaches(self, reading: Reading) -> bool:
         anchored = self._anchored
@@ -461,6 +419,10 @@ class Playhead:
                 )
             )
 
+    @property
+    def settled(self) -> bool:
+        return self._anchored is None or not self._anchored.alternatives
+
     def resume(self, *, now: float, music_since: float | None = None) -> ResumeVerdict:
         """``music_since`` is where the music that proved the resume began,
         which is where a local advance anchors the next track. ``now`` is the
@@ -475,25 +437,6 @@ class Playhead:
         return self._advance(
             anchored, now=now, onset=now if music_since is None else music_since
         )
-
-    def settle_readings(self) -> bool:
-        """Counts one more boundary the readings could not be told apart at,
-        and past the last one takes the likeliest as right. True when this
-        boundary settled them, which the sinks are owed a correction for."""
-        anchored = self._anchored
-        if anchored is None or not anchored.alternatives:
-            return False
-        self._boundaries += 1
-        if self._boundaries <= _MAX_UNSETTLED_BOUNDARIES:
-            journal.write(
-                entries.PlayheadUnsettled(
-                    readings=len(anchored.readings), boundaries=self._boundaries
-                )
-            )
-            return False
-        self._anchored = replace(anchored, alternatives=())
-        journal.write(entries.PlayheadSettled())
-        return True
 
     def _advance(
         self, anchored: _Anchored, *, now: float, onset: float
@@ -540,3 +483,63 @@ class Playhead:
                 else PlayheadAsk.ADVANCED_WITHOUT_DURATION
             ),
         )
+
+    def settle_readings(self) -> bool:
+        """Counts one more boundary the readings could not be told apart at,
+        and past the last one takes the likeliest as right. True when this
+        boundary settled them, which the sinks are owed a correction for."""
+        anchored = self._anchored
+        if anchored is None or not anchored.alternatives:
+            return False
+        self._boundaries += 1
+        if self._boundaries <= _MAX_UNSETTLED_BOUNDARIES:
+            journal.write(
+                entries.PlayheadUnsettled(
+                    readings=len(anchored.readings), boundaries=self._boundaries
+                )
+            )
+            return False
+        self._anchored = replace(anchored, alternatives=())
+        journal.write(entries.PlayheadSettled())
+        return True
+
+
+def _track_info(track: Track, duration_ms: int | None) -> TrackInfo:
+    return TrackInfo(
+        side=track.side,
+        position=track.position,
+        index=track.index,
+        title=track.title,
+        duration_ms=duration_ms,
+    )
+
+
+_NEAR_END_FRACTION = 0.8
+
+
+def _ms(seconds: float | None) -> int | None:
+    return None if seconds is None else round(seconds * 1000)
+
+
+# Fractions of the expected duration. A resume before the first is a quiet
+# passage inside the track. One past the second is the next track. Between
+# them a quiet tail reads as a gap well before the track's end, so an
+# identification arbitrates. Past the third the looser near-end gap rule is
+# armed.
+_RESUME_MIN_PLAYED_FRACTION = 0.5
+_RESUME_CONFIDENT_FRACTION = 0.95
+
+# Two releases sharing several titles never narrow, and each boundary left in
+# the side would cost an identify call.
+_MAX_UNSETTLED_BOUNDARIES = 3
+
+
+def reachable_from(reading: Reading, now_playing: NowPlaying) -> bool:
+    return _reaches(reading, now_playing.release, now_playing.track)
+
+
+def _reaches(reading: Reading, release: Release, track: Track) -> bool:
+    return (
+        reading.release.discogs_id == release.discogs_id
+        and 0 <= reading.track.index - track.index <= 1
+    )

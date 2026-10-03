@@ -8,36 +8,6 @@ from ..config import AudioConfig
 from . import Pcm, frames_for
 from .source import AudioSource, RingBuffer
 
-# Blocks arrive every ``block_ms``, so this is far past any scheduling delay.
-_STALL_AFTER_S = 5.0
-
-
-def _open_input_stream(**settings: Any) -> Any:
-    import sounddevice as sd
-
-    return sd.InputStream(**settings)
-
-
-def _resolve_device(name: str | None) -> int | None:
-    if not name:
-        return None
-    import sounddevice as sd
-
-    devices: list[Any] = list(sd.query_devices())
-    matches = [
-        index
-        for index, info in enumerate(devices)
-        if info["max_input_channels"] > 0 and name.lower() in info["name"].lower()
-    ]
-    if not matches:
-        available = ", ".join(
-            info["name"] for info in devices if info["max_input_channels"] > 0
-        )
-        raise ValueError(
-            f"No input device matching {name!r}. Available inputs: {available}"
-        )
-    return matches[0]
-
 
 class DeviceAudioSource(AudioSource):
     def __init__(
@@ -63,18 +33,6 @@ class DeviceAudioSource(AudioSource):
         # of an int or a float needs no lock.
         self._last_block_at: float | None = None
         self._dropped_blocks = 0
-
-    def accept_block(self, block: Pcm, *, overflowed: bool = False) -> None:
-        """Runs on PortAudio's own thread, so it must not block or log."""
-        if overflowed:
-            self._dropped_blocks += 1
-        self._last_block_at = self._clock()
-        self._ring.write(block)
-        if self._on_block is not None:
-            self._on_block(block)
-
-    def _callback(self, block: Pcm, frames: int, time_info: Any, status: Any) -> None:  # noqa: ARG002
-        self.accept_block(block, overflowed=bool(status))
 
     @property
     def dropped_blocks(self) -> int:
@@ -102,6 +60,18 @@ class DeviceAudioSource(AudioSource):
         self._last_block_at = self._clock()
         self._stream.start()
 
+    def _callback(self, block: Pcm, frames: int, time_info: Any, status: Any) -> None:  # noqa: ARG002
+        self.accept_block(block, overflowed=bool(status))
+
+    def accept_block(self, block: Pcm, *, overflowed: bool = False) -> None:
+        """Runs on PortAudio's own thread, so it must not block or log."""
+        if overflowed:
+            self._dropped_blocks += 1
+        self._last_block_at = self._clock()
+        self._ring.write(block)
+        if self._on_block is not None:
+            self._on_block(block)
+
     def stop(self) -> None:
         self._last_block_at = None
         if self._stream is not None:
@@ -111,3 +81,34 @@ class DeviceAudioSource(AudioSource):
 
     def read_latest(self, frames: int) -> Pcm:
         return self._ring.read_latest(frames)
+
+
+def _open_input_stream(**settings: Any) -> Any:
+    import sounddevice as sd
+
+    return sd.InputStream(**settings)
+
+
+# Blocks arrive every ``block_ms``, so this is far past any scheduling delay.
+_STALL_AFTER_S = 5.0
+
+
+def _resolve_device(name: str | None) -> int | None:
+    if not name:
+        return None
+    import sounddevice as sd
+
+    devices: list[Any] = list(sd.query_devices())
+    matches = [
+        index
+        for index, info in enumerate(devices)
+        if info["max_input_channels"] > 0 and name.lower() in info["name"].lower()
+    ]
+    if not matches:
+        available = ", ".join(
+            info["name"] for info in devices if info["max_input_channels"] > 0
+        )
+        raise ValueError(
+            f"No input device matching {name!r}. Available inputs: {available}"
+        )
+    return matches[0]

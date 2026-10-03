@@ -50,15 +50,6 @@ __all__ = [
 # calendar stamps are as reproducible as its time base.
 REPLAY_EPOCH = datetime(2000, 1, 1, tzinfo=UTC)
 
-
-@dataclass
-class Clock:
-    now: float = 0.0
-
-    def wall(self) -> datetime:
-        return REPLAY_EPOCH + timedelta(seconds=self.now)
-
-
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
 _SinkT = TypeVar("_SinkT", bound=EventSink)
@@ -68,6 +59,35 @@ _SinkT = TypeVar("_SinkT", bound=EventSink)
 class Scripted:
     no_match: set[int] = field(default_factory=set)
     confidences: dict[int, float] = field(default_factory=dict)
+
+
+async def simulate(
+    example: Example,
+    *,
+    duration_cache: DurationCache | None = None,
+    identify_latency_s: float = 0.0,
+    scripted: Scripted | None = None,
+) -> dict[str, Any]:
+    sink, identifier, turntable_state = await drive(
+        example,
+        CapturingSink,
+        duration_cache=duration_cache,
+        identify_latency_s=identify_latency_s,
+        scripted=scripted,
+    )
+    return {
+        "events": sink.events,
+        "identify_calls": identifier.calls,
+        "final_state": turntable_state.value,
+    }
+
+
+@dataclass
+class Clock:
+    now: float = 0.0
+
+    def wall(self) -> datetime:
+        return REPLAY_EPOCH + timedelta(seconds=self.now)
 
 
 class TruthIdentifier(Identifier):
@@ -87,14 +107,6 @@ class TruthIdentifier(Identifier):
         self._scripted = scripted or Scripted()
         self._asked: dict[str, int] = {}
         self.calls = 0
-
-    def _answer(self, position: str) -> TruthIdentification | None:
-        truth_identifications = self._example.truth_identifications_for(position)
-        asked = self._asked.get(position, 0)
-        self._asked[position] = asked + 1
-        if not truth_identifications:
-            return None
-        return truth_identifications[min(asked, len(truth_identifications) - 1)]
 
     async def identify(self, wav: bytes) -> IdentifyOutcome:
         # Every way this stub declines is the same Unrecognized, so a replay is
@@ -149,39 +161,17 @@ class TruthIdentifier(Identifier):
             confidence=self._scripted.confidences.get(self.calls, confidence),
         )
 
+    def _answer(self, position: str) -> TruthIdentification | None:
+        truth_identifications = self._example.truth_identifications_for(position)
+        asked = self._asked.get(position, 0)
+        self._asked[position] = asked + 1
+        if not truth_identifications:
+            return None
+        return truth_identifications[min(asked, len(truth_identifications) - 1)]
+
 
 def _outcome(identification: Identification | None) -> IdentifyOutcome:
     return Unrecognized() if identification is None else Recognized((identification,))
-
-
-# Enough yields for an identification to go from submitted to settled, so an
-# answer lands on the block after the one that asked. A pipeline that gains an
-# await needs more, and every example's expected.json says so.
-_TURNS_PER_BLOCK = 8
-
-
-async def _settle() -> None:
-    for _ in range(_TURNS_PER_BLOCK):
-        await asyncio.sleep(0)
-
-
-class CapturingSink(EventSink):
-    def __init__(self, clock: Clock):
-        self._clock = clock
-        self.events: list[dict[str, Any]] = []
-
-    async def handle(self, event: PlaybackEvent) -> None:
-        entry = {"t": round(self._clock.now, 1), "event": event.type}
-        if isinstance(event, TrackIdentified):
-            entry["track"] = event.now_playing.track.position
-            entry["title"] = event.now_playing.track.title
-        if isinstance(event, TrackIdentified) and event.corrects:
-            entry["corrects"] = True
-        if isinstance(event, TrackEnded) and event.side_ended:
-            entry["side_ended"] = True
-        if isinstance(event, PlaybackEnded) and isinstance(event.ending, RecordEnded):
-            entry["record_ended"] = True
-        self.events.append(entry)
 
 
 async def drive(
@@ -277,22 +267,31 @@ async def drive(
     return sink, identifier, analysis_stack.album_session.turntable_state
 
 
-async def simulate(
-    example: Example,
-    *,
-    duration_cache: DurationCache | None = None,
-    identify_latency_s: float = 0.0,
-    scripted: Scripted | None = None,
-) -> dict[str, Any]:
-    sink, identifier, turntable_state = await drive(
-        example,
-        CapturingSink,
-        duration_cache=duration_cache,
-        identify_latency_s=identify_latency_s,
-        scripted=scripted,
-    )
-    return {
-        "events": sink.events,
-        "identify_calls": identifier.calls,
-        "final_state": turntable_state.value,
-    }
+async def _settle() -> None:
+    for _ in range(_TURNS_PER_BLOCK):
+        await asyncio.sleep(0)
+
+
+# Enough yields for an identification to go from submitted to settled, so an
+# answer lands on the block after the one that asked. A pipeline that gains an
+# await needs more, and every example's expected.json says so.
+_TURNS_PER_BLOCK = 8
+
+
+class CapturingSink(EventSink):
+    def __init__(self, clock: Clock):
+        self._clock = clock
+        self.events: list[dict[str, Any]] = []
+
+    async def handle(self, event: PlaybackEvent) -> None:
+        entry = {"t": round(self._clock.now, 1), "event": event.type}
+        if isinstance(event, TrackIdentified):
+            entry["track"] = event.now_playing.track.position
+            entry["title"] = event.now_playing.track.title
+        if isinstance(event, TrackIdentified) and event.corrects:
+            entry["corrects"] = True
+        if isinstance(event, TrackEnded) and event.side_ended:
+            entry["side_ended"] = True
+        if isinstance(event, PlaybackEnded) and isinstance(event.ending, RecordEnded):
+            entry["record_ended"] = True
+        self.events.append(entry)

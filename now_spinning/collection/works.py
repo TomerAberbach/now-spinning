@@ -25,78 +25,6 @@ from .source import WorkSearch, WorkSource, WorkSourceUnavailable
 from .titles import normalize, similar_titles
 from .work import FiledTrack, Work, WorkFacts, WorkName
 
-# Moved when what is kept changes shape.
-_CACHE_VERSION = 1
-
-
-# Each other name is one more search, and a classical work is filed under a
-# name per language and catalogue spelling, so a title keeps this many. A
-# name searched again in a pass is answered from the pass's own memory.
-_MAX_NAMES_SEARCHED = 8
-
-# Pressings of one album are fetched vinyl first until one lists the same
-# tracks, and no more than this, so an album filed under many editions does
-# not spend a pass on its own.
-_MAX_PRESSINGS_FETCHED = 3
-
-
-@dataclass(frozen=True)
-class _Learned:
-    """``facts`` is None where nothing is filed under the title."""
-
-    facts: WorkFacts | None
-    at: str
-    """ISO 8601, when it was learned."""
-
-
-@dataclass(frozen=True)
-class _Lengths:
-    """``by_position`` is None where no pressing lent its lengths."""
-
-    by_position: dict[str, int] | None
-    at: str
-
-
-def credit_of(release: Release, track: Track) -> str:
-    """Who the track is credited to: its own credit where Discogs lists one,
-    and the release's otherwise."""
-    return ", ".join(track.artists) if track.artists else release.artist
-
-
-def _key(credit: str, title: str) -> str:
-    return f"{normalize(credit)}\x1f{normalize(title)}"
-
-
-def _parse_lengths(payload: dict[str, Any]) -> dict[str, _Lengths]:
-    lengths: dict[str, _Lengths] = {}
-    for release_id, fields in as_object(payload.get("releases")).items():
-        entry = as_object(fields)
-        by_position: dict[str, int] | None = None
-        if entry.get("found"):
-            by_position = {
-                position: ms
-                for position, ms in as_object(entry.get("lengths")).items()
-                if isinstance(ms, int)
-            }
-        lengths[release_id] = _Lengths(
-            by_position=by_position, at=str(entry.get("at", ""))
-        )
-    return lengths
-
-
-def _parse(raw: object) -> dict[str, _Learned]:
-    payload = as_object(raw)
-    if payload.get("version") != _CACHE_VERSION:
-        return {}
-    learned: dict[str, _Learned] = {}
-    for key, fields in as_object(payload.get("works")).items():
-        entry = as_object(fields)
-        facts: WorkFacts | None = None
-        if entry.get("found"):
-            facts = WorkFacts.from_document(entry)
-        learned[key] = _Learned(facts=facts, at=str(entry.get("at", "")))
-    return learned
-
 
 def work_cache_path(cache_dir: Path) -> Path:
     return cache_dir / "musicbrainz.json"
@@ -112,14 +40,6 @@ class WorkCache:
             _parse_lengths(payload) if payload.get("version") == _CACHE_VERSION else {}
         )
 
-    def facts(self, credit: str, title: str) -> WorkFacts | None:
-        learned = self._learned.get(_key(credit, title))
-        return None if learned is None else learned.facts
-
-    def learned_at(self, credit: str, title: str) -> datetime | None:
-        learned = self._learned.get(_key(credit, title))
-        return None if learned is None else moment(learned.at)
-
     def record(
         self, credit: str, title: str, facts: WorkFacts | None, *, at: datetime
     ) -> None:
@@ -129,14 +49,6 @@ class WorkCache:
             _key(credit, title): _Learned(facts=facts, at=at.isoformat()),
         }
         self._save()
-
-    def lengths(self, release_id: int) -> dict[str, int] | None:
-        lengths = self._lengths.get(str(release_id))
-        return None if lengths is None else lengths.by_position
-
-    def lengths_learned_at(self, release_id: int) -> datetime | None:
-        lengths = self._lengths.get(str(release_id))
-        return None if lengths is None else moment(lengths.at)
 
     def record_lengths(
         self,
@@ -188,6 +100,10 @@ class WorkCache:
             )
         return overlaid_releases
 
+    def lengths(self, release_id: int) -> dict[str, int] | None:
+        lengths = self._lengths.get(str(release_id))
+        return None if lengths is None else lengths.by_position
+
     def _overlaid(
         self, release: Release, track: Track, lengths: dict[str, int]
     ) -> Track:
@@ -198,6 +114,10 @@ class WorkCache:
         if track.duration_ms is None and (length := lengths.get(track.position)):
             track = replace(track, duration_ms=length, duration_learned=True)
         return track
+
+    def facts(self, credit: str, title: str) -> WorkFacts | None:
+        learned = self._learned.get(_key(credit, title))
+        return None if learned is None else learned.facts
 
     def unlearned_lengths(
         self, releases: Sequence[Release], *, now: datetime, ttl: timedelta
@@ -212,6 +132,10 @@ class WorkCache:
             if learned_at is None or now - learned_at > ttl:
                 pending.append(release)
         return pending
+
+    def lengths_learned_at(self, release_id: int) -> datetime | None:
+        lengths = self._lengths.get(str(release_id))
+        return None if lengths is None else moment(lengths.at)
 
     def unlearned(
         self, releases: Sequence[Release], *, now: datetime, ttl: timedelta
@@ -230,78 +154,80 @@ class WorkCache:
                     pending[key] = (credit, track.title)
         return list(pending.values())
 
+    def learned_at(self, credit: str, title: str) -> datetime | None:
+        learned = self._learned.get(_key(credit, title))
+        return None if learned is None else moment(learned.at)
 
-async def facts_of(title: str, credit: str, lookups: Lookups) -> WorkFacts | None:
-    """What the works found under ``title`` say about a track credited to
-    ``credit``. None where none is filed under the title itself: a search
-    matches loosely, so a work is counted only where one of its names is the
-    title. Each other name of the artist's works is then searched for in
-    turn, because a name is shared with whatever else is filed under it, and
-    answers for itself. The credit's own other names are asked for once, and
-    every filed composer is compared against them, so a title shared by a
-    hundred works costs the one search."""
-    search = await lookups.works_named(title)
-    filed = [work for work in search.works if _filed_under(work, title)]
-    if not filed:
-        return None
-    credit_names = await lookups.names_of(credit)
-    theirs = [work for work in filed if _credited_to(work, credit_names)]
-    other_names = tuple(
-        dict.fromkeys(
-            name
-            for work in theirs
-            for name in work.names
-            if normalize(name) != normalize(title)
+
+@dataclass(frozen=True)
+class _Learned:
+    """``facts`` is None where nothing is filed under the title."""
+
+    facts: WorkFacts | None
+    at: str
+    """ISO 8601, when it was learned."""
+
+
+def _parse(raw: object) -> dict[str, _Learned]:
+    payload = as_object(raw)
+    if payload.get("version") != _CACHE_VERSION:
+        return {}
+    learned: dict[str, _Learned] = {}
+    for key, fields in as_object(payload.get("works")).items():
+        entry = as_object(fields)
+        facts: WorkFacts | None = None
+        if entry.get("found"):
+            facts = WorkFacts.from_document(entry)
+        learned[key] = _Learned(facts=facts, at=str(entry.get("at", "")))
+    return learned
+
+
+# Moved when what is kept changes shape.
+_CACHE_VERSION = 1
+
+
+@dataclass(frozen=True)
+class _Lengths:
+    """``by_position`` is None where no pressing lent its lengths."""
+
+    by_position: dict[str, int] | None
+    at: str
+
+
+def _parse_lengths(payload: dict[str, Any]) -> dict[str, _Lengths]:
+    lengths: dict[str, _Lengths] = {}
+    for release_id, fields in as_object(payload.get("releases")).items():
+        entry = as_object(fields)
+        by_position: dict[str, int] | None = None
+        if entry.get("found"):
+            by_position = {
+                position: ms
+                for position, ms in as_object(entry.get("lengths")).items()
+                if isinstance(ms, int)
+            }
+        lengths[release_id] = _Lengths(
+            by_position=by_position, at=str(entry.get("at", ""))
         )
-    )
-    names: list[WorkName] = []
-    for name in other_names[:_MAX_NAMES_SEARCHED]:
-        names.append(
-            WorkName(
-                name=name, unambiguous=await _unambiguous(name, credit_names, lookups)
-            )
-        )
-    return WorkFacts(unambiguous=_alone(search, filed, theirs), names=tuple(names))
+    return lengths
 
 
-async def _unambiguous(
-    name: str, credit_names: tuple[str, ...], lookups: Lookups
-) -> bool:
-    search = await lookups.works_named(name)
-    filed = [work for work in search.works if _filed_under(work, name)]
-    theirs = [work for work in filed if _credited_to(work, credit_names)]
-    return _alone(search, filed, theirs)
+def _key(credit: str, title: str) -> str:
+    return f"{normalize(credit)}\x1f{normalize(title)}"
 
 
-def _alone(search: WorkSearch, filed: list[Work], theirs: list[Work]) -> bool:
-    """The title is unambiguous only where the search was complete, because
-    a title with more works like it than a page holds is a common one."""
-    return search.complete and bool(theirs) and len(theirs) == len(filed)
+def credit_of(release: Release, track: Track) -> str:
+    """Who the track is credited to: its own credit where Discogs lists one,
+    and the release's otherwise."""
+    return ", ".join(track.artists) if track.artists else release.artist
 
 
-def _filed_under(work: Work, title: str) -> bool:
-    return any(normalize(name) == normalize(title) for name in work.names)
+@dataclass(frozen=True)
+class Learned:
+    """What a pass did: how many titles it learned, and whether the source
+    stopped it before the rest."""
 
-
-def _credited_to(work: Work, credit_names: tuple[str, ...]) -> bool:
-    return any(
-        names_agree(work_credit.name, credit_names) for work_credit in work.credits
-    )
-
-
-def names_agree(name: str, names: tuple[str, ...]) -> bool:
-    """Whether ``name`` is one of ``names``, whole, once normalized.
-    Containment would let a surname filed as an alias stand for every
-    namesake."""
-    name_q = normalize(name)
-    return any(name_q == normalize(other) for other in names)
-
-
-def credit_parts(credit: str) -> tuple[str, ...]:
-    """The artists a credit names, as Discogs joins them."""
-    return tuple(part for part in (p.strip() for p in credit.split(",")) if part) or (
-        credit,
-    )
+    count: int = 0
+    stopped: bool = False
 
 
 class Lookups:
@@ -339,78 +265,6 @@ class Lookups:
             names = tuple(dict.fromkeys(found))
             self._names[credit] = names
         return names
-
-
-@dataclass(frozen=True)
-class Learned:
-    """What a pass did: how many titles it learned, and whether the source
-    stopped it before the rest."""
-
-    count: int = 0
-    stopped: bool = False
-
-
-@dataclass(frozen=True)
-class LentLengths:
-    """The lengths one pressing filed elsewhere lends, by our positions, and
-    the pressing's formats."""
-
-    by_position: dict[str, int]
-    formats: tuple[str, ...]
-
-
-async def lengths_of(release: Release, source: WorkSource) -> LentLengths | str:
-    """The track lengths of a pressing of ``release`` filed elsewhere, or the
-    reason none lends them. A pressing lends its lengths only where it lists
-    as many tracks as ours and every title agrees in order, vinyl first
-    because a vinyl edit runs shorter than a CD's. The search is by the
-    title's base and the first credit, because a subtitle and a second
-    credit are spelled differently on every service."""
-    listings = await source.releases_titled(
-        _base_title(release.title), credit_parts(release.artist)[0]
-    )
-    candidates = [
-        listing for listing in listings if listing.track_count == len(release.tracks)
-    ]
-    if not candidates:
-        return "no_release"
-    candidates.sort(key=lambda listing: not listing.on_vinyl)
-    for listing in candidates[:_MAX_PRESSINGS_FETCHED]:
-        filed = await source.release_tracks(listing.release_id)
-        if _same_tracklist(release, filed):
-            last_of_sides = {
-                release.tracks_on_side(side)[-1].position for side in release.sides
-            }
-            return LentLengths(
-                by_position={
-                    track.position: filed_track.length_ms
-                    for track, filed_track in zip(release.tracks, filed, strict=True)
-                    if filed_track.length_ms is not None
-                    and track.position not in last_of_sides
-                },
-                formats=listing.formats,
-            )
-    return "tracklist_differs"
-
-
-_TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
-
-
-def _base_title(title: str) -> str:
-    return _TRAILING_PARENTHETICAL_RE.sub("", title).strip() or title
-
-
-def _same_tracklist(release: Release, filed: tuple[FiledTrack, ...]) -> bool:
-    if len(filed) != len(release.tracks):
-        return False
-    return all(
-        similar_titles(track.title, filed_track.title) >= _SAME_TITLE
-        for track, filed_track in zip(release.tracks, filed, strict=True)
-    )
-
-
-# The match ratio a tracklist's titles are held to, pair by pair.
-_SAME_TITLE = 0.8
 
 
 class WorkLearning:
@@ -462,9 +316,6 @@ class WorkLearning:
         if learned:
             journal.write(entries.WorksLearned(tracks=learned))
         return Learned(count=learned, stopped=stopped)
-
-    async def aclose(self) -> None:
-        await self._source.aclose()
 
     async def _learn_title(self, credit: str, title: str, lookups: Lookups) -> bool:
         try:
@@ -523,3 +374,153 @@ class WorkLearning:
             )
         )
         return True
+
+    async def aclose(self) -> None:
+        await self._source.aclose()
+
+
+async def facts_of(title: str, credit: str, lookups: Lookups) -> WorkFacts | None:
+    """What the works found under ``title`` say about a track credited to
+    ``credit``. None where none is filed under the title itself: a search
+    matches loosely, so a work is counted only where one of its names is the
+    title. Each other name of the artist's works is then searched for in
+    turn, because a name is shared with whatever else is filed under it, and
+    answers for itself. The credit's own other names are asked for once, and
+    every filed composer is compared against them, so a title shared by a
+    hundred works costs the one search."""
+    search = await lookups.works_named(title)
+    filed = [work for work in search.works if _filed_under(work, title)]
+    if not filed:
+        return None
+    credit_names = await lookups.names_of(credit)
+    theirs = [work for work in filed if _credited_to(work, credit_names)]
+    other_names = tuple(
+        dict.fromkeys(
+            name
+            for work in theirs
+            for name in work.names
+            if normalize(name) != normalize(title)
+        )
+    )
+    names: list[WorkName] = []
+    for name in other_names[:_MAX_NAMES_SEARCHED]:
+        names.append(
+            WorkName(
+                name=name, unambiguous=await _unambiguous(name, credit_names, lookups)
+            )
+        )
+    return WorkFacts(unambiguous=_alone(search, filed, theirs), names=tuple(names))
+
+
+# Each other name is one more search, and a classical work is filed under a
+# name per language and catalogue spelling, so a title keeps this many. A
+# name searched again in a pass is answered from the pass's own memory.
+_MAX_NAMES_SEARCHED = 8
+
+
+async def _unambiguous(
+    name: str, credit_names: tuple[str, ...], lookups: Lookups
+) -> bool:
+    search = await lookups.works_named(name)
+    filed = [work for work in search.works if _filed_under(work, name)]
+    theirs = [work for work in filed if _credited_to(work, credit_names)]
+    return _alone(search, filed, theirs)
+
+
+def _filed_under(work: Work, title: str) -> bool:
+    return any(normalize(name) == normalize(title) for name in work.names)
+
+
+def _credited_to(work: Work, credit_names: tuple[str, ...]) -> bool:
+    return any(
+        names_agree(work_credit.name, credit_names) for work_credit in work.credits
+    )
+
+
+def names_agree(name: str, names: tuple[str, ...]) -> bool:
+    """Whether ``name`` is one of ``names``, whole, once normalized.
+    Containment would let a surname filed as an alias stand for every
+    namesake."""
+    name_q = normalize(name)
+    return any(name_q == normalize(other) for other in names)
+
+
+def _alone(search: WorkSearch, filed: list[Work], theirs: list[Work]) -> bool:
+    """The title is unambiguous only where the search was complete, because
+    a title with more works like it than a page holds is a common one."""
+    return search.complete and bool(theirs) and len(theirs) == len(filed)
+
+
+@dataclass(frozen=True)
+class LentLengths:
+    """The lengths one pressing filed elsewhere lends, by our positions, and
+    the pressing's formats."""
+
+    by_position: dict[str, int]
+    formats: tuple[str, ...]
+
+
+async def lengths_of(release: Release, source: WorkSource) -> LentLengths | str:
+    """The track lengths of a pressing of ``release`` filed elsewhere, or the
+    reason none lends them. A pressing lends its lengths only where it lists
+    as many tracks as ours and every title agrees in order, vinyl first
+    because a vinyl edit runs shorter than a CD's. The search is by the
+    title's base and the first credit, because a subtitle and a second
+    credit are spelled differently on every service."""
+    listings = await source.releases_titled(
+        _base_title(release.title), credit_parts(release.artist)[0]
+    )
+    candidates = [
+        listing for listing in listings if listing.track_count == len(release.tracks)
+    ]
+    if not candidates:
+        return "no_release"
+    candidates.sort(key=lambda listing: not listing.on_vinyl)
+    for listing in candidates[:_MAX_PRESSINGS_FETCHED]:
+        filed = await source.release_tracks(listing.release_id)
+        if _same_tracklist(release, filed):
+            last_of_sides = {
+                release.tracks_on_side(side)[-1].position for side in release.sides
+            }
+            return LentLengths(
+                by_position={
+                    track.position: filed_track.length_ms
+                    for track, filed_track in zip(release.tracks, filed, strict=True)
+                    if filed_track.length_ms is not None
+                    and track.position not in last_of_sides
+                },
+                formats=listing.formats,
+            )
+    return "tracklist_differs"
+
+
+def credit_parts(credit: str) -> tuple[str, ...]:
+    """The artists a credit names, as Discogs joins them."""
+    return tuple(part for part in (p.strip() for p in credit.split(",")) if part) or (
+        credit,
+    )
+
+
+def _base_title(title: str) -> str:
+    return _TRAILING_PARENTHETICAL_RE.sub("", title).strip() or title
+
+
+_TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
+
+# Pressings of one album are fetched vinyl first until one lists the same
+# tracks, and no more than this, so an album filed under many editions does
+# not spend a pass on its own.
+_MAX_PRESSINGS_FETCHED = 3
+
+
+def _same_tracklist(release: Release, filed: tuple[FiledTrack, ...]) -> bool:
+    if len(filed) != len(release.tracks):
+        return False
+    return all(
+        similar_titles(track.title, filed_track.title) >= _SAME_TITLE
+        for track, filed_track in zip(release.tracks, filed, strict=True)
+    )
+
+
+# The match ratio a tracklist's titles are held to, pair by pair.
+_SAME_TITLE = 0.8

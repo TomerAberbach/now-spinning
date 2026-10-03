@@ -9,27 +9,6 @@ from now_spinning.playback import Fact
 from tests.facts.releases import release
 
 
-def _best(
-    context: FactContext,
-    *,
-    catalog: tuple[FactShape, ...],
-    told_facts: ToldFacts | None = None,
-) -> Fact | None:
-    ranked = rank(context, told_facts=told_facts, catalog=catalog)
-    return ranked[0] if ranked else None
-
-
-DOUBLE = [("A1", "One", 300), ("B1", "Two", 300), ("C1", "Three", 300)]
-
-
-def always(text: str, *, rarity: float, id: str = "shape") -> FactShape:
-    return FactShape(id, FactGroup.PLAYED, rarity, lambda _: text)
-
-
-def never(*, id: str = "quiet") -> FactShape:
-    return FactShape(id, FactGroup.PLAYED, 1.0, lambda _: None)
-
-
 @pytest.mark.parametrize(("side", "expected"), [("A", "B"), ("B", "C"), ("C", None)])
 def test_the_side_ahead_is_the_next_one_in_tracklist_order(
     side: str, expected: str | None
@@ -41,6 +20,9 @@ def test_every_side_after_this_one_is_still_to_come() -> None:
     context = FactContext(release(tracks=DOUBLE), "A")
 
     assert [track.title for track in context.later] == ["Two", "Three"]
+
+
+DOUBLE = [("A1", "One", 300), ("B1", "Two", 300), ("C1", "Three", 300)]
 
 
 def test_a_tracklist_naming_no_sides_has_nothing_ahead_of_it() -> None:
@@ -82,6 +64,10 @@ def test_a_side_ending_nothing_can_speak_about_is_answered_with_nothing() -> Non
     assert _best(FactContext(release(), "A"), catalog=(never(),)) is None
 
 
+def never(*, id: str = "quiet") -> FactShape:
+    return FactShape(id, FactGroup.PLAYED, 1.0, lambda _: None)
+
+
 def test_a_fact_carries_the_shape_and_group_that_made_it() -> None:
     catalog = (always("said", rarity=0.5, id="longest_side"),)
 
@@ -95,21 +81,6 @@ def test_no_two_shapes_answer_to_the_same_name() -> None:
     ids = [shape.id for shape in CATALOG]
 
     assert len(ids) == len(set(ids))
-
-
-NOW = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
-
-
-def told_facts(
-    *,
-    shapes: dict[tuple[int, str], datetime] | None = None,
-    groups: dict[str, datetime] | None = None,
-) -> ToldFacts:
-    return ToldFacts(shapes or {}, groups or {})
-
-
-def in_group(text: str, group: FactGroup, *, rarity: float, id: str) -> FactShape:
-    return FactShape(id, group, rarity, lambda _: text)
 
 
 def test_a_shape_told_about_this_record_lately_is_held_behind_the_rest() -> None:
@@ -197,6 +168,21 @@ def test_a_group_never_used_comes_before_every_group_that_has_been() -> None:
     assert fact.text == "never used"
 
 
+NOW = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
+
+
+def told_facts(
+    *,
+    shapes: dict[tuple[int, str], datetime] | None = None,
+    groups: dict[str, datetime] | None = None,
+) -> ToldFacts:
+    return ToldFacts(shapes or {}, groups or {})
+
+
+def in_group(text: str, group: FactGroup, *, rarity: float, id: str) -> FactShape:
+    return FactShape(id, group, rarity, lambda _: text)
+
+
 def test_an_install_with_nothing_told_before_ranks_on_rarity_alone() -> None:
     catalog = (
         always("common", rarity=0.5, id="common"),
@@ -207,3 +193,17 @@ def test_an_install_with_nothing_told_before_ranks_on_rarity_alone() -> None:
 
     assert fact is not None
     assert fact.text == "rare"
+
+
+def always(text: str, *, rarity: float, id: str = "shape") -> FactShape:
+    return FactShape(id, FactGroup.PLAYED, rarity, lambda _: text)
+
+
+def _best(
+    context: FactContext,
+    *,
+    catalog: tuple[FactShape, ...],
+    told_facts: ToldFacts | None = None,
+) -> Fact | None:
+    ranked = rank(context, told_facts=told_facts, catalog=catalog)
+    return ranked[0] if ranked else None

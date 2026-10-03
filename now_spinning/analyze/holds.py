@@ -7,17 +7,6 @@ from ..journal import entries
 from .identify_scheduler import PendingIdentify
 from .playback_reporter import PlaybackReporter, StampedTransition
 
-# Measured: a quiet fade that blips into run-out reverts within ~6 s, and a
-# real run-out lasts 16 s or more, until the needle lifts.
-RUN_OUT_CONFIRM_S = 12.0
-
-
-@dataclass
-class _HeldGap:
-    stamped: StampedTransition
-    resume_transition: StampedTransition | None = None
-    interrupted_identify: PendingIdentify | None = None
-
 
 class GapHold:
     def __init__(self, playback_reporter: PlaybackReporter):
@@ -90,6 +79,13 @@ class GapHold:
             await self._playback_reporter.emit(held_gap.resume_transition)
 
 
+@dataclass
+class _HeldGap:
+    stamped: StampedTransition
+    resume_transition: StampedTransition | None = None
+    interrupted_identify: PendingIdentify | None = None
+
+
 class RunOutHold:
     def __init__(self):
         self._run_out_transition: StampedTransition | None = None
@@ -121,3 +117,8 @@ class RunOutHold:
         if run_out_transition is not None:
             journal.write(entries.RunOutConfirmed())
         return run_out_transition
+
+
+# Measured: a quiet fade that blips into run-out reverts within ~6 s, and a
+# real run-out lasts 16 s or more, until the needle lifts.
+RUN_OUT_CONFIRM_S = 12.0

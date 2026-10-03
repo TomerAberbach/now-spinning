@@ -19,53 +19,6 @@ from now_spinning.journal import entries
 from now_spinning.journal.writer import JournalFile, line
 
 
-def read(path: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in path.read_text().splitlines()]
-
-
-def a_journal_file(
-    path: Path, *, clock: Callable[[], float] = time.monotonic
-) -> JournalFile:
-    journal_file = JournalFile(clock=clock)
-    journal_file.rotate(path)
-    return journal_file
-
-
-def all_entry_types() -> list[type[entries.Entry]]:
-    return [
-        value
-        for _, value in inspect.getmembers(entries, inspect.isclass)
-        if issubclass(value, entries.Entry) and "kind" in vars(value)
-    ]
-
-
-def _sample(annotation: Any) -> Any:
-    if isinstance(annotation, types.UnionType):
-        annotation = next(
-            arg for arg in typing.get_args(annotation) if arg is not type(None)
-        )
-    origin = typing.get_origin(annotation)
-    if origin is tuple:
-        return (_sample(typing.get_args(annotation)[0]),)
-    if origin is list:
-        return [_sample(typing.get_args(annotation)[0])]
-    return {
-        str: "x",
-        int: 1,
-        float: 1.0,
-        entries.Elapsed: entries.Elapsed(1.0),
-        bool: True,
-        dict: {"x": "y"},
-    }[origin or annotation]
-
-
-def build(entry_type: type[entries.Entry]) -> entries.Entry:
-    hints = typing.get_type_hints(entry_type)
-    return entry_type(
-        **{f.name: _sample(hints[f.name]) for f in dataclasses.fields(entry_type)}
-    )
-
-
 def test_every_kind_is_unique() -> None:
     kinds = [entry_type.kind for entry_type in all_entry_types()]
     assert len(kinds) == len(set(kinds))
@@ -105,6 +58,41 @@ def test_every_kind_parses_back_from_its_own_line() -> None:
         entry = build(entry_type)
         written = json.loads(json.dumps(line(entry, seq=1, t=0.0), default=str))
         assert entries.parse(written) == entry, entry_type.__name__
+
+
+def all_entry_types() -> list[type[entries.Entry]]:
+    return [
+        value
+        for _, value in inspect.getmembers(entries, inspect.isclass)
+        if issubclass(value, entries.Entry) and "kind" in vars(value)
+    ]
+
+
+def build(entry_type: type[entries.Entry]) -> entries.Entry:
+    hints = typing.get_type_hints(entry_type)
+    return entry_type(
+        **{f.name: _sample(hints[f.name]) for f in dataclasses.fields(entry_type)}
+    )
+
+
+def _sample(annotation: Any) -> Any:
+    if isinstance(annotation, types.UnionType):
+        annotation = next(
+            arg for arg in typing.get_args(annotation) if arg is not type(None)
+        )
+    origin = typing.get_origin(annotation)
+    if origin is tuple:
+        return (_sample(typing.get_args(annotation)[0]),)
+    if origin is list:
+        return [_sample(typing.get_args(annotation)[0])]
+    return {
+        str: "x",
+        int: 1,
+        float: 1.0,
+        entries.Elapsed: entries.Elapsed(1.0),
+        bool: True,
+        dict: {"x": "y"},
+    }[origin or annotation]
 
 
 def test_a_line_missing_a_field_with_a_default_takes_the_default() -> None:
@@ -168,17 +156,6 @@ def test_the_journal_is_not_filtered_by_log_level(
     assert [raw["kind"] for raw in read(tmp_path / "s.jsonl")] == ["gap.held"]
 
 
-@dataclasses.dataclass(frozen=True)
-class _Rendered(entries.Entry):
-    kind = "test.rendered"
-    log_level = logging.DEBUG
-    renderings: list[int]
-
-    def message(self) -> str:
-        self.renderings.append(1)
-        return "Rendered"
-
-
 def test_an_entry_below_the_terminal_level_is_journaled_unrendered(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -191,6 +168,17 @@ def test_an_entry_below_the_terminal_level_is_journaled_unrendered(
 
     assert renderings == []
     assert [raw["kind"] for raw in read(tmp_path / "s.jsonl")] == ["test.rendered"]
+
+
+@dataclasses.dataclass(frozen=True)
+class _Rendered(entries.Entry):
+    kind = "test.rendered"
+    log_level = logging.DEBUG
+    renderings: list[int]
+
+    def message(self) -> str:
+        self.renderings.append(1)
+        return "Rendered"
 
 
 def test_an_unconfigured_journal_logs_without_a_file(
@@ -321,6 +309,10 @@ def test_a_held_write_once_is_not_taken_twice_by_the_file_it_lands_in(
     assert [raw["kind"] for raw in read(tmp_path / "two.jsonl")] == ["process.running"]
 
 
+def read(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
 def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
     config = Config(
         secrets=Secrets(
@@ -343,6 +335,14 @@ def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
     assert "shouldnotappear" not in body
     assert "secrets" not in body
     assert json.loads(body)["config"]["turntable"]["min_music_dbfs"] == -44.0
+
+
+def a_journal_file(
+    path: Path, *, clock: Callable[[], float] = time.monotonic
+) -> JournalFile:
+    journal_file = JournalFile(clock=clock)
+    journal_file.rotate(path)
+    return journal_file
 
 
 def test_every_field_on_the_time_base_is_known_by_name() -> None:

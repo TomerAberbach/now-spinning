@@ -53,19 +53,6 @@ def _run_command(args: Command) -> int:
     return _service_unit(config_path)
 
 
-def _service_unit(config_path: Path) -> int:
-    try:
-        unit = service_unit(config_path)
-    except NoInstall as error:
-        print(
-            f"{error}. Run: now-spinning init --config {config_path}",
-            file=sys.stderr,
-        )
-        return 1
-    print(unit)
-    return 0
-
-
 def _init(config_path: Path) -> int:
     written = write_starting_files(config_path)
     for path in written:
@@ -77,6 +64,19 @@ def _init(config_path: Path) -> int:
         "Fill in .env (ACR_* and DISCOGS_TOKEN) and edit the config, "
         f"then run: {how_to_run(config_path)}"
     )
+    return 0
+
+
+def _service_unit(config_path: Path) -> int:
+    try:
+        unit = service_unit(config_path)
+    except NoInstall as error:
+        print(
+            f"{error}. Run: now-spinning init --config {config_path}",
+            file=sys.stderr,
+        )
+        return 1
+    print(unit)
     return 0
 
 
@@ -144,14 +144,6 @@ def _open_journal(config: Config, run: Run, started_at: datetime) -> None:
     )
 
 
-def _audio_source(
-    run_source: RunSource, config: Config
-) -> tuple[AudioSource, WavWriter | None]:
-    if isinstance(run_source, ReplayRun):
-        return replay_source(run_source.path, loop=run_source.loop), None
-    return live_source(config.audio, wav_path=run_source.wav_path)
-
-
 def _install_stop_handlers(
     notifier: ServiceNotifier, stop_request: StopRequest
 ) -> None:
@@ -172,6 +164,14 @@ def _install_fetch_handler(collection: Collection) -> None:
 
     loop = asyncio.get_running_loop()
     loop.add_signal_handler(signal.SIGHUP, _handle_fetch_signal, signal.SIGHUP)
+
+
+def _audio_source(
+    run_source: RunSource, config: Config
+) -> tuple[AudioSource, WavWriter | None]:
+    if isinstance(run_source, ReplayRun):
+        return replay_source(run_source.path, loop=run_source.loop), None
+    return live_source(config.audio, wav_path=run_source.wav_path)
 
 
 async def _run_process(

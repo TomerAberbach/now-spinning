@@ -9,17 +9,6 @@ from PIL import Image
 
 from now_spinning.notify.eink.typeset import shaping_available
 
-UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
-TOLERANCE = 0.005  # fraction of pixels, for font rasterization drift
-
-
-def _diff_fraction(image: Image.Image, other_image: Image.Image) -> float:
-    if image.size != other_image.size:
-        return 1.0
-    return float(
-        (np.asarray(image.convert("L")) != np.asarray(other_image.convert("L"))).mean()
-    )
-
 
 def compare(out_dir: Path, screens: Iterable[tuple[str, Image.Image]]) -> list[str]:
     if not shaping_available():
@@ -56,3 +45,17 @@ def compare(out_dir: Path, screens: Iterable[tuple[str, Image.Image]]) -> list[s
         orphaned = []
 
     return mismatched + [f"{name} (no longer rendered)" for name in orphaned]
+
+
+UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
+
+
+def _diff_fraction(image: Image.Image, other_image: Image.Image) -> float:
+    if image.size != other_image.size:
+        return 1.0
+    return float(
+        (np.asarray(image.convert("L")) != np.asarray(other_image.convert("L"))).mean()
+    )
+
+
+TOLERANCE = 0.005  # fraction of pixels, for font rasterization drift

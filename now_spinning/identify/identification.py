@@ -5,21 +5,6 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class Identification:
-    """``play_offset_ms`` is where the recording had reached ``sample_end_ms``
-    into the clip, or at the clip's end where ``sample_end_ms`` is None."""
-
-    title: str
-    artist: str
-    album: str | None
-    fingerprint_id: str | None
-    duration_ms: int | None
-    play_offset_ms: int | None
-    confidence: float | None
-    sample_end_ms: int | None = None
-
-
-@dataclass(frozen=True)
 class Recognized:
     """``identifications`` is in the service's own ranking, whose confidence
     measures the audio and not the collection."""
@@ -53,6 +38,21 @@ class Unreachable: ...
 
 
 IdentifyOutcome = Recognized | Unrecognized | ClipUnusable | Refused | Unreachable
+
+
+@dataclass(frozen=True)
+class Identification:
+    """``play_offset_ms`` is where the recording had reached ``sample_end_ms``
+    into the clip, or at the clip's end where ``sample_end_ms`` is None."""
+
+    title: str
+    artist: str
+    album: str | None
+    fingerprint_id: str | None
+    duration_ms: int | None
+    play_offset_ms: int | None
+    confidence: float | None
+    sample_end_ms: int | None = None
 
 
 class Identifier(ABC):

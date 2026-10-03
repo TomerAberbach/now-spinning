@@ -105,150 +105,6 @@ NOW_PLAYING = NowPlayingSnapshot(
 )
 
 
-def playing_event(**overrides: Any) -> TrackIdentified:
-    return TrackIdentified(
-        occurred_at=datetime.now(UTC),
-        now_playing=fakes.snapshot_with(NOW_PLAYING, **overrides),
-    )
-
-
-def unidentified_event() -> TrackStarted:
-    return TrackStarted(occurred_at=datetime.now(UTC))
-
-
-def side_over(fact: Fact | None = None) -> PlaybackEnded:
-    return PlaybackEnded(
-        occurred_at=datetime.now(UTC),
-        ending=SideEnded(release_id=1, side="A", fact=fact),
-    )
-
-
-def needle_dropped() -> PlaybackStarted:
-    return PlaybackStarted(occurred_at=datetime.now(UTC))
-
-
-def side_ran_out() -> TrackEnded:
-    return TrackEnded(occurred_at=datetime.now(UTC), side_ended=True)
-
-
-def gap() -> TrackEnded:
-    return TrackEnded(occurred_at=datetime.now(UTC))
-
-
-def lifted() -> PlaybackEnded:
-    return PlaybackEnded(occurred_at=datetime.now(UTC))
-
-
-def card_screen(**overrides: Any) -> CardScreen:
-    screen = screen_for(playing_event(**overrides), None)
-    assert isinstance(screen, CardScreen)
-    return screen
-
-
-def progress_strip(frame: Frame) -> Strip:
-    assert frame.strip is not None
-    return frame.strip
-
-
-def screen(event: PlaybackEvent, previous_event: PlaybackEvent | None = None) -> Screen:
-    last_track_line = (
-        None if previous_event is None else last_played_after(previous_event, None)
-    )
-    drawn_screen = screen_for(event, last_track_line)
-    if (
-        isinstance(drawn_screen, HeldScreen)
-        and drawn_screen.fallback_screen is not None
-    ):
-        return drawn_screen.fallback_screen
-    return drawn_screen
-
-
-def painted_screen(sink: EinkSink) -> Screen:
-    assert sink.showing is not None
-    return sink.showing
-
-
-def shown_status_screen(sink: EinkSink) -> StatusScreen:
-    screen = painted_screen(sink)
-    assert isinstance(screen, StatusScreen)
-    return screen
-
-
-def elapsed_ms(screen: Screen) -> int:
-    progress = bar(screen)
-    assert progress is not None
-    return progress.elapsed_ms
-
-
-class FakePanel(Panel):
-    def __init__(
-        self, width: int = 480, height: int = 320, *, refuses_partials: bool = False
-    ):
-        self.width = width
-        self.height = height
-        self.full: list[Image] = []
-        self.partial: list[tuple[Image, Strip]] = []
-        self.slept = 0
-        self.closed = False
-        self._refuses_partials = refuses_partials
-
-    def render_full(self, image: Image) -> None:
-        self.full.append(image)
-
-    def render_partial(self, image: Image, strip: Strip) -> bool:
-        if self._refuses_partials:
-            self.render_full(image)
-            return False
-        self.partial.append((image, strip))
-        return True
-
-    def sleep(self) -> None:
-        self.slept += 1
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-
-def sink_with(
-    panel: Panel,
-    config: EinkConfig | None = None,
-    policy: RefreshPolicy | None = None,
-    clock: Clock | None = None,
-) -> EinkSink:
-    return EinkSink(
-        config or EinkConfig(),
-        panel=panel,
-        policy=policy,
-        clock=clock or Clock(),
-    )
-
-
-def journaled(path: Path) -> list[dict[str, Any]]:
-    journal.close()
-    return [
-        entry
-        for entry in (json.loads(line) for line in path.read_text().splitlines())
-        if entry["kind"].startswith("eink.")
-    ]
-
-
-async def show(sink: EinkSink, *events: PlaybackEvent) -> None:
-    for event in events:
-        await sink.handle(event)
-        await sink.step()
-
-
 @pytest.mark.parametrize(
     "grayscale,mode,ink", [(True, "L", (0, 255)), (False, "1", (0, 1))]
 )
@@ -303,6 +159,11 @@ def test_the_band_holds_the_bar_and_nothing_else() -> None:
     assert len(inked) > 0
     for row in inked:
         assert np.where(strip[row] == 0)[0].min() == margin
+
+
+def progress_strip(frame: Frame) -> Strip:
+    assert frame.strip is not None
+    return frame.strip
 
 
 @pytest.mark.parametrize("grayscale,levels", [(True, {0, 1, 2, 3}), (False, {0, 3})])
@@ -445,22 +306,6 @@ def test_letter_spacing_shrinks_with_the_artist() -> None:
     assert min(spacings) >= 1
 
 
-def _title_size(fraction: float) -> float:
-    return Typesetter(960, 680).font(SERIF_DISPLAY, fraction).size
-
-
-def _fitted_title(text: str) -> tuple[list[str], float]:
-    from PIL import Image, ImageDraw
-
-    typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
-    room = 249  # the height a full card leaves the title block
-    lines, font = typesetter.fit_title(
-        draw, text, SERIF_DISPLAY, TITLE_SIZES, 960 - 2 * typesetter.margin, room
-    )
-    return lines, font.size
-
-
 @pytest.mark.parametrize(
     "text,lines,step,whole",
     [
@@ -502,6 +347,22 @@ def test_a_title_trades_size_against_the_lines_it_comes_out_on(
         assert " ".join(fitted) == text
     else:
         assert fitted[-1].endswith("…")
+
+
+def _fitted_title(text: str) -> tuple[list[str], float]:
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680)
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    room = 249  # the height a full card leaves the title block
+    lines, font = typesetter.fit_title(
+        draw, text, SERIF_DISPLAY, TITLE_SIZES, 960 - 2 * typesetter.margin, room
+    )
+    return lines, font.size
+
+
+def _title_size(fraction: float) -> float:
+    return Typesetter(960, 680).font(SERIF_DISPLAY, fraction).size
 
 
 def test_every_title_size_stays_above_the_album_line_beneath_it() -> None:
@@ -549,35 +410,6 @@ def test_the_last_played_line_is_elided_past_the_line_cap() -> None:
     assert lines[-1].endswith("…")
 
 
-def _title_wrapping_to(typesetter: Typesetter, lines: int) -> str:
-    from PIL import Image, ImageDraw
-
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
-    font = typesetter.font(SERIF_TEXT, TEXT_SIZE)
-    tag_w = typesetter.tracked_w(
-        draw, LAST_TAG, typesetter.font(MONO, TAG_SIZE), TAG_TRACKING
-    )
-    max_w = 960 - 2 * typesetter.margin - tag_w - typesetter.sp(TAG_GAP_STEP)
-    for words in range(1, 200):
-        title = " ".join(["Wordy"] * words)
-        if len(typesetter.wrap(draw, f"A2  {title}", font, max_w)) == lines:
-            return title
-    raise AssertionError(f"no title wraps to {lines} lines")
-
-
-class RecordingDraw:
-    def __init__(self, draw: ImageDraw):
-        self._draw = draw
-        self.placed: list[tuple[str, float, float]] = []
-
-    def text(self, xy: tuple[float, float], text: str, **kwargs: Any) -> None:
-        self.placed.append((text, xy[0], xy[1]))
-        self._draw.text(xy, text, **kwargs)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._draw, name)
-
-
 @pytest.mark.parametrize("wanted", [1, 2, 3])
 def test_the_last_tag_sits_against_the_middle_of_the_wrapped_block(
     wanted: int,
@@ -608,6 +440,35 @@ def test_the_last_tag_sits_against_the_middle_of_the_wrapped_block(
     )
 
     assert tag_mid - first == pytest.approx(last - tag_mid, abs=1)
+
+
+class RecordingDraw:
+    def __init__(self, draw: ImageDraw):
+        self._draw = draw
+        self.placed: list[tuple[str, float, float]] = []
+
+    def text(self, xy: tuple[float, float], text: str, **kwargs: Any) -> None:
+        self.placed.append((text, xy[0], xy[1]))
+        self._draw.text(xy, text, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._draw, name)
+
+
+def _title_wrapping_to(typesetter: Typesetter, lines: int) -> str:
+    from PIL import Image, ImageDraw
+
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    font = typesetter.font(SERIF_TEXT, TEXT_SIZE)
+    tag_w = typesetter.tracked_w(
+        draw, LAST_TAG, typesetter.font(MONO, TAG_SIZE), TAG_TRACKING
+    )
+    max_w = 960 - 2 * typesetter.margin - tag_w - typesetter.sp(TAG_GAP_STEP)
+    for words in range(1, 200):
+        title = " ".join(["Wordy"] * words)
+        if len(typesetter.wrap(draw, f"A2  {title}", font, max_w)) == lines:
+            return title
+    raise AssertionError(f"no title wraps to {lines} lines")
 
 
 def test_the_resting_state_leaves_the_panel_blank() -> None:
@@ -663,16 +524,6 @@ def test_header_names_the_side_and_track(track: dict[str, Any], expected: str) -
     assert card.header_text(card_screen(**track)) == expected
 
 
-def _title_wrap(text: str, fraction: float = 0.155) -> list[str]:
-    from PIL import Image, ImageDraw
-
-    typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
-    font = typesetter.font(SERIF_DISPLAY, fraction)
-    width = 960 - 2 * typesetter.margin
-    return typesetter.wrap(draw, text, font, width)
-
-
 @pytest.mark.parametrize(
     "title,lines",
     [
@@ -705,6 +556,16 @@ def test_balancing_evens_the_lines_out_and_never_adds_one(
 
     assert wrapped == lines
     assert " ".join(wrapped) == title
+
+
+def _title_wrap(text: str, fraction: float = 0.155) -> list[str]:
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680)
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    font = typesetter.font(SERIF_DISPLAY, fraction)
+    width = 960 - 2 * typesetter.margin
+    return typesetter.wrap(draw, text, font, width)
 
 
 async def test_first_paint_is_full_then_progress_ticks_are_partial() -> None:
@@ -888,6 +749,12 @@ async def test_a_bar_far_from_its_end_is_not_run_out() -> None:
     assert elapsed_ms(painted_screen(sink)) == 180_000
 
 
+def elapsed_ms(screen: Screen) -> int:
+    progress = bar(screen)
+    assert progress is not None
+    return progress.elapsed_ms
+
+
 async def test_unidentified_playing_is_deferred_then_shown_on_the_fallback() -> None:
     panel = FakePanel()
     clock = Clock()
@@ -968,15 +835,6 @@ def test_a_half_turn_puts_the_band_where_the_panel_will_draw_it() -> None:
     assert panel.partial[0][1] == Strip(180, 220)
 
 
-async def _wait(pred: Callable[[], bool], timeout: float = 5.0) -> bool:
-    import time
-
-    deadline = time.monotonic() + timeout
-    while not pred() and time.monotonic() < deadline:
-        await asyncio.sleep(0.02)
-    return pred()
-
-
 async def test_the_journal_says_the_panel_slept_and_which_frame_woke_it(
     journal_file: Path,
 ) -> None:
@@ -1046,6 +904,10 @@ async def test_a_turn_before_the_sleep_grace_leaves_the_panel_awake() -> None:
     clock.advance(1)
     await sink.step()
     assert panel.slept == 1
+
+
+def gap() -> TrackEnded:
+    return TrackEnded(occurred_at=datetime.now(UTC))
 
 
 async def test_the_bar_advances_on_its_cadence_and_a_turn_before_it_draws_nothing() -> (
@@ -1163,18 +1025,6 @@ async def test_stop_closes_the_panel() -> None:
     assert panel.closed
 
 
-class SlowPanel(FakePanel):
-    def __init__(self) -> None:
-        super().__init__()
-        self.refreshing = threading.Event()
-        self.release = threading.Event()
-
-    def render_full(self, image: Image) -> None:
-        self.refreshing.set()
-        self.release.wait(5)
-        super().render_full(image)
-
-
 async def test_a_refresh_outlasting_the_grace_leaves_the_panel_unclosed() -> None:
     panel = SlowPanel()
     sink = EinkSink(EinkConfig(), panel=panel)
@@ -1200,86 +1050,6 @@ async def test_a_missing_panel_fails_the_start_so_the_sink_is_left_out() -> None
     assert sink.showing is None
 
 
-class FakeEpd:
-    width = 480
-    height = 320
-    cs_pin = 8
-    # Shaped like the driver's own: five ten-byte transition rows, then timing.
-    # Rows 0 (black to black) and 3 (white to white) hold a nonzero drive.
-    Lut_Partial = (
-        [0x15]
-        + [0x00] * 9
-        + [0x2A, 0x88]
-        + [0x00] * 8
-        + [0x15, 0x44]
-        + [0x00] * 8
-        + [0x00, 0x08]
-        + [0x00] * 8
-        + [0x00] * 10
-        + [0x00] * 60
-    )
-
-    init: Callable[..., Any]
-    sleep: Callable[..., Any]
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, tuple[Any, ...]]] = []
-
-    def __getattr__(self, name: str) -> Callable[..., Any]:
-        def record(*args: Any) -> Any:
-            self.calls.append((name, args))
-            return args[0] if args else None
-
-        return record
-
-
-class FakeEpdConfig:
-    def __init__(self) -> None:
-        self.opens = 0
-
-    def module_init(self) -> int:
-        self.opens += 1
-        return 0
-
-
-class PinLog(list[tuple[int, tuple[str, ...]]]):
-    def __init__(self, *, available: bool = True):
-        super().__init__()
-        self._available = available
-
-    def __call__(self, pin: int, *options: str) -> bool:
-        self.append((pin, options))
-        return self._available
-
-
-def waveshare(
-    epd: Any, epdconfig: Any = None, *, pins: PinLog | None = None
-) -> WavesharePanel:
-    return WavesharePanel(
-        epd, epdconfig or FakeEpdConfig(), set_pin=PinLog() if pins is None else pins
-    )
-
-
-def _raising(error: Exception) -> Callable[..., Any]:
-    def fail(*args: Any) -> Any:
-        raise error
-
-    return fail
-
-
-def panel_image(epd: Any, *, gray: bool = False) -> Image:
-    from PIL import Image
-
-    image = Image.new("L" if gray else "1", (epd.width, epd.height), 255 if gray else 1)
-    if gray:
-        image.paste(170, (0, 0, epd.width, 8))
-    return image
-
-
-def driver_calls(epd: Any) -> list[str]:
-    return [name for name, _ in epd.calls if name not in ("send_command", "send_data")]
-
-
 def test_waveshare_full_refresh_sets_a_base_and_arms_partial() -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
@@ -1289,12 +1059,6 @@ def test_waveshare_full_refresh_sets_a_base_and_arms_partial() -> None:
 
     assert names == ["init", "display_Base", "init_Part"]
     assert partials_armed(panel, epd)
-
-
-def partials_armed(panel: WavesharePanel, epd: Any) -> bool:
-    epd.calls.clear()
-    panel.render_partial(panel_image(epd), Strip(0, 8))
-    return "TurnOnDisplay_Part" in [name for name, _ in epd.calls]
 
 
 def test_waveshare_full_refresh_takes_the_gray_waveform_only_for_a_midtone() -> None:
@@ -1308,6 +1072,12 @@ def test_waveshare_full_refresh_takes_the_gray_waveform_only_for_a_midtone() -> 
     assert "display_Base" not in names
     assert "init_Part" in names
     assert partials_armed(panel, epd)
+
+
+def partials_armed(panel: WavesharePanel, epd: Any) -> bool:
+    epd.calls.clear()
+    panel.render_partial(panel_image(epd), Strip(0, 8))
+    return "TurnOnDisplay_Part" in [name for name, _ in epd.calls]
 
 
 def test_every_init_leaves_the_border_held_at_paper() -> None:
@@ -1397,6 +1167,10 @@ def test_waveshare_full_refresh_clears_once_when_waking_from_sleep() -> None:
     names = driver_calls(epd)
 
     assert names == ["init", "Clear", "display_Base", "init_Part"]
+
+
+def driver_calls(epd: Any) -> list[str]:
+    return [name for name, _ in epd.calls if name not in ("send_command", "send_data")]
 
 
 def test_waveshare_partial_refresh_addresses_rows_with_the_full_high_byte() -> None:
@@ -1532,26 +1306,80 @@ def test_a_sleep_that_failed_still_leaves_the_bus_to_be_reopened() -> None:
     assert config.opens == 1
 
 
-def _suggested() -> PlaybackEnded:
-    return PlaybackEnded(
-        occurred_at=datetime.now(UTC),
-        ending=RecordEnded(
-            release_id=1,
-            side="B",
-            suggestion=SuggestedRelease(
-                release=ReleaseInfo(
-                    discogs_id=2,
-                    artist="Chet Baker",
-                    title="Chet Baker Sings",
-                    cover_image=None,
-                ),
-                shared=("Cool Jazz",),
-            ),
-        ),
+class FakeEpd:
+    width = 480
+    height = 320
+    cs_pin = 8
+    # Shaped like the driver's own: five ten-byte transition rows, then timing.
+    # Rows 0 (black to black) and 3 (white to white) hold a nonzero drive.
+    Lut_Partial = (
+        [0x15]
+        + [0x00] * 9
+        + [0x2A, 0x88]
+        + [0x00] * 8
+        + [0x15, 0x44]
+        + [0x00] * 8
+        + [0x00, 0x08]
+        + [0x00] * 8
+        + [0x00] * 10
+        + [0x00] * 60
+    )
+
+    init: Callable[..., Any]
+    sleep: Callable[..., Any]
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+
+    def __getattr__(self, name: str) -> Callable[..., Any]:
+        def record(*args: Any) -> Any:
+            self.calls.append((name, args))
+            return args[0] if args else None
+
+        return record
+
+
+class PinLog(list[tuple[int, tuple[str, ...]]]):
+    def __init__(self, *, available: bool = True):
+        super().__init__()
+        self._available = available
+
+    def __call__(self, pin: int, *options: str) -> bool:
+        self.append((pin, options))
+        return self._available
+
+
+def waveshare(
+    epd: Any, epdconfig: Any = None, *, pins: PinLog | None = None
+) -> WavesharePanel:
+    return WavesharePanel(
+        epd, epdconfig or FakeEpdConfig(), set_pin=PinLog() if pins is None else pins
     )
 
 
-SUGGESTION_LINE = SuggestionLine(artist="Chet Baker", title="Chet Baker Sings")
+class FakeEpdConfig:
+    def __init__(self) -> None:
+        self.opens = 0
+
+    def module_init(self) -> int:
+        self.opens += 1
+        return 0
+
+
+def panel_image(epd: Any, *, gray: bool = False) -> Image:
+    from PIL import Image
+
+    image = Image.new("L" if gray else "1", (epd.width, epd.height), 255 if gray else 1)
+    if gray:
+        image.paste(170, (0, 0, epd.width, 8))
+    return image
+
+
+def _raising(error: Exception) -> Callable[..., Any]:
+    def fail(*args: Any) -> Any:
+        raise error
+
+    return fail
 
 
 async def test_a_side_ending_waits_for_the_ending_a_run_out_puts_behind_it() -> None:
@@ -1628,11 +1456,11 @@ async def test_an_ending_with_nothing_to_suggest_blanks_as_before() -> None:
     assert painted_screen(sink) == BlankScreen()
 
 
-def _with_fact(text: str) -> PlaybackEnded:
-    return side_over(Fact(text=text, shape="long_track_ahead", group="ahead"))
+def lifted() -> PlaybackEnded:
+    return PlaybackEnded(occurred_at=datetime.now(UTC))
 
 
-FACT_TEXT = "Side B holds the longest track on the record, at 17:29"
+SUGGESTION_LINE = SuggestionLine(artist="Chet Baker", title="Chet Baker Sings")
 
 
 def _finished_with_a_fact() -> PlaybackEnded:
@@ -1643,6 +1471,39 @@ def _finished_with_a_fact() -> PlaybackEnded:
         ending=replace(
             playback_ended.ending,
             fact=Fact(text=FACT_TEXT, shape="long_track_ahead", group="ahead"),
+        ),
+    )
+
+
+def _with_fact(text: str) -> PlaybackEnded:
+    return side_over(Fact(text=text, shape="long_track_ahead", group="ahead"))
+
+
+def side_over(fact: Fact | None = None) -> PlaybackEnded:
+    return PlaybackEnded(
+        occurred_at=datetime.now(UTC),
+        ending=SideEnded(release_id=1, side="A", fact=fact),
+    )
+
+
+FACT_TEXT = "Side B holds the longest track on the record, at 17:29"
+
+
+def _suggested() -> PlaybackEnded:
+    return PlaybackEnded(
+        occurred_at=datetime.now(UTC),
+        ending=RecordEnded(
+            release_id=1,
+            side="B",
+            suggestion=SuggestedRelease(
+                release=ReleaseInfo(
+                    discogs_id=2,
+                    artist="Chet Baker",
+                    title="Chet Baker Sings",
+                    cover_image=None,
+                ),
+                shared=("Cool Jazz",),
+            ),
         ),
     )
 
@@ -1673,6 +1534,12 @@ async def test_the_end_of_side_screen_shows_what_the_ending_contains(
     )
 
 
+def shown_status_screen(sink: EinkSink) -> StatusScreen:
+    screen = painted_screen(sink)
+    assert isinstance(screen, StatusScreen)
+    return screen
+
+
 async def test_a_side_ending_with_a_fact_blanks_once_its_hold_elapses() -> None:
     panel = FakePanel()
     clock = Clock()
@@ -1690,6 +1557,11 @@ async def test_a_side_ending_with_a_fact_blanks_once_its_hold_elapses() -> None:
     assert painted_screen(sink) == BlankScreen()
 
 
+def painted_screen(sink: EinkSink) -> Screen:
+    assert sink.showing is not None
+    return sink.showing
+
+
 async def test_the_journal_says_a_standing_screen_is_followed_by_a_blank(
     journal_file: Path,
 ) -> None:
@@ -1705,17 +1577,8 @@ async def test_the_journal_says_a_standing_screen_is_followed_by_a_blank(
     ] == [("status:end_of_side", 60.0)]
 
 
-class FailingPanel(FakePanel):
-    def __init__(self) -> None:
-        super().__init__()
-        self.attempts = 0
-        self.failing = True
-
-    def render_full(self, image: Image) -> None:
-        self.attempts += 1
-        if self.failing:
-            raise OSError("SPI bus is closed")
-        super().render_full(image)
+def side_ran_out() -> TrackEnded:
+    return TrackEnded(occurred_at=datetime.now(UTC), side_ended=True)
 
 
 async def test_a_failing_panel_is_retried_at_a_bounded_rate_and_journaled_once(
@@ -1745,6 +1608,19 @@ async def test_a_failing_panel_is_retried_at_a_bounded_rate_and_journaled_once(
     ]
 
 
+def unidentified_event() -> TrackStarted:
+    return TrackStarted(occurred_at=datetime.now(UTC))
+
+
+def journaled(path: Path) -> list[dict[str, Any]]:
+    journal.close()
+    return [
+        entry
+        for entry in (json.loads(line) for line in path.read_text().splitlines())
+        if entry["kind"].startswith("eink.")
+    ]
+
+
 async def test_a_panel_that_recovers_is_drawn_on_the_next_event() -> None:
     panel = FailingPanel()
     clock = Clock()
@@ -1757,6 +1633,54 @@ async def test_a_panel_that_recovers_is_drawn_on_the_next_event() -> None:
     await show(sink, playing_event())
 
     assert sink.showing == screen(playing_event())
+
+
+def screen(event: PlaybackEvent, previous_event: PlaybackEvent | None = None) -> Screen:
+    last_track_line = (
+        None if previous_event is None else last_played_after(previous_event, None)
+    )
+    drawn_screen = screen_for(event, last_track_line)
+    if (
+        isinstance(drawn_screen, HeldScreen)
+        and drawn_screen.fallback_screen is not None
+    ):
+        return drawn_screen.fallback_screen
+    return drawn_screen
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def sink_with(
+    panel: Panel,
+    config: EinkConfig | None = None,
+    policy: RefreshPolicy | None = None,
+    clock: Clock | None = None,
+) -> EinkSink:
+    return EinkSink(
+        config or EinkConfig(),
+        panel=panel,
+        policy=policy,
+        clock=clock or Clock(),
+    )
+
+
+async def show(sink: EinkSink, *events: PlaybackEvent) -> None:
+    for event in events:
+        await sink.handle(event)
+        await sink.step()
+
+
+def needle_dropped() -> PlaybackStarted:
+    return PlaybackStarted(occurred_at=datetime.now(UTC))
 
 
 async def test_a_standing_suggestion_lets_the_panel_sleep_on_the_grace() -> None:
@@ -1774,6 +1698,82 @@ async def test_a_standing_suggestion_lets_the_panel_sleep_on_the_grace() -> None
         assert await _wait(lambda: panel.slept >= 1, timeout=2.0)
     finally:
         await sink.stop()
+
+
+class FakePanel(Panel):
+    def __init__(
+        self, width: int = 480, height: int = 320, *, refuses_partials: bool = False
+    ):
+        self.width = width
+        self.height = height
+        self.full: list[Image] = []
+        self.partial: list[tuple[Image, Strip]] = []
+        self.slept = 0
+        self.closed = False
+        self._refuses_partials = refuses_partials
+
+    def render_partial(self, image: Image, strip: Strip) -> bool:
+        if self._refuses_partials:
+            self.render_full(image)
+            return False
+        self.partial.append((image, strip))
+        return True
+
+    def render_full(self, image: Image) -> None:
+        self.full.append(image)
+
+    def sleep(self) -> None:
+        self.slept += 1
+
+    def close(self) -> None:
+        self.closed = True
+
+
+async def _wait(pred: Callable[[], bool], timeout: float = 5.0) -> bool:
+    import time
+
+    deadline = time.monotonic() + timeout
+    while not pred() and time.monotonic() < deadline:
+        await asyncio.sleep(0.02)
+    return pred()
+
+
+class SlowPanel(FakePanel):
+    def __init__(self) -> None:
+        super().__init__()
+        self.refreshing = threading.Event()
+        self.release = threading.Event()
+
+    def render_full(self, image: Image) -> None:
+        self.refreshing.set()
+        self.release.wait(5)
+        super().render_full(image)
+
+
+class FailingPanel(FakePanel):
+    def __init__(self) -> None:
+        super().__init__()
+        self.attempts = 0
+        self.failing = True
+
+    def render_full(self, image: Image) -> None:
+        self.attempts += 1
+        if self.failing:
+            raise OSError("SPI bus is closed")
+        super().render_full(image)
+
+
+def card_screen(**overrides: Any) -> CardScreen:
+    screen = screen_for(playing_event(**overrides), None)
+    assert isinstance(screen, CardScreen)
+    return screen
+
+
+def playing_event(**overrides: Any) -> TrackIdentified:
+    return TrackIdentified(
+        occurred_at=datetime.now(UTC),
+        now_playing=fakes.snapshot_with(NOW_PLAYING, **overrides),
+    )
 
 
 @pytest.mark.parametrize(

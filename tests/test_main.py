@@ -14,15 +14,6 @@ from now_spinning.collection.source import AsPublished
 from now_spinning.process import Process
 from now_spinning.service import warn_if_clock_is_unset
 
-A_YEAR_S = 365 * 24 * 3600
-
-
-def config_written_at(tmp_path: Path, when: float):
-    path = tmp_path / "config.toml"
-    path.write_text("", encoding="utf-8")
-    os.utime(path, (when, when))
-    return str(path)
-
 
 def test_a_clock_predating_the_config_is_reported(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -44,6 +35,16 @@ def test_a_plausible_clock_says_nothing(
         warn_if_clock_is_unset(config_path)
 
     assert caplog.text == ""
+
+
+def config_written_at(tmp_path: Path, when: float):
+    path = tmp_path / "config.toml"
+    path.write_text("", encoding="utf-8")
+    os.utime(path, (when, when))
+    return str(path)
+
+
+A_YEAR_S = 365 * 24 * 3600
 
 
 def test_a_unit_is_refused_for_a_config_that_is_not_there(
@@ -76,32 +77,6 @@ def test_a_missing_config_is_left_to_the_config_loader(
     assert caplog.text == ""
 
 
-def an_install(tmp_path: Path) -> Path:
-    """A config, a fresh collection cache and a short WAV, so a replay runs
-    with no device and no network."""
-    (tmp_path / "config.toml").write_text(
-        "[journal]\nenabled = true\n", encoding="utf-8"
-    )
-    (tmp_path / ".env").write_text(
-        "ACR_ACCESS_KEY=key\nACR_ACCESS_SECRET=secret\n", encoding="utf-8"
-    )
-    release_cache = JsonReleaseCache(tmp_path / "cache/discogs.json", [])
-    release_cache.save(AsPublished([]))
-    with wave.open(str(tmp_path / "side-a.wav"), "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(8_000)
-        wav.writeframes(bytes(2 * 800))
-    return tmp_path / "config.toml"
-
-
-def stopped_reason(tmp_path: Path) -> dict[str, Any]:
-    (journal_path,) = (tmp_path / "journals").glob("*.jsonl")
-    last = json.loads(journal_path.read_text().splitlines()[-1])
-    assert last["kind"] == "process.stopped"
-    return last
-
-
 def test_a_replay_that_runs_out_stops_cleanly(tmp_path: Path) -> None:
     config_path = an_install(tmp_path)
 
@@ -127,3 +102,29 @@ def test_a_crash_is_journaled_as_one(
     stopped = stopped_reason(tmp_path)
     assert stopped["reason"] == "crashed"
     assert "RuntimeError" in stopped["error"]
+
+
+def an_install(tmp_path: Path) -> Path:
+    """A config, a fresh collection cache and a short WAV, so a replay runs
+    with no device and no network."""
+    (tmp_path / "config.toml").write_text(
+        "[journal]\nenabled = true\n", encoding="utf-8"
+    )
+    (tmp_path / ".env").write_text(
+        "ACR_ACCESS_KEY=key\nACR_ACCESS_SECRET=secret\n", encoding="utf-8"
+    )
+    release_cache = JsonReleaseCache(tmp_path / "cache/discogs.json", [])
+    release_cache.save(AsPublished([]))
+    with wave.open(str(tmp_path / "side-a.wav"), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(8_000)
+        wav.writeframes(bytes(2 * 800))
+    return tmp_path / "config.toml"
+
+
+def stopped_reason(tmp_path: Path) -> dict[str, Any]:
+    (journal_path,) = (tmp_path / "journals").glob("*.jsonl")
+    last = json.loads(journal_path.read_text().splitlines()[-1])
+    assert last["kind"] == "process.stopped"
+    return last

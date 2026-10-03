@@ -25,27 +25,6 @@ def manager_socket(short_tmp_path: Path) -> Iterator[socket.socket]:
     sock.close()
 
 
-def messages(sock: socket.socket) -> list[str]:
-    received: list[str] = []
-    while True:
-        try:
-            received.append(sock.recv(64).decode("utf-8"))
-        except TimeoutError:
-            return received
-
-
-def notifier_for(
-    sock: socket.socket,
-    *,
-    watchdog_us: str | None = None,
-    start_extension_s: float = 60.0,
-) -> ServiceNotifier:
-    env = {"NOTIFY_SOCKET": str(sock.getsockname())}
-    if watchdog_us is not None:
-        env["WATCHDOG_USEC"] = watchdog_us
-    return ServiceNotifier(env, start_extension_s=start_extension_s)
-
-
 def test_readiness_reaches_the_manager(manager_socket: socket.socket) -> None:
     notifier = notifier_for(manager_socket)
 
@@ -153,3 +132,24 @@ def test_shutdown_is_announced_once_however_often_it_is_reported(
     notifier.stopping()
 
     assert messages(manager_socket) == ["STOPPING=1"]
+
+
+def notifier_for(
+    sock: socket.socket,
+    *,
+    watchdog_us: str | None = None,
+    start_extension_s: float = 60.0,
+) -> ServiceNotifier:
+    env = {"NOTIFY_SOCKET": str(sock.getsockname())}
+    if watchdog_us is not None:
+        env["WATCHDOG_USEC"] = watchdog_us
+    return ServiceNotifier(env, start_extension_s=start_extension_s)
+
+
+def messages(sock: socket.socket) -> list[str]:
+    received: list[str] = []
+    while True:
+        try:
+            received.append(sock.recv(64).decode("utf-8"))
+        except TimeoutError:
+            return received

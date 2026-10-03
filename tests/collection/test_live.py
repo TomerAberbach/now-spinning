@@ -15,6 +15,14 @@ from now_spinning.config import DiscogsConfig
 from tests.collection.fakes import FakeReleaseSource
 from tests.collection.test_works import FakeWorkSource
 
+
+class DiscogsConfigAt(DiscogsConfig):
+    """A Discogs config with the directory its caches are kept in, which the
+    process passes beside the config and a test needs in one hand."""
+
+    cache_dir: Path
+
+
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 OWNED = Release(
@@ -31,36 +39,9 @@ BOUGHT_LATER = Release(
 )
 
 
-class DiscogsConfigAt(DiscogsConfig):
-    """A Discogs config with the directory its caches are kept in, which the
-    process passes beside the config and a test needs in one hand."""
-
-    cache_dir: Path
-
-
 @pytest.fixture
 def config(tmp_path: Path) -> DiscogsConfigAt:
     return DiscogsConfigAt(cache_dir=tmp_path)
-
-
-def collection_over(
-    config: DiscogsConfigAt, release_source: FakeReleaseSource
-) -> LiveCollection:
-    return LiveCollection(
-        [OWNED],
-        source=release_source,
-        release_cache=JsonReleaseCache(
-            config.cache_dir / "discogs.json", config.usernames
-        ),
-        duration_cache=DurationCache(config.cache_dir / "durations.json"),
-        config=config,
-    )
-
-
-def collection_fetching(
-    config: DiscogsConfigAt, releases: list[Release] | Exception
-) -> LiveCollection:
-    return collection_over(config, FakeReleaseSource(all_releases=releases))
 
 
 async def test_fetch_picks_up_a_release_added_after_startup(
@@ -94,13 +75,6 @@ async def test_fetch_rewrites_the_cache_for_the_next_startup(
     assert "Bought Later" in (config.cache_dir / "discogs.json").read_text(
         encoding="utf-8"
     )
-
-
-def collection_finding_additions(
-    config: DiscogsConfigAt, additions: list[Release] | Exception
-) -> tuple[LiveCollection, list[set[int]]]:
-    release_source = FakeReleaseSource(additions=additions)
-    return collection_over(config, release_source), release_source.asked_about
 
 
 async def test_targeted_pass_appends_a_release_bought_since_startup(
@@ -204,6 +178,13 @@ async def test_a_request_is_allowed_again_once_the_interval_has_passed(
         assert collection.request_additions() is not None
 
 
+def collection_finding_additions(
+    config: DiscogsConfigAt, additions: list[Release] | Exception
+) -> tuple[LiveCollection, list[set[int]]]:
+    release_source = FakeReleaseSource(additions=additions)
+    return collection_over(config, release_source), release_source.asked_about
+
+
 def test_a_failed_pass_retries_well_inside_the_ttl(config: DiscogsConfigAt) -> None:
     config.cache_ttl_hours = 24.0
     collection = collection_fetching(config, ConnectionError("discogs is down"))
@@ -256,6 +237,26 @@ def test_a_fresh_fetch_waits_the_whole_ttl(config: DiscogsConfigAt) -> None:
     collection = collection_fetching(config, [])
 
     assert collection.first_full_delay() == 24 * 3600.0
+
+
+def collection_fetching(
+    config: DiscogsConfigAt, releases: list[Release] | Exception
+) -> LiveCollection:
+    return collection_over(config, FakeReleaseSource(all_releases=releases))
+
+
+def collection_over(
+    config: DiscogsConfigAt, release_source: FakeReleaseSource
+) -> LiveCollection:
+    return LiveCollection(
+        [OWNED],
+        source=release_source,
+        release_cache=JsonReleaseCache(
+            config.cache_dir / "discogs.json", config.usernames
+        ),
+        duration_cache=DurationCache(config.cache_dir / "durations.json"),
+        config=config,
+    )
 
 
 async def test_the_works_are_learned_at_start_and_after_each_fetch(

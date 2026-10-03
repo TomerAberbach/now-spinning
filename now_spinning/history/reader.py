@@ -15,22 +15,6 @@ from .files import lines, moment, release_id_of
 SAME_PLAY = timedelta(hours=1)
 
 
-class ToldFacts:
-    def __init__(
-        self,
-        shapes: Mapping[tuple[int, str], datetime],
-        groups: Mapping[str, datetime],
-    ):
-        self._shapes = shapes
-        self._groups = groups
-
-    def shape_told(self, release_id: int, shape: str) -> datetime | None:
-        return self._shapes.get((release_id, shape))
-
-    def group_told(self, group: str) -> datetime | None:
-        return self._groups.get(group)
-
-
 @dataclass(frozen=True)
 class ReleasePlays:
     """``at`` holds one moment per play, oldest first: the record put on, with
@@ -76,6 +60,22 @@ class ReleasePlays:
             },
             last_ended_at=None,
         )
+
+
+class ToldFacts:
+    def __init__(
+        self,
+        shapes: Mapping[tuple[int, str], datetime],
+        groups: Mapping[str, datetime],
+    ):
+        self._shapes = shapes
+        self._groups = groups
+
+    def shape_told(self, release_id: int, shape: str) -> datetime | None:
+        return self._shapes.get((release_id, shape))
+
+    def group_told(self, group: str) -> datetime | None:
+        return self._groups.get(group)
 
 
 @dataclass(frozen=True)
@@ -154,6 +154,11 @@ def read(directory: Path) -> History:
     )
 
 
+def _side(line: dict[str, Any]) -> str | None:
+    side = line.get("side")
+    return side if isinstance(side, str) and side else None
+
+
 def _played(
     playback_spans: list[tuple[datetime, datetime | None]],
     sides: Mapping[str, tuple[datetime, ...]],
@@ -165,8 +170,3 @@ def _played(
             plays.append(started)
         ended_at = ended or started
     return ReleasePlays(at=tuple(plays), sides=sides, last_ended_at=ended_at)
-
-
-def _side(line: dict[str, Any]) -> str | None:
-    side = line.get("side")
-    return side if isinstance(side, str) and side else None

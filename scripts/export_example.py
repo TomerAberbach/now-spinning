@@ -25,15 +25,6 @@ from now_spinning.example.replay import simulate
 from now_spinning.journal.reader import read
 from now_spinning.journal.segments import slug_or_id
 
-_NOTES = {
-    Anchor.FINGERPRINT: "",
-    Anchor.MISMATCH: "  (timed by a fingerprint given another title; REVIEW)",
-    Anchor.BOUNDARY: "  (music onset after the gap before it; REVIEW)",
-    Anchor.EXTRAPOLATED: "  (extrapolated from durations; REVIEW)",
-    Anchor.MANUAL: "  (reviewed, kept)",
-    Anchor.LEGACY: "  (reviewed before anchors were recorded, kept)",
-}
-
 
 def main() -> int:
     if len(sys.argv) < 2:
@@ -91,6 +82,15 @@ def main() -> int:
     print("Run the example tests with: scripts/test tests/test_examples.py")
     return 0
 
+
+_NOTES = {
+    Anchor.FINGERPRINT: "",
+    Anchor.MISMATCH: "  (timed by a fingerprint given another title; REVIEW)",
+    Anchor.BOUNDARY: "  (music onset after the gap before it; REVIEW)",
+    Anchor.EXTRAPOLATED: "  (extrapolated from durations; REVIEW)",
+    Anchor.MANUAL: "  (reviewed, kept)",
+    Anchor.LEGACY: "  (reviewed before anchors were recorded, kept)",
+}
 
 if __name__ == "__main__":
     sys.exit(main())

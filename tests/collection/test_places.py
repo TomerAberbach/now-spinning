@@ -9,10 +9,6 @@ from now_spinning.collection.places import (
     miles_between,
 )
 
-HAARLEM = Place(latitude=52.3874, longitude=4.6462)
-NASHVILLE = Place(latitude=36.1627, longitude=-86.7816)
-AMSTERDAM = Place(latitude=52.3676, longitude=4.9041)
-
 
 def test_a_place_down_the_road_is_a_few_miles_off() -> None:
     assert miles_between(HAARLEM, AMSTERDAM) == 11
@@ -22,11 +18,18 @@ def test_a_place_across_an_ocean_is_thousands_of_miles_off() -> None:
     assert 4000 < miles_between(NASHVILLE, AMSTERDAM) < 4500
 
 
+HAARLEM = Place(latitude=52.3874, longitude=4.6462)
+NASHVILLE = Place(latitude=36.1627, longitude=-86.7816)
+
+
 def test_a_geography_measures_to_the_companies_it_has_placed() -> None:
     geography = Geography({7: HAARLEM}, AMSTERDAM)
 
     assert geography.miles_to(7) == 11
     assert geography.miles_to(8) is None
+
+
+AMSTERDAM = Place(latitude=52.3676, longitude=4.9041)
 
 
 def test_a_place_looked_up_once_is_read_back_by_the_next_session(

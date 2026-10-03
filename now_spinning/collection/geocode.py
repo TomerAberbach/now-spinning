@@ -8,18 +8,6 @@ import httpx2
 from ..http import open_client
 from .places import Place
 
-_NOMINATIM = "https://nominatim.openstreetmap.org/search"
-
-# Past this a contact block is phone numbers, opening hours and notes.
-_ADDRESS_LINES = 5
-
-_NOTE_RE = re.compile(r"^[\[(].*[\])]$")
-_CONTACT_RE = re.compile(r"@|\btel\b|\bfax\b|\bphone\b|^\+?[\d\s().-]{7,}$", re.I)
-
-# Generous, because the answer is needed before the next side ends, not before
-# the next block of audio.
-_TIMEOUT_S = 15.0
-
 
 class Geocoder(ABC):
     @abstractmethod
@@ -41,6 +29,11 @@ class NominatimGeocoder(Geocoder):
             return None
 
 
+# Generous, because the answer is needed before the next side ends, not before
+# the next block of audio.
+_TIMEOUT_S = 15.0
+
+
 def address_queries(contact: str) -> list[str]:
     """Most precise first: the lines from the first one with a digit, since a
     street address has a number and the company name above it does not, then
@@ -56,6 +49,13 @@ def address_queries(contact: str) -> list[str]:
         lines.pop(0)
     lines = lines[:_ADDRESS_LINES]
     return [", ".join(lines[start:]) for start in range(len(lines)) if lines[start:]]
+
+
+_NOTE_RE = re.compile(r"^[\[(].*[\])]$")
+_CONTACT_RE = re.compile(r"@|\btel\b|\bfax\b|\bphone\b|^\+?[\d\s().-]{7,}$", re.I)
+
+# Past this a contact block is phone numbers, opening hours and notes.
+_ADDRESS_LINES = 5
 
 
 async def _geocode(client: httpx2.AsyncClient, address: str) -> Place | None:
@@ -75,3 +75,6 @@ async def _geocode(client: httpx2.AsyncClient, address: str) -> Place | None:
         return Place(latitude=float(first["lat"]), longitude=float(first["lon"]))
     except (KeyError, TypeError, ValueError):
         return None
+
+
+_NOMINATIM = "https://nominatim.openstreetmap.org/search"

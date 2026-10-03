@@ -12,9 +12,6 @@ from .entries import Elapsed, Entry
 from .segments import JournalSegmenter, NamedRelease
 from .writer import JournalFile
 
-_journal = JournalFile()
-_segmenter: JournalSegmenter | None = None
-
 __all__ = [
     "Elapsed",
     "NamedRelease",
@@ -32,16 +29,6 @@ __all__ = [
     "write",
     "write_once",
 ]
-
-
-def configure(
-    *,
-    clock: Callable[[], float] = time.monotonic,
-) -> None:
-    global _journal, _segmenter
-    _journal.close()
-    _journal = JournalFile(clock=clock)
-    _segmenter = None
 
 
 def start(
@@ -67,6 +54,16 @@ def start(
         wall_clock=wall_clock,
     )
     _segmenter.start(at)
+
+
+def configure(
+    *,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    global _journal, _segmenter
+    _journal.close()
+    _journal = JournalFile(clock=clock)
+    _segmenter = None
 
 
 def stop(reason: str, *, error: str | None = None) -> None:
@@ -100,6 +97,9 @@ def elapsed(monotonic: float) -> Elapsed:
     return _journal.elapsed(monotonic)
 
 
+_journal = JournalFile()
+
+
 def playback_began() -> None:
     if _segmenter is not None:
         _segmenter.playback_began()
@@ -118,3 +118,6 @@ def unidentified() -> None:
 def playback_ended(*, played: bool) -> None:
     if _segmenter is not None:
         _segmenter.playback_ended(played=played)
+
+
+_segmenter: JournalSegmenter | None = None

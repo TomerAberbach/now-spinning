@@ -7,8 +7,6 @@ from now_spinning.facts.collection import (
 )
 from tests.facts.releases import filler, release
 
-A_COLLECTION = 24
-
 
 def test_a_style_nothing_else_here_carries_is_named() -> None:
     this_release = release(1, styles=["Modal"])
@@ -61,6 +59,9 @@ def test_a_reissue_is_dated_by_the_recording_and_not_by_the_pressing() -> None:
     ]
 
     assert oldest(FactContext(this_release, "A", releases)) is not None
+
+
+A_COLLECTION = 24
 
 
 def test_a_shelf_holding_several_records_by_the_act_counts_them() -> None:

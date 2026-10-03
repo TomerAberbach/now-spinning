@@ -10,49 +10,6 @@ from now_spinning.history import read
 from now_spinning.notify.recommender import HistoryRecommender
 from now_spinning.playback import ReleaseInfo, SuggestedRelease
 
-AT = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
-
-JAZZ = Release(
-    discogs_id=1,
-    title="Kind Of Blue",
-    artist="Miles Davis",
-    tracks=(Track("A1", "So What", 200_000),),
-    genres=("Jazz",),
-    styles=("Modal",),
-)
-MORE_JAZZ = Release(
-    discogs_id=2,
-    title="Chet Baker Sings",
-    artist="Chet Baker",
-    tracks=(Track("A1", "Let's Get Lost", 200_000),),
-    genres=("Jazz",),
-    styles=("Modal",),
-)
-ROCK = Release(
-    discogs_id=3,
-    title="Light Me Up",
-    artist="The Pretty Reckless",
-    tracks=(Track("A1", "My Medicine", 200_000),),
-    genres=("Rock",),
-)
-
-
-def a_recommender(tmp_path: Path, *releases: Release) -> HistoryRecommender:
-    return HistoryRecommender(
-        RecommendConfig(enabled=True),
-        InMemoryCollection(list(releases)),
-        history_dir=tmp_path,
-    )
-
-
-def suggestions(tmp_path: Path) -> list[dict[str, Any]]:
-    return [
-        line
-        for path in sorted(tmp_path.glob("*.jsonl"))
-        for line in map(json.loads, path.read_text(encoding="utf-8").splitlines())
-        if line["kind"] == "suggestion"
-    ]
-
 
 async def test_a_finished_record_is_answered_with_one_like_it(tmp_path: Path) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ, ROCK)
@@ -119,6 +76,15 @@ async def test_what_was_suggested_is_written_down_beside_what_was_played(
     assert suggestion["after"]["title"] == "Kind Of Blue"
 
 
+def suggestions(tmp_path: Path) -> list[dict[str, Any]]:
+    return [
+        line
+        for path in sorted(tmp_path.glob("*.jsonl"))
+        for line in map(json.loads, path.read_text(encoding="utf-8").splitlines())
+        if line["kind"] == "suggestion"
+    ]
+
+
 async def test_a_record_suggested_and_declined_is_not_suggested_again(
     tmp_path: Path,
 ) -> None:
@@ -134,3 +100,38 @@ async def test_a_record_suggested_and_declined_is_not_suggested_again(
     assert first_suggested_release is not None and second_suggested_release is not None
     assert first_suggested_release.release.discogs_id == MORE_JAZZ.discogs_id
     assert second_suggested_release.release.discogs_id == ROCK.discogs_id
+
+
+def a_recommender(tmp_path: Path, *releases: Release) -> HistoryRecommender:
+    return HistoryRecommender(
+        RecommendConfig(enabled=True),
+        InMemoryCollection(list(releases)),
+        history_dir=tmp_path,
+    )
+
+
+AT = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
+
+JAZZ = Release(
+    discogs_id=1,
+    title="Kind Of Blue",
+    artist="Miles Davis",
+    tracks=(Track("A1", "So What", 200_000),),
+    genres=("Jazz",),
+    styles=("Modal",),
+)
+MORE_JAZZ = Release(
+    discogs_id=2,
+    title="Chet Baker Sings",
+    artist="Chet Baker",
+    tracks=(Track("A1", "Let's Get Lost", 200_000),),
+    genres=("Jazz",),
+    styles=("Modal",),
+)
+ROCK = Release(
+    discogs_id=3,
+    title="Light Me Up",
+    artist="The Pretty Reckless",
+    tracks=(Track("A1", "My Medicine", 200_000),),
+    genres=("Rock",),
+)

@@ -5,41 +5,6 @@ from now_spinning.collection.release import Release
 from now_spinning.history import History, ReleasePlays
 from now_spinning.recommend import Suggestion, rank
 
-BEGAN = datetime(2026, 1, 1, tzinfo=UTC)
-
-
-def release(
-    discogs_id: int,
-    *,
-    genres: tuple[str, ...] = ("Rock",),
-    styles: tuple[str, ...] = (),
-    added: str | None = None,
-    rating: int | None = None,
-) -> Release:
-    return Release(
-        discogs_id=discogs_id,
-        title=f"Record {discogs_id}",
-        artist="Artist",
-        genres=genres,
-        styles=styles,
-        date_added=added,
-        rating=rating,
-    )
-
-
-def history(*, began: datetime | None = BEGAN, **played: str) -> History:
-    return History(
-        began_at=began,
-        plays={
-            int(release_id.lstrip("r")): ReleasePlays(at=(datetime.fromisoformat(at),))
-            for release_id, at in played.items()
-        },
-    )
-
-
-def order(suggestions: Sequence[Suggestion]) -> list[int]:
-    return [suggestion.release.discogs_id for suggestion in suggestions]
-
 
 def test_the_record_longest_unplayed_comes_first() -> None:
     releases = [release(1), release(2), release(3)]
@@ -201,17 +166,6 @@ def test_an_empty_shelf_suggests_nothing() -> None:
     assert rank([], history()) == []
 
 
-NOW = datetime(2026, 8, 8, 21, tzinfo=UTC)
-FORTNIGHT = timedelta(days=14)
-
-
-def suggested_ats(**at: str) -> dict[int, datetime]:
-    return {
-        int(release_id.lstrip("r")): datetime.fromisoformat(moment)
-        for release_id, moment in at.items()
-    }
-
-
 def test_a_record_suggested_lately_waits_its_turn() -> None:
     releases = [release(1), release(2)]
     history = History(
@@ -247,6 +201,11 @@ def test_a_shelf_suggested_end_to_end_still_answers() -> None:
     assert all(suggestion.held_back for suggestion in suggestions)
 
 
+BEGAN = datetime(2026, 1, 1, tzinfo=UTC)
+NOW = datetime(2026, 8, 8, 21, tzinfo=UTC)
+FORTNIGHT = timedelta(days=14)
+
+
 def test_nothing_is_held_back_without_a_window() -> None:
     releases = [release(1), release(2)]
     history = History(
@@ -258,11 +217,11 @@ def test_nothing_is_held_back_without_a_window() -> None:
     assert not any(suggestion.held_back for suggestion in suggestions)
 
 
-def at(*moments: str) -> ReleasePlays:
-    return ReleasePlays(at=tuple(datetime.fromisoformat(m) for m in moments))
-
-
-EVENING = datetime(2026, 8, 8, 21, 0, tzinfo=UTC)
+def suggested_ats(**at: str) -> dict[int, datetime]:
+    return {
+        int(release_id.lstrip("r")): datetime.fromisoformat(moment)
+        for release_id, moment in at.items()
+    }
 
 
 def test_what_usually_plays_at_this_hour_breaks_a_tie() -> None:
@@ -282,6 +241,10 @@ def test_what_usually_plays_at_this_hour_breaks_a_tie() -> None:
     assert suggestions[0].fits_hour == 1.0
 
 
+def order(suggestions: Sequence[Suggestion]) -> list[int]:
+    return [suggestion.release.discogs_id for suggestion in suggestions]
+
+
 def test_a_morning_habit_says_nothing_about_the_evening() -> None:
     jazz, rock = release(1, genres=("Jazz",)), release(2, genres=("Rock",))
     history = History(began_at=BEGAN, plays={3: at("2026-07-01T08:00:00Z")})
@@ -289,6 +252,9 @@ def test_a_morning_habit_says_nothing_about_the_evening() -> None:
     suggestions = rank([jazz, rock], history, now=EVENING, seed="x")
 
     assert all(suggestion.fits_hour == 0 for suggestion in suggestions)
+
+
+EVENING = datetime(2026, 8, 8, 21, 0, tzinfo=UTC)
 
 
 def test_the_hour_wraps_around_midnight() -> None:
@@ -310,7 +276,40 @@ def test_the_hour_is_read_in_the_zone_the_caller_carries() -> None:
     assert suggestions[0].fits_hour == 1.0
 
 
+def at(*moments: str) -> ReleasePlays:
+    return ReleasePlays(at=tuple(datetime.fromisoformat(m) for m in moments))
+
+
 def test_nothing_fits_an_hour_without_a_moment_to_read() -> None:
     releases = [release(1), release(2)]
 
     assert all(suggestion.fits_hour == 0 for suggestion in rank(releases, history()))
+
+
+def release(
+    discogs_id: int,
+    *,
+    genres: tuple[str, ...] = ("Rock",),
+    styles: tuple[str, ...] = (),
+    added: str | None = None,
+    rating: int | None = None,
+) -> Release:
+    return Release(
+        discogs_id=discogs_id,
+        title=f"Record {discogs_id}",
+        artist="Artist",
+        genres=genres,
+        styles=styles,
+        date_added=added,
+        rating=rating,
+    )
+
+
+def history(*, began: datetime | None = BEGAN, **played: str) -> History:
+    return History(
+        began_at=began,
+        plays={
+            int(release_id.lstrip("r")): ReleasePlays(at=(datetime.fromisoformat(at),))
+            for release_id, at in played.items()
+        },
+    )

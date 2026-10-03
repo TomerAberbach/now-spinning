@@ -41,10 +41,6 @@ from .turntable import (
     TurntableTransition,
 )
 
-# Fewer than max_attempts: a held gap goes out uncorrected rather than minutes
-# late, and a later match corrects it.
-_ARBITRATION_MAX_ATTEMPTS = 3
-
 
 class AlbumSession:
     def __init__(
@@ -81,6 +77,310 @@ class AlbumSession:
     @property
     def turntable_state(self) -> TurntableState:
         return self._turntable.state
+
+    async def step(self, now: float) -> None:
+        transition = self._turntable.step(
+            now,
+            side_expectation=SideExpectation(
+                at_end_of_side=self._playhead.at_end_of_side(now=now),
+                near_track_end=self._playhead.near_track_end(now=now),
+            ),
+        )
+        if transition is not None:
+            await self._handle(transition, now)
+        await self._apply_identify(now)
+        await self._identify_scheduler.poll(
+            now,
+            music_since=self._music_since,
+            preferred_track_ref=self._preferred_track_ref(),
+        )
+        await self._apply_new_releases(now)
+        await self._held_identification.poll()
+        self._check_overrun(now)
+        await self._poll_run_out(now)
+
+    async def _handle(self, transition: TurntableTransition, now: float) -> None:
+        to_state = transition.to_state
+
+        if transition.from_state is TurntableState.IDLE:
+            journal.playback_began()
+
+        if to_state is TurntableState.PLAYING:
+            self._music_since = (
+                now if transition.music_since is None else transition.music_since
+            )
+            self._identify_scheduler.defer(now)
+        else:
+            self._music_since = None
+
+        if (
+            to_state is TurntableState.SILENCE
+            and transition.from_state is TurntableState.PLAYING
+        ):
+            self._hold_gap(transition, now)
+            return
+
+        if (
+            to_state is TurntableState.PLAYING
+            and transition.from_state is TurntableState.SILENCE
+        ):
+            await self._resume_from_gap(transition, now)
+            return
+
+        if to_state is TurntableState.RUN_OUT:
+            self._hold_run_out(transition, now)
+            return
+
+        if transition.from_state is TurntableState.RUN_OUT and (
+            await self._settle_held_run_out(transition, now)
+        ):
+            return
+
+        await self._begin_or_end_playback(transition, now)
+
+    def _hold_gap(self, transition: TurntableTransition, now: float) -> None:
+        if self._gap_hold.holding:
+            self._gap_hold.continue_hold()
+            return
+        self._quiet_since = now
+        self._gap_hold.hold(
+            self._playback_reporter.stamp(transition, now),
+            interrupted_identify=self._identify_scheduler.interrupt(ScheduleReason.GAP),
+        )
+
+    def _hold_run_out(self, transition: TurntableTransition, now: float) -> None:
+        self._run_out_hold.hold(self._playback_reporter.stamp(transition, now))
+
+    async def _settle_held_run_out(
+        self, transition: TurntableTransition, now: float
+    ) -> bool:
+        """True where the move reverted the run-out, so it means nothing else."""
+        to_state = transition.to_state
+        if not self._run_out_hold.holding:
+            return False
+        if to_state is TurntableState.PLAYING:
+            self._run_out_hold.drop()
+            # A gap held before the run-out is what this resume settles,
+            # or the next gap would continue it and one resume would cover
+            # two boundaries.
+            if self._gap_hold.holding:
+                await self._resume_from_gap(transition, now)
+            return True
+        await self._confirm_run_out(self._run_out_hold.take())
+        return False
+
+    async def _resume_from_gap(
+        self, transition: TurntableTransition, now: float
+    ) -> None:
+        holding = self._gap_hold.holding
+        interrupted_identify = self._gap_hold.take_interrupted()
+        quiet = self._close_quiet_window(now, onset=transition.music_since)
+        if self._playhead.settle_readings():
+            # Given up on telling the readings apart: the likeliest stands,
+            # and the sinks were told it was one of several. Reported before
+            # the playhead moves, so the correction names the track they hold.
+            self._name_journal_if_settled()
+            await self._playback_reporter.report_now_playing(now, corrects=True)
+        resume_verdict = self._advance_playhead(now, transition.music_since)
+        self._note_quiet(quiet, resume_verdict)
+        if holding:
+            if resume_verdict.gap is GapVerdict.UNDECIDED:
+                await self._hold_for_arbitration(
+                    transition, resume_verdict, interrupted_identify, now
+                )
+                return
+            if resume_verdict.gap is GapVerdict.SPURIOUS:
+                await self._drop_spurious_gap(resume_verdict, interrupted_identify, now)
+                return
+        if resume_verdict.advanced:
+            self._advance_span(now, quiet)
+        await self._gap_hold.flush()
+        if resume_verdict.gap is GapVerdict.REAL and resume_verdict.ask is not None:
+            self._identify_scheduler.schedule(now, resume_verdict.ask)
+        await self._playback_reporter.report(transition, now)
+
+    def _close_quiet_window(
+        self, now: float, *, onset: float | None
+    ) -> SilenceWindow | None:
+        if self._quiet_since is None:
+            return None
+        quiet = SilenceWindow(
+            since=self._quiet_since, until=now if onset is None else onset
+        )
+        self._quiet_since = None
+        return quiet
+
+    def _advance_playhead(self, now: float, music_since: float | None) -> ResumeVerdict:
+        now_playing_before = self._playhead.now_playing
+        offset_ms = self._playhead.offset_ms(now=now)
+        resume_verdict = self._playhead.resume(now=now, music_since=music_since)
+        journal.write(
+            entries.PlayheadResume(
+                gap=resume_verdict.gap.name.lower(),
+                advanced=resume_verdict.advanced,
+                ask=resume_verdict.ask,
+                offset_ms=offset_ms,
+                duration_ms=(
+                    now_playing_before.duration_ms if now_playing_before else None
+                ),
+            )
+        )
+        return resume_verdict
+
+    def _note_quiet(
+        self, quiet: SilenceWindow | None, resume_verdict: ResumeVerdict
+    ) -> None:
+        """A quiet the resume judged spurious with nothing left to ask is a
+        rest inside the track. Any other may be where the track ended, and
+        the first such since its span began is what the next track's anchor
+        is measured against."""
+        if quiet is None or self._boundary_quiet is not None:
+            return
+        if resume_verdict.gap is GapVerdict.SPURIOUS and resume_verdict.ask is None:
+            return
+        self._boundary_quiet = quiet
+
+    async def _hold_for_arbitration(
+        self,
+        transition: TurntableTransition,
+        resume_verdict: ResumeVerdict,
+        interrupted_identify: PendingIdentify | None,
+        now: float,
+    ) -> None:
+        self._gap_hold.arbitrate(self._playback_reporter.stamp(transition, now))
+        if resume_verdict.ask is not None:
+            await self._ask_after_interrupt(
+                now, resume_verdict.ask, interrupted_identify
+            )
+
+    async def _drop_spurious_gap(
+        self,
+        resume_verdict: ResumeVerdict,
+        interrupted_identify: PendingIdentify | None,
+        now: float,
+    ) -> None:
+        self._gap_hold.drop()
+        if resume_verdict.ask is not None:
+            await self._ask_after_interrupt(
+                now, resume_verdict.ask, interrupted_identify
+            )
+        elif interrupted_identify is not None:
+            await self._flush_gap_unless_arbitrating(
+                self._identify_scheduler.resume(now, interrupted_identify)
+            )
+
+    async def _ask_after_interrupt(
+        self,
+        now: float,
+        ask: PlayheadAsk,
+        interrupted_identify: PendingIdentify | None,
+    ) -> None:
+        """The attempts an interrupted identification spent still count, or
+        a track flapping in and out of quiet would ask without bound. One
+        still scheduled keeps its schedule: a gap continued while holding
+        never interrupted it."""
+        if interrupted_identify is not None:
+            await self._flush_gap_unless_arbitrating(
+                self._identify_scheduler.resume(now, interrupted_identify, ask),
+            )
+        elif self._identify_scheduler.pending_identify is None:
+            self._identify_scheduler.schedule(now, ask)
+
+    def _advance_span(self, now: float, quiet: SilenceWindow | None) -> None:
+        gap_began_at = self._gap_hold.began_at
+        self._duration_observer.finish_at(
+            now if gap_began_at is None else gap_began_at, self._playhead.track_ref()
+        )
+        # The gap advanced across is the one that ended the track before.
+        self._duration_observer.start(
+            self._playhead.now_playing,
+            quiet_before_at=None if quiet is None else quiet.since,
+        )
+        self._boundary_quiet = None
+
+    async def _begin_or_end_playback(
+        self, transition: TurntableTransition, now: float
+    ) -> None:
+        to_state = transition.to_state
+        await self._gap_hold.flush()
+        if to_state is TurntableState.PLAYING:
+            self._identify_scheduler.schedule(now, ScheduleReason.NEEDLE_DOWN)
+        else:
+            self._identify_scheduler.abandon(ScheduleReason.PLAYBACK_ENDED)
+            self._duration_observer.discard()
+
+        # Stamped before the playhead is reset: only it can say the side and
+        # the record are over.
+        stamped = self._playback_reporter.stamp(transition, now)
+
+        # A re-drop from stopped skips idle, and is a playback boundary all
+        # the same: what goes on next may be another record.
+        redropped = (
+            transition.from_state is TurntableState.STOPPED
+            and to_state is TurntableState.NEEDLE_DOWN
+        )
+        if to_state is TurntableState.IDLE or redropped:
+            self._forget_current_record()
+            journal.playback_ended(
+                played=transition.from_state is not TurntableState.NEEDLE_DOWN
+            )
+        if redropped:
+            journal.playback_began()
+
+        await self._playback_reporter.emit(stamped)
+
+    def _forget_current_record(self) -> None:
+        journal.write(entries.PlayheadReset())
+        self._playhead.reset()
+        self._session_generation.bump()
+        self._held_identification.cancel()
+        self._overrun_checked_track_ref = None
+        self._quiet_since = None
+        self._boundary_quiet = None
+
+    async def _apply_identify(self, now: float) -> None:
+        answer = self._identify_scheduler.take()
+        if answer is None:
+            return
+        match answer:
+            case Identified():
+                if await self._seed_from(answer, now):
+                    return
+                rejection = self._identify_scheduler.rejected(now)
+            case Unidentified(outcome=Refused() as refused):
+                rejection = self._identify_scheduler.refused(now, refused)
+            case Unidentified(outcome=outcome):
+                # The other outcomes were journaled where they happened.
+                if isinstance(outcome, Unrecognized):
+                    journal.write(entries.IdentifyNoMatch(attempt=answer.attempt + 1))
+                rejection = self._identify_scheduler.rejected(now)
+        await self._flush_gap_unless_arbitrating(rejection)
+
+    async def _flush_gap_unless_arbitrating(self, rejection: Rejection | None) -> None:
+        match rejection:
+            case Retrying(attempts=attempts):
+                if attempts >= _ARBITRATION_MAX_ATTEMPTS:
+                    await self._gap_hold.flush()
+            case GaveUp():
+                journal.unidentified()
+                await self._gap_hold.flush()
+            case Waiting():
+                await self._gap_hold.flush()
+            case None:
+                pass
+
+    async def _apply_new_releases(self, now: float) -> None:
+        answer = self._held_identification.take()
+        if answer is not None:
+            await self._seed_from(answer, now)
+
+    async def _seed_from(self, answer: Identified, now: float) -> bool:
+        seeded = await self._accept_identification(answer)
+        if seeded is None:
+            return False
+        self._identify_scheduler.stop_asking()
+        await self._settle_seed(now, seeded)
+        return True
 
     async def _accept_identification(self, answer: Identified) -> Seeded | None:
         acceptance = accept(
@@ -145,6 +445,11 @@ class AlbumSession:
             )
         )
 
+    def _preferred_track_ref(self) -> TrackRef | None:
+        if self._gap_hold.arbitrating:
+            return self._playhead.next_track_ref()
+        return self._playhead.track_ref()
+
     async def _settle_seed(self, now: float, seeded: Seeded) -> None:
         self._note_seed(seeded.previous_track_ref)
         settled_learned = seeded.settled_learned
@@ -165,44 +470,49 @@ class AlbumSession:
             # Not a correction, but the sinks held a track they could not time.
             await self._playback_reporter.report_now_playing(now)
 
-    async def _seed_from(self, answer: Identified, now: float) -> bool:
-        seeded = await self._accept_identification(answer)
-        if seeded is None:
-            return False
-        self._identify_scheduler.stop_asking()
-        await self._settle_seed(now, seeded)
-        return True
-
-    async def _apply_identify(self, now: float) -> None:
-        answer = self._identify_scheduler.take()
-        if answer is None:
+    def _note_seed(self, previous_track_ref: TrackRef | None) -> None:
+        now_playing = self._playhead.now_playing
+        quiet_at = self._take_boundary_quiet()
+        if self._playhead.track_ref() == previous_track_ref:
+            self._duration_observer.reanchor(now_playing)
             return
-        match answer:
-            case Identified():
-                if await self._seed_from(answer, now):
-                    return
-                rejection = self._identify_scheduler.rejected(now)
-            case Unidentified(outcome=Refused() as refused):
-                rejection = self._identify_scheduler.refused(now, refused)
-            case Unidentified(outcome=outcome):
-                # The other outcomes were journaled where they happened.
-                if isinstance(outcome, Unrecognized):
-                    journal.write(entries.IdentifyNoMatch(attempt=answer.attempt + 1))
-                rejection = self._identify_scheduler.rejected(now)
-        await self._flush_gap_unless_arbitrating(rejection)
+        if previous_track_ref is None:
+            # Nothing was tracked before, so the quiet ended no track.
+            quiet_at = None
+        elif now_playing is not None:
+            # Closed at the new track's anchor rather than the held gap's onset,
+            # which a quiet tail's false gaps drag early.
+            self._duration_observer.finish_at(
+                now_playing.started_at, self._playhead.track_ref(), quiet_at=quiet_at
+            )
+        self._duration_observer.start(now_playing, quiet_before_at=quiet_at)
 
-    async def _flush_gap_unless_arbitrating(self, rejection: Rejection | None) -> None:
-        match rejection:
-            case Retrying(attempts=attempts):
-                if attempts >= _ARBITRATION_MAX_ATTEMPTS:
-                    await self._gap_hold.flush()
-            case GaveUp():
-                journal.unidentified()
-                await self._gap_hold.flush()
-            case Waiting():
-                await self._gap_hold.flush()
-            case None:
-                pass
+    def _take_boundary_quiet(self) -> float | None:
+        """A seed settles every quiet before it: a rest inside the track it
+        confirms, or the gap the track it names resumed from."""
+        quiet, self._boundary_quiet = self._boundary_quiet, None
+        return None if quiet is None else quiet.since
+
+    async def _resolve_held_resume(self, previous_track_ref: TrackRef | None) -> bool:
+        """True where the held gap and resume went out. A spurious pair is
+        dropped, so the track change goes out as a playing event."""
+        gap_began_at = self._gap_hold.began_at
+        if not self._gap_hold.arbitrating or gap_began_at is None:
+            return False
+        if previous_track_ref is not None:
+            spurious = self._playhead.track_ref() == previous_track_ref
+        else:
+            now_playing = self._playhead.now_playing
+            spurious = (
+                now_playing is not None and now_playing.started_at <= gap_began_at
+            )
+        if spurious:
+            self._gap_hold.drop(held=True)
+            return False
+        if previous_track_ref is not None:
+            self._playhead.mark_verified()
+        await self._gap_hold.flush()
+        return True
 
     def _check_overrun(self, now: float) -> None:
         if (
@@ -231,294 +541,6 @@ class AlbumSession:
             # The ring already holds music, so the usual min_clip_s wait is skipped.
             self._identify_scheduler.schedule(now, ScheduleReason.OVERRUN, delay=0)
 
-    async def _apply_new_releases(self, now: float) -> None:
-        answer = self._held_identification.take()
-        if answer is not None:
-            await self._seed_from(answer, now)
-
-    def _note_seed(self, previous_track_ref: TrackRef | None) -> None:
-        now_playing = self._playhead.now_playing
-        quiet_at = self._take_boundary_quiet()
-        if self._playhead.track_ref() == previous_track_ref:
-            self._duration_observer.reanchor(now_playing)
-            return
-        if previous_track_ref is None:
-            # Nothing was tracked before, so the quiet ended no track.
-            quiet_at = None
-        elif now_playing is not None:
-            # Closed at the new track's anchor rather than the held gap's onset,
-            # which a quiet tail's false gaps drag early.
-            self._duration_observer.finish_at(
-                now_playing.started_at, self._playhead.track_ref(), quiet_at=quiet_at
-            )
-        self._duration_observer.start(now_playing, quiet_before_at=quiet_at)
-
-    def _take_boundary_quiet(self) -> float | None:
-        """A seed settles every quiet before it: a rest inside the track it
-        confirms, or the gap the track it names resumed from."""
-        quiet, self._boundary_quiet = self._boundary_quiet, None
-        return None if quiet is None else quiet.since
-
-    async def _handle(self, transition: TurntableTransition, now: float) -> None:
-        to_state = transition.to_state
-
-        if transition.from_state is TurntableState.IDLE:
-            journal.playback_began()
-
-        if to_state is TurntableState.PLAYING:
-            self._music_since = (
-                now if transition.music_since is None else transition.music_since
-            )
-            self._identify_scheduler.defer(now)
-        else:
-            self._music_since = None
-
-        if (
-            to_state is TurntableState.SILENCE
-            and transition.from_state is TurntableState.PLAYING
-        ):
-            self._hold_gap(transition, now)
-            return
-
-        if (
-            to_state is TurntableState.PLAYING
-            and transition.from_state is TurntableState.SILENCE
-        ):
-            await self._resume_from_gap(transition, now)
-            return
-
-        if to_state is TurntableState.RUN_OUT:
-            self._hold_run_out(transition, now)
-            return
-
-        if transition.from_state is TurntableState.RUN_OUT and (
-            await self._settle_held_run_out(transition, now)
-        ):
-            return
-
-        await self._begin_or_end_playback(transition, now)
-
-    async def _begin_or_end_playback(
-        self, transition: TurntableTransition, now: float
-    ) -> None:
-        to_state = transition.to_state
-        await self._gap_hold.flush()
-        if to_state is TurntableState.PLAYING:
-            self._identify_scheduler.schedule(now, ScheduleReason.NEEDLE_DOWN)
-        else:
-            self._identify_scheduler.abandon(ScheduleReason.PLAYBACK_ENDED)
-            self._duration_observer.discard()
-
-        # Stamped before the playhead is reset: only it can say the side and
-        # the record are over.
-        stamped = self._playback_reporter.stamp(transition, now)
-
-        # A re-drop from stopped skips idle, and is a playback boundary all
-        # the same: what goes on next may be another record.
-        redropped = (
-            transition.from_state is TurntableState.STOPPED
-            and to_state is TurntableState.NEEDLE_DOWN
-        )
-        if to_state is TurntableState.IDLE or redropped:
-            self._forget_current_record()
-            journal.playback_ended(
-                played=transition.from_state is not TurntableState.NEEDLE_DOWN
-            )
-        if redropped:
-            journal.playback_began()
-
-        await self._playback_reporter.emit(stamped)
-
-    def _forget_current_record(self) -> None:
-        journal.write(entries.PlayheadReset())
-        self._playhead.reset()
-        self._session_generation.bump()
-        self._held_identification.cancel()
-        self._overrun_checked_track_ref = None
-        self._quiet_since = None
-        self._boundary_quiet = None
-
-    def _hold_gap(self, transition: TurntableTransition, now: float) -> None:
-        if self._gap_hold.holding:
-            self._gap_hold.continue_hold()
-            return
-        self._quiet_since = now
-        self._gap_hold.hold(
-            self._playback_reporter.stamp(transition, now),
-            interrupted_identify=self._identify_scheduler.interrupt(ScheduleReason.GAP),
-        )
-
-    async def _resume_from_gap(
-        self, transition: TurntableTransition, now: float
-    ) -> None:
-        holding = self._gap_hold.holding
-        interrupted_identify = self._gap_hold.take_interrupted()
-        quiet = self._close_quiet_window(now, onset=transition.music_since)
-        if self._playhead.settle_readings():
-            # Given up on telling the readings apart: the likeliest stands,
-            # and the sinks were told it was one of several. Reported before
-            # the playhead moves, so the correction names the track they hold.
-            self._name_journal_if_settled()
-            await self._playback_reporter.report_now_playing(now, corrects=True)
-        resume_verdict = self._advance_playhead(now, transition.music_since)
-        self._note_quiet(quiet, resume_verdict)
-        if holding:
-            if resume_verdict.gap is GapVerdict.UNDECIDED:
-                await self._hold_for_arbitration(
-                    transition, resume_verdict, interrupted_identify, now
-                )
-                return
-            if resume_verdict.gap is GapVerdict.SPURIOUS:
-                await self._drop_spurious_gap(resume_verdict, interrupted_identify, now)
-                return
-        if resume_verdict.advanced:
-            self._advance_span(now, quiet)
-        await self._gap_hold.flush()
-        if resume_verdict.gap is GapVerdict.REAL and resume_verdict.ask is not None:
-            self._identify_scheduler.schedule(now, resume_verdict.ask)
-        await self._playback_reporter.report(transition, now)
-
-    def _close_quiet_window(
-        self, now: float, *, onset: float | None
-    ) -> SilenceWindow | None:
-        if self._quiet_since is None:
-            return None
-        quiet = SilenceWindow(
-            since=self._quiet_since, until=now if onset is None else onset
-        )
-        self._quiet_since = None
-        return quiet
-
-    def _note_quiet(
-        self, quiet: SilenceWindow | None, resume_verdict: ResumeVerdict
-    ) -> None:
-        """A quiet the resume judged spurious with nothing left to ask is a
-        rest inside the track. Any other may be where the track ended, and
-        the first such since its span began is what the next track's anchor
-        is measured against."""
-        if quiet is None or self._boundary_quiet is not None:
-            return
-        if resume_verdict.gap is GapVerdict.SPURIOUS and resume_verdict.ask is None:
-            return
-        self._boundary_quiet = quiet
-
-    def _advance_span(self, now: float, quiet: SilenceWindow | None) -> None:
-        gap_began_at = self._gap_hold.began_at
-        self._duration_observer.finish_at(
-            now if gap_began_at is None else gap_began_at, self._playhead.track_ref()
-        )
-        # The gap advanced across is the one that ended the track before.
-        self._duration_observer.start(
-            self._playhead.now_playing,
-            quiet_before_at=None if quiet is None else quiet.since,
-        )
-        self._boundary_quiet = None
-
-    def _advance_playhead(self, now: float, music_since: float | None) -> ResumeVerdict:
-        now_playing_before = self._playhead.now_playing
-        offset_ms = self._playhead.offset_ms(now=now)
-        resume_verdict = self._playhead.resume(now=now, music_since=music_since)
-        journal.write(
-            entries.PlayheadResume(
-                gap=resume_verdict.gap.name.lower(),
-                advanced=resume_verdict.advanced,
-                ask=resume_verdict.ask,
-                offset_ms=offset_ms,
-                duration_ms=(
-                    now_playing_before.duration_ms if now_playing_before else None
-                ),
-            )
-        )
-        return resume_verdict
-
-    async def _hold_for_arbitration(
-        self,
-        transition: TurntableTransition,
-        resume_verdict: ResumeVerdict,
-        interrupted_identify: PendingIdentify | None,
-        now: float,
-    ) -> None:
-        self._gap_hold.arbitrate(self._playback_reporter.stamp(transition, now))
-        if resume_verdict.ask is not None:
-            await self._ask_after_interrupt(
-                now, resume_verdict.ask, interrupted_identify
-            )
-
-    async def _drop_spurious_gap(
-        self,
-        resume_verdict: ResumeVerdict,
-        interrupted_identify: PendingIdentify | None,
-        now: float,
-    ) -> None:
-        self._gap_hold.drop()
-        if resume_verdict.ask is not None:
-            await self._ask_after_interrupt(
-                now, resume_verdict.ask, interrupted_identify
-            )
-        elif interrupted_identify is not None:
-            await self._flush_gap_unless_arbitrating(
-                self._identify_scheduler.resume(now, interrupted_identify)
-            )
-
-    async def _ask_after_interrupt(
-        self,
-        now: float,
-        ask: PlayheadAsk,
-        interrupted_identify: PendingIdentify | None,
-    ) -> None:
-        """The attempts an interrupted identification spent still count, or
-        a track flapping in and out of quiet would ask without bound. One
-        still scheduled keeps its schedule: a gap continued while holding
-        never interrupted it."""
-        if interrupted_identify is not None:
-            await self._flush_gap_unless_arbitrating(
-                self._identify_scheduler.resume(now, interrupted_identify, ask),
-            )
-        elif self._identify_scheduler.pending_identify is None:
-            self._identify_scheduler.schedule(now, ask)
-
-    async def _resolve_held_resume(self, previous_track_ref: TrackRef | None) -> bool:
-        """True where the held gap and resume went out. A spurious pair is
-        dropped, so the track change goes out as a playing event."""
-        gap_began_at = self._gap_hold.began_at
-        if not self._gap_hold.arbitrating or gap_began_at is None:
-            return False
-        if previous_track_ref is not None:
-            spurious = self._playhead.track_ref() == previous_track_ref
-        else:
-            now_playing = self._playhead.now_playing
-            spurious = (
-                now_playing is not None and now_playing.started_at <= gap_began_at
-            )
-        if spurious:
-            self._gap_hold.drop(held=True)
-            return False
-        if previous_track_ref is not None:
-            self._playhead.mark_verified()
-        await self._gap_hold.flush()
-        return True
-
-    def _hold_run_out(self, transition: TurntableTransition, now: float) -> None:
-        self._run_out_hold.hold(self._playback_reporter.stamp(transition, now))
-
-    async def _settle_held_run_out(
-        self, transition: TurntableTransition, now: float
-    ) -> bool:
-        """True where the move reverted the run-out, so it means nothing else."""
-        to_state = transition.to_state
-        if not self._run_out_hold.holding:
-            return False
-        if to_state is TurntableState.PLAYING:
-            self._run_out_hold.drop()
-            # A gap held before the run-out is what this resume settles,
-            # or the next gap would continue it and one resume would cover
-            # two boundaries.
-            if self._gap_hold.holding:
-                await self._resume_from_gap(transition, now)
-            return True
-        await self._confirm_run_out(self._run_out_hold.take())
-        return False
-
     async def _poll_run_out(self, now: float) -> None:
         run_out_transition = self._run_out_hold.take_confirmed(now)
         if run_out_transition is None:
@@ -537,32 +559,6 @@ class AlbumSession:
         await self._playback_reporter.emit(run_out_transition)
         self._duration_observer.discard()
 
-    def _preferred_track_ref(self) -> TrackRef | None:
-        if self._gap_hold.arbitrating:
-            return self._playhead.next_track_ref()
-        return self._playhead.track_ref()
-
-    async def step(self, now: float) -> None:
-        transition = self._turntable.step(
-            now,
-            side_expectation=SideExpectation(
-                at_end_of_side=self._playhead.at_end_of_side(now=now),
-                near_track_end=self._playhead.near_track_end(now=now),
-            ),
-        )
-        if transition is not None:
-            await self._handle(transition, now)
-        await self._apply_identify(now)
-        await self._identify_scheduler.poll(
-            now,
-            music_since=self._music_since,
-            preferred_track_ref=self._preferred_track_ref(),
-        )
-        await self._apply_new_releases(now)
-        await self._held_identification.poll()
-        self._check_overrun(now)
-        await self._poll_run_out(now)
-
     async def __aenter__(self) -> Self:
         self._turntable.start()
         journal.write(entries.ProcessRunning(state=self._turntable.state.value))
@@ -578,3 +574,8 @@ class AlbumSession:
         await self._held_identification.aclose()
         self._turntable.flush()
         self._turntable.stop()
+
+
+# Fewer than max_attempts: a held gap goes out uncorrected rather than minutes
+# late, and a later match corrects it.
+_ARBITRATION_MAX_ATTEMPTS = 3

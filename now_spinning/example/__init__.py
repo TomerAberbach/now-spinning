@@ -26,18 +26,10 @@ class Anchor(StrEnum):
 
 
 @dataclass(frozen=True)
-class TruthTrackStart(Entry):
-    kind = "truth.track_start"
-    log_level = logging.DEBUG
+class TrackStart:
+    t: float
     position: str
     anchor: Anchor = Anchor.MANUAL
-
-    def __post_init__(self) -> None:
-        # A parsed line holds the value as a string.
-        object.__setattr__(self, "anchor", Anchor(self.anchor))
-
-    def message(self) -> str:
-        return f"Truth: {self.position} starts here" + detail(anchor=self.anchor)
 
 
 @dataclass(frozen=True)
@@ -66,35 +58,6 @@ class TruthIdentification(Entry):
         )
 
 
-@dataclass(frozen=True)
-class TruthNoiseFloor(Entry):
-    kind = "truth.noise_floor"
-    log_level = logging.DEBUG
-    dbfs: float
-
-    def message(self) -> str:
-        return "Truth: the noise floor stood here" + detail(dbfs=round(self.dbfs, 1))
-
-
-@dataclass(frozen=True)
-class TrackStart:
-    t: float
-    position: str
-    anchor: Anchor = Anchor.MANUAL
-
-
-def by_t(track_start: TrackStart) -> float:
-    return track_start.t
-
-
-def playing_at(track_starts: list[TrackStart], t: float) -> TrackStart | None:
-    playing_track_start = None
-    for track_start in track_starts:
-        if t >= track_start.t:
-            playing_track_start = track_start
-    return playing_track_start
-
-
 @dataclass
 class Example:
     release: Release
@@ -112,6 +75,53 @@ class Example:
             for _, truth_identification in self.identifications
             if truth_identification.position == position
         ]
+
+
+def load(path: str | Path) -> Example:
+    release = None
+    spans: list[Span] = []
+    track_starts: list[TrackStart] = []
+    truth_identifications: list[tuple[float, TruthIdentification]] = []
+    noise_floor_dbfs: float | None = None
+
+    for parsed_line in lines(path):
+        match parsed_line.entry:
+            case CollectionRelease() as collection_release:
+                release = release_of(collection_release)
+            case Levels(block_ms=block_ms, dbfs=dbfs):
+                spans.append(Span(parsed_line.t, block_ms, dbfs))
+            case TruthTrackStart(position=position, anchor=anchor):
+                track_starts.append(TrackStart(parsed_line.t, position, anchor))
+            case TruthNoiseFloor(dbfs=dbfs):
+                noise_floor_dbfs = dbfs
+            case TruthIdentification() as truth_identification:
+                truth_identifications.append((parsed_line.t, truth_identification))
+            case _:
+                pass
+
+    if release is None:
+        raise ValueError(f"{path}: no collection.release entry")
+    block_ms, levels = trace(spans)
+    return Example(
+        release=release,
+        block_ms=block_ms,
+        levels=levels,
+        track_starts=sorted(track_starts, key=by_t),
+        identifications=sorted(truth_identifications, key=lambda pair: pair[0]),
+        noise_floor_dbfs=noise_floor_dbfs,
+    )
+
+
+def by_t(track_start: TrackStart) -> float:
+    return track_start.t
+
+
+def playing_at(track_starts: list[TrackStart], t: float) -> TrackStart | None:
+    playing_track_start = None
+    for track_start in track_starts:
+        if t >= track_start.t:
+            playing_track_start = track_start
+    return playing_track_start
 
 
 def write(
@@ -158,36 +168,26 @@ def write(
     Path(path).write_text("\n".join(dumps(raw_line) for raw_line in raw_lines) + "\n")
 
 
-def load(path: str | Path) -> Example:
-    release = None
-    spans: list[Span] = []
-    track_starts: list[TrackStart] = []
-    truth_identifications: list[tuple[float, TruthIdentification]] = []
-    noise_floor_dbfs: float | None = None
+@dataclass(frozen=True)
+class TruthNoiseFloor(Entry):
+    kind = "truth.noise_floor"
+    log_level = logging.DEBUG
+    dbfs: float
 
-    for parsed_line in lines(path):
-        match parsed_line.entry:
-            case CollectionRelease() as collection_release:
-                release = release_of(collection_release)
-            case Levels(block_ms=block_ms, dbfs=dbfs):
-                spans.append(Span(parsed_line.t, block_ms, dbfs))
-            case TruthTrackStart(position=position, anchor=anchor):
-                track_starts.append(TrackStart(parsed_line.t, position, anchor))
-            case TruthNoiseFloor(dbfs=dbfs):
-                noise_floor_dbfs = dbfs
-            case TruthIdentification() as truth_identification:
-                truth_identifications.append((parsed_line.t, truth_identification))
-            case _:
-                pass
+    def message(self) -> str:
+        return "Truth: the noise floor stood here" + detail(dbfs=round(self.dbfs, 1))
 
-    if release is None:
-        raise ValueError(f"{path}: no collection.release entry")
-    block_ms, levels = trace(spans)
-    return Example(
-        release=release,
-        block_ms=block_ms,
-        levels=levels,
-        track_starts=sorted(track_starts, key=by_t),
-        identifications=sorted(truth_identifications, key=lambda pair: pair[0]),
-        noise_floor_dbfs=noise_floor_dbfs,
-    )
+
+@dataclass(frozen=True)
+class TruthTrackStart(Entry):
+    kind = "truth.track_start"
+    log_level = logging.DEBUG
+    position: str
+    anchor: Anchor = Anchor.MANUAL
+
+    def __post_init__(self) -> None:
+        # A parsed line holds the value as a string.
+        object.__setattr__(self, "anchor", Anchor(self.anchor))
+
+    def message(self) -> str:
+        return f"Truth: {self.position} starts here" + detail(anchor=self.anchor)

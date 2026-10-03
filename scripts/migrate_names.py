@@ -19,6 +19,64 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+
+def main(argv: list[str]) -> int:
+    install = Path(argv[1] if len(argv) > 1 else ".").resolve()
+    config_path = install / "config.toml"
+    config: dict[str, Any] = tomllib.loads(config_path.read_text())
+    print(f"config: {rewrite_config(config_path)} key(s) renamed")
+    journals = install / _directory(config, "journal", "journals")
+    history = install / _directory(config, "history", "history")
+    for directory, migrate in (
+        (journals, migrate_journal_line),
+        (history, migrate_history_line),
+    ):
+        if not directory.is_dir():
+            print(f"{directory}: absent")
+            continue
+        for path in sorted(directory.glob("*.jsonl")):
+            print(f"{path.name}: {rewrite_jsonl(path, migrate)} line(s) rewritten")
+    return 0
+
+
+def rewrite_config(path: Path) -> int:
+    text = path.read_text()
+    changed = 0
+    for old, new in CONFIG_KEYS.items():
+        text, n = re.subn(rf"^(\s*){old}\b", rf"\1{new}", text, flags=re.MULTILINE)
+        changed += n
+    if changed:
+        path.write_text(text)
+    return changed
+
+
+CONFIG_KEYS = {
+    "max_music_gap_s": "max_music_dropout_s",
+    "clip_s": "min_clip_s",
+    "ring_s": "max_clip_s",
+}
+
+
+def _directory(config: dict[str, Any], section: str, default: str) -> str:
+    settings: dict[str, Any] = config.get(section, {})
+    return str(settings.get("dir", default))
+
+
+def migrate_journal_line(entry: dict[str, Any]) -> dict[str, Any]:
+    entry["kind"] = KINDS.get(entry.get("kind", ""), entry.get("kind"))
+    for old, new in FIELDS.items():
+        if old in entry and new not in entry:
+            entry[new] = entry.pop(old)
+    for key in ("from_state", "to_state", "state"):
+        if entry.get(key) in STATES:
+            entry[key] = STATES[entry[key]]
+    if entry.get("group") in GROUPS:
+        entry["group"] = GROUPS[entry["group"]]
+    if entry.get("work") in WORK:
+        entry["work"] = WORK[entry["work"]]
+    return entry
+
+
 KINDS = {
     "session.started": "process.started",
     "session.running": "process.running",
@@ -49,28 +107,7 @@ FIELDS = {
     "play_next_release_id": "suggestion_release_id",
 }
 STATES = {"run_out_groove": "run_out"}
-GROUPS = {"shelf": "collection", "archive": "history"}
 WORK = {"rematch": "held_identification"}
-CONFIG_KEYS = {
-    "max_music_gap_s": "max_music_dropout_s",
-    "clip_s": "min_clip_s",
-    "ring_s": "max_clip_s",
-}
-
-
-def migrate_journal_line(entry: dict[str, Any]) -> dict[str, Any]:
-    entry["kind"] = KINDS.get(entry.get("kind", ""), entry.get("kind"))
-    for old, new in FIELDS.items():
-        if old in entry and new not in entry:
-            entry[new] = entry.pop(old)
-    for key in ("from_state", "to_state", "state"):
-        if entry.get(key) in STATES:
-            entry[key] = STATES[entry[key]]
-    if entry.get("group") in GROUPS:
-        entry["group"] = GROUPS[entry["group"]]
-    if entry.get("work") in WORK:
-        entry["work"] = WORK[entry["work"]]
-    return entry
 
 
 def migrate_history_line(line: dict[str, Any]) -> dict[str, Any]:
@@ -81,6 +118,9 @@ def migrate_history_line(line: dict[str, Any]) -> dict[str, Any]:
         if group in GROUPS:
             fact_fields["group"] = GROUPS[group]
     return line
+
+
+GROUPS = {"shelf": "collection", "archive": "history"}
 
 
 def rewrite_jsonl(path: Path, migrate: Any) -> int:
@@ -105,41 +145,6 @@ def rewrite_jsonl(path: Path, migrate: Any) -> int:
         os.fsync(target.fileno())
     os.replace(temp, path)
     return changed
-
-
-def rewrite_config(path: Path) -> int:
-    text = path.read_text()
-    changed = 0
-    for old, new in CONFIG_KEYS.items():
-        text, n = re.subn(rf"^(\s*){old}\b", rf"\1{new}", text, flags=re.MULTILINE)
-        changed += n
-    if changed:
-        path.write_text(text)
-    return changed
-
-
-def _directory(config: dict[str, Any], section: str, default: str) -> str:
-    settings: dict[str, Any] = config.get(section, {})
-    return str(settings.get("dir", default))
-
-
-def main(argv: list[str]) -> int:
-    install = Path(argv[1] if len(argv) > 1 else ".").resolve()
-    config_path = install / "config.toml"
-    config: dict[str, Any] = tomllib.loads(config_path.read_text())
-    print(f"config: {rewrite_config(config_path)} key(s) renamed")
-    journals = install / _directory(config, "journal", "journals")
-    history = install / _directory(config, "history", "history")
-    for directory, migrate in (
-        (journals, migrate_journal_line),
-        (history, migrate_history_line),
-    ):
-        if not directory.is_dir():
-            print(f"{directory}: absent")
-            continue
-        for path in sorted(directory.glob("*.jsonl")):
-            print(f"{path.name}: {rewrite_jsonl(path, migrate)} line(s) rewritten")
-    return 0
 
 
 if __name__ == "__main__":

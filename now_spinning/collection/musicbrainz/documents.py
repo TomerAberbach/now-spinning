@@ -9,17 +9,6 @@ from typing import Any
 from ...files import as_array, as_object
 from ..work import FiledTrack, ReleaseListing, Work, WorkCredit
 
-# Lucene syntax inside a phrase, escaped so a title is searched for as text.
-_PHRASE_SPECIAL_RE = re.compile(r'(["\\])')
-
-# The relation types that credit a work to who wrote it. A performance
-# relation links a recording, and a work's other relations link other works.
-_WRITING_ROLES = frozenset({"composer", "lyricist", "writer", "librettist", "arranger"})
-
-
-def phrase(text: str) -> str:
-    return '"' + _PHRASE_SPECIAL_RE.sub(r"\\\1", text) + '"'
-
 
 def works_query(title: str) -> str:
     """A work filed under ``title`` in any language: as its title, or as one
@@ -50,14 +39,6 @@ def _work(document: dict[str, Any]) -> Work | None:
     )
 
 
-def _alias_names(document: dict[str, Any]) -> list[str]:
-    return [
-        name
-        for alias in as_array(document.get("aliases"))
-        if isinstance(name := as_object(alias).get("name"), str)
-    ]
-
-
 def _credits(document: dict[str, Any]) -> list[WorkCredit]:
     credits: list[WorkCredit] = []
     for relation in as_array(document.get("relations")):
@@ -69,6 +50,14 @@ def _credits(document: dict[str, Any]) -> list[WorkCredit]:
         if isinstance(artist.get("id"), str) and isinstance(name, str):
             credits.append(WorkCredit(name=name))
     return credits
+
+
+# Lucene syntax inside a phrase, escaped so a title is searched for as text.
+_PHRASE_SPECIAL_RE = re.compile(r'(["\\])')
+
+# The relation types that credit a work to who wrote it. A performance
+# relation links a recording, and a work's other relations link other works.
+_WRITING_ROLES = frozenset({"composer", "lyricist", "writer", "librettist", "arranger"})
 
 
 def artists_query(name: str) -> str:
@@ -93,12 +82,24 @@ def parse_artist_names(document: dict[str, Any]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(name for name in names if isinstance(name, str)))
 
 
+def _alias_names(document: dict[str, Any]) -> list[str]:
+    return [
+        name
+        for alias in as_array(document.get("aliases"))
+        if isinstance(name := as_object(alias).get("name"), str)
+    ]
+
+
 def releases_query(title: str, artist: str) -> str:
     """A release filed under ``title`` credited to ``artist``. The credit is
     searched as a phrase in the combined credit, which finds a first credit
     however the rest is joined; the field of any one artist's name finds
     nothing for a credit of two."""
     return f"release:{phrase(title)} AND artist:{phrase(artist)}"
+
+
+def phrase(text: str) -> str:
+    return '"' + _PHRASE_SPECIAL_RE.sub(r"\\\1", text) + '"'
 
 
 def parse_release_search(payload: dict[str, Any]) -> tuple[ReleaseListing, ...]:

@@ -14,20 +14,6 @@ from datetime import date, datetime, timedelta
 from .collection.release import Release
 from .history import History
 
-# Hours either side of now that still count as this time of day: wide enough
-# that a record played at nine speaks for one suggested at seven, narrow
-# enough to say nothing about a Sunday morning.
-_HOUR_WINDOW = 3
-
-# Ratings run 1 to 5 and about half the collection has none. Ranking the
-# unrated last would bury half the collection under every 1-star record.
-_UNRATED = 3.5
-
-
-@dataclass(frozen=True)
-class Seen:
-    at: datetime
-
 
 @dataclass(frozen=True)
 class Unseen:
@@ -40,6 +26,11 @@ class Unseen:
 
 @dataclass(frozen=True)
 class Undated: ...
+
+
+@dataclass(frozen=True)
+class Seen:
+    at: datetime
 
 
 LastPlayed = Seen | Unseen | Undated
@@ -81,6 +72,41 @@ def rank(
     return sorted(suggestions, key=lambda suggestion: _order(suggestion, seed))
 
 
+def _weights(releases: Sequence[Release]) -> dict[str, float]:
+    counts = Counter(tag for release in releases for tag in _tags(release))
+    total = len(releases)
+    # Inverse document frequency. The +1 keeps a tag every record has above
+    # zero: sharing it is weak evidence, not none.
+    return {tag: math.log(1 + total / count) for tag, count in counts.items()}
+
+
+def _this_hour(
+    releases: Sequence[Release], history: History, now: datetime | None
+) -> dict[str, float]:
+    if now is None:
+        return {}
+    tags_by_release_id = {release.discogs_id: _tags(release) for release in releases}
+    counted: Counter[str] = Counter()
+    plays = 0
+    for release_id, at in history.each_play():
+        if not _near(at.astimezone(now.tzinfo).hour, now.hour):
+            continue
+        plays += 1
+        counted.update(tags_by_release_id.get(release_id, frozenset()))
+    return {tag: count / plays for tag, count in counted.items()} if plays else {}
+
+
+def _near(play_hour: int, hour: int) -> bool:
+    apart = abs(play_hour - hour)
+    return min(apart, 24 - apart) <= _HOUR_WINDOW
+
+
+# Hours either side of now that still count as this time of day: wide enough
+# that a record played at nine speaks for one suggested at seven, narrow
+# enough to say nothing about a Sunday morning.
+_HOUR_WINDOW = 3
+
+
 def _suggestion(
     release: Release,
     history: History,
@@ -103,6 +129,15 @@ def _suggestion(
         and suggested_at > stale_at,
         fits_hour=max((hour_shares.get(tag, 0.0) for tag in tags), default=0.0),
     )
+
+
+def _tags(release: Release) -> frozenset[str]:
+    return frozenset(release.genres) | frozenset(release.styles)
+
+
+def _unwatched(release: Release, history: History) -> Unseen | Undated:
+    known_ats = [at for at in (history.began_at, release.added_at) if at]
+    return Unseen(max(known_ats)) if known_ats else Undated()
 
 
 def _order(suggestion: Suggestion, seed: str) -> tuple[object, ...]:
@@ -128,42 +163,9 @@ def _waited(last_played: LastPlayed) -> tuple[bool, date]:
             return (True, at.date())
 
 
-def _this_hour(
-    releases: Sequence[Release], history: History, now: datetime | None
-) -> dict[str, float]:
-    if now is None:
-        return {}
-    tags_by_release_id = {release.discogs_id: _tags(release) for release in releases}
-    counted: Counter[str] = Counter()
-    plays = 0
-    for release_id, at in history.each_play():
-        if not _near(at.astimezone(now.tzinfo).hour, now.hour):
-            continue
-        plays += 1
-        counted.update(tags_by_release_id.get(release_id, frozenset()))
-    return {tag: count / plays for tag, count in counted.items()} if plays else {}
-
-
-def _near(play_hour: int, hour: int) -> bool:
-    apart = abs(play_hour - hour)
-    return min(apart, 24 - apart) <= _HOUR_WINDOW
-
-
-def _unwatched(release: Release, history: History) -> Unseen | Undated:
-    known_ats = [at for at in (history.began_at, release.added_at) if at]
-    return Unseen(max(known_ats)) if known_ats else Undated()
-
-
-def _tags(release: Release) -> frozenset[str]:
-    return frozenset(release.genres) | frozenset(release.styles)
-
-
-def _weights(releases: Sequence[Release]) -> dict[str, float]:
-    counts = Counter(tag for release in releases for tag in _tags(release))
-    total = len(releases)
-    # Inverse document frequency. The +1 keeps a tag every record has above
-    # zero: sharing it is weak evidence, not none.
-    return {tag: math.log(1 + total / count) for tag, count in counts.items()}
+# Ratings run 1 to 5 and about half the collection has none. Ranking the
+# unrated last would bury half the collection under every 1-star record.
+_UNRATED = 3.5
 
 
 def _shuffle(release: Release, seed: str) -> str:

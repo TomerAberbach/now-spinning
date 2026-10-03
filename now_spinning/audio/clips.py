@@ -12,20 +12,47 @@ from . import Pcm
 from .levels import dbfs
 from .source import AudioSource
 
-_INT16_MIN = -32768
-_INT16_MAX = 32767
-# One LSB, the quietest level int16 represents. Reported instead of negative
-# infinity, which no JSON reader takes.
-_QUIETEST_DBFS = -90.3
+
+@dataclass(frozen=True)
+class ClipMeasurement:
+    """``rms_dbfs`` and ``peak_dbfs`` are of the clip as sent: everything above
+    the filter's cutoff removed and everything below 300 Hz kept, so neither
+    compares with the level trace. ``antialias_loss_db`` and
+    ``above_cutoff_db`` are None where no filter ran."""
+
+    rate: int
+    samples: int
+    channel_imbalance_db: float
+    rms_dbfs: float
+    peak_dbfs: float
+    clamped: int
+    antialias_loss_db: float | None
+    above_cutoff_db: float | None
+
+
+@dataclass(frozen=True)
+class Clip:
+    wav: bytes
+    measurement: ClipMeasurement
+
 
 # Fingerprinting works from low-rate audio, and the clip goes over the network.
 _FINGERPRINT_SAMPLERATE = 8_000
 
-# The cutoff sits under the destination Nyquist to give the filter a transition
-# band, and the taps make that band narrow enough for the stopband to begin
-# before Nyquist.
-_ANTIALIAS_CUTOFF_FRACTION = 0.42
-_ANTIALIAS_TAPS = 301
+
+def build_clip(
+    source: AudioSource,
+    *,
+    seconds: float,
+    target_rate: int = _FINGERPRINT_SAMPLERATE,
+) -> Clip:
+    pcm = source.read_seconds(seconds)
+    mono = downmix_mono(pcm)
+    resampled, shaping = _resample(mono, source.sample_rate, target_rate)
+    return Clip(
+        wav=pcm_to_wav_bytes(resampled, target_rate),
+        measurement=_measure(resampled, target_rate, shaping, _imbalance(pcm)),
+    )
 
 
 def downmix_mono(pcm: NDArray[Any]) -> Pcm:
@@ -33,22 +60,6 @@ def downmix_mono(pcm: NDArray[Any]) -> Pcm:
         return pcm.astype(np.int16)
     mono: NDArray[np.float64] = pcm.astype(np.float64).mean(axis=1)
     return np.round(mono).astype(np.int16)
-
-
-def lowpass(
-    mono: NDArray[Any], sample_rate: int, cutoff_hz: float
-) -> NDArray[np.float64]:
-    taps = np.arange(_ANTIALIAS_TAPS) - (_ANTIALIAS_TAPS - 1) / 2
-    kernel = np.sinc(2 * cutoff_hz / sample_rate * taps) * np.hamming(_ANTIALIAS_TAPS)
-    kernel /= kernel.sum()
-    # Not mode="same": that returns the longer input, so a clip shorter than
-    # the kernel would come back longer than it went in. The cast is for
-    # numpy's stubs, which widen the result to complex.
-    filtered = cast(
-        "NDArray[np.float64]", np.convolve(mono.astype(np.float64), kernel, mode="full")
-    )
-    lead = (_ANTIALIAS_TAPS - 1) // 2
-    return filtered[lead : lead + mono.shape[0]]
 
 
 @dataclass(frozen=True)
@@ -66,9 +77,6 @@ class _Shaping:
 
     filtering: _Filtering | None
     clamped: int
-
-
-_NO_SHAPING = _Shaping(filtering=None, clamped=0)
 
 
 def _resample(pcm: NDArray[Any], src_rate: int, dst_rate: int) -> tuple[Pcm, _Shaping]:
@@ -95,9 +103,31 @@ def _resample(pcm: NDArray[Any], src_rate: int, dst_rate: int) -> tuple[Pcm, _Sh
     return to_int16(resampled), _Shaping(filtering=filtering, clamped=clamped)
 
 
-def to_int16(signal: NDArray[np.float64]) -> Pcm:
-    """A float past the range cast to int16 wraps, flipping a peak's polarity."""
-    return np.round(np.clip(signal, _INT16_MIN, _INT16_MAX)).astype(np.int16)
+_NO_SHAPING = _Shaping(filtering=None, clamped=0)
+
+
+def lowpass(
+    mono: NDArray[Any], sample_rate: int, cutoff_hz: float
+) -> NDArray[np.float64]:
+    taps = np.arange(_ANTIALIAS_TAPS) - (_ANTIALIAS_TAPS - 1) / 2
+    kernel = np.sinc(2 * cutoff_hz / sample_rate * taps) * np.hamming(_ANTIALIAS_TAPS)
+    kernel /= kernel.sum()
+    # Not mode="same": that returns the longer input, so a clip shorter than
+    # the kernel would come back longer than it went in. The cast is for
+    # numpy's stubs, which widen the result to complex.
+    filtered = cast(
+        "NDArray[np.float64]", np.convolve(mono.astype(np.float64), kernel, mode="full")
+    )
+    lead = (_ANTIALIAS_TAPS - 1) // 2
+    return filtered[lead : lead + mono.shape[0]]
+
+
+_ANTIALIAS_TAPS = 301
+
+# The cutoff sits under the destination Nyquist to give the filter a transition
+# band, and the taps make that band narrow enough for the stopband to begin
+# before Nyquist.
+_ANTIALIAS_CUTOFF_FRACTION = 0.42
 
 
 def _filtering(
@@ -113,14 +143,13 @@ def _filtering(
     )
 
 
-def _rms_dbfs(signal: NDArray[np.float64]) -> float:
-    if signal.size == 0:
-        return _QUIETEST_DBFS
-    return _dbfs(float(np.sqrt(np.mean(signal**2))))
+def to_int16(signal: NDArray[np.float64]) -> Pcm:
+    """A float past the range cast to int16 wraps, flipping a peak's polarity."""
+    return np.round(np.clip(signal, _INT16_MIN, _INT16_MAX)).astype(np.int16)
 
 
-def _dbfs(amplitude: float) -> float:
-    return max(_QUIETEST_DBFS, dbfs(amplitude))
+_INT16_MIN = -32768
+_INT16_MAX = 32767
 
 
 def pcm_to_wav_bytes(mono: Pcm, sample_rate: int) -> bytes:
@@ -131,53 +160,6 @@ def pcm_to_wav_bytes(mono: Pcm, sample_rate: int) -> bytes:
         wav.setframerate(sample_rate)
         wav.writeframes(mono.astype("<i2").tobytes())
     return buffer.getvalue()
-
-
-@dataclass(frozen=True)
-class ClipMeasurement:
-    """``rms_dbfs`` and ``peak_dbfs`` are of the clip as sent: everything above
-    the filter's cutoff removed and everything below 300 Hz kept, so neither
-    compares with the level trace. ``antialias_loss_db`` and
-    ``above_cutoff_db`` are None where no filter ran."""
-
-    rate: int
-    samples: int
-    channel_imbalance_db: float
-    rms_dbfs: float
-    peak_dbfs: float
-    clamped: int
-    antialias_loss_db: float | None
-    above_cutoff_db: float | None
-
-
-@dataclass(frozen=True)
-class Clip:
-    wav: bytes
-    measurement: ClipMeasurement
-
-
-def build_clip(
-    source: AudioSource,
-    *,
-    seconds: float,
-    target_rate: int = _FINGERPRINT_SAMPLERATE,
-) -> Clip:
-    pcm = source.read_seconds(seconds)
-    mono = downmix_mono(pcm)
-    resampled, shaping = _resample(mono, source.sample_rate, target_rate)
-    return Clip(
-        wav=pcm_to_wav_bytes(resampled, target_rate),
-        measurement=_measure(resampled, target_rate, shaping, _imbalance(pcm)),
-    )
-
-
-def _imbalance(pcm: NDArray[Any]) -> float:
-    if pcm.ndim == 1 or pcm.shape[1] < 2:
-        return 0.0
-    levels = [
-        _rms_dbfs(pcm[:, channel].astype(np.float64)) for channel in range(pcm.shape[1])
-    ]
-    return _tenths(max(levels) - min(levels))
 
 
 def _measure(
@@ -201,6 +183,30 @@ def _measure(
             else _tenths(shaping.filtering.above_cutoff_db)
         ),
     )
+
+
+def _imbalance(pcm: NDArray[Any]) -> float:
+    if pcm.ndim == 1 or pcm.shape[1] < 2:
+        return 0.0
+    levels = [
+        _rms_dbfs(pcm[:, channel].astype(np.float64)) for channel in range(pcm.shape[1])
+    ]
+    return _tenths(max(levels) - min(levels))
+
+
+def _rms_dbfs(signal: NDArray[np.float64]) -> float:
+    if signal.size == 0:
+        return _QUIETEST_DBFS
+    return _dbfs(float(np.sqrt(np.mean(signal**2))))
+
+
+def _dbfs(amplitude: float) -> float:
+    return max(_QUIETEST_DBFS, dbfs(amplitude))
+
+
+# One LSB, the quietest level int16 represents. Reported instead of negative
+# infinity, which no JSON reader takes.
+_QUIETEST_DBFS = -90.3
 
 
 def _tenths(value: float) -> float:

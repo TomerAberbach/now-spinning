@@ -9,18 +9,6 @@ from typing import Any
 from .entries import Entry, Unknown, parse
 
 
-def read(path: str | Path) -> Iterator[dict[str, Any]]:
-    with Path(path).open(encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                yield json.loads(line)
-            except json.JSONDecodeError:
-                continue
-
-
 def of_kind(path: str | Path, *kinds: str) -> list[dict[str, Any]]:
     wanted = set(kinds)
     return [raw for raw in read(path) if raw.get("kind") in wanted]
@@ -41,6 +29,18 @@ class Line:
 
 def lines(path: str | Path) -> Iterator[Line]:
     return parsed(read(path))
+
+
+def read(path: str | Path) -> Iterator[dict[str, Any]]:
+    with Path(path).open(encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError:
+                continue
 
 
 def parsed(raws: Iterable[dict[str, Any]]) -> Iterator[Line]:

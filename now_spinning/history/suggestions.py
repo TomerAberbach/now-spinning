@@ -7,8 +7,6 @@ from typing import Any
 from ..collection.release import Release
 from .files import SCHEMA, append, release_field, stamp
 
-KIND = "suggestion"
-
 
 def write(
     directory: Path,
@@ -28,6 +26,9 @@ def write(
         },
         at=at,
     )
+
+
+KIND = "suggestion"
 
 
 def _named(release: Release | None) -> dict[str, Any] | None:

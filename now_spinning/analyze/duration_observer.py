@@ -9,48 +9,6 @@ from ..collection.release import TrackRef
 from ..journal import entries
 from .playhead import NowPlaying
 
-# Play offsets are noisy by seconds. A re-seed moving the anchor further
-# than this is a capped or wrong-edit offset.
-_ANCHOR_DRIFT_S = 10.0
-# The lengths a side's track falls in. Outside them the span measured
-# something else.
-_MIN_PLAUSIBLE_TRACK_S = 30.0
-_MAX_PLAUSIBLE_TRACK_S = 40.0 * 60.0
-
-
-class SpanDiscardReason(StrEnum):
-    UNANCHORED = "unanchored"
-    ANCHOR_BEFORE_QUIET = "anchor_before_quiet"
-    NOT_THE_NEXT_TRACK = "not_the_next_track"
-    IMPLAUSIBLE = "implausible"
-    NO_BOUNDARY = "no_boundary"
-    LAST_OF_SIDE = "last_of_side"
-
-
-@dataclass
-class _TrackSpan:
-    track_ref: TrackRef
-    position: str
-    started_at: float
-    anchored_by_fingerprint: bool
-    published_ms: int | None
-    # A side's last track ends in the run-out, whose anchors under-measure
-    # a fade, so its span is never observed however it closes.
-    last_of_side: bool
-    # When the track before this one went quiet. An anchor well before it
-    # is contradicted by the level trace, which shows that track still
-    # playing, so it is another edit's offset and pins nothing.
-    quiet_before_at: float | None
-
-    @property
-    def plausible_range_ms(self) -> tuple[int, int]:
-        floor = _MIN_PLAUSIBLE_TRACK_S * 1000
-        if self.published_ms is not None:
-            # A 22-second intro measured at 22 seconds is the track. The
-            # floor is for a track nothing vouches for.
-            floor = min(floor, self.published_ms / 2)
-        return int(floor), int(_MAX_PLAUSIBLE_TRACK_S * 1000)
-
 
 class DurationObserver:
     def __init__(self, collection: Collection):
@@ -129,15 +87,60 @@ class DurationObserver:
             _discarded(span, SpanDiscardReason.NO_BOUNDARY)
 
 
+@dataclass
+class _TrackSpan:
+    track_ref: TrackRef
+    position: str
+    started_at: float
+    anchored_by_fingerprint: bool
+    published_ms: int | None
+    # A side's last track ends in the run-out, whose anchors under-measure
+    # a fade, so its span is never observed however it closes.
+    last_of_side: bool
+    # When the track before this one went quiet. An anchor well before it
+    # is contradicted by the level trace, which shows that track still
+    # playing, so it is another edit's offset and pins nothing.
+    quiet_before_at: float | None
+
+    @property
+    def plausible_range_ms(self) -> tuple[int, int]:
+        floor = _MIN_PLAUSIBLE_TRACK_S * 1000
+        if self.published_ms is not None:
+            # A 22-second intro measured at 22 seconds is the track. The
+            # floor is for a track nothing vouches for.
+            floor = min(floor, self.published_ms / 2)
+        return int(floor), int(_MAX_PLAUSIBLE_TRACK_S * 1000)
+
+
+# The lengths a side's track falls in. Outside them the span measured
+# something else.
+_MIN_PLAUSIBLE_TRACK_S = 30.0
+_MAX_PLAUSIBLE_TRACK_S = 40.0 * 60.0
+
+
 def _before_quiet(anchor: float, quiet_at: float | None) -> bool:
     """Whether ``anchor`` falls before the quiet by more than an offset's
     noise: the track before was still playing then."""
     return quiet_at is not None and anchor < quiet_at - _ANCHOR_DRIFT_S
 
 
+# Play offsets are noisy by seconds. A re-seed moving the anchor further
+# than this is a capped or wrong-edit offset.
+_ANCHOR_DRIFT_S = 10.0
+
+
 def _last_of_side(now_playing: NowPlaying) -> bool:
     next_track = now_playing.release.track_after(now_playing.track)
     return next_track is None or next_track.side != now_playing.track.side
+
+
+class SpanDiscardReason(StrEnum):
+    UNANCHORED = "unanchored"
+    ANCHOR_BEFORE_QUIET = "anchor_before_quiet"
+    NOT_THE_NEXT_TRACK = "not_the_next_track"
+    IMPLAUSIBLE = "implausible"
+    NO_BOUNDARY = "no_boundary"
+    LAST_OF_SIDE = "last_of_side"
 
 
 def _discarded(

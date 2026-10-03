@@ -70,12 +70,12 @@ class Offloaded(Generic[_Value]):
             return
         self._task.cancel()
 
-    async def wait(self) -> None:
-        await asyncio.gather(self._task, return_exceptions=True)
-
     def _journal_error(self) -> None:
         if not self._task.done() or self._task.cancelled():
             return
         error = self._task.exception()
         if error is not None:
             journal.write(entries.WorkFailed.of(error, work=self._label))
+
+    async def wait(self) -> None:
+        await asyncio.gather(self._task, return_exceptions=True)

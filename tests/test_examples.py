@@ -88,10 +88,14 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
     assert identification.play_offset_ms == 12_000
 
 
-BLOCK_MS = 100
-QUIET_DBFS = -85.0
-MUSIC_DBFS = -30.0
-IDENTIFY_LATENCY_S = 4.0  # a Pi's upload and the lookup, as long as a gap runs
+async def test_a_gap_under_an_identify_is_still_seen() -> None:
+    loaded_example = _side_with_its_gap_under_the_identify()
+
+    prompt = await simulate(loaded_example)
+    slow = await simulate(loaded_example, identify_latency_s=IDENTIFY_LATENCY_S)
+
+    assert _boundary(prompt) == [("track_ended", None), ("track_identified", "A2")]
+    assert _boundary(slow) == _boundary(prompt)
 
 
 def _side_with_its_gap_under_the_identify() -> Example:
@@ -127,6 +131,12 @@ def _side_with_its_gap_under_the_identify() -> Example:
     )
 
 
+BLOCK_MS = 100
+QUIET_DBFS = -85.0
+MUSIC_DBFS = -30.0
+IDENTIFY_LATENCY_S = 4.0  # a Pi's upload and the lookup, as long as a gap runs
+
+
 def _boundary(result: dict[str, Any]) -> list[tuple[str, str | None]]:
     return [
         (event["event"], event.get("track"))
@@ -134,16 +144,6 @@ def _boundary(result: dict[str, Any]) -> list[tuple[str, str | None]]:
         if (event["event"] == "track_ended" and not event.get("side_ended"))
         or event.get("track") == "A2"
     ]
-
-
-async def test_a_gap_under_an_identify_is_still_seen() -> None:
-    loaded_example = _side_with_its_gap_under_the_identify()
-
-    prompt = await simulate(loaded_example)
-    slow = await simulate(loaded_example, identify_latency_s=IDENTIFY_LATENCY_S)
-
-    assert _boundary(prompt) == [("track_ended", None), ("track_identified", "A2")]
-    assert _boundary(slow) == _boundary(prompt)
 
 
 async def test_scripted_identify_failures_are_survived_by_retries() -> None:

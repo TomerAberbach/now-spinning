@@ -8,11 +8,6 @@ from now_spinning.journal import entries
 from now_spinning.journal.reader import Line, Span, lines, trace
 
 
-def a_file(path: Path, *raws: dict[str, Any]) -> Path:
-    path.write_text("\n".join(json.dumps(raw) for raw in raws) + "\n")
-    return path
-
-
 def test_lines_are_parsed_with_their_coordinates(tmp_path: Path) -> None:
     path = a_file(
         tmp_path / "s.jsonl",
@@ -109,3 +104,8 @@ def test_a_dropped_qualifier_flag_reads_as_the_title_form(tmp_path: Path) -> Non
             title_form="unqualified",
         )
     ]
+
+
+def a_file(path: Path, *raws: dict[str, Any]) -> Path:
+    path.write_text("\n".join(json.dumps(raw) for raw in raws) + "\n")
+    return path

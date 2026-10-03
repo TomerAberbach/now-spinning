@@ -18,13 +18,6 @@ def as_array(value: Any) -> list[Any]:
     return cast("list[Any]", value) if isinstance(value, list) else []
 
 
-def read_json(path: Path) -> object | None:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-
-
 def moment(value: Any) -> datetime | None:
     """The ISO 8601 moment ``value`` holds, or None where it holds none."""
     if not isinstance(value, str):
@@ -33,10 +26,6 @@ def moment(value: Any) -> datetime | None:
         return datetime.fromisoformat(value)
     except ValueError:
         return None
-
-
-def write_json(path: Path, payload: object) -> None:
-    replace_durably(path, json.dumps(payload, indent=2))
 
 
 class CacheFile:
@@ -61,6 +50,17 @@ class CacheFile:
         if self._unwritable:
             journal.write(entries.CacheWritable(path=str(self.path)))
             self._unwritable = False
+
+
+def read_json(path: Path) -> object | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def write_json(path: Path, payload: object) -> None:
+    replace_durably(path, json.dumps(payload, indent=2))
 
 
 def replace_durably(path: Path, text: str) -> None:

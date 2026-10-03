@@ -64,11 +64,6 @@ def shared_title(context: FactContext) -> str | None:
     return f'"{track.title}" is also on {possessive(release.artist)} "{release.title}"'
 
 
-_WRITING = frozenset(
-    {"Written-By", "Songwriter", "Words By", "Music By", "Composed By"}
-)
-
-
 def one_writer(context: FactContext) -> str | None:
     wrote: set[str] | None = None
     for track in context.played:
@@ -108,6 +103,11 @@ def side_scoped_player(context: FactContext) -> str | None:
         return None
     only_here = sorted(names_here - elsewhere_names)
     return f"{only_here[0]} played on that side alone" if only_here else None
+
+
+_WRITING = frozenset(
+    {"Written-By", "Songwriter", "Words By", "Music By", "Composed By"}
+)
 
 
 def uncredited(context: FactContext) -> str | None:

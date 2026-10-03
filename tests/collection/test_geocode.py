@@ -1,9 +1,6 @@
 from now_spinning.collection.geocode import address_queries
 from now_spinning.http import USER_AGENT, open_client
 
-URP = "[Since 2017]\n453 Allied Drive\nNashville, TN 37211\nUSA\n+1 (615) 259-9396"
-MPO = "MPO International\n6228 Boulevard de l'Europe\n53700 Villaines-la-Juhel\nFrance"
-
 
 def test_a_note_and_a_phone_number_are_not_part_of_an_address() -> None:
     assert address_queries(URP)[0] == "453 Allied Drive, Nashville, TN 37211, USA"
@@ -15,12 +12,18 @@ def test_the_line_naming_the_company_is_not_part_of_where_it_is() -> None:
     )
 
 
+MPO = "MPO International\n6228 Boulevard de l'Europe\n53700 Villaines-la-Juhel\nFrance"
+
+
 def test_a_broader_query_follows_the_precise_one() -> None:
     assert address_queries(URP) == [
         "453 Allied Drive, Nashville, TN 37211, USA",
         "Nashville, TN 37211, USA",
         "USA",
     ]
+
+
+URP = "[Since 2017]\n453 Allied Drive\nNashville, TN 37211\nUSA\n+1 (615) 259-9396"
 
 
 def test_several_lines_naming_the_company_are_not_where_it_is() -> None:

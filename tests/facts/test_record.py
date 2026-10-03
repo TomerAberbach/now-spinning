@@ -11,11 +11,6 @@ from now_spinning.facts.record import (
 )
 from tests.facts.releases import release
 
-URP = Company(discogs_id=7, name="United Record Pressing", role="Pressed By")
-GZ = Company(discogs_id=8, name="GZ Media", role="Pressed By")
-SOUND_CITY = Company(discogs_id=9, name="Sound City", role="Recorded At")
-THE_BUNKER = Company(discogs_id=10, name="The Bunker", role="Recorded At")
-
 
 def test_a_reissue_names_both_years() -> None:
     this_release = release(year=2023, original_year=1956)
@@ -87,6 +82,12 @@ def test_a_studio_shared_with_one_record_counts_though_others_were_used() -> Non
     assert text == 'Recorded where Couch\'s "Gravy" was'
 
 
+URP = Company(discogs_id=7, name="United Record Pressing", role="Pressed By")
+GZ = Company(discogs_id=8, name="GZ Media", role="Pressed By")
+SOUND_CITY = Company(discogs_id=9, name="Sound City", role="Recorded At")
+THE_BUNKER = Company(discogs_id=10, name="The Bunker", role="Recorded At")
+
+
 def test_a_record_sharing_a_plant_with_nothing_here_says_nothing() -> None:
     this_release = release(1, companies=[URP])
     other_release = release(2, companies=[GZ])
@@ -97,11 +98,6 @@ def test_a_record_sharing_a_plant_with_nothing_here_says_nothing() -> None:
     )
 
 
-HAARLEM = Place(latitude=52.3874, longitude=4.6462)
-AMSTERDAM = Place(latitude=52.3676, longitude=4.9041)
-RECORD_INDUSTRY = Company(discogs_id=11, name="Record Industry", role="Pressed By")
-
-
 def test_a_plant_that_has_been_placed_is_named_with_the_distance() -> None:
     this_release = release(companies=[RECORD_INDUSTRY])
 
@@ -110,6 +106,9 @@ def test_a_plant_that_has_been_placed_is_named_with_the_distance() -> None:
     )
 
     assert text == "Pressed at Record Industry, 11 miles from here"
+
+
+HAARLEM = Place(latitude=52.3874, longitude=4.6462)
 
 
 def test_a_plant_with_nowhere_to_measure_from_names_no_distance() -> None:
@@ -128,3 +127,7 @@ def test_a_plant_nothing_could_place_names_no_distance() -> None:
 
     assert plant_distance(context) is None
     assert plant(context) == "Pressed at Record Industry"
+
+
+AMSTERDAM = Place(latitude=52.3676, longitude=4.9041)
+RECORD_INDUSTRY = Company(discogs_id=11, name="Record Industry", role="Pressed By")

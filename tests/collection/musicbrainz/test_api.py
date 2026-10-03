@@ -16,14 +16,6 @@ from tests.collection.musicbrainz.fakes import (
 )
 
 
-def _source(
-    transport: httpx2.MockTransport, rate_limit: RateLimit = NO_THROTTLE
-) -> MusicBrainzSource:
-    return MusicBrainzSource(
-        MusicBrainzConfig(), transport=transport, rate_limit=rate_limit
-    )
-
-
 async def test_every_request_names_the_caller_and_asks_for_json() -> None:
     musicbrainz = FakeMusicBrainz(works=[work_document("w1", "Money")])
 
@@ -146,3 +138,11 @@ async def test_a_release_is_searched_for_by_title_and_a_credit_then_fetched() ->
         ("Nausicaä", 600_000)
     ]
     assert musicbrainz.paths == ["/ws/2/release", "/ws/2/release/r1"]
+
+
+def _source(
+    transport: httpx2.MockTransport, rate_limit: RateLimit = NO_THROTTLE
+) -> MusicBrainzSource:
+    return MusicBrainzSource(
+        MusicBrainzConfig(), transport=transport, rate_limit=rate_limit
+    )

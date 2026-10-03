@@ -7,24 +7,6 @@ from typing import Any, Self
 import numpy as np
 from numpy.typing import NDArray
 
-FULL_SCALE = 32768.0
-SILENCE_FLOOR_DBFS = -120.0
-
-# The low edge clears rumble and warp, the high edge the hiss and clicks of a
-# silent groove.
-MUSIC_BAND_HZ = (300.0, 5000.0)
-
-
-@lru_cache(maxsize=8)
-def _spectrum_constants(
-    size: int, sample_rate: int, band: tuple[float, float]
-) -> tuple[NDArray[np.float64], NDArray[np.bool_], float]:
-    """Cached, so the arrays are shared. Don't write to them."""
-    window = np.hanning(size)
-    freqs = np.fft.rfftfreq(size, 1.0 / sample_rate)
-    low, high = band
-    return window, (freqs >= low) & (freqs < high), float(np.dot(window, window))
-
 
 def dbfs(amplitude: float) -> float:
     """A linear amplitude against int16 full scale, floored at the silence
@@ -32,6 +14,11 @@ def dbfs(amplitude: float) -> float:
     if amplitude <= 0:
         return SILENCE_FLOOR_DBFS
     return max(SILENCE_FLOOR_DBFS, 20.0 * float(np.log10(amplitude / FULL_SCALE)))
+
+
+# The low edge clears rumble and warp, the high edge the hiss and clicks of a
+# silent groove.
+MUSIC_BAND_HZ = (300.0, 5000.0)
 
 
 def band_rms_dbfs(
@@ -62,6 +49,23 @@ def band_rms_dbfs(
     if power <= 0.0:
         return SILENCE_FLOOR_DBFS
     return max(SILENCE_FLOOR_DBFS, 10.0 * np.log10(power))
+
+
+FULL_SCALE = 32768.0
+
+
+@lru_cache(maxsize=8)
+def _spectrum_constants(
+    size: int, sample_rate: int, band: tuple[float, float]
+) -> tuple[NDArray[np.float64], NDArray[np.bool_], float]:
+    """Cached, so the arrays are shared. Don't write to them."""
+    window = np.hanning(size)
+    freqs = np.fft.rfftfreq(size, 1.0 / sample_rate)
+    low, high = band
+    return window, (freqs >= low) & (freqs < high), float(np.dot(window, window))
+
+
+SILENCE_FLOOR_DBFS = -120.0
 
 
 @dataclass

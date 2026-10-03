@@ -33,13 +33,13 @@ class AudioSource(ABC):
     @abstractmethod
     def stop(self) -> None: ...
 
+    def read_seconds(self, seconds: float) -> Pcm:
+        return self.read_latest(frames_for(seconds, self.sample_rate))
+
     @abstractmethod
     def read_latest(self, frames: int) -> Pcm:
         """The most recent ``frames``, channels last, oldest first."""
         ...
-
-    def read_seconds(self, seconds: float) -> Pcm:
-        return self.read_latest(frames_for(seconds, self.sample_rate))
 
 
 class RingBuffer:

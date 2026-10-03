@@ -29,10 +29,6 @@ def release_id_of(line: dict[str, Any]) -> int | None:
     return discogs_id if isinstance(discogs_id, int) else None
 
 
-def path_for(directory: Path, at: datetime) -> Path:
-    return directory / f"{at.strftime('%Y-%m')}.jsonl"
-
-
 def append(directory: Path, line: dict[str, Any], *, at: datetime) -> Path:
     path = path_for(directory, at)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -46,6 +42,10 @@ def append(directory: Path, line: dict[str, Any], *, at: datetime) -> Path:
         # can leave the month's file without a name.
         fsync_directory(path.parent)
     return path
+
+
+def path_for(directory: Path, at: datetime) -> Path:
+    return directory / f"{at.strftime('%Y-%m')}.jsonl"
 
 
 def replace_line(path: Path, old: str, new: str) -> bool:

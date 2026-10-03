@@ -30,32 +30,6 @@ def test_parse_side_missing() -> None:
     assert parse_side("") == ""
 
 
-def _release_with_every_field() -> Release:
-    return Release(
-        discogs_id=123456,
-        title="The Dark Side of the Moon",
-        artist="Pink Floyd",
-        tracks=(
-            Track(
-                position="A1",
-                title="Speak to Me",
-                duration_ms=67000,
-                artists=("Nick Mason",),
-                credits=(Credit(name="Nick Mason", role="Tape", uncredited=True),),
-            ),
-            Track(position="B1", title="Money", duration_ms=382000),
-        ),
-        cover_image="https://example.invalid/cover.jpg",
-        genres=("Rock",),
-        styles=("Prog Rock",),
-        date_added="2025-12-31T17:54:39+00:00",
-        rating=5,
-        year=2016,
-        original_year=1973,
-        companies=(Company(discogs_id=7, name="EMI", role="Pressed By"),),
-    )
-
-
 def test_the_cache_codec_round_trips_every_field() -> None:
     release = _release_with_every_field()
     cached = as_cached(release)
@@ -95,6 +69,14 @@ def test_the_journal_codec_round_trips_what_a_journal_records() -> None:
     )
 
 
+def test_the_cache_document_is_written_as_it_always_was() -> None:
+    assert json.dumps(as_cached(_release_with_every_field())) == json.dumps(CACHED)
+
+
+def test_the_cache_document_on_disk_reads_and_rewrites_the_same() -> None:
+    assert as_cached(from_cached(json.loads(json.dumps(CACHED)))) == CACHED
+
+
 # Both documents as they were first written, key order included, so a cache
 # or a journal already on disk still reads and re-serializes the same.
 CACHED: dict[str, Any] = {
@@ -131,6 +113,22 @@ CACHED: dict[str, Any] = {
     "companies": [{"discogs_id": 7, "name": "EMI", "role": "Pressed By"}],
 }
 
+
+def test_the_journal_entry_is_written_as_it_always_was() -> None:
+    entry = CollectionRelease(**as_entry(_release_with_every_field()))
+
+    assert json.dumps(asdict(entry)) == json.dumps(ENTRY)
+    assert entry.genres == ("Rock",)
+
+
+def test_the_journal_entry_on_disk_reads_and_rewrites_the_same() -> None:
+    read = release_of(CollectionRelease(**json.loads(json.dumps(ENTRY))))
+
+    rewritten = asdict(CollectionRelease(**as_entry(read)))
+
+    assert json.dumps(rewritten) == json.dumps(ENTRY)
+
+
 ENTRY: dict[str, Any] = {
     "discogs_id": 123456,
     "artist": "Pink Floyd",
@@ -159,29 +157,6 @@ ENTRY: dict[str, Any] = {
     "date_added": "2025-12-31T17:54:39+00:00",
     "rating": 5,
 }
-
-
-def test_the_cache_document_is_written_as_it_always_was() -> None:
-    assert json.dumps(as_cached(_release_with_every_field())) == json.dumps(CACHED)
-
-
-def test_the_cache_document_on_disk_reads_and_rewrites_the_same() -> None:
-    assert as_cached(from_cached(json.loads(json.dumps(CACHED)))) == CACHED
-
-
-def test_the_journal_entry_is_written_as_it_always_was() -> None:
-    entry = CollectionRelease(**as_entry(_release_with_every_field()))
-
-    assert json.dumps(asdict(entry)) == json.dumps(ENTRY)
-    assert entry.genres == ("Rock",)
-
-
-def test_the_journal_entry_on_disk_reads_and_rewrites_the_same() -> None:
-    read = release_of(CollectionRelease(**json.loads(json.dumps(ENTRY))))
-
-    rewritten = asdict(CollectionRelease(**as_entry(read)))
-
-    assert json.dumps(rewritten) == json.dumps(ENTRY)
 
 
 def test_a_release_read_from_a_journal_has_only_what_the_journal_holds() -> None:
@@ -225,3 +200,29 @@ def test_the_journal_codec_marks_a_learned_duration() -> None:
     assert "duration_learned" not in entry["tracklist"][1]
     assert read.tracks[0].duration_learned
     assert not read.tracks[1].duration_learned
+
+
+def _release_with_every_field() -> Release:
+    return Release(
+        discogs_id=123456,
+        title="The Dark Side of the Moon",
+        artist="Pink Floyd",
+        tracks=(
+            Track(
+                position="A1",
+                title="Speak to Me",
+                duration_ms=67000,
+                artists=("Nick Mason",),
+                credits=(Credit(name="Nick Mason", role="Tape", uncredited=True),),
+            ),
+            Track(position="B1", title="Money", duration_ms=382000),
+        ),
+        cover_image="https://example.invalid/cover.jpg",
+        genres=("Rock",),
+        styles=("Prog Rock",),
+        date_added="2025-12-31T17:54:39+00:00",
+        rating=5,
+        year=2016,
+        original_year=1973,
+        companies=(Company(discogs_id=7, name="EMI", role="Pressed By"),),
+    )

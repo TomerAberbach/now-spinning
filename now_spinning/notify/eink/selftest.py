@@ -12,16 +12,6 @@ if TYPE_CHECKING:
 
     from PIL.Image import Image
 
-_SELFTEST_CARD_SCREEN = CardScreen(
-    title="If you can read this, the panel works",
-    artist="Now Spinning",
-    album="Panel self-test",
-    side="A",
-    number="1",
-    progress=TrackProgress(90_000, 240_000),
-    next_track="Set [eink] driver to match your panel",
-)
-
 
 def selftest(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
@@ -58,25 +48,6 @@ def selftest(argv: list[str] | None = None) -> int:
         print("Drew a test frame — check the panel.")
     print("It stays up until something else draws; --clear blanks it.")
     return 0
-
-
-def _ramp(width: int, height: int) -> Image:
-    from PIL import Image, ImageDraw, ImageFont
-
-    image = Image.new("L", (width, height), 255)
-    draw = ImageDraw.Draw(image)
-    font = ImageFont.load_default(size=round(height * 0.06))
-    step = width // len(GRAY_LEVELS)
-    for i, level in enumerate(reversed(GRAY_LEVELS)):
-        draw.rectangle([i * step, 0, (i + 1) * step, height], fill=level)
-        draw.text(
-            ((i + 0.5) * step, height * 0.5),
-            str(i),
-            font=font,
-            fill=0 if level >= MID_GRAY else 255,
-            anchor="mm",
-        )
-    return image
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -122,7 +93,37 @@ def _eink_config(path: str, driver: str | None) -> EinkConfig | None:
     return config
 
 
+def _ramp(width: int, height: int) -> Image:
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("L", (width, height), 255)
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=round(height * 0.06))
+    step = width // len(GRAY_LEVELS)
+    for i, level in enumerate(reversed(GRAY_LEVELS)):
+        draw.rectangle([i * step, 0, (i + 1) * step, height], fill=level)
+        draw.text(
+            ((i + 0.5) * step, height * 0.5),
+            str(i),
+            font=font,
+            fill=0 if level >= MID_GRAY else 255,
+            anchor="mm",
+        )
+    return image
+
+
 def _test_frame(config: EinkConfig, width: int, height: int) -> Image:
     return (
         FrameRenderer(width, height, config=config).frame(_SELFTEST_CARD_SCREEN).image
     )
+
+
+_SELFTEST_CARD_SCREEN = CardScreen(
+    title="If you can read this, the panel works",
+    artist="Now Spinning",
+    album="Panel self-test",
+    side="A",
+    number="1",
+    progress=TrackProgress(90_000, 240_000),
+    next_track="Set [eink] driver to match your panel",
+)

@@ -7,6 +7,18 @@ from collections.abc import Mapping, Sequence
 
 from now_spinning.collection.release import Company, Credit, Release, Track
 
+
+def filler(count: int, *, seconds: int = 120) -> list[Release]:
+    return [
+        release(
+            1000 + n,  # above any id a test names, so padding never collides
+            artist=f"Filler {n}",
+            tracks=[("A1", f"Filler track {n}", seconds)],
+        )
+        for n in range(count)
+    ]
+
+
 TrackSpec = tuple[str, str, int | None]
 
 
@@ -46,14 +58,3 @@ def release(
         styles=tuple(styles),
         date_added=added,
     )
-
-
-def filler(count: int, *, seconds: int = 120) -> list[Release]:
-    return [
-        release(
-            1000 + n,  # above any id a test names, so padding never collides
-            artist=f"Filler {n}",
-            tracks=[("A1", f"Filler track {n}", seconds)],
-        )
-        for n in range(count)
-    ]

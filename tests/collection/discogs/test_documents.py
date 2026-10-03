@@ -240,11 +240,6 @@ def release_with_credits(extraartists: list[dict[str, Any]]) -> Release:
     )
 
 
-def release_with_tracklist(tracklist: list[dict[str, Any]]) -> Release:
-    document = release_document(1, "AlbumSession") | {"tracklist": tracklist}
-    return normalize_release(document, listing_entry(1), None)
-
-
 @pytest.mark.parametrize(
     ("duration", "duration_ms"),
     [
@@ -332,3 +327,8 @@ def test_an_index_track_with_a_position_and_no_movements_is_a_track() -> None:
     assert [(track.position, track.title) for track in release.tracks] == [
         ("A1", "Suite")
     ]
+
+
+def release_with_tracklist(tracklist: list[dict[str, Any]]) -> Release:
+    document = release_document(1, "AlbumSession") | {"tracklist": tracklist}
+    return normalize_release(document, listing_entry(1), None)

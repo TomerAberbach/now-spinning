@@ -10,27 +10,6 @@ from now_spinning.process import Process, StopRequest
 from tests import fakes
 
 
-class SlowToStartSource(fakes.FakeSource):
-    """Starts as slowly as a panel opening, and runs out after one block."""
-
-    def __init__(self, *, start_s: float):
-        self._start_s = start_s
-        self._reads = 0
-
-    def start(self) -> None:
-        time.sleep(self._start_s)
-
-    @property
-    def finished(self) -> bool:
-        self._reads += 1
-        return self._reads > 1
-
-
-def a_process(source: fakes.FakeSource) -> Process:
-    album_session = fakes.album_session(audio_source=source).album_session
-    return Process(source, album_session, block_ms=Config().audio.block_ms)
-
-
 async def test_stalled_source_aborts_the_loop_instead_of_reading_stale_audio() -> None:
     source = fakes.SilentSource(stalled=True)
     process = a_process(source)
@@ -84,6 +63,22 @@ async def test_a_slow_first_step_is_not_the_loop_falling_behind(
     assert caplog.messages == []
 
 
+class SlowToStartSource(fakes.FakeSource):
+    """Starts as slowly as a panel opening, and runs out after one block."""
+
+    def __init__(self, *, start_s: float):
+        self._start_s = start_s
+        self._reads = 0
+
+    def start(self) -> None:
+        time.sleep(self._start_s)
+
+    @property
+    def finished(self) -> bool:
+        self._reads += 1
+        return self._reads > 1
+
+
 async def test_a_stop_request_cancels_the_startup_work_it_arrives_during() -> None:
     stop_request = StopRequest()
     cancelled = asyncio.Event()
@@ -123,3 +118,8 @@ async def test_a_stop_requested_before_the_process_exists_reaches_it() -> None:
     await process.run()
 
     assert source.stopped
+
+
+def a_process(source: fakes.FakeSource) -> Process:
+    album_session = fakes.album_session(audio_source=source).album_session
+    return Process(source, album_session, block_ms=Config().audio.block_ms)

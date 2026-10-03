@@ -34,13 +34,6 @@ class StampedTransition:
     record_ended: bool
 
 
-@dataclass(frozen=True)
-class _Told:
-    release_id: int
-    side: str
-    settled: bool
-
-
 class PlaybackReporter:
     def __init__(
         self,
@@ -58,15 +51,6 @@ class PlaybackReporter:
         # ending is of is remembered here rather than asked for then.
         self._told: _Told | None = None
         self._side_closed: _Told | None = None
-
-    def stamp(self, transition: TurntableTransition, now: float) -> StampedTransition:
-        return StampedTransition(
-            transition=transition,
-            now=now,
-            occurred_at=self._wall_clock(),
-            side_ended=self._playhead.at_end_of_side(now=now),
-            record_ended=self._playhead.at_end_of_record(now=now),
-        )
 
     async def report(self, transition: TurntableTransition, now: float) -> None:
         await self.emit(self.stamp(transition, now))
@@ -95,22 +79,15 @@ class PlaybackReporter:
                     occurred_at, record_ended=stamped.record_ended
                 )
 
-    async def report_now_playing(self, now: float, *, corrects: bool = False) -> None:
-        await self._now_playing_at(self._wall_clock(), now, corrects=corrects)
-
-    async def _now_playing_at(
-        self, occurred_at: datetime, now: float, *, corrects: bool = False
+    async def _report_track_ended(
+        self, occurred_at: datetime, *, side_ended: bool
     ) -> None:
-        snapshot = self._playhead.current_snapshot(now=now)
-        if snapshot is None:
+        if not self._track_open:
             return
-        self._told = _Told(
-            snapshot.release.discogs_id, snapshot.track.side, snapshot.settled
-        )
+        self._track_open = False
+        self._side_closed = self._told if side_ended else None
         await self._event_outlet.dispatch(
-            TrackIdentified(
-                occurred_at=occurred_at, now_playing=snapshot, corrects=corrects
-            )
+            TrackEnded(occurred_at=occurred_at, side_ended=side_ended)
         )
 
     async def _report_playback_ended(
@@ -130,13 +107,36 @@ class PlaybackReporter:
             PlaybackEnded(occurred_at=occurred_at, ending=ending)
         )
 
-    async def _report_track_ended(
-        self, occurred_at: datetime, *, side_ended: bool
-    ) -> None:
-        if not self._track_open:
-            return
-        self._track_open = False
-        self._side_closed = self._told if side_ended else None
-        await self._event_outlet.dispatch(
-            TrackEnded(occurred_at=occurred_at, side_ended=side_ended)
+    def stamp(self, transition: TurntableTransition, now: float) -> StampedTransition:
+        return StampedTransition(
+            transition=transition,
+            now=now,
+            occurred_at=self._wall_clock(),
+            side_ended=self._playhead.at_end_of_side(now=now),
+            record_ended=self._playhead.at_end_of_record(now=now),
         )
+
+    async def report_now_playing(self, now: float, *, corrects: bool = False) -> None:
+        await self._now_playing_at(self._wall_clock(), now, corrects=corrects)
+
+    async def _now_playing_at(
+        self, occurred_at: datetime, now: float, *, corrects: bool = False
+    ) -> None:
+        snapshot = self._playhead.current_snapshot(now=now)
+        if snapshot is None:
+            return
+        self._told = _Told(
+            snapshot.release.discogs_id, snapshot.track.side, snapshot.settled
+        )
+        await self._event_outlet.dispatch(
+            TrackIdentified(
+                occurred_at=occurred_at, now_playing=snapshot, corrects=corrects
+            )
+        )
+
+
+@dataclass(frozen=True)
+class _Told:
+    release_id: int
+    side: str
+    settled: bool

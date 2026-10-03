@@ -4,10 +4,6 @@ import httpx2
 
 from . import __version__
 
-# Discogs answers a generic user agent with a 403, and Nominatim requires one
-# that names the caller.
-USER_AGENT = f"NowSpinning/{__version__} +https://github.com/TomerAberbach/now-spinning"
-
 
 def open_client(
     *, timeout_s: float, transport: httpx2.AsyncBaseTransport | None = None
@@ -20,3 +16,8 @@ def open_client(
         headers={"User-Agent": USER_AGENT},
         transport=transport,
     )
+
+
+# Discogs answers a generic user agent with a 403, and Nominatim requires one
+# that names the caller.
+USER_AGENT = f"NowSpinning/{__version__} +https://github.com/TomerAberbach/now-spinning"

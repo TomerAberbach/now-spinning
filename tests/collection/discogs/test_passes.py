@@ -123,10 +123,6 @@ async def test_a_release_whose_master_is_gone_comes_back_undated() -> None:
     assert (release.year, release.original_year) == (1977, None)
 
 
-def _answering(document: dict[str, Any]) -> httpx2.MockTransport:
-    return httpx2.MockTransport(lambda request: httpx2.Response(200, json=document))
-
-
 async def test_a_page_that_lists_no_releases_at_all_is_an_error() -> None:
     with pytest.raises(UnexpectedPayload):
         await DiscogsSource(
@@ -150,6 +146,10 @@ async def test_a_listed_release_without_an_id_is_an_error() -> None:
             transport=_answering(page_document),
             rate_limit=NO_THROTTLE,
         ).fetch_all()
+
+
+def _answering(document: dict[str, Any]) -> httpx2.MockTransport:
+    return httpx2.MockTransport(lambda request: httpx2.Response(200, json=document))
 
 
 async def test_a_company_page_answers_its_contact_block_under_the_token() -> None:

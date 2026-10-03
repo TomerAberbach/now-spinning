@@ -81,6 +81,16 @@ class PlaceLocator:
         )
 
 
+def _each_once(companies: list[Company]) -> list[Company]:
+    """A company credited under two roles is one place."""
+    seen: set[int] = set()
+    return [
+        company
+        for company in companies
+        if company.discogs_id not in seen and not seen.add(company.discogs_id)
+    ]
+
+
 class CollectionFactFinder(FactFinder):
     def __init__(
         self,
@@ -183,13 +193,3 @@ class CollectionFactFinder(FactFinder):
 
 def _companies(release: Release) -> list[Company]:
     return [company for role in facts.PLACED_ROLES for company in release.made_by(role)]
-
-
-def _each_once(companies: list[Company]) -> list[Company]:
-    """A company credited under two roles is one place."""
-    seen: set[int] = set()
-    return [
-        company
-        for company in companies
-        if company.discogs_id not in seen and not seen.add(company.discogs_id)
-    ]

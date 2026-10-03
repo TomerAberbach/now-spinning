@@ -8,13 +8,6 @@ from now_spinning.collection.discogs import DiscogsSource, RateLimit
 from now_spinning.collection.release import Release
 from now_spinning.config import DiscogsConfig
 
-NO_THROTTLE = RateLimit(min_request_interval_s=0.0)
-"""Space requests as closely as a test is willing to wait.
-
-The interval a session runs at is a second, which is Discogs's cap rather
-than anything these tests are about.
-"""
-
 
 def listing_entry(release_id: int, *, format_name: str = "Vinyl") -> dict[str, Any]:
     return {"basic_information": {"id": release_id, "formats": [{"name": format_name}]}}
@@ -57,14 +50,6 @@ class FakeDiscogs:
     def transport(self) -> httpx2.MockTransport:
         return httpx2.MockTransport(self.answer)
 
-    @property
-    def releases_fetched(self) -> list[int]:
-        return [
-            int(path.removeprefix("/releases/"))
-            for path in self.paths
-            if path.startswith("/releases/")
-        ]
-
     def answer(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
         self.paths.append(path)
@@ -96,10 +81,22 @@ class FakeDiscogs:
             "releases": listing_documents[start : start + self._per_page],
         }
 
+    @property
+    def releases_fetched(self) -> list[int]:
+        return [
+            int(path.removeprefix("/releases/"))
+            for path in self.paths
+            if path.startswith("/releases/")
+        ]
+
 
 def _document_or_404(document: dict[str, Any] | None) -> httpx2.Response:
     """What Discogs answers for a page it no longer serves."""
     return httpx2.Response(404 if document is None else 200, json=document or {})
+
+
+async def fetch_all(discogs: FakeDiscogs) -> list[Release]:
+    return list(await source_over(discogs).fetch_all())
 
 
 def source_over(
@@ -113,5 +110,9 @@ def source_over(
     )
 
 
-async def fetch_all(discogs: FakeDiscogs) -> list[Release]:
-    return list(await source_over(discogs).fetch_all())
+NO_THROTTLE = RateLimit(min_request_interval_s=0.0)
+"""Space requests as closely as a test is willing to wait.
+
+The interval a session runs at is a second, which is Discogs's cap rather
+than anything these tests are about.
+"""

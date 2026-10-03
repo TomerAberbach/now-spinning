@@ -4,24 +4,6 @@ from datetime import datetime
 
 from .fact import DAYS_PER_MONTH, FactContext, FactGroup, FactShape
 
-_MIN_PLAYBACKS = 3
-_MIN_GAP_DAYS = 90
-_MIN_TIME_OF_DAY_PLAYBACKS = 4
-_MIN_HALF_SHARE = 0.8
-_MILESTONE_EVERY = 10
-
-
-def _months(earlier: datetime, later: datetime) -> int:
-    return int((later - earlier).days / DAYS_PER_MONTH)
-
-
-def _times(count: int) -> str:
-    if count == 1:
-        return "once"
-    if count == 2:
-        return "twice"
-    return f"{count} times"
-
 
 def play_count(context: FactContext) -> str | None:
     release_plays = context.watched()
@@ -137,3 +119,22 @@ SHAPES = (
     FactShape("milestone", FactGroup.HISTORY, rarity=0.5, find=milestone),
     FactShape("tenure", FactGroup.HISTORY, rarity=0.8, find=tenure),
 )
+
+
+def _months(earlier: datetime, later: datetime) -> int:
+    return int((later - earlier).days / DAYS_PER_MONTH)
+
+
+_MIN_GAP_DAYS = 90
+_MIN_TIME_OF_DAY_PLAYBACKS = 4
+_MIN_HALF_SHARE = 0.8
+_MIN_PLAYBACKS = 3
+_MILESTONE_EVERY = 10
+
+
+def _times(count: int) -> str:
+    if count == 1:
+        return "once"
+    if count == 2:
+        return "twice"
+    return f"{count} times"

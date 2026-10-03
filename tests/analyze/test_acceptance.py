@@ -12,42 +12,21 @@ from now_spinning.collection.work import WorkFacts, WorkName
 from now_spinning.config import Config
 from now_spinning.identify.identification import Identification
 
-RELEASE = Release(
-    discogs_id=1,
-    title="AlbumSession",
-    artist="Artist",
-    tracks=(
-        Track(position="A1", title="One", duration_ms=200_000),
-        Track(position="A2", title="Two", duration_ms=200_000),
-    ),
-)
-IDENTIFICATION = Identification(
-    title="One",
-    artist="Artist",
-    album="AlbumSession",
-    fingerprint_id="x",
-    duration_ms=200_000,
-    play_offset_ms=0,
-    confidence=90,
-)
-_IDENTIFY_CONFIG = Config().identify
+
+def test_low_confidence_accepted_when_release_is_in_the_collection() -> None:
+    assert _accepts(31, in_collection=True)
 
 
-def _verdict(
-    confidence: float,
-    *,
-    readings: Readings | None,
-    now_playing: NowPlaying | None = None,
-) -> Accepted | NotInCollection | object:
-    identification = replace(IDENTIFICATION, confidence=confidence)
-    answer = Identified(
-        identification=identification,
-        readings=readings,
-        identifications=(identification,),
-        captured_at=0.0,
-        clip_s=12.0,
-    )
-    return accept(answer, identify_config=_IDENTIFY_CONFIG, now_playing=now_playing)
+def test_low_confidence_rejected_without_a_collection_readings() -> None:
+    assert not _accepts(42, in_collection=False)
+
+
+def test_confidence_below_collection_bar_rejected_even_with_a_readings() -> None:
+    assert not _accepts(20, in_collection=True)
+
+
+def test_confident_identification_still_accepted() -> None:
+    assert _accepts(90, in_collection=True)
 
 
 def _accepts(confidence: float, *, in_collection: bool) -> bool:
@@ -66,64 +45,8 @@ def _accepts(confidence: float, *, in_collection: bool) -> bool:
     return isinstance(_verdict(confidence, readings=readings), Accepted)
 
 
-def test_low_confidence_accepted_when_release_is_in_the_collection() -> None:
-    assert _accepts(31, in_collection=True)
-
-
-def test_low_confidence_rejected_without_a_collection_readings() -> None:
-    assert not _accepts(42, in_collection=False)
-
-
-def test_confidence_below_collection_bar_rejected_even_with_a_readings() -> None:
-    assert not _accepts(20, in_collection=True)
-
-
-def test_confident_identification_still_accepted() -> None:
-    assert _accepts(90, in_collection=True)
-
-
 def test_a_confident_fingerprint_no_release_matched_is_not_in_collection() -> None:
     assert isinstance(_verdict(90, readings=None), NotInCollection)
-
-
-_SUITE = Release(
-    discogs_id=1,
-    title="AlbumSession",
-    artist="Artist",
-    tracks=tuple(
-        Track(position=f"A{i}", index=i, title=f"T{i}", duration_ms=200_000)
-        for i in range(1, 5)
-    ),
-)
-# Above min_confidence_in_collection (25), below min_confidence (50)
-_WEAK = 31
-
-
-def _readings(index: int) -> Readings:
-    return Readings(
-        Reading(
-            release=_SUITE,
-            track=_SUITE.tracks[index - 1],
-            similarity=0.9,
-            artist_similarity=1.0,
-        ),
-    )
-
-
-def _lands_on(
-    index: int, *, confidence: float, tracked_index: int | None = None
-) -> bool:
-    now_playing = (
-        None
-        if tracked_index is None
-        else NowPlaying(
-            release=_SUITE, track=_SUITE.tracks[tracked_index - 1], started_at=0.0
-        )
-    )
-    return isinstance(
-        _verdict(confidence, readings=_readings(index), now_playing=now_playing),
-        Accepted,
-    )
 
 
 def test_weak_acceptance_on_the_tracked_track_is_accepted() -> None:
@@ -150,6 +73,22 @@ def test_weak_acceptance_is_unconstrained_before_anything_is_tracked() -> None:
     assert _lands_on(4, confidence=_WEAK, tracked_index=None)
 
 
+def _lands_on(
+    index: int, *, confidence: float, tracked_index: int | None = None
+) -> bool:
+    now_playing = (
+        None
+        if tracked_index is None
+        else NowPlaying(
+            release=_SUITE, track=_SUITE.tracks[tracked_index - 1], started_at=0.0
+        )
+    )
+    return isinstance(
+        _verdict(confidence, readings=_readings(index), now_playing=now_playing),
+        Accepted,
+    )
+
+
 def test_a_weak_acceptance_on_another_release_is_unconstrained() -> None:
     other_release = replace(_SUITE, discogs_id=2)
     now_playing = NowPlaying(
@@ -157,6 +96,17 @@ def test_a_weak_acceptance_on_another_release_is_unconstrained() -> None:
     )
     assert isinstance(
         _verdict(_WEAK, readings=_readings(1), now_playing=now_playing), Accepted
+    )
+
+
+def _readings(index: int) -> Readings:
+    return Readings(
+        Reading(
+            release=_SUITE,
+            track=_SUITE.tracks[index - 1],
+            similarity=0.9,
+            artist_similarity=1.0,
+        ),
     )
 
 
@@ -197,6 +147,37 @@ def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() 
     )
 
 
+RELEASE = Release(
+    discogs_id=1,
+    title="AlbumSession",
+    artist="Artist",
+    tracks=(
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=200_000),
+    ),
+)
+IDENTIFICATION = Identification(
+    title="One",
+    artist="Artist",
+    album="AlbumSession",
+    fingerprint_id="x",
+    duration_ms=200_000,
+    play_offset_ms=0,
+    confidence=90,
+)
+_IDENTIFY_CONFIG = Config().identify
+
+_SUITE = Release(
+    discogs_id=1,
+    title="AlbumSession",
+    artist="Artist",
+    tracks=tuple(
+        Track(position=f"A{i}", index=i, title=f"T{i}", duration_ms=200_000)
+        for i in range(1, 5)
+    ),
+)
+
+
 @pytest.mark.parametrize("title_form", [TitleForm.UNQUALIFIED, TitleForm.QUALIFIER])
 def test_a_match_on_a_derived_title_must_clear_the_full_bar(
     title_form: TitleForm,
@@ -228,6 +209,12 @@ def test_a_weak_match_credited_to_someone_else_is_dropped() -> None:
     assert isinstance(_verdict(90, readings=wrong_act_readings), Accepted)
 
 
+def test_a_cover_of_a_title_that_names_the_artists_work_alone_is_accepted() -> None:
+    readings = _cover_readings(work=WorkFacts(unambiguous=True))
+
+    assert isinstance(_verdict(_WEAK, readings=readings), Accepted)
+
+
 def _cover_readings(
     *,
     work: WorkFacts | None,
@@ -249,12 +236,6 @@ def _cover_readings(
             found_as=found_as,
         ),
     )
-
-
-def test_a_cover_of_a_title_that_names_the_artists_work_alone_is_accepted() -> None:
-    readings = _cover_readings(work=WorkFacts(unambiguous=True))
-
-    assert isinstance(_verdict(_WEAK, readings=readings), Accepted)
 
 
 @pytest.mark.parametrize(
@@ -304,3 +285,24 @@ def test_a_derived_form_onto_a_name_that_is_one_artists_work_takes_the_lower_bar
         ),
         Accepted,
     )
+
+
+def _verdict(
+    confidence: float,
+    *,
+    readings: Readings | None,
+    now_playing: NowPlaying | None = None,
+) -> Accepted | NotInCollection | object:
+    identification = replace(IDENTIFICATION, confidence=confidence)
+    answer = Identified(
+        identification=identification,
+        readings=readings,
+        identifications=(identification,),
+        captured_at=0.0,
+        clip_s=12.0,
+    )
+    return accept(answer, identify_config=_IDENTIFY_CONFIG, now_playing=now_playing)
+
+
+# Above min_confidence_in_collection (25), below min_confidence (50)
+_WEAK = 31

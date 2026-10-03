@@ -49,13 +49,13 @@ class ServiceNotifier:
             extension_task.cancel()
             await asyncio.gather(extension_task, return_exceptions=True)
 
-    def _extend_start_timeout(self) -> None:
-        self._send(f"EXTEND_TIMEOUT_USEC={int(self._start_extension_s * 1_000_000)}")
-
     async def _extend_repeatedly(self) -> None:
         while True:
             await asyncio.sleep(self._start_extension_s / _PINGS_PER_DEADLINE)
             self._extend_start_timeout()
+
+    def _extend_start_timeout(self) -> None:
+        self._send(f"EXTEND_TIMEOUT_USEC={int(self._start_extension_s * 1_000_000)}")
 
     def stopping(self) -> None:
         if self._stopping:

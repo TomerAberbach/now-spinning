@@ -7,16 +7,16 @@ from .release import Release
 from .work import FiledTrack, ReleaseListing, Work
 
 
-class AsPublished(tuple[Release, ...]):
-    """Releases as the source published them. Built only by a fetch or a cache
-    of one, never from an overlaid view."""
-
-
 class ContactSource(ABC):
     @abstractmethod
     async def contact(self, company_id: int) -> str | None:
         """None where the source has no contact block or could not be reached."""
         ...
+
+
+class AsPublished(tuple[Release, ...]):
+    """Releases as the source published them. Built only by a fetch or a cache
+    of one, never from an overlaid view."""
 
 
 class ReleaseSource(ABC):
@@ -27,6 +27,10 @@ class ReleaseSource(ABC):
     async def fetch_added(self, known_ids: set[int]) -> AsPublished: ...
 
 
+class WorkSourceUnavailable(Exception):
+    """The source refused a request past what could be waited out."""
+
+
 @dataclass(frozen=True)
 class WorkSearch:
     """``complete`` is whether ``works`` is every work the source has like
@@ -34,10 +38,6 @@ class WorkSearch:
 
     works: tuple[Work, ...]
     complete: bool
-
-
-class WorkSourceUnavailable(Exception):
-    """The source refused a request past what could be waited out."""
 
 
 class WorkSource(ABC):

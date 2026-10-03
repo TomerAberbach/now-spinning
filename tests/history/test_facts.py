@@ -7,39 +7,6 @@ from now_spinning.history.facts import write
 from tests.facts.releases import release
 
 
-def _told_facts(directory: Path) -> ToldFacts:
-    return read(directory).told_facts
-
-
-def _lines(directory: Path) -> list[str]:
-    return [
-        text
-        for path in sorted(directory.glob("*.jsonl"))
-        for text in path.read_text(encoding="utf-8").splitlines()
-    ]
-
-
-AT = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
-
-
-def a_fact(
-    directory: Path,
-    *,
-    release_id: int = 1,
-    shape: str = "reprise_ahead",
-    group: str = "ahead",
-    at: datetime = AT,
-) -> None:
-    write(
-        directory,
-        release(release_id),
-        text="a sentence",
-        shape=shape,
-        group=group,
-        at=at,
-    )
-
-
 def test_a_shape_told_about_a_record_is_read_back_against_that_record(
     tmp_path: Path,
 ) -> None:
@@ -69,9 +36,42 @@ def test_a_history_holding_no_facts_remembers_none(tmp_path: Path) -> None:
     assert _told_facts(tmp_path).group_told("ahead") is None
 
 
+def _told_facts(directory: Path) -> ToldFacts:
+    return read(directory).told_facts
+
+
 def test_a_fact_line_names_the_record_the_way_every_line_does(tmp_path: Path) -> None:
     a_fact(tmp_path, release_id=7)
 
     (line,) = [json.loads(text) for text in _lines(tmp_path)]
 
     assert line["release"] == {"discogs_id": 7, "artist": "Artist", "title": "Record 7"}
+
+
+AT = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
+
+
+def a_fact(
+    directory: Path,
+    *,
+    release_id: int = 1,
+    shape: str = "reprise_ahead",
+    group: str = "ahead",
+    at: datetime = AT,
+) -> None:
+    write(
+        directory,
+        release(release_id),
+        text="a sentence",
+        shape=shape,
+        group=group,
+        at=at,
+    )
+
+
+def _lines(directory: Path) -> list[str]:
+    return [
+        text
+        for path in sorted(directory.glob("*.jsonl"))
+        for text in path.read_text(encoding="utf-8").splitlines()
+    ]

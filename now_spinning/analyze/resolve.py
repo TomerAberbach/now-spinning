@@ -9,13 +9,6 @@ from ..collection.release import TrackRef
 from ..identify.identification import Identification
 from ..thread import to_thread
 
-
-@dataclass(frozen=True)
-class Resolution:
-    identification: Identification
-    readings: Readings
-
-
 Resolver: TypeAlias = Callable[
     [Sequence[Identification], TrackRef | None], Awaitable["Resolution | None"]
 ]
@@ -34,6 +27,12 @@ def resolver_over(collection: Collection, min_match_ratio: float) -> Resolver:
         )
 
     return resolve
+
+
+@dataclass(frozen=True)
+class Resolution:
+    identification: Identification
+    readings: Readings
 
 
 def best_resolution(

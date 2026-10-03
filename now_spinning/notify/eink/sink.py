@@ -37,10 +37,6 @@ from .screen import (
 from .typeset import shaping_available
 
 
-class PanelUnavailable(RuntimeError):
-    pass
-
-
 class EinkSink(EventSink):
     def __init__(
         self,
@@ -63,20 +59,6 @@ class EinkSink(EventSink):
         self._worker: asyncio.Task[None] | None = None
 
     @property
-    def _opened_panel(self) -> Panel:
-        if self._panel is None:
-            raise RuntimeError("the panel is not open")
-        return self._panel
-
-    @property
-    def _frame_renderer(self) -> FrameRenderer:
-        if self._renderer is None:
-            self._renderer = FrameRenderer(
-                self._opened_panel.width, self._opened_panel.height, config=self._config
-            )
-        return self._renderer
-
-    @property
     def showing(self) -> Drawable | None:
         return self._state.showing
 
@@ -96,34 +78,6 @@ class EinkSink(EventSink):
         self._state = replace(self._state, awake_since=self._clock())
         self._worker = asyncio.create_task(self._run(), name="eink-display")
 
-    async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
-        panel_is_ours = True
-        if self._worker is not None:
-            # Asked to finish, and cancelled only at the deadline: a refresh
-            # under way is seconds of SPI, and cancelling the await leaves it
-            # writing while the closing flush drives the same bus.
-            self._stopping.set()
-            self._wake.set()
-            try:
-                await asyncio.wait_for(self._worker, deadline_s)
-            except TimeoutError:
-                # The worker is cancelled, still refreshing on its thread, so
-                # the panel is left unclosed and keeps whatever that draws.
-                panel_is_ours = False
-                journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
-            except Exception:
-                pass  # the worker died on its own, and the bus is free
-            self._worker = None
-        if self._panel is not None and panel_is_ours:
-            await to_thread(self._panel.close)
-
-    async def handle(self, event: PlaybackEvent) -> None:
-        # The screen is built before the memory moves on: the ending that
-        # clears what last played is also the last event to name it.
-        self._queue.append(screen_for(event, self._last_played))
-        self._last_played = last_played_after(event, self._last_played)
-        self._wake.set()
-
     async def _run(self) -> None:
         while not self._stopping.is_set():
             if not self._queue:
@@ -135,6 +89,13 @@ class EinkSink(EventSink):
             if self._stopping.is_set():
                 break
             await self.step()
+
+    def _wake_interval(self) -> float | None:
+        now = self._clock()
+        timers = self._state.timers(now, policy=self._policy, config=self._config)
+        if not timers:
+            return None
+        return max(0.0, min(timer.at for timer in timers) - now)
 
     async def step(self) -> None:
         now = self._clock()
@@ -155,15 +116,15 @@ class EinkSink(EventSink):
             screen = self._queue.popleft()
         return screen
 
+    async def _hold(self, fallback_screen: StatusScreen | None) -> None:
+        if fallback_screen is None:
+            return
+        if (completed_card_screen := self._state.bar_completion()) is not None:
+            await self._paint(completed_card_screen, cause="bar_completed")
+        self._state = self._state.deferring(fallback_screen, self._clock())
+
     def _due(self, now: float) -> PanelTimer | None:
         return self._state.due(now, policy=self._policy, config=self._config)
-
-    def _wake_interval(self) -> float | None:
-        now = self._clock()
-        timers = self._state.timers(now, policy=self._policy, config=self._config)
-        if not timers:
-            return None
-        return max(0.0, min(timer.at for timer in timers) - now)
 
     async def _do(self, job: DrawJob | SleepJob) -> None:
         if isinstance(job, SleepJob):
@@ -203,6 +164,14 @@ class EinkSink(EventSink):
                 journal.write(entries.EinkRenderFailed.of(error))
             self._state = self._state.after_failure(self._clock())
 
+    @property
+    def _frame_renderer(self) -> FrameRenderer:
+        if self._renderer is None:
+            self._renderer = FrameRenderer(
+                self._opened_panel.width, self._opened_panel.height, config=self._config
+            )
+        return self._renderer
+
     async def _drive(self, frame: Frame, refresh: PartialRefresh | FullRefresh) -> bool:
         if isinstance(refresh, PartialRefresh) and frame.strip is not None:
             return await to_thread(
@@ -210,6 +179,12 @@ class EinkSink(EventSink):
             )
         await to_thread(self._opened_panel.render_full, frame.image)
         return False
+
+    @property
+    def _opened_panel(self) -> Panel:
+        if self._panel is None:
+            raise RuntimeError("the panel is not open")
+        return self._panel
 
     def _record(
         self,
@@ -236,18 +211,37 @@ class EinkSink(EventSink):
                 )
             )
 
-    async def _hold(self, fallback_screen: StatusScreen | None) -> None:
-        if fallback_screen is None:
-            return
-        if (completed_card_screen := self._state.bar_completion()) is not None:
-            await self._paint(completed_card_screen, cause="bar_completed")
-        self._state = self._state.deferring(fallback_screen, self._clock())
+    async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
+        panel_is_ours = True
+        if self._worker is not None:
+            # Asked to finish, and cancelled only at the deadline: a refresh
+            # under way is seconds of SPI, and cancelling the await leaves it
+            # writing while the closing flush drives the same bus.
+            self._stopping.set()
+            self._wake.set()
+            try:
+                await asyncio.wait_for(self._worker, deadline_s)
+            except TimeoutError:
+                # The worker is cancelled, still refreshing on its thread, so
+                # the panel is left unclosed and keeps whatever that draws.
+                panel_is_ours = False
+                journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
+            except Exception:
+                pass  # the worker died on its own, and the bus is free
+            self._worker = None
+        if self._panel is not None and panel_is_ours:
+            await to_thread(self._panel.close)
+
+    async def handle(self, event: PlaybackEvent) -> None:
+        # The screen is built before the memory moves on: the ending that
+        # clears what last played is also the last event to name it.
+        self._queue.append(screen_for(event, self._last_played))
+        self._last_played = last_played_after(event, self._last_played)
+        self._wake.set()
 
 
-def _screen_name(screen: Drawable) -> str:
-    if isinstance(screen, StatusScreen):
-        return f"status:{screen.kind.value}"
-    return "card" if isinstance(screen, CardScreen) else "blank"
+class PanelUnavailable(RuntimeError):
+    pass
 
 
 def _supersedes(newer: Screen, older: Screen) -> bool:
@@ -262,3 +256,9 @@ def _supersedes(newer: Screen, older: Screen) -> bool:
         and isinstance(older, StatusScreen)
         and newer.kind is older.kind
     )
+
+
+def _screen_name(screen: Drawable) -> str:
+    if isinstance(screen, StatusScreen):
+        return f"status:{screen.kind.value}"
+    return "card" if isinstance(screen, CardScreen) else "blank"

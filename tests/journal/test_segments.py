@@ -10,78 +10,6 @@ from now_spinning.config import Config
 from now_spinning.journal import entries
 from now_spinning.journal.segments import prune, slug
 
-MARBLED = Release(
-    discogs_id=1,
-    title="Marbled",
-    artist="Abhi the Nomad",
-    tracks=(
-        Track("A1", "Mama Bling", 221_000),
-        Track("B1", "Sex n' Drugs", 195_000),
-        Track("C1", "Somedays", 204_000),
-    ),
-)
-UNTOLD = Release(
-    discogs_id=2,
-    title="Untold",
-    artist="Sault",
-    tracks=(Track("A1", "Wildfires", 180_000),),
-)
-LONG_SIDE = Release(
-    discogs_id=4,
-    title="Long Side",
-    artist="A Band",
-    tracks=(
-        Track("A1", "One", 200_000),
-        Track("A2", "Two", 200_000),
-        Track("A3", "Three", 200_000),
-    ),
-)
-SIDELESS = Release(
-    discogs_id=3,
-    title="Nothing",
-    artist="Nobody",
-    tracks=(Track("1", "One", 100_000), Track("2", "Two", 100_000)),
-)
-
-
-def track(release: Release, position: str) -> Track:
-    return next(track for track in release.tracks if track.position == position)
-
-
-def journal_names(directory: Path) -> list[str]:
-    return sorted(path.name for path in directory.glob("*.jsonl"))
-
-
-def kinds(path: Path) -> list[str]:
-    return [json.loads(line)["kind"] for line in path.read_text().splitlines()]
-
-
-def a_journal(directory: Path, *, keep: int = 50) -> None:
-    minute = iter(range(1, 60))
-    journal.start(
-        directory,
-        datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC),
-        keep=keep,
-        version="0.1.0",
-        config=Config().snapshot(),
-        wall_clock=lambda: datetime(2026, 7, 28, 21, next(minute), 0, tzinfo=UTC),
-    )
-
-
-def named_release(release: Release, position: str) -> journal.NamedRelease:
-    return journal.NamedRelease(
-        release_id=release.discogs_id,
-        artist=release.artist,
-        title=release.title,
-        side=track(release, position).side,
-        track_index=track(release, position).index,
-    )
-
-
-def plays(release: Release, position: str) -> None:
-    journal.playback_began()
-    journal.identified(named_release(release, position))
-
 
 def test_a_run_opens_one_journal_named_for_the_record(tmp_path: Path) -> None:
     a_journal(tmp_path)
@@ -140,6 +68,34 @@ def test_a_re_drop_further_into_the_side_continues_the_same_file(
     assert journal_names(tmp_path) == ["20260728-210000-a-band-long-side.jsonl"]
 
 
+MARBLED = Release(
+    discogs_id=1,
+    title="Marbled",
+    artist="Abhi the Nomad",
+    tracks=(
+        Track("A1", "Mama Bling", 221_000),
+        Track("B1", "Sex n' Drugs", 195_000),
+        Track("C1", "Somedays", 204_000),
+    ),
+)
+UNTOLD = Release(
+    discogs_id=2,
+    title="Untold",
+    artist="Sault",
+    tracks=(Track("A1", "Wildfires", 180_000),),
+)
+LONG_SIDE = Release(
+    discogs_id=4,
+    title="Long Side",
+    artist="A Band",
+    tracks=(
+        Track("A1", "One", 200_000),
+        Track("A2", "Two", 200_000),
+        Track("A3", "Three", 200_000),
+    ),
+)
+
+
 def test_a_different_record_starts_a_new_file(tmp_path: Path) -> None:
     a_journal(tmp_path)
     plays(MARBLED, "A1")
@@ -183,6 +139,14 @@ def test_a_sideless_tracklist_never_flips(tmp_path: Path) -> None:
 
     plays(SIDELESS, "2")
     assert len(journal_names(tmp_path)) == 1
+
+
+SIDELESS = Release(
+    discogs_id=3,
+    title="Nothing",
+    artist="Nobody",
+    tracks=(Track("1", "One", 100_000), Track("2", "Two", 100_000)),
+)
 
 
 def test_a_false_start_stays_in_the_file(tmp_path: Path) -> None:
@@ -380,6 +344,10 @@ async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     assert "identify.accepted" in written_kinds
 
 
+def kinds(path: Path) -> list[str]:
+    return [json.loads(line)["kind"] for line in path.read_text().splitlines()]
+
+
 def test_stop_ends_the_journal_with_why(tmp_path: Path) -> None:
     a_journal(tmp_path)
     plays(MARBLED, "A1")
@@ -393,3 +361,38 @@ def test_stop_ends_the_journal_with_why(tmp_path: Path) -> None:
         "crashed",
         "RuntimeError('boom')",
     )
+
+
+def a_journal(directory: Path, *, keep: int = 50) -> None:
+    minute = iter(range(1, 60))
+    journal.start(
+        directory,
+        datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC),
+        keep=keep,
+        version="0.1.0",
+        config=Config().snapshot(),
+        wall_clock=lambda: datetime(2026, 7, 28, 21, next(minute), 0, tzinfo=UTC),
+    )
+
+
+def journal_names(directory: Path) -> list[str]:
+    return sorted(path.name for path in directory.glob("*.jsonl"))
+
+
+def plays(release: Release, position: str) -> None:
+    journal.playback_began()
+    journal.identified(named_release(release, position))
+
+
+def named_release(release: Release, position: str) -> journal.NamedRelease:
+    return journal.NamedRelease(
+        release_id=release.discogs_id,
+        artist=release.artist,
+        title=release.title,
+        side=track(release, position).side,
+        track_index=track(release, position).index,
+    )
+
+
+def track(release: Release, position: str) -> Track:
+    return next(track for track in release.tracks if track.position == position)

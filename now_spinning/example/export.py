@@ -20,40 +20,6 @@ from ..journal.entries import (
 from ..journal.reader import Line, Span, parsed, trace
 from . import Anchor, Example, TrackStart, TruthIdentification, by_t, playing_at
 
-# Two fingerprints of one track further apart than this are the side being
-# played twice in one session.
-_SAME_PLAY_TOLERANCE_S = 60.0
-
-# A music onset further than this from where the durations expect a track is
-# a quiet passage inside one rather than the start of one.
-_ONSET_TOLERANCE_S = 30.0
-
-_GROOVE_NOISE_MAX_DBFS = Config().turntable.max_groove_noise_dbfs
-
-_SAME_TITLE = Config().discogs.min_match_ratio
-
-_TIME_KEYS = entries.time_base_keys()
-
-
-def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    origin = min(
-        (
-            Span.ending_at(raw["t"], raw["block_ms"], raw["dbfs"]).start_t
-            for raw in raws
-            if raw.get("kind") == Levels.kind
-        ),
-        default=0.0,
-    )
-    if origin <= 0:
-        return raws
-    return [
-        {
-            key: (round(value - origin, 3) if key in _TIME_KEYS else value)
-            for key, value in raw.items()
-        }
-        for raw in raws
-    ]
-
 
 @dataclass(frozen=True)
 class JournalContents:
@@ -79,6 +45,33 @@ def read_journal(raws: list[dict[str, Any]]) -> JournalContents:
             "no level trace; the session ran with [journal] levels = false"
         )
     return JournalContents(lines, header, release, block_ms, levels)
+
+
+def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    origin = min(
+        (
+            Span.ending_at(raw["t"], raw["block_ms"], raw["dbfs"]).start_t
+            for raw in raws
+            if raw.get("kind") == Levels.kind
+        ),
+        default=0.0,
+    )
+    if origin <= 0:
+        return raws
+    return [
+        {
+            key: (round(value - origin, 3) if key in _TIME_KEYS else value)
+            for key, value in raw.items()
+        }
+        for raw in raws
+    ]
+
+
+_GROOVE_NOISE_MAX_DBFS = Config().turntable.max_groove_noise_dbfs
+
+_SAME_TITLE = Config().discogs.min_match_ratio
+
+_TIME_KEYS = entries.time_base_keys()
 
 
 def played_release(lines: list[Line]) -> Release:
@@ -109,6 +102,49 @@ def played_release(lines: list[Line]) -> Release:
         if played
         else next(iter(releases_by_id.values()))
     )
+
+
+@dataclass(frozen=True)
+class Export:
+    example: Example
+    unplaced: tuple[str, ...]
+
+
+def derive(
+    journal_contents: JournalContents, previous_example: Example | None = None
+) -> Export:
+    paired_answers = answers(journal_contents.lines)
+    named, unnamed = measured_starts(paired_answers, journal_contents.release)
+    track_starts = keep_reviewed_starts(
+        previous_example,
+        place_tracks(
+            journal_contents.release,
+            named,
+            unnamed,
+            music_onsets(
+                journal_contents.lines,
+                journal_contents.block_ms,
+                journal_contents.levels,
+            ),
+        ),
+    )
+    placed = {track_start.position for track_start in track_starts}
+    example = Example(
+        release=journal_contents.release,
+        block_ms=journal_contents.block_ms,
+        levels=journal_contents.levels,
+        track_starts=track_starts,
+        identifications=identifications(
+            paired_answers, journal_contents.release, track_starts
+        ),
+        noise_floor_dbfs=noise_floor(journal_contents.lines),
+    )
+    unplaced = tuple(
+        track.position
+        for track in journal_contents.release.tracks
+        if track.position not in placed
+    )
+    return Export(example, unplaced)
 
 
 @dataclass(frozen=True)
@@ -177,24 +213,6 @@ def _accepted_identification(
     )
 
 
-def fingerprinted_start(answer: Answer) -> float | None:
-    identification = answer.identification
-    if identification is None or identification.play_offset_ms is None:
-        return None
-    sampled = answer.clip_start_t + (identification.sample_end_ms or 0) / 1000
-    return sampled - identification.play_offset_ms / 1000
-
-
-def _track_named(release: Release, title: str) -> str | None:
-    scored = [
-        (similar_titles(title, track.title), track.position) for track in release.tracks
-    ]
-    best = max(scored, default=None)
-    if best is None or best[0] < _SAME_TITLE:
-        return None
-    return best[1]
-
-
 def measured_starts(
     answers: list[Answer], release: Release
 ) -> tuple[dict[str, float], list[tuple[float, str]]]:
@@ -220,30 +238,53 @@ def measured_starts(
     return named, sorted(unnamed)
 
 
-def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[float]:
-    block_s = block_ms / 1000.0
-    onsets: list[float] = []
-    for line in lines:
-        if (
-            not isinstance(line.entry, TurntableTransitioned)
-            or line.entry.to_state != "playing"
-        ):
-            continue
-        index = min(round(line.t / block_s), len(levels) - 1)
-        while index > 0 and levels[index] > _GROOVE_NOISE_MAX_DBFS:
-            index -= 1
-        onsets.append(round((index + 1) * block_s, 1))
-    return sorted(onsets)
+def fingerprinted_start(answer: Answer) -> float | None:
+    identification = answer.identification
+    if identification is None or identification.play_offset_ms is None:
+        return None
+    sampled = answer.clip_start_t + (identification.sample_end_ms or 0) / 1000
+    return sampled - identification.play_offset_ms / 1000
 
 
-def noise_floor(lines: list[Line]) -> float | None:
-    for line in lines:
-        if (
-            isinstance(line.entry, TurntableTransitioned)
-            and line.entry.floor is not None
-        ):
-            return round(line.entry.floor, 1)
-    return None
+def _track_named(release: Release, title: str) -> str | None:
+    scored = [
+        (similar_titles(title, track.title), track.position) for track in release.tracks
+    ]
+    best = max(scored, default=None)
+    if best is None or best[0] < _SAME_TITLE:
+        return None
+    return best[1]
+
+
+# Two fingerprints of one track further apart than this are the side being
+# played twice in one session.
+_SAME_PLAY_TOLERANCE_S = 60.0
+
+
+def keep_reviewed_starts(
+    previous_example: Example | None, track_starts: list[TrackStart]
+) -> list[TrackStart]:
+    if previous_example is None:
+        return track_starts
+    reviewed_track_starts = {
+        track_start.position: track_start
+        for track_start in previous_example.track_starts
+        if track_start.anchor.reviewed
+    }
+    kept_track_starts: dict[str, TrackStart] = {}
+    for track_start in track_starts:
+        earlier_track_start = reviewed_track_starts.get(track_start.position)
+        kept_track_starts[track_start.position] = (
+            earlier_track_start
+            # A mismatch is timed by a fingerprint but its identity is an
+            # assumption, so only a fingerprint overwrites a reviewed start.
+            if earlier_track_start is not None
+            and track_start.anchor is not Anchor.FINGERPRINT
+            else track_start
+        )
+    for position, track_start in reviewed_track_starts.items():
+        kept_track_starts.setdefault(position, track_start)
+    return sorted(kept_track_starts.values(), key=by_t)
 
 
 def place_tracks(
@@ -290,30 +331,25 @@ def place_tracks(
     return sorted(track_starts, key=by_t)
 
 
-def keep_reviewed_starts(
-    previous_example: Example | None, track_starts: list[TrackStart]
-) -> list[TrackStart]:
-    if previous_example is None:
-        return track_starts
-    reviewed_track_starts = {
-        track_start.position: track_start
-        for track_start in previous_example.track_starts
-        if track_start.anchor.reviewed
-    }
-    kept_track_starts: dict[str, TrackStart] = {}
-    for track_start in track_starts:
-        earlier_track_start = reviewed_track_starts.get(track_start.position)
-        kept_track_starts[track_start.position] = (
-            earlier_track_start
-            # A mismatch is timed by a fingerprint but its identity is an
-            # assumption, so only a fingerprint overwrites a reviewed start.
-            if earlier_track_start is not None
-            and track_start.anchor is not Anchor.FINGERPRINT
-            else track_start
-        )
-    for position, track_start in reviewed_track_starts.items():
-        kept_track_starts.setdefault(position, track_start)
-    return sorted(kept_track_starts.values(), key=by_t)
+# A music onset further than this from where the durations expect a track is
+# a quiet passage inside one rather than the start of one.
+_ONSET_TOLERANCE_S = 30.0
+
+
+def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[float]:
+    block_s = block_ms / 1000.0
+    onsets: list[float] = []
+    for line in lines:
+        if (
+            not isinstance(line.entry, TurntableTransitioned)
+            or line.entry.to_state != "playing"
+        ):
+            continue
+        index = min(round(line.t / block_s), len(levels) - 1)
+        while index > 0 and levels[index] > _GROOVE_NOISE_MAX_DBFS:
+            index -= 1
+        onsets.append(round((index + 1) * block_s, 1))
+    return sorted(onsets)
 
 
 def identifications(
@@ -360,44 +396,11 @@ def identifications(
     return truth_identifications
 
 
-@dataclass(frozen=True)
-class Export:
-    example: Example
-    unplaced: tuple[str, ...]
-
-
-def derive(
-    journal_contents: JournalContents, previous_example: Example | None = None
-) -> Export:
-    paired_answers = answers(journal_contents.lines)
-    named, unnamed = measured_starts(paired_answers, journal_contents.release)
-    track_starts = keep_reviewed_starts(
-        previous_example,
-        place_tracks(
-            journal_contents.release,
-            named,
-            unnamed,
-            music_onsets(
-                journal_contents.lines,
-                journal_contents.block_ms,
-                journal_contents.levels,
-            ),
-        ),
-    )
-    placed = {track_start.position for track_start in track_starts}
-    example = Example(
-        release=journal_contents.release,
-        block_ms=journal_contents.block_ms,
-        levels=journal_contents.levels,
-        track_starts=track_starts,
-        identifications=identifications(
-            paired_answers, journal_contents.release, track_starts
-        ),
-        noise_floor_dbfs=noise_floor(journal_contents.lines),
-    )
-    unplaced = tuple(
-        track.position
-        for track in journal_contents.release.tracks
-        if track.position not in placed
-    )
-    return Export(example, unplaced)
+def noise_floor(lines: list[Line]) -> float | None:
+    for line in lines:
+        if (
+            isinstance(line.entry, TurntableTransitioned)
+            and line.entry.floor is not None
+        ):
+            return round(line.entry.floor, 1)
+    return None

@@ -22,6 +22,12 @@ class TurntableState(StrEnum):
 
 
 @dataclass(frozen=True)
+class SideExpectation:
+    at_end_of_side: bool = False
+    near_track_end: bool = False
+
+
+@dataclass(frozen=True)
 class TurntableTransition:
     """``music_since`` is on the time base and set only into ``playing``: where
     the run of music that confirmed it began, a debounce before the transition.
@@ -30,6 +36,29 @@ class TurntableTransition:
     from_state: TurntableState
     to_state: TurntableState
     music_since: float | None = None
+
+
+class Turntable(ABC):
+    state: TurntableState
+
+    @abstractmethod
+    def step(
+        self, now: float, *, side_expectation: SideExpectation
+    ) -> TurntableTransition | None:
+        """Advance one block. At most one transition per step, or None."""
+        ...
+
+    @abstractmethod
+    def clip(self, seconds: float) -> Clip: ...
+
+    @abstractmethod
+    def flush(self) -> None: ...
+
+    @abstractmethod
+    def start(self) -> None: ...
+
+    @abstractmethod
+    def stop(self) -> None: ...
 
 
 class TransitionRule(StrEnum):
@@ -57,27 +86,6 @@ class _Concluded:
     rule: TransitionRule
 
 
-# run_out learns too: a lifted needle's residual noise must become the
-# floor, or the run-out never reads as silence and never settles to idle.
-_FLOOR_LEARN_STATES = {
-    TurntableState.IDLE,
-    TurntableState.STOPPED,
-    TurntableState.RUN_OUT,
-}
-
-_SURFACE_NOISE_MIN_FRACTION = 0.5
-_TRUE_SILENCE_MAX_FRACTION = 0.2
-
-_TRACK_END_GAP_WINDOW = 2.5
-# Measured: gaps run at most ~0.04 music density, quiet endings still playing
-# at least ~0.2. Set near the gap side so a soft tail is not read as a gap.
-_TRACK_END_MUSIC_MAX_FRACTION = 0.08
-
-# Measured: quiet passages keep at least ~0.25 of blocks above the groove-noise
-# bound, while gaps and run-out grooves, clicks included, stay at or under ~0.15.
-_AUDIBLE_MAX_FRACTION = 0.2
-
-
 class _Rejected(Enum):
     """Why idle is refusing an input that never went quiet. ``SIGNAL`` is sound
     that never became music, and music clears it. ``MUSIC`` outlasted any side,
@@ -86,150 +94,6 @@ class _Rejected(Enum):
 
     SIGNAL = auto()
     MUSIC = auto()
-
-
-class _DensityMeter:
-    def __init__(self, now: float):
-        self.restart(now)
-
-    def restart(self, now: float) -> None:
-        self._blocks = 0
-        self._hits = 0
-        self._window_start = now
-
-    def count(self, hit: bool, now: float) -> None:
-        self._blocks += 1
-        if hit:
-            self._hits += 1
-
-    def fraction(self) -> float:
-        return self._hits / self._blocks if self._blocks else 0.0
-
-    def settled(self, now: float, window_s: float) -> float | None:
-        """None until the window has run ``window_s``, then its fraction, and
-        the next window starts."""
-        if now - self._window_start < window_s:
-            return None
-        fraction = self.fraction()
-        self.restart(now)
-        return fraction
-
-
-class _RollingDensity:
-    def __init__(self, window_s: float):
-        self._window_s = window_s
-        self._entries: deque[tuple[float, bool]] = deque()
-
-    def count(self, hit: bool, now: float) -> None:
-        self._entries.append((now, hit))
-        # Half-open window, compared in whole milliseconds: ``now`` accumulates a
-        # block at a time, and compared as floats the oldest block fell in or out
-        # by how far into the record it was, so one gap replayed at two densities.
-        window_ms = round(self._window_s * 1000)
-        while self._entries and round((now - self._entries[0][0]) * 1000) >= window_ms:
-            self._entries.popleft()
-
-    def full(self, now: float) -> bool:
-        return bool(self._entries) and self._entries[0][0] <= now - self._window_s * 0.9
-
-    def fraction(self) -> float:
-        if not self._entries:
-            return 0.0
-        return sum(hit for _, hit in self._entries) / len(self._entries)
-
-    def reset(self) -> None:
-        self._entries.clear()
-
-
-@dataclass(frozen=True)
-class SideExpectation:
-    at_end_of_side: bool = False
-    near_track_end: bool = False
-
-
-class _Timer:
-    def __init__(self):
-        self._since: float | None = None
-
-    def elapsed(self, now: float) -> float:
-        if self._since is None:
-            self._since = now
-        return now - self._since
-
-    def reset(self) -> None:
-        self._since = None
-
-
-class _MusicClock:
-    """The music debounce, and when music was last heard."""
-
-    def __init__(self, turntable_config: TurntableConfig):
-        self._turntable_config = turntable_config
-        self._since: float | None = None
-        self._last_at: float | None = None
-
-    def update(self, classification: Classification, now: float) -> bool:
-        """True once music has held ``min_playing_music_s``, dips shorter than
-        ``max_music_dropout_s`` allowed."""
-        if classification.quiet:
-            self.reset()
-            return False
-        stale = (
-            self._last_at is not None
-            and now - self._last_at > self._turntable_config.max_music_dropout_s
-        )
-        if not classification.music:
-            if stale:
-                self.reset()
-            return False
-        if self._since is None or stale:
-            self._since = now
-        self._last_at = now
-        return now - self._since >= self._turntable_config.min_playing_music_s
-
-    @property
-    def onset_at(self) -> float | None:
-        return self._since
-
-    def mark_music(self, now: float) -> None:
-        self._last_at = now
-
-    def music_absent_for(self, now: float) -> float:
-        if self._last_at is None:
-            return 0.0
-        return now - self._last_at
-
-    def forget_debounce(self) -> None:
-        """Discards the music being debounced and keeps when music was last
-        heard, which no state change makes untrue."""
-        self._since = None
-
-    def reset(self) -> None:
-        self.forget_debounce()
-        self._last_at = None
-
-
-class Turntable(ABC):
-    state: TurntableState
-
-    @abstractmethod
-    def step(
-        self, now: float, *, side_expectation: SideExpectation
-    ) -> TurntableTransition | None:
-        """Advance one block. At most one transition per step, or None."""
-        ...
-
-    @abstractmethod
-    def clip(self, seconds: float) -> Clip: ...
-
-    @abstractmethod
-    def flush(self) -> None: ...
-
-    @abstractmethod
-    def start(self) -> None: ...
-
-    @abstractmethod
-    def stop(self) -> None: ...
 
 
 class SignalTurntable(Turntable):
@@ -497,23 +361,6 @@ class SignalTurntable(Turntable):
             return self._to(TurntableState.IDLE, now, TransitionRule.QUIET_AFTER_STOP)
         return None
 
-    def _state_elapsed(self, now: float) -> float:
-        if self._state_since is None:
-            return 0.0
-        return now - self._state_since
-
-    def clip(self, seconds: float) -> Clip:
-        return self._audio_signal.clip(seconds)
-
-    def flush(self) -> None:
-        self._audio_signal.flush()
-
-    def start(self) -> None:
-        self._audio_signal.start()
-
-    def stop(self) -> None:
-        self._audio_signal.stop()
-
     def _to(
         self,
         to_state: TurntableState,
@@ -552,3 +399,157 @@ class SignalTurntable(Turntable):
         self._end_audible_density.reset()
         self._audible_density.reset()
         return _Concluded(transition, rule)
+
+    def _state_elapsed(self, now: float) -> float:
+        if self._state_since is None:
+            return 0.0
+        return now - self._state_since
+
+    def clip(self, seconds: float) -> Clip:
+        return self._audio_signal.clip(seconds)
+
+    def flush(self) -> None:
+        self._audio_signal.flush()
+
+    def start(self) -> None:
+        self._audio_signal.start()
+
+    def stop(self) -> None:
+        self._audio_signal.stop()
+
+
+# run_out learns too: a lifted needle's residual noise must become the
+# floor, or the run-out never reads as silence and never settles to idle.
+_FLOOR_LEARN_STATES = {
+    TurntableState.IDLE,
+    TurntableState.STOPPED,
+    TurntableState.RUN_OUT,
+}
+
+
+class _Timer:
+    def __init__(self):
+        self._since: float | None = None
+
+    def elapsed(self, now: float) -> float:
+        if self._since is None:
+            self._since = now
+        return now - self._since
+
+    def reset(self) -> None:
+        self._since = None
+
+
+class _MusicClock:
+    """The music debounce, and when music was last heard."""
+
+    def __init__(self, turntable_config: TurntableConfig):
+        self._turntable_config = turntable_config
+        self._since: float | None = None
+        self._last_at: float | None = None
+
+    def update(self, classification: Classification, now: float) -> bool:
+        """True once music has held ``min_playing_music_s``, dips shorter than
+        ``max_music_dropout_s`` allowed."""
+        if classification.quiet:
+            self.reset()
+            return False
+        stale = (
+            self._last_at is not None
+            and now - self._last_at > self._turntable_config.max_music_dropout_s
+        )
+        if not classification.music:
+            if stale:
+                self.reset()
+            return False
+        if self._since is None or stale:
+            self._since = now
+        self._last_at = now
+        return now - self._since >= self._turntable_config.min_playing_music_s
+
+    def reset(self) -> None:
+        self.forget_debounce()
+        self._last_at = None
+
+    def forget_debounce(self) -> None:
+        """Discards the music being debounced and keeps when music was last
+        heard, which no state change makes untrue."""
+        self._since = None
+
+    @property
+    def onset_at(self) -> float | None:
+        return self._since
+
+    def mark_music(self, now: float) -> None:
+        self._last_at = now
+
+    def music_absent_for(self, now: float) -> float:
+        if self._last_at is None:
+            return 0.0
+        return now - self._last_at
+
+
+class _DensityMeter:
+    def __init__(self, now: float):
+        self.restart(now)
+
+    def count(self, hit: bool, now: float) -> None:
+        self._blocks += 1
+        if hit:
+            self._hits += 1
+
+    def settled(self, now: float, window_s: float) -> float | None:
+        """None until the window has run ``window_s``, then its fraction, and
+        the next window starts."""
+        if now - self._window_start < window_s:
+            return None
+        fraction = self.fraction()
+        self.restart(now)
+        return fraction
+
+    def fraction(self) -> float:
+        return self._hits / self._blocks if self._blocks else 0.0
+
+    def restart(self, now: float) -> None:
+        self._blocks = 0
+        self._hits = 0
+        self._window_start = now
+
+
+class _RollingDensity:
+    def __init__(self, window_s: float):
+        self._window_s = window_s
+        self._entries: deque[tuple[float, bool]] = deque()
+
+    def count(self, hit: bool, now: float) -> None:
+        self._entries.append((now, hit))
+        # Half-open window, compared in whole milliseconds: ``now`` accumulates a
+        # block at a time, and compared as floats the oldest block fell in or out
+        # by how far into the record it was, so one gap replayed at two densities.
+        window_ms = round(self._window_s * 1000)
+        while self._entries and round((now - self._entries[0][0]) * 1000) >= window_ms:
+            self._entries.popleft()
+
+    def full(self, now: float) -> bool:
+        return bool(self._entries) and self._entries[0][0] <= now - self._window_s * 0.9
+
+    def fraction(self) -> float:
+        if not self._entries:
+            return 0.0
+        return sum(hit for _, hit in self._entries) / len(self._entries)
+
+    def reset(self) -> None:
+        self._entries.clear()
+
+
+_TRACK_END_GAP_WINDOW = 2.5
+# Measured: gaps run at most ~0.04 music density, quiet endings still playing
+# at least ~0.2. Set near the gap side so a soft tail is not read as a gap.
+_TRACK_END_MUSIC_MAX_FRACTION = 0.08
+
+# Measured: quiet passages keep at least ~0.25 of blocks above the groove-noise
+# bound, while gaps and run-out grooves, clicks included, stay at or under ~0.15.
+_AUDIBLE_MAX_FRACTION = 0.2
+
+_SURFACE_NOISE_MIN_FRACTION = 0.5
+_TRUE_SILENCE_MAX_FRACTION = 0.2

@@ -13,8 +13,6 @@ from now_spinning.install import (
     write_starting_files,
 )
 
-_RECOMMENDATIONS = {"audio.device", "webhook.url"}
-
 
 def test_the_starting_files_are_written_where_the_config_was_asked_for(
     tmp_path: Path,
@@ -81,6 +79,9 @@ def _settings_beside_defaults(
     return settings
 
 
+_RECOMMENDATIONS = {"audio.device", "webhook.url"}
+
+
 def test_the_unit_names_the_config_it_was_given(tmp_path: Path) -> None:
     unit = service_unit(_config_at(tmp_path / "config.toml"))
 
@@ -102,6 +103,10 @@ def test_a_config_path_with_a_space_stays_one_argument(tmp_path: Path) -> None:
     assert _exec_start(unit)[-1] == str(config_path)
 
 
+def _exec_start(unit: str) -> list[str]:
+    return shlex.split(_setting(unit, "ExecStart"))
+
+
 def test_the_unit_runs_from_the_install_directory(tmp_path: Path) -> None:
     unit = service_unit(_config_at(tmp_path / "config.toml"))
 
@@ -116,24 +121,20 @@ def test_an_install_directory_with_a_space_is_left_unquoted(tmp_path: Path) -> N
     assert _setting(unit, "WorkingDirectory") == str(install_dir)
 
 
-def test_no_unit_is_written_where_there_is_no_config(tmp_path: Path) -> None:
-    with pytest.raises(NoInstall):
-        service_unit(tmp_path / "config.toml")
-
-
 def _config_at(config_path: Path) -> Path:
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text("", encoding="utf-8")
     return config_path
 
 
-def _exec_start(unit: str) -> list[str]:
-    return shlex.split(_setting(unit, "ExecStart"))
-
-
 def _setting(unit: str, name: str) -> str:
     [line] = [line for line in unit.splitlines() if line.startswith(f"{name}=")]
     return line.removeprefix(f"{name}=")
+
+
+def test_no_unit_is_written_where_there_is_no_config(tmp_path: Path) -> None:
+    with pytest.raises(NoInstall):
+        service_unit(tmp_path / "config.toml")
 
 
 def test_a_default_named_config_is_run_from_its_directory(tmp_path: Path) -> None:

@@ -18,6 +18,8 @@ from now_spinning.playback import (
 )
 from tests import fakes
 
+MID_TRACK_S = 40.0
+TRACK_ALL_BUT_OVER_S = 195.0
 TRACK_MS = 200_000
 RELEASE = Release(
     discogs_id=1,
@@ -40,39 +42,6 @@ IDENTIFICATION = Identification(
     play_offset_ms=0,
     confidence=90,
 )
-
-
-async def reporting_from(
-    track: Track | None,
-) -> tuple[PlaybackReporter, fakes.FakeSink]:
-    event_dispatcher, sink = fakes.dispatcher_with_sink()
-    playhead = Playhead()
-    if track is not None:
-        playhead.seed(
-            Readings(Reading(release=RELEASE, track=track, similarity=0.9)),
-            IDENTIFICATION,
-            now=0.0,
-        )
-    playback_reporter = PlaybackReporter(event_dispatcher, playhead, wall_clock=utc_now)
-    await playback_reporter.report(
-        TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
-    )
-    await playback_reporter.report(
-        TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.PLAYING), 0.0
-    )
-    sink.sent.clear()
-    sink.received.clear()
-    return playback_reporter, sink
-
-
-def side_ended(sink: fakes.FakeSink) -> bool:
-    endings = [e for e in sink.received if isinstance(e, TrackEnded)]
-    assert len(endings) == 1, endings
-    return endings[0].side_ended
-
-
-MID_TRACK_S = 40.0
-TRACK_ALL_BUT_OVER_S = 195.0
 
 
 @pytest.mark.parametrize(
@@ -127,10 +96,10 @@ async def test_a_gap_that_was_the_end_of_the_side_says_so_without_the_run_out() 
     assert side_ended(sink) is True
 
 
-def record_ended(sink: fakes.FakeSink) -> bool:
-    endings = [e for e in sink.received if isinstance(e, PlaybackEnded)]
+def side_ended(sink: fakes.FakeSink) -> bool:
+    endings = [e for e in sink.received if isinstance(e, TrackEnded)]
     assert len(endings) == 1, endings
-    return isinstance(endings[0].ending, RecordEnded)
+    return endings[0].side_ended
 
 
 LAST_TRACK_OF_RECORD = RELEASE.tracks[2]
@@ -180,6 +149,12 @@ async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> No
     assert record_ended(sink) is True
 
 
+def record_ended(sink: fakes.FakeSink) -> bool:
+    endings = [e for e in sink.received if isinstance(e, PlaybackEnded)]
+    assert len(endings) == 1, endings
+    return isinstance(endings[0].ending, RecordEnded)
+
+
 async def test_the_needle_lifting_ends_playback_once_however_it_got_there() -> None:
     playback_reporter, sink = await reporting_from(LAST_TRACK_OF_SIDE)
 
@@ -192,11 +167,6 @@ async def test_the_needle_lifting_ends_playback_once_however_it_got_there() -> N
     )
 
     assert [kind for kind, _ in sink.sent] == ["track_ended", "playback_ended"]
-
-
-def ended(sink: fakes.FakeSink) -> Ending:
-    (event,) = [e for e in sink.received if isinstance(e, PlaybackEnded)]
-    return event.ending
 
 
 async def test_an_ending_says_which_record_and_side_it_was_of() -> None:
@@ -250,6 +220,29 @@ async def test_a_held_resume_reports_the_offset_as_of_when_the_music_came_back()
     assert identified.now_playing.play_offset_ms == 100_000
 
 
+async def reporting_from(
+    track: Track | None,
+) -> tuple[PlaybackReporter, fakes.FakeSink]:
+    event_dispatcher, sink = fakes.dispatcher_with_sink()
+    playhead = Playhead()
+    if track is not None:
+        playhead.seed(
+            Readings(Reading(release=RELEASE, track=track, similarity=0.9)),
+            IDENTIFICATION,
+            now=0.0,
+        )
+    playback_reporter = PlaybackReporter(event_dispatcher, playhead, wall_clock=utc_now)
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
+    )
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.PLAYING), 0.0
+    )
+    sink.sent.clear()
+    sink.received.clear()
+    return playback_reporter, sink
+
+
 async def test_a_snapshot_of_an_unsettled_playhead_says_so() -> None:
     event_dispatcher, sink = fakes.dispatcher_with_sink()
     playhead = Playhead()
@@ -298,3 +291,8 @@ async def test_an_ending_says_whether_the_record_was_settled() -> None:
     assert ended(sink) == SideEnded(
         release_id=RELEASE.discogs_id, side="A", settled=False
     )
+
+
+def ended(sink: fakes.FakeSink) -> Ending:
+    (event,) = [e for e in sink.received if isinstance(e, PlaybackEnded)]
+    return event.ending

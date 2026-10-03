@@ -23,59 +23,6 @@ from now_spinning.history import History
 from now_spinning.playback import Fact
 
 
-def _ranked(
-    release: Release, side: str, releases: list[Release], history: History
-) -> list[Fact]:
-    context = FactContext(
-        release=release,
-        side=side,
-        releases=releases,
-        plays=history.plays,
-        began_at=history.began_at,
-    )
-    return rank(context, told_facts=history.told_facts)
-
-
-def _print_release(
-    release: Release, releases: list[Release], history: History, top: int
-) -> None:
-    print(f"{release.artist} — {release.title}")
-    for side in release.sides:
-        facts = _ranked(release, side, releases, history)
-        label = f"  side {side or '-'}"
-        if not facts:
-            print(f"{label}: -")
-            continue
-        for n, fact in enumerate(facts[:top]):
-            print(
-                f"{label if n == 0 else ' ' * len(label)}: {fact.text}  [{fact.shape}]"
-            )
-    print()
-
-
-def _rates(releases: list[Release], history: History) -> None:
-    fired_counts: Counter[str] = Counter()
-    endings = 0
-    covered = 0
-    for release in releases:
-        for side in release.sides:
-            endings += 1
-            ranked_facts = _ranked(release, side, releases, history)
-            covered += bool(ranked_facts)
-            for fact in ranked_facts:
-                fired_counts[fact.shape] += 1
-    print(f"{endings} side endings across {len(releases)} records")
-    print(f"{covered} of them have something to say ({covered / endings:.0%})\n")
-    width = max(len(shape.id) for shape in CATALOG)
-    for shape in CATALOG:
-        count = fired_counts[shape.id]
-        rate = count / endings
-        print(
-            f"  {shape.id.ljust(width)}  {count:4d}/{endings}  {rate:5.1%}"
-            f"   declared rarity {shape.rarity:.2f}   suggests {1 - rate:.2f}"
-        )
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     add_install_arguments(parser)
@@ -109,6 +56,59 @@ def main() -> int:
     for release in releases if args.all else releases[:5]:
         _print_release(release, releases, history, args.top)
     return 0
+
+
+def _rates(releases: list[Release], history: History) -> None:
+    fired_counts: Counter[str] = Counter()
+    endings = 0
+    covered = 0
+    for release in releases:
+        for side in release.sides:
+            endings += 1
+            ranked_facts = _ranked(release, side, releases, history)
+            covered += bool(ranked_facts)
+            for fact in ranked_facts:
+                fired_counts[fact.shape] += 1
+    print(f"{endings} side endings across {len(releases)} records")
+    print(f"{covered} of them have something to say ({covered / endings:.0%})\n")
+    width = max(len(shape.id) for shape in CATALOG)
+    for shape in CATALOG:
+        count = fired_counts[shape.id]
+        rate = count / endings
+        print(
+            f"  {shape.id.ljust(width)}  {count:4d}/{endings}  {rate:5.1%}"
+            f"   declared rarity {shape.rarity:.2f}   suggests {1 - rate:.2f}"
+        )
+
+
+def _print_release(
+    release: Release, releases: list[Release], history: History, top: int
+) -> None:
+    print(f"{release.artist} — {release.title}")
+    for side in release.sides:
+        facts = _ranked(release, side, releases, history)
+        label = f"  side {side or '-'}"
+        if not facts:
+            print(f"{label}: -")
+            continue
+        for n, fact in enumerate(facts[:top]):
+            print(
+                f"{label if n == 0 else ' ' * len(label)}: {fact.text}  [{fact.shape}]"
+            )
+    print()
+
+
+def _ranked(
+    release: Release, side: str, releases: list[Release], history: History
+) -> list[Fact]:
+    context = FactContext(
+        release=release,
+        side=side,
+        releases=releases,
+        plays=history.plays,
+        began_at=history.began_at,
+    )
+    return rank(context, told_facts=history.told_facts)
 
 
 if __name__ == "__main__":

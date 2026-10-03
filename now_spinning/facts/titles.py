@@ -10,10 +10,33 @@ from collections.abc import Iterable, Sequence
 from ..collection.release import Release, Track
 from ..collection.titles import normalize, similar_titles
 
-# Above the bar matching holds an identification to, because this is a claim
-# that two records share a song rather than one reading of one recording.
-_SAME = 0.9
 
+def repeats_within(title: str) -> bool:
+    folded = normalize(title)
+    return len(folded) >= _MIN_REPRISE and folded not in _JOB_TITLES
+
+
+_MIN_REPRISE = 4
+
+
+def shared_with_collection(
+    tracks: Iterable[Track], releases: Sequence[Release]
+) -> tuple[Track, Release] | None:
+    for track in tracks:
+        if not is_distinctive(track.title):
+            continue
+        for release in releases:
+            if any(same(track.title, other.title) for other in release.tracks):
+                return track, release
+    return None
+
+
+def is_distinctive(title: str) -> bool:
+    folded = normalize(title)
+    return len(folded) >= _MIN_SHARED and folded not in _GENERIC
+
+
+_MIN_SHARED = 6
 _JOB_TITLES = frozenset({"intro", "outro", "untitled"})
 
 _GENERIC = _JOB_TITLES | frozenset(
@@ -34,32 +57,11 @@ _GENERIC = _JOB_TITLES | frozenset(
     }
 )
 
-_MIN_REPRISE = 4
-
-_MIN_SHARED = 6
-
 
 def same(a: str, b: str) -> bool:
     return similar_titles(a, b) >= _SAME
 
 
-def repeats_within(title: str) -> bool:
-    folded = normalize(title)
-    return len(folded) >= _MIN_REPRISE and folded not in _JOB_TITLES
-
-
-def is_distinctive(title: str) -> bool:
-    folded = normalize(title)
-    return len(folded) >= _MIN_SHARED and folded not in _GENERIC
-
-
-def shared_with_collection(
-    tracks: Iterable[Track], releases: Sequence[Release]
-) -> tuple[Track, Release] | None:
-    for track in tracks:
-        if not is_distinctive(track.title):
-            continue
-        for release in releases:
-            if any(same(track.title, other.title) for other in release.tracks):
-                return track, release
-    return None
+# Above the bar matching holds an identification to, because this is a claim
+# that two records share a song rather than one reading of one recording.
+_SAME = 0.9

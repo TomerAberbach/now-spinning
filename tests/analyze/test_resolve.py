@@ -6,31 +6,6 @@ from now_spinning.collection.release import Release, Track
 from now_spinning.config import Config
 from now_spinning.identify.identification import Identification
 
-MIN_MATCH_RATIO = Config().discogs.min_match_ratio
-
-
-def _identification(title: str, artist: str, confidence: float) -> Identification:
-    return Identification(
-        title=title,
-        artist=artist,
-        album=None,
-        fingerprint_id="x",
-        duration_ms=None,
-        play_offset_ms=0,
-        confidence=confidence,
-    )
-
-
-_LA_LA_LAND = Release(
-    discogs_id=9713132,
-    title="La La Land (Original Motion Picture Soundtrack)",
-    artist="Justin Hurwitz",
-    tracks=(
-        Track("A1", "Another Day Of Sun", None),
-        Track("A6", "City Of Stars", None),
-    ),
-)
-
 
 async def test_a_lower_ranked_identification_wins_when_it_is_the_release_owned() -> (
     None
@@ -95,6 +70,19 @@ async def test_identifications_of_different_releases_are_separated_by_credit() -
     assert resolution.identification.title == "Band Call"
 
 
+MIN_MATCH_RATIO = Config().discogs.min_match_ratio
+
+_LA_LA_LAND = Release(
+    discogs_id=9713132,
+    title="La La Land (Original Motion Picture Soundtrack)",
+    artist="Justin Hurwitz",
+    tracks=(
+        Track("A1", "Another Day Of Sun", None),
+        Track("A6", "City Of Stars", None),
+    ),
+)
+
+
 @pytest.mark.parametrize("medley_first", [True, False])
 async def test_the_track_named_whole_outranks_a_medley_naming_it(
     medley_first: bool,
@@ -111,3 +99,15 @@ async def test_the_track_named_whole_outranks_a_medley_naming_it(
 
     assert resolution is not None
     assert resolution.identification is whole
+
+
+def _identification(title: str, artist: str, confidence: float) -> Identification:
+    return Identification(
+        title=title,
+        artist=artist,
+        album=None,
+        fingerprint_id="x",
+        duration_ms=None,
+        play_offset_ms=0,
+        confidence=confidence,
+    )

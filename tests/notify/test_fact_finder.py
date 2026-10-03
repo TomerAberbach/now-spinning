@@ -12,10 +12,6 @@ from now_spinning.history import History
 from now_spinning.notify.fact_finder import CollectionFactFinder, PlaceLocator
 from tests.facts.releases import release
 
-HERE = release(1, tracks=[("A1", "Opener", 300), ("B1", "Sister Ray", 1049)])
-OTHER = release(2, artist="Ellington", tracks=[("A1", "Caravan Nights", 320)])
-AT = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
-
 
 async def test_a_side_ending_is_answered_with_a_fact_about_the_record() -> None:
     fact_finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
@@ -63,6 +59,10 @@ async def test_a_record_the_collection_no_longer_holds_is_answered_with_nothing(
     assert await fact_finder.find(HERE.discogs_id, "A", AT, history=History()) is None
 
 
+HERE = release(1, tracks=[("A1", "Opener", 300), ("B1", "Sister Ray", 1049)])
+OTHER = release(2, artist="Ellington", tracks=[("A1", "Caravan Nights", 320)])
+
+
 async def test_a_side_ending_no_shape_can_speak_about_is_answered_with_nothing() -> (
     None
 ):
@@ -95,38 +95,6 @@ async def test_the_journal_says_why_a_side_ending_got_nothing(
         "no_shape_fired",
     ]
     assert nothing_entries[1]["shapes"] == len(facts.CATALOG)
-
-
-HAARLEM = Place(latitude=52.3874, longitude=4.6462)
-AMSTERDAM = Place(latitude=52.3676, longitude=4.9041)
-RECORD_INDUSTRY = Company(discogs_id=11, name="Record Industry", role="Pressed By")
-
-
-class ScriptedContacts(ContactSource):
-    def __init__(self, contacts_by_company_id: dict[int, str]) -> None:
-        self.contacts_by_company_id = contacts_by_company_id
-        self.asked: list[int] = []
-
-    async def contact(self, company_id: int) -> str | None:
-        self.asked.append(company_id)
-        return self.contacts_by_company_id.get(company_id)
-
-
-class ScriptedGeocoder(Geocoder):
-    def __init__(self, places_by_contact: dict[str, Place]) -> None:
-        self.places_by_contact = places_by_contact
-
-    async def geocode(self, contact: str) -> Place | None:
-        return self.places_by_contact.get(contact)
-
-
-def a_locator(tmp_path: Path, contact_source: ContactSource) -> PlaceLocator:
-    return PlaceLocator(
-        AMSTERDAM,
-        PlaceCache(tmp_path / "places.json"),
-        contact_source=contact_source,
-        geocoder=ScriptedGeocoder({"Haarlem": HAARLEM}),
-    )
 
 
 async def test_a_plant_is_looked_up_once_and_the_distance_named(
@@ -167,15 +135,6 @@ async def test_a_plant_nothing_could_place_is_remembered_as_unplaceable(
     assert PlaceCache.read(tmp_path / "places.json").get(11) is Unplaced.UNPLACEABLE
 
 
-class BrokenContacts(ContactSource):
-    def __init__(self) -> None:
-        self.asked: list[int] = []
-
-    async def contact(self, company_id: int) -> str | None:
-        self.asked.append(company_id)
-        raise RuntimeError("Discogs is down")
-
-
 async def test_a_plant_lookup_that_fails_still_leaves_the_plant_named(
     tmp_path: Path,
 ) -> None:
@@ -211,6 +170,15 @@ async def test_a_plant_whose_lookup_failed_is_asked_about_again(
     assert PlaceCache.read(tmp_path / "places.json").get(11) is Unplaced.UNASKED
 
 
+class BrokenContacts(ContactSource):
+    def __init__(self) -> None:
+        self.asked: list[int] = []
+
+    async def contact(self, company_id: int) -> str | None:
+        self.asked.append(company_id)
+        raise RuntimeError("Discogs is down")
+
+
 async def test_a_company_credited_under_two_roles_is_looked_up_once(
     tmp_path: Path,
 ) -> None:
@@ -229,3 +197,36 @@ async def test_a_company_credited_under_two_roles_is_looked_up_once(
     await fact_finder.find(both_roles.discogs_id, "A", AT, history=History())
 
     assert contact_source.asked == [11]
+
+
+AT = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
+HAARLEM = Place(latitude=52.3874, longitude=4.6462)
+AMSTERDAM = Place(latitude=52.3676, longitude=4.9041)
+RECORD_INDUSTRY = Company(discogs_id=11, name="Record Industry", role="Pressed By")
+
+
+class ScriptedContacts(ContactSource):
+    def __init__(self, contacts_by_company_id: dict[int, str]) -> None:
+        self.contacts_by_company_id = contacts_by_company_id
+        self.asked: list[int] = []
+
+    async def contact(self, company_id: int) -> str | None:
+        self.asked.append(company_id)
+        return self.contacts_by_company_id.get(company_id)
+
+
+def a_locator(tmp_path: Path, contact_source: ContactSource) -> PlaceLocator:
+    return PlaceLocator(
+        AMSTERDAM,
+        PlaceCache(tmp_path / "places.json"),
+        contact_source=contact_source,
+        geocoder=ScriptedGeocoder({"Haarlem": HAARLEM}),
+    )
+
+
+class ScriptedGeocoder(Geocoder):
+    def __init__(self, places_by_contact: dict[str, Place]) -> None:
+        self.places_by_contact = places_by_contact
+
+    async def geocode(self, contact: str) -> Place | None:
+        return self.places_by_contact.get(contact)

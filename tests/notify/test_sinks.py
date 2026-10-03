@@ -22,27 +22,6 @@ from now_spinning.playback import (
 )
 
 
-def needle_down() -> PlaybackStarted:
-    return PlaybackStarted(occurred_at=datetime.now(UTC))
-
-
-def track_started() -> TrackStarted:
-    return TrackStarted(occurred_at=datetime.now(UTC))
-
-
-class CapturingSink(EventSink):
-    def __init__(self) -> None:
-        self.seen: list[str] = []
-
-    async def handle(self, event: PlaybackEvent) -> None:
-        self.seen.append(event.type)
-
-
-class BrokenSink(CapturingSink):
-    async def handle(self, event: PlaybackEvent) -> None:
-        raise RuntimeError("display fell off the shelf")
-
-
 async def test_dispatcher_fans_every_event_out_in_order() -> None:
     sink = CapturingSink()
     dispatcher = EventDispatcher([sink])
@@ -60,18 +39,6 @@ async def test_failing_sink_does_not_reach_the_others() -> None:
     await dispatcher.dispatch(track_started())
 
     assert healthy_sink.seen == ["track_started"]
-
-
-class UnstartableSink(CapturingSink):
-    def __init__(self) -> None:
-        super().__init__()
-        self.stopped = False
-
-    async def start(self) -> None:
-        raise RuntimeError("no panel on the bus")
-
-    async def stop(self, *, deadline_s: float = 0.0) -> None:
-        self.stopped = True
 
 
 async def test_sink_that_cannot_start_does_not_take_the_session_with_it() -> None:
@@ -93,6 +60,10 @@ async def test_sink_that_never_opened_receives_nothing() -> None:
     assert broken_sink.seen == []
 
 
+def track_started() -> TrackStarted:
+    return TrackStarted(occurred_at=datetime.now(UTC))
+
+
 async def test_sink_that_never_opened_is_not_asked_to_close() -> None:
     broken_sink = UnstartableSink()
 
@@ -100,6 +71,23 @@ async def test_sink_that_never_opened_is_not_asked_to_close() -> None:
         pass
 
     assert not broken_sink.stopped
+
+
+async def test_the_journal_says_which_identification_replaced_a_conclusion(
+    journal_file: Path,
+) -> None:
+    dispatcher = EventDispatcher([])
+
+    await dispatcher.dispatch(_identified(corrects=False))
+    await dispatcher.dispatch(_identified(corrects=True))
+
+    journal.close()
+    written = [json.loads(line) for line in journal_file.read_text().splitlines()]
+    assert [
+        entry.get("corrects")
+        for entry in written
+        if entry["kind"] == "event.track_identified"
+    ] == [False, True]
 
 
 def _identified(*, corrects: bool) -> TrackIdentified:
@@ -126,23 +114,6 @@ def _identified(*, corrects: bool) -> TrackIdentified:
         ),
         corrects=corrects,
     )
-
-
-async def test_the_journal_says_which_identification_replaced_a_conclusion(
-    journal_file: Path,
-) -> None:
-    dispatcher = EventDispatcher([])
-
-    await dispatcher.dispatch(_identified(corrects=False))
-    await dispatcher.dispatch(_identified(corrects=True))
-
-    journal.close()
-    written = [json.loads(line) for line in journal_file.read_text().splitlines()]
-    assert [
-        entry.get("corrects")
-        for entry in written
-        if entry["kind"] == "event.track_identified"
-    ] == [False, True]
 
 
 async def test_the_journal_says_what_a_playback_ending_carried(
@@ -187,37 +158,6 @@ async def test_the_journal_says_what_a_playback_ending_carried(
     ] == [(False, None, None), (True, 2, "long_side_ahead")]
 
 
-class StoppableSink(CapturingSink):
-    def __init__(self) -> None:
-        super().__init__()
-        self.stopped = False
-
-    async def stop(self, *, deadline_s: float = 0.0) -> None:
-        self.stopped = True
-
-
-class HeldEnricher(Enricher):
-    """Fills an ending in once ``let`` is set."""
-
-    def __init__(self) -> None:
-        self.let = asyncio.Event()
-
-    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded]:
-        return self._wait(event)
-
-    async def _wait(self, event: PlaybackEnded) -> PlaybackEnded:
-        await self.let.wait()
-        return event
-
-
-class BrokenEnricher(Enricher):
-    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded]:
-        return self._raise()
-
-    async def _raise(self) -> PlaybackEnded:
-        raise RuntimeError("the archive is unreadable")
-
-
 async def test_an_event_dispatched_while_an_ending_is_filled_in_waits_behind_it() -> (
     None
 ):
@@ -246,6 +186,43 @@ async def test_an_ending_whose_fill_in_raises_goes_out_as_it_was() -> None:
     assert sink.seen == ["playback_ended", "playback_started"]
 
 
+class CapturingSink(EventSink):
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
+    async def handle(self, event: PlaybackEvent) -> None:
+        self.seen.append(event.type)
+
+
+def needle_down() -> PlaybackStarted:
+    return PlaybackStarted(occurred_at=datetime.now(UTC))
+
+
+class BrokenSink(CapturingSink):
+    async def handle(self, event: PlaybackEvent) -> None:
+        raise RuntimeError("display fell off the shelf")
+
+
+class UnstartableSink(CapturingSink):
+    def __init__(self) -> None:
+        super().__init__()
+        self.stopped = False
+
+    async def start(self) -> None:
+        raise RuntimeError("no panel on the bus")
+
+    async def stop(self, *, deadline_s: float = 0.0) -> None:
+        self.stopped = True
+
+
+class BrokenEnricher(Enricher):
+    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded]:
+        return self._raise()
+
+    async def _raise(self) -> PlaybackEnded:
+        raise RuntimeError("the archive is unreadable")
+
+
 async def test_closing_gives_up_on_a_late_fill_in_and_still_stops_the_sinks() -> None:
     sink = StoppableSink()
     dispatcher = EventDispatcher([sink], enricher=HeldEnricher(), stop_deadline_s=0.05)
@@ -254,3 +231,26 @@ async def test_closing_gives_up_on_a_late_fill_in_and_still_stops_the_sinks() ->
         await dispatcher.dispatch(PlaybackEnded(occurred_at=datetime.now(UTC)))
 
     assert sink.stopped
+
+
+class HeldEnricher(Enricher):
+    """Fills an ending in once ``let`` is set."""
+
+    def __init__(self) -> None:
+        self.let = asyncio.Event()
+
+    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded]:
+        return self._wait(event)
+
+    async def _wait(self, event: PlaybackEnded) -> PlaybackEnded:
+        await self.let.wait()
+        return event
+
+
+class StoppableSink(CapturingSink):
+    def __init__(self) -> None:
+        super().__init__()
+        self.stopped = False
+
+    async def stop(self, *, deadline_s: float = 0.0) -> None:
+        self.stopped = True

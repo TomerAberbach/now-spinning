@@ -20,46 +20,6 @@ from now_spinning.collection.release import by_id
 from now_spinning.recommend import Seen, Suggestion, Undated, Unseen, rank
 
 
-def _rows(suggestions: list[Suggestion]) -> list[list[str]]:
-    return [
-        [
-            f"{n}.",
-            f"{suggestion.release.artist} — {suggestion.release.title}"[:52],
-            _last_played(suggestion),
-            f"{suggestion.affinity:.2f}",
-            (
-                "-"
-                if suggestion.release.rating is None
-                else "*" * suggestion.release.rating
-            ),
-            "-" if not suggestion.fits_hour else f"{suggestion.fits_hour:.0%}",
-            ", ".join(suggestion.shared[:3]) or "-",
-            "suggested lately" if suggestion.held_back else "",
-        ]
-        for n, suggestion in enumerate(suggestions, start=1)
-    ]
-
-
-def _last_played(suggestion: Suggestion) -> str:
-    match suggestion.last_played:
-        case Seen(at=at):
-            return at.date().isoformat()
-        case Unseen(since=since):
-            return f"< {since.date().isoformat()}"
-        case Undated():
-            return "unknown"
-
-
-def _print(rows: list[list[str]], headers: list[str]) -> None:
-    widths = [max(len(row[i]) for row in [headers, *rows]) for i in range(len(headers))]
-    for row in [headers, *rows]:
-        print(
-            "  ".join(
-                cell.ljust(width) for cell, width in zip(row, widths, strict=True)
-            ).rstrip()
-        )
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     add_install_arguments(parser)
@@ -102,6 +62,46 @@ def main() -> int:
         ["", "record", "last played", "affinity", "rated", "hour", "shares", ""],
     )
     return 0
+
+
+def _print(rows: list[list[str]], headers: list[str]) -> None:
+    widths = [max(len(row[i]) for row in [headers, *rows]) for i in range(len(headers))]
+    for row in [headers, *rows]:
+        print(
+            "  ".join(
+                cell.ljust(width) for cell, width in zip(row, widths, strict=True)
+            ).rstrip()
+        )
+
+
+def _rows(suggestions: list[Suggestion]) -> list[list[str]]:
+    return [
+        [
+            f"{n}.",
+            f"{suggestion.release.artist} — {suggestion.release.title}"[:52],
+            _last_played(suggestion),
+            f"{suggestion.affinity:.2f}",
+            (
+                "-"
+                if suggestion.release.rating is None
+                else "*" * suggestion.release.rating
+            ),
+            "-" if not suggestion.fits_hour else f"{suggestion.fits_hour:.0%}",
+            ", ".join(suggestion.shared[:3]) or "-",
+            "suggested lately" if suggestion.held_back else "",
+        ]
+        for n, suggestion in enumerate(suggestions, start=1)
+    ]
+
+
+def _last_played(suggestion: Suggestion) -> str:
+    match suggestion.last_played:
+        case Seen(at=at):
+            return at.date().isoformat()
+        case Unseen(since=since):
+            return f"< {since.date().isoformat()}"
+        case Undated():
+            return "unknown"
 
 
 if __name__ == "__main__":

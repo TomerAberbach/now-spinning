@@ -44,16 +44,6 @@ def _sinks(config: Config) -> list[EventSink]:
     return sinks
 
 
-def _recommender(config: Config, collection: Collection) -> Recommender | None:
-    if not config.recommend.enabled:
-        return None
-    # The history is on wherever recommending is: Config refuses the other
-    # combination, so the recommender reads and writes it unconditionally.
-    return HistoryRecommender(
-        config.recommend, collection, history_dir=config.history.dir
-    )
-
-
 def _fact_finder(
     config: Config, collection: Collection, contact_source: ContactSource
 ) -> FactFinder | None:
@@ -74,4 +64,14 @@ def _fact_finder(
         collection,
         locator=locator,
         history_dir=config.history.dir if config.history.enabled else None,
+    )
+
+
+def _recommender(config: Config, collection: Collection) -> Recommender | None:
+    if not config.recommend.enabled:
+        return None
+    # The history is on wherever recommending is: Config refuses the other
+    # combination, so the recommender reads and writes it unconditionally.
+    return HistoryRecommender(
+        config.recommend, collection, history_dir=config.history.dir
     )

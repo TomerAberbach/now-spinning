@@ -12,23 +12,6 @@ if TYPE_CHECKING:
     from PIL.ImageDraw import ImageDraw
     from PIL.ImageFont import FreeTypeFont
 
-# Fractions of the panel's height.
-_MARK_R = 0.045
-_BAR_HALF = 0.011
-
-# A tenth off at each step. The smallest stays above ALBUM_SIZES[0], so a
-# title never sets smaller than its own album.
-TITLE_SIZES = (0.155, 0.140, 0.126, 0.113, 0.102, 0.092, 0.082)
-
-# Disjoint scales, title above album above artist, so fitting never reorders them.
-ARTIST_SIZES = (0.045, 0.040, 0.035)
-ALBUM_SIZES = (0.066, 0.058, 0.050)
-NEXT_SIZES = (0.058, 0.051, 0.045)
-
-ARTIST_TRACKING = 0.1  # of the font size
-
-PAIR_MAX_LINES = 2
-
 
 def draw_card(
     typesetter: Typesetter, image: Image, draw: ImageDraw, card_screen: CardScreen
@@ -84,11 +67,88 @@ def _draw_header(
     return rule_y
 
 
+# Fractions of the panel's height.
+_MARK_R = 0.045
+
+
 def header_text(card_screen: CardScreen) -> str:
     parts = [f"SIDE {card_screen.side}"] if card_screen.side else []
     if card_screen.number:
         parts.append(f"TRACK {card_screen.number}")
     return " · ".join(parts)
+
+
+def _draw_next_track(
+    typesetter: Typesetter,
+    draw: ImageDraw,
+    next_track: str | None,
+    left: int,
+    right: int,
+    bottom: int,
+) -> None:
+    label_font = typesetter.font(MONO, 0.035)
+    label_w = typesetter.tracked_w(draw, "UP NEXT", label_font, 4)
+    text = "End of side" if next_track is None else next_track
+    (text,), next_font, _ = typesetter.fit_line(
+        draw,
+        text,
+        SERIF_TEXT,
+        NEXT_SIZES,
+        right - left - round(label_w) - typesetter.sp(3),
+    )
+    title_y = bottom - typesetter.text_h(next_font)
+    typesetter.tracked(
+        draw,
+        (left, typesetter.caps_beside(title_y, label_font, next_font)),
+        "UP NEXT",
+        label_font,
+        4,
+    )
+    draw.text(
+        (left + round(label_w) + typesetter.sp(3), title_y),
+        text,
+        font=next_font,
+        fill=0,
+    )
+
+
+NEXT_SIZES = (0.058, 0.051, 0.045)
+
+
+class _ProgressBox(NamedTuple):
+    strip: Strip
+    top: int
+
+
+def _draw_progress(
+    typesetter: Typesetter,
+    draw: ImageDraw,
+    progress: TrackProgress,
+    left: int,
+    right: int,
+    bottom: int,
+) -> _ProgressBox:
+    line_y = bottom - typesetter.sp(2)
+    half = round(typesetter.height * _BAR_HALF)
+    draw.rectangle([left, line_y - half, right, line_y + half], outline=0, width=2)
+    filled = round((right - left) * progress.fraction)
+    if filled > 0:
+        draw.rectangle([left, line_y - half, left + filled, line_y + half], fill=0)
+    dur_font = typesetter.font(MONO, 0.038)
+    duration = progress.shown_duration
+    dur_w = draw.textlength(duration, font=dur_font)
+    dur_h = typesetter.text_h(dur_font)
+    # Above the strip rather than beside the bar: a partial write is one bit
+    # deep, and a numeral inside the strip would lose its antialiasing.
+    dur_y = line_y - half - typesetter.sp(2) - dur_h
+    draw.text((right - dur_w, dur_y), duration, font=dur_font, fill=0)
+    # Narrower than the gap holding the time off the bar, or the numeral lands
+    # in the strip.
+    pad = typesetter.sp(1)
+    return _ProgressBox(Strip(line_y - half - pad, line_y + half + pad), dur_y)
+
+
+_BAR_HALF = 0.011
 
 
 def _draw_info_block(
@@ -170,6 +230,19 @@ def _fit_pair(
     return artist_fitted, album_fitted
 
 
+# Disjoint scales, title above album above artist, so fitting never reorders them.
+ARTIST_SIZES = (0.045, 0.040, 0.035)
+
+ARTIST_TRACKING = 0.1  # of the font size
+
+PAIR_MAX_LINES = 2
+ALBUM_SIZES = (0.066, 0.058, 0.050)
+
+# A tenth off at each step. The smallest stays above ALBUM_SIZES[0], so a
+# title never sets smaller than its own album.
+TITLE_SIZES = (0.155, 0.140, 0.126, 0.113, 0.102, 0.092, 0.082)
+
+
 def _draw_block(
     typesetter: Typesetter, draw: ImageDraw, block: _Fitted, left: int, y: int
 ) -> None:
@@ -180,70 +253,3 @@ def _draw_block(
             typesetter.tracked(draw, at, line, block.font, block.spacing)
         else:
             draw.text(at, line, font=block.font, fill=0)
-
-
-class _ProgressBox(NamedTuple):
-    strip: Strip
-    top: int
-
-
-def _draw_progress(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    progress: TrackProgress,
-    left: int,
-    right: int,
-    bottom: int,
-) -> _ProgressBox:
-    line_y = bottom - typesetter.sp(2)
-    half = round(typesetter.height * _BAR_HALF)
-    draw.rectangle([left, line_y - half, right, line_y + half], outline=0, width=2)
-    filled = round((right - left) * progress.fraction)
-    if filled > 0:
-        draw.rectangle([left, line_y - half, left + filled, line_y + half], fill=0)
-    dur_font = typesetter.font(MONO, 0.038)
-    duration = progress.shown_duration
-    dur_w = draw.textlength(duration, font=dur_font)
-    dur_h = typesetter.text_h(dur_font)
-    # Above the strip rather than beside the bar: a partial write is one bit
-    # deep, and a numeral inside the strip would lose its antialiasing.
-    dur_y = line_y - half - typesetter.sp(2) - dur_h
-    draw.text((right - dur_w, dur_y), duration, font=dur_font, fill=0)
-    # Narrower than the gap holding the time off the bar, or the numeral lands
-    # in the strip.
-    pad = typesetter.sp(1)
-    return _ProgressBox(Strip(line_y - half - pad, line_y + half + pad), dur_y)
-
-
-def _draw_next_track(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    next_track: str | None,
-    left: int,
-    right: int,
-    bottom: int,
-) -> None:
-    label_font = typesetter.font(MONO, 0.035)
-    label_w = typesetter.tracked_w(draw, "UP NEXT", label_font, 4)
-    text = "End of side" if next_track is None else next_track
-    (text,), next_font, _ = typesetter.fit_line(
-        draw,
-        text,
-        SERIF_TEXT,
-        NEXT_SIZES,
-        right - left - round(label_w) - typesetter.sp(3),
-    )
-    title_y = bottom - typesetter.text_h(next_font)
-    typesetter.tracked(
-        draw,
-        (left, typesetter.caps_beside(title_y, label_font, next_font)),
-        "UP NEXT",
-        label_font,
-        4,
-    )
-    draw.text(
-        (left + round(label_w) + typesetter.sp(3), title_y),
-        text,
-        font=next_font,
-        fill=0,
-    )

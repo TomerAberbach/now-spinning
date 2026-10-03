@@ -8,11 +8,6 @@ RECORDED_AT = "Recorded At"
 PLACED_ROLES = (PRESSED_BY, RECORDED_AT)
 
 
-def _one(release: Release, role: str) -> Company | None:
-    companies = release.made_by(role)
-    return companies[0] if len(companies) == 1 else None
-
-
 def recorded_then_pressed(context: FactContext) -> str | None:
     release = context.release
     if release.original_year is None or release.year is None:
@@ -50,27 +45,6 @@ def studio(context: FactContext) -> str | None:
     return None if studio_company is None else f"Recorded at {studio_company.name}"
 
 
-def _shared(
-    context: FactContext, role: str, phrase: str, suffix: str = ""
-) -> str | None:
-    for company in context.release.made_by(role):
-        others = [
-            release
-            for release in context.others
-            if any(
-                other_company.discogs_id == company.discogs_id
-                for other_company in release.made_by(role)
-            )
-        ]
-        if len(others) == 1:
-            other_release = others[0]
-            return (
-                f'{phrase} {possessive(other_release.artist)} "{other_release.title}"'
-                f"{suffix}"
-            )
-    return None
-
-
 def same_plant(context: FactContext) -> str | None:
     return _shared(context, PRESSED_BY, "Pressed at the same plant as")
 
@@ -93,3 +67,29 @@ SHAPES = (
     FactShape("same_plant", FactGroup.RECORD, rarity=0.79, find=same_plant),
     FactShape("same_studio", FactGroup.RECORD, rarity=0.93, find=same_studio),
 )
+
+
+def _one(release: Release, role: str) -> Company | None:
+    companies = release.made_by(role)
+    return companies[0] if len(companies) == 1 else None
+
+
+def _shared(
+    context: FactContext, role: str, phrase: str, suffix: str = ""
+) -> str | None:
+    for company in context.release.made_by(role):
+        others = [
+            release
+            for release in context.others
+            if any(
+                other_company.discogs_id == company.discogs_id
+                for other_company in release.made_by(role)
+            )
+        ]
+        if len(others) == 1:
+            other_release = others[0]
+            return (
+                f'{phrase} {possessive(other_release.artist)} "{other_release.title}"'
+                f"{suffix}"
+            )
+    return None

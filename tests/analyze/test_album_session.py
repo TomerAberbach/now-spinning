@@ -29,106 +29,6 @@ from tests.fakes import (
     now_playing_of,
 )
 
-RELEASE = Release(
-    discogs_id=1,
-    title="AlbumSession",
-    artist="Artist",
-    tracks=(
-        Track(position="A1", title="One", duration_ms=200_000),
-        Track(position="A2", title="Two", duration_ms=200_000),
-    ),
-)
-IDENTIFICATION = Identification(
-    title="One",
-    artist="Artist",
-    album="AlbumSession",
-    fingerprint_id="x",
-    duration_ms=200_000,
-    play_offset_ms=0,
-    confidence=90,
-)
-
-
-def tracked(under_test: AlbumSessionUnderTest) -> NowPlaying:
-    now_playing = under_test.playhead.now_playing
-    assert now_playing is not None
-    return now_playing
-
-
-def pending_identify(under_test: AlbumSessionUnderTest) -> PendingIdentify:
-    assert under_test.identify_scheduler.pending_identify is not None
-    return under_test.identify_scheduler.pending_identify
-
-
-def first_track_of(release: Release) -> Reading:
-    return Reading(release=release, track=release.tracks[0], similarity=0.9)
-
-
-async def seeded_album_session(
-    *,
-    release: Release = RELEASE,
-    reading: Reading | None = None,
-    wall_clock: Callable[[], datetime] | None = None,
-) -> AlbumSessionUnderTest:
-    under_test = fakes.album_session(reading=reading, wall_clock=wall_clock)
-    under_test.playhead.seed(Readings(first_track_of(release)), IDENTIFICATION, now=0.0)
-    await _already_playing(under_test)
-    return under_test
-
-
-async def _already_playing(
-    under_test: AlbumSessionUnderTest, *, music_since: float | None = None
-) -> None:
-    await transition_at(
-        under_test, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=0.0
-    )
-    await transition_at(
-        under_test,
-        TurntableState.NEEDLE_DOWN,
-        TurntableState.PLAYING,
-        now=0.0,
-        music_since=music_since,
-    )
-    under_test.sink.sent.clear()
-    under_test.sink.received.clear()
-    under_test.identify_scheduler.abandon(ScheduleReason.PLAYBACK_ENDED)
-
-
-async def transition_at(
-    under_test: AlbumSessionUnderTest,
-    before: TurntableState,
-    after: TurntableState,
-    *,
-    now: float,
-    music_since: float | None = None,
-) -> None:
-    under_test.turntable.emit(before, after, music_since=music_since)
-    await under_test.album_session.step(now)
-
-
-async def gap_at(under_test: AlbumSessionUnderTest, now: float) -> None:
-    await transition_at(
-        under_test, TurntableState.PLAYING, TurntableState.SILENCE, now=now
-    )
-
-
-async def resume_at(
-    under_test: AlbumSessionUnderTest, now: float, *, music_since: float | None = None
-) -> None:
-    await transition_at(
-        under_test,
-        TurntableState.SILENCE,
-        TurntableState.PLAYING,
-        now=now,
-        music_since=music_since,
-    )
-
-
-async def rematch_at(under_test: AlbumSessionUnderTest, now: float) -> None:
-    await under_test.album_session.step(now)
-    await under_test.held_identification.wait_for_answer()
-    await under_test.album_session.step(now)
-
 
 async def test_spurious_gap_within_track_emits_nothing() -> None:
     under_test = await seeded_album_session()
@@ -196,23 +96,37 @@ async def test_gap_escalating_to_stopped_emits_gap_first() -> None:
     assert states == ["track_ended", "playback_ended"]
 
 
-async def identify_once(under_test: AlbumSessionUnderTest, now: float = 0.0) -> bool:
-    """Run one identification end to end. True where it was accepted."""
-    generation = under_test.session_generation.value
-    under_test.identify_scheduler.schedule(now, ScheduleReason.NEEDLE_DOWN, delay=0.0)
-    await poll_identify(under_test, now)
-    return under_test.session_generation.value != generation
+async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:
+    def _reading(i: int) -> Reading:
+        return Reading(release=_SUITE, track=_SUITE.tracks[i - 1], similarity=0.9)
+
+    under_test = fakes.album_session(
+        reading=_reading(2), identification=replace(IDENTIFICATION, confidence=_WEAK)
+    )
+    under_test.playhead.seed(Readings(_reading(4)), IDENTIFICATION, now=0.0)
+
+    assert not await identify_once(under_test, 0.0)
+    assert tracked(under_test).track.position == "A4"
 
 
-async def settle(under_test: AlbumSessionUnderTest) -> None:
-    await under_test.identify_scheduler.wait_for_answer()
-
-
-async def poll_identify(under_test: AlbumSessionUnderTest, now: float) -> None:
-    await under_test.album_session.step(now)
-    await settle(under_test)
-    await under_test.album_session.step(now)
-
+RELEASE = Release(
+    discogs_id=1,
+    title="AlbumSession",
+    artist="Artist",
+    tracks=(
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=200_000),
+    ),
+)
+IDENTIFICATION = Identification(
+    title="One",
+    artist="Artist",
+    album="AlbumSession",
+    fingerprint_id="x",
+    duration_ms=200_000,
+    play_offset_ms=0,
+    confidence=90,
+)
 
 _SUITE = Release(
     discogs_id=1,
@@ -227,30 +141,15 @@ _SUITE = Release(
 _WEAK = 31
 
 
-async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:
-    def _reading(i: int) -> Reading:
-        return Reading(release=_SUITE, track=_SUITE.tracks[i - 1], similarity=0.9)
+async def test_verified_same_guard_skipped_without_a_timing_model() -> None:
+    under_test = await seeded_album_session()
+    _strip_durations(under_test)
+    under_test.playhead.mark_verified()
 
-    under_test = fakes.album_session(
-        reading=_reading(2), identification=replace(IDENTIFICATION, confidence=_WEAK)
-    )
-    under_test.playhead.seed(Readings(_reading(4)), IDENTIFICATION, now=0.0)
+    await gap_at(under_test, now=100.0)
+    await resume_at(under_test, now=104.0)
 
-    assert not await identify_once(under_test, 0.0)
-    assert tracked(under_test).track.position == "A4"
-
-
-def _seed_duration(under_test: AlbumSessionUnderTest, duration_ms: int) -> None:
-    """A duration-less tracklist, anchored by an identification that measured
-    ``duration_ms``."""
-    release = replace(
-        RELEASE, tracks=tuple(replace(x, duration_ms=None) for x in RELEASE.tracks)
-    )
-    under_test.playhead.seed(
-        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
-        replace(IDENTIFICATION, duration_ms=duration_ms),
-        now=0.0,
-    )
+    assert under_test.identify_scheduler.pending_identify is not None
 
 
 def _strip_durations(under_test: AlbumSessionUnderTest) -> None:
@@ -264,17 +163,6 @@ def _strip_durations(under_test: AlbumSessionUnderTest) -> None:
     )
 
 
-async def test_verified_same_guard_skipped_without_a_timing_model() -> None:
-    under_test = await seeded_album_session()
-    _strip_durations(under_test)
-    under_test.playhead.mark_verified()
-
-    await gap_at(under_test, now=100.0)
-    await resume_at(under_test, now=104.0)
-
-    assert under_test.identify_scheduler.pending_identify is not None
-
-
 async def test_verified_same_guard_skipped_against_a_seeded_duration() -> None:
     under_test = await seeded_album_session()
     _seed_duration(under_test, 257_000)
@@ -284,6 +172,19 @@ async def test_verified_same_guard_skipped_against_a_seeded_duration() -> None:
     await resume_at(under_test, now=157.0)  # 61% of the seeded duration
 
     assert under_test.identify_scheduler.pending_identify is not None
+
+
+def _seed_duration(under_test: AlbumSessionUnderTest, duration_ms: int) -> None:
+    """A duration-less tracklist, anchored by an identification that measured
+    ``duration_ms``."""
+    release = replace(
+        RELEASE, tracks=tuple(replace(x, duration_ms=None) for x in RELEASE.tracks)
+    )
+    under_test.playhead.seed(
+        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        replace(IDENTIFICATION, duration_ms=duration_ms),
+        now=0.0,
+    )
 
 
 async def test_advance_into_durationless_track_spends_its_identify() -> None:
@@ -349,12 +250,6 @@ async def test_identification_confirming_a_timed_track_tells_the_sinks_nothing()
     assert await identify_once(under_test, now=100.0)
 
     assert under_test.sink.sent == []
-
-
-def failing_album_session(
-    audio_source: AudioSource | None = None,
-) -> AlbumSessionUnderTest:
-    return fakes.album_session(identification=None, audio_source=audio_source)
 
 
 async def test_identify_retries_back_off_and_send_longer_samples() -> None:
@@ -445,14 +340,6 @@ async def test_flapping_quiet_cannot_keep_re_spending_identify_attempts() -> Non
     assert calls == under_test.config.identify.max_attempts
 
 
-class _BrokenIdentifier(FakeIdentifier):
-    def __init__(self) -> None:
-        super().__init__(None)
-
-    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
-        raise RuntimeError("boom")
-
-
 async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     journal_file: Path,
 ) -> None:
@@ -473,6 +360,14 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     assert [f["work"] for f in failures] == ["identify"]
 
 
+class _BrokenIdentifier(FakeIdentifier):
+    def __init__(self) -> None:
+        super().__init__(None)
+
+    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
+        raise RuntimeError("boom")
+
+
 async def test_repeated_flapping_stops_deferring_the_identification() -> None:
     under_test = failing_album_session()
     await _already_playing(under_test)
@@ -486,18 +381,10 @@ async def test_repeated_flapping_stops_deferring_the_identification() -> None:
     assert pending_identify(under_test).due == 75.0 + 12.0
 
 
-async def unseeded_album_session(
-    identification: Identification | None,
-    match_track: Track = RELEASE.tracks[0],
-    duration_cache: DurationCache | None = None,
+def failing_album_session(
+    audio_source: AudioSource | None = None,
 ) -> AlbumSessionUnderTest:
-    under_test = fakes.album_session(
-        reading=Reading(release=RELEASE, track=match_track, similarity=0.9),
-        identification=identification,
-        duration_cache=duration_cache,
-    )
-    await _already_playing(under_test)
-    return under_test
+    return fakes.album_session(identification=None, audio_source=audio_source)
 
 
 async def test_a_slow_answer_anchors_the_track_where_the_clip_was_taken() -> None:
@@ -583,20 +470,6 @@ async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience() -
     assert under_test.identify_scheduler.pending_identify is not None
 
 
-_UNTIMED = replace(
-    RELEASE, tracks=tuple(replace(track, duration_ms=None) for track in RELEASE.tracks)
-)
-
-
-def _seeded_from_the_fingerprint(playhead: Playhead, index: int = 1) -> None:
-    track = _UNTIMED.tracks[index - 1]
-    playhead.seed(
-        Readings(Reading(release=_UNTIMED, track=track, similarity=0.9)),
-        replace(IDENTIFICATION, duration_ms=200_000),
-        now=0.0,
-    )
-
-
 async def test_seeded_boundary_gap_dropped_when_the_same_track_is_confirmed() -> None:
     under_test = await unseeded_album_session(IDENTIFICATION)
     _seeded_from_the_fingerprint(under_test.playhead)
@@ -622,6 +495,20 @@ async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found() -> Non
     states = [kind for kind, _ in under_test.sink.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
     assert now_playing_of(under_test.sink, 2).track.title == "Two"
+
+
+def _seeded_from_the_fingerprint(playhead: Playhead, index: int = 1) -> None:
+    track = _UNTIMED.tracks[index - 1]
+    playhead.seed(
+        Readings(Reading(release=_UNTIMED, track=track, similarity=0.9)),
+        replace(IDENTIFICATION, duration_ms=200_000),
+        now=0.0,
+    )
+
+
+_UNTIMED = replace(
+    RELEASE, tracks=tuple(replace(track, duration_ms=None) for track in RELEASE.tracks)
+)
 
 
 async def test_spurious_gap_resumes_the_paused_identify_with_remaining_attempts() -> (
@@ -660,30 +547,6 @@ async def test_boundary_identification_records_observed_duration(
     assert duration_cache.observed_ms(1, "A1") == 205_000
 
 
-async def _identified_across_a_gap(
-    duration_cache: DurationCache, *, next_play_offset_ms: int
-) -> AlbumSessionUnderTest:
-    """Track One identified at its start, a gap at 150 s and a resume at 160
-    s in the verify band, answered by an identification of track Two at
-    ``next_play_offset_ms`` into the clip taken at 172 s."""
-    under_test = await unseeded_album_session(
-        replace(IDENTIFICATION, play_offset_ms=12_000), duration_cache=duration_cache
-    )
-    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await poll_identify(under_test, 12.0)
-
-    await gap_at(under_test, now=150.0)
-    await resume_at(under_test, now=160.0)
-    under_test.identifier.identification = replace(
-        IDENTIFICATION, title="Two", play_offset_ms=next_play_offset_ms
-    )
-    under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
-    )
-    await poll_identify(under_test, 172.0)
-    return under_test
-
-
 async def test_a_next_track_anchored_inside_the_gap_closes_the_span(
     tmp_path: Path,
 ) -> None:
@@ -710,6 +573,30 @@ async def test_a_next_track_anchored_while_the_last_still_played_measures_nothin
     assert duration_cache.observed_ms(1, "A1") is None
 
 
+async def _identified_across_a_gap(
+    duration_cache: DurationCache, *, next_play_offset_ms: int
+) -> AlbumSessionUnderTest:
+    """Track One identified at its start, a gap at 150 s and a resume at 160
+    s in the verify band, answered by an identification of track Two at
+    ``next_play_offset_ms`` into the clip taken at 172 s."""
+    under_test = await unseeded_album_session(
+        replace(IDENTIFICATION, play_offset_ms=12_000), duration_cache=duration_cache
+    )
+    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await poll_identify(under_test, 12.0)
+
+    await gap_at(under_test, now=150.0)
+    await resume_at(under_test, now=160.0)
+    under_test.identifier.identification = replace(
+        IDENTIFICATION, title="Two", play_offset_ms=next_play_offset_ms
+    )
+    under_test.collection.readings = (
+        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+    )
+    await poll_identify(under_test, 172.0)
+    return under_test
+
+
 async def test_a_rest_before_the_first_seed_ends_no_track(tmp_path: Path) -> None:
     # A quiet at 27 s is a rest inside the track the identification anchors
     # at 5 s, so the span it starts is anchored all the same.
@@ -725,6 +612,19 @@ async def test_a_rest_before_the_first_seed_ends_no_track(tmp_path: Path) -> Non
     await _identified_by_overrun(under_test, 210.0, title="Two", play_offset_ms=0)
 
     assert duration_cache.observed_ms(1, "A1") == 205_000
+
+
+async def _identified_by_overrun(
+    under_test: AlbumSessionUnderTest, now: float, *, title: str, play_offset_ms: int
+) -> None:
+    under_test.identifier.identification = replace(
+        IDENTIFICATION, title=title, play_offset_ms=play_offset_ms
+    )
+    under_test.collection.readings = (
+        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+    )
+    under_test.identify_scheduler.schedule(now, ScheduleReason.OVERRUN, delay=0.0)
+    await poll_identify(under_test, now)
 
 
 async def test_a_rest_in_the_next_track_is_not_the_quiet_that_ended_the_last(
@@ -759,19 +659,6 @@ async def test_a_rest_in_the_next_track_is_not_the_quiet_that_ended_the_last(
 
     assert tracked(under_test).started_at == 160.0
     assert duration_cache.observed_ms(1, "A1") == 160_000
-
-
-async def _identified_by_overrun(
-    under_test: AlbumSessionUnderTest, now: float, *, title: str, play_offset_ms: int
-) -> None:
-    under_test.identifier.identification = replace(
-        IDENTIFICATION, title=title, play_offset_ms=play_offset_ms
-    )
-    under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
-    )
-    under_test.identify_scheduler.schedule(now, ScheduleReason.OVERRUN, delay=0.0)
-    await poll_identify(under_test, now)
 
 
 async def test_a_local_advance_measures_the_track_without_the_gap_after_it(
@@ -828,50 +715,6 @@ async def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap() -> 
 
     states = [kind for kind, _ in under_test.sink.sent]
     assert states == ["track_ended", "playback_ended"]
-
-
-class _GrowingCollection(FakeCollection):
-    def __init__(self, *, accepts_requests: bool = True):
-        super().__init__(None, accepts_requests=accepts_requests)
-
-    def add(self, reading: Reading) -> None:
-        self.readings = (reading,)
-
-    def finds_the_record(self, reading: Reading) -> None:
-        self.add(reading)
-        self._generation += 1
-
-    def finds_nothing_new(self) -> None:
-        self._generation += 1
-
-
-class _RateLimitedCollection(_GrowingCollection):
-    """Accepts one request, as the live collection does inside its interval."""
-
-    def request_additions(self) -> int | None:
-        accepted = super().request_additions()
-        return accepted if self.requests == 1 else None
-
-
-class _CountingIdentifier(FakeIdentifier):
-    def __init__(self, identification: Identification | None):
-        super().__init__(identification)
-        self.calls = 0
-
-    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
-        self.calls += 1
-        return await super().identify(wav)
-
-
-BOUGHT_TODAY = Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)
-
-
-async def album_session_over(
-    collection: FakeCollection, identifier: FakeIdentifier
-) -> AlbumSessionUnderTest:
-    under_test = fakes.album_session(collection=collection, identifier=identifier)
-    await _already_playing(under_test, music_since=-Config().audio.max_clip_s)
-    return under_test
 
 
 async def test_unrecognized_record_asks_for_the_collections_new_additions() -> None:
@@ -962,31 +805,6 @@ async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
     assert under_test.sink.sent == []
 
 
-class _RefusingIdentifier(FakeIdentifier):
-    def __init__(self, retry_after_s: float):
-        super().__init__(None)
-        self.retry_after_s = retry_after_s
-        self.calls = 0
-
-    def answers_again(self) -> None:
-        self.retry_after_s = 0.0
-
-    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
-        self.calls += 1
-        if self.retry_after_s:
-            return Refused(retry_after_s=self.retry_after_s)
-        return await super().identify(wav)
-
-
-async def refused_album_session(
-    retry_after_s: float,
-) -> tuple[AlbumSessionUnderTest, _RefusingIdentifier]:
-    identifier = _RefusingIdentifier(retry_after_s)
-    under_test = fakes.album_session(identifier=identifier)
-    await _already_playing(under_test)
-    return under_test, identifier
-
-
 async def test_a_refusal_spends_no_identify_attempts() -> None:
     under_test, _ = await refused_album_session(600.0)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
@@ -1018,15 +836,29 @@ async def test_identification_resumes_once_the_service_answers_again() -> None:
     assert pending_identify(under_test).attempts == 1
 
 
-_UNTIMED_LAST = Release(
-    discogs_id=2,
-    title="EP",
-    artist="Artist",
-    tracks=(
-        Track(position="A1", title="One", duration_ms=200_000),
-        Track(position="A2", title="Two", duration_ms=None),
-    ),
-)
+class _RefusingIdentifier(FakeIdentifier):
+    def __init__(self, retry_after_s: float):
+        super().__init__(None)
+        self.retry_after_s = retry_after_s
+        self.calls = 0
+
+    def answers_again(self) -> None:
+        self.retry_after_s = 0.0
+
+    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
+        self.calls += 1
+        if self.retry_after_s:
+            return Refused(retry_after_s=self.retry_after_s)
+        return await super().identify(wav)
+
+
+async def refused_album_session(
+    retry_after_s: float,
+) -> tuple[AlbumSessionUnderTest, _RefusingIdentifier]:
+    identifier = _RefusingIdentifier(retry_after_s)
+    under_test = fakes.album_session(identifier=identifier)
+    await _already_playing(under_test)
+    return under_test, identifier
 
 
 async def test_advancing_onto_the_last_track_does_not_end_the_side() -> None:
@@ -1040,6 +872,19 @@ async def test_advancing_onto_the_last_track_does_not_end_the_side() -> None:
     endings = [e for e in under_test.sink.received if isinstance(e, TrackEnded)]
     assert endings
     assert [e.side_ended for e in endings] == [False]
+
+
+BOUGHT_TODAY = Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)
+
+_UNTIMED_LAST = Release(
+    discogs_id=2,
+    title="EP",
+    artist="Artist",
+    tracks=(
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=None),
+    ),
+)
 
 
 async def test_a_held_gap_is_reported_as_of_when_the_track_ended() -> None:
@@ -1169,6 +1014,21 @@ async def test_a_held_identification_waits_out_a_fetch_that_found_nothing() -> N
     assert identifier.calls == 1
 
 
+class _GrowingCollection(FakeCollection):
+    def __init__(self, *, accepts_requests: bool = True):
+        super().__init__(None, accepts_requests=accepts_requests)
+
+    def finds_the_record(self, reading: Reading) -> None:
+        self.add(reading)
+        self._generation += 1
+
+    def add(self, reading: Reading) -> None:
+        self.readings = (reading,)
+
+    def finds_nothing_new(self) -> None:
+        self._generation += 1
+
+
 async def test_a_later_answer_is_held_against_a_fetch_already_promised() -> None:
     collection = _RateLimitedCollection()
     identifier = _CountingIdentifier(IDENTIFICATION)
@@ -1181,6 +1041,26 @@ async def test_a_later_answer_is_held_against_a_fetch_already_promised() -> None
     await rematch_at(under_test, now=105.0)
 
     assert tracked(under_test).started_at == 95.0
+
+
+def tracked(under_test: AlbumSessionUnderTest) -> NowPlaying:
+    now_playing = under_test.playhead.now_playing
+    assert now_playing is not None
+    return now_playing
+
+
+async def rematch_at(under_test: AlbumSessionUnderTest, now: float) -> None:
+    await under_test.album_session.step(now)
+    await under_test.held_identification.wait_for_answer()
+    await under_test.album_session.step(now)
+
+
+class _RateLimitedCollection(_GrowingCollection):
+    """Accepts one request, as the live collection does inside its interval."""
+
+    def request_additions(self) -> int | None:
+        accepted = super().request_additions()
+        return accepted if self.requests == 1 else None
 
 
 async def test_a_re_drop_from_stopped_begins_a_new_playback() -> None:
@@ -1277,6 +1157,27 @@ async def test_a_verify_after_an_interrupted_call_keeps_its_attempts() -> None:
     assert pending_identify(under_test).attempts == 1
 
 
+async def seeded_album_session(
+    *,
+    release: Release = RELEASE,
+    reading: Reading | None = None,
+    wall_clock: Callable[[], datetime] | None = None,
+) -> AlbumSessionUnderTest:
+    under_test = fakes.album_session(reading=reading, wall_clock=wall_clock)
+    under_test.playhead.seed(Readings(first_track_of(release)), IDENTIFICATION, now=0.0)
+    await _already_playing(under_test)
+    return under_test
+
+
+def first_track_of(release: Release) -> Reading:
+    return Reading(release=release, track=release.tracks[0], similarity=0.9)
+
+
+def pending_identify(under_test: AlbumSessionUnderTest) -> PendingIdentify:
+    assert under_test.identify_scheduler.pending_identify is not None
+    return under_test.identify_scheduler.pending_identify
+
+
 async def test_a_run_out_blip_settles_the_gap_held_before_it(tmp_path: Path) -> None:
     duration_cache = DurationCache(tmp_path / "durations.json")
     under_test = await unseeded_album_session(
@@ -1313,22 +1214,6 @@ async def test_a_held_resume_keeps_the_offset_of_when_the_music_came_back() -> N
     assert identified.now_playing.play_offset_ms == 7_000
 
 
-_TWIN = Release(
-    discogs_id=2,
-    title="Twin",
-    artist="Artist",
-    tracks=RELEASE.tracks,
-)
-
-
-def _named(journal_file: Path) -> list[dict[str, object]]:
-    return [
-        entry
-        for path in sorted(journal_file.parent.glob("*.jsonl"))
-        for entry in of_kind(path, "journal.named")
-    ]
-
-
 async def test_the_journal_is_named_only_once_the_readings_settle(
     journal_file: Path,
 ) -> None:
@@ -1351,25 +1236,12 @@ async def test_the_journal_is_named_only_once_the_readings_settle(
     assert len(_named(journal_file)) == 1
 
 
-class _BreakableCollection(FakeCollection):
-    def __init__(self) -> None:
-        super().__init__(None)
-        self.broken = False
-
-    def breaks(self) -> None:
-        self.broken = True
-        self._generation += 1
-
-    def find(
-        self,
-        query: Query,
-        threshold: float,
-        *,
-        preferred_track_ref: TrackRef | None = None,
-    ) -> tuple[Reading, ...]:
-        if self.broken:
-            raise RuntimeError("boom")
-        return ()
+def _named(journal_file: Path) -> list[dict[str, object]]:
+    return [
+        entry
+        for path in sorted(journal_file.parent.glob("*.jsonl"))
+        for entry in of_kind(path, "journal.named")
+    ]
 
 
 async def test_a_second_look_that_raised_before_being_dropped_is_journaled(
@@ -1395,8 +1267,43 @@ async def test_a_second_look_that_raised_before_being_dropped_is_journaled(
     assert failures == ["held_identification"]
 
 
-def _identified(under_test: AlbumSessionUnderTest) -> list[TrackIdentified]:
-    return [e for e in under_test.sink.received if isinstance(e, TrackIdentified)]
+async def album_session_over(
+    collection: FakeCollection, identifier: FakeIdentifier
+) -> AlbumSessionUnderTest:
+    under_test = fakes.album_session(collection=collection, identifier=identifier)
+    await _already_playing(under_test, music_since=-Config().audio.max_clip_s)
+    return under_test
+
+
+class _CountingIdentifier(FakeIdentifier):
+    def __init__(self, identification: Identification | None):
+        super().__init__(identification)
+        self.calls = 0
+
+    async def identify(self, wav: bytes, /) -> IdentifyOutcome:
+        self.calls += 1
+        return await super().identify(wav)
+
+
+class _BreakableCollection(FakeCollection):
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.broken = False
+
+    def breaks(self) -> None:
+        self.broken = True
+        self._generation += 1
+
+    def find(
+        self,
+        query: Query,
+        threshold: float,
+        *,
+        preferred_track_ref: TrackRef | None = None,
+    ) -> tuple[Reading, ...]:
+        if self.broken:
+            raise RuntimeError("boom")
+        return ()
 
 
 async def test_a_seed_that_settles_the_readings_tells_the_sinks_the_record() -> None:
@@ -1417,6 +1324,38 @@ async def test_a_seed_that_settles_the_readings_tells_the_sinks_the_record() -> 
     assert settled.now_playing.settled
     assert settled.corrects
     assert settled.now_playing.track.position == "A1"
+
+
+async def identify_once(under_test: AlbumSessionUnderTest, now: float = 0.0) -> bool:
+    """Run one identification end to end. True where it was accepted."""
+    generation = under_test.session_generation.value
+    under_test.identify_scheduler.schedule(now, ScheduleReason.NEEDLE_DOWN, delay=0.0)
+    await poll_identify(under_test, now)
+    return under_test.session_generation.value != generation
+
+
+async def poll_identify(under_test: AlbumSessionUnderTest, now: float) -> None:
+    await under_test.album_session.step(now)
+    await settle(under_test)
+    await under_test.album_session.step(now)
+
+
+async def settle(under_test: AlbumSessionUnderTest) -> None:
+    await under_test.identify_scheduler.wait_for_answer()
+
+
+async def unseeded_album_session(
+    identification: Identification | None,
+    match_track: Track = RELEASE.tracks[0],
+    duration_cache: DurationCache | None = None,
+) -> AlbumSessionUnderTest:
+    under_test = fakes.album_session(
+        reading=Reading(release=RELEASE, track=match_track, similarity=0.9),
+        identification=identification,
+        duration_cache=duration_cache,
+    )
+    await _already_playing(under_test)
+    return under_test
 
 
 async def test_giving_up_on_the_readings_tells_the_sinks_the_likeliest() -> None:
@@ -1471,3 +1410,63 @@ async def test_readings_settled_at_a_real_gap_correct_the_track_that_ended() -> 
     assert advanced.now_playing.track.position == "A2"
     events = [type(e).__name__ for e in under_test.sink.received]
     assert events.index("TrackIdentified") < events.index("TrackEnded")
+
+
+async def _already_playing(
+    under_test: AlbumSessionUnderTest, *, music_since: float | None = None
+) -> None:
+    await transition_at(
+        under_test, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=0.0
+    )
+    await transition_at(
+        under_test,
+        TurntableState.NEEDLE_DOWN,
+        TurntableState.PLAYING,
+        now=0.0,
+        music_since=music_since,
+    )
+    under_test.sink.sent.clear()
+    under_test.sink.received.clear()
+    under_test.identify_scheduler.abandon(ScheduleReason.PLAYBACK_ENDED)
+
+
+async def gap_at(under_test: AlbumSessionUnderTest, now: float) -> None:
+    await transition_at(
+        under_test, TurntableState.PLAYING, TurntableState.SILENCE, now=now
+    )
+
+
+async def resume_at(
+    under_test: AlbumSessionUnderTest, now: float, *, music_since: float | None = None
+) -> None:
+    await transition_at(
+        under_test,
+        TurntableState.SILENCE,
+        TurntableState.PLAYING,
+        now=now,
+        music_since=music_since,
+    )
+
+
+async def transition_at(
+    under_test: AlbumSessionUnderTest,
+    before: TurntableState,
+    after: TurntableState,
+    *,
+    now: float,
+    music_since: float | None = None,
+) -> None:
+    under_test.turntable.emit(before, after, music_since=music_since)
+    await under_test.album_session.step(now)
+
+
+def _identified(under_test: AlbumSessionUnderTest) -> list[TrackIdentified]:
+    return [e for e in under_test.sink.received if isinstance(e, TrackIdentified)]
+
+
+_TWIN = Release(
+    discogs_id=2,
+    title="Twin",
+    artist="Artist",
+    tracks=RELEASE.tracks,
+)

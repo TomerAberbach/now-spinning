@@ -12,21 +12,6 @@ from ..pacing import Pacer, RateLimit
 
 __all__ = ["DiscogsApi", "Pacer", "RateLimit"]
 
-_BASE_URL = "https://api.discogs.com"
-
-_TOO_MANY_REQUESTS = 429
-
-# Discogs allows 60 requests a minute per token over a sliding window and
-# answers 429 past it. A rate limit clears in under a minute, so a request
-# still refused after two waits is not rate limited.
-# https://www.discogs.com/developers#page:home,header:home-rate-limiting
-RATE_LIMIT = RateLimit(
-    min_request_interval_s=1.0, max_waits=2, default_retry_after_s=60.0
-)
-
-# The most Discogs serves on one page.
-_PER_PAGE = 100
-
 
 class DiscogsApi:
     def __init__(
@@ -96,3 +81,19 @@ class DiscogsApi:
         except ValueError:
             # Retry-After may also be a date, which is worth no parser here.
             return default
+
+
+# Discogs allows 60 requests a minute per token over a sliding window and
+# answers 429 past it. A rate limit clears in under a minute, so a request
+# still refused after two waits is not rate limited.
+# https://www.discogs.com/developers#page:home,header:home-rate-limiting
+RATE_LIMIT = RateLimit(
+    min_request_interval_s=1.0, max_waits=2, default_retry_after_s=60.0
+)
+
+# The most Discogs serves on one page.
+_PER_PAGE = 100
+
+_BASE_URL = "https://api.discogs.com"
+
+_TOO_MANY_REQUESTS = 429

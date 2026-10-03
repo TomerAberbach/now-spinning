@@ -95,21 +95,6 @@ def _meets_min_confidence(
     return False
 
 
-def _confidence_below(identification: Identification, bar: float) -> float | None:
-    if identification.confidence is None or identification.confidence >= bar:
-        return None
-    return identification.confidence
-
-
-# Measured over real sessions: every genuine credit scores 1.0 once
-# normalized, the worst wrong one 0.42, and a genuine credit in a different
-# word order 0.49. Where the now_playing also checks the reading, the bar sits in
-# the gap. Where the credit is the whole check, it rises past the reordered
-# credit too, because rejecting a right answer costs the attempt.
-_MIN_CREDIT_AGREEMENT = 0.6
-_UNCORROBORATED_CREDIT_AGREEMENT = 0.8
-
-
 def _credit_agrees(
     identification: Identification,
     readings: Readings,
@@ -164,6 +149,15 @@ def _names_their_work(reading: Reading) -> bool:
     )
 
 
+# Measured over real sessions: every genuine credit scores 1.0 once
+# normalized, the worst wrong one 0.42, and a genuine credit in a different
+# word order 0.49. Where the now_playing also checks the reading, the bar sits in
+# the gap. Where the credit is the whole check, it rises past the reordered
+# credit too, because rejecting a right answer costs the attempt.
+_MIN_CREDIT_AGREEMENT = 0.6
+_UNCORROBORATED_CREDIT_AGREEMENT = 0.8
+
+
 def _allowed_by_playhead(
     identification: Identification,
     readings: Readings,
@@ -188,6 +182,12 @@ def _allowed_by_playhead(
         )
     )
     return readings
+
+
+def _confidence_below(identification: Identification, bar: float) -> float | None:
+    if identification.confidence is None or identification.confidence >= bar:
+        return None
+    return identification.confidence
 
 
 def _reachable_from_playhead(reading: Reading, now_playing: NowPlaying | None) -> bool:

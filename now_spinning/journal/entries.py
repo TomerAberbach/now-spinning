@@ -16,15 +16,6 @@ from typing import (
     get_type_hints,
 )
 
-# Moves only when an existing kind changes incompatibly. A new kind or a new
-# optional field is additive, and readers skip what they do not know.
-SCHEMA = 2
-
-# Seconds on the journal's time base, the ``t`` every entry is stamped with.
-# A monotonic moment is a float too, and a field typed float once took one, so
-# only ``journal.elapsed`` produces an Elapsed.
-Elapsed = NewType("Elapsed", float)
-
 
 def time_base_keys() -> frozenset[str]:
     keys = {"t"}
@@ -34,33 +25,26 @@ def time_base_keys() -> frozenset[str]:
     return frozenset(keys)
 
 
-def _every_entry(base: type[Entry]) -> list[type[Entry]]:
-    found: list[type[Entry]] = []
-    for entry in base.__subclasses__():
-        found.append(entry)
-        found.extend(_every_entry(entry))
-    return found
+@dataclass(frozen=True)
+class Entry:
+    kind: ClassVar[str]
+    log_level: ClassVar[int] = logging.INFO
+
+    def message(self) -> str:
+        raise NotImplementedError
+
+    @classmethod
+    def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
+        """Override to read a line an earlier version wrote under a renamed
+        key, so the rename is applied where the line is parsed and nowhere
+        else."""
+        return raw
 
 
 @dataclass(frozen=True)
 class Unknown:
     kind: str
     raw: dict[str, Any]
-
-
-# Rebuilt on a miss, because an entry type declared in another module registers
-# only once that module is imported.
-_by_kind: dict[str, type[Entry]] = {}
-
-
-def _type_of(kind: str) -> type[Entry] | None:
-    if kind not in _by_kind:
-        _by_kind.clear()
-        for entry in _every_entry(Entry):
-            declared = getattr(entry, "kind", None)
-            if isinstance(declared, str):
-                _by_kind[declared] = entry
-    return _by_kind.get(kind)
 
 
 def parse(raw: dict[str, Any]) -> Entry | Unknown:
@@ -87,63 +71,41 @@ def parse(raw: dict[str, Any]) -> Entry | Unknown:
     return entry_type(**values)
 
 
+def _type_of(kind: str) -> type[Entry] | None:
+    if kind not in _by_kind:
+        _by_kind.clear()
+        for entry in _every_entry(Entry):
+            declared = getattr(entry, "kind", None)
+            if isinstance(declared, str):
+                _by_kind[declared] = entry
+    return _by_kind.get(kind)
+
+
+def _every_entry(base: type[Entry]) -> list[type[Entry]]:
+    found: list[type[Entry]] = []
+    for entry in base.__subclasses__():
+        found.append(entry)
+        found.extend(_every_entry(entry))
+    return found
+
+
+# Seconds on the journal's time base, the ``t`` every entry is stamped with.
+# A monotonic moment is a float too, and a field typed float once took one, so
+# only ``journal.elapsed`` produces an Elapsed.
+Elapsed = NewType("Elapsed", float)
+
+# Rebuilt on a miss, because an entry type declared in another module registers
+# only once that module is imported.
+_by_kind: dict[str, type[Entry]] = {}
+
+
 def _admits_none(hint: Any) -> bool:
     return get_origin(hint) in (UnionType, Union) and type(None) in get_args(hint)
 
 
-def detail(**items: Any) -> str:
-    parts = [
-        f"{key}={_rendered(value)}" for key, value in items.items() if value is not None
-    ]
-    return f" ({', '.join(parts)})" if parts else ""
-
-
-def _rendered(value: Any) -> Any:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return value
-
-
-def _dbfs(level: float | None) -> str:
-    return "unlearned" if level is None else f"{level:.1f} dBFS"
-
-
-def _release(artist: str, title: str) -> str:
-    return f'{artist} — "{title}"'
-
-
-def track_label(position: str, title: str) -> str:
-    return f'{position} "{title}"'
-
-
-@dataclass(frozen=True)
-class Entry:
-    kind: ClassVar[str]
-    log_level: ClassVar[int] = logging.INFO
-
-    def message(self) -> str:
-        raise NotImplementedError
-
-    @classmethod
-    def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
-        """Override to read a line an earlier version wrote under a renamed
-        key, so the rename is applied where the line is parsed and nowhere
-        else."""
-        return raw
-
-
-@dataclass(frozen=True, kw_only=True)
-class Failure(Entry):
-    error: str
-    traceback: str | None = None
-
-    @classmethod
-    def of(cls, error: BaseException, **rest: Any) -> Self:
-        return cls(
-            error=repr(error),
-            traceback="".join(traceback.format_exception(error)),
-            **rest,
-        )
+# Moves only when an existing kind changes incompatibly. A new kind or a new
+# optional field is additive, and readers skip what they do not know.
+SCHEMA = 2
 
 
 @dataclass(frozen=True)
@@ -351,6 +313,20 @@ class WorkTimedOut(Entry):
 
 
 @dataclass(frozen=True, kw_only=True)
+class Failure(Entry):
+    error: str
+    traceback: str | None = None
+
+    @classmethod
+    def of(cls, error: BaseException, **rest: Any) -> Self:
+        return cls(
+            error=repr(error),
+            traceback="".join(traceback.format_exception(error)),
+            **rest,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
 class WorkFailed(Failure):
     kind = "work.failed"
     log_level = logging.ERROR
@@ -551,6 +527,10 @@ class IdentifyRequest(Entry):
             peak=None if self.peak_dbfs is None else _dbfs(self.peak_dbfs),
             clamped=self.clamped or None,
         )
+
+
+def _dbfs(level: float | None) -> str:
+    return "unlearned" if level is None else f"{level:.1f} dBFS"
 
 
 @dataclass(frozen=True)
@@ -1201,12 +1181,6 @@ class WebhookDropped(Entry):
         )
 
 
-def _listened(position: str | None, title: str | None) -> str:
-    if position is None or title is None:
-        return "an unidentified track"
-    return track_label(position, title)
-
-
 @dataclass(frozen=True)
 class HistoryListenRecorded(Entry):
     kind = "history.listen_recorded"
@@ -1243,6 +1217,16 @@ class HistoryListenCorrected(Entry):
         )
 
 
+def _listened(position: str | None, title: str | None) -> str:
+    if position is None or title is None:
+        return "an unidentified track"
+    return track_label(position, title)
+
+
+def track_label(position: str, title: str) -> str:
+    return f'{position} "{title}"'
+
+
 @dataclass(frozen=True)
 class RecommendSuggested(Entry):
     kind = "recommend.suggested"
@@ -1263,6 +1247,10 @@ class RecommendSuggested(Entry):
             last_played=self.last_played,
             observed=self.observed,
         )
+
+
+def _release(artist: str, title: str) -> str:
+    return f'{artist} — "{title}"'
 
 
 @dataclass(frozen=True)
@@ -1475,3 +1463,16 @@ class HistoryWriteFailed(Failure):
 
     def message(self) -> str:
         return "Lost a history line" + detail(write=self.write, error=self.error)
+
+
+def detail(**items: Any) -> str:
+    parts = [
+        f"{key}={_rendered(value)}" for key, value in items.items() if value is not None
+    ]
+    return f" ({', '.join(parts)})" if parts else ""
+
+
+def _rendered(value: Any) -> Any:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return value

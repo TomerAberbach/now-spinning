@@ -8,41 +8,6 @@ from now_spinning.history import read
 AT = datetime(2026, 8, 8, 20, 14, 0, tzinfo=UTC)
 
 
-def playback_line(
-    *,
-    at: str,
-    release_id: int | None = 12345,
-    side: str | None = None,
-    until: str | None = None,
-) -> dict[str, Any]:
-    release = None if release_id is None else {"discogs_id": release_id}
-    return {
-        "v": 1,
-        "kind": "playback",
-        "started_at": at,
-        "ended_at": until,
-        "release": release,
-        "side": side,
-    }
-
-
-def listen_line(*, at: str, release_id: int | None = 12345) -> dict[str, Any]:
-    release = None if release_id is None else {"discogs_id": release_id}
-    return {"v": 1, "kind": "listen", "started_at": at, "release": release}
-
-
-def written(directory: Path, month: str, *lines: dict[str, Any] | str) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{month}.jsonl"
-    path.write_text(
-        "".join(
-            f"{line if isinstance(line, str) else json.dumps(line)}\n" for line in lines
-        ),
-        encoding="utf-8",
-    )
-    return path
-
-
 def test_an_unwritten_history_is_empty_rather_than_missing(tmp_path: Path) -> None:
     history = read(tmp_path / "history")
 
@@ -144,6 +109,11 @@ def test_a_record_is_counted_once_a_side_rather_than_once_a_track(
     assert history.plays[12345].on_side("A") == (datetime(2026, 7, 2, 20, tzinfo=UTC),)
 
 
+def listen_line(*, at: str, release_id: int | None = 12345) -> dict[str, Any]:
+    release = None if release_id is None else {"discogs_id": release_id}
+    return {"v": 1, "kind": "listen", "started_at": at, "release": release}
+
+
 def test_the_sides_of_one_play_are_counted_once(tmp_path: Path) -> None:
     written(
         tmp_path,
@@ -241,3 +211,33 @@ def test_a_record_the_archive_saw_only_tonight_has_nothing_before(
     release_plays = read(tmp_path).plays[12345]
 
     assert release_plays.before(datetime(2026, 9, 5, 20, 20, 57, tzinfo=UTC)) is None
+
+
+def written(directory: Path, month: str, *lines: dict[str, Any] | str) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{month}.jsonl"
+    path.write_text(
+        "".join(
+            f"{line if isinstance(line, str) else json.dumps(line)}\n" for line in lines
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def playback_line(
+    *,
+    at: str,
+    release_id: int | None = 12345,
+    side: str | None = None,
+    until: str | None = None,
+) -> dict[str, Any]:
+    release = None if release_id is None else {"discogs_id": release_id}
+    return {
+        "v": 1,
+        "kind": "playback",
+        "started_at": at,
+        "ended_at": until,
+        "release": release,
+        "side": side,
+    }

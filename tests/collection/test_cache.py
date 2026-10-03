@@ -17,27 +17,6 @@ from now_spinning.journal.reader import of_kind
 from tests.collection.fakes import FakeReleaseSource
 
 
-def _release() -> Release:
-    tracks = (
-        Track("A1", "Speak to Me", 67000),
-        Track("A2", "Breathe (In the Air)", 163000),
-        Track("A3", "On the Run", 216000),
-        Track("B1", "Money", 382000),
-    )
-    return Release(
-        discogs_id=123456,
-        title="The Dark Side of the Moon",
-        artist="Pink Floyd",
-        tracks=tracks,
-    )
-
-
-def release_cache_at(
-    path: Path, usernames: list[str] | None = None
-) -> JsonReleaseCache:
-    return JsonReleaseCache(path, usernames or [])
-
-
 def test_cache_is_ignored_when_the_configured_collections_change(
     tmp_path: Path,
 ) -> None:
@@ -88,6 +67,12 @@ def test_the_whole_cache_is_read_back_whatever_its_age(tmp_path: Path) -> None:
     assert read_cache(path) == [_release()]
 
 
+def release_cache_at(
+    path: Path, usernames: list[str] | None = None
+) -> JsonReleaseCache:
+    return JsonReleaseCache(path, usernames or [])
+
+
 def test_a_file_that_is_not_a_cache_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "cache.json"
     path.write_text("[]", encoding="utf-8")
@@ -125,6 +110,16 @@ async def test_a_fetch_is_kept_for_the_next_startup(tmp_path: Path) -> None:
     assert release_cache.load(ttl_hours=24.0) == (_release(),)
 
 
+async def test_a_fetch_is_saved_off_the_loop(tmp_path: Path) -> None:
+    release_cache = ThreadRecordingCache()
+    release_source = FakeReleaseSource(all_releases=[_release()])
+
+    await load_or_fetch_collection(release_source, release_cache, ttl_hours=24.0)
+
+    assert release_cache.saved_on != [threading.current_thread()]
+    assert len(release_cache.saved_on) == 1
+
+
 class ThreadRecordingCache(ReleaseCache):
     def __init__(self) -> None:
         self.saved_on: list[threading.Thread] = []
@@ -134,16 +129,6 @@ class ThreadRecordingCache(ReleaseCache):
 
     def save(self, published: AsPublished) -> None:
         self.saved_on.append(threading.current_thread())
-
-
-async def test_a_fetch_is_saved_off_the_loop(tmp_path: Path) -> None:
-    release_cache = ThreadRecordingCache()
-    release_source = FakeReleaseSource(all_releases=[_release()])
-
-    await load_or_fetch_collection(release_source, release_cache, ttl_hours=24.0)
-
-    assert release_cache.saved_on != [threading.current_thread()]
-    assert len(release_cache.saved_on) == 1
 
 
 async def test_expired_cache_is_used_when_discogs_cannot_be_reached(
@@ -194,3 +179,18 @@ async def test_loading_the_collection_is_journaled_however_it_was_loaded(
 
     loaded = of_kind(journal_file, "collection.loaded")
     assert [entry["releases"] for entry in loaded] == [1, 1]
+
+
+def _release() -> Release:
+    tracks = (
+        Track("A1", "Speak to Me", 67000),
+        Track("A2", "Breathe (In the Air)", 163000),
+        Track("A3", "On the Run", 216000),
+        Track("B1", "Money", 382000),
+    )
+    return Release(
+        discogs_id=123456,
+        title="The Dark Side of the Moon",
+        artist="Pink Floyd",
+        tracks=tracks,
+    )

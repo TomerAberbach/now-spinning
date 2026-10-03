@@ -14,12 +14,23 @@ from now_spinning.collection.titles import (
     parsed_title,
 )
 
-_WORDS = (
-    "love", "blue", "night", "train", "song", "the", "of", "in", "a", "moon",
-    "so", "what", "all", "you", "me", "lover", "bluer", "nights", "i", "pt",
-    "live", "remix", "mono", "edit", "version", "at", "montreux", "1959",
-    "été", "’n", "&", "ac/dc", "ii", "iii",
-)  # fmt: skip
+
+@pytest.mark.parametrize("seed", range(40))
+def test_the_bounded_scorer_agrees_with_scoring_every_pair(seed: int) -> None:
+    rng = random.Random(seed)
+    titles = [parsed_title(_title(rng)) for _ in range(60)]
+    searches = Title.parse(_title(rng)).searches()
+    at_least = rng.choice((0.0, 0.3, 0.6, 0.75, 0.9, 1.0))
+
+    for search in searches:
+        for title in titles:
+            expected = _every_pair(search, title)
+            bounded = search.similarity(title, at_least=at_least)
+            if expected >= at_least:
+                assert bounded == expected
+            else:
+                assert bounded < at_least
+            assert search.similarity(title) == expected
 
 
 def _title(rng: random.Random) -> str:
@@ -39,6 +50,14 @@ def _title(rng: random.Random) -> str:
     return text.upper() if rng.random() < 0.1 else text
 
 
+_WORDS = (
+    "love", "blue", "night", "train", "song", "the", "of", "in", "a", "moon",
+    "so", "what", "all", "you", "me", "lover", "bluer", "nights", "i", "pt",
+    "live", "remix", "mono", "edit", "version", "at", "montreux", "1959",
+    "été", "’n", "&", "ac/dc", "ii", "iii",
+)  # fmt: skip
+
+
 def _every_pair(search: TitleSearch, title: Title) -> float:
     candidates = (
         (title.unqualified_text,)
@@ -50,24 +69,6 @@ def _every_pair(search: TitleSearch, title: Title) -> float:
         for q in search.queries
         for v in candidates
     )
-
-
-@pytest.mark.parametrize("seed", range(40))
-def test_the_bounded_scorer_agrees_with_scoring_every_pair(seed: int) -> None:
-    rng = random.Random(seed)
-    titles = [parsed_title(_title(rng)) for _ in range(60)]
-    searches = Title.parse(_title(rng)).searches()
-    at_least = rng.choice((0.0, 0.3, 0.6, 0.75, 0.9, 1.0))
-
-    for search in searches:
-        for title in titles:
-            expected = _every_pair(search, title)
-            bounded = search.similarity(title, at_least=at_least)
-            if expected >= at_least:
-                assert bounded == expected
-            else:
-                assert bounded < at_least
-            assert search.similarity(title) == expected
 
 
 def test_a_title_is_searched_as_given_then_unqualified_then_by_its_qualifier() -> None:

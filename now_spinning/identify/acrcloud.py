@@ -25,86 +25,6 @@ from .identification import (
     Unrecognized,
 )
 
-# A project in another region answers only on its own host.
-DEFAULT_HOST = "identify-us-west-2.acrcloud.com"
-
-_ENDPOINT = "/v1/identify"
-_DATA_TYPE = "audio"
-_SIGNATURE_VERSION = "1"
-
-_SUCCESS = 0
-_NO_RESULT = 1001
-# Codes for a clip ACR could not fingerprint. A fresh clip fixes those, so they
-# start no cool-off.
-_AUDIO_REJECTED = frozenset({2004, 2005, 3014})
-# HTTP refusals meaning the same as an in-body one. A 5xx is worth retrying
-# sooner.
-_REFUSING_STATUSES = frozenset({401, 403, 429})
-
-# Long enough to stop calling a service that said no, short enough that a
-# lifted limit is picked up the same evening.
-_COOL_OFF_S = 600.0
-
-
-def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
-    string_to_sign = "\n".join(
-        ["POST", _ENDPOINT, access_key, _DATA_TYPE, _SIGNATURE_VERSION, timestamp]
-    )
-    digest = hmac.new(
-        access_secret.encode("utf-8"),
-        string_to_sign.encode("utf-8"),
-        hashlib.sha1,
-    ).digest()
-    return base64.b64encode(digest).decode("ascii")
-
-
-def status_code(payload: dict[str, Any]) -> int | None:
-    status: dict[str, Any] = payload.get("status") or {}
-    code = status.get("code")
-    return code if isinstance(code, int) else None
-
-
-def refused(payload: dict[str, Any]) -> tuple[int, str] | None:
-    code = status_code(payload)
-    if code is None or code in (_SUCCESS, _NO_RESULT) or code in _AUDIO_REJECTED:
-        return None
-    status: dict[str, Any] = payload.get("status") or {}
-    return (code, str(status.get("msg", "")))
-
-
-def _audio_rejection(payload: dict[str, Any]) -> int | None:
-    code = status_code(payload)
-    return code if code in _AUDIO_REJECTED else None
-
-
-def _identification(music: dict[str, Any]) -> Identification:
-    artist_payloads: list[dict[str, Any]] = music.get("artists") or []
-    artist = ", ".join(
-        artist_payload.get("name", "")
-        for artist_payload in artist_payloads
-        if artist_payload.get("name")
-    ).strip()
-
-    return Identification(
-        title=(music.get("title") or "").strip(),
-        artist=artist,
-        album=as_object(music.get("album")).get("name"),
-        fingerprint_id=music.get("acrid"),
-        duration_ms=music.get("duration_ms"),
-        play_offset_ms=music.get("play_offset_ms"),
-        confidence=music.get("score"),
-        sample_end_ms=music.get("sample_end_time_offset_ms"),
-    )
-
-
-def parse_response(payload: dict[str, Any]) -> tuple[Identification, ...]:
-    if status_code(payload) != _SUCCESS:
-        return ()
-
-    metadata: dict[str, Any] = payload.get("metadata") or {}
-    music_list: list[dict[str, Any]] = metadata.get("music") or []
-    return tuple(_identification(music) for music in music_list)
-
 
 class AcrCloudIdentifier(Identifier):
     def __init__(
@@ -201,3 +121,90 @@ class AcrCloudIdentifier(Identifier):
         )
         self._refused_until = time.monotonic() + _COOL_OFF_S
         return Refused(retry_after_s=_COOL_OFF_S)
+
+
+# A project in another region answers only on its own host.
+DEFAULT_HOST = "identify-us-west-2.acrcloud.com"
+
+
+def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
+    string_to_sign = "\n".join(
+        ["POST", _ENDPOINT, access_key, _DATA_TYPE, _SIGNATURE_VERSION, timestamp]
+    )
+    digest = hmac.new(
+        access_secret.encode("utf-8"),
+        string_to_sign.encode("utf-8"),
+        hashlib.sha1,
+    ).digest()
+    return base64.b64encode(digest).decode("ascii")
+
+
+_ENDPOINT = "/v1/identify"
+_DATA_TYPE = "audio"
+_SIGNATURE_VERSION = "1"
+
+# Codes for a clip ACR could not fingerprint. A fresh clip fixes those, so they
+# start no cool-off.
+_AUDIO_REJECTED = frozenset({2004, 2005, 3014})
+# HTTP refusals meaning the same as an in-body one. A 5xx is worth retrying
+# sooner.
+_REFUSING_STATUSES = frozenset({401, 403, 429})
+
+
+def refused(payload: dict[str, Any]) -> tuple[int, str] | None:
+    code = status_code(payload)
+    if code is None or code in (_SUCCESS, _NO_RESULT) or code in _AUDIO_REJECTED:
+        return None
+    status: dict[str, Any] = payload.get("status") or {}
+    return (code, str(status.get("msg", "")))
+
+
+_NO_RESULT = 1001
+
+
+def parse_response(payload: dict[str, Any]) -> tuple[Identification, ...]:
+    if status_code(payload) != _SUCCESS:
+        return ()
+
+    metadata: dict[str, Any] = payload.get("metadata") or {}
+    music_list: list[dict[str, Any]] = metadata.get("music") or []
+    return tuple(_identification(music) for music in music_list)
+
+
+_SUCCESS = 0
+
+
+def _identification(music: dict[str, Any]) -> Identification:
+    artist_payloads: list[dict[str, Any]] = music.get("artists") or []
+    artist = ", ".join(
+        artist_payload.get("name", "")
+        for artist_payload in artist_payloads
+        if artist_payload.get("name")
+    ).strip()
+
+    return Identification(
+        title=(music.get("title") or "").strip(),
+        artist=artist,
+        album=as_object(music.get("album")).get("name"),
+        fingerprint_id=music.get("acrid"),
+        duration_ms=music.get("duration_ms"),
+        play_offset_ms=music.get("play_offset_ms"),
+        confidence=music.get("score"),
+        sample_end_ms=music.get("sample_end_time_offset_ms"),
+    )
+
+
+def _audio_rejection(payload: dict[str, Any]) -> int | None:
+    code = status_code(payload)
+    return code if code in _AUDIO_REJECTED else None
+
+
+def status_code(payload: dict[str, Any]) -> int | None:
+    status: dict[str, Any] = payload.get("status") or {}
+    code = status.get("code")
+    return code if isinstance(code, int) else None
+
+
+# Long enough to stop calling a service that said no, short enough that a
+# lifted limit is picked up the same evening.
+_COOL_OFF_S = 600.0

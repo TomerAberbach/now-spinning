@@ -50,12 +50,6 @@ class WavAudioSource(AudioSource):
     def finished(self) -> bool:
         return self._playhead() >= self._total and not self._loop
 
-    def _playhead(self) -> int:
-        if self._start_time is None:
-            return 0
-        elapsed = time.monotonic() - self._start_time
-        return int(elapsed * self.sample_rate)
-
     def read_latest(self, frames: int) -> Pcm:
         head = self._playhead()
         if self._loop and self._total > 0:
@@ -75,8 +69,11 @@ class WavAudioSource(AudioSource):
             return np.vstack([pad, block]) if block.size else pad
         return block.copy()
 
-
-_DRAIN_GRACE_S = 5.0
+    def _playhead(self) -> int:
+        if self._start_time is None:
+            return 0
+        elapsed = time.monotonic() - self._start_time
+        return int(elapsed * self.sample_rate)
 
 
 # Blocks arrive on PortAudio's callback thread, which cannot reach the loop, so
@@ -108,25 +105,6 @@ class WavWriter:
             journal.write(entries.WavStarted(path=str(self._path)))
         return self
 
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        self._stop.set()
-        if self._worker is not None:
-            try:
-                await asyncio.wait_for(self._worker, _DRAIN_GRACE_S)
-            except TimeoutError:
-                # The thread still owns the file and closes it on its own.
-                pass
-            except Exception as failure:
-                journal.write(
-                    entries.WavFailed(path=str(self._path), detail=str(failure))
-                )
-            self._worker = None
-
     def _drain(self) -> None:
         try:
             self._write_out()
@@ -152,3 +130,25 @@ class WavWriter:
                     block = block.reshape(-1, 1)
                 wav.writeframes(block.astype("<i2").tobytes())
         journal.write(entries.WavStopped(path=str(self._path)))
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self._stop.set()
+        if self._worker is not None:
+            try:
+                await asyncio.wait_for(self._worker, _DRAIN_GRACE_S)
+            except TimeoutError:
+                # The thread still owns the file and closes it on its own.
+                pass
+            except Exception as failure:
+                journal.write(
+                    entries.WavFailed(path=str(self._path), detail=str(failure))
+                )
+            self._worker = None
+
+
+_DRAIN_GRACE_S = 5.0

@@ -8,14 +8,21 @@ from pathlib import Path
 
 from ..files import as_object, read_json, write_json
 
-_EARTH_RADIUS_KM = 6371.0088
-_KM_PER_MILE = 1.609344
-
 
 @dataclass(frozen=True)
 class Place:
     latitude: float
     longitude: float
+
+
+@dataclass(frozen=True)
+class Geography:
+    places: Mapping[int, Place]
+    home: Place
+
+    def miles_to(self, company_id: int) -> int | None:
+        place = self.places.get(company_id)
+        return None if place is None else miles_between(place, self.home)
 
 
 def miles_between(place: Place, home: Place) -> int:
@@ -30,23 +37,17 @@ def miles_between(place: Place, home: Place) -> int:
     return round(km / _KM_PER_MILE)
 
 
-@dataclass(frozen=True)
-class Geography:
-    places: Mapping[int, Place]
-    home: Place
+_EARTH_RADIUS_KM = 6371.0088
+_KM_PER_MILE = 1.609344
 
-    def miles_to(self, company_id: int) -> int | None:
-        place = self.places.get(company_id)
-        return None if place is None else miles_between(place, self.home)
+
+def place_cache_path(cache_dir: Path) -> Path:
+    return cache_dir / "places.json"
 
 
 class Unplaced(Enum):
     UNASKED = "unasked"
     UNPLACEABLE = "unplaceable"
-
-
-def place_cache_path(cache_dir: Path) -> Path:
-    return cache_dir / "places.json"
 
 
 class PlaceCache:
@@ -64,18 +65,18 @@ class PlaceCache:
                 continue
         return cls(path, places)
 
-    def get(self, company_id: int) -> Place | Unplaced:
-        if company_id not in self._places:
-            return Unplaced.UNASKED
-        place = self._places[company_id]
-        return Unplaced.UNPLACEABLE if place is None else place
-
     def placed(self, company_ids: Iterable[int]) -> dict[int, Place]:
         return {
             company_id: place
             for company_id in company_ids
             if isinstance(place := self.get(company_id), Place)
         }
+
+    def get(self, company_id: int) -> Place | Unplaced:
+        if company_id not in self._places:
+            return Unplaced.UNASKED
+        place = self._places[company_id]
+        return Unplaced.UNPLACEABLE if place is None else place
 
     def remember(self, company_id: int, place: Place | None) -> None:
         self._places[company_id] = place

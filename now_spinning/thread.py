@@ -19,16 +19,6 @@ async def to_thread(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -
     return await _run(fn, *args, **kwargs)
 
 
-@contextmanager
-def on_the_calling_thread() -> Generator[None]:
-    global _run
-    previous, _run = _run, _immediately
-    try:
-        yield
-    finally:
-        _run = previous
-
-
 async def _on_a_daemon_thread(
     fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs
 ) -> _T:
@@ -36,10 +26,7 @@ async def _on_a_daemon_thread(
     return await asyncio.get_running_loop().run_in_executor(_EXECUTOR, call)
 
 
-async def _immediately(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
-    # No yield on purpose: a replay must get only the awaits a session gets
-    # anyway, or the block an answer lands on moves.
-    return fn(*args, **kwargs)
+_run = _on_a_daemon_thread
 
 
 class _DaemonExecutor(Executor):
@@ -64,4 +51,19 @@ class _DaemonExecutor(Executor):
 
 
 _EXECUTOR = _DaemonExecutor()
-_run = _on_a_daemon_thread
+
+
+@contextmanager
+def on_the_calling_thread() -> Generator[None]:
+    global _run
+    previous, _run = _run, _immediately
+    try:
+        yield
+    finally:
+        _run = previous
+
+
+async def _immediately(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
+    # No yield on purpose: a replay must get only the awaits a session gets
+    # anyway, or the block an answer lands on moves.
+    return fn(*args, **kwargs)

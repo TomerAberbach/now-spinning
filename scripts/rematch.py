@@ -33,46 +33,6 @@ from now_spinning.journal.entries import (
 from now_spinning.journal.reader import Line, lines
 
 
-def _releases_from_journal(journal_lines: list[Line]) -> list[Release]:
-    releases_by_id: dict[int, Release] = {}
-    for line in journal_lines:
-        if isinstance(line.entry, CollectionRelease):
-            release = release_of(line.entry)
-            releases_by_id[release.discogs_id] = release
-    return list(releases_by_id.values())
-
-
-def _seeded_playhead(
-    playhead_seeded: PlayheadSeeded | None, releases: list[Release]
-) -> NowPlaying | None:
-    if playhead_seeded is None:
-        return None
-    release = next(
-        (
-            release
-            for release in releases
-            if release.discogs_id == playhead_seeded.release_id
-        ),
-        None,
-    )
-    if release is None:
-        return None
-    track = next(
-        (
-            track
-            for track in release.tracks
-            if track.position == playhead_seeded.position
-        ),
-        None,
-    )
-    # Acceptance reads the position alone, so the start is left at zero.
-    return (
-        None
-        if track is None
-        else NowPlaying(release=release, track=track, started_at=0.0)
-    )
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("journal", type=Path)
@@ -163,6 +123,46 @@ def main() -> int:
         )
         print(f"{head} -> {verdict_label:9} {listed}")
     return 0
+
+
+def _releases_from_journal(journal_lines: list[Line]) -> list[Release]:
+    releases_by_id: dict[int, Release] = {}
+    for line in journal_lines:
+        if isinstance(line.entry, CollectionRelease):
+            release = release_of(line.entry)
+            releases_by_id[release.discogs_id] = release
+    return list(releases_by_id.values())
+
+
+def _seeded_playhead(
+    playhead_seeded: PlayheadSeeded | None, releases: list[Release]
+) -> NowPlaying | None:
+    if playhead_seeded is None:
+        return None
+    release = next(
+        (
+            release
+            for release in releases
+            if release.discogs_id == playhead_seeded.release_id
+        ),
+        None,
+    )
+    if release is None:
+        return None
+    track = next(
+        (
+            track
+            for track in release.tracks
+            if track.position == playhead_seeded.position
+        ),
+        None,
+    )
+    # Acceptance reads the position alone, so the start is left at zero.
+    return (
+        None
+        if track is None
+        else NowPlaying(release=release, track=track, started_at=0.0)
+    )
 
 
 if __name__ == "__main__":

@@ -6,15 +6,6 @@ from datetime import timedelta
 from ..collection.release import Release
 from .fact import MIN_COLLECTION, FactContext, FactGroup, FactShape, possessive
 
-_TOGETHER = timedelta(days=7)
-
-# A year apart is two records from the same era.
-_CLEAR_YEARS = 2
-
-
-def _made_in(release: Release) -> int | None:
-    return release.original_year or release.year
-
 
 def style_isolate(context: FactContext) -> str | None:
     if len(context.releases) < MIN_COLLECTION:
@@ -69,6 +60,8 @@ def arrived_together(context: FactContext) -> str | None:
     )
 
 
+_TOGETHER = timedelta(days=7)
+
 SHAPES = (
     FactShape("style_isolate", FactGroup.COLLECTION, rarity=0.76, find=style_isolate),
     FactShape("oldest", FactGroup.COLLECTION, rarity=0.98, find=oldest),
@@ -77,3 +70,11 @@ SHAPES = (
         "arrived_together", FactGroup.COLLECTION, rarity=0.86, find=arrived_together
     ),
 )
+
+
+def _made_in(release: Release) -> int | None:
+    return release.original_year or release.year
+
+
+# A year apart is two records from the same era.
+_CLEAR_YEARS = 2

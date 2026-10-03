@@ -18,58 +18,6 @@ from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
 
-RELEASE = Release(
-    discogs_id=1,
-    title="AlbumSession",
-    artist="Artist",
-    tracks=(
-        Track(position="A1", title="One", duration_ms=200_000),
-        Track(position="A2", title="Two", duration_ms=200_000),
-    ),
-)
-IDENTIFICATION = Identification(
-    title="Two",
-    artist="Artist",
-    album="AlbumSession",
-    fingerprint_id="x",
-    duration_ms=200_000,
-    play_offset_ms=0,
-    confidence=90,
-)
-
-
-def now_playing_of(playhead: Playhead) -> NowPlaying:
-    now_playing = playhead.now_playing
-    assert now_playing is not None
-    return now_playing
-
-
-def seeded_playhead(track_index: int, duration_ms: int | None = 200_000) -> Playhead:
-    playhead = Playhead()
-    release = RELEASE
-    if duration_ms != 200_000:
-        tracks = tuple(
-            Track(
-                position=track.position,
-                title=track.title,
-                duration_ms=duration_ms,
-            )
-            for track in RELEASE.tracks
-        )
-        release = Release(
-            discogs_id=1, title="AlbumSession", artist="Artist", tracks=tracks
-        )
-    track = release.tracks[track_index - 1]
-    # The seed adopts the identified duration where the track has none, so a
-    # duration-less track stays so only if the identification is too.
-    identification = replace(IDENTIFICATION, duration_ms=duration_ms)
-    playhead.seed(
-        Readings(Reading(release=release, track=track, similarity=0.9)),
-        identification,
-        now=0.0,
-    )
-    return playhead
-
 
 def test_not_at_end_of_side_on_an_earlier_track() -> None:
     playhead = seeded_playhead(track_index=1)
@@ -93,29 +41,6 @@ def test_last_track_without_a_duration_counts_whole() -> None:
     playhead = seeded_playhead(track_index=2, duration_ms=None)
 
     assert playhead.at_end_of_side(now=10.0)
-
-
-TWO_SIDED = Release(
-    discogs_id=2,
-    title="Two Sider",
-    artist="Artist",
-    tracks=(
-        Track(position="A1", title="One", duration_ms=200_000),
-        Track(position="A2", title="Two", duration_ms=200_000),
-        Track(position="B1", title="Three", duration_ms=200_000),
-    ),
-)
-
-
-def playhead_on(release: Release, track_index: int) -> Playhead:
-    playhead = Playhead()
-    track = release.tracks[track_index - 1]
-    playhead.seed(
-        Readings(Reading(release=release, track=track, similarity=0.9)),
-        IDENTIFICATION,
-        now=0.0,
-    )
-    return playhead
 
 
 def test_the_end_of_a_first_side_is_not_the_end_of_the_record() -> None:
@@ -308,48 +233,6 @@ def test_a_quiet_window_measures_a_start_that_fell_inside_it() -> None:
     assert silence_window.before_music(37.0) is None
 
 
-EP = Release(
-    discogs_id=17542006,
-    title="Cool Is Just A Number",
-    artist="I Fight Dragons",
-    tracks=(
-        Track("A1", "Power Up (Intro)", 60_000),
-        Track("A2", "Don't You?", 219_000),
-        Track("A3", "The Faster The Treadmill...", 223_000),
-    ),
-)
-ALBUM = Release(
-    discogs_id=25144504,
-    title="KABOOM!",
-    artist="I Fight Dragons",
-    tracks=(
-        Track("B3", "Don't You?", 225_000),
-        Track("B4", "Working", 180_000),
-    ),
-)
-
-
-def _identification(title: str) -> Identification:
-    return Identification(
-        title=title,
-        artist="I Fight Dragons",
-        album=None,
-        fingerprint_id="x",
-        duration_ms=219_000,
-        play_offset_ms=0,
-        confidence=94,
-    )
-
-
-def _at(release: Release, position: str) -> Reading:
-    track = next(track for track in release.tracks if track.position == position)
-    return Reading(release=release, track=track, similarity=1.0)
-
-
-def _both() -> Readings:
-    return Readings(_at(EP, "A2"), (_at(ALBUM, "B3"),))
-
-
 def test_one_reading_is_settled() -> None:
     playhead = Playhead()
     playhead.seed(Readings(_at(EP, "A2")), _identification("Don't You"), now=0.0)
@@ -367,18 +250,6 @@ def test_two_readings_are_unsettled_and_answer_as_the_likeliest() -> None:
     snapshot = playhead.current_snapshot(now=0.0)
     assert snapshot is not None
     assert snapshot.release.discogs_id == EP.discogs_id
-
-
-DELUXE = Release(
-    discogs_id=25144505,
-    title="KABOOM! (Deluxe)",
-    artist="I Fight Dragons",
-    tracks=(
-        Track("B3", "Don't You?", 225_000),
-        Track("B4", "The Faster The Treadmill...", 223_000),
-        Track("C1", "Working", 180_000),
-    ),
-)
 
 
 def test_the_record_is_over_only_where_every_reading_says_so() -> None:
@@ -470,12 +341,6 @@ def test_readings_nothing_tells_apart_are_given_up_on() -> None:
     assert playhead.track_ref() is not None
 
 
-def _boundary(playhead: Playhead, *, now: float) -> ResumeVerdict:
-    """A gap and its resume, as the album session drives them."""
-    playhead.settle_readings()
-    return playhead.resume(now=now)
-
-
 def test_a_local_advance_stops_at_the_last_track_of_the_side() -> None:
     playhead = playhead_on(TWO_SIDED, track_index=2)
 
@@ -486,12 +351,95 @@ def test_a_local_advance_stops_at_the_last_track_of_the_side() -> None:
     assert playhead.at_end_of_side(now=199.0)
 
 
+def playhead_on(release: Release, track_index: int) -> Playhead:
+    playhead = Playhead()
+    track = release.tracks[track_index - 1]
+    playhead.seed(
+        Readings(Reading(release=release, track=track, similarity=0.9)),
+        IDENTIFICATION,
+        now=0.0,
+    )
+    return playhead
+
+
+RELEASE = Release(
+    discogs_id=1,
+    title="AlbumSession",
+    artist="Artist",
+    tracks=(
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=200_000),
+    ),
+)
+IDENTIFICATION = Identification(
+    title="Two",
+    artist="Artist",
+    album="AlbumSession",
+    fingerprint_id="x",
+    duration_ms=200_000,
+    play_offset_ms=0,
+    confidence=90,
+)
+
+TWO_SIDED = Release(
+    discogs_id=2,
+    title="Two Sider",
+    artist="Artist",
+    tracks=(
+        Track(position="A1", title="One", duration_ms=200_000),
+        Track(position="A2", title="Two", duration_ms=200_000),
+        Track(position="B1", title="Three", duration_ms=200_000),
+    ),
+)
+
+
 def test_a_local_advance_anchors_where_the_music_came_back() -> None:
     playhead = seeded_playhead(track_index=1)
 
     assert playhead.resume(now=199.0, music_since=197.5).advanced
 
     assert now_playing_of(playhead).started_at == 197.5
+
+
+def _both() -> Readings:
+    return Readings(_at(EP, "A2"), (_at(ALBUM, "B3"),))
+
+
+def _at(release: Release, position: str) -> Reading:
+    track = next(track for track in release.tracks if track.position == position)
+    return Reading(release=release, track=track, similarity=1.0)
+
+
+EP = Release(
+    discogs_id=17542006,
+    title="Cool Is Just A Number",
+    artist="I Fight Dragons",
+    tracks=(
+        Track("A1", "Power Up (Intro)", 60_000),
+        Track("A2", "Don't You?", 219_000),
+        Track("A3", "The Faster The Treadmill...", 223_000),
+    ),
+)
+ALBUM = Release(
+    discogs_id=25144504,
+    title="KABOOM!",
+    artist="I Fight Dragons",
+    tracks=(
+        Track("B3", "Don't You?", 225_000),
+        Track("B4", "Working", 180_000),
+    ),
+)
+
+DELUXE = Release(
+    discogs_id=25144505,
+    title="KABOOM! (Deluxe)",
+    artist="I Fight Dragons",
+    tracks=(
+        Track("B3", "Don't You?", 225_000),
+        Track("B4", "The Faster The Treadmill...", 223_000),
+        Track("C1", "Working", 180_000),
+    ),
+)
 
 
 @pytest.mark.parametrize(
@@ -539,6 +487,24 @@ def test_a_reseed_that_narrows_the_readings_starts_the_count_over() -> None:
     assert not playhead.settled
 
 
+def _identification(title: str) -> Identification:
+    return Identification(
+        title=title,
+        artist="I Fight Dragons",
+        album=None,
+        fingerprint_id="x",
+        duration_ms=219_000,
+        play_offset_ms=0,
+        confidence=94,
+    )
+
+
+def _boundary(playhead: Playhead, *, now: float) -> ResumeVerdict:
+    """A gap and its resume, as the album session drives them."""
+    playhead.settle_readings()
+    return playhead.resume(now=now)
+
+
 def test_a_verify_stands_against_a_published_duration() -> None:
     playhead = seeded_playhead(track_index=1)
     playhead.mark_verified()
@@ -582,25 +548,6 @@ def test_a_medley_identification_seeds_no_duration() -> None:
     assert now_playing_of(playhead).duration_ms is None
 
 
-def _seeded_at_medley_part(part: int) -> Playhead:
-    playhead = seeded_playhead(track_index=1)
-    release = now_playing_of(playhead).release
-    playhead.seed(
-        Readings(
-            Reading(
-                release=release,
-                track=release.tracks[0],
-                similarity=1.0,
-                medley_part=part,
-            )
-        ),
-        replace(IDENTIFICATION, title="Zero / One"),
-        now=0.0,
-    )
-    playhead.mark_verified()
-    return playhead
-
-
 def test_a_match_on_a_medley_first_part_is_anchored_at_the_track_start() -> None:
     playhead = _seeded_at_medley_part(0)
 
@@ -621,3 +568,55 @@ def test_a_match_on_a_later_medley_part_anchors_nothing() -> None:
     assert playhead.resume(now=195.0) == ResumeVerdict(
         GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE
     )
+
+
+def _seeded_at_medley_part(part: int) -> Playhead:
+    playhead = seeded_playhead(track_index=1)
+    release = now_playing_of(playhead).release
+    playhead.seed(
+        Readings(
+            Reading(
+                release=release,
+                track=release.tracks[0],
+                similarity=1.0,
+                medley_part=part,
+            )
+        ),
+        replace(IDENTIFICATION, title="Zero / One"),
+        now=0.0,
+    )
+    playhead.mark_verified()
+    return playhead
+
+
+def seeded_playhead(track_index: int, duration_ms: int | None = 200_000) -> Playhead:
+    playhead = Playhead()
+    release = RELEASE
+    if duration_ms != 200_000:
+        tracks = tuple(
+            Track(
+                position=track.position,
+                title=track.title,
+                duration_ms=duration_ms,
+            )
+            for track in RELEASE.tracks
+        )
+        release = Release(
+            discogs_id=1, title="AlbumSession", artist="Artist", tracks=tracks
+        )
+    track = release.tracks[track_index - 1]
+    # The seed adopts the identified duration where the track has none, so a
+    # duration-less track stays so only if the identification is too.
+    identification = replace(IDENTIFICATION, duration_ms=duration_ms)
+    playhead.seed(
+        Readings(Reading(release=release, track=track, similarity=0.9)),
+        identification,
+        now=0.0,
+    )
+    return playhead
+
+
+def now_playing_of(playhead: Playhead) -> NowPlaying:
+    now_playing = playhead.now_playing
+    assert now_playing is not None
+    return now_playing

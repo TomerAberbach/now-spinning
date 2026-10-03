@@ -7,20 +7,6 @@ from .config import DEFAULT_CONFIG_NAME
 
 
 @dataclass(frozen=True)
-class LiveRun:
-    wav_path: str | None = None
-
-
-@dataclass(frozen=True)
-class ReplayRun:
-    path: str
-    loop: bool = False
-
-
-RunSource = LiveRun | ReplayRun
-
-
-@dataclass(frozen=True)
 class Run:
     source: RunSource
     config_path: str = DEFAULT_CONFIG_NAME
@@ -93,16 +79,35 @@ def parse_args(argv: list[str] | None = None) -> Args:
     )
 
 
-def _run_source(
-    parser: argparse.ArgumentParser, namespace: argparse.Namespace
-) -> RunSource:
-    if namespace.replay is None:
-        if namespace.loop:
-            parser.error("--loop only applies to --replay, not live capture")
-        return LiveRun(wav_path=namespace.wav)
-    if namespace.wav:
-        parser.error("--wav only applies to live capture, not --replay")
-    return ReplayRun(namespace.replay, loop=namespace.loop)
+@dataclass(frozen=True)
+class LiveRun:
+    wav_path: str | None = None
+
+
+@dataclass(frozen=True)
+class ReplayRun:
+    path: str
+    loop: bool = False
+
+
+RunSource = LiveRun | ReplayRun
+
+
+def _add_shared_arguments(parser: argparse.ArgumentParser, *, subcommand: bool) -> None:
+    """The arguments a run and every subcommand take, in either position."""
+    parser.add_argument(
+        "-c",
+        "--config",
+        default=argparse.SUPPRESS if subcommand else DEFAULT_CONFIG_NAME,
+        help=f"Path to the config file (default: {DEFAULT_CONFIG_NAME})",
+    )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        default=argparse.SUPPRESS if subcommand else False,
+        help="Enable debug logging",
+    )
 
 
 def _reject_run_flags(
@@ -121,18 +126,13 @@ def _reject_run_flags(
         parser.error(f"{', '.join(flags)} applies to a run, not to {namespace.command}")
 
 
-def _add_shared_arguments(parser: argparse.ArgumentParser, *, subcommand: bool) -> None:
-    """The arguments a run and every subcommand take, in either position."""
-    parser.add_argument(
-        "-c",
-        "--config",
-        default=argparse.SUPPRESS if subcommand else DEFAULT_CONFIG_NAME,
-        help=f"Path to the config file (default: {DEFAULT_CONFIG_NAME})",
-    )
-    parser.add_argument(
-        "-v",
-        "--verbose",
-        action="store_true",
-        default=argparse.SUPPRESS if subcommand else False,
-        help="Enable debug logging",
-    )
+def _run_source(
+    parser: argparse.ArgumentParser, namespace: argparse.Namespace
+) -> RunSource:
+    if namespace.replay is None:
+        if namespace.loop:
+            parser.error("--loop only applies to --replay, not live capture")
+        return LiveRun(wav_path=namespace.wav)
+    if namespace.wav:
+        parser.error("--wav only applies to live capture, not --replay")
+    return ReplayRun(namespace.replay, loop=namespace.loop)

@@ -112,14 +112,14 @@ class HeldIdentification:
         if rematch_offloaded is not None:
             await rematch_offloaded.wait()
 
-    def cancel(self) -> None:
-        self._held_answer = None
-        rematch_offloaded, self._rematch_offloaded = self._rematch_offloaded, None
-        if rematch_offloaded is not None:
-            rematch_offloaded.cancel()
-
     async def aclose(self) -> None:
         rematch_offloaded = self._rematch_offloaded
         self.cancel()
         if rematch_offloaded is not None:
             await rematch_offloaded.wait()
+
+    def cancel(self) -> None:
+        self._held_answer = None
+        rematch_offloaded, self._rematch_offloaded = self._rematch_offloaded, None
+        if rematch_offloaded is not None:
+            rematch_offloaded.cancel()

@@ -12,9 +12,9 @@ from ..thread import to_thread
 from .release import Release, as_cached, from_cached
 from .source import AsPublished, ReleaseSource
 
-# Moved when a field is added that a session must have now rather than once the
-# TTL expires. A missing field otherwise loads as its default.
-_CACHE_VERSION = 2
+
+def release_cache_path(cache_dir: Path) -> Path:
+    return cache_dir / "discogs.json"
 
 
 class ReleaseCache(ABC):
@@ -27,10 +27,6 @@ class ReleaseCache(ABC):
 
     @abstractmethod
     def save(self, published: AsPublished) -> None: ...
-
-
-def release_cache_path(cache_dir: Path) -> Path:
-    return cache_dir / "discogs.json"
 
 
 class JsonReleaseCache(ReleaseCache):
@@ -74,6 +70,11 @@ class JsonReleaseCache(ReleaseCache):
             "releases": [as_cached(release) for release in published],
         }
         self._file.write(payload)
+
+
+# Moved when a field is added that a session must have now rather than once the
+# TTL expires. A missing field otherwise loads as its default.
+_CACHE_VERSION = 2
 
 
 def read_cache(path: Path) -> list[Release]:

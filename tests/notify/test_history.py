@@ -25,90 +25,6 @@ from now_spinning.playback import (
     TrackStarted,
 )
 
-AT = datetime(2026, 8, 8, 20, 14, 0, tzinfo=UTC)
-
-
-def moment(seconds: float) -> datetime:
-    return AT + timedelta(seconds=seconds)
-
-
-def snapshot(
-    *,
-    track_index: int = 1,
-    position: str = "A2",
-    title: str = "Eden",
-    play_offset_ms: int = 0,
-    fingerprint: str | None = "acr-1",
-    duration_ms: int | None = 380_000,
-    settled: bool = True,
-) -> NowPlayingSnapshot:
-    return NowPlayingSnapshot(
-        release=ReleaseInfo(
-            discogs_id=12345,
-            artist="Talk Talk",
-            title="Spirit of Eden",
-            cover_image=None,
-        ),
-        track=TrackInfo(
-            side="A",
-            position=position,
-            index=track_index,
-            title=title,
-            duration_ms=duration_ms,
-        ),
-        play_offset_ms=play_offset_ms,
-        fingerprint_id=fingerprint,
-        match_similarity=94.0,
-        next_track=None,
-        settled=settled,
-    )
-
-
-STOPPED_AT = moment(1_200)
-
-
-@asynccontextmanager
-async def running(tmp_path: Path) -> AsyncGenerator[HistorySink]:
-    """A sink whose writes have landed by the time the block exits."""
-    sink = HistorySink(
-        HistoryConfig(enabled=True, dir=tmp_path / "history"),
-        wall_clock=lambda: STOPPED_AT,
-    )
-    await sink.start()
-    yield sink
-    await sink.stop()
-
-
-def lines(tmp_path: Path) -> list[dict[str, Any]]:
-    appended = sorted((tmp_path / "history").glob("*.jsonl"))
-    return [
-        json.loads(line)
-        for path in appended
-        for line in path.read_text(encoding="utf-8").splitlines()
-    ]
-
-
-def listens(tmp_path: Path) -> list[dict[str, Any]]:
-    return [line for line in lines(tmp_path) if line["kind"] == "listen"]
-
-
-async def play(
-    sink: HistorySink,
-    *,
-    started: float,
-    ended: float,
-    identified: Sequence[tuple[float, NowPlayingSnapshot, bool]] = (),
-    side_ended: bool = False,
-) -> None:
-    await sink.handle(TrackStarted(occurred_at=moment(started)))
-    for at, now_playing, corrects in identified:
-        await sink.handle(
-            TrackIdentified(
-                occurred_at=moment(at), now_playing=now_playing, corrects=corrects
-            )
-        )
-    await sink.handle(TrackEnded(occurred_at=moment(ended), side_ended=side_ended))
-
 
 async def test_a_played_track_is_written_when_it_ends(tmp_path: Path) -> None:
     async with running(tmp_path) as sink:
@@ -523,6 +439,57 @@ async def test_a_track_that_settles_after_it_ended_is_corrected(
     assert listen["corrected"] is True
 
 
+@asynccontextmanager
+async def running(tmp_path: Path) -> AsyncGenerator[HistorySink]:
+    """A sink whose writes have landed by the time the block exits."""
+    sink = HistorySink(
+        HistoryConfig(enabled=True, dir=tmp_path / "history"),
+        wall_clock=lambda: STOPPED_AT,
+    )
+    await sink.start()
+    yield sink
+    await sink.stop()
+
+
+def moment(seconds: float) -> datetime:
+    return AT + timedelta(seconds=seconds)
+
+
+AT = datetime(2026, 8, 8, 20, 14, 0, tzinfo=UTC)
+STOPPED_AT = moment(1_200)
+
+
+async def play(
+    sink: HistorySink,
+    *,
+    started: float,
+    ended: float,
+    identified: Sequence[tuple[float, NowPlayingSnapshot, bool]] = (),
+    side_ended: bool = False,
+) -> None:
+    await sink.handle(TrackStarted(occurred_at=moment(started)))
+    for at, now_playing, corrects in identified:
+        await sink.handle(
+            TrackIdentified(
+                occurred_at=moment(at), now_playing=now_playing, corrects=corrects
+            )
+        )
+    await sink.handle(TrackEnded(occurred_at=moment(ended), side_ended=side_ended))
+
+
+def listens(tmp_path: Path) -> list[dict[str, Any]]:
+    return [line for line in lines(tmp_path) if line["kind"] == "listen"]
+
+
+def lines(tmp_path: Path) -> list[dict[str, Any]]:
+    appended = sorted((tmp_path / "history").glob("*.jsonl"))
+    return [
+        json.loads(line)
+        for path in appended
+        for line in path.read_text(encoding="utf-8").splitlines()
+    ]
+
+
 def test_an_unsettled_identification_names_no_record_on_a_written_track() -> None:
     ledger = HistoryLedger()
     ledger.apply(TrackStarted(occurred_at=moment(0)))
@@ -562,3 +529,35 @@ def test_a_record_falling_into_doubt_ends_what_was_settled_at_the_boundary() -> 
     assert ended.listen.ended_at == moment(100)
     assert open_listen.listen.identity is None
     assert open_listen.listen.started_at == moment(100)
+
+
+def snapshot(
+    *,
+    track_index: int = 1,
+    position: str = "A2",
+    title: str = "Eden",
+    play_offset_ms: int = 0,
+    fingerprint: str | None = "acr-1",
+    duration_ms: int | None = 380_000,
+    settled: bool = True,
+) -> NowPlayingSnapshot:
+    return NowPlayingSnapshot(
+        release=ReleaseInfo(
+            discogs_id=12345,
+            artist="Talk Talk",
+            title="Spirit of Eden",
+            cover_image=None,
+        ),
+        track=TrackInfo(
+            side="A",
+            position=position,
+            index=track_index,
+            title=title,
+            duration_ms=duration_ms,
+        ),
+        play_offset_ms=play_offset_ms,
+        fingerprint_id=fingerprint,
+        match_similarity=94.0,
+        next_track=None,
+        settled=settled,
+    )
