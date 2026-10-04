@@ -29,9 +29,9 @@ class NominatimGeocoder(Geocoder):
             return None
 
 
-# Generous, because the answer is needed before the next side ends, not before
-# the next block of audio.
 _TIMEOUT_S = 15.0
+"""Generous, because the answer is needed before the next side ends, not before the next
+block of audio."""
 
 
 def address_queries(contact: str) -> list[str]:
@@ -54,8 +54,8 @@ def address_queries(contact: str) -> list[str]:
 _NOTE_RE = re.compile(r"^[\[(].*[\])]$")
 _CONTACT_RE = re.compile(r"@|\btel\b|\bfax\b|\bphone\b|^\+?[\d\s().-]{7,}$", re.I)
 
-# Past this a contact block is phone numbers, opening hours and notes.
 _ADDRESS_LINES = 5
+"""Past this a contact block is phone numbers, opening hours and notes."""
 
 
 async def _geocode(client: httpx2.AsyncClient, address: str) -> Place | None:

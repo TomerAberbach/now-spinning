@@ -97,7 +97,8 @@ def _coarsen_blocks() -> int:
     return round(after * 1000 / config.audio.block_ms)
 
 
-SURFACE = -78.0  # above max_quiet_dbfs (-80), so never quiet
+SURFACE = -78.0
+"""Above max_quiet_dbfs (-80), so never quiet."""
 
 
 def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over(
@@ -154,8 +155,10 @@ class _Blocks(AudioSource):
         return np.zeros((10, self.channels), dtype=np.int16)
 
 
-DT = 0.1  # one block at the default block_ms
-QUIET = -90.0  # below max_quiet_dbfs (-80)
+DT = 0.1
+"""One block at the default block_ms."""
+QUIET = -90.0
+"""Below max_quiet_dbfs (-80)."""
 
 
 def test_dropped_blocks_are_journaled_as_the_count_grows(journal_file: Path) -> None:

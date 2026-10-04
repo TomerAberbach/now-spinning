@@ -256,9 +256,9 @@ def _track_named(release: Release, title: str) -> str | None:
     return best[1]
 
 
-# Two fingerprints of one track further apart than this are the side being
-# played twice in one session.
 _SAME_PLAY_TOLERANCE_S = 60.0
+"""Two fingerprints of one track further apart than this are the side being played twice
+in one session."""
 
 
 def keep_reviewed_starts(
@@ -331,9 +331,9 @@ def place_tracks(
     return sorted(track_starts, key=by_t)
 
 
-# A music onset further than this from where the durations expect a track is
-# a quiet passage inside one rather than the start of one.
 _ONSET_TOLERANCE_S = 30.0
+"""A music onset further than this from where the durations expect a track is a quiet
+passage inside one rather than the start of one."""
 
 
 def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[float]:

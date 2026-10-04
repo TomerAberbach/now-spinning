@@ -198,8 +198,8 @@ def _break_tie(
     return _ranked(credited_readings, query, preferred_track_ref)
 
 
-# Readings within this of the best similarity tie with it.
 _TIE = 1e-6
+"""Readings within this of the best similarity tie with it."""
 
 
 def _ranked(
@@ -261,6 +261,6 @@ def _by_duration(
     return [reading for reading, _ in by_duration]
 
 
-# Pressings and masters of one recording differ by a few seconds. A different
-# edit differs by far more.
 _DURATION_AGREEMENT_MS = 20_000
+"""Pressings and masters of one recording differ by a few seconds. A different edit
+differs by far more."""

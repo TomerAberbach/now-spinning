@@ -13,10 +13,10 @@ def play_count(context: FactContext) -> str | None:
     return f"Played {_times(release_plays.plays)} since {window}"
 
 
-# The play that just ended is not in the history while the side is being
-# spoken about, and the plays of earlier sides tonight are cut, so the gap
-# just closed runs from the last play watched to ``now``.
 def return_after_a_gap(context: FactContext) -> str | None:
+    """The play that just ended is not in the history while the side is being
+    spoken about, and the plays of earlier sides tonight are cut, so the gap
+    just closed runs from the last play watched to ``now``."""
     release_plays = context.watched()
     now = context.now
     if release_plays is None or now is None or release_plays.plays == 0:
@@ -106,8 +106,6 @@ def tenure(context: FactContext) -> str | None:
     )
 
 
-# The rarities are estimates: no history with months in it has been measured
-# yet.
 SHAPES = (
     FactShape("play_count", FactGroup.HISTORY, rarity=0.7, find=play_count),
     FactShape(
@@ -119,6 +117,7 @@ SHAPES = (
     FactShape("milestone", FactGroup.HISTORY, rarity=0.5, find=milestone),
     FactShape("tenure", FactGroup.HISTORY, rarity=0.8, find=tenure),
 )
+"""The rarities are estimates: no history with months in it has been measured yet."""
 
 
 def _months(earlier: datetime, later: datetime) -> int:

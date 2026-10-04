@@ -143,9 +143,9 @@ def _side_history(
 
 _MIN_SIDE_PLAYBACKS = 3
 
-# Two plays against one clears the ratio and is a coin landing the same way
-# twice, so the favoured side needs more before the ratio means anything.
 _MIN_PLAY_RATIO = 2
+"""Two plays against one clears the ratio and is a coin landing the same way twice, so
+the favoured side needs more before the ratio means anything."""
 
 _LONG_TRACK_MS = 6 * 60 * 1000
 _SIDE_DIFFERENCE_MS = 3 * 60 * 1000

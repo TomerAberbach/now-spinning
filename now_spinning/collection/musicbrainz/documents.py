@@ -52,12 +52,12 @@ def _credits(document: dict[str, Any]) -> list[WorkCredit]:
     return credits
 
 
-# Lucene syntax inside a phrase, escaped so a title is searched for as text.
 _PHRASE_SPECIAL_RE = re.compile(r'(["\\])')
+"""Lucene syntax inside a phrase, escaped so a title is searched for as text."""
 
-# The relation types that credit a work to who wrote it. A performance
-# relation links a recording, and a work's other relations link other works.
 _WRITING_ROLES = frozenset({"composer", "lyricist", "writer", "librettist", "arranger"})
+"""The relation types that credit a work to who wrote it. A performance relation links a
+recording, and a work's other relations link other works."""
 
 
 def artists_query(name: str) -> str:

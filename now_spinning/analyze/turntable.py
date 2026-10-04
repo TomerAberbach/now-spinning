@@ -418,13 +418,13 @@ class SignalTurntable(Turntable):
         self._audio_signal.stop()
 
 
-# run_out learns too: a lifted needle's residual noise must become the
-# floor, or the run-out never reads as silence and never settles to idle.
 _FLOOR_LEARN_STATES = {
     TurntableState.IDLE,
     TurntableState.STOPPED,
     TurntableState.RUN_OUT,
 }
+"""run_out learns too: a lifted needle's residual noise must become the floor, or the
+run-out never reads as silence and never settles to idle."""
 
 
 class _Timer:
@@ -543,13 +543,13 @@ class _RollingDensity:
 
 
 _TRACK_END_GAP_WINDOW = 2.5
-# Measured: gaps run at most ~0.04 music density, quiet endings still playing
-# at least ~0.2. Set near the gap side so a soft tail is not read as a gap.
 _TRACK_END_MUSIC_MAX_FRACTION = 0.08
+"""Measured: gaps run at most ~0.04 music density, quiet endings still playing at least
+~0.2. Set near the gap side so a soft tail is not read as a gap."""
 
-# Measured: quiet passages keep at least ~0.25 of blocks above the groove-noise
-# bound, while gaps and run-out grooves, clicks included, stay at or under ~0.15.
 _AUDIBLE_MAX_FRACTION = 0.2
+"""Measured: quiet passages keep at least ~0.25 of blocks above the groove-noise bound,
+while gaps and run-out grooves, clicks included, stay at or under ~0.15."""
 
 _SURFACE_NOISE_MIN_FRACTION = 0.5
 _TRUE_SILENCE_MAX_FRACTION = 0.2

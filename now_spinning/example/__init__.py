@@ -13,12 +13,18 @@ from ..journal.writer import dumps, line
 
 
 class Anchor(StrEnum):
-    FINGERPRINT = "fingerprint"  # time and identity measured
-    MISMATCH = "mismatch"  # time measured, but under a title the tracklist lacks
-    BOUNDARY = "boundary"  # the music onset after the gap before it
-    EXTRAPOLATED = "extrapolated"  # tracklist durations run out from the last placed
-    MANUAL = "manual"  # someone listened and corrected it
-    LEGACY = "legacy"  # from an example written before anchors were recorded
+    FINGERPRINT = "fingerprint"
+    """Time and identity measured."""
+    MISMATCH = "mismatch"
+    """Time measured, but under a title the tracklist lacks."""
+    BOUNDARY = "boundary"
+    """The music onset after the gap before it."""
+    EXTRAPOLATED = "extrapolated"
+    """Tracklist durations run out from the last placed."""
+    MANUAL = "manual"
+    """Someone listened and corrected it."""
+    LEGACY = "legacy"
+    """From an example written before anchors were recorded."""
 
     @property
     def reviewed(self) -> bool:
@@ -63,7 +69,8 @@ class Example:
     release: Release
     block_ms: int
     levels: list[float]
-    track_starts: list[TrackStart]  # in order of t
+    track_starts: list[TrackStart]
+    """In order of t."""
     identifications: list[tuple[float, TruthIdentification]] = field(
         default_factory=list
     )

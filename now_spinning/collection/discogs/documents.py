@@ -131,9 +131,9 @@ def _normalize_artist(name: str) -> str:
 
 _DISAMBIGUATION_RE = re.compile(r"\s*\(\d+\)$")
 _ROLE_QUALIFIER_RE = re.compile(r"\s*\[([^\]]*)\]")
-# A comma outside a qualifier's brackets: "Guitar [Acoustic, Electric], Vocals"
-# is two roles.
 _ROLE_SEPARATOR_RE = re.compile(r",(?![^\[]*\])")
+"""A comma outside a qualifier's brackets: "Guitar [Acoustic, Electric], Vocals" is two
+roles."""
 
 
 def _flattened(tracklist: Any) -> list[dict[str, Any]]:

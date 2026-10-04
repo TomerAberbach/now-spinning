@@ -76,5 +76,5 @@ def _made_in(release: Release) -> int | None:
     return release.original_year or release.year
 
 
-# A year apart is two records from the same era.
 _CLEAR_YEARS = 2
+"""A year apart is two records from the same era."""

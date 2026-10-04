@@ -280,11 +280,11 @@ class Typesetter:
         return max(1, round(font.size * tracking)) if tracking else 0
 
 
-# Steps as fractions of panel height, so a step is one distance on both axes.
 _SPACE = (0.0, 0.013, 0.026, 0.039, 0.052, 0.065, 0.078, 0.091, 0.104)
+"""Steps as fractions of panel height, so a step is one distance on both axes."""
 
 _FONT_DIR = Path(__file__).parent / "fonts"
 
-# Below this the balanced first line reads as an orphan and the greedy split
-# looks better.
 BALANCE_MIN_FIRST_LINE = 2 / 3
+"""Below this the balanced first line reads as an orphan and the greedy split looks
+better."""

@@ -236,8 +236,6 @@ def as_cached(release: Release) -> dict[str, Any]:
     }
 
 
-# The journal entry is the cache document less the fields the journal has no
-# use for, in the key order each format was first written in.
 _ENTRY_FIELDS = (
     "discogs_id",
     "artist",
@@ -248,4 +246,6 @@ _ENTRY_FIELDS = (
     "date_added",
     "rating",
 )
+"""The journal entry is the cache document less the fields the journal has no use for,
+in the key order each format was first written in."""
 _ENTRY_TRACK_FIELDS = ("position", "side", "index", "title", "duration_ms", "artists")

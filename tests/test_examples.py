@@ -134,7 +134,8 @@ def _side_with_its_gap_under_the_identify() -> Example:
 BLOCK_MS = 100
 QUIET_DBFS = -85.0
 MUSIC_DBFS = -30.0
-IDENTIFY_LATENCY_S = 4.0  # a Pi's upload and the lookup, as long as a gap runs
+IDENTIFY_LATENCY_S = 4.0
+"""A Pi's upload and the lookup, as long as a gap runs."""
 
 
 def _boundary(result: dict[str, Any]) -> list[tuple[str, str | None]]:

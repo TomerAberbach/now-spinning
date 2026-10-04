@@ -75,31 +75,30 @@ class MusicBrainzApi:
             return backoff
 
 
-# MusicBrainz allows one request a second per address and answers 503 past
-# it, with no Retry-After worth reading. A refusal means every request is
-# declined until the rate drops, and under load it refuses a request spaced
-# well inside the limit several times running, so each wait doubles the last
-# rather than trying again at the same cadence.
-# https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting
 RATE_LIMIT = RateLimit(
     min_request_interval_s=1.0, max_waits=5, default_retry_after_s=5.0
 )
+"""MusicBrainz allows one request a second per address and answers 503 past it, with no
+Retry-After worth reading. A refusal means every request is declined until the rate
+drops, and under load it refuses a request spaced well inside the limit several times
+running, so each wait doubles the last rather than trying again at the same cadence.
+https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting"""
 
-# The most a search serves on one page.
 PAGE_SIZE = 100
+"""The most a search serves on one page."""
 
-# The artist a credit names ranks first, and a few more catch a namesake.
 ARTIST_PAGE_SIZE = 3
+"""The artist a credit names ranks first, and a few more catch a namesake."""
 
-# Enough releases to hold every pressing of one album.
 RELEASE_PAGE_SIZE = 25
+"""Enough releases to hold every pressing of one album."""
 
 _BASE_URL = "https://musicbrainz.org/ws/2"
 
-# MusicBrainz names the caller in the User-Agent in this form, and throttles
-# an agent it cannot contact (the rate limiting page, linked below).
 _USER_AGENT = (
     f"NowSpinning/{__version__} ( https://github.com/TomerAberbach/now-spinning )"
 )
+"""MusicBrainz names the caller in the User-Agent in this form, and throttles an agent
+it cannot contact (the rate limiting page, linked above)."""
 
 _SERVICE_UNAVAILABLE = 503

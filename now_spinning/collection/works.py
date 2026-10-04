@@ -182,8 +182,8 @@ def _parse(raw: object) -> dict[str, _Learned]:
     return learned
 
 
-# Moved when what is kept changes shape.
 _CACHE_VERSION = 1
+"""Moved when what is kept changes shape."""
 
 
 @dataclass(frozen=True)
@@ -412,10 +412,10 @@ async def facts_of(title: str, credit: str, lookups: Lookups) -> WorkFacts | Non
     return WorkFacts(unambiguous=_alone(search, filed, theirs), names=tuple(names))
 
 
-# Each other name is one more search, and a classical work is filed under a
-# name per language and catalogue spelling, so a title keeps this many. A
-# name searched again in a pass is answered from the pass's own memory.
 _MAX_NAMES_SEARCHED = 8
+"""Each other name is one more search, and a classical work is filed under a name per
+language and catalogue spelling, so a title keeps this many. A name searched again in
+a pass is answered from the pass's own memory."""
 
 
 async def _unambiguous(
@@ -507,10 +507,10 @@ def _base_title(title: str) -> str:
 
 _TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
 
-# Pressings of one album are fetched vinyl first until one lists the same
-# tracks, and no more than this, so an album filed under many editions does
-# not spend a pass on its own.
 _MAX_PRESSINGS_FETCHED = 3
+"""Pressings of one album are fetched vinyl first until one lists the same tracks, and
+no more than this, so an album filed under many editions does not spend a pass on its
+own."""
 
 
 def _same_tracklist(release: Release, filed: tuple[FiledTrack, ...]) -> bool:
@@ -522,5 +522,5 @@ def _same_tracklist(release: Release, filed: tuple[FiledTrack, ...]) -> bool:
     )
 
 
-# The match ratio a tracklist's titles are held to, pair by pair.
 _SAME_TITLE = 0.8
+"""The match ratio a tracklist's titles are held to, pair by pair."""

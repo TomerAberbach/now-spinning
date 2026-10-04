@@ -67,8 +67,8 @@ def _draw_header(
     return rule_y
 
 
-# Fractions of the panel's height.
 _MARK_R = 0.045
+"""A fraction of the panel's height."""
 
 
 def header_text(card_screen: CardScreen) -> str:
@@ -230,17 +230,18 @@ def _fit_pair(
     return artist_fitted, album_fitted
 
 
-# Disjoint scales, title above album above artist, so fitting never reorders them.
 ARTIST_SIZES = (0.045, 0.040, 0.035)
+"""Disjoint scales, title above album above artist, so fitting never reorders them."""
 
-ARTIST_TRACKING = 0.1  # of the font size
+ARTIST_TRACKING = 0.1
+"""A fraction of the font size."""
 
 PAIR_MAX_LINES = 2
 ALBUM_SIZES = (0.066, 0.058, 0.050)
 
-# A tenth off at each step. The smallest stays above ALBUM_SIZES[0], so a
-# title never sets smaller than its own album.
 TITLE_SIZES = (0.155, 0.140, 0.126, 0.113, 0.102, 0.092, 0.082)
+"""A tenth off at each step. The smallest stays above ALBUM_SIZES[0], so a title never
+sets smaller than its own album."""
 
 
 def _draw_block(

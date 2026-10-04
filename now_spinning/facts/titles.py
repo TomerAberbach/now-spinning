@@ -62,6 +62,6 @@ def same(a: str, b: str) -> bool:
     return similar_titles(a, b) >= _SAME
 
 
-# Above the bar matching holds an identification to, because this is a claim
-# that two records share a song rather than one reading of one recording.
 _SAME = 0.9
+"""Above the bar matching holds an identification to, because this is a claim that two
+records share a song rather than one reading of one recording."""

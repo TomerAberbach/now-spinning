@@ -100,11 +100,10 @@ class Retrying:
 
 Rejection = Retrying | GaveUp | Waiting
 
-# Not the request's deadline: the identifier bounds its own call. This
-# bounds the whole task, so it catches the fuzzy match behind the call,
-# which runs on a thread and cannot be interrupted, and nothing else would
-# ever clear the flight.
 _TASK_BACKSTOP_S = 120.0
+"""Not the request's deadline: the identifier bounds its own call. This bounds the whole
+task, so it catches the fuzzy match behind the call, which runs on a thread and
+cannot be interrupted, and nothing else would ever clear the flight."""
 
 
 class IdentifyScheduler:
@@ -358,9 +357,9 @@ class IdentifyScheduler:
         return Retrying(attempts=attempts)
 
 
-# A track flapping in and out of quiet must not defer its identification
-# for the whole side. A clip with some quiet in it can still fail.
 _MAX_DEFERRALS = 3
+"""A track flapping in and out of quiet must not defer its identification for the whole
+side. A clip with some quiet in it can still fail."""
 
 
 def _unreachable(error: BaseException, waited_s: float) -> Unreachable:

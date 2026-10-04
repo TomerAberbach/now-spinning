@@ -89,23 +89,23 @@ def _every_entry(base: type[Entry]) -> list[type[Entry]]:
     return found
 
 
-# Seconds on the journal's time base, the ``t`` every entry is stamped with.
-# A monotonic moment is a float too, and a field typed float once took one, so
-# only ``journal.elapsed`` produces an Elapsed.
 Elapsed = NewType("Elapsed", float)
+"""Seconds on the journal's time base, the ``t`` every entry is stamped with. A
+monotonic moment is a float too, and a field typed float once took one, so only
+``journal.elapsed`` produces an Elapsed."""
 
-# Rebuilt on a miss, because an entry type declared in another module registers
-# only once that module is imported.
 _by_kind: dict[str, type[Entry]] = {}
+"""Rebuilt on a miss, because an entry type declared in another module registers only
+once that module is imported."""
 
 
 def _admits_none(hint: Any) -> bool:
     return get_origin(hint) in (UnionType, Union) and type(None) in get_args(hint)
 
 
-# Moves only when an existing kind changes incompatibly. A new kind or a new
-# optional field is additive, and readers skip what they do not know.
 SCHEMA = 2
+"""Moves only when an existing kind changes incompatibly. A new kind or a new optional
+field is additive, and readers skip what they do not know."""
 
 
 @dataclass(frozen=True)
@@ -138,7 +138,8 @@ class ProcessRunning(Entry):
 @dataclass(frozen=True)
 class ProcessStopped(Entry):
     kind = "process.stopped"
-    reason: str  # stopped | interrupted | crashed | audio_stalled
+    reason: str
+    """stopped | interrupted | crashed | audio_stalled"""
     error: str | None = None
 
     def message(self) -> str:
@@ -564,9 +565,9 @@ class IdentifyBelowMinConfidence(Entry):
     confidence: float
     min_confidence: float
     in_collection: bool
-    # The form of the title that found the reading: as_given, unqualified or
-    # qualifier. A form derived from the title must clear the full bar.
     title_form: str = "as_given"
+    """The form of the title that found the reading: as_given, unqualified or qualifier.
+    A form derived from the title must clear the full bar."""
 
     @classmethod
     def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
@@ -653,8 +654,10 @@ class IdentifyRejectedCredit(Entry):
     kind = "identify.rejected_credit"
     log_level = logging.DEBUG
     confidence: float
-    identified: str  # who the identifier credits the recording to
-    credited: str  # who the tracklist credits the track to
+    identified: str
+    """Who the identifier credits the recording to."""
+    credited: str
+    """Who the tracklist credits the track to."""
     agreement: float | None = None
     required: float | None = None
 
@@ -690,12 +693,12 @@ class IdentifyAccepted(Entry):
     title: str
     confidence: float | None = None
     play_offset_ms: int | None = None
-    # How far into the clip the matched region ended, which play_offset_ms is
-    # measured against.
     sample_end_ms: int | None = None
-    # Which part of a medley the identification and the track share, from
-    # 0, where one names a medley the other is part of.
+    """How far into the clip the matched region ended, which play_offset_ms is measured
+    against."""
     medley_part: int | None = None
+    """Which part of a medley the identification and the track share, from 0, where one
+    names a medley the other is part of."""
 
     def message(self) -> str:
         return (
@@ -738,7 +741,8 @@ class PlayheadUnsettled(Entry):
     kind = "playhead.unsettled"
     log_level = logging.DEBUG
     readings: int
-    boundaries: int  # resumes spent waiting for a reading to be ruled out
+    boundaries: int
+    """Resumes spent waiting for a reading to be ruled out."""
 
     def message(self) -> str:
         return "Several records answer to this track; holding them" + detail(
@@ -764,12 +768,13 @@ class PlayheadSeeded(Entry):
     title: str
     started_t: Elapsed
     duration_ms: int | None
-    duration_source: str  # tracklist | fingerprint | learned | none
-    # How far inside the quiet the anchor fell. Absent where it fell on music.
+    duration_source: str
+    """tracklist | fingerprint | learned | none"""
     before_music_ms: int | None = None
-    # How far before the quiet began the anchor fell, while the track before
-    # was still playing. Absent where it fell at or after it.
+    """How far inside the quiet the anchor fell. Absent where it fell on music."""
     before_quiet_ms: int | None = None
+    """How far before the quiet began the anchor fell, while the track before was still
+    playing. Absent where it fell at or after it."""
 
     def message(self) -> str:
         seeded = track_label(self.position, self.title)
@@ -836,8 +841,8 @@ class DurationDiscarded(Entry):
     kind = "duration.discarded"
     log_level = logging.DEBUG
     position: str
-    # unanchored | no_boundary | not_the_next_track | implausible | last_of_side
     reason: str
+    """unanchored | no_boundary | not_the_next_track | implausible | last_of_side"""
     observed_ms: int | None = None
 
     def message(self) -> str:
@@ -867,8 +872,8 @@ class CollectionRelease(Entry):
     discogs_id: int
     artist: str
     title: str
-    # Parsed tracks: position, side, index, title, duration_ms.
     tracklist: tuple[dict[str, Any], ...]
+    """Parsed tracks: position, side, index, title, duration_ms."""
     cover_image: str | None = None
     genres: tuple[str, ...] = ()
     styles: tuple[str, ...] = ()
@@ -1149,7 +1154,8 @@ class SinkFailed(Failure):
     kind = "sink.failed"
     log_level = logging.ERROR
     sink: str
-    phase: str  # start | handle | stop
+    phase: str
+    """start | handle | stop"""
 
     def message(self) -> str:
         return "Event sink failed" + detail(
@@ -1326,13 +1332,14 @@ class EinkUnshapedText(Entry):
 class EinkPainted(Entry):
     kind = "eink.painted"
     log_level = logging.DEBUG
-    screen: str  # card | status | blank, and a status's kind
-    # The refresh the panel made, not the one asked for: a panel that cannot
-    # refresh in part right now flashes instead.
-    refresh: str  # full | partial
+    screen: str
+    """card | status | blank, and a status's kind"""
+    refresh: str
+    """full | partial: the refresh the panel made, not the one asked for. A panel
+    that cannot refresh in part right now flashes instead."""
     woke: bool = False
-    # event | grace | hold_elapsed | tick | anti_burn_in | bar_completed
     cause: str = "event"
+    """event | grace | hold_elapsed | tick | anti_burn_in | bar_completed"""
 
     def message(self) -> str:
         return "Drew the panel" + detail(

@@ -72,9 +72,9 @@ class JsonReleaseCache(ReleaseCache):
         self._file.write(payload)
 
 
-# Moved when a field is added that a session must have now rather than once the
-# TTL expires. A missing field otherwise loads as its default.
 _CACHE_VERSION = 2
+"""Moved when a field is added that a session must have now rather than once the TTL
+expires. A missing field otherwise loads as its default."""
 
 
 def read_cache(path: Path) -> list[Release]:

@@ -94,9 +94,9 @@ def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
     return observations_by_release
 
 
-# Odd, so the median is an observation. Bounded, so observations of a pressing
-# or a Discogs entry since corrected are outvoted.
 _MAX_OBSERVATIONS = 9
+"""Odd, so the median is an observation. Bounded, so observations of a pressing or a
+Discogs entry since corrected are outvoted."""
 
 
 @dataclass(frozen=True)
@@ -134,9 +134,9 @@ def build_report(
     return report
 
 
-# An observed span ends at the detected gap, a few seconds after the music, and
-# starts on a play offset with its own noise.
 _MISMATCH_TOLERANCE_MS = 10_000
+"""An observed span ends at the detected gap, a few seconds after the music, and starts
+on a play offset with its own noise."""
 
 
 def format_report(report: list[tuple[Release, list[ReportRow]]]) -> str:

@@ -76,10 +76,11 @@ class WavAudioSource(AudioSource):
         return int(elapsed * self.sample_rate)
 
 
-# Blocks arrive on PortAudio's callback thread, which cannot reach the loop, so
-# the queue is a thread-safe ``queue.Queue`` rather than an asyncio one, and one
-# thread of its own drains it to disk.
 class WavWriter:
+    """Blocks arrive on PortAudio's callback thread, which cannot reach the loop, so
+    the queue is a thread-safe ``queue.Queue`` rather than an asyncio one, and one
+    thread of its own drains it to disk."""
+
     def __init__(self, path: str | Path, sample_rate: int, channels: int):
         self._path = Path(path)
         self._sample_rate = sample_rate

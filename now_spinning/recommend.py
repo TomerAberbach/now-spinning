@@ -101,10 +101,10 @@ def _near(play_hour: int, hour: int) -> bool:
     return min(apart, 24 - apart) <= _HOUR_WINDOW
 
 
-# Hours either side of now that still count as this time of day: wide enough
-# that a record played at nine speaks for one suggested at seven, narrow
-# enough to say nothing about a Sunday morning.
 _HOUR_WINDOW = 3
+"""Hours either side of now that still count as this time of day: wide enough that a
+record played at nine speaks for one suggested at seven, narrow enough to say nothing
+about a Sunday morning."""
 
 
 def _suggestion(
@@ -163,9 +163,9 @@ def _waited(last_played: LastPlayed) -> tuple[bool, date]:
             return (True, at.date())
 
 
-# Ratings run 1 to 5 and about half the collection has none. Ranking the
-# unrated last would bury half the collection under every 1-star record.
 _UNRATED = 3.5
+"""Ratings run 1 to 5 and about half the collection has none. Ranking the unrated last
+would bury half the collection under every 1-star record."""
 
 
 def _shuffle(release: Release, seed: str) -> str:

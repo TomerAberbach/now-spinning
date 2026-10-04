@@ -94,13 +94,13 @@ class _TrackSpan:
     started_at: float
     anchored_by_fingerprint: bool
     published_ms: int | None
-    # A side's last track ends in the run-out, whose anchors under-measure
-    # a fade, so its span is never observed however it closes.
     last_of_side: bool
-    # When the track before this one went quiet. An anchor well before it
-    # is contradicted by the level trace, which shows that track still
-    # playing, so it is another edit's offset and pins nothing.
+    """A side's last track ends in the run-out, whose anchors under-measure a fade, so
+    its span is never observed however it closes."""
     quiet_before_at: float | None
+    """When the track before this one went quiet. An anchor well before it is
+    contradicted by the level trace, which shows that track still playing, so it is
+    another edit's offset and pins nothing."""
 
     @property
     def plausible_range_ms(self) -> tuple[int, int]:
@@ -124,9 +124,9 @@ def _before_quiet(anchor: float, quiet_at: float | None) -> bool:
     return quiet_at is not None and anchor < quiet_at - _ANCHOR_DRIFT_S
 
 
-# Play offsets are noisy by seconds. A re-seed moving the anchor further
-# than this is a capped or wrong-edit offset.
 _ANCHOR_DRIFT_S = 10.0
+"""Play offsets are noisy by seconds. A re-seed moving the anchor further than this is a
+capped or wrong-edit offset."""
 
 
 def _last_of_side(now_playing: NowPlaying) -> bool:

@@ -38,8 +38,8 @@ class AudioConfig(BaseModel):
 class IdentifyConfig(BaseModel):
     timeout_s: float = 10.0
     min_confidence: float = 50.0
-    # Live sessions show correct in-collection matches down to about 31.
     min_confidence_in_collection: float = 25.0
+    """Live sessions show correct in-collection matches down to about 31."""
     max_attempts: int = Field(default=6, ge=1)
     max_overrun_s: float = Field(default=10.0, ge=0)
 
@@ -198,9 +198,9 @@ class Secrets(BaseSettings):
 
 
 class Config(BaseModel):
-    # Where every cache is kept: the releases, the observed durations, the
-    # works and the places.
     cache_dir: Path = Path("cache")
+    """Where every cache is kept: the releases, the observed durations, the works and
+    the places."""
     audio: AudioConfig = AudioConfig()
     identify: IdentifyConfig = IdentifyConfig()
     discogs: DiscogsConfig = DiscogsConfig()
@@ -212,9 +212,9 @@ class Config(BaseModel):
     history: HistoryConfig = HistoryConfig()
     recommend: RecommendConfig = RecommendConfig()
     facts: FactsConfig = FactsConfig()
-    # model_construct reads no environment, so a bare Config() carries nothing
-    # off the machine it was built on.
     secrets: Secrets = Field(default_factory=lambda: Secrets.model_construct())
+    """model_construct reads no environment, so a bare Config() carries nothing off the
+    machine it was built on."""
 
     @model_validator(mode="after")
     def suggesting_needs_a_history(self) -> Config:

@@ -17,10 +17,9 @@ from .resolve import Resolver
 class _HeldAnswer:
     answer: Identified
     collection_generation: int
-    # Where the needle was for the clip, read when the answer is held: an
-    # ambiguous fingerprint defers to that, not to where the playhead has
-    # since got to.
     preferred_track_ref: TrackRef | None
+    """Where the needle was for the clip, read when the answer is held: an ambiguous
+    fingerprint defers to that, not to where the playhead has since got to."""
 
 
 class HeldIdentification:

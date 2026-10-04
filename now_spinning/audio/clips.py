@@ -15,27 +15,27 @@ from .source import AudioSource
 
 @dataclass(frozen=True)
 class ClipMeasurement:
-    # The sample rate of the clip as sent, in Hz.
     rate: int
-    # The clip's length in mono samples at `rate`.
+    """The sample rate of the clip as sent, in Hz."""
     samples: int
-    # The level of the source's loudest channel minus its quietest, before the
-    # downmix. 0 for a mono source.
+    """The clip's length in mono samples at `rate`."""
     channel_imbalance_db: float
-    # The RMS level of the clip as sent, with everything above the anti-alias
-    # filter's cutoff removed and everything below 300 Hz kept, so its band
-    # differs from the level trace's.
+    """The level of the source's loudest channel minus its quietest, before the downmix.
+    0 for a mono source."""
     rms_dbfs: float
-    # The peak level, over the same signal as `rms_dbfs`.
+    """The RMS level of the clip as sent, with everything above the anti-alias filter's
+    cutoff removed and everything below 300 Hz kept, so its band differs from the
+    level trace's."""
     peak_dbfs: float
-    # Samples the resampling pushed past int16 full scale, clamped to it.
+    """The peak level, over the same signal as `rms_dbfs`."""
     clamped: int
-    # The level the anti-alias filter removed, relative to the unfiltered
-    # signal. None where no filter ran or the signal was at or below one LSB.
+    """Samples the resampling pushed past int16 full scale, clamped to it."""
     antialias_loss_db: float | None
-    # The level above the filter's cutoff, relative to the unfiltered signal.
-    # None under the same conditions as `antialias_loss_db`.
+    """The level the anti-alias filter removed, relative to the unfiltered signal. None
+    where no filter ran or the signal was at or below one LSB."""
     above_cutoff_db: float | None
+    """The level above the filter's cutoff, relative to the unfiltered signal. None
+    under the same conditions as `antialias_loss_db`."""
 
 
 @dataclass(frozen=True)
@@ -44,11 +44,11 @@ class Clip:
     measurement: ClipMeasurement
 
 
-# The identifier's fingerprinting library takes 8 kHz mono audio, so a higher rate
-# or a second channel adds nothing a fingerprint uses. At 8 kHz mono a 20 s clip
-# is 320 KB, where the source's 44.1 kHz stereo would be 3.5 MB. Resampling costs
-# tens of milliseconds.
 _FINGERPRINT_SAMPLERATE = 8_000
+"""The identifier's fingerprinting library takes 8 kHz mono audio, so a higher rate or a
+second channel adds nothing a fingerprint uses. At 8 kHz mono a 20 s clip is 320 KB,
+where the source's 44.1 kHz stereo would be 3.5 MB. Resampling costs tens of
+milliseconds."""
 
 
 def build_clip(
@@ -136,10 +136,9 @@ def lowpass(
 
 _ANTIALIAS_TAPS = 301
 
-# The cutoff is below the destination Nyquist to leave the filter a transition
-# band. The taps make that band narrow enough for the stopband to begin before
-# Nyquist.
 _ANTIALIAS_CUTOFF_FRACTION = 0.42
+"""The cutoff is below the destination Nyquist to leave the filter a transition band.
+The taps make that band narrow enough for the stopband to begin before Nyquist."""
 
 
 def _filtering(
@@ -217,9 +216,9 @@ def _dbfs(amplitude: float) -> float:
     return max(_QUIETEST_DBFS, dbfs(amplitude))
 
 
-# One LSB, the quietest level int16 represents. A measurement reports it in place
-# of negative infinity, which JSON lacks.
 _QUIETEST_DBFS = -90.3
+"""One LSB, the quietest level int16 represents. A measurement reports it in place of
+negative infinity, which JSON lacks."""
 
 
 def _tenths(value: float) -> float:

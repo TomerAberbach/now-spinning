@@ -262,6 +262,6 @@ class LiveCollection(Collection):
             await self._works.aclose()
 
 
-# A brief network outage is the common failure and clears in minutes, so a
-# failed pass retries well inside the TTL.
 _RETRY_AFTER_FAILURE_S = 900.0
+"""A brief network outage is the common failure and clears in minutes, so a failed pass
+retries well inside the TTL."""

@@ -49,7 +49,8 @@ class NowPlaying:
 
     release: Release
     track: Track
-    started_at: float  # on the monotonic time base, never the wall clock
+    started_at: float
+    """On the monotonic time base, never the wall clock."""
     match_similarity: float | None = None
     fingerprint_id: str | None = None
     seeded_duration_ms: int | None = None
@@ -529,9 +530,9 @@ def _ms(seconds: float | None) -> int | None:
 _RESUME_MIN_PLAYED_FRACTION = 0.5
 _RESUME_CONFIDENT_FRACTION = 0.95
 
-# Two releases sharing several titles never narrow, and each boundary left in
-# the side would cost an identify call.
 _MAX_UNSETTLED_BOUNDARIES = 3
+"""Two releases sharing several titles never narrow, and each boundary left in the side
+would cost an identify call."""
 
 
 def reachable_from(reading: Reading, now_playing: NowPlaying) -> bool:

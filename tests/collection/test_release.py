@@ -77,8 +77,6 @@ def test_the_cache_document_on_disk_reads_and_rewrites_the_same() -> None:
     assert as_cached(from_cached(json.loads(json.dumps(CACHED)))) == CACHED
 
 
-# Both documents as they were first written, key order included, so a cache
-# or a journal already on disk still reads and re-serializes the same.
 CACHED: dict[str, Any] = {
     "discogs_id": 123456,
     "title": "The Dark Side of the Moon",
@@ -112,6 +110,8 @@ CACHED: dict[str, Any] = {
     "original_year": 1973,
     "companies": [{"discogs_id": 7, "name": "EMI", "role": "Pressed By"}],
 }
+"""Both documents as they were first written, key order included, so a cache or a
+journal already on disk still reads and re-serializes the same."""
 
 
 def test_the_journal_entry_is_written_as_it_always_was() -> None:

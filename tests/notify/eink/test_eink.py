@@ -1310,8 +1310,6 @@ class FakeEpd:
     width = 480
     height = 320
     cs_pin = 8
-    # Shaped like the driver's own: five ten-byte transition rows, then timing.
-    # Rows 0 (black to black) and 3 (white to white) hold a nonzero drive.
     Lut_Partial = (
         [0x15]
         + [0x00] * 9
@@ -1324,6 +1322,8 @@ class FakeEpd:
         + [0x00] * 10
         + [0x00] * 60
     )
+    """Shaped like the driver's own: five ten-byte transition rows, then timing. Rows 0
+    (black to black) and 3 (white to white) hold a nonzero drive."""
 
     init: Callable[..., Any]
     sleep: Callable[..., Any]

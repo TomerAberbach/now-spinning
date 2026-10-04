@@ -576,6 +576,6 @@ class AlbumSession:
         self._turntable.stop()
 
 
-# Fewer than max_attempts: a held gap goes out uncorrected rather than minutes
-# late, and a later match corrects it.
 _ARBITRATION_MAX_ATTEMPTS = 3
+"""Fewer than max_attempts: a held gap goes out uncorrected rather than minutes late,
+and a later match corrects it."""

@@ -247,7 +247,7 @@ def named(path: Path) -> bool:
     return len(path.stem) > len(_STAMP_EXAMPLE)
 
 
-# Must be as long as what _STAMP formats to.
 _STAMP_EXAMPLE = "20260728-211558"
+"""Must be as long as what _STAMP formats to."""
 
 _STAMP = "%Y%m%d-%H%M%S"

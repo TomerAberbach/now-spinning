@@ -137,8 +137,8 @@ _SUITE = Release(
         for i in range(1, 5)
     ),
 )
-# Above min_confidence_in_collection (25), below min_confidence (50)
 _WEAK = 31
+"""Above min_confidence_in_collection (25), below min_confidence (50)."""
 
 
 async def test_verified_same_guard_skipped_without_a_timing_model() -> None:

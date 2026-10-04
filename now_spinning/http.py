@@ -18,6 +18,6 @@ def open_client(
     )
 
 
-# Discogs answers a generic user agent with a 403, and Nominatim requires one
-# that names the caller.
 USER_AGENT = f"NowSpinning/{__version__} +https://github.com/TomerAberbach/now-spinning"
+"""Discogs answers a generic user agent with a 403, and Nominatim requires one that
+names the caller."""

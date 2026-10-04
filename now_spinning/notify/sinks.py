@@ -23,9 +23,9 @@ from ..playback import (
     TrackIdentified,
 )
 
-# One budget for every sink together, because the service manager's stop
-# timeout is one number and what it bounds is the whole shutdown.
 STOP_DEADLINE_S = 30.0
+"""One budget for every sink together, because the service manager's stop timeout is one
+number and what it bounds is the whole shutdown."""
 
 
 class EventSink(ABC):

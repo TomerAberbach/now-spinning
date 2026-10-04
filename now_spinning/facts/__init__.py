@@ -49,10 +49,9 @@ def _told_before(fact: Fact, context: FactContext, told_facts: ToldFacts) -> boo
     return context.now - told_at < REPEAT_AFTER
 
 
-# Long enough that a record played weekly never hears the same sentence
-# twice, short enough that a catalog with nothing new left repeats rather
-# than falling silent.
 REPEAT_AFTER = timedelta(days=180)
+"""Long enough that a record played weekly never hears the same sentence twice, short
+enough that a catalog with nothing new left repeats rather than falling silent."""
 
 
 def _group_used(fact: Fact, told_facts: ToldFacts) -> datetime:

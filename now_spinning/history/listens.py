@@ -28,9 +28,9 @@ class Listen:
     started_at: datetime
     ended_at: datetime
     identity: Identity | None
-    # The start came from a re-identification, a segue the overrun check
-    # caught or an arbitration, rather than from a detected gap.
     corrected: bool
+    """The start came from a re-identification, a segue the overrun check caught or an
+    arbitration, rather than from a detected gap."""
     ended_side: bool
 
     @property

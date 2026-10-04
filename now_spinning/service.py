@@ -13,9 +13,8 @@ from . import journal
 from .clock import utc_now
 from .journal import entries
 
-# Long enough for a Discogs request to time out and be retried inside one
-# extension.
 _STARTUP_EXTENSION_S = 60.0
+"""Long enough for a Discogs request to time out and be retried inside one extension."""
 
 
 class ServiceNotifier:
@@ -104,10 +103,10 @@ def _ping_interval_s(env: Mapping[str, str], address: str | None) -> float | Non
     return float(timeout_us) / _PINGS_PER_DEADLINE / 1_000_000.0
 
 
-# The protocol suggests half the deadline, which leaves no margin: the second
-# ping falls due as the deadline expires, so one long step gets the service
-# restarted. A quarter leaves room for a whole missed step.
 _PINGS_PER_DEADLINE = 4.0
+"""The protocol suggests half the deadline, which leaves no margin: the second ping
+falls due as the deadline expires, so one long step gets the service restarted. A
+quarter leaves room for a whole missed step."""
 
 
 def warn_if_clock_is_unset(config_path: str) -> None:

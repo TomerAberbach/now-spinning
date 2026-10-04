@@ -46,9 +46,9 @@ __all__ = [
 ]
 
 
-# Where a replay's wall clock starts. Any fixed instant serves, so a replay's
-# calendar stamps are as reproducible as its time base.
 REPLAY_EPOCH = datetime(2000, 1, 1, tzinfo=UTC)
+"""Where a replay's wall clock starts. Any fixed instant serves, so a replay's calendar
+stamps are as reproducible as its time base."""
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -91,8 +91,8 @@ class Clock:
 
 
 class TruthIdentifier(Identifier):
-    # For a track the session never asked about, which has no recorded answer.
     _UNRECORDED_CONFIDENCE = 95
+    """For a track the session never asked about, which has no recorded answer."""
 
     def __init__(
         self,
@@ -272,10 +272,10 @@ async def _settle() -> None:
         await asyncio.sleep(0)
 
 
-# Enough yields for an identification to go from submitted to settled, so an
-# answer lands on the block after the one that asked. A pipeline that gains an
-# await needs more, and every example's expected.json says so.
 _TURNS_PER_BLOCK = 8
+"""Enough yields for an identification to go from submitted to settled, so an answer
+lands on the block after the one that asked. A pipeline that gains an await needs
+more, and every example's expected.json says so."""
 
 
 class CapturingSink(EventSink):

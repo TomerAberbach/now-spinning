@@ -10,9 +10,8 @@ from ..files import as_object
 from . import facts, playbacks, suggestions
 from .files import lines, moment, release_id_of
 
-# A flip takes a minute. The same record put on again after dinner is a
-# second play.
 SAME_PLAY = timedelta(hours=1)
+"""A flip takes a minute. The same record put on again after dinner is a second play."""
 
 
 @dataclass(frozen=True)

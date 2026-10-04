@@ -243,9 +243,9 @@ _AMPERSAND_RE = re.compile(r"\s*&\s*")
 _PARENTHETICAL_RE = re.compile(r"\(([^)]*)\)")
 _PARENTHESES_RE = re.compile(r"[()]")
 _TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\(([^)]*)\)\s*$")
-# The spaces around the dash and the slash are what separate a qualifier or a
-# medley part from a hyphenated word or "AC/DC".
 _TRAILING_DASHED_RE = re.compile(r"^(.*\S)\s+[-–—]\s+(.+)$")
+"""The spaces around the dash and the slash are what separate a qualifier or a medley
+part from a hyphenated word or "AC/DC"."""
 _MEDLEY_SEPARATOR_RE = re.compile(r"\s+/\s+")
 
 
@@ -260,15 +260,15 @@ def _without_marks(text: str) -> str:
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
-# A qualifier with fewer words is what a dash or parentheses set off ("Live",
-# "Radio Edit"), and a track named for one ("Reprise") must not match it. One
-# with this many is as likely the piece's own name, which a soundtrack lists
-# as the track ("Main Theme - Nausicaä Of The Valley Of The Wind").
 _QUALIFIER_TITLE_MIN_WORDS = 3
+"""A qualifier with fewer words is what a dash or parentheses set off ("Live", "Radio
+Edit"), and a track named for one ("Reprise") must not match it. One with this many
+is as likely the piece's own name, which a soundtrack lists as the track ("Main Theme
+- Nausicaä Of The Valley Of The Wind")."""
 
-# Below this a medley part is an "I" or a "Pt" from a title split where it
-# shouldn't have been.
 _MEDLEY_PART_MIN = 3
+"""Below this a medley part is an "I" or a "Pt" from a title split where it shouldn't
+have been."""
 
 _SOURCE_WORK_RE = re.compile(
     r"^from\s+(?:the\s+(?:film|movie|motion picture)\s+)?(.+)$"

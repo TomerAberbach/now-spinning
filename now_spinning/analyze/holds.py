@@ -119,6 +119,6 @@ class RunOutHold:
         return run_out_transition
 
 
-# Measured: a quiet fade that blips into run-out reverts within ~6 s, and a
-# real run-out lasts 16 s or more, until the needle lifts.
 RUN_OUT_CONFIRM_S = 12.0
+"""Measured: a quiet fade that blips into run-out reverts within ~6 s, and a real
+run-out lasts 16 s or more, until the needle lifts."""

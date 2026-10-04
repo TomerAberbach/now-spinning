@@ -61,10 +61,12 @@ class CardScreen:
     title: str
     artist: str | None
     album: str | None
-    side: str  # "" on a tracklist numbered straight through
+    side: str
+    """"" on a tracklist numbered straight through"""
     number: str
     progress: TrackProgress | None
-    next_track: str | None  # None: the side ends with this track
+    next_track: str | None
+    """None: the side ends with this track."""
 
 
 Drawable = CardScreen | StatusScreen | BlankScreen

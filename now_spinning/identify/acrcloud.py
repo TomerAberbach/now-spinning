@@ -123,8 +123,8 @@ class AcrCloudIdentifier(Identifier):
         return Refused(retry_after_s=_COOL_OFF_S)
 
 
-# A project in another region answers only on its own host.
 DEFAULT_HOST = "identify-us-west-2.acrcloud.com"
+"""A project in another region answers only on its own host."""
 
 
 def build_signature(access_key: str, access_secret: str, timestamp: str) -> str:
@@ -143,12 +143,11 @@ _ENDPOINT = "/v1/identify"
 _DATA_TYPE = "audio"
 _SIGNATURE_VERSION = "1"
 
-# Codes for a clip ACR could not fingerprint. A fresh clip fixes those, so they
-# start no cool-off.
 _AUDIO_REJECTED = frozenset({2004, 2005, 3014})
-# HTTP refusals meaning the same as an in-body one. A 5xx is worth retrying
-# sooner.
+"""Codes for a clip ACR could not fingerprint. A fresh clip fixes those, so they start
+no cool-off."""
 _REFUSING_STATUSES = frozenset({401, 403, 429})
+"""HTTP refusals meaning the same as an in-body one. A 5xx is worth retrying sooner."""
 
 
 def refused(payload: dict[str, Any]) -> tuple[int, str] | None:
@@ -205,6 +204,6 @@ def status_code(payload: dict[str, Any]) -> int | None:
     return code if isinstance(code, int) else None
 
 
-# Long enough to stop calling a service that said no, short enough that a
-# lifted limit is picked up the same evening.
 _COOL_OFF_S = 600.0
+"""Long enough to stop calling a service that said no, short enough that a lifted limit
+is picked up the same evening."""

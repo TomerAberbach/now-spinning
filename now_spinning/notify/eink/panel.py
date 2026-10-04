@@ -25,11 +25,11 @@ if TYPE_CHECKING:
     # One level index per pixel, row-major.
     Levels = NDArray[np.integer[Any]]
 
-# Four levels spaced evenly over the byte, so a byte's top two bits are its level.
 GRAY_LEVELS = (0, 85, 170, 255)
+"""Four levels spaced evenly over the byte, so a byte's top two bits are its level."""
 
-# Levels below this flatten to ink, the rest to paper.
 _PAPER_LEVEL = len(GRAY_LEVELS) // 2
+"""Levels below this flatten to ink, the rest to paper."""
 
 _LEVEL_BITS = 6
 MID_GRAY = _PAPER_LEVEL << _LEVEL_BITS
@@ -300,9 +300,9 @@ class WavesharePanel(Panel):
             journal.write(entries.EinkCsUnparkable())
 
 
-# The kernel's SPI driver owns the chip select, so the GPIO character device
-# cannot claim it. These tools write the pin registers behind the driver.
 _PIN_TOOLS = ("pinctrl", "raspi-gpio")
+"""The kernel's SPI driver owns the chip select, so the GPIO character device cannot
+claim it. These tools write the pin registers behind the driver."""
 
 
 def _white_border(epd: Any) -> None:
@@ -317,10 +317,9 @@ def _white_border(epd: Any) -> None:
     epd.send_data(_BORDER_WHITE)
 
 
-# Border Waveform Control (0x3C): A[7:6]=01 holds the margin at a fixed level,
-# A[5:4]=10 makes that level VSL, the pole the waveform's white-holding row
-# drives to.
 _BORDER_WHITE = 0x60
+"""Border Waveform Control (0x3C): A[7:6]=01 holds the margin at a fixed level,
+A[5:4]=10 makes that level VSL, the pole the waveform's white-holding row drives to."""
 
 
 def _pack_mono(levels: Levels) -> bytes:
@@ -368,17 +367,17 @@ def _holding_lut(epd: Any) -> list[int] | None:
 
 _LUT_HELD_ROWS = (0, 3)
 
-# The partial waveform is five ten-byte rows, one per old/new bit transition
-# then VCOM. Rows 0 and 3 are black holding black and white holding white.
 _LUT_ROW = 10
+"""The partial waveform is five ten-byte rows, one per old/new bit transition then VCOM.
+Rows 0 and 3 are black holding black and white holding white."""
 
-# One black/white pass leaves a ghost that deepens as the unpowered panel settles.
 _CLEAR_CYCLES = 3
-# Enough passes to lift ghosting the clearing flushes have left behind.
+"""One black/white pass leaves a ghost that deepens as the unpowered panel settles."""
 _DEEP_CLEAN_CYCLES = 8
+"""Enough passes to lift ghosting the clearing flushes have left behind."""
 
-# SPI0_CE0 is alt function 0 on every Pi model.
 _CS_ALT = "a0"
+"""SPI0_CE0 is alt function 0 on every Pi model."""
 
 
 class RotatedPanel(Panel):

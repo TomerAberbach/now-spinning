@@ -28,23 +28,22 @@ class Timed(Generic[S]):
 
 @dataclass(frozen=True)
 class RefreshPolicy:
-    # The manual forbids partial refreshes without end.
     max_partials: int = 20
-    # Outlasts an inter-track gap and a side flip without a sleep/wake cycle.
+    """The manual forbids partial refreshes without end."""
     sleep_grace_s: float = 180
+    """Outlasts an inter-track gap and a side flip without a sleep/wake cycle."""
     unidentified_grace_s: float = 60
-    # A run-out takes about twelve seconds to settle to idle, and the playback
-    # ending that fills the end-of-side screen in arrives only then.
     side_ending_grace_s: float = 25
+    """A run-out takes about twelve seconds to settle to idle, and the playback ending
+    that fills the end-of-side screen in arrives only then."""
     end_of_side_hold_s: float = 120
-    # Longer than the end of side: acting on it means finding the record.
     suggestion_hold_s: float = 300
-    # The manual asks for a refresh at least every 24 h against burn-in.
+    """Longer than the end of side: acting on it means finding the record."""
     anti_burn_in_s: float = 12 * 3600
-    # How long a draw that failed waits before the panel is tried again. A
-    # timer that stays due after a failed draw would otherwise be retried
-    # every turn.
+    """The manual asks for a refresh at least every 24 h against burn-in."""
     retry_after_failure_s: float = 60
+    """How long a draw that failed waits before the panel is tried again. A timer that
+    stays due after a failed draw would otherwise be retried every turn."""
 
 
 @dataclass(frozen=True)
@@ -73,8 +72,8 @@ class DrawJob:
     screen: Drawable
     cause: str
     force: bool = False
-    # Not derived from ``cause``, which is a journal label free to be reworded.
     ticks: bool = False
+    """Not derived from ``cause``, which is a journal label free to be reworded."""
 
 
 @dataclass(frozen=True)
@@ -89,23 +88,23 @@ class PanelTimer:
 
 @dataclass(frozen=True)
 class PanelState:
-    # What the panel holds. Not every arrival is drawn (a gap is held through,
-    # an unidentified track deferred), so the anti-burn-in redraw and the
-    # standing hold read this, never ``current``.
     painted: Timed[Drawable] | None = None
-    # The latest arrival, which the bar advances from.
+    """What the panel holds. Not every arrival is drawn (a gap is held through, an
+    unidentified track deferred), so the anti-burn-in redraw and the standing hold
+    read this, never ``current``."""
     current: Timed[Screen] | None = None
-    # A hold's fallback, drawn after a grace unless something completes it.
+    """The latest arrival, which the bar advances from."""
     deferred: Timed[StatusScreen] | None = None
+    """A hold's fallback, drawn after a grace unless something completes it."""
     partials: int = 0
     asleep: bool = False
     awake_since: float = 0.0
-    # Moves on every tick, drawn or not, or a tick that changed nothing visible
-    # would leave the worker turning without pause.
     ticked_at: float | None = None
-    # When the last draw failed, None once one has succeeded. Every timed
-    # draw waits a retry interval past it.
+    """Moves on every tick, drawn or not, or a tick that changed nothing visible would
+    leave the worker turning without pause."""
     failed_at: float | None = None
+    """When the last draw failed, None once one has succeeded. Every timed draw waits a
+    retry interval past it."""
 
     def arrived(self, screen: Screen, at: float) -> PanelState:
         return replace(self, current=Timed(screen, at))
@@ -304,8 +303,8 @@ class PanelState:
         return self.painted.screen if self.painted is not None else None
 
 
-# The playhead's own bar for counting a track over once music resumes.
 _BAR_DONE_FRACTION = 0.95
+"""The playhead's own bar for counting a track over once music resumes."""
 
 
 def _bar_grew(screen: Drawable, shown_screen: Drawable) -> bool:

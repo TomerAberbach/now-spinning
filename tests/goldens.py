@@ -58,4 +58,5 @@ def _diff_fraction(image: Image.Image, other_image: Image.Image) -> float:
     )
 
 
-TOLERANCE = 0.005  # fraction of pixels, for font rasterization drift
+TOLERANCE = 0.005
+"""Fraction of pixels, for font rasterization drift."""

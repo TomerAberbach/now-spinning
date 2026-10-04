@@ -304,5 +304,5 @@ def _verdict(
     return accept(answer, identify_config=_IDENTIFY_CONFIG, now_playing=now_playing)
 
 
-# Above min_confidence_in_collection (25), below min_confidence (50)
 _WEAK = 31
+"""Above min_confidence_in_collection (25), below min_confidence (50)."""

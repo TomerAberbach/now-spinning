@@ -148,5 +148,5 @@ async def _master(
         raise
 
 
-# What Discogs answers for a release merged into another or deleted.
 _GONE = (404, 410)
+"""What Discogs answers for a release merged into another or deleted."""

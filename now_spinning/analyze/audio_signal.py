@@ -18,10 +18,14 @@ class LevelRange(Enum):
     """Where a block's level falls against the ``[turntable]`` bounds, which the
     config keeps ordered, so each block is in exactly one range."""
 
-    QUIET = auto()  # at or under max_quiet_dbfs
-    GROOVE_NOISE = auto()  # over quiet, under max_groove_noise_dbfs
-    FAINT_MUSIC = auto()  # at or over max_groove_noise_dbfs, under min_music_dbfs
-    MUSIC = auto()  # at or over min_music_dbfs
+    QUIET = auto()
+    """At or under max_quiet_dbfs."""
+    GROOVE_NOISE = auto()
+    """Over quiet, under max_groove_noise_dbfs."""
+    FAINT_MUSIC = auto()
+    """At or over max_groove_noise_dbfs, under min_music_dbfs."""
+    MUSIC = auto()
+    """At or over min_music_dbfs."""
 
 
 @dataclass(frozen=True)
@@ -256,9 +260,9 @@ def classify(
 
 _COARSE_LEVELS_PER_RECORD = 60
 
-# A failing interface drops blocks continuously, so the count is journaled at a
-# cadence rather than on each change.
 _DROPPED_BLOCKS_REPORT_INTERVAL_S = 60.0
+"""A failing interface drops blocks continuously, so the count is journaled at a cadence
+rather than on each change."""
 
 
 def coarsen_after_s(turntable_config: TurntableConfig) -> float:
@@ -269,6 +273,6 @@ def coarsen_after_s(turntable_config: TurntableConfig) -> float:
     )
 
 
-# Past the longest window any rule judges quiet over, so no stretch a rule is
-# still evaluating is traced coarsely.
 _COARSEN_QUIET_MULTIPLE = 2.0
+"""Past the longest window any rule judges quiet over, so no stretch a rule is still
+evaluating is traced coarsely."""

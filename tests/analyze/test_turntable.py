@@ -92,10 +92,14 @@ def test_music_dip_within_grace_keeps_accumulating() -> None:
     assert order == [TurntableState.PLAYING]
 
 
-FAINT_MUSIC = -55.0  # deadband, above max_groove_noise_dbfs (-66)
-LEAD_IN = -68.0  # deadband, below max_groove_noise_dbfs (-66)
-MUSIC = -30.0  # above min_music_dbfs (-44)
-SURFACE = -80.0  # at max_quiet_dbfs, above FLOOR plus noise_floor_margin_db (-89)
+FAINT_MUSIC = -55.0
+"""Deadband, above max_groove_noise_dbfs (-66)."""
+LEAD_IN = -68.0
+"""Deadband, below max_groove_noise_dbfs (-66)."""
+MUSIC = -30.0
+"""Above min_music_dbfs (-44)."""
+SURFACE = -80.0
+"""At max_quiet_dbfs, above FLOOR plus noise_floor_margin_db (-89)."""
 
 QUIET_MID_SIDE = [
     # 4.5 s: past max_gap_silence_s (4)
@@ -338,7 +342,8 @@ def test_an_ordinary_gap_restarts_the_patience_for_a_side() -> None:
     ]
 
 
-BRIEF_SIDE = TurntableConfig(max_playing_s=60.0)  # must exceed max_needle_down_s (30)
+BRIEF_SIDE = TurntableConfig(max_playing_s=60.0)
+"""Must exceed max_needle_down_s (30)."""
 
 
 def test_a_decrescendo_at_end_of_side_does_not_stop_the_side() -> None:
@@ -529,7 +534,8 @@ class _ScriptedSignal(AudioSignal):
         pass
 
 
-SILENCE = -110.0  # below FLOOR
+SILENCE = -110.0
+"""Below FLOOR."""
 FLOOR = -95.0
 
 
@@ -575,4 +581,5 @@ def drive_near_end(
     return transitions
 
 
-DT = 0.1  # one block at the default block_ms
+DT = 0.1
+"""One block at the default block_ms."""

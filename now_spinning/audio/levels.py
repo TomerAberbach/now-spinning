@@ -16,9 +16,9 @@ def dbfs(amplitude: float) -> float:
     return max(SILENCE_FLOOR_DBFS, 20.0 * float(np.log10(amplitude / FULL_SCALE)))
 
 
-# The low edge clears rumble and warp, the high edge the hiss and clicks of a
-# silent groove.
 MUSIC_BAND_HZ = (300.0, 5000.0)
+"""The low edge clears rumble and warp, the high edge the hiss and clicks of a silent
+groove."""
 
 
 def band_rms_dbfs(
@@ -71,14 +71,13 @@ SILENCE_FLOOR_DBFS = -120.0
 @dataclass
 class NoiseFloorTracker:
     floor_dbfs: float = SILENCE_FLOOR_DBFS
-    # Under the quietest playing measured (-60), so a soft passage misread as a
-    # gap cannot raise the floor.
     max_quiet_dbfs: float = -65.0
+    """Under the quietest playing measured (-60), so a soft passage misread as a gap
+    cannot raise the floor."""
     attack: float = 0.5
-    # At ~10 blocks a second this converges within seconds, which a floor
-    # learned with the turntable off needs to climb to its idle noise once it
-    # is on.
     decay: float = 0.02
+    """At ~10 blocks a second this converges within seconds, which a floor learned with
+    the turntable off needs to climb to its idle noise once it is on."""
 
     _initialized: bool = False
 

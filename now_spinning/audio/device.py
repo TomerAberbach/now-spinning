@@ -89,8 +89,8 @@ def _open_input_stream(**settings: Any) -> Any:
     return sd.InputStream(**settings)
 
 
-# Blocks arrive every ``block_ms``, so this is far past any scheduling delay.
 _STALL_AFTER_S = 5.0
+"""Blocks arrive every ``block_ms``, so this is far past any scheduling delay."""
 
 
 def _resolve_device(name: str | None) -> int | None:

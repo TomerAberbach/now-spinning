@@ -19,9 +19,9 @@ def clock_text(ms: int) -> str:
 
 @dataclass(frozen=True)
 class PlaybackEvent:
-    # Part of the wire format, so pinned per class rather than derived from
-    # the class name.
     type: ClassVar[str]
+    """Part of the wire format, so pinned per class rather than derived from the class
+    name."""
 
     occurred_at: datetime
 
@@ -87,9 +87,9 @@ class TrackIdentified(PlaybackEvent):
     type: ClassVar[str] = "track_identified"
 
     now_playing: NowPlayingSnapshot
-    # A re-identification landed on a different track than TrackStarted
-    # announced, with a start time in the past.
     corrects: bool = False
+    """A re-identification landed on a different track than TrackStarted announced, with
+    a start time in the past."""
 
 
 @dataclass(frozen=True)
@@ -139,9 +139,9 @@ class Fact:
 @dataclass(frozen=True)
 class SuggestedRelease:
     release: ReleaseInfo
-    # What it has in common with the record that just played. Empty for one
-    # suggested on the history alone.
     shared: tuple[str, ...]
+    """What it has in common with the record that just played. Empty for one suggested
+    on the history alone."""
 
 
 @dataclass(frozen=True)

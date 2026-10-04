@@ -69,8 +69,8 @@ def draw_status(
         _draw_centered(typesetter, draw, fact_lines, fact_font, cx, y)
 
 
-# Fractions of the panel's height.
 _STATUS_ICON_R = 0.17
+"""A fraction of the panel's height."""
 
 
 def headline(kind: StatusKind, rng: random.Random) -> str:
@@ -83,7 +83,6 @@ def headline(kind: StatusKind, rng: random.Random) -> str:
             return "End of side"
 
 
-# Set centered at a fixed size, so a long verb runs off the panel.
 NEEDLE_DOWN_VERBS = (
     "Bopping",
     "Crackling",
@@ -96,6 +95,7 @@ NEEDLE_DOWN_VERBS = (
     "Vibing",
     "Whirring",
 )
+"""Set centered at a fixed size, so a long verb runs off the panel."""
 
 HEADLINE_SIZE = 0.13
 TEXT_SIZE = 0.05
@@ -148,8 +148,8 @@ def _tagged(
 
 
 LAST_TAG = "LAST"
-# A question: nothing says the record will go on.
 _NEXT_TAG = "NEXT?"
+"""A question: nothing says the record will go on."""
 
 
 def _tag(typesetter: Typesetter, draw: ImageDraw, text: str) -> _Tag:
