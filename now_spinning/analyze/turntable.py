@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
 
@@ -36,6 +37,9 @@ class TurntableTransition:
     from_state: TurntableState
     to_state: TurntableState
     music_since: float | None = None
+    at_the_floor: bool = False
+    """Set only out of silence: the quiet reached the noise floor for a while, so
+    the needle was lifted rather than resting in a groove."""
 
 
 class Turntable(ABC):
@@ -43,9 +47,15 @@ class Turntable(ABC):
 
     @abstractmethod
     def step(
-        self, now: float, *, side_expectation: SideExpectation
+        self,
+        now: float,
+        *,
+        side_expectation: SideExpectation,
+        before_journaled: Callable[[TurntableTransition], None],
     ) -> TurntableTransition | None:
-        """Advance one block. At most one transition per step, or None."""
+        """Advance one block. At most one transition per step, or None.
+        ``before_journaled`` receives the transition before its entry is
+        written, so a playback's journal can open ahead of the needle drop."""
         ...
 
     @abstractmethod
@@ -111,6 +121,9 @@ class SignalTurntable(Turntable):
         self._onset_timer = _Timer()
         self._quiet_timer = _Timer()
         self._music_clock = _MusicClock(turntable_config)
+        self._audible_clock = _AudibleClock(turntable_config)
+        self._floor_timer = _Timer()
+        self._at_the_floor = False
         self._gap_meter = _DensityMeter(0.0)
         self._end_gap_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
         # Not ``_audible_density``: its wider window still holds the music from
@@ -120,7 +133,11 @@ class SignalTurntable(Turntable):
         self._rejected: _Rejected | None = None
 
     def step(
-        self, now: float, *, side_expectation: SideExpectation
+        self,
+        now: float,
+        *,
+        side_expectation: SideExpectation,
+        before_journaled: Callable[[TurntableTransition], None],
     ) -> TurntableTransition | None:
         if self._state_since is None:
             # The initial state is entered at the first step, as ``_to``
@@ -134,6 +151,7 @@ class SignalTurntable(Turntable):
         concluded = self._advance(classification, now, side_expectation)
         if concluded is None:
             return None
+        before_journaled(concluded.transition)
         journal.write(
             entries.TurntableTransitioned(
                 from_state=concluded.transition.from_state.value,
@@ -294,6 +312,8 @@ class SignalTurntable(Turntable):
         self, classification: Classification, now: float, at_end_of_side: bool
     ) -> _Concluded | None:
         turntable_config = self._turntable_config
+        self._audible_clock.update(classification, now)
+        self._note_floor(classification, now)
         if self._music_clock.update(classification, now):
             return self._to(TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED)
         if classification.music:
@@ -331,6 +351,18 @@ class SignalTurntable(Turntable):
                 TurntableState.RUN_OUT, now, TransitionRule.RUN_OUT_AFTER_LONG_SILENCE
             )
         return None
+
+    def _note_floor(self, classification: Classification, now: float) -> None:
+        floor_dbfs = classification.floor_dbfs
+        if (
+            not classification.quiet
+            or floor_dbfs is None
+            or classification.level_dbfs > floor_dbfs + _AT_THE_FLOOR_DB
+        ):
+            self._floor_timer.reset()
+            return
+        if self._floor_timer.elapsed(now) >= _MIN_AT_THE_FLOOR_S:
+            self._at_the_floor = True
 
     def _step_run_out(
         self, classification: Classification, now: float
@@ -375,11 +407,10 @@ class SignalTurntable(Turntable):
         transition = TurntableTransition(
             from_state=self.state,
             to_state=to_state,
-            music_since=(
-                self._music_clock.onset_at
-                if to_state is TurntableState.PLAYING
-                else None
-            ),
+            music_since=self._music_since()
+            if to_state is TurntableState.PLAYING
+            else None,
+            at_the_floor=self._at_the_floor and self.state is TurntableState.SILENCE,
         )
         self.state = to_state
         self._state_since = now
@@ -394,11 +425,28 @@ class SignalTurntable(Turntable):
             and rule is TransitionRule.SUSTAINED_MUSIC
         ):
             self._music_clock.forget_debounce()
+        self._audible_clock.reset()
+        self._floor_timer.reset()
+        self._at_the_floor = False
         self._gap_meter.restart(now)
         self._end_gap_density.reset()
         self._end_audible_density.reset()
         self._audible_density.reset()
         return _Concluded(transition, rule)
+
+    def _music_since(self) -> float | None:
+        """Music resuming out of silence began with the faint intro before it,
+        where one ran unbroken into the music, and no further back than an
+        intro runs."""
+        onset_at = self._music_clock.onset_at
+        audible_since = self._audible_clock.since
+        if (
+            self.state is not TurntableState.SILENCE
+            or onset_at is None
+            or audible_since is None
+        ):
+            return onset_at
+        return max(audible_since, onset_at - _MAX_FAINT_INTRO_S)
 
     def _state_elapsed(self, now: float) -> float:
         if self._state_since is None:
@@ -489,6 +537,48 @@ class _MusicClock:
         return now - self._last_at
 
 
+class _AudibleClock:
+    """When the run of audible blocks now sounding began, so a faint intro
+    rising into the music is one run. A dip into groove noise shorter than
+    ``max_music_dropout_s`` continues the run. Only a run that began after a
+    quiet block counts: until the gap goes quiet, what is audible may be the
+    tail of the track before."""
+
+    def __init__(self, turntable_config: TurntableConfig):
+        self._turntable_config = turntable_config
+        self._since: float | None = None
+        self._last_at: float | None = None
+        self._quiet_seen = False
+
+    def update(self, classification: Classification, now: float) -> None:
+        if classification.quiet:
+            self._end_run()
+            self._quiet_seen = True
+            return
+        if not classification.audible:
+            if (
+                self._last_at is not None
+                and now - self._last_at > self._turntable_config.max_music_dropout_s
+            ):
+                self._end_run()
+            return
+        if self._since is None and self._quiet_seen:
+            self._since = now
+        self._last_at = now
+
+    def _end_run(self) -> None:
+        self._since = None
+        self._last_at = None
+
+    def reset(self) -> None:
+        self._end_run()
+        self._quiet_seen = False
+
+    @property
+    def since(self) -> float | None:
+        return self._since
+
+
 class _DensityMeter:
     def __init__(self, now: float):
         self.restart(now)
@@ -541,6 +631,18 @@ class _RollingDensity:
     def reset(self) -> None:
         self._entries.clear()
 
+
+_MIN_AT_THE_FLOOR_S = 1.0
+"""Long enough that one block between grooves at the floor is not a lift."""
+
+_AT_THE_FLOOR_DB = 2.5
+"""Tighter than ``noise_floor_margin_db``. A floor learned in a run-out sits near
+groove noise, and gaps on a quiet pressing have measured 3.4 dB above it, while a
+lifted needle has measured within 1.7 dB."""
+
+_MAX_FAINT_INTRO_S = 20.0
+"""Longer than any intro faint enough to stay under the music bound, and short enough
+that faint music lingering through a long gap cannot date the next track far back."""
 
 _TRACK_END_GAP_WINDOW = 2.5
 _TRACK_END_MUSIC_MAX_FRACTION = 0.08

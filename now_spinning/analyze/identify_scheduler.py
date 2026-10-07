@@ -33,6 +33,9 @@ class PendingIdentify:
     due: float
     attempts: int = 0
     deferrals: int = 0
+    clip_from: float | None = None
+    """The earliest the clip may begin, on the time base, where the music before
+    it belongs to another track."""
 
 
 class ScheduleReason(StrEnum):
@@ -127,10 +130,16 @@ class IdentifyScheduler:
         self._backstop_s = backstop_s
         self._pending_identify: PendingIdentify | None = None
         self._in_flight: _InFlight | None = None
+        self._submissions = 0
 
     @property
     def pending_identify(self) -> PendingIdentify | None:
         return self._pending_identify
+
+    @property
+    def submissions(self) -> int:
+        """How many calls went out, ever. A caller compares two readings."""
+        return self._submissions
 
     def schedule(
         self,
@@ -138,11 +147,12 @@ class IdentifyScheduler:
         reason: ScheduleReason | PlayheadAsk,
         *,
         delay: float | None = None,
+        clip_from: float | None = None,
     ) -> None:
         if delay is None:
             delay = self._audio_config.min_clip_s
         journal.write(entries.IdentifyScheduled(reason=reason, delay_s=delay))
-        self._pending_identify = PendingIdentify(due=now + delay)
+        self._pending_identify = PendingIdentify(due=now + delay, clip_from=clip_from)
 
     def defer(self, now: float) -> None:
         pending_identify = self._pending_identify
@@ -224,6 +234,8 @@ class IdentifyScheduler:
             or music_since is None
         ):
             return
+        if pending_identify.clip_from is not None:
+            music_since = max(music_since, pending_identify.clip_from)
         if now < max(pending_identify.due, music_since + self._audio_config.min_clip_s):
             return
         await self.submit(
@@ -262,6 +274,7 @@ class IdentifyScheduler:
                 above_cutoff_db=measurement.above_cutoff_db,
             )
         )
+        self._submissions += 1
         self._in_flight = _InFlight(
             offloaded=Offloaded(
                 asyncio.create_task(

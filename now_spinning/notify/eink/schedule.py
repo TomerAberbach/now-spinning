@@ -241,7 +241,11 @@ class PanelState:
             timers.append(tick_timer)
         if self.asleep:
             # The redraw wakes the panel, and the grace below sleeps it again.
-            if (painted := self.painted) is not None:
+            # A blank is what the manual says to leave an unused panel on, and
+            # white holds no image to burn in.
+            if (painted := self.painted) is not None and not isinstance(
+                painted.screen, BlankScreen
+            ):
                 timers.append(
                     PanelTimer(
                         at=painted.at + policy.anti_burn_in_s,

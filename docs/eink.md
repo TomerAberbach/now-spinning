@@ -112,7 +112,9 @@ the panel once.
 
 While asleep with a frame up, the panel is painted again every 12 hours against
 burn-in, because the manual requires a refresh at least every 24 hours. The
-paint wakes the panel, and 3 minutes later it sleeps again.
+paint wakes the panel, and 3 minutes later it sleeps again. A blank is never
+painted again: white is what the manual says to leave an unused panel on, and it
+holds no image to burn in.
 
 ```mermaid
 stateDiagram-v2

@@ -206,6 +206,6 @@
       "record_ended": true
     }
   ],
-  "identify_calls": 5,
+  "identify_calls": 4,
   "final_state": "idle"
 }

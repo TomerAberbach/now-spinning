@@ -15,7 +15,7 @@
       "title": "Intro"
     },
     {
-      "t": 63.4,
+      "t": 65.2,
       "event": "track_identified",
       "track": "A2",
       "title": "Apocalypse Please",
@@ -87,14 +87,14 @@
       "title": "Falling Away With You"
     },
     {
-      "t": 1475.4,
+      "t": 1469.8,
       "event": "track_identified",
       "track": "B3",
       "title": "Interlude",
       "corrects": true
     },
     {
-      "t": 1502.1,
+      "t": 1503.9,
       "event": "track_identified",
       "track": "B4",
       "title": "Hysteria",

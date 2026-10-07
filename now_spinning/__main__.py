@@ -141,7 +141,13 @@ def _open_journal(config: Config, run: Run, started_at: datetime) -> None:
         version=__version__,
         config=config.snapshot(),
         wav=run.source.wav_path if isinstance(run.source, LiveRun) else None,
+        sync_every_s=_JOURNAL_SYNC_EVERY_S,
     )
+
+
+_JOURNAL_SYNC_EVERY_S = 5.0
+"""The Pi loses power when its plug is pulled, and the entries since the last
+sync go with it."""
 
 
 def _install_stop_handlers(

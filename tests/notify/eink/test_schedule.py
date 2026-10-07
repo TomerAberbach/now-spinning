@@ -245,6 +245,12 @@ def test_a_sleeping_panel_redraws_what_it_holds_against_burn_in() -> None:
     ]
 
 
+def test_a_sleeping_blank_panel_is_never_redrawn() -> None:
+    state = showing(BlankScreen(), at=100.0, asleep=True)
+
+    assert timers(state) == []
+
+
 @pytest.mark.parametrize(
     "held_status_screen,grace_s",
     [

@@ -14,8 +14,8 @@ A track takes the first kind it has, in this order:
 
 | Kind      | What it is                                                                                                  | Taken when                                                     |
 | --------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Published | The duration Discogs lists on the tracklist                                                                 | Discogs lists one                                              |
-| Observed  | One the process measured on this pressing, from one identified track start to the next, and kept in a cache | Discogs lists none                                             |
+| Published | The duration Discogs lists on the tracklist                                                                 | Discogs lists one, and nothing observed contradicts it         |
+| Observed  | One the process measured on this pressing, from one identified track start to the next, and kept in a cache | Discogs lists none, or three contradict its one by over 5%     |
 | Seeded    | The identification's own length, adopted for the rest of that playback                                      | Discogs lists none and nothing was observed                    |
 | Learned   | One MusicBrainz lists for another pressing of the same album                                                | The track has none of the others, with `[musicbrainz] enabled` |
 
@@ -58,9 +58,14 @@ stateDiagram-v2
 ```
 
 A span opens when a track starts, whether an identification seeded it or the
-playhead advanced onto it locally, and closes when the track after it starts.
-Only a span that meets every condition is observed. Each failed condition is
-journaled with its reason.
+playhead advanced onto it locally, and closes when the track after it starts. A
+fingerprint anchor up to five seconds before the music it came with is the
+silence the identifier's recording opens with, so the span starts, or closes, at
+the music instead. That holds where the music followed a lead-in: a gap, or a
+second or more of groove after the needle landed. An anchor further back, or one
+before music the needle dropped straight into, is a drop partway into the track,
+and stands. Only a span that meets every condition is observed. Each failed
+condition is journaled with its reason.
 
 - A [fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) pinned the
   span's start. A start the playhead placed by counting forward from an earlier
@@ -85,10 +90,14 @@ used is their median, so observations of a pressing since replaced, or a Discogs
 entry since corrected, are outvoted by newer ones.
 
 The cache overlays the tracklist when the collection is loaded and again when a
-fetch replaces it, never mid-side. An observed duration fills only a track that
-Discogs lists no duration for. Where Discogs lists one, the published figure
-stands in matching and tracking, and the disagreement shows up in the report
-instead. The cache is written crash-safely, like every cache.
+fetch replaces it, never mid-side. An observed duration fills a track that
+Discogs lists no duration for. Once the track has three observations, so one bad
+span cannot carry the median, their median replaces a published duration it
+differs from by more than 5%, because the observations measured this pressing.
+Within 5% the published figure stands, since a span is measured from a play
+offset and a detected gap that are each a second or two off. A disagreement
+shows up in the report either way, until Discogs is corrected. The cache is
+written crash-safely, like every cache.
 
 ## Learned durations
 

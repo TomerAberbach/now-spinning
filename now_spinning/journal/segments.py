@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +48,10 @@ class JournalSegmenter:
         config: dict[str, Any],
         wav: str | None = None,
         wall_clock: Callable[[], datetime] = utc_now,
+        monotonic: Callable[[], float] = time.monotonic,
     ):
+        """``monotonic`` times how long a file has been open, in real seconds
+        whatever time base the journal stamps entries on."""
         self._journal = journal
         self._directory = directory
         self._keep = keep
@@ -55,26 +59,35 @@ class JournalSegmenter:
         self._config = config
         self._wav = wav
         self._wall_clock = wall_clock
+        self._monotonic = monotonic
         self._holding: _Holding = _Empty()
-        self._journal_held = False
+        self._held: _Held | None = None
         self._current: Path | None = None
+        self._opened_at = monotonic()
+        self._played_until: float | None = None
 
     def start(self, at: datetime) -> None:
         self._make_room()
         self._current = self._path(at)
         self._journal.rotate(self._current, first_entry=self._header(at))
+        self._opened_at = self._monotonic()
 
     def playback_began(self) -> None:
-        if self._journal_held:
+        if self._held is not None:
             return
-        self._journal_held = True
+        played_until = self._played_until
+        self._held = _Held(
+            idle_before_s=None
+            if played_until is None
+            else self._journal.now() - played_until
+        )
         self._journal.hold()
         self._journal.write(entries.JournalHeld())
 
     def identified(self, named_release: NamedRelease) -> None:
-        if self._journal_held:
-            self._journal_held = False
-            match self._verdict(named_release):
+        if (held := self._held) is not None:
+            self._held = None
+            match self._verdict(held, named_release):
                 case _Split(reason=reason):
                     self._split(named_release, reason=reason)
                 case _Continue(reason=reason):
@@ -90,35 +103,48 @@ class JournalSegmenter:
         if self._current is not None and not named(self._current):
             self._name_for(named_release)
 
-    def _verdict(self, named_release: NamedRelease) -> _Placement:
+    def _verdict(self, held: _Held, named_release: NamedRelease) -> _Placement:
         match self._holding:
             case _Empty():
                 return _Continue("first_record")
             case _Unnamed():
                 return _Split("different_record")
             case _Identified() as identified:
-                return _placed_against(identified, named_release)
+                placement = _placed_against(identified, named_release)
+                if (
+                    placement == _Continue("same_side")
+                    and held.idle_before_s is not None
+                    and held.idle_before_s > _SAME_PLAY_S
+                ):
+                    return _Split("restarted")
+                return placement
 
     def _name_for(self, named_release: NamedRelease) -> None:
-        path = self._current
-        if path is None:
+        """Stamps the name afresh, from now less the real seconds since the
+        file opened: a Pi boots on the clock it last saved, and the stamp taken at
+        boot can be days stale by the time the network sets the clock."""
+        if self._current is None:
             return
-        self._current = path.with_name(
-            f"{path.stem}-{_release_slug(named_release)}{path.suffix}"
+        stamp = self._wall_clock() - timedelta(
+            seconds=self._monotonic() - self._opened_at
         )
+        self._current = self._path(stamp, named_release)
         self._journal.rename(self._current)
         self._journal.write(entries.JournalNamed(path=self._current.name))
 
     def unidentified(self) -> None:
-        if not self._journal_held:
+        if self._held is None:
             return
-        self._journal_held = False
+        self._held = None
         self._split(reason="unidentified")
 
     def playback_ended(self, *, played: bool) -> None:
-        if not self._journal_held:
+        if played:
+            # On the time base, so a replay idles as long as the session did.
+            self._played_until = self._journal.now()
+        if self._held is None:
             return
-        self._journal_held = False
+        self._held = None
         if played:
             self._split(reason="unidentified")
         else:
@@ -137,6 +163,7 @@ class JournalSegmenter:
                 at, previous=previous_path.name if previous_path else None
             ),
         )
+        self._opened_at = self._monotonic()
         self._holding = _Unnamed() if named_release is None else _Empty()
 
     def _make_room(self) -> None:
@@ -157,6 +184,19 @@ class JournalSegmenter:
             wav=self._wav,
             previous=previous,
         )
+
+
+_SAME_PLAY_S = 3600.0
+"""History's ``SAME_PLAY``: a side going back on after this long idle begins another
+of the record's release plays, and goes to a file of its own."""
+
+
+@dataclass(frozen=True)
+class _Held:
+    """A playback whose file is unsettled. ``idle_before_s`` is how long the
+    turntable stood idle before it, on the time base, and None for the first."""
+
+    idle_before_s: float | None
 
 
 @dataclass(frozen=True)

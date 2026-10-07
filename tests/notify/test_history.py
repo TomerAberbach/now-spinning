@@ -301,6 +301,24 @@ def test_a_track_ending_settles_one_listen_from_where_it_started() -> None:
     assert write.listen.seconds == 200
 
 
+def test_a_re_drop_mid_track_counts_from_the_needle_drop() -> None:
+    ledger = HistoryLedger()
+    ledger.apply(PlaybackStarted(occurred_at=moment(0)))
+    ledger.apply(TrackStarted(occurred_at=moment(2)))
+    ledger.apply(
+        TrackIdentified(
+            occurred_at=moment(14),
+            now_playing=snapshot(play_offset_ms=90_000),
+            corrects=False,
+        )
+    )
+
+    (write,) = ledger.apply(TrackEnded(occurred_at=moment(60), side_ended=False))
+
+    assert isinstance(write, AppendListen)
+    assert write.listen.started_at == moment(0)
+
+
 def test_a_late_identification_settles_as_a_replacement_of_what_was_written() -> None:
     ledger = HistoryLedger()
     ledger.apply(TrackStarted(occurred_at=moment(0)))

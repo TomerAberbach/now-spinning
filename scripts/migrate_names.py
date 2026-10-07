@@ -5,8 +5,10 @@ service stopped:
     uv run python scripts/migrate_names.py /path/to/install
 
 It reads the config for the journal and history directories, rewrites every
-JSONL line in place through a temp file, and renames the config keys it knows.
-Idempotent: a line already in the new vocabulary is written back unchanged.
+JSONL file in place through a temp file, and renames the config keys it knows.
+A journal's entries are rewritten one by one, then an entry since folded into
+the one after it is folded. Idempotent: a line already in the new vocabulary is
+written back unchanged.
 """
 
 from __future__ import annotations
@@ -16,6 +18,8 @@ import os
 import re
 import sys
 import tomllib
+from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,8 +32,8 @@ def main(argv: list[str]) -> int:
     journals = install / _directory(config, "journal", "journals")
     history = install / _directory(config, "history", "history")
     for directory, migrate in (
-        (journals, migrate_journal_line),
-        (history, migrate_history_line),
+        (journals, migrate_journal),
+        (history, migrate_history),
     ):
         if not directory.is_dir():
             print(f"{directory}: absent")
@@ -60,6 +64,41 @@ CONFIG_KEYS = {
 def _directory(config: dict[str, Any], section: str, default: str) -> str:
     settings: dict[str, Any] = config.get(section, {})
     return str(settings.get("dir", default))
+
+
+def migrate_journal(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return fold_low_confidence([migrate_journal_line(entry) for entry in entries])
+
+
+def fold_low_confidence(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``identify.accepted_low_confidence`` was a second outcome entry ahead of
+    the call's ``identify.accepted``, and is now its ``low_confidence`` field."""
+    folded: list[dict[str, Any]] = []
+    pending = False
+    for entry in entries:
+        kind = entry.get("kind")
+        if kind == "identify.accepted_low_confidence":
+            pending = True
+            continue
+        if kind == "identify.accepted" and pending:
+            entry["low_confidence"] = True
+        if kind in _OUTCOMES:
+            pending = False
+        folded.append(entry)
+    return folded
+
+
+_OUTCOMES = frozenset(
+    {
+        "identify.accepted",
+        "identify.below_min_confidence",
+        "identify.no_collection_match",
+        "identify.rejected_credit",
+        "identify.rejected_unreachable",
+        "identify.unrecognized",
+        "identify.refused",
+    }
+)
 
 
 def migrate_journal_line(entry: dict[str, Any]) -> dict[str, Any]:
@@ -110,6 +149,10 @@ STATES = {"run_out_groove": "run_out"}
 WORK = {"rematch": "held_identification"}
 
 
+def migrate_history(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [migrate_history_line(line) for line in lines]
+
+
 def migrate_history_line(line: dict[str, Any]) -> dict[str, Any]:
     fact = line.get("fact")
     if isinstance(fact, dict):
@@ -123,28 +166,35 @@ def migrate_history_line(line: dict[str, Any]) -> dict[str, Any]:
 GROUPS = {"shelf": "collection", "archive": "history"}
 
 
-def rewrite_jsonl(path: Path, migrate: Any) -> int:
-    changed = 0
-    temp = path.with_name(path.name + ".migrating")
-    with path.open() as source, temp.open("w") as target:
+def rewrite_jsonl(
+    path: Path, migrate: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
+) -> int:
+    """How many lines changed or went. A torn last line goes either way."""
+    parsed: list[dict[str, Any]] = []
+    with path.open() as source:
         for raw in source:
-            stripped = raw.rstrip("\n")
-            if not stripped:
-                continue
             try:
-                parsed = json.loads(stripped)
+                parsed.append(json.loads(raw))
             except json.JSONDecodeError:
-                continue  # a torn last line
-            rewritten = json.dumps(
-                migrate(parsed), ensure_ascii=False, separators=(",", ":")
-            )
-            if rewritten != stripped:
-                changed += 1
-            target.write(rewritten + "\n")
+                continue
+    originals = Counter(_canonical(entry) for entry in parsed)
+    migrated = migrate(parsed)
+    rewritten = [
+        json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
+        for entry in migrated
+    ]
+    temp = path.with_name(path.name + ".migrating")
+    with temp.open("w") as target:
+        target.writelines(line + "\n" for line in rewritten)
         target.flush()
         os.fsync(target.fileno())
     os.replace(temp, path)
-    return changed
+    unchanged = originals & Counter(_canonical(entry) for entry in migrated)
+    return originals.total() - unchanged.total()
+
+
+def _canonical(entry: dict[str, Any]) -> str:
+    return json.dumps(entry, sort_keys=True)
 
 
 if __name__ == "__main__":

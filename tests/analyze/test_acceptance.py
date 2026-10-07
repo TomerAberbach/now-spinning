@@ -29,6 +29,16 @@ def test_confident_identification_still_accepted() -> None:
     assert _accepts(90, in_collection=True)
 
 
+@pytest.mark.parametrize(("confidence", "low_confidence"), [(31, True), (90, False)])
+def test_an_acceptance_says_whether_owning_the_record_admitted_it(
+    confidence: float, low_confidence: bool
+) -> None:
+    verdict = _verdict(confidence, readings=_readings(1))
+
+    assert isinstance(verdict, Accepted)
+    assert verdict.low_confidence is low_confidence
+
+
 def _accepts(confidence: float, *, in_collection: bool) -> bool:
     readings = (
         Readings(

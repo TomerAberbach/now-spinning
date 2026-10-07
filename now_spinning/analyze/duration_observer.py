@@ -16,17 +16,23 @@ class DurationObserver:
         self._span: _TrackSpan | None = None
 
     def start(
-        self, now_playing: NowPlaying | None, *, quiet_before_at: float | None = None
+        self,
+        now_playing: NowPlaying | None,
+        *,
+        quiet_before_at: float | None = None,
+        music_since: float | None = None,
     ) -> None:
         """``quiet_before_at`` is when the track before went quiet, where a
-        gap separates the two."""
+        gap separates the two. ``music_since`` is where the music the track
+        started with began, where a lead-in came before it."""
         if now_playing is None:
             self._span = None
             return
         self._span = _TrackSpan(
             track_ref=now_playing.release.ref(now_playing.track),
             position=now_playing.track.position,
-            started_at=now_playing.started_at,
+            started_at=at_the_music(now_playing.started_at, music_since),
+            music_since=music_since,
             anchored_by_fingerprint=now_playing.fingerprint_id is not None
             and not _before_quiet(now_playing.started_at, quiet_before_at),
             published_ms=now_playing.track.duration_ms,
@@ -38,13 +44,14 @@ class DurationObserver:
         span = self._span
         if span is None or now_playing is None:
             return
-        drift = abs(now_playing.started_at - span.started_at)
+        started_at = at_the_music(now_playing.started_at, span.music_since)
+        drift = abs(started_at - span.started_at)
         if drift > _ANCHOR_DRIFT_S:
             span.anchored_by_fingerprint = False
         elif not span.anchored_by_fingerprint and not _before_quiet(
-            now_playing.started_at, span.quiet_before_at
+            started_at, span.quiet_before_at
         ):
-            span.started_at = now_playing.started_at
+            span.started_at = started_at
             span.anchored_by_fingerprint = True
 
     def finish_at(
@@ -83,8 +90,28 @@ class DurationObserver:
 
     def discard(self) -> None:
         span, self._span = self._span, None
-        if span is not None:
-            _discarded(span, SpanDiscardReason.NO_BOUNDARY)
+        if span is None:
+            return
+        _discarded(
+            span,
+            SpanDiscardReason.LAST_OF_SIDE
+            if span.last_of_side
+            else SpanDiscardReason.NO_BOUNDARY,
+        )
+
+
+def at_the_music(anchor: float, music_since: float | None) -> float:
+    """An anchor shortly before the music it came with is the lead-in of the
+    recording the identifier holds, so the track starts at the music. One far
+    before it is a drop partway into the track, and stands."""
+    if music_since is not None and 0 < music_since - anchor <= _MAX_LEAD_IN_S:
+        return music_since
+    return anchor
+
+
+_MAX_LEAD_IN_S = 5.0
+"""Longer than the second or three of silence a reference recording opens with, and
+shorter than any drop partway into a track worth timing."""
 
 
 @dataclass
@@ -92,6 +119,9 @@ class _TrackSpan:
     track_ref: TrackRef
     position: str
     started_at: float
+    music_since: float | None
+    """The music the track started with, where a lead-in came before it. Every
+    anchor of the track is moved to it alike."""
     anchored_by_fingerprint: bool
     published_ms: int | None
     last_of_side: bool

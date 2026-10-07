@@ -13,7 +13,7 @@ from statistics import median
 
 from ..files import CacheFile, as_array, as_object
 from ..playback import clock_text
-from .release import Release
+from .release import Release, Track
 from .source import AsPublished
 
 
@@ -46,14 +46,14 @@ class DurationCache:
         self._file.write(serialized)
 
     def overlay(self, releases: Sequence[Release]) -> list[Release]:
+        """An observation fills a duration Discogs lacks, and observations
+        enough to outvote one bad span replace one they contradict: they
+        measured this pressing."""
         overlaid_releases: list[Release] = []
         for release in releases:
             tracks = tuple(
                 replace(track, duration_ms=observed_ms)
-                if track.duration_ms is None
-                and (
-                    observed_ms := self.observed_ms(release.discogs_id, track.position)
-                )
+                if (observed_ms := self._overriding_ms(release.discogs_id, track))
                 is not None
                 else track
                 for track in release.tracks
@@ -63,13 +63,39 @@ class DurationCache:
             )
         return overlaid_releases
 
-    def observed_ms(self, release_id: int, position: str) -> int | None:
-        observations = self._observations_by_release.get(str(release_id), {}).get(
-            position, []
-        )
-        if not observations:
+    def _overriding_ms(self, release_id: int, track: Track) -> int | None:
+        observations = self._observations(release_id, track.position)
+        observed_ms = _median_ms(observations)
+        if observed_ms is None or track.duration_ms is None:
+            return observed_ms
+        if len(observations) < _MIN_OBSERVATIONS_TO_CONTRADICT:
             return None
-        return int(median(observation.observed_ms for observation in observations))
+        if abs(observed_ms - track.duration_ms) <= (
+            track.duration_ms * _CONTRADICTION_FRACTION
+        ):
+            return None
+        return observed_ms
+
+    def observed_ms(self, release_id: int, position: str) -> int | None:
+        return _median_ms(self._observations(release_id, position))
+
+    def _observations(self, release_id: int, position: str) -> list[_Observation]:
+        return self._observations_by_release.get(str(release_id), {}).get(position, [])
+
+
+def _median_ms(observations: list[_Observation]) -> int | None:
+    if not observations:
+        return None
+    return int(median(observation.observed_ms for observation in observations))
+
+
+_MIN_OBSERVATIONS_TO_CONTRADICT = 3
+"""Three, so the median stands on two agreeing spans and one bad span cannot move a
+duration Discogs vouches for."""
+
+_CONTRADICTION_FRACTION = 0.05
+"""Within it, an observation is the published duration measured from a fingerprint
+offset and a detected gap, each a second or two off."""
 
 
 @dataclass(frozen=True)
@@ -95,8 +121,9 @@ def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
 
 
 _MAX_OBSERVATIONS = 9
-"""Odd, so the median is an observation. Bounded, so observations of a pressing or a
-Discogs entry since corrected are outvoted."""
+"""Bounded, so observations of a pressing or a Discogs entry since corrected are
+outvoted. Below the bound the count can be even, and the median is then the mean of
+the middle two."""
 
 
 @dataclass(frozen=True)

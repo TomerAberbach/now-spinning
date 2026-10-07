@@ -223,7 +223,8 @@ class HistoryLedger:
         # A fingerprint measured its offset. A tracklist inferred its start
         # from the one the level detector found, and an estimate must not
         # overwrite that measurement. Neither reaches back into the track
-        # written before it, whose end the level detector heard. An unsettled
+        # written before it, whose end the level detector heard, nor before
+        # the needle drop, which a re-drop mid-track comes after. An unsettled
         # identification moves nothing: its start is written only once
         # something settled names the track it belongs to.
         if identity is None or (
@@ -234,6 +235,8 @@ class HistoryLedger:
         written = self._last_listen
         if written is not None:
             started_at = max(started_at, written.ended_at)
+        if self._open_playback is not None:
+            started_at = max(started_at, self._open_playback.started_at)
         return started_at
 
     def close(self, at: datetime) -> list[Write]:

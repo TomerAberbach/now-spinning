@@ -5,6 +5,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from now_spinning import journal
 from now_spinning.analyze.identify_scheduler import PendingIdentify, ScheduleReason
 from now_spinning.analyze.playhead import NowPlaying, Playhead
@@ -51,6 +53,18 @@ async def test_ambiguous_resume_is_suppressed_and_verified_by_identifying() -> N
     assert under_test.identify_scheduler.pending_identify is not None
 
 
+async def test_a_resume_after_the_needle_was_lifted_mid_track_is_verified() -> None:
+    under_test = await seeded_album_session()
+    await gap_at(under_test, now=40.0)
+
+    under_test.turntable.emit(
+        TurntableState.SILENCE, TurntableState.PLAYING, at_the_floor=True
+    )
+    await under_test.album_session.step(45.0)
+
+    assert under_test.identify_scheduler.pending_identify is not None
+
+
 async def test_real_gap_advancing_track_emits_gap_then_playing() -> None:
     under_test = await seeded_album_session()
 
@@ -74,6 +88,19 @@ async def test_overrun_with_no_gap_triggers_one_reidentify() -> None:
     await under_test.album_session.step(230.0)
 
     assert under_test.identify_scheduler.pending_identify is None
+
+
+async def test_an_overrun_clip_begins_where_the_track_should_have_ended(
+    journal_file: Path,
+) -> None:
+    under_test = await seeded_album_session()
+    await under_test.album_session.step(215.0)
+
+    await under_test.album_session.step(216.0)
+
+    journal.close()
+    (request,) = of_kind(journal_file, "identify.request")
+    assert request["seconds"] == 16.0  # from 200 s, A1's published end
 
 
 async def test_no_overrun_before_expected_end_plus_grace() -> None:
@@ -547,6 +574,35 @@ async def test_boundary_identification_records_observed_duration(
     assert duration_cache.observed_ms(1, "A1") == 205_000
 
 
+@pytest.mark.parametrize(
+    ("needle_down_at", "observed_ms"),
+    [(-0.5, 208_000), (-3.0, 205_000)],
+    ids=["dropped into the track", "dropped on the lead-in"],
+)
+async def test_a_needle_drop_s_lead_in_is_left_out_of_the_first_track(
+    tmp_path: Path, needle_down_at: float, observed_ms: int
+) -> None:
+    # The fingerprint anchors track One 3 s before the music, which began at 0 s.
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    under_test = fakes.album_session(
+        reading=Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
+        identification=replace(IDENTIFICATION, play_offset_ms=15_000),
+        duration_cache=duration_cache,
+    )
+    await transition_at(
+        under_test, TurntableState.IDLE, TurntableState.NEEDLE_DOWN, now=needle_down_at
+    )
+    await transition_at(
+        under_test, TurntableState.NEEDLE_DOWN, TurntableState.PLAYING, now=0.0
+    )
+    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await poll_identify(under_test, 12.0)
+
+    await _identified_by_overrun(under_test, 205.0, title="Two", play_offset_ms=0)
+
+    assert duration_cache.observed_ms(1, "A1") == observed_ms
+
+
 async def test_a_next_track_anchored_inside_the_gap_closes_the_span(
     tmp_path: Path,
 ) -> None:
@@ -556,7 +612,7 @@ async def test_a_next_track_anchored_inside_the_gap_closes_the_span(
     )
 
     assert tracked(under_test).track.title == "Two"
-    assert duration_cache.observed_ms(1, "A1") == 157_000
+    assert duration_cache.observed_ms(1, "A1") == 160_000
 
 
 async def test_a_next_track_anchored_while_the_last_still_played_measures_nothing(
@@ -1110,9 +1166,69 @@ async def test_a_re_drop_from_stopped_holds_the_journal_for_what_plays_next(
     assert len(held) == 2
 
 
-async def test_giving_up_after_an_interrupted_call_settles_the_journal(
+async def test_a_re_drop_leaves_the_record_before_in_its_own_file(
     journal_file: Path,
 ) -> None:
+    under_test = await seeded_album_session()
+    journal.identified(_named_release(1, "Before"))
+    await gap_at(under_test, now=100.0)
+    await transition_at(
+        under_test, TurntableState.SILENCE, TurntableState.STOPPED, now=108.0
+    )
+    await transition_at(
+        under_test, TurntableState.STOPPED, TurntableState.NEEDLE_DOWN, now=112.0
+    )
+
+    journal.identified(_named_release(2, "After"))
+
+    journal.close()
+    (before,) = journal_file.parent.glob("*-before.jsonl")
+    assert of_kind(before, "playhead.reset") != []
+
+
+def _named_release(release_id: int, title: str) -> journal.NamedRelease:
+    return journal.NamedRelease(
+        release_id=release_id, artist="", title=title, side="A", track_index=1
+    )
+
+
+async def test_giving_up_after_an_interrupted_call_stops_asking(
+    journal_file: Path,
+) -> None:
+    under_test = await _given_up_on_a_track()
+
+    assert under_test.identify_scheduler.pending_identify is None
+    assert journal.path() == journal_file
+
+
+async def test_one_more_failed_answer_after_giving_up_splits_the_journal(
+    journal_file: Path,
+) -> None:
+    under_test = await _given_up_on_a_track()
+    under_test.identifier.identification = None
+
+    assert not await identify_once(under_test, 30.0)
+
+    assert journal.path() != journal_file
+
+
+async def test_a_playback_given_up_on_splits_the_journal_when_it_ends(
+    journal_file: Path,
+) -> None:
+    under_test = await _given_up_on_a_track()
+
+    await gap_at(under_test, now=20.0)
+    await transition_at(
+        under_test, TurntableState.SILENCE, TurntableState.STOPPED, now=28.0
+    )
+    await transition_at(
+        under_test, TurntableState.STOPPED, TurntableState.IDLE, now=40.0
+    )
+
+    assert journal.path() != journal_file
+
+
+async def _given_up_on_a_track() -> AlbumSessionUnderTest:
     under_test = await seeded_album_session()
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     for _ in range(under_test.config.identify.max_attempts - 1):
@@ -1123,12 +1239,30 @@ async def test_giving_up_after_an_interrupted_call_settles_the_journal(
         preferred_track_ref=None,
         attempt=pending_identify(under_test).attempts,
     )
-
     await gap_at(under_test, now=10.0)  # the interrupted call spends the last attempt
     await resume_at(under_test, now=15.0)
+    return under_test
 
-    assert under_test.identify_scheduler.pending_identify is None
-    assert journal.path() != journal_file
+
+async def test_a_playback_lifted_before_anything_was_asked_stays_in_the_file(
+    journal_file: Path,
+) -> None:
+    under_test = await seeded_album_session()
+    await transition_at(
+        under_test, TurntableState.PLAYING, TurntableState.SILENCE, now=9.0
+    )
+    await transition_at(
+        under_test, TurntableState.SILENCE, TurntableState.STOPPED, now=17.0
+    )
+
+    await transition_at(
+        under_test, TurntableState.STOPPED, TurntableState.IDLE, now=25.0
+    )
+
+    journal.close()
+    assert [path.name for path in journal_file.parent.glob("*.jsonl")] == [
+        journal_file.name
+    ]
 
 
 async def test_arbitration_after_an_interrupted_call_keeps_its_attempts() -> None:

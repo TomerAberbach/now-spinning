@@ -21,7 +21,7 @@ out.
 | ------------------------ | --------------------------------------------------------- |
 | A needle drop            | `min_clip_s` after the music starts, so the clip is music |
 | A resume with a question | `min_clip_s` after the music returns                      |
-| An overrun               | Once `min_clip_s` of music has played                     |
+| An overrun               | `min_clip_s` past the track's expected end                |
 | A failed attempt         | Later, each wait longer than the last                     |
 | A refusal                | After a ten-minute cool-off                               |
 
@@ -231,9 +231,9 @@ tracks keeps it.
   `identify.request`, `identify.response`, `identify.unrecognized`,
   `identify.below_min_confidence`, `identify.no_collection_match`,
   `identify.credit_waived`, `identify.rejected_credit`,
-  `identify.rejected_unreachable`, `identify.accepted_low_confidence`,
-  `identify.accepted`, `identify.gave_up`, `identify.refused`,
-  `collection.awaiting_new`, `work.stale`, `work.timed_out`, `work.failed`
+  `identify.rejected_unreachable`, `identify.accepted`, `identify.gave_up`,
+  `identify.refused`, `collection.awaiting_new`, `work.stale`, `work.timed_out`,
+  `work.failed`
 - Tests: `tests/analyze/test_identify_scheduler.py`,
   `tests/analyze/test_identify_scheduler_refused.py`,
   `tests/analyze/test_acceptance.py`, `tests/analyze/test_resolve.py`,

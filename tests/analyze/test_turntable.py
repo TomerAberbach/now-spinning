@@ -1,4 +1,7 @@
-from collections.abc import Sequence
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +14,7 @@ from now_spinning.analyze.turntable import (
 )
 from now_spinning.audio.clips import Clip
 from now_spinning.config import TurntableConfig
+from now_spinning.journal.reader import of_kind
 from tests.fakes import clip_of
 
 
@@ -392,6 +396,61 @@ def test_music_since_is_the_attack_not_the_confirmation() -> None:
     assert t - DT - attack >= TurntableConfig().min_playing_music_s
 
 
+def test_a_transition_is_handed_over_before_it_is_journaled(
+    journal_file: Path,
+) -> None:
+    rig = TurntableRig()
+    written_when_handed: list[int] = []
+
+    def before_journaled(_: TurntableTransition) -> None:
+        written_when_handed.append(len(of_kind(journal_file, "turntable.transitioned")))
+
+    t = 0.0
+    while rig.state is TurntableState.IDLE:
+        rig.step(MUSIC, FLOOR, t, before_journaled=before_journaled)
+        t += DT
+
+    assert written_when_handed == [0]
+
+
+def test_music_resuming_after_a_faint_intro_began_with_the_intro() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+    t = _played(rig, [SURFACE] * 20, start=0.0)
+    intro = t
+
+    t = _played(rig, [FAINT_MUSIC] * 50, start=t)
+    transition = _until_transition(rig, MUSIC, start=t)
+
+    assert transition.music_since == pytest.approx(intro)
+
+
+def test_a_quiet_block_between_a_faint_stretch_and_the_music_ends_the_intro() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+    t = _played(rig, [FAINT_MUSIC] * 30 + [SURFACE] * 5, start=0.0)
+    attack = t
+
+    transition = _until_transition(rig, MUSIC, start=t)
+
+    assert transition.music_since == pytest.approx(attack)
+
+
+def _played(rig: TurntableRig, levels: list[float], *, start: float) -> float:
+    t = start
+    for level in levels:
+        rig.step(level, FLOOR, t)
+        t += DT
+    return t
+
+
+def _until_transition(
+    rig: TurntableRig, level: float, *, start: float
+) -> TurntableTransition:
+    t = start
+    while (transition := rig.step(level, FLOOR, t)) is None:
+        t += DT
+    return transition
+
+
 def test_only_a_transition_into_playing_carries_where_the_music_began() -> None:
     rig = TurntableRig(TurntableConfig())
 
@@ -498,6 +557,7 @@ class TurntableRig:
         *,
         at_end_of_side: bool = False,
         near_track_end: bool = False,
+        before_journaled: Callable[[TurntableTransition], None] = lambda _: None,
     ) -> TurntableTransition | None:
         self.audio_signal.level = level
         self.audio_signal.floor = floor
@@ -506,6 +566,7 @@ class TurntableRig:
             side_expectation=SideExpectation(
                 at_end_of_side=at_end_of_side, near_track_end=near_track_end
             ),
+            before_journaled=before_journaled,
         )
 
 
@@ -583,3 +644,19 @@ def drive_near_end(
 
 DT = 0.1
 """One block at the default block_ms."""
+
+
+@pytest.mark.parametrize(
+    ("quiet", "at_the_floor"),
+    [(SILENCE, True), (FLOOR + 4.0, False), (SURFACE, False)],
+    ids=["lifted", "a quiet groove near the floor", "surface noise"],
+)
+def test_a_resume_says_whether_the_quiet_reached_the_floor(
+    quiet: float, at_the_floor: bool
+) -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+    t = _played(rig, [quiet] * 20, start=0.0)
+
+    transition = _until_transition(rig, MUSIC, start=t)
+
+    assert transition.at_the_floor is at_the_floor

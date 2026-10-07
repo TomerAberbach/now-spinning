@@ -118,7 +118,9 @@ flowchart TD
 ```
 
 **Spurious.** The quiet was a rest inside the track. The held gap is dropped,
-nothing is announced, and the playhead stands.
+nothing is announced, and the playhead stands. Where the quiet reached the noise
+floor, the needle was lifted and put down again, perhaps elsewhere, so the
+identifier is asked to verify the track as in the next case.
 
 **Spurious, verify.** A quiet tail reads as a gap well before the track's end,
 so the gap is treated as spurious and the identifier is asked to verify the
@@ -181,7 +183,10 @@ needle, proves the gap was real. The held gap goes out first, then the ending.
 An overrun is the playhead passing a track's duration with no gap seen. While
 the turntable is playing, the tracked track has a duration and no call to the
 identifier is scheduled, an offset more than `max_overrun_s` past the duration
-schedules one re-identify. Each track gets one overrun check.
+schedules one re-identify. Each track gets one overrun check, the side's last
+included, because a playhead advanced onto the last track too early has no other
+way back. The clip for the re-identify begins where the track should have ended,
+so it holds the track that followed and none of the fade before it.
 
 ## The end of a side and of a record
 

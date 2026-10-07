@@ -672,19 +672,6 @@ class IdentifyRejectedCredit(Entry):
 
 
 @dataclass(frozen=True)
-class IdentifyAcceptedLowConfidence(Entry):
-    kind = "identify.accepted_low_confidence"
-    confidence: float
-    position: str
-
-    def message(self) -> str:
-        return (
-            "Accepted below the full confidence bar; the release is in the "
-            "collection" + detail(confidence=self.confidence, position=self.position)
-        )
-
-
-@dataclass(frozen=True)
 class IdentifyAccepted(Entry):
     kind = "identify.accepted"
     release_id: int
@@ -699,12 +686,16 @@ class IdentifyAccepted(Entry):
     medley_part: int | None = None
     """Which part of a medley the identification and the track share, from 0, where one
     names a medley the other is part of."""
+    low_confidence: bool | None = None
+    """True where the answer was below the full confidence bar and owning the record
+    admitted it."""
 
     def message(self) -> str:
         return (
             f"Identified {self.artist} — {track_label(self.position, self.title)}"
             + detail(
                 confidence=self.confidence,
+                low_confidence=self.low_confidence,
                 play_offset_ms=self.play_offset_ms,
                 sample_end_ms=self.sample_end_ms,
                 medley_part=self.medley_part,
@@ -795,6 +786,9 @@ class PlayheadResume(Entry):
     ask: str | None
     offset_ms: int
     duration_ms: int | None
+    release_id: int | None = None
+    position: str | None = None
+    """The track the playhead holds after the resume, which an advance moved."""
 
     def message(self) -> str:
         return "Judged the resume" + detail(
@@ -803,6 +797,7 @@ class PlayheadResume(Entry):
             ask=self.ask,
             offset_ms=self.offset_ms,
             duration_ms=self.duration_ms,
+            position=self.position,
         )
 
 
@@ -842,7 +837,8 @@ class DurationDiscarded(Entry):
     log_level = logging.DEBUG
     position: str
     reason: str
-    """unanchored | no_boundary | not_the_next_track | implausible | last_of_side"""
+    """unanchored | anchor_before_quiet | no_boundary | not_the_next_track | implausible
+    | last_of_side"""
     observed_ms: int | None = None
 
     def message(self) -> str:

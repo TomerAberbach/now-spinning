@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from now_spinning.analyze.acceptance import Accepted, NotInCollection, accept
@@ -28,6 +29,7 @@ from now_spinning.journal.entries import (
     CollectionRelease,
     IdentifyResponse,
     PlayheadReset,
+    PlayheadResume,
     PlayheadSeeded,
 )
 from now_spinning.journal.reader import Line, lines
@@ -65,19 +67,24 @@ def main() -> int:
             "judged on the release credit alone"
         )
     print(
-        "note: each answer is judged against the playhead the journal had "
-        "seeded before it, which is what constrains a weak match"
+        "note: each answer is judged against the track the journal's playhead "
+        "held before it, which is what constrains a weak match"
     )
     print()
 
-    playhead_seeded: PlayheadSeeded | None = None
+    tracked: _Tracked | None = None
     for line in journal_lines:
         match line.entry:
-            case PlayheadSeeded():
-                playhead_seeded = line.entry
+            case PlayheadSeeded(release_id=release_id, position=position):
+                tracked = _Tracked(release_id, position)
+                continue
+            case PlayheadResume(
+                release_id=int() as release_id, position=str() as position
+            ):
+                tracked = _Tracked(release_id, position)
                 continue
             case PlayheadReset():
-                playhead_seeded = None
+                tracked = None
                 continue
             case IdentifyResponse(raw=raw):
                 identifications = parse_response(raw)
@@ -108,7 +115,7 @@ def main() -> int:
                 clip_s=config.audio.min_clip_s,
             ),
             identify_config=config.identify,
-            now_playing=_seeded_playhead(playhead_seeded, releases),
+            now_playing=_tracked_playhead(tracked, releases),
         )
         listed = " | ".join(
             f"{reading.release.title[:24]} {reading.track.position}"
@@ -134,27 +141,25 @@ def _releases_from_journal(journal_lines: list[Line]) -> list[Release]:
     return list(releases_by_id.values())
 
 
-def _seeded_playhead(
-    playhead_seeded: PlayheadSeeded | None, releases: list[Release]
+@dataclass(frozen=True)
+class _Tracked:
+    release_id: int
+    position: str
+
+
+def _tracked_playhead(
+    tracked: _Tracked | None, releases: list[Release]
 ) -> NowPlaying | None:
-    if playhead_seeded is None:
+    if tracked is None:
         return None
     release = next(
-        (
-            release
-            for release in releases
-            if release.discogs_id == playhead_seeded.release_id
-        ),
+        (release for release in releases if release.discogs_id == tracked.release_id),
         None,
     )
     if release is None:
         return None
     track = next(
-        (
-            track
-            for track in release.tracks
-            if track.position == playhead_seeded.position
-        ),
+        (track for track in release.tracks if track.position == tracked.position),
         None,
     )
     # Acceptance reads the position alone, so the start is left at zero.

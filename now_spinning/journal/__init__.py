@@ -41,9 +41,11 @@ def start(
     wav: str | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall_clock: Callable[[], datetime] = utc_now,
+    monotonic: Callable[[], float] = time.monotonic,
+    sync_every_s: float | None = None,
 ) -> None:
     global _segmenter
-    configure(clock=clock)
+    configure(clock=clock, sync_every_s=sync_every_s)
     _segmenter = JournalSegmenter(
         _journal,
         directory,
@@ -52,6 +54,7 @@ def start(
         config=config,
         wav=wav,
         wall_clock=wall_clock,
+        monotonic=monotonic,
     )
     _segmenter.start(at)
 
@@ -59,10 +62,11 @@ def start(
 def configure(
     *,
     clock: Callable[[], float] = time.monotonic,
+    sync_every_s: float | None = None,
 ) -> None:
     global _journal, _segmenter
     _journal.close()
-    _journal = JournalFile(clock=clock)
+    _journal = JournalFile(clock=clock, sync_every_s=sync_every_s)
     _segmenter = None
 
 

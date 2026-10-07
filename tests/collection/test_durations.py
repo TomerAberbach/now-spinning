@@ -37,15 +37,34 @@ def test_observations_persist_and_median_wins(tmp_path: Path) -> None:
     assert reloaded_duration_cache.observed_ms(7, "A1") is None
 
 
-def test_overlay_fills_only_missing_durations(tmp_path: Path) -> None:
+def test_overlay_fills_a_missing_duration(tmp_path: Path) -> None:
     duration_cache = DurationCache(tmp_path / "durations.json")
-    duration_cache.record(7, "A1", 500_000)
     duration_cache.record(7, "A2", 180_000)
 
     [overlaid_release] = duration_cache.overlay([RELEASE])
 
-    assert overlaid_release.tracks[0].duration_ms == 200_000
     assert overlaid_release.tracks[1].duration_ms == 180_000
+
+
+@pytest.mark.parametrize(
+    ("observations", "overlaid_ms"),
+    [
+        ([205_000, 205_000, 205_000], 200_000),
+        ([140_000, 140_000, 140_000], 140_000),
+        ([140_000, 140_000], 200_000),
+    ],
+    ids=["agreeing", "contradicting", "too few to contradict"],
+)
+def test_overlay_replaces_a_published_duration_only_observations_contradict(
+    tmp_path: Path, observations: list[int], overlaid_ms: int
+) -> None:
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    for observed_ms in observations:
+        duration_cache.record(7, "A1", observed_ms)
+
+    [overlaid_release] = duration_cache.overlay([RELEASE])
+
+    assert overlaid_release.tracks[0].duration_ms == overlaid_ms
 
 
 def test_report_lists_missing_and_mismatched_only(tmp_path: Path) -> None:

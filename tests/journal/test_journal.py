@@ -4,6 +4,8 @@ import dataclasses
 import inspect
 import json
 import logging
+import os
+import threading
 import time
 import types
 import typing
@@ -307,6 +309,55 @@ def test_a_held_write_once_is_not_taken_twice_by_the_file_it_lands_in(
     journal_file.close()
 
     assert [raw["kind"] for raw in read(tmp_path / "two.jsonl")] == ["process.running"]
+
+
+def test_a_held_write_once_the_file_left_already_took_lands_in_the_next_file(
+    tmp_path: Path,
+) -> None:
+    journal_file = a_journal_file(tmp_path / "one.jsonl")
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+    journal_file.hold()
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+
+    journal_file.rotate(tmp_path / "two.jsonl")
+
+    journal_file.close()
+    assert [raw["kind"] for raw in read(tmp_path / "two.jsonl")] == ["process.running"]
+
+
+def test_a_held_write_once_committed_to_the_file_that_took_it_is_dropped(
+    tmp_path: Path,
+) -> None:
+    journal_file = a_journal_file(tmp_path / "one.jsonl")
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+    journal_file.hold()
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+
+    journal_file.commit()
+
+    journal_file.close()
+    assert [raw["kind"] for raw in read(tmp_path / "one.jsonl")] == ["process.running"]
+
+
+def test_rotating_puts_the_file_left_on_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left = tmp_path / "one.jsonl"
+    journal_file = JournalFile(sync_every_s=3600)
+    journal_file.rotate(left)
+    journal_file.write(entries.ProcessRunning(state="idle"))
+    left_synced = threading.Event()
+
+    def fsync(descriptor: int) -> None:
+        if os.fstat(descriptor).st_ino == left.stat().st_ino:
+            left_synced.set()
+
+    monkeypatch.setattr(os, "fsync", fsync)
+
+    journal_file.rotate(tmp_path / "two.jsonl")
+
+    assert left_synced.wait(timeout=5)
+    journal_file.close()
 
 
 def read(path: Path) -> list[dict[str, Any]]:

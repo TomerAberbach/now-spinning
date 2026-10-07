@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable, Hashable
@@ -20,8 +21,16 @@ class JournalFile:
         self,
         *,
         clock: Callable[[], float] = time.monotonic,
+        sync_every_s: float | None = None,
     ):
+        """``sync_every_s`` paces the fsync that puts written entries on disk,
+        on the wall's time rather than ``clock``, which a replay runs fast.
+        None leaves them to the OS, which loses its last seconds to a pulled
+        plug."""
         self._path: Path | None = None
+        self._sync_every_s = sync_every_s
+        self._synced_at = time.monotonic()
+        self._syncing = threading.Lock()
         self._clock = clock
         self._origin = clock()
         self._lock = threading.Lock()
@@ -33,6 +42,10 @@ class JournalFile:
     @property
     def path(self) -> Path | None:
         return self._path
+
+    def now(self) -> float:
+        """The time base, as an entry written now would be stamped."""
+        return self._now()
 
     def elapsed(self, monotonic: float) -> Elapsed:
         return Elapsed(round(monotonic - self._origin, 3))
@@ -53,13 +66,13 @@ class JournalFile:
         if self._file is None:
             return
         with self._lock:
-            if once_key is not None:
-                if once_key in self._once_keys:
-                    return
-                self._once_keys.add(once_key)
             t = self._now()
             if self._parked is not None:
+                # Which file the entry goes to is unsettled, so the keys to
+                # check it against are too. ``_release`` checks them.
                 self._parked.append(_Parked(entry=entry, t=t, once_key=once_key))
+                return
+            if not self._first_time(once_key):
                 return
             self._emit(entry, t)
 
@@ -67,10 +80,12 @@ class JournalFile:
         with self._lock:
             if self._file is not None and self._parked is None:
                 self._parked = []
+            self._sync()
 
     def commit(self) -> None:
         with self._lock:
             self._release()
+            self._sync()
 
     def rotate(
         self,
@@ -85,6 +100,7 @@ class JournalFile:
             if last_entry is not None:
                 self._record(last_entry)
             if self._file is not None:
+                self._sync()
                 self._file.close()
             self._seq = 0
             self._once_keys.clear()
@@ -92,6 +108,7 @@ class JournalFile:
             if first_entry is not None:
                 self._record(first_entry)
             self._release()
+            self._sync()
 
     def _record(self, entry: Entry) -> None:
         _log(entry)
@@ -116,17 +133,23 @@ class JournalFile:
         with self._lock:
             self._release()
             if self._file is not None:
+                self._sync()
                 self._file.close()
                 self._file = None
 
     def _release(self) -> None:
         parked_entries, self._parked = self._parked, None
         for parked in parked_entries or ():
-            if parked.once_key is not None:
-                # A rotate cleared the keys with the file it left, and these
-                # entries are landing in the new one.
-                self._once_keys.add(parked.once_key)
-            self._emit(parked.entry, parked.t)
+            if self._first_time(parked.once_key):
+                self._emit(parked.entry, parked.t)
+
+    def _first_time(self, once_key: Hashable | None) -> bool:
+        if once_key is None:
+            return True
+        if once_key in self._once_keys:
+            return False
+        self._once_keys.add(once_key)
+        return True
 
     def _emit(self, entry: Entry, t: float) -> None:
         if self._file is None:
@@ -134,6 +157,45 @@ class JournalFile:
         self._seq += 1
         self._file.write(dumps(line(entry, seq=self._seq, t=t)) + "\n")
         self._file.flush()
+        if (
+            self._sync_every_s is not None
+            and time.monotonic() - self._synced_at >= self._sync_every_s
+            and self._syncing.acquire(blocking=False)
+        ):
+            self._sync(release=self._syncing)
+
+    def _sync(self, *, release: threading.Lock | None = None) -> None:
+        """Puts the file on disk from a daemon thread, because an fsync waits
+        on the SD card and a hung one must not hold the loop or the exit.
+        The thread syncs a duplicate descriptor, so a rotate closing the file
+        meanwhile leaves it valid. ``release`` is the paced sync's lock, which
+        keeps a hung card from gathering a thread per interval; a sync at a
+        boundary takes none, so one still running never skips it."""
+        if self._sync_every_s is None or self._file is None:
+            if release is not None:
+                release.release()
+            return
+        self._synced_at = time.monotonic()
+        try:
+            descriptor = os.dup(self._file.fileno())
+        except OSError:
+            if release is not None:
+                release.release()
+            return
+        threading.Thread(
+            target=_fsync_and_close, args=(descriptor, release), daemon=True
+        ).start()
+
+
+def _fsync_and_close(descriptor: int, release: threading.Lock | None) -> None:
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
+        if release is not None:
+            release.release()
 
 
 @dataclass(frozen=True)

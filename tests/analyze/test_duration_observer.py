@@ -1,9 +1,14 @@
 from dataclasses import dataclass, replace
+from pathlib import Path
 
+import pytest
+
+from now_spinning import journal
 from now_spinning.analyze.duration_observer import DurationObserver
 from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track, TrackRef
+from now_spinning.journal.reader import of_kind
 
 
 def test_a_fingerprinted_span_is_observed() -> None:
@@ -12,6 +17,34 @@ def test_a_fingerprinted_span_is_observed() -> None:
     observer.finish_at(210.0, _at(2))
 
     assert collection.observations == [_Observation(1, "A1", 200_000)]
+
+
+@pytest.mark.parametrize(
+    ("music_since", "observed_ms"), [(13.0, 197_000), (40.0, 200_000)]
+)
+def test_a_span_starts_at_the_music_its_anchor_led_in_to(
+    music_since: float, observed_ms: int
+) -> None:
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0), music_since=music_since)
+
+    observer.finish_at(210.0, _at(2))
+
+    assert [observation.observed_ms for observation in collection.observations] == [
+        observed_ms
+    ]
+
+
+def test_a_reanchor_starts_the_span_at_the_music_its_anchor_led_in_to() -> None:
+    observer, collection = _observer()
+    observer.start(_playing(started_at=10.0, anchored=False), music_since=14.0)
+
+    observer.reanchor(_playing(started_at=11.0))
+    observer.finish_at(214.0, _at(2))
+
+    assert [observation.observed_ms for observation in collection.observations] == [
+        200_000
+    ]
 
 
 def test_a_span_the_playhead_never_anchored_is_not_observed() -> None:
@@ -148,6 +181,20 @@ def test_a_side_s_last_track_is_not_observed_however_it_closes() -> None:
     observer.finish_at(210.0, two_sided.ref(two_sided.tracks[2]))
 
     assert collection.observations == []
+
+
+def test_a_side_s_last_track_dropped_at_a_stop_is_discarded_as_last_of_side(
+    journal_file: Path,
+) -> None:
+    observer, _ = _observer()
+    observer.start(_playing(index=2, started_at=10.0))
+
+    observer.discard()
+
+    journal.close()
+
+    (discarded,) = of_kind(journal_file, "duration.discarded")
+    assert discarded["reason"] == "last_of_side"
 
 
 def test_a_span_closed_by_an_anchor_before_its_quiet_is_discarded() -> None:

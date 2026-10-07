@@ -1,17 +1,17 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import Self
 
 from .. import journal
-from ..collection.collection import Readings
 from ..collection.release import TrackRef, as_entry
 from ..config import IdentifyConfig
 from ..generation import SessionGeneration
-from ..identify.identification import Identification, Refused, Unrecognized
+from ..identify.identification import Refused, Unrecognized
 from ..journal import entries
 from .acceptance import Accepted, NotInCollection, Rejected, accept
-from .duration_observer import DurationObserver
+from .duration_observer import DurationObserver, at_the_music
 from .held_identification import HeldIdentification
 from .holds import GapHold, RunOutHold
 from .identify_scheduler import (
@@ -64,7 +64,8 @@ class AlbumSession:
         self._gap_hold = GapHold(playback_reporter)
         self._run_out_hold = RunOutHold()
         self._quiet_since: float | None = None
-        self._music_since: float | None = None
+        self._music: _Music | None = None
+        self._playback: _JournaledPlayback | None = None
         # The first quiet since the tracked track's span began that no resume
         # settled as a rest inside it: what a track change is measured
         # against. A quiet after it is a rest in whichever track follows.
@@ -85,13 +86,14 @@ class AlbumSession:
                 at_end_of_side=self._playhead.at_end_of_side(now=now),
                 near_track_end=self._playhead.near_track_end(now=now),
             ),
+            before_journaled=lambda transition: self._divide_journal(transition, now),
         )
         if transition is not None:
             await self._handle(transition, now)
         await self._apply_identify(now)
         await self._identify_scheduler.poll(
             now,
-            music_since=self._music_since,
+            music_since=None if self._music is None else self._music.since,
             preferred_track_ref=self._preferred_track_ref(),
         )
         await self._apply_new_releases(now)
@@ -99,19 +101,46 @@ class AlbumSession:
         self._check_overrun(now)
         await self._poll_run_out(now)
 
+    def _divide_journal(self, transition: TurntableTransition, now: float) -> None:
+        """Opens a playback's hold before the needle drop is journaled, so
+        the drop goes to whichever file what plays next settles on."""
+        if _redropped(transition):
+            # What the record before leaves behind goes into its own file.
+            self._forget_current_record()
+            self._end_journaled_playback(transition)
+        elif transition.from_state is not TurntableState.IDLE:
+            return
+        journal.playback_began()
+        self._playback = _JournaledPlayback(
+            needle_down_at=now,
+            submissions_at_drop=self._identify_scheduler.submissions,
+        )
+
+    def _end_journaled_playback(self, transition: TurntableTransition) -> None:
+        """A playback that ended before anything was asked of it stays in
+        the open file like a false start: nothing could have named it."""
+        playback = self._playback
+        asked = (
+            playback is not None
+            and self._identify_scheduler.submissions > playback.submissions_at_drop
+        )
+        journal.playback_ended(
+            played=asked and transition.from_state is not TurntableState.NEEDLE_DOWN
+        )
+
     async def _handle(self, transition: TurntableTransition, now: float) -> None:
         to_state = transition.to_state
 
-        if transition.from_state is TurntableState.IDLE:
-            journal.playback_began()
-
         if to_state is TurntableState.PLAYING:
-            self._music_since = (
+            music_since = (
                 now if transition.music_since is None else transition.music_since
+            )
+            self._music = _Music(
+                since=music_since, led_in=self._led_in(transition, music_since)
             )
             self._identify_scheduler.defer(now)
         else:
-            self._music_since = None
+            self._music = None
 
         if (
             to_state is TurntableState.SILENCE
@@ -137,6 +166,14 @@ class AlbumSession:
             return
 
         await self._begin_or_end_playback(transition, now)
+
+    def _led_in(self, transition: TurntableTransition, music_since: float) -> bool:
+        if transition.from_state is not TurntableState.NEEDLE_DOWN:
+            return True
+        return (
+            self._playback is not None
+            and music_since - self._playback.needle_down_at >= _MIN_LEAD_IN_S
+        )
 
     def _hold_gap(self, transition: TurntableTransition, now: float) -> None:
         if self._gap_hold.holding:
@@ -181,7 +218,7 @@ class AlbumSession:
             # the playhead moves, so the correction names the track they hold.
             self._name_journal_if_settled()
             await self._playback_reporter.report_now_playing(now, corrects=True)
-        resume_verdict = self._advance_playhead(now, transition.music_since)
+        resume_verdict = self._advance_playhead(now, transition)
         self._note_quiet(quiet, resume_verdict)
         if holding:
             if resume_verdict.gap is GapVerdict.UNDECIDED:
@@ -195,7 +232,11 @@ class AlbumSession:
         if resume_verdict.advanced:
             self._advance_span(now, quiet)
         await self._gap_hold.flush()
-        if resume_verdict.gap is GapVerdict.REAL and resume_verdict.ask is not None:
+        if resume_verdict.ask is not None and (
+            resume_verdict.gap is GapVerdict.REAL
+            or self._identify_scheduler.pending_identify is None
+        ):
+            # A spurious gap the hold already let go of still asks.
             self._identify_scheduler.schedule(now, resume_verdict.ask)
         await self._playback_reporter.report(transition, now)
 
@@ -210,10 +251,22 @@ class AlbumSession:
         self._quiet_since = None
         return quiet
 
-    def _advance_playhead(self, now: float, music_since: float | None) -> ResumeVerdict:
+    def _advance_playhead(
+        self, now: float, transition: TurntableTransition
+    ) -> ResumeVerdict:
         now_playing_before = self._playhead.now_playing
         offset_ms = self._playhead.offset_ms(now=now)
-        resume_verdict = self._playhead.resume(now=now, music_since=music_since)
+        resume_verdict = self._playhead.resume(
+            now=now, music_since=transition.music_since
+        )
+        if (
+            transition.at_the_floor
+            and resume_verdict.gap is GapVerdict.SPURIOUS
+            and resume_verdict.ask is None
+        ):
+            # The needle was lifted and put down again, maybe elsewhere.
+            resume_verdict = replace(resume_verdict, ask=PlayheadAsk.VERIFY)
+        now_playing = self._playhead.now_playing
         journal.write(
             entries.PlayheadResume(
                 gap=resume_verdict.gap.name.lower(),
@@ -223,6 +276,8 @@ class AlbumSession:
                 duration_ms=(
                     now_playing_before.duration_ms if now_playing_before else None
                 ),
+                release_id=now_playing.release.discogs_id if now_playing else None,
+                position=now_playing.track.position if now_playing else None,
             )
         )
         return resume_verdict
@@ -313,19 +368,9 @@ class AlbumSession:
         # the record are over.
         stamped = self._playback_reporter.stamp(transition, now)
 
-        # A re-drop from stopped skips idle, and is a playback boundary all
-        # the same: what goes on next may be another record.
-        redropped = (
-            transition.from_state is TurntableState.STOPPED
-            and to_state is TurntableState.NEEDLE_DOWN
-        )
-        if to_state is TurntableState.IDLE or redropped:
+        if to_state is TurntableState.IDLE:
             self._forget_current_record()
-            journal.playback_ended(
-                played=transition.from_state is not TurntableState.NEEDLE_DOWN
-            )
-        if redropped:
-            journal.playback_began()
+            self._end_journaled_playback(transition)
 
         await self._playback_reporter.emit(stamped)
 
@@ -362,12 +407,27 @@ class AlbumSession:
                 if attempts >= _ARBITRATION_MAX_ATTEMPTS:
                     await self._gap_hold.flush()
             case GaveUp():
-                journal.unidentified()
                 await self._gap_hold.flush()
             case Waiting():
                 await self._gap_hold.flush()
             case None:
                 pass
+        self._settle_journal_after_giving_up(rejection)
+
+    def _settle_journal_after_giving_up(self, rejection: Rejection | None) -> None:
+        """A track given up on keeps the journal held for one more answer: with
+        nothing tracked, the next gap asks the identifier to arbitrate, and an
+        answer there still names the record. One failing too settles the side
+        as unidentified, rather than holding its entries off the disk until
+        the playback ends."""
+        playback = self._playback
+        if rejection is None or playback is None:
+            return
+        if playback.given_up:
+            playback.given_up = False
+            journal.unidentified()
+        elif isinstance(rejection, GaveUp):
+            playback.given_up = True
 
     async def _apply_new_releases(self, now: float) -> None:
         answer = self._held_identification.take()
@@ -379,6 +439,8 @@ class AlbumSession:
         if seeded is None:
             return False
         self._identify_scheduler.stop_asking()
+        if self._playback is not None:
+            self._playback.given_up = False
         await self._settle_seed(now, seeded)
         return True
 
@@ -389,8 +451,8 @@ class AlbumSession:
             now_playing=self._playhead.now_playing,
         )
         match acceptance:
-            case Accepted(readings=readings, identification=identification):
-                return self._accept(readings, identification, answer.measured_at())
+            case Accepted() as accepted:
+                return self._accept(accepted, answer.measured_at())
             case NotInCollection():
                 self._held_identification.hold(
                     answer, preferred_track_ref=self._preferred_track_ref()
@@ -399,9 +461,8 @@ class AlbumSession:
             case Rejected():
                 return None
 
-    def _accept(
-        self, readings: Readings, identification: Identification, now: float
-    ) -> Seeded:
+    def _accept(self, accepted: Accepted, now: float) -> Seeded:
+        readings, identification = accepted.readings, accepted.identification
         likeliest_reading = readings.likeliest
         self._session_generation.bump()
         self._held_identification.cancel()
@@ -424,6 +485,7 @@ class AlbumSession:
                 play_offset_ms=identification.play_offset_ms,
                 sample_end_ms=identification.sample_end_ms,
                 medley_part=likeliest_reading.medley_part,
+                low_confidence=accepted.low_confidence or None,
             )
         )
         return seeded
@@ -473,6 +535,7 @@ class AlbumSession:
     def _note_seed(self, previous_track_ref: TrackRef | None) -> None:
         now_playing = self._playhead.now_playing
         quiet_at = self._take_boundary_quiet()
+        music_since = None if self._music is None else self._music.after_lead_in
         if self._playhead.track_ref() == previous_track_ref:
             self._duration_observer.reanchor(now_playing)
             return
@@ -483,9 +546,13 @@ class AlbumSession:
             # Closed at the new track's anchor rather than the held gap's onset,
             # which a quiet tail's false gaps drag early.
             self._duration_observer.finish_at(
-                now_playing.started_at, self._playhead.track_ref(), quiet_at=quiet_at
+                at_the_music(now_playing.started_at, music_since),
+                self._playhead.track_ref(),
+                quiet_at=quiet_at,
             )
-        self._duration_observer.start(now_playing, quiet_before_at=quiet_at)
+        self._duration_observer.start(
+            now_playing, quiet_before_at=quiet_at, music_since=music_since
+        )
 
     def _take_boundary_quiet(self) -> float | None:
         """A seed settles every quiet before it: a rest inside the track it
@@ -538,8 +605,14 @@ class AlbumSession:
                 )
             )
             self._overrun_checked_track_ref = track_ref
-            # The ring already holds music, so the usual min_clip_s wait is skipped.
-            self._identify_scheduler.schedule(now, ScheduleReason.OVERRUN, delay=0)
+            # The clip begins where the track should have ended, so it holds
+            # the track that followed and none of the fade before it.
+            self._identify_scheduler.schedule(
+                now,
+                ScheduleReason.OVERRUN,
+                delay=0,
+                clip_from=now_playing.started_at + now_playing.duration_ms / 1000,
+            )
 
     async def _poll_run_out(self, now: float) -> None:
         run_out_transition = self._run_out_hold.take_confirmed(now)
@@ -576,6 +649,43 @@ class AlbumSession:
         self._turntable.stop()
 
 
+@dataclass(frozen=True)
+class _Music:
+    """The music now playing, and whether a lead-in came before it: a gap, or
+    the groove a needle dropped on. A drop into a playing track has none."""
+
+    since: float
+    led_in: bool
+
+    @property
+    def after_lead_in(self) -> float | None:
+        return self.since if self.led_in else None
+
+
+@dataclass
+class _JournaledPlayback:
+    """One playback as the journal knows it. A new one at each needle drop,
+    so nothing of the playback before carries over. ``given_up`` is that the
+    identifier was given up on and the hold awaits one more answer."""
+
+    needle_down_at: float
+    submissions_at_drop: int
+    given_up: bool = False
+
+
+_MIN_LEAD_IN_S = 1.0
+"""Music within this of the needle landing was already playing, and its fingerprint
+anchor is the track's own start however far before the music it falls."""
+
 _ARBITRATION_MAX_ATTEMPTS = 3
 """Fewer than max_attempts: a held gap goes out uncorrected rather than minutes late,
 and a later match corrects it."""
+
+
+def _redropped(transition: TurntableTransition) -> bool:
+    """A re-drop from stopped skips idle, and is a playback boundary all the
+    same: what goes on next may be another record."""
+    return (
+        transition.from_state is TurntableState.STOPPED
+        and transition.to_state is TurntableState.NEEDLE_DOWN
+    )

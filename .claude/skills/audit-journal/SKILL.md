@@ -84,9 +84,10 @@ their names suggest:
 - every identify call ends in exactly one outcome entry, and that entry records
   why the answer stood or was rejected. `identify.unrecognized` and
   `identify.refused` are ends in themselves. An answer that named a record is
-  followed by one of `identify.accepted`, `identify.accepted_low_confidence`,
-  `identify.below_min_confidence`, `identify.no_collection_match`,
-  `identify.rejected_credit` or `identify.rejected_unreachable`.
+  followed by one of `identify.accepted`, `identify.below_min_confidence`,
+  `identify.no_collection_match`, `identify.rejected_credit` or
+  `identify.rejected_unreachable`. `identify.accepted` sets `low_confidence`
+  where an answer below `min_confidence` was admitted on owning the record.
   `identify.gave_up` closes the track after its last attempt
 - `event.dispatched` is what the sinks were told, and what a display or a
   webhook acted on. It can differ from what the machine concluded. The

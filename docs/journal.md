@@ -67,17 +67,22 @@ at a needle drop, and what plays next **settles** where the held entries go:
 | The first record identified into this file                     | The open file        | `first_record`      |
 | The next side of the same record                               | The open file        | `next_side`         |
 | The same side again, at or past the track the file had reached | The open file        | `same_side`         |
-| A needle drop that put no music on the platter                 | The open file        | `false_start`       |
+| A needle drop lifted before anything was asked about it        | The open file        | `false_start`       |
 | A different record                                             | A new file           | `different_record`  |
 | A side out of order, side A after side B                       | A new file           | `out_of_order`      |
 | The same side again, behind the track the file had reached     | A new file           | `restarted`         |
+| The same side again, after more than an hour idle              | A new file           | `restarted`         |
 | A side nothing could identify                                  | A new file           | `unidentified`      |
 
-The reason is recorded on `journal.continued` or `journal.split`. A side counts
-as unidentified when identification gives up on it, or when playback ends with
-music played and no identification. A file opened for an unidentified side takes
-no record: the next identification splits again, as `different_record`. A hold
-still open when the process exits is written into the file it was holding for.
+The reason is recorded on `journal.continued` or `journal.split`. The hold
+begins before the needle drop is written, so a file opens on its own drop. A
+side counts as unidentified when its playback ends with the identifier asked and
+nothing identified, or when one more answer fails after the identifier was given
+up on. With nothing tracked, the next gap asks the identifier to arbitrate, and
+an answer there still names the record and settles the hold with the right
+reason. A file opened for an unidentified side takes no record: the next
+identification splits again, as `different_record`. A hold still open when the
+process exits is written into the file it was holding for.
 
 Each file stands alone. It opens with its own `process.started`, holding the
 config in force and, on every file but a process's first, `previous`, the name
@@ -232,30 +237,30 @@ or the needle being lifted.
 
 ### Identification
 
-| Kind                               | Level   | Fields                                                                                                                                                                             |
-| ---------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identify.scheduled`               | debug   | `reason`, `delay_s`                                                                                                                                                                |
-| `identify.deferred`                | debug   | `deferrals`, `delay_s`                                                                                                                                                             |
-| `identify.request`                 | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`, `rate`, `samples`, `channel_imbalance_db`, `rms_dbfs`, `peak_dbfs`, `clamped`, `antialias_loss_db`, `above_cutoff_db` |
-| `identify.response`                | debug   | `matched`, `latency_ms`, `raw`                                                                                                                                                     |
-| `identify.unrecognized`            | info    | `attempt`                                                                                                                                                                          |
-| `identify.refused`                 | warning | `code`, `detail`, `cool_off_s`                                                                                                                                                     |
-| `identify.below_min_confidence`    | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `title_form`                                                                                                   |
-| `identify.no_collection_match`     | info    | `artist`, `title`, `confidence`                                                                                                                                                    |
-| `identify.rejected_credit`         | debug   | `confidence`, `identified`, `credited`, `agreement`, `required`                                                                                                                    |
-| `identify.credit_waived`           | info    | `confidence`, `identified`, `credited`, `title`                                                                                                                                    |
-| `identify.rejected_unreachable`    | info    | `confidence`, `matched`, `playhead`                                                                                                                                                |
-| `identify.accepted_low_confidence` | info    | `confidence`, `position`                                                                                                                                                           |
-| `identify.accepted`                | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `sample_end_ms`, `medley_part`                                                                        |
-| `identify.gave_up`                 | warning | `attempts`                                                                                                                                                                         |
+| Kind                            | Level   | Fields                                                                                                                                                                             |
+| ------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identify.scheduled`            | debug   | `reason`, `delay_s`                                                                                                                                                                |
+| `identify.deferred`             | debug   | `deferrals`, `delay_s`                                                                                                                                                             |
+| `identify.request`              | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`, `rate`, `samples`, `channel_imbalance_db`, `rms_dbfs`, `peak_dbfs`, `clamped`, `antialias_loss_db`, `above_cutoff_db` |
+| `identify.response`             | debug   | `matched`, `latency_ms`, `raw`                                                                                                                                                     |
+| `identify.unrecognized`         | info    | `attempt`                                                                                                                                                                          |
+| `identify.refused`              | warning | `code`, `detail`, `cool_off_s`                                                                                                                                                     |
+| `identify.below_min_confidence` | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `title_form`                                                                                                   |
+| `identify.no_collection_match`  | info    | `artist`, `title`, `confidence`                                                                                                                                                    |
+| `identify.rejected_credit`      | debug   | `confidence`, `identified`, `credited`, `agreement`, `required`                                                                                                                    |
+| `identify.credit_waived`        | info    | `confidence`, `identified`, `credited`, `title`                                                                                                                                    |
+| `identify.rejected_unreachable` | info    | `confidence`, `matched`, `playhead`                                                                                                                                                |
+| `identify.accepted`             | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `sample_end_ms`, `medley_part`, `low_confidence`                                                      |
+| `identify.gave_up`              | warning | `attempts`                                                                                                                                                                         |
 
 Every identify call ends in exactly one outcome entry. `identify.unrecognized`
 and `identify.refused` are outcomes in themselves. An answer that contained an
 identification is followed by one of `identify.accepted`,
-`identify.accepted_low_confidence`, `identify.below_min_confidence`,
-`identify.no_collection_match`, `identify.rejected_credit` or
-`identify.rejected_unreachable`, and that entry records why the answer stood or
-fell. `identify.gave_up` closes a track after its last attempt.
+`identify.below_min_confidence`, `identify.no_collection_match`,
+`identify.rejected_credit` or `identify.rejected_unreachable`, and that entry
+records why the answer stood or fell. `identify.accepted` sets `low_confidence`
+where the answer was below the full confidence bar and owning the record
+admitted it. `identify.gave_up` closes a track after its last attempt.
 
 `identify.request` records the clip's start and end on the time base, so the
 exact audio the identifier was given can be cut out of a WAV. It also measures
@@ -286,7 +291,7 @@ identification and the track share only part of a medley.
 | Kind                 | Level | Fields                                                                                                                 |
 | -------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------- |
 | `playhead.seeded`    | debug | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source`, `before_music_ms`, `before_quiet_ms` |
-| `playhead.resume`    | debug | `gap`, `advanced`, `ask`, `offset_ms`, `duration_ms`                                                                   |
+| `playhead.resume`    | debug | `gap`, `advanced`, `ask`, `offset_ms`, `duration_ms`, `release_id`, `position`                                         |
 | `playhead.overrun`   | info  | `position`, `title`, `offset_ms`, `duration_ms`, `overrun_s`                                                           |
 | `playhead.unsettled` | debug | `readings`, `boundaries`                                                                                               |
 | `playhead.settled`   | debug |                                                                                                                        |
@@ -301,7 +306,9 @@ how far inside the preceding silence a seed's anchor fell, absent where it fell
 on music, and `before_quiet_ms` how far before that silence began, while the
 track before was still playing. `duration.discarded`'s `reason` is one of
 `unanchored`, `anchor_before_quiet`, `no_boundary`, `not_the_next_track`,
-`implausible` and `last_of_side`.
+`implausible` and `last_of_side`. `playhead.resume`'s `release_id` and
+`position` are the track the playhead holds after the resume, which an advance
+moved.
 
 ### Collection
 

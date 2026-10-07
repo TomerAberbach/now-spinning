@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from now_spinning import journal
@@ -52,8 +54,22 @@ def test_a_side_played_again_starts_a_new_file(tmp_path: Path) -> None:
 
     assert journal_names(tmp_path) == [
         "20260728-210000-a-band-long-side.jsonl",
-        "20260728-210100-a-band-long-side.jsonl",
+        "20260728-210200-a-band-long-side.jsonl",
     ]
+
+
+def test_the_same_side_again_after_an_hour_idle_starts_a_new_file(
+    tmp_path: Path,
+) -> None:
+    seconds = [0.0]
+    a_journal(tmp_path, clock=lambda: seconds[0])
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
+    seconds[0] = 3601.0
+
+    plays(MARBLED, "A1")
+
+    assert len(journal_names(tmp_path)) == 2
 
 
 def test_a_re_drop_further_into_the_side_continues_the_same_file(
@@ -104,7 +120,7 @@ def test_a_different_record_starts_a_new_file(tmp_path: Path) -> None:
     plays(UNTOLD, "A1")
     assert journal_names(tmp_path) == [
         "20260728-210000-abhi-the-nomad-marbled.jsonl",
-        "20260728-210100-sault-untold.jsonl",
+        "20260728-210200-sault-untold.jsonl",
     ]
 
 
@@ -162,6 +178,27 @@ def test_a_false_start_stays_in_the_file(tmp_path: Path) -> None:
     assert len(journal_names(tmp_path)) == 1
 
 
+def test_a_name_is_stamped_when_the_file_opened_by_the_clock_at_naming(
+    tmp_path: Path,
+) -> None:
+    stale_boot_clock = datetime(2026, 7, 1, 9, 0, 0, tzinfo=UTC)
+    seconds_open = [0.0]
+    journal.start(
+        tmp_path,
+        stale_boot_clock,
+        keep=50,
+        version="0.1.0",
+        config=Config().snapshot(),
+        wall_clock=lambda: datetime(2026, 7, 28, 21, 10, 0, tzinfo=UTC),
+        monotonic=lambda: seconds_open[0],
+    )
+    seconds_open[0] = 600.0
+
+    plays(MARBLED, "A1")
+
+    assert journal_names(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
+
+
 def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
     a_journal(tmp_path)
     plays(MARBLED, "A1")
@@ -171,7 +208,7 @@ def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
     journal.playback_ended(played=True)
     assert journal_names(tmp_path) == [
         "20260728-210000-abhi-the-nomad-marbled.jsonl",
-        "20260728-210100.jsonl",
+        "20260728-210200.jsonl",
     ]
 
     plays(MARBLED, "A1")
@@ -238,16 +275,16 @@ def test_the_open_journal_outlives_a_split_at_the_limit(tmp_path: Path) -> None:
     journal.playback_ended(played=True)
     journal.playback_began()
     journal.playback_ended(played=True)
-    unnamed = "20260728-210100.jsonl"
+    unnamed = "20260728-210200.jsonl"
     assert unnamed in journal_names(tmp_path)
 
     plays(UNTOLD, "A1")
     journal.close()
 
-    assert journal_names(tmp_path) == [unnamed, "20260728-210200-sault-untold.jsonl"]
+    assert journal_names(tmp_path) == [unnamed, "20260728-210300-sault-untold.jsonl"]
     assert kinds(tmp_path / unnamed)[-1] == "journal.split"
     header = json.loads(
-        (tmp_path / "20260728-210200-sault-untold.jsonl").read_text().splitlines()[0]
+        (tmp_path / "20260728-210300-sault-untold.jsonl").read_text().splitlines()[0]
     )
     assert header["previous"] == unnamed
 
@@ -363,16 +400,39 @@ def test_stop_ends_the_journal_with_why(tmp_path: Path) -> None:
     )
 
 
-def a_journal(directory: Path, *, keep: int = 50) -> None:
-    minute = iter(range(1, 60))
+def a_journal(
+    directory: Path,
+    *,
+    keep: int = 50,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    minute_clock = _MinuteClock()
     journal.start(
         directory,
-        datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC),
+        minute_clock.started_at,
         keep=keep,
         version="0.1.0",
         config=Config().snapshot(),
-        wall_clock=lambda: datetime(2026, 7, 28, 21, next(minute), 0, tzinfo=UTC),
+        clock=clock,
+        wall_clock=minute_clock.wall_clock,
+        monotonic=minute_clock.monotonic,
     )
+
+
+class _MinuteClock:
+    """Each reading of the wall clock is a minute on from the last, and the
+    monotonic clock keeps pace with it."""
+
+    def __init__(self) -> None:
+        self.started_at = datetime(2026, 7, 28, 21, 0, 0, tzinfo=UTC)
+        self._minutes = 0
+
+    def wall_clock(self) -> datetime:
+        self._minutes += 1
+        return self.started_at + timedelta(minutes=self._minutes)
+
+    def monotonic(self) -> float:
+        return self._minutes * 60.0
 
 
 def journal_names(directory: Path) -> list[str]:

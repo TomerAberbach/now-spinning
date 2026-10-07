@@ -38,7 +38,17 @@ a needle-drop thump or a lone crackle never reads as playback.
 
 A transition into `playing` is stamped with the onset, the moment the music that
 proved it began. The onset is earlier than the transition by the wait, and it is
-the moment the playhead treats as the track's start.
+the moment the playhead treats as the track's start. Out of a gap, a track often
+opens below the music bound: a faint intro that rises into the music. Where an
+unbroken run of audible blocks, dips into groove noise shorter than
+`max_music_dropout_s` allowed, began after the gap went quiet and ran into the
+music, the onset is where that run began, at most 20 s before the music. A quiet
+block ends the run, so the tail of the track before never joins it.
+
+A transition out of a gap also records whether the quiet reached the noise
+floor, within 2.5 dB of it, for a second. There the needle was lifted, not
+resting in a groove. The bound is tighter than the surface-noise margin, because
+a floor learned in a run-out sits near groove noise.
 
 ## The side expectation
 

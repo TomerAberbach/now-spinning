@@ -16,6 +16,8 @@ from .playhead import NowPlaying, reachable_from
 class Accepted:
     readings: Readings
     identification: Identification
+    low_confidence: bool = False
+    """Admitted below ``min_confidence`` on owning the record."""
 
 
 @dataclass(frozen=True)
@@ -55,7 +57,12 @@ def accept(
     )
     if allowed_readings is None:
         return Rejected()
-    return Accepted(readings=allowed_readings, identification=identification)
+    return Accepted(
+        readings=allowed_readings,
+        identification=identification,
+        low_confidence=_confidence_below(identification, identify_config.min_confidence)
+        is not None,
+    )
 
 
 def _meets_min_confidence(
@@ -176,11 +183,6 @@ def _allowed_by_playhead(
             )
         )
         return None
-    journal.write(
-        entries.IdentifyAcceptedLowConfidence(
-            confidence=confidence, position=readings.likeliest.track.position
-        )
-    )
     return readings
 
 

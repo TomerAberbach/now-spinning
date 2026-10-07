@@ -71,11 +71,18 @@
       "title": "Window"
     },
     {
-      "t": 958.6,
+      "t": 946.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 946.5,
+      "event": "track_started"
+    },
+    {
+      "t": 946.5,
       "event": "track_identified",
       "track": "A6",
-      "title": "Little Less Over You",
-      "corrects": true
+      "title": "Little Less Over You"
     },
     {
       "t": 1160.7,
@@ -167,6 +174,6 @@
       "record_ended": true
     }
   ],
-  "identify_calls": 3,
+  "identify_calls": 2,
   "final_state": "idle"
 }
