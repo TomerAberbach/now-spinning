@@ -125,20 +125,27 @@ def now_playing_of(sink: FakeSink, index: int) -> NowPlayingSnapshot:
 class FakeAcrEndpoint:
     """Answers every request with one status and payload, counting them."""
 
-    def __init__(self, payload: dict[str, Any], *, status: int = 200):
+    def __init__(
+        self,
+        payload: object,
+        *,
+        status: int = 200,
+        headers: dict[str, str] | None = None,
+    ):
         self._payload = payload
         self._status = status
+        self._headers = headers
         self.requests = 0
 
     def answer(self, request: httpx2.Request) -> httpx2.Response:
         self.requests += 1
-        return httpx2.Response(self._status, json=self._payload)
+        return httpx2.Response(self._status, json=self._payload, headers=self._headers)
 
 
 def acr_client_against(
-    payload: dict[str, Any], *, status: int = 200
+    payload: object, *, status: int = 200, headers: dict[str, str] | None = None
 ) -> tuple[AcrCloudIdentifier, FakeAcrEndpoint]:
-    endpoint = FakeAcrEndpoint(payload, status=status)
+    endpoint = FakeAcrEndpoint(payload, status=status, headers=headers)
     identifier = AcrCloudIdentifier(
         IdentifyConfig(),
         "key",

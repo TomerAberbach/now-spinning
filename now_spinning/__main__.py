@@ -4,7 +4,7 @@ import asyncio
 import logging
 import signal
 import sys
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, aclosing
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -182,6 +182,20 @@ async def _main(run: Run) -> int:
     # Installed before the fetch, which can take minutes on a cold cache, so a
     # stop during it is journaled and closes the journal like any other.
     _install_stop_handlers(notifier, stop_request)
+    # Before the fetch, so missing secrets fail the start in seconds.
+    async with aclosing(
+        build_identifier(config.identify, config.secrets)
+    ) as identifier:
+        return await _fetch_and_run(run, config, notifier, stop_request, identifier)
+
+
+async def _fetch_and_run(
+    run: Run,
+    config: Config,
+    notifier: ServiceNotifier,
+    stop_request: StopRequest,
+    identifier: Identifier,
+) -> int:
     async with notifier.starting_slowly():
         built = await stop_request.unless_requested(
             build_collection(
@@ -194,7 +208,6 @@ async def _main(run: Run) -> int:
     collection, contact_source = built
     _install_fetch_handler(collection)
 
-    identifier = build_identifier(config.identify, config.secrets)
     event_dispatcher = build_dispatcher(config, collection, contact_source)
     source, recorder = _audio_source(run.source, config)
     analysis_stack = build_album_session(
@@ -211,7 +224,6 @@ async def _main(run: Run) -> int:
     return await _run_process(
         process,
         notifier,
-        identifier,
         collection,
         event_dispatcher,
         recorder,
@@ -278,7 +290,6 @@ def _audio_source(
 async def _run_process(
     process: Process,
     notifier: ServiceNotifier,
-    identifier: Identifier,
     collection: Collection,
     event_dispatcher: EventDispatcher,
     recorder: Recorder | None,
@@ -286,7 +297,6 @@ async def _run_process(
 ) -> int:
     try:
         async with AsyncExitStack() as exit_stack:
-            exit_stack.push_async_callback(identifier.aclose)
             await exit_stack.enter_async_context(collection)
             # Entered after the collection the sinks read and before the
             # process, so what the process reports while stopping still

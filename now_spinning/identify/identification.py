@@ -12,7 +12,7 @@ class Recognized:
 
     def __post_init__(self) -> None:
         if not self.identifications:
-            raise ValueError("a match names at least one recording")
+            raise ValueError("a recognized clip has at least one identification")
 
     @property
     def best(self) -> Identification:
@@ -47,8 +47,8 @@ class Identification:
     fingerprint_id: str | None
     duration_ms: int | None
     play_offset_ms: int | None
-    """Where the recording had reached sample_end_ms into the clip, or at the clip's end
-    where sample_end_ms is None."""
+    """How far into the identification the clip was, sample_end_ms into the clip, or at
+    the clip's end where sample_end_ms is None."""
     confidence: float | None
     sample_end_ms: int | None = None
 

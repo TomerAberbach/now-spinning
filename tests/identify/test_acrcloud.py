@@ -6,7 +6,6 @@ from now_spinning.identify.acrcloud import (
     AcrCloudIdentifier,
     build_signature,
     parse_response,
-    refused,
 )
 from now_spinning.identify.identification import (
     ClipUnusable,
@@ -55,6 +54,36 @@ def test_parse_response_success() -> None:
     assert identification.confidence == 93
 
 
+def test_parse_response_drops_fields_of_the_wrong_type() -> None:
+    payload = {
+        "status": {"code": 0},
+        "metadata": {
+            "music": [
+                "not an entry",
+                {
+                    "title": None,
+                    "artists": ["not an artist", {"name": 7}, {"name": "Test Artist"}],
+                    "album": "not an album",
+                    "duration_ms": "222000",
+                    "play_offset_ms": 45000.5,
+                    "score": True,
+                    "sample_end_time_offset_ms": "9000",
+                },
+            ]
+        },
+    }
+
+    (identification,) = parse_response(payload)
+
+    assert identification.title == ""
+    assert identification.artist == "Test Artist"
+    assert identification.album is None
+    assert identification.duration_ms is None
+    assert identification.play_offset_ms is None
+    assert identification.confidence is None
+    assert identification.sample_end_ms is None
+
+
 def test_parse_response_no_result() -> None:
     assert parse_response({"status": {"code": 1001, "msg": "No result"}}) == ()
 
@@ -72,20 +101,49 @@ def test_parse_response_empty_music() -> None:
         2004,  # no fingerprint could be made of the clip
     ],
 )
-def test_answers_about_the_audio_are_not_refusals(code: int) -> None:
-    assert refused({"status": {"code": code, "msg": "..."}}) is None
+async def test_answers_about_the_audio_are_not_refusals(code: int) -> None:
+    identifier, _ = acr_client_against({"status": {"code": code, "msg": "..."}})
+
+    assert not isinstance(await identifier.identify(b"wav"), Refused)
 
 
 @pytest.mark.parametrize(
     "code",
     [
-        3001,  # invalid access key
-        3003,  # limit exceeded
-        3000,  # internal server error
+        3001,  # wrong access key
+        3003,  # request count limit exceeded
+        3014,  # invalid signature
+        3015,  # QPS limit exceeded
     ],
 )
-def test_service_level_rejections_are_refusals(code: int) -> None:
-    assert refused({"status": {"code": code, "msg": "..."}}) == (code, "...")
+async def test_service_level_rejections_are_refusals(code: int) -> None:
+    identifier, _ = acr_client_against({"status": {"code": code, "msg": "..."}})
+
+    assert isinstance(await identifier.identify(b"wav"), Refused)
+
+
+async def test_a_status_code_that_is_a_boolean_is_not_a_refusal() -> None:
+    identifier, _ = acr_client_against({"status": {"code": True, "msg": "..."}})
+
+    assert isinstance(await identifier.identify(b"wav"), Unreachable)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        3010,  # recognition service error
+        3016,  # undocumented
+    ],
+)
+async def test_a_service_error_or_an_undocumented_code_is_worth_trying_again(
+    code: int,
+) -> None:
+    identifier, endpoint = acr_client_against({"status": {"code": code, "msg": "?"}})
+
+    outcomes = [await identifier.identify(b"wav") for _ in range(3)]
+
+    assert all(isinstance(outcome, Unreachable) for outcome in outcomes)
+    assert endpoint.requests == 3
 
 
 async def test_a_refused_request_stops_further_calls() -> None:
@@ -148,6 +206,19 @@ async def test_a_response_with_no_status_code_is_not_a_refusal() -> None:
 
     assert all(isinstance(outcome, Unreachable) for outcome in outcomes)
     assert endpoint.requests == 3
+
+
+@pytest.mark.parametrize("body", [None, [], "ok", 3, {"status": "error"}])
+async def test_a_body_that_is_not_a_status_is_unreachable(body: object) -> None:
+    identifier, _ = acr_client_against(body)
+
+    assert isinstance(await identifier.identify(b"wav"), Unreachable)
+
+
+async def test_a_refusal_waits_as_long_as_its_retry_after_asks() -> None:
+    identifier, _ = acr_client_against({}, status=429, headers={"Retry-After": "30"})
+
+    assert await identifier.identify(b"wav") == Refused(retry_after_s=30.0)
 
 
 async def test_a_refusal_reports_how_long_identification_is_paused() -> None:

@@ -4,9 +4,10 @@ from typing import Any, cast
 
 import httpx2
 
+from ...clock import utc_now
 from ...config import DiscogsConfig
 from ...files import as_object
-from ...http import open_client
+from ...http import open_client, retry_after_s
 from ..pacing import Pacer, RateLimit
 
 __all__ = ["DiscogsApi", "Gone", "Pacer", "RateLimit"]
@@ -69,13 +70,10 @@ class DiscogsApi:
         return as_object(response.json())
 
     def _retry_after_s(self, response: httpx2.Response, _waits: int) -> float:
-        default = self._pacer.rate_limit.default_retry_after_s
-        header = response.headers.get("Retry-After")
-        try:
-            return float(header) if header else default
-        except ValueError:
-            # Retry-After may also be a date, which is worth no parser here.
-            return default
+        wait_s = retry_after_s(response, utc_now())
+        return (
+            self._pacer.rate_limit.default_retry_after_s if wait_s is None else wait_s
+        )
 
 
 class Gone(Exception):

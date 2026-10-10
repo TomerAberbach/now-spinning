@@ -23,7 +23,7 @@ out.
 | A resume with a question | `min_clip_s` after the music returns                      |
 | An overrun               | `min_clip_s` past the track's expected end                |
 | A failed attempt         | Later, each wait longer than the last                     |
-| A refusal                | After a ten-minute cool-off                               |
+| A refusal                | After the wait the service asks for, or ten minutes       |
 
 A resume is music returning after a gap, the silence between two tracks. The
 playhead selects which question a resume raises: to verify a track change in
@@ -96,19 +96,21 @@ they were.
 
 ## Outcomes
 
-| Outcome           | What it means                                                             | Costs an attempt |
-| ----------------- | ------------------------------------------------------------------------- | ---------------- |
-| **Recognized**    | The clip fingerprinted as one or more identifications                     | Only if rejected |
-| **Unrecognized**  | The service found nothing                                                 | Yes              |
-| **Clip unusable** | The service could not fingerprint the audio                               | Yes              |
-| **Refused**       | The service refused the call: an exhausted quota, a rate limit, a bad key | No               |
-| **Unreachable**   | A network error, a server error, a timeout, or an unreadable reply        | Yes              |
+| Outcome           | What it means                                                                          | Costs an attempt |
+| ----------------- | -------------------------------------------------------------------------------------- | ---------------- |
+| **Recognized**    | The clip fingerprinted as one or more identifications                                  | Only if rejected |
+| **Unrecognized**  | The service found nothing                                                              | Yes              |
+| **Clip unusable** | The service could not fingerprint the audio                                            | Yes              |
+| **Refused**       | The service refused the call: an exhausted quota, a rate limit, a bad key or signature | No               |
+| **Unreachable**   | A network error, a server error, a timeout, or an unreadable reply                     | Yes              |
 
 Every attempt in the cool-off would fail the same way, so a refusal puts the
-identifier on a ten-minute cool-off, and the call is rescheduled for when it
-ends. A clip unusable and an unrecognized clip are outcomes of the audio itself,
-and because a fresh clip may do better, the next attempt is scheduled on the
-ordinary schedule.
+identifier on a cool-off, and the call is rescheduled for when it ends. The
+cool-off lasts as long as the refusal's `Retry-After` asks, or ten minutes where
+it asks for nothing. A reply with an error from the service itself, or with an
+undocumented code, counts as unreachable. A clip unusable and an unrecognized
+clip are outcomes of the audio itself, and because a fresh clip may do better,
+the next attempt is scheduled on the ordinary schedule.
 
 ## The answer
 
@@ -224,7 +226,8 @@ tracks keeps it.
 - `now_spinning/identify/identification.py`: the identifier interface and the
   outcomes
 - `now_spinning/identify/acrcloud.py`: the one identifier, the refusal codes and
-  the cool-off (`_COOL_OFF_S`)
+  the cool-off (`_COOL_OFF_S`). The codes are those in ACRCloud's
+  [error code table](https://docs.acrcloud.com/sdk-reference/error-codes)
 - `now_spinning/offload.py` and `now_spinning/generation.py`: stale answers
 - `now_spinning/config.py`: `IdentifyConfig`, `AudioConfig`
 - Journal entry kinds: `identify.scheduled`, `identify.deferred`,

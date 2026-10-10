@@ -5,9 +5,10 @@ from typing import Any
 import httpx2
 
 from ... import __version__
+from ...clock import utc_now
 from ...config import MusicBrainzConfig
 from ...files import as_object
-from ...http import open_client
+from ...http import open_client, retry_after_s
 from ..pacing import Pacer, RateLimit
 from ..source import WorkSourceUnavailable
 
@@ -67,12 +68,9 @@ class MusicBrainzApi:
         """The header where the service names a wait longer than the backoff,
         and the backoff otherwise: the default, doubled per wait so far."""
         backoff = self._pacer.rate_limit.default_retry_after_s * 2**waits
-        header = response.headers.get("Retry-After")
-        try:
-            # The service sends 0, which is no wait at all.
-            return max(float(header), backoff) if header else backoff
-        except ValueError:
-            return backoff
+        wait_s = retry_after_s(response, utc_now())
+        # The service sends 0, which is no wait at all.
+        return backoff if wait_s is None else max(wait_s, backoff)
 
 
 RATE_LIMIT = RateLimit(

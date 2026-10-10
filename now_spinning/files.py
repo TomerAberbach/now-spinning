@@ -23,6 +23,15 @@ def integer(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def number(value: Any) -> float | None:
+    """``value`` where it is a number, which a JSON ``true`` is not."""
+    return value if isinstance(value, float) else integer(value)
+
+
+def text(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
 def moment(value: Any) -> datetime | None:
     """The ISO 8601 moment ``value`` holds, read as UTC where it states no
     offset, or None where it holds none."""

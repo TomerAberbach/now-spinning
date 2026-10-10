@@ -4,15 +4,17 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import math
 import time
 from typing import Any
 
 import httpx2
 
 from .. import journal
+from ..clock import utc_now
 from ..config import IdentifyConfig
-from ..files import as_object
-from ..http import open_client
+from ..files import as_array, as_object, integer, number, text
+from ..http import open_client, retry_after_s
 from ..journal import entries
 from .identification import (
     ClipUnusable,
@@ -43,65 +45,86 @@ class AcrCloudIdentifier(Identifier):
         self._url = f"https://{host or DEFAULT_HOST}{_ENDPOINT}"
         self._client = open_client(timeout_s=config.timeout_s, transport=transport)
         self._timeout_s = config.timeout_s
-        self._refused_until: float | None = None
+        self._refused_until = -math.inf
 
     async def aclose(self) -> None:
         await self._client.aclose()
 
     async def identify(self, wav_bytes: bytes, /) -> IdentifyOutcome:
-        if self._refused_until is not None:
-            remaining = self._refused_until - time.monotonic()
-            if remaining > 0:
-                return Refused(retry_after_s=remaining)
-        timestamp = str(int(time.time()))
-        signature = build_signature(self._access_key, self._access_secret, timestamp)
-        form_fields = {
-            "access_key": self._access_key,
-            "sample_bytes": str(len(wav_bytes)),
-            "timestamp": timestamp,
-            "signature": signature,
-            "data_type": _DATA_TYPE,
-            "signature_version": _SIGNATURE_VERSION,
-        }
-        files = {"sample": ("sample.wav", wav_bytes, "audio/wav")}
+        cooling_off = self._cooling_off()
+        if cooling_off is not None:
+            return cooling_off
+        form_fields = self._form_fields(wav_bytes)
         started = time.monotonic()
         try:
-            # Bounds the whole exchange: httpx times each phase separately, so a
-            # request that keeps barely making progress outlives ``timeout_s``
-            # several times over.
-            async with asyncio.timeout(self._timeout_s):
-                response = await self._client.post(
-                    self._url, data=form_fields, files=files
-                )
-                response.raise_for_status()
-                payload = response.json()
+            body = await self._post(form_fields, wav_bytes)
         except httpx2.HTTPStatusError as error:
-            self._journal_response(
-                started, matched=False, payload={"error": repr(error)}
-            )
-            status = error.response.status_code
-            if status in _REFUSING_STATUSES:
-                return self._begin_cool_off(status, f"HTTP {status}")
-            return Unreachable()
+            return self._http_error_outcome(started, error)
         except (httpx2.HTTPError, ValueError, TimeoutError) as error:
             self._journal_response(
                 started, matched=False, payload={"error": repr(error)}
             )
             return Unreachable()
-        # A 200 with no readable code is not a refusal: treating it as one
-        # stops identification for the whole cool-off over a garbled body.
-        if status_code(payload) is None:
-            self._journal_response(started, matched=False, payload=payload)
+        return self._reply_outcome(started, body)
+
+    def _cooling_off(self) -> Refused | None:
+        remaining = self._refused_until - time.monotonic()
+        return Refused(retry_after_s=remaining) if remaining > 0 else None
+
+    def _form_fields(self, wav_bytes: bytes) -> dict[str, str]:
+        timestamp = str(int(time.time()))
+        return {
+            "access_key": self._access_key,
+            "sample_bytes": str(len(wav_bytes)),
+            "timestamp": timestamp,
+            "signature": build_signature(
+                self._access_key, self._access_secret, timestamp
+            ),
+            "data_type": _DATA_TYPE,
+            "signature_version": _SIGNATURE_VERSION,
+        }
+
+    async def _post(self, form_fields: dict[str, str], wav_bytes: bytes) -> Any:
+        files = {"sample": ("sample.wav", wav_bytes, "audio/wav")}
+        # Bounds the whole exchange: httpx times each phase separately, so a
+        # request that keeps barely making progress outlives ``timeout_s``
+        # several times over.
+        async with asyncio.timeout(self._timeout_s):
+            response = await self._client.post(self._url, data=form_fields, files=files)
+            response.raise_for_status()
+            return response.json()
+
+    def _http_error_outcome(
+        self, started: float, error: httpx2.HTTPStatusError
+    ) -> IdentifyOutcome:
+        response = error.response
+        self._journal_response(
+            started,
+            matched=False,
+            payload={
+                "error": repr(error),
+                "body": response.text,
+                "retry_after": response.headers.get("Retry-After"),
+            },
+        )
+        status = response.status_code
+        if status not in _REFUSING_STATUSES:
             return Unreachable()
-        refusal_code_and_detail = refused(payload)
-        if refusal_code_and_detail is not None:
+        wait_s = retry_after_s(response, utc_now())
+        return self._begin_cool_off(
+            status, f"HTTP {status}", _COOL_OFF_S if wait_s is None else wait_s
+        )
+
+    def _reply_outcome(self, started: float, body: Any) -> IdentifyOutcome:
+        payload = as_object(body) if isinstance(body, dict) else {"body": body}
+        code = status_code(payload)
+        if code in _REFUSING_CODES:
             self._journal_response(started, matched=False, payload=payload)
-            return self._begin_cool_off(*refusal_code_and_detail)
+            detail = str(as_object(payload.get("status")).get("msg", ""))
+            return self._begin_cool_off(code, detail, _COOL_OFF_S)
         identifications = parse_response(payload)
         self._journal_response(started, matched=bool(identifications), payload=payload)
-        if identifications:
-            return Recognized(identifications=identifications)
-        return Unrecognized() if _audio_rejection(payload) is None else ClipUnusable()
+        return outcome(code, identifications)
 
     @staticmethod
     def _journal_response(
@@ -115,12 +138,12 @@ class AcrCloudIdentifier(Identifier):
             )
         )
 
-    def _begin_cool_off(self, code: int, message: str) -> Refused:
+    def _begin_cool_off(self, code: int, message: str, cool_off_s: float) -> Refused:
         journal.write(
-            entries.IdentifyRefused(code=code, detail=message, cool_off_s=_COOL_OFF_S)
+            entries.IdentifyRefused(code=code, detail=message, cool_off_s=cool_off_s)
         )
-        self._refused_until = time.monotonic() + _COOL_OFF_S
-        return Refused(retry_after_s=_COOL_OFF_S)
+        self._refused_until = time.monotonic() + cool_off_s
+        return Refused(retry_after_s=cool_off_s)
 
 
 DEFAULT_HOST = "identify-us-west-2.acrcloud.com"
@@ -143,67 +166,67 @@ _ENDPOINT = "/v1/identify"
 _DATA_TYPE = "audio"
 _SIGNATURE_VERSION = "1"
 
-_AUDIO_REJECTED = frozenset({2004, 2005, 3014})
-"""Codes for a clip ACR could not fingerprint. A fresh clip fixes those, so they start
-no cool-off."""
 _REFUSING_STATUSES = frozenset({401, 403, 429})
 """HTTP refusals meaning the same as an in-body one. A 5xx is worth retrying sooner."""
 
 
-def refused(payload: dict[str, Any]) -> tuple[int, str] | None:
-    code = status_code(payload)
-    if code is None or code in (_SUCCESS, _NO_RESULT) or code in _AUDIO_REJECTED:
-        return None
-    status: dict[str, Any] = payload.get("status") or {}
-    return (code, str(status.get("msg", "")))
+def outcome(
+    code: int | None, identifications: tuple[Identification, ...]
+) -> IdentifyOutcome:
+    """What a reply that refused nothing comes to, from its status code."""
+    if identifications:
+        return Recognized(identifications=identifications)
+    if code in (_SUCCESS, _NO_RESULT):
+        return Unrecognized()
+    if code in _CLIP_UNUSABLE:
+        return ClipUnusable()
+    # A service error, an undocumented code, or no readable code. A refusal
+    # would stop identification for the whole cool-off over one bad reply.
+    return Unreachable()
 
 
+# The status codes, from https://docs.acrcloud.com/sdk-reference/error-codes.
+# An undocumented code is treated as unreachable.
+_SUCCESS = 0
 _NO_RESULT = 1001
+_CLIP_UNUSABLE = frozenset({2004})
+"""The code for a clip the service could not fingerprint. A fresh clip may do better,
+so it starts no cool-off."""
+_REFUSING_CODES = frozenset({3001, 3002, 3003, 3006, 3014, 3015})
+"""A wrong key, a malformed request, an exhausted quota, invalid arguments, an invalid
+signature and the QPS limit. Every call in the cool-off would fail the same way."""
 
 
 def parse_response(payload: dict[str, Any]) -> tuple[Identification, ...]:
     if status_code(payload) != _SUCCESS:
         return ()
-
-    metadata: dict[str, Any] = payload.get("metadata") or {}
-    music_list: list[dict[str, Any]] = metadata.get("music") or []
-    return tuple(_identification(music) for music in music_list)
-
-
-_SUCCESS = 0
-
-
-def _identification(music: dict[str, Any]) -> Identification:
-    artist_payloads: list[dict[str, Any]] = music.get("artists") or []
-    artist = ", ".join(
-        artist_payload.get("name", "")
-        for artist_payload in artist_payloads
-        if artist_payload.get("name")
-    ).strip()
-
-    return Identification(
-        title=(music.get("title") or "").strip(),
-        artist=artist,
-        album=as_object(music.get("album")).get("name"),
-        fingerprint_id=music.get("acrid"),
-        duration_ms=music.get("duration_ms"),
-        play_offset_ms=music.get("play_offset_ms"),
-        confidence=music.get("score"),
-        sample_end_ms=music.get("sample_end_time_offset_ms"),
+    music_list = as_array(as_object(payload.get("metadata")).get("music"))
+    return tuple(
+        _identification(music) for music in map(as_object, music_list) if music
     )
 
 
-def _audio_rejection(payload: dict[str, Any]) -> int | None:
-    code = status_code(payload)
-    return code if code in _AUDIO_REJECTED else None
+def _identification(music: dict[str, Any]) -> Identification:
+    names = (
+        text(as_object(artist_payload).get("name"))
+        for artist_payload in as_array(music.get("artists"))
+    )
+    return Identification(
+        title=(text(music.get("title")) or "").strip(),
+        artist=", ".join(filter(None, names)).strip(),
+        album=text(as_object(music.get("album")).get("name")),
+        fingerprint_id=text(music.get("acrid")),
+        duration_ms=integer(music.get("duration_ms")),
+        play_offset_ms=integer(music.get("play_offset_ms")),
+        confidence=number(music.get("score")),
+        sample_end_ms=integer(music.get("sample_end_time_offset_ms")),
+    )
 
 
 def status_code(payload: dict[str, Any]) -> int | None:
-    status: dict[str, Any] = payload.get("status") or {}
-    code = status.get("code")
-    return code if isinstance(code, int) else None
+    return integer(as_object(payload.get("status")).get("code"))
 
 
 _COOL_OFF_S = 600.0
 """Long enough to stop calling a service that said no, short enough that a lifted limit
-is picked up the same evening."""
+is picked up the same evening. A refusal's ``Retry-After`` replaces it."""
