@@ -1,0 +1,134 @@
+import asyncio
+import contextlib
+import json
+import logging
+import socket
+import stat
+from pathlib import Path
+
+import pytest
+
+from now_spinning.audio.recorder import (
+    Recorder,
+    RecordingRefused,
+    RecordingSaved,
+    RecordingStarted,
+)
+from now_spinning.control import ControlServer, Reply, request_recording
+from now_spinning.thread import to_thread
+
+
+@pytest.fixture
+def socket_path(short_tmp_path: Path) -> Path:
+    return short_tmp_path / "control.sock"
+
+
+async def test_a_recording_request_is_answered_when_it_starts_and_when_it_is_saved(
+    journal_file: Path, socket_path: Path
+) -> None:
+    recording_path = journal_file.with_suffix(".wav")
+
+    async with a_server(socket_path):
+        replies = await requested(socket_path, 0.05)
+
+    assert replies == [
+        RecordingStarted(recording_path, 0.05),
+        RecordingSaved(recording_path),
+    ]
+
+
+@pytest.mark.usefixtures("journal_file")
+async def test_a_refused_recording_is_answered_with_why(socket_path: Path) -> None:
+    async with a_server(socket_path):
+        replies = await requested(socket_path, 0)
+
+    assert [type(reply) for reply in replies] == [RecordingRefused]
+
+
+@pytest.mark.usefixtures("journal_file")
+async def test_a_malformed_request_is_refused(socket_path: Path) -> None:
+    async with a_server(socket_path):
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        writer.write(b"record please\n")
+        reply = json.loads(await reader.readline())
+        writer.close()
+
+    assert reply["refused"] == "malformed"
+
+
+@pytest.mark.usefixtures("journal_file")
+async def test_a_request_past_the_line_limit_is_dropped_unlogged(
+    socket_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger="asyncio"):
+        async with a_server(socket_path):
+            reply = await to_thread(lambda: sent_raw(socket_path, b"x" * 100_000))
+
+    assert reply == b""
+    assert caplog.messages == []
+
+
+@pytest.mark.usefixtures("journal_file")
+async def test_only_this_user_may_connect(socket_path: Path) -> None:
+    async with a_server(socket_path):
+        mode = stat.S_IMODE(socket_path.stat().st_mode)
+
+    assert mode == 0o600
+
+
+@pytest.mark.usefixtures("journal_file")
+async def test_a_socket_left_by_a_crashed_process_is_taken_over(
+    socket_path: Path,
+) -> None:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as left_behind:
+        left_behind.bind(str(socket_path))
+
+    async with a_server(socket_path):
+        replies = await requested(socket_path, 0)
+
+    assert len(replies) == 1
+
+
+@pytest.mark.usefixtures("journal_file")
+async def test_a_second_process_leaves_the_first_ones_socket_alone(
+    socket_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with a_server(socket_path):
+        with caplog.at_level(logging.WARNING, logger="now_spinning"):
+            async with a_server(socket_path):
+                pass
+
+        replies = await requested(socket_path, 0)
+
+    assert caplog.messages[0].startswith("Control socket unavailable")
+    assert len(replies) == 1
+
+
+@pytest.mark.usefixtures("journal_file")
+async def test_exit_removes_the_socket(socket_path: Path) -> None:
+    async with a_server(socket_path):
+        pass
+
+    assert not socket_path.exists()
+
+
+def sent_raw(socket_path: Path, request: bytes) -> bytes:
+    """What the server replies to ``request``, sent whole however early it hangs
+    up."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.connect(str(socket_path))
+        with contextlib.suppress(OSError):
+            connection.sendall(request + b"\n")
+        try:
+            return connection.recv(1024)
+        except ConnectionResetError:
+            return b""
+
+
+def a_server(socket_path: Path) -> ControlServer:
+    return ControlServer(socket_path, Recorder(sample_rate=8000, channels=1))
+
+
+async def requested(socket_path: Path, record_s: float) -> list[Reply]:
+    """The client blocks, so it runs on a thread of its own."""
+    return await to_thread(lambda: list(request_recording(socket_path, record_s)))

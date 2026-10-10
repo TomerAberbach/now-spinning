@@ -1,3 +1,4 @@
+import tempfile
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +12,13 @@ from now_spinning import journal
 def _restore_the_process_journal() -> Iterator[None]:
     yield
     journal.configure()
+
+
+@pytest.fixture
+def short_tmp_path() -> Iterator[Path]:
+    # A unix socket path is capped near 100 bytes, which pytest's tmp_path exceeds.
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        yield Path(directory)
 
 
 @pytest.fixture

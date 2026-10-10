@@ -151,10 +151,11 @@ those levels against the `[turntable]` bounds in `config.toml`. An interface fed
 a [phono](https://en.wikipedia.org/wiki/Phono_stage) signal rather than
 [line level](https://en.wikipedia.org/wiki/Line_level) reads as idle throughout.
 
-To keep the audio captured while it runs, for a later replay, add `--wav`:
+To keep the audio for a later replay, ask the running process for a recording
+from a second terminal in the same directory:
 
 ```bash
-now-spinning -v --wav session.wav
+now-spinning record 600
 ```
 
 ## 6. Install as a service

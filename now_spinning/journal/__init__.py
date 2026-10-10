@@ -9,16 +9,18 @@ from typing import Any
 from ..clock import utc_now
 from . import entries
 from .entries import Elapsed, Entry
-from .segments import JournalSegmenter, NamedRelease
+from .segments import JournalSegmenter, NamedRelease, Recording
 from .writer import JournalFile
 
 __all__ = [
     "Elapsed",
     "NamedRelease",
+    "Recording",
     "close",
     "configure",
     "elapsed",
     "identified",
+    "open_recording",
     "path",
     "playback_began",
     "playback_ended",
@@ -38,7 +40,6 @@ def start(
     keep: int,
     version: str,
     config: dict[str, Any],
-    wav: str | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall_clock: Callable[[], datetime] = utc_now,
     monotonic: Callable[[], float] = time.monotonic,
@@ -49,14 +50,13 @@ def start(
     _segmenter = JournalSegmenter(
         _journal,
         directory,
+        at,
         keep=keep,
         version=version,
         config=config,
-        wav=wav,
         wall_clock=wall_clock,
         monotonic=monotonic,
     )
-    _segmenter.start(at)
 
 
 def configure(
@@ -122,6 +122,14 @@ def unidentified() -> None:
 def playback_ended(*, played: bool) -> None:
     if _segmenter is not None:
         _segmenter.playback_ended(played=played)
+
+
+def open_recording() -> Recording | None:
+    """A new file named after the open journal and renamed along with it, or
+    None while no journal files are written."""
+    if _segmenter is None:
+        return None
+    return _segmenter.open_recording()
 
 
 _segmenter: JournalSegmenter | None = None

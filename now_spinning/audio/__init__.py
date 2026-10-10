@@ -7,8 +7,8 @@ from numpy.typing import NDArray
 
 if TYPE_CHECKING:
     from ..config import AudioConfig
+    from .recorder import Recorder
     from .source import AudioSource
-    from .wav import WavWriter
 
 Pcm = NDArray[np.int16]
 
@@ -23,16 +23,11 @@ def replay_source(path: str, *, loop: bool = False) -> AudioSource:
     return WavAudioSource(path, loop=loop)
 
 
-def live_source(
-    config: AudioConfig, *, wav_path: str | None = None
-) -> tuple[AudioSource, WavWriter | None]:
-    """The device, and the writer saving its blocks where a WAV path is given.
-    The hardware imports stay inside, so a replay loads no PortAudio."""
+def live_source(config: AudioConfig) -> tuple[AudioSource, Recorder]:
+    """The device, and the recorder its blocks pass through. The hardware
+    imports stay inside, so a replay loads no PortAudio."""
     from .device import DeviceAudioSource
+    from .recorder import Recorder
 
-    if wav_path is None:
-        return DeviceAudioSource(config), None
-    from .wav import WavWriter
-
-    wav_writer = WavWriter(wav_path, config.sample_rate, config.channels)
-    return DeviceAudioSource(config, on_block=wav_writer.on_block), wav_writer
+    recorder = Recorder(config.sample_rate, config.channels)
+    return DeviceAudioSource(config, on_block=recorder.on_block), recorder

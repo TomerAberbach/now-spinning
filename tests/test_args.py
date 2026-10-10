@@ -1,12 +1,12 @@
 import pytest
 
-from now_spinning.args import Command, LiveRun, ReplayRun, Run, parse_args
+from now_spinning.args import Command, LiveRun, Record, ReplayRun, Run, parse_args
 
 
 def test_defaults_are_a_live_run() -> None:
     args = parse_args([])
 
-    assert args == Run(LiveRun(wav_path=None), config_path="config.toml", verbose=False)
+    assert args == Run(LiveRun(), config_path="config.toml", verbose=False)
 
 
 def test_flags_parse_into_a_replay() -> None:
@@ -15,12 +15,6 @@ def test_flags_parse_into_a_replay() -> None:
     assert args == Run(
         ReplayRun("side-a.wav", loop=True), config_path="other.toml", verbose=True
     )
-
-
-def test_wav_parses_into_live_capture() -> None:
-    args = parse_args(["--wav", "out.wav"])
-
-    assert args == Run(LiveRun(wav_path="out.wav"))
 
 
 def test_a_subcommand_keeps_the_default_config() -> None:
@@ -41,15 +35,6 @@ def test_a_config_before_the_subcommand_stands() -> None:
     assert args == Command("init", config_path="/etc/now-spinning/config.toml")
 
 
-def test_wav_applies_to_live_capture_only(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with pytest.raises(SystemExit):
-        parse_args(["--replay", "side-a.wav", "--wav", "out.wav"])
-
-    assert "--wav only applies to live capture" in capsys.readouterr().err
-
-
 def test_loop_applies_to_replay_only(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         parse_args(["--loop"])
@@ -61,12 +46,23 @@ def test_loop_applies_to_replay_only(capsys: pytest.CaptureFixture[str]) -> None
     "flags",
     [
         ["--replay", "side-a.wav"],
-        ["--wav", "out.wav"],
+        ["--loop"],
     ],
 )
 def test_a_run_flag_is_refused_beside_a_subcommand(flags: list[str]) -> None:
     with pytest.raises(SystemExit):
         parse_args([*flags, "init"])
+
+
+def test_record_takes_seconds_and_a_config() -> None:
+    args = parse_args(["record", "300", "-c", "other/config.toml"])
+
+    assert args == Record(300.0, config_path="other/config.toml")
+
+
+def test_record_refuses_a_run_flag() -> None:
+    with pytest.raises(SystemExit):
+        parse_args(["--replay", "side-a.wav", "record", "300"])
 
 
 def test_verbose_is_taken_by_a_subcommand() -> None:

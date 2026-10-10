@@ -92,7 +92,7 @@ def _every_entry(base: type[Entry]) -> list[type[Entry]]:
 Elapsed = NewType("Elapsed", float)
 """Seconds on the journal's time base, the ``t`` every entry is stamped with. A
 monotonic moment is a float too, and a field typed float once took one, so only
-``journal.elapsed`` produces an Elapsed."""
+the journal package produces an Elapsed."""
 
 _by_kind: dict[str, type[Entry]] = {}
 """Rebuilt on a miss, because an entry type declared in another module registers only
@@ -114,7 +114,6 @@ class ProcessStarted(Entry):
     version: str
     started_at: str
     config: dict[str, Any]
-    wav: str | None = None
     previous: str | None = None
     schema: int = SCHEMA
 
@@ -123,7 +122,7 @@ class ProcessStarted(Entry):
             return "Journal continued from an earlier file" + detail(
                 version=self.version, previous=self.previous
             )
-        return "Now Spinning starting" + detail(version=self.version, wav=self.wav)
+        return "Now Spinning starting" + detail(version=self.version)
 
 
 @dataclass(frozen=True)
@@ -215,6 +214,26 @@ class ClockUnset(Entry):
 
 
 @dataclass(frozen=True)
+class RecordingRequested(Entry):
+    kind = "recording.requested"
+    record_s: float
+
+    def message(self) -> str:
+        return "Recording requested" + detail(record_s=f"{self.record_s:g}")
+
+
+@dataclass(frozen=True)
+class RecordingRefused(Entry):
+    kind = "recording.refused"
+    log_level = logging.WARNING
+    reason: str
+    detail: str
+
+    def message(self) -> str:
+        return "Recording refused" + detail(reason=self.reason, detail=self.detail)
+
+
+@dataclass(frozen=True)
 class WavStarted(Entry):
     kind = "wav.started"
     path: str
@@ -225,8 +244,7 @@ class WavStarted(Entry):
 
 @dataclass(frozen=True)
 class WavFirstBlock(Entry):
-    """Anchors the WAV's sample 0 on the time base: the recorder starts
-    before the analysis loop, so the file's first sample is not ``t=0``."""
+    """Anchors the WAV's sample 0 on the time base."""
 
     kind = "wav.first_block"
     log_level = logging.DEBUG
@@ -234,6 +252,23 @@ class WavFirstBlock(Entry):
 
     def message(self) -> str:
         return "Recording captured its first block" + detail(path=self.path)
+
+
+@dataclass(frozen=True)
+class WavContinued(Entry):
+    """A recording a split moved into this file. ``first_block_t`` is where
+    its sample 0 is on the time base, from the ``wav.first_block`` the file
+    before holds."""
+
+    kind = "wav.continued"
+    log_level = logging.DEBUG
+    path: str
+    first_block_t: Elapsed
+
+    def message(self) -> str:
+        return "Recording continues in this file" + detail(
+            path=self.path, first_block_t=self.first_block_t
+        )
 
 
 @dataclass(frozen=True)
@@ -270,6 +305,29 @@ class WavFailed(Entry):
 
     def message(self) -> str:
         return "Recording failed; the WAV is missing or incomplete" + detail(
+            path=self.path, detail=self.detail
+        )
+
+
+@dataclass(frozen=True)
+class ControlListening(Entry):
+    kind = "control.listening"
+    log_level = logging.DEBUG
+    path: str
+
+    def message(self) -> str:
+        return "Listening for requests" + detail(path=self.path)
+
+
+@dataclass(frozen=True)
+class ControlUnavailable(Entry):
+    kind = "control.unavailable"
+    log_level = logging.WARNING
+    path: str
+    detail: str
+
+    def message(self) -> str:
+        return "Control socket unavailable; this process takes no requests" + detail(
             path=self.path, detail=self.detail
         )
 

@@ -104,6 +104,17 @@ def test_a_crash_is_journaled_as_one(
     assert "RuntimeError" in stopped["error"]
 
 
+def test_record_with_no_process_running_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = an_install(tmp_path)
+
+    status = main(["record", "60", "-c", str(config_path)])
+
+    assert status == 1
+    assert "Is the service running?" in capsys.readouterr().err
+
+
 def an_install(tmp_path: Path) -> Path:
     """A config, a fresh collection cache and a short WAV, so a replay runs
     with no device and no network."""

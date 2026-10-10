@@ -21,6 +21,7 @@ now-spinning
 │   ├── service.py            # sd_notify readiness, watchdog, start-deadline extension
 │   ├── files.py              # write_json/read_json/CacheFile: the crash-safe JSON write
 │   ├── http.py               # open_client: the one HTTP client every service is reached through
+│   ├── control.py            # The Unix socket a running process takes `record` on
 │   ├── generation.py         # SessionGeneration: what the session believes is playing, as a number
 │   ├── offload.py            # Offloaded: one task stamped with the generation it left under
 │   ├── recommend.py          # What to put on next, ranked; pure, so scripts/recommend.py runs it
@@ -31,7 +32,8 @@ now-spinning
 │   ├── audio/                # AudioSource ABC, device and WAV sources, in-band levels, clips
 │   │   ├── source.py         # AudioSource ABC
 │   │   ├── device.py         # The sounddevice source
-│   │   ├── wav.py            # The WAV file source
+│   │   ├── wav.py            # The WAV file source, and the writer a recording goes through
+│   │   ├── recorder.py       # A recording on request, beside its journal
 │   │   ├── levels.py         # In-band (300 Hz – 5 kHz) RMS levels
 │   │   └── clips.py          # The PCM excerpt sent for identification
 │   │
@@ -125,6 +127,8 @@ now-spinning
 │   ├── discogs               # What the API serves for a release
 │   ├── pi-env                # Where the Pi is
 │   ├── pi-setup              # Prepare a Pi
+│   ├── record-on-pi          # Record the Pi's audio, then copy it and its journal here
+│   ├── replay-on-pi          # Replay a recording on the Pi, apart from the live install
 │   ├── sync-to-pi            # Copy the checkout over
 │   └── deploy-to-pi          # Sync + restart + verify (refuses mid-record)
 │
@@ -134,7 +138,7 @@ now-spinning
 │                             # collection, durations, webhook, eink, history, facts,
 │                             # recommend, journal, debugging. Code names go in each
 │                             # document's appendix, never inline
-├── .claude/skills/           # audit-journal and export-example, the two journal workflows
+├── .claude/skills/           # audit-journal, export-example and audit-recording
 ├── glossary.md
 └── readme.md
 ```
@@ -157,7 +161,7 @@ UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py tests/n
 uv run now-spinning init                       # Write config.toml and .env here
 uv run now-spinning                            # Live capture
 uv run now-spinning --replay side-a.wav -v     # Offline WAV replay (--loop to repeat)
-uv run now-spinning --wav side-a.wav           # Live capture, also saved to WAV
+uv run now-spinning record 600                 # Ask the running process for a recording
 uv run now-spinning -c other/config.toml       # An install in another directory
 uv run now-spinning durations-report           # Observed vs Discogs durations
 
@@ -172,6 +176,8 @@ uv run python scripts/facts.py --rates         # What each side would end with, 
 
 # The Pi
 scripts/deploy-to-pi                           # Sync + restart + verify (refuses mid-record)
+scripts/record-on-pi 600                       # Record, then copy the WAV and journal here
+scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real identify calls
 ```
 
 `basedpyright` runs strict over `now_spinning`, `tests` and `scripts`, so
@@ -219,8 +225,11 @@ scripts/deploy-to-pi                           # Sync + restart + verify (refuse
   `notify.build_dispatcher` builds no sink for a section that is off, so nothing
   downstream holds an `if disabled` branch. `templates/config.toml` is the
   recommendation of what to turn on rather than a copy of the defaults
-- Leave `[journal] enabled` on for every process, and pass `--wav` per process.
-  Audio is needed only to change the layer below the journal
+- Leave `[journal] enabled` on for every process, and ask the running process
+  for a recording (`scripts/record-on-pi`) when the audio is needed. Audio is
+  needed only to change the layer below the journal. A recording is a journal
+  feature: it is named after the open journal, renamed and pruned with it, and
+  refused while no journal files are written
 - A published release names no dependency by URL. PyPI rejects it, so the `eink`
   extra takes `waveshare-epaper`, pinned: diff its `epd13in3k.py` and
   `epdconfig.py` against Waveshare's repo before moving the pin. Its declared

@@ -1,19 +1,11 @@
 import asyncio
 import socket
-import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from now_spinning.service import ServiceNotifier
-
-
-@pytest.fixture
-def short_tmp_path() -> Iterator[Path]:
-    # A unix socket path is capped near 100 bytes, which pytest's tmp_path exceeds.
-    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-        yield Path(directory)
 
 
 @pytest.fixture

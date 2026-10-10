@@ -10,13 +10,20 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import __version__, journal
-from .args import Command, LiveRun, ReplayRun, Run, RunSource, parse_args
+from .args import Command, Record, ReplayRun, Run, RunSource, parse_args
 from .audio import live_source, replay_source
+from .audio.recorder import (
+    RecordingFailed,
+    RecordingRefused,
+    RecordingSaved,
+    RecordingStarted,
+)
 from .audio.source import AudioSource, AudioStalledError
 from .clock import utc_now
 from .collection import build_collection, durations_report
 from .collection.collection import Collection
 from .config import Config, load_config
+from .control import ControlServer, Reply, request_recording
 from .identify import build_identifier
 from .identify.identification import Identifier
 from .install import NoInstall, how_to_run, service_unit, write_starting_files
@@ -27,13 +34,15 @@ from .process import Process, StopRequest, build_album_session, build_turntable
 from .service import ServiceNotifier, warn_if_clock_is_unset
 
 if TYPE_CHECKING:
-    from .audio.wav import WavWriter
+    from .audio.recorder import Recorder
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if isinstance(args, Command):
         return _run_command(args)
+    if isinstance(args, Record):
+        return _record(args)
     return asyncio.run(_main(args))
 
 
@@ -67,6 +76,52 @@ def _init(config_path: Path) -> int:
     return 0
 
 
+def _record(args: Record) -> int:
+    control_socket = load_config(args.config_path).control_socket
+    try:
+        replies = request_recording(control_socket, args.record_s)
+    except OSError as error:
+        print(
+            f"Nothing is taking requests at {control_socket} ({error}). "
+            "Is the service running?",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        for reply in replies:
+            if (status := _report(reply)) is not None:
+                return status
+    except (OSError, ValueError) as error:
+        print(f"The connection to the process broke ({error})", file=sys.stderr)
+        return 1
+    print(
+        "The process closed the connection before the recording was saved",
+        file=sys.stderr,
+    )
+    return 1
+
+
+def _report(reply: Reply) -> int | None:
+    """Returns the exit status the reply ends the command with, or None while
+    the recording runs."""
+    match reply:
+        case RecordingStarted(path=path, record_s=record_s):
+            print(
+                f"Recording {record_s:g} s to {path}, renamed with its journal",
+                file=sys.stderr,
+            )
+            return None
+        case RecordingSaved(path=path):
+            print(path)
+            return 0
+        case RecordingFailed(detail=detail):
+            print(f"Recording failed: {detail}", file=sys.stderr)
+            return 1
+        case RecordingRefused(detail=detail):
+            print(f"Recording refused: {detail}", file=sys.stderr)
+            return 1
+
+
 def _service_unit(config_path: Path) -> int:
     try:
         unit = service_unit(config_path)
@@ -84,7 +139,7 @@ async def _main(run: Run) -> int:
     _configure_logging(run.verbose)
     started_at = utc_now()
     config = load_config(run.config_path)
-    _open_journal(config, run, started_at)
+    _open_journal(config, started_at)
     warn_if_clock_is_unset(run.config_path)
 
     notifier = ServiceNotifier()
@@ -106,7 +161,7 @@ async def _main(run: Run) -> int:
 
     identifier = build_identifier(config.identify, config.secrets)
     event_dispatcher = build_dispatcher(config, collection, contact_source)
-    source, wav_writer = _audio_source(run.source, config)
+    source, recorder = _audio_source(run.source, config)
     analysis_stack = build_album_session(
         config,
         build_turntable(config, source),
@@ -119,7 +174,13 @@ async def _main(run: Run) -> int:
     )
     stop_request.attach(process)
     return await _run_process(
-        process, notifier, identifier, wav_writer, collection, event_dispatcher
+        process,
+        notifier,
+        identifier,
+        collection,
+        event_dispatcher,
+        recorder,
+        config.control_socket,
     )
 
 
@@ -130,7 +191,7 @@ def _configure_logging(verbose: bool) -> None:
     )
 
 
-def _open_journal(config: Config, run: Run, started_at: datetime) -> None:
+def _open_journal(config: Config, started_at: datetime) -> None:
     if not config.journal.enabled:
         journal.configure()
         return
@@ -140,7 +201,6 @@ def _open_journal(config: Config, run: Run, started_at: datetime) -> None:
         keep=config.journal.max_sessions,
         version=__version__,
         config=config.snapshot(),
-        wav=run.source.wav_path if isinstance(run.source, LiveRun) else None,
         sync_every_s=_JOURNAL_SYNC_EVERY_S,
     )
 
@@ -174,30 +234,36 @@ def _install_fetch_handler(collection: Collection) -> None:
 
 def _audio_source(
     run_source: RunSource, config: Config
-) -> tuple[AudioSource, WavWriter | None]:
+) -> tuple[AudioSource, Recorder | None]:
     if isinstance(run_source, ReplayRun):
         return replay_source(run_source.path, loop=run_source.loop), None
-    return live_source(config.audio, wav_path=run_source.wav_path)
+    return live_source(config.audio)
 
 
 async def _run_process(
     process: Process,
     notifier: ServiceNotifier,
     identifier: Identifier,
-    wav_writer: WavWriter | None,
     collection: Collection,
     event_dispatcher: EventDispatcher,
+    recorder: Recorder | None,
+    control_socket: Path,
 ) -> int:
     try:
         async with AsyncExitStack() as exit_stack:
             exit_stack.push_async_callback(identifier.aclose)
-            if wav_writer is not None:
-                await exit_stack.enter_async_context(wav_writer)
             await exit_stack.enter_async_context(collection)
             # Entered after the collection the sinks read and before the
             # process, so what the process reports while stopping still
             # reaches them.
             await exit_stack.enter_async_context(event_dispatcher)
+            if recorder is not None:
+                # The recorder exits first, so a recording cut short is saved
+                # while its client is still connected to hear so.
+                await exit_stack.enter_async_context(
+                    ControlServer(control_socket, recorder)
+                )
+                await exit_stack.enter_async_context(recorder)
             notifier.ready()
             try:
                 await process.run(heartbeat=notifier.ping)

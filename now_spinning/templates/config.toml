@@ -16,6 +16,9 @@
 # MusicBrainz filed about the works, and the pressing plants' places.
 cache_dir = "cache"
 
+# Where a running process takes `now-spinning record`'s requests.
+control_socket = "control.sock"
+
 [audio]
 # Substring matched against input device names. Omit this line to use the system
 # default input. Find names with `python -m sounddevice`.

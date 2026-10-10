@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Record the Pi's audio for a while, then copy the recording and its journal here.
+#
+# Usage:
+#   scripts/record-on-pi <seconds>                 into recordings/
+#   scripts/record-on-pi <seconds> --into <dir>    somewhere else
+#   scripts/record-on-pi <seconds> --host user@host
+#
+# The running service records, so nothing restarts. The recording is named after
+# its journal and renamed with it. The journal copied is a snapshot, because the
+# service keeps writing it. Replay the WAV with `now-spinning --replay <wav>`.
+set -euo pipefail
+
+source "$(dirname "$0")/pi-env"
+cd "$(dirname "$0")/.."
+
+host="$pi_host"
+into="recordings"
+seconds=""
+
+while (($#)); do
+  case "$1" in
+    --host)
+      host="$2"
+      shift 2
+      ;;
+    --into)
+      into="$2"
+      shift 2
+      ;;
+    *)
+      seconds="$1"
+      shift
+      ;;
+  esac
+done
+
+if [[ ! $seconds =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+  echo "Usage: scripts/record-on-pi <seconds> [--into <dir>] [--host user@host]" >&2
+  exit 2
+fi
+
+# shellcheck disable=SC2029  # every expansion below is ours, and seconds is a number
+wav="$(ssh "$host" "$pi_python -m now_spinning record $seconds -c $pi_install/config.toml")"
+
+# The journal can be named after the recording is saved, and the recording is
+# renamed with it, so both are looked up by the names they have now. The
+# recording is the newest WAV, because a rename leaves its modification time
+# alone, and looking both up in the command that sends them leaves a rename
+# little time to fall in between.
+directory="$(dirname "$wav")"
+names="$(mktemp -t now-spinning-recording.XXXXXX)"
+trap 'rm -f "$names"' EXIT
+mkdir -p "$into"
+# The names go to stderr, so the archive alone is piped into tar.
+# shellcheck disable=SC2029
+if ! ssh "$host" "cd '$directory' && wav=\$(ls -t *.wav | head -1) &&
+  stem=\${wav%.wav} && journal=\${stem%.[0-9]*}.jsonl &&
+  echo \"\$wav\" >&2 && echo \"\$journal\" >&2 &&
+  tar cf - \"\$wav\" \"\$journal\"" 2>"$names" | tar xf - -C "$into"; then
+  cat "$names" >&2
+  exit 1
+fi
+sed "s|^|$into/|" "$names"

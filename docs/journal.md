@@ -153,18 +153,18 @@ entry.
 
 ### Process
 
-| Kind                    | Level   | Fields                                                         |
-| ----------------------- | ------- | -------------------------------------------------------------- |
-| `process.started`       | info    | `schema`, `version`, `started_at`, `config`, `wav`, `previous` |
-| `process.running`       | info    | `state`                                                        |
-| `process.stopped`       | info    | `reason`, `error`                                              |
-| `process.signal`        | info    | `signum`                                                       |
-| `clock.unset`           | warning | `now`, `config_written_at`                                     |
-| `source.exhausted`      | info    |                                                                |
-| `audio.stalled`         | error   | `detail`                                                       |
-| `audio.dropped_blocks`  | warning | `total`, `since_last`                                          |
-| `loop.behind`           | warning | `behind_s`                                                     |
-| `service.notify_failed` | debug   | `error`                                                        |
+| Kind                    | Level   | Fields                                                  |
+| ----------------------- | ------- | ------------------------------------------------------- |
+| `process.started`       | info    | `schema`, `version`, `started_at`, `config`, `previous` |
+| `process.running`       | info    | `state`                                                 |
+| `process.stopped`       | info    | `reason`, `error`                                       |
+| `process.signal`        | info    | `signum`                                                |
+| `clock.unset`           | warning | `now`, `config_written_at`                              |
+| `source.exhausted`      | info    |                                                         |
+| `audio.stalled`         | error   | `detail`                                                |
+| `audio.dropped_blocks`  | warning | `total`, `since_last`                                   |
+| `loop.behind`           | warning | `behind_s`                                              |
+| `service.notify_failed` | debug   | `error`                                                 |
 
 `process.stopped`'s `reason` records how the process exited:
 
@@ -189,21 +189,37 @@ can go unseen.
 | `journal.split`     | info  | `path`, `reason` |
 | `journal.named`     | debug | `path`           |
 
-### Saving the audio
+### Recording the audio
 
-| Kind              | Level   | Fields             |
-| ----------------- | ------- | ------------------ |
-| `wav.started`     | info    | `path`             |
-| `wav.first_block` | debug   | `path`             |
-| `wav.padded`      | warning | `path`, `padded_s` |
-| `wav.stopped`     | info    | `path`             |
-| `wav.failed`      | error   | `path`, `detail`   |
+| Kind                  | Level   | Fields                  |
+| --------------------- | ------- | ----------------------- |
+| `control.listening`   | debug   | `path`                  |
+| `control.unavailable` | warning | `path`, `detail`        |
+| `recording.requested` | info    | `record_s`              |
+| `recording.refused`   | warning | `reason`, `detail`      |
+| `wav.started`         | info    | `path`                  |
+| `wav.first_block`     | debug   | `path`                  |
+| `wav.continued`       | debug   | `path`, `first_block_t` |
+| `wav.padded`          | warning | `path`, `padded_s`      |
+| `wav.stopped`         | info    | `path`                  |
+| `wav.failed`          | error   | `path`, `detail`        |
 
-`wav.first_block` records the `t` of the first block written to the WAV. The
-recorder starts before the analysis loop, so the WAV's first sample is not
-`t=0`. `wav.padded` records audio the recorder dropped because the disk fell
-behind. The WAV holds zeros in its place, so later samples stay aligned with the
-journal's `t`.
+`control.listening` records the socket a running process takes requests on, and
+`control.unavailable` a process that takes none, because another process is
+listening on the socket or it could not be opened. `recording.refused`'s
+`reason` is `recording` (one is already running), `duration` (out of bounds),
+`journal_off`, `unwritable`, `stopping` or `malformed`. A recording is renamed
+with its journal, so each `wav.*` entry contains the name at the time it was
+written. A connection that fails in a way the client did not cause is journaled
+as `work.failed` with `work` set to `control`.
+
+`wav.first_block` records the `t` of the first block written to the WAV. A
+recording starts partway through the process, so the WAV's first sample is not
+`t=0`. A split moves a recording still running into the new file, and
+`wav.continued` opens its part of that file with `first_block_t`, the `t` of the
+`wav.first_block` the file before holds. `wav.padded` records audio the recorder
+dropped because the disk fell behind. The WAV holds zeros in its place, so later
+samples stay aligned with the journal's `t`.
 
 ### Offloaded work
 

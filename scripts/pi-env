@@ -12,3 +12,5 @@ pi_install="~/now-spinning"
 pi_journals="$pi_install/journals"
 pi_src="~/now-spinning-src"
 pi_python="~/.local/share/uv/tools/now-spinning/bin/python"
+# Where scripts/replay-on-pi replays, beside the live install and apart from it.
+pi_replay="~/now-spinning-replay"

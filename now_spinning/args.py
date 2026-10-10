@@ -20,7 +20,13 @@ class Command:
     verbose: bool = False
 
 
-Args = Run | Command
+@dataclass(frozen=True)
+class Record:
+    record_s: float
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+Args = Run | Command | Record
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -33,11 +39,6 @@ def parse_args(argv: list[str] | None = None) -> Args:
     )
     parser.add_argument(
         "--loop", action="store_true", help="Loop the replayed WAV (with --replay)"
-    )
-    parser.add_argument(
-        "--wav",
-        metavar="PATH",
-        help="Also save the live capture to a WAV file, for a later --replay",
     )
 
     subparsers = parser.add_subparsers(dest="command")
@@ -66,7 +67,18 @@ def parse_args(argv: list[str] | None = None) -> Args:
         subcommand=True,
     )
 
+    record = subparsers.add_parser(
+        "record",
+        help="Ask the running process to save the audio to a WAV beside its "
+        "journal, wait until it is saved, then print its path",
+    )
+    record.add_argument("seconds", type=float, help="How long to record")
+    _add_shared_arguments(record, subcommand=True)
+
     namespace = parser.parse_args(argv)
+    if namespace.command == "record":
+        _reject_run_flags(parser, namespace)
+        return Record(namespace.seconds, config_path=namespace.config)
     if namespace.command is not None:
         _reject_run_flags(parser, namespace)
         return Command(
@@ -80,8 +92,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
 
 
 @dataclass(frozen=True)
-class LiveRun:
-    wav_path: str | None = None
+class LiveRun: ...
 
 
 @dataclass(frozen=True)
@@ -118,7 +129,6 @@ def _reject_run_flags(
         for flag, value in (
             ("--replay", namespace.replay),
             ("--loop", namespace.loop),
-            ("--wav", namespace.wav),
         )
         if value
     ]
@@ -132,7 +142,5 @@ def _run_source(
     if namespace.replay is None:
         if namespace.loop:
             parser.error("--loop only applies to --replay, not live capture")
-        return LiveRun(wav_path=namespace.wav)
-    if namespace.wav:
-        parser.error("--wav only applies to live capture, not --replay")
+        return LiveRun()
     return ReplayRun(namespace.replay, loop=namespace.loop)

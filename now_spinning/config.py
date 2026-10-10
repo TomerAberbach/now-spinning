@@ -201,6 +201,8 @@ class Config(BaseModel):
     cache_dir: Path = Path("cache")
     """Where every cache is kept: the releases, the observed durations, the works and
     the places."""
+    control_socket: Path = Path("control.sock")
+    """Where a running process takes `now-spinning record`'s requests."""
     audio: AudioConfig = AudioConfig()
     identify: IdentifyConfig = IdentifyConfig()
     discogs: DiscogsConfig = DiscogsConfig()

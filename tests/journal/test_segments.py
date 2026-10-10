@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from now_spinning import journal
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import Config
 from now_spinning.journal import entries
+from now_spinning.journal.reader import of_kind
 from now_spinning.journal.segments import prune, slug
 
 
@@ -333,6 +335,106 @@ def test_prune_ignores_a_missing_directory(tmp_path: Path) -> None:
     prune(tmp_path / "absent", keep=2)
 
 
+def test_prune_deletes_the_recordings_of_the_journals_it_deletes(
+    tmp_path: Path,
+) -> None:
+    for name in ("20260101-000000", "20260102-000000", "20260103-000000"):
+        (tmp_path / f"{name}.jsonl").write_text("{}\n")
+        (tmp_path / f"{name}.wav").write_bytes(b"")
+    (tmp_path / "20260101-000000.2.wav").write_bytes(b"")
+
+    prune(tmp_path, keep=2)
+
+    assert sorted(p.name for p in tmp_path.glob("*.wav")) == [
+        "20260102-000000.wav",
+        "20260103-000000.wav",
+    ]
+
+
+def test_a_recording_is_named_after_the_open_journal(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+
+    with opened_recording() as recording:
+        assert recording.path == tmp_path / "20260728-210000.wav"
+        assert recording.path.exists()
+
+
+def test_a_recording_is_renamed_with_its_journal(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+
+    with opened_recording() as recording:
+        plays(MARBLED, "A1")
+
+        assert recording.path.name == "20260728-210000-abhi-the-nomad-marbled.wav"
+        assert recording.path.exists()
+
+
+def test_a_recording_follows_its_journal_into_a_new_file(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
+
+    with opened_recording() as recording:
+        plays(UNTOLD, "A1")
+
+        assert recording.path.name == "20260728-210200-sault-untold.wav"
+        assert recording.path.exists()
+
+
+def test_a_closed_recording_is_still_renamed_with_its_journal(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+    with opened_recording() as recording:
+        pass
+
+    plays(MARBLED, "A1")
+
+    assert recording.path.name == "20260728-210000-abhi-the-nomad-marbled.wav"
+    assert recording.path.exists()
+
+
+def test_a_closed_recording_stays_with_its_journal_on_a_split(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
+    with opened_recording() as recording:
+        pass
+
+    plays(UNTOLD, "A1")
+
+    assert recording.path.name == "20260728-210000-abhi-the-nomad-marbled.wav"
+
+
+def test_a_split_records_where_the_moved_recording_began(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
+
+    with opened_recording() as recording:
+        recording.first_block()
+        plays(UNTOLD, "A1")
+    journal.close()
+
+    (continued,) = of_kind(
+        tmp_path / "20260728-210200-sault-untold.jsonl", "wav.continued"
+    )
+    assert continued["first_block_t"] == recording.first_block_t
+
+
+def test_a_second_recording_in_one_journal_is_numbered(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+    with opened_recording():
+        pass
+
+    with opened_recording() as second:
+        assert second.path.name == "20260728-210000.2.wav"
+
+
+def test_no_recording_is_opened_while_no_journal_files_are_written() -> None:
+    journal.configure()
+
+    assert journal.open_recording() is None
+
+
 def test_a_slug_is_the_artist_and_title(tmp_path: Path) -> None:
     assert slug("Abhi the Nomad Marbled") == "abhi-the-nomad-marbled"
     assert slug("Sault Untold") == "sault-untold"
@@ -433,6 +535,14 @@ class _MinuteClock:
 
     def monotonic(self) -> float:
         return self._minutes * 60.0
+
+
+@contextmanager
+def opened_recording() -> Generator[journal.Recording]:
+    recording = journal.open_recording()
+    assert recording is not None
+    with closing(recording):
+        yield recording
 
 
 def journal_names(directory: Path) -> list[str]:

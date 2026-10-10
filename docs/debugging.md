@@ -12,7 +12,7 @@ flowchart TD
     Q --> A[How the audio was measured]
     D --> J["scripts/journal"]
     M --> R["scripts/rematch.py and scripts/discogs"]
-    A --> W["--wav, then --replay"]
+    A --> W["record, then --replay"]
 ```
 
 The journal records every decision and reconstructs everything but the audio. A
@@ -130,21 +130,33 @@ token is `DISCOGS_TOKEN`, read from the first of these that has it:
 ## Replaying the audio
 
 A question about how levels were measured, or about what the identifier was
-given, requires the audio. Record the audio of the next process to a WAV while
-running live:
+given, requires the audio. Ask the running service for a recording, and copy it
+and its journal to your computer when it is saved:
 
 ```bash
-now-spinning -v --wav session.wav
+scripts/record-on-pi 600                 # ten minutes, into recordings/
 ```
 
-`--wav` applies to a live audio source alone, and the recording is opt-in
-because a 20-minute side is about 210 MB. Copy it to your computer, then replay
-it through the whole pipeline with no hardware:
+Nothing restarts, so the record playing carries on being tracked. Recording is
+opt-in because a 20-minute side is about 210 MB, and one recording lasts up to
+an hour. On the Pi itself, `now-spinning record 600` asks for one and prints the
+WAV's path once it is saved.
+
+A recording is a companion of the journal. It is saved beside the journal open
+when it starts, under the same name with `.wav` in place of `.jsonl`, and
+renamed whenever that journal is renamed. While it runs it also follows the
+process into a new journal, so a recording that began while idle and ran into a
+different record is named after that record, and its new journal records where
+its first sample falls. A second recording in one journal adds a number, as in
+`<journal>.2.wav`, and pruning a journal deletes its recordings. With
+`[journal] enabled` off, recording is refused, as is a second recording while
+one runs.
+
+Replay a recording through the whole pipeline with no hardware:
 
 ```bash
-scp pi@now-spinning.local:now-spinning/session.wav .
-now-spinning -v --replay session.wav
-now-spinning -v --replay session.wav --loop   # start again when the file ends
+now-spinning -v --replay recordings/<journal>.wav
+now-spinning -v --replay recordings/<journal>.wav --loop   # start again when the file ends
 ```
 
 A replay is a process like any other. It requires a config directory, reads the
@@ -153,9 +165,24 @@ own. With `-v` the terminal shows a level and floor line every second, which is
 what to compare against the `[turntable]` bounds when transitions fire at the
 wrong time.
 
-The WAV's first sample is not `t=0` on the journal's time base, because the
-recorder starts before the analysis loop. The `wav.first_block` entry records
-the offset, so align on it when cutting audio out at an entry's `t`.
+To replay with the Pi's secrets and collection and no install of your own,
+replay on the Pi:
+
+```bash
+scripts/replay-on-pi recordings/<journal>.wav
+```
+
+It replays in a directory of its own beside the live install, with the live
+config's sinks turned off, Discogs fetching off and copies of the live caches,
+so the service carries on undisturbed. It runs as long as the recording, spends
+real identify attempts, and ends by printing the journals it wrote, for
+`scripts/journal` to read. Each run empties the replay's journals directory
+first, and stopping the script stops the replay. It runs the code on the Pi, so
+deploy a change before replaying it.
+
+The WAV's first sample is not `t=0` on the journal's time base, because a
+recording starts partway through the process. The `wav.first_block` entry
+records the offset, so align on it when cutting audio out at an entry's `t`.
 
 ## Examples
 
@@ -237,8 +264,15 @@ The truth entries are specified in [examples/readme.md](../examples/readme.md).
 - `scripts/export_example.py` and `now_spinning/example/export.py` derive an
   example. `example/__init__.py` holds the `truth.*` kinds and `Anchor`, and
   `example/replay.py` runs the pipeline over one.
-- `now_spinning/args.py` parses `--replay`, `--loop`, `--wav`, `-v` and `-c`.
+- `now_spinning/args.py` parses `--replay`, `--loop`, `-v`, `-c` and `record`.
+- `scripts/record-on-pi` sends `record` over SSH and copies the files back.
+  `now_spinning/control.py` takes the request on the `control_socket` setting's
+  Unix socket, `audio/recorder.py` starts and stops the recording, and
+  `journal/segments.py`'s `Recording` names it after the open journal.
 - `tests/test_examples.py` replays every example, and
   `tests/notify/eink/test_eink_snapshots.py` writes and compares the goldens.
+- `scripts/replay-on-pi` builds the replay's install on the Pi, and
+  `scripts/pi-env` holds where.
 - `.claude/skills/audit-journal` and `export-example` are the journal workflows,
-  as Claude Code skills.
+  and `audit-recording` compares a replay with the journal it was recorded
+  beside, as Claude Code skills.

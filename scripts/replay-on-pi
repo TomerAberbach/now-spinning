@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Replay a recording on the Pi through the whole pipeline, with real identifier
+# calls. The replay's log comes first, then the paths of the journals it wrote,
+# one per line.
+#
+# Usage:
+#   scripts/replay-on-pi <wav>                   a local file, or one on the Pi
+#   scripts/replay-on-pi <wav> --host user@host
+#
+# A <wav> that is not a local file is a path on the Pi, or a name in its
+# journals directory. The replay runs as long as the recording does, and every
+# identify attempt it makes counts against the identifier's quota. Stopping this
+# script stops the replay.
+#
+# The replay is an install of its own beside the live one. Its config is the
+# live config with the webhook, the panel, the history, suggestions and facts
+# turned off, the journal on, and the Discogs cache treated as never stale, so
+# the replay fetches nothing. Its caches are a fresh copy of the live ones, and
+# the live .env is linked in. So it reads the secrets and the collection the
+# service uses, and writes nothing the service reads. MusicBrainz stays on,
+# because the works it learned change matching. A title neither process has
+# learned is asked for by both, each at its own pace.
+#
+# Each run starts with an empty journals directory, so copy out any journal of
+# an earlier replay to keep it. It runs the code installed on the Pi, which is
+# the code scripts/deploy-to-pi last put there.
+set -euo pipefail
+
+source "$(dirname "$0")/pi-env"
+
+host="$pi_host"
+wav=""
+
+while (($#)); do
+  case "$1" in
+    --host)
+      host="$2"
+      shift 2
+      ;;
+    *)
+      wav="$1"
+      shift
+      ;;
+  esac
+done
+
+if [[ -z $wav ]]; then
+  echo "Usage: scripts/replay-on-pi <wav> [--host user@host]" >&2
+  exit 2
+fi
+
+# shellcheck disable=SC2029  # every expansion below is ours
+ssh "$host" "mkdir -p $pi_replay"
+if [[ -f $wav ]]; then
+  # One name for every copy, so each run replaces the last one's.
+  remote_wav="$pi_replay/recording.wav"
+  scp -q "$wav" "$host:$remote_wav"
+else
+  case "$wav" in
+    /* | ~*) remote_wav="$wav" ;;
+    *) remote_wav="$pi_journals/$wav" ;;
+  esac
+fi
+
+remote="$(cat <<'REMOTE'
+set -euo pipefail
+# Lines end in a bare newline, as they would on a pipe.
+stty -onlcr 2>/dev/null || true
+live="${live/#\~/$HOME}"
+replay="${replay/#\~/$HOME}"
+python="${python/#\~/$HOME}"
+wav="${wav/#\~/$HOME}"
+[ -f "$wav" ] || { echo "No recording at $wav" >&2; exit 1; }
+
+ln -sf "$live/.env" "$replay/.env"
+dirs="$("$python" - "$live/config.toml" "$replay/config.toml" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from now_spinning.config import load_config
+
+OVERRIDES = {
+    "webhook": {"enabled": "false"},
+    "eink": {"enabled": "false"},
+    "history": {"enabled": "false"},
+    "recommend": {"enabled": "false"},
+    "facts": {"enabled": "false"},
+    "journal": {"enabled": "true"},
+    "discogs": {"cache_ttl_hours": "1e9", "min_additions_interval_s": "1e9"},
+}
+
+live, replay = Path(sys.argv[1]), Path(sys.argv[2])
+lines: list[str] = []
+headers: dict[str, int] = {}
+missing = {section: set(keys) for section, keys in OVERRIDES.items()}
+section = ""
+for line in live.read_text().splitlines():
+    if header := re.match(r"\s*\[([^\]]+)\]", line):
+        section = header.group(1).strip()
+        headers[section] = len(lines)
+    elif (key := re.match(r"\s*(\w+)\s*=", line)) and key.group(1) in OVERRIDES.get(
+        section, {}
+    ):
+        line = f"{key.group(1)} = {OVERRIDES[section][key.group(1)]}"
+        missing[section].discard(key.group(1))
+    lines.append(line)
+for section in sorted(missing, key=lambda name: -headers.get(name, -1)):
+    added = [f"{key} = {OVERRIDES[section][key]}" for key in sorted(missing[section])]
+    if section in headers:
+        lines[headers[section] + 1 : headers[section] + 1] = added
+    elif added:
+        lines += ["", f"[{section}]", *added]
+replay.write_text("\n".join(lines) + "\n")
+
+config = load_config(replay)
+on = [name for name in ("webhook", "eink", "history", "recommend", "facts")
+      if getattr(config, name).enabled]
+if on or not config.journal.enabled:
+    sys.exit(f"The replay config left {on or 'the journal off'}")
+sections = [value for value in vars(config).values() if isinstance(value, BaseModel)]
+paths = [
+    value
+    for model in (config, *sections)
+    for value in vars(model).values()
+    if isinstance(value, Path)
+]
+outside = [str(path) for path in paths if not path.is_relative_to(replay.parent)]
+if outside:
+    sys.exit(f"The live config names paths outside the replay: {outside}")
+print(load_config(live).cache_dir)
+print(config.cache_dir)
+print(config.journal.dir)
+PY
+)"
+{ read -r live_cache; read -r replay_cache; read -r replay_journals; } <<<"$dirs"
+
+rm -rf "$replay_cache" "$replay_journals"
+cp -r "$live_cache" "$replay_cache"
+
+# The replay runs in a session of its own, so the hangup below reaches this
+# shell alone: the service reads a hangup as a request to fetch the collection.
+setsid "$python" -m now_spinning -c "$replay/config.toml" --replay "$wav" &
+replaying=$!
+trap 'kill "$replaying" 2>/dev/null' HUP INT TERM
+status=0
+wait "$replaying" || status=$?
+[ "$status" -eq 0 ] || exit "$status"
+find "$replay_journals" -name '*.jsonl' | sort
+REMOTE
+)"
+
+# The paths are quoted for the Pi's shell and keep their ~, which the setup
+# expands there. The setup goes over encoded as an argument, because the
+# terminal would echo it from stdin. The terminal is what stops the replay:
+# closing the connection, even a channel of a shared one, hangs it up, and the
+# hangup reaches the setup's shell. ssh runs as a child, so stopping this script
+# closes the connection.
+# shellcheck disable=SC2029
+encoded="$(base64 <<<"$remote" | tr -d '\n')"
+ssh -tt -q -o ServerAliveInterval=30 "$host" \
+  "live=$(printf %q "$pi_install") replay=$(printf %q "$pi_replay") \
+  python=$(printf %q "$pi_python") wav=$(printf %q "$remote_wav") \
+  bash -c \"\$(echo $encoded | base64 -d)\"" &
+connection=$!
+trap 'kill "$connection" 2>/dev/null; exit 130' INT TERM HUP
+wait "$connection"

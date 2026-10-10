@@ -8,13 +8,17 @@ import pytest
 
 from now_spinning.audio import Pcm
 from now_spinning.audio.wav import WavAudioSource, WavWriter
+from now_spinning.journal import Recording
+from now_spinning.journal.writer import JournalFile
 from tests import fakes
 
 
 async def test_records_blocks_to_wav(tmp_path: Path) -> None:
     path = tmp_path / "session.wav"
     blocks = [np.full((100, 2), fill_value=i, dtype=np.int16) for i in (1, -2, 3000)]
-    async with WavWriter(path, sample_rate=44100, channels=2) as wav_writer:
+    async with WavWriter(
+        recording_at(path), sample_rate=44100, channels=2
+    ) as wav_writer:
         for block in blocks:
             wav_writer.on_block(block)
 
@@ -31,7 +35,9 @@ async def test_records_blocks_to_wav(tmp_path: Path) -> None:
 
 async def test_mono_blocks_reshaped(tmp_path: Path) -> None:
     path = tmp_path / "mono.wav"
-    async with WavWriter(path, sample_rate=8000, channels=1) as wav_writer:
+    async with WavWriter(
+        recording_at(path), sample_rate=8000, channels=1
+    ) as wav_writer:
         wav_writer.on_block(np.arange(50, dtype=np.int16))
 
     with wave.open(str(path), "rb") as wav:
@@ -41,7 +47,7 @@ async def test_mono_blocks_reshaped(tmp_path: Path) -> None:
 
 async def test_exit_drains_queued_blocks(tmp_path: Path) -> None:
     path = tmp_path / "drain.wav"
-    wav_writer = WavWriter(path, sample_rate=8000, channels=1)
+    wav_writer = WavWriter(recording_at(path), sample_rate=8000, channels=1)
     wav_writer.on_block(np.ones(10, dtype=np.int16))
     wav_writer.on_block(np.ones(10, dtype=np.int16))
     async with wav_writer:
@@ -54,37 +60,56 @@ async def test_exit_drains_queued_blocks(tmp_path: Path) -> None:
 async def test_a_worker_that_fails_is_journaled(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    path = tmp_path / "no-such-dir" / "unwritable.wav"
-    wav_writer = WavWriter(path, sample_rate=8000, channels=1)
+    wav_writer = WavWriter(unwritable(tmp_path), sample_rate=8000, channels=1)
 
     with caplog.at_level(logging.ERROR, logger="now_spinning"):
         async with wav_writer:
             wav_writer.on_block(np.ones(10, dtype=np.int16))
 
-    assert not path.exists()
     (message,) = caplog.messages
     assert message.startswith("Recording failed")
     assert "unwritable.wav" in message
+    assert wav_writer.failure is not None
 
 
 async def test_a_failure_while_recording_is_journaled_before_exit(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    path = tmp_path / "no-such-dir" / "unwritable.wav"
-
     with caplog.at_level(logging.ERROR, logger="now_spinning"):
-        async with WavWriter(path, sample_rate=8000, channels=1):
+        async with WavWriter(
+            unwritable(tmp_path), sample_rate=8000, channels=1
+        ) as wav_writer:
+            wav_writer.on_block(np.ones(10, dtype=np.int16))
             await logged(caplog, "Recording failed")
             (message,) = caplog.messages
 
     assert message.startswith("Recording failed")
 
 
+async def test_a_thread_that_fails_ends_before_exit(tmp_path: Path) -> None:
+    async with WavWriter(
+        unwritable(tmp_path), sample_rate=8000, channels=1
+    ) as wav_writer:
+        wav_writer.on_block(np.ones(10, dtype=np.int16))
+
+        await asyncio.wait_for(wav_writer.ended(), timeout=1)
+
+        assert wav_writer.failure is not None
+
+
+def unwritable(tmp_path: Path) -> Recording:
+    path = tmp_path / "unwritable.wav"
+    path.touch()
+    return Recording(path, path.open("rb"), JournalFile())
+
+
 async def test_blocks_dropped_while_the_disk_falls_behind_are_written_as_zeros(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     path = tmp_path / "behind.wav"
-    wav_writer = WavWriter(path, sample_rate=10, channels=1, max_queued_blocks=1)
+    wav_writer = WavWriter(
+        recording_at(path), sample_rate=10, channels=1, max_queued_blocks=1
+    )
     wav_writer.on_block(np.full(10, 1, dtype=np.int16))
     wav_writer.on_block(np.full(10, 2, dtype=np.int16))
 
@@ -158,6 +183,10 @@ async def test_a_looped_replay_reads_back_from_the_playhead(
         clock.now = played_s
 
         assert source.read_latest(frames).ravel().tolist() == latest
+
+
+def recording_at(path: Path) -> Recording:
+    return Recording(path, path.open("xb"), JournalFile())
 
 
 def counting_wav(tmp_path: Path) -> Path:

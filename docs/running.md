@@ -59,7 +59,8 @@ webhook enabled without a URL it refuses to start rather than misbehaving.
 ## The command line
 
 ```
-now-spinning [-c PATH] [-v] [--replay PATH [--loop] | --wav PATH]
+now-spinning [-c PATH] [-v] [--replay PATH [--loop]]
+now-spinning [-c PATH] [-v] record SECONDS
 now-spinning [-c PATH] [-v] init
 now-spinning [-c PATH] [-v] service-unit
 now-spinning [-c PATH] [-v] durations-report
@@ -68,16 +69,16 @@ now-spinning [-c PATH] [-v] durations-report
 The default mode is a run: a process over a live or replayed audio source. The
 subcommands do one thing and exit.
 
-| Flag or command       | What it does                                                                                                                                    |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-c`, `--config PATH` | The config file. Defaults to `config.toml` in the working directory                                                                             |
-| `-v`, `--verbose`     | Show debug-level journal entries on the terminal, including the level trace. The files are unaffected                                           |
-| `--replay PATH`       | Replay a recorded [WAV](https://en.wikipedia.org/wiki/WAV) through the full pipeline instead of reading the audio device                        |
-| `--loop`              | Repeat the replayed WAV. Only with `--replay`                                                                                                   |
-| `--wav PATH`          | Save the audio device's blocks to a 16-bit WAV, for a later `--replay`. Only with a device source                                               |
-| `init`                | Write a starting `config.toml` and `.env` beside it, then print the command that runs the install                                               |
-| `service-unit`        | Print a [systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install, filled in from where it is run. Fails when the config is missing |
-| `durations-report`    | Print the observed track durations that are missing from or contradict Discogs. See [durations.md](durations.md)                                |
+| Flag or command       | What it does                                                                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c`, `--config PATH` | The config file. Defaults to `config.toml` in the working directory                                                                                           |
+| `-v`, `--verbose`     | Show debug-level journal entries on the terminal, including the level trace. The files are unaffected                                                         |
+| `--replay PATH`       | Replay a recorded [WAV](https://en.wikipedia.org/wiki/WAV) through the full pipeline instead of reading the audio device                                      |
+| `--loop`              | Repeat the replayed WAV. Only with `--replay`                                                                                                                 |
+| `record SECONDS`      | Ask the running process to record its audio to a 16-bit WAV beside its journal, wait until it is saved, then print its path. See [debugging.md](debugging.md) |
+| `init`                | Write a starting `config.toml` and `.env` beside it, then print the command that runs the install                                                             |
+| `service-unit`        | Print a [systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install, filled in from where it is run. Fails when the config is missing               |
+| `durations-report`    | Print the observed track durations that are missing from or contradict Discogs. See [durations.md](durations.md)                                              |
 
 `-c` and `-v` may come before or after a subcommand. A run flag given with a
 subcommand is an error.
@@ -151,6 +152,8 @@ output with `journalctl -u now-spinning -f`. Every line it shows is a
 - `now_spinning/__main__.py`: the entry point, the signal handlers, and the
   order things are built and torn down in
 - `now_spinning/args.py`: the command line
+- `now_spinning/control.py`: the socket `record` reaches the running process
+  through
 - `now_spinning/config.py`: the sections, their defaults and validators, and the
   rooting of relative paths at the config directory
 - `now_spinning/install.py`: `init` and `service-unit`
@@ -160,6 +163,7 @@ output with `journalctl -u now-spinning -f`. Every line it shows is a
 - `now_spinning/process.py`: the loop and the stop request
 - `now_spinning/audio/device.py` and `now_spinning/audio/wav.py`: the live and
   replayed sources, and the stall that exits with 1
+- `now_spinning/audio/recorder.py`: the recording `record` asks for
 - `now_spinning/templates/`: `config.toml`, `env` and `now-spinning.service`
 - `tests/test_args.py`, `tests/test_config.py`, `tests/test_install.py`,
   `tests/test_main.py`, `tests/test_service.py`

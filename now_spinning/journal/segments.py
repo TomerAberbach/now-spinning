@@ -6,10 +6,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from ..clock import utc_now
 from . import entries
+from .entries import Elapsed
 from .writer import JournalFile
 
 
@@ -42,35 +43,32 @@ class JournalSegmenter:
         self,
         journal: JournalFile,
         directory: Path,
+        at: datetime,
         *,
         keep: int,
         version: str,
         config: dict[str, Any],
-        wav: str | None = None,
         wall_clock: Callable[[], datetime] = utc_now,
         monotonic: Callable[[], float] = time.monotonic,
     ):
-        """``monotonic`` times how long a file has been open, in real seconds
-        whatever time base the journal stamps entries on."""
+        """Opens the first file, stamped ``at``. ``monotonic`` times how long a
+        file has been open, in real seconds whatever time base the journal
+        stamps entries on."""
         self._journal = journal
         self._directory = directory
         self._keep = keep
         self._version = version
         self._config = config
-        self._wav = wav
         self._wall_clock = wall_clock
         self._monotonic = monotonic
         self._holding: _Holding = _Empty()
         self._held: _Held | None = None
-        self._current: Path | None = None
-        self._opened_at = monotonic()
         self._played_until: float | None = None
-
-    def start(self, at: datetime) -> None:
-        self._make_room()
+        self._recordings: list[Recording] = []
+        self._make_room(open_path=None)
         self._current = self._path(at)
         self._journal.rotate(self._current, first_entry=self._header(at))
-        self._opened_at = self._monotonic()
+        self._opened_at = monotonic()
 
     def playback_began(self) -> None:
         if self._held is not None:
@@ -100,7 +98,7 @@ class JournalSegmenter:
         self._holding = _Identified(
             named_release.release_id, named_release.side, named_release.track_index
         )
-        if self._current is not None and not named(self._current):
+        if not named(self._current):
             self._name_for(named_release)
 
     def _verdict(self, held: _Held, named_release: NamedRelease) -> _Placement:
@@ -123,14 +121,13 @@ class JournalSegmenter:
         """Stamps the name afresh, from now less the real seconds since the
         file opened: a Pi boots on the clock it last saved, and the stamp taken at
         boot can be days stale by the time the network sets the clock."""
-        if self._current is None:
-            return
         stamp = self._wall_clock() - timedelta(
             seconds=self._monotonic() - self._opened_at
         )
         self._current = self._path(stamp, named_release)
         self._journal.rename(self._current)
         self._journal.write(entries.JournalNamed(path=self._current.name))
+        self._rename_recordings()
 
     def unidentified(self) -> None:
         if self._held is None:
@@ -152,23 +149,63 @@ class JournalSegmenter:
             self._journal.write(entries.JournalContinued(reason="false_start"))
 
     def _split(self, named_release: NamedRelease | None = None, *, reason: str) -> None:
-        self._make_room()
+        self._make_room(open_path=self._current)
         at = self._wall_clock()
         path = self._path(at, named_release)
         previous_path, self._current = self._current, path
         self._journal.rotate(
             path,
             last_entry=entries.JournalSplit(path=path.name, reason=reason),
-            first_entry=self._header(
-                at, previous=previous_path.name if previous_path else None
-            ),
+            first_entry=self._header(at, previous=previous_path.name),
         )
         self._opened_at = self._monotonic()
         self._holding = _Unnamed() if named_release is None else _Empty()
+        self._move_open_recordings()
 
-    def _make_room(self) -> None:
+    def open_recording(self) -> Recording:
+        path = self._free_recording_path()
+        recording = Recording(path, path.open("xb"), self._journal)
+        self._recordings.append(recording)
+        return recording
+
+    def _move_open_recordings(self) -> None:
+        """A recording still being written follows the process into the new
+        file, which records where its first block fell. One already closed stays
+        with the file it was made in."""
+        self._recordings = [
+            recording for recording in self._recordings if not recording.closed
+        ]
+        self._rename_recordings()
+        for recording in self._recordings:
+            # A first block not yet written is journaled in the new file itself.
+            if (first_block_t := recording.first_block_t) is not None:
+                self._journal.write(
+                    entries.WavContinued(
+                        path=str(recording.path), first_block_t=first_block_t
+                    )
+                )
+
+    def _rename_recordings(self) -> None:
+        for recording in self._recordings:
+            try:
+                recording.rename(self._free_recording_path(recording))
+            except OSError:
+                pass
+
+    def _free_recording_path(self, recording: Recording | None = None) -> Path:
+        """``<journal stem>.wav``, or ``<journal stem>.<n>.wav`` once that is
+        taken. ``recording`` may keep the path it already has."""
+        number = 1
+        while True:
+            suffix = ".wav" if number == 1 else f".{number}.wav"
+            path = self._current.with_name(f"{self._current.stem}{suffix}")
+            if (recording is not None and path == recording.path) or not path.exists():
+                return path
+            number += 1
+
+    def _make_room(self, *, open_path: Path | None) -> None:
         # One of the kept slots is for the file about to open.
-        prune(self._directory, self._keep - 1, open_path=self._current)
+        prune(self._directory, self._keep - 1, open_path=open_path)
 
     def _path(self, at: datetime, named_release: NamedRelease | None = None) -> Path:
         stem = at.strftime(_STAMP)
@@ -181,9 +218,45 @@ class JournalSegmenter:
             version=self._version,
             started_at=at.isoformat(),
             config=self._config,
-            wav=self._wav,
             previous=previous,
         )
+
+
+class Recording:
+    """An audio file named after a journal file and renamed along with it.
+    Until it is closed, a split moves it into the new journal file. Whoever
+    writes the file closes it."""
+
+    def __init__(self, path: Path, file: BinaryIO, journal: JournalFile):
+        self.file = file
+        self.first_block_t: Elapsed | None = None
+        self._path = path
+        self._journal = journal
+        self._closed = False
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        self.file.close()
+        self._closed = True
+
+    def first_block(self) -> None:
+        """Writes ``wav.first_block``, and keeps its ``t`` for any file a split
+        moves the recording into. The ``t`` is kept first, so a split that reads
+        none finds the entry in its own file."""
+        self.first_block_t = Elapsed(round(self._journal.now(), 3))
+        self._journal.write(entries.WavFirstBlock(path=str(self._path)))
+
+    def rename(self, path: Path) -> None:
+        if path != self._path:
+            self._path.rename(path)
+            self._path = path
 
 
 _SAME_PLAY_S = 3600.0
@@ -260,27 +333,40 @@ _SLUG_MAX = 48
 
 
 def prune(directory: Path, keep: int, *, open_path: Path | None = None) -> None:
-    """Delete the oldest journals past ``keep``, unnamed ones first. The open
-    file counts toward ``keep`` but is never deleted: an unlinked file still
-    takes the entries written to it, and the next header would name a file
-    that is gone."""
+    """Delete the oldest journals past ``keep``, unnamed ones first, and the
+    recordings named after them. The open file counts toward ``keep`` but is
+    never deleted: an unlinked file still takes the entries written to it, and
+    the next header would name a file that is gone."""
     if not directory.is_dir():
         return
+    paths = list(directory.iterdir())
     journal_paths = sorted(
-        path for path in directory.glob("*.jsonl") if path != open_path
+        path for path in paths if path.suffix == ".jsonl" and path != open_path
     )
     if open_path is not None and open_path.exists():
         keep -= 1
     excess = len(journal_paths) - keep
     if excess <= 0:
         return
+    recordings = _recordings_by_stem(paths)
     for stale_path in sorted(journal_paths, key=lambda path: (named(path), path.name))[
         :excess
     ]:
-        try:
-            stale_path.unlink()
-        except OSError:
-            pass
+        for path in (stale_path, *recordings.get(stale_path.stem, [])):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
+def _recordings_by_stem(paths: list[Path]) -> dict[str, list[Path]]:
+    """``<stem>.wav`` and ``<stem>.<n>.wav`` under their journal's stem, which
+    holds no dot."""
+    by_stem: dict[str, list[Path]] = {}
+    for path in paths:
+        if path.suffix == ".wav":
+            by_stem.setdefault(path.name.split(".", 1)[0], []).append(path)
+    return by_stem
 
 
 def named(path: Path) -> bool:

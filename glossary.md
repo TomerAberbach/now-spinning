@@ -28,6 +28,7 @@ the "Avoid" column is banned for that concept everywhere.
 | **Silence**        | Quiet sustained past a debounce: the state, and the stretch it lasts                                       | Quiet (for a stretch)        |
 | **True silence**   | Silence with no surface noise: the needle lifted or the platter still                                      | Dead air                     |
 | **Clip**           | The PCM excerpt sent for identification                                                                    | Sample, snippet              |
+| **Recording**      | A WAV of the device's blocks for as long as asked, named after its journal, for a later replay             | Capture, dump                |
 
 ## Turntable
 
