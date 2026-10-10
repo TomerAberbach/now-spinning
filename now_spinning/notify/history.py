@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -22,7 +21,7 @@ from ..playback import (
     TrackIdentified,
     TrackStarted,
 )
-from .sinks import STOP_DEADLINE_S, EventSink
+from .sinks import STOP_DEADLINE_S, QueuedSink
 
 
 @dataclass(frozen=True)
@@ -44,45 +43,30 @@ class Replace:
 Write = AppendListen | AppendPlayback | Replace
 
 
-class HistorySink(EventSink):
-    """``wall_clock`` stamps the shutdown, the one moment the sink writes
-    down that no event carries: the track and the side still playing end
-    when the process stops, and the last event's instant is minutes stale by
-    then."""
+class HistorySink(QueuedSink[Write]):
+    """``wall_clock`` stamps the shutdown, which no event carries: the track
+    and the side still playing end when the process stops, and the last
+    event's instant is minutes stale by then."""
 
     def __init__(
         self, config: HistoryConfig, *, wall_clock: Callable[[], datetime] = utc_now
     ):
+        super().__init__(work="history.write")
         self._dir = config.dir
         self._ledger = HistoryLedger()
         self._wall_clock = wall_clock
-        self._queue: asyncio.Queue[Write] = asyncio.Queue()
-        self._worker: asyncio.Task[None] | None = None
 
-    async def start(self) -> None:
-        if self._worker is None:
-            self._worker = asyncio.create_task(self._run(), name="history-writer")
-
-    async def _run(self) -> None:
-        while True:
-            write = await self._queue.get()
-            try:
-                await self._apply(write)
-            except Exception as error:
-                journal.write(
-                    entries.HistoryWriteFailed.of(error, write=type(write).__name__)
-                )
-            finally:
-                self._queue.task_done()
-
-    async def _apply(self, write: Write) -> None:
-        match write:
+    async def _process(self, item: Write) -> None:
+        match item:
             case AppendListen(listen=listen):
                 await self._append(listen)
             case AppendPlayback(playback=playback):
                 await thread.to_thread(playbacks.write, self._dir, playback)
             case Replace(old_listen=old_listen, new_listen=new_listen):
                 await self._replace(old_listen, new_listen)
+
+    def _failed(self, item: Write, error: Exception) -> None:
+        journal.write(entries.HistoryWriteFailed.of(error, write=type(item).__name__))
 
     async def _append(self, listen: Listen) -> None:
         path = await thread.to_thread(listens.write, self._dir, listen)
@@ -103,25 +87,17 @@ class HistorySink(EventSink):
         )
 
     async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
-        self._enqueue(self._ledger.close(self._wall_clock()))
-        worker, self._worker = self._worker, None
-        if worker is None:
-            return
-        try:
-            await asyncio.wait_for(self._queue.join(), deadline_s)
-        except TimeoutError:
-            pass
-        worker.cancel()
-        await asyncio.gather(worker, return_exceptions=True)
+        self._enqueue_all(self._ledger.close(self._wall_clock()))
+        await super().stop(deadline_s=deadline_s)
 
     async def handle(self, event: PlaybackEvent) -> None:
         # The ledger settles in memory. The fsync each line takes waits on
         # the SD card, and that is the worker's wait rather than the loop's.
-        self._enqueue(self._ledger.apply(event))
+        self._enqueue_all(self._ledger.apply(event))
 
-    def _enqueue(self, writes: list[Write]) -> None:
+    def _enqueue_all(self, writes: list[Write]) -> None:
         for write in writes:
-            self._queue.put_nowait(write)
+            self._enqueue(write)
 
 
 @dataclass(frozen=True)

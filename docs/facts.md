@@ -198,7 +198,8 @@ release credits the plant, the plant's Discogs page contains a street address,
 and that address is turned into a point through
 [Nominatim](https://nominatim.org). The point is kept in the cache directory. A
 pressing plant does not move, so a company is looked up once in the life of an
-install.
+install. One ending spends twenty seconds at most looking companies up, and a
+company left unasked is looked up at the next ending.
 
 ```mermaid
 flowchart TD
@@ -259,5 +260,5 @@ another collection cache, or another history directory.
   `ToldFacts`, what the ranking reads back.
 - `now_spinning/config.py`: `FactsConfig`.
 - Journal entry kinds: `facts.told`, `facts.nothing`, `facts.place_unresolved`,
-  `facts.place_lookup_failed`.
+  `facts.place_lookup_failed`, and `work.timed_out` with `work` set to `places`.
 - Tests: `tests/facts/`, `tests/notify/test_fact_finder.py`.

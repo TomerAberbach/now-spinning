@@ -1,12 +1,18 @@
 import json
+import time
+from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import RecommendConfig
 from now_spinning.history import read
+from now_spinning.journal.reader import of_kind
 from now_spinning.notify.recommender import HistoryRecommender
 from now_spinning.playback import ReleaseInfo, SuggestedRelease
 
@@ -100,6 +106,27 @@ async def test_a_record_suggested_and_declined_is_not_suggested_again(
     assert first_suggested_release is not None and second_suggested_release is not None
     assert first_suggested_release.release.discogs_id == MORE_JAZZ.discogs_id
     assert second_suggested_release.release.discogs_id == ROCK.discogs_id
+
+
+async def test_the_journal_names_the_day_last_played_on_the_listeners_clock(
+    tmp_path: Path, journal_file: Path, los_angeles: None
+) -> None:
+    came_home_late = replace(MORE_JAZZ, date_added="2026-08-08T03:00:00Z")
+    recommender = a_recommender(tmp_path, JAZZ, came_home_late)
+
+    await recommender.suggest(JAZZ.discogs_id, AT, history=read(tmp_path))
+
+    (suggested,) = of_kind(journal_file, "recommend.suggested")
+    assert suggested["last_played"] == "2026-08-07"
+
+
+@pytest.fixture
+def los_angeles(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
 
 
 def a_recommender(tmp_path: Path, *releases: Release) -> HistoryRecommender:

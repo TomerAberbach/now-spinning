@@ -140,7 +140,9 @@ record nothing identified ends no record.
 On the way to the receiver an ending is enriched: a fact where `[facts]` is on,
 and a suggestion where `[recommend]` is on. Each is looked up when the ending
 happens, and the events after the ending wait behind it, so the order holds. A
-lookup that fails costs the field alone.
+lookup that fails costs the field alone. An ending whose history could not be
+read, or whose lookups are still running thirty seconds on, goes out with
+neither field.
 
 A side ending, flipped or finished, may contain a `fact`, a sentence about the
 record that the sleeve could not have told you.
@@ -204,13 +206,16 @@ Events queue in the order they happened, and a background task posts them one at
 a time, so a slow or failing receiver never stalls the analysis. For each event:
 
 1. The POST waits `timeout_s` for a response.
-2. A transport error or a non-2xx status is retried, up to `max_retries`
+2. A transport error, a 5xx, a 408 or a 429 is retried, up to `max_retries`
    attempts in all. The wait between attempts starts at `backoff_base_s` and
    doubles each time.
-3. An event that fails every attempt is dropped, and the events after it go out.
+3. Any other 4xx drops the event at once, because the receiver refused the
+   payload itself and a retry would send the same one.
+4. An event that fails every attempt is dropped, and the events after it go out.
 
 On shutdown the queue has what is left of a thirty-second budget shared with the
-dispatcher's own queue, and whatever is still queued past that is lost.
+dispatcher's own queue. Whatever is still queued past that is lost, and the
+journal records a `work.timed_out` for the webhook.
 
 ## Appendix: in the code
 
@@ -227,6 +232,7 @@ dispatcher's own queue, and whatever is still queued past that is lost.
   `now_spinning/templates/config.toml`.
 - Journal entry kinds: `event.dispatched`, `event.track_identified`,
   `event.track_ended`, `event.playback_ended`, `webhook.posted`,
-  `webhook.dropped`, `webhook.failed`, `sink.failed`, `gap.*`, `run_out.*`.
+  `webhook.dropped`, `webhook.failed`, `sink.failed`, `work.timed_out`, `gap.*`,
+  `run_out.*`.
 - Tests: `tests/notify/test_webhook.py`, `tests/notify/test_sinks.py`,
   `tests/notify/test_endings.py`, `tests/analyze/test_playback_reporter.py`.

@@ -1,3 +1,4 @@
+import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -9,6 +10,7 @@ from pydantic import HttpUrl
 
 from now_spinning import journal
 from now_spinning.config import WebhookConfig
+from now_spinning.journal.reader import of_kind
 from now_spinning.notify.webhook import WebhookSink, build_payload
 from now_spinning.playback import (
     Fact,
@@ -199,6 +201,63 @@ async def test_a_delivery_that_raises_costs_one_event_and_not_the_ones_after(
     journal.close()
     kinds = [json.loads(line)["kind"] for line in journal_file.read_text().splitlines()]
     assert "webhook.failed" in kinds
+
+
+async def test_a_payload_the_receiver_refuses_is_posted_once(
+    journal_file: Path,
+) -> None:
+    posted: list[str] = []
+
+    def _refuse(request: httpx2.Request) -> httpx2.Response:
+        posted.append(json.loads(request.content)["event"]["type"])
+        return httpx2.Response(422)
+
+    sink = WebhookSink(ENABLED, transport=httpx2.MockTransport(_refuse))
+
+    await sink.start()
+    await sink.handle(playing_event())
+    await sink.stop()
+
+    assert posted == ["track_identified"]
+    assert of_kind(journal_file, "webhook.failed")
+
+
+async def test_a_server_error_is_posted_again() -> None:
+    statuses = iter([503, 200])
+    posted: list[str] = []
+
+    def _recover(request: httpx2.Request) -> httpx2.Response:
+        posted.append(json.loads(request.content)["event"]["type"])
+        return httpx2.Response(next(statuses))
+
+    sink = WebhookSink(
+        ENABLED.model_copy(update={"backoff_base_s": 0.001}),
+        transport=httpx2.MockTransport(_recover),
+    )
+
+    await sink.start()
+    await sink.handle(playing_event())
+    await sink.stop()
+
+    assert posted == ["track_identified", "track_identified"]
+
+
+async def test_deliveries_left_at_the_deadline_are_journaled(
+    journal_file: Path,
+) -> None:
+    async def _hang(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.Event().wait()
+        return httpx2.Response(200)
+
+    sink = WebhookSink(ENABLED, transport=httpx2.MockTransport(_hang))
+
+    await sink.start()
+    await sink.handle(playing_event())
+    await sink.stop(deadline_s=0.01)
+
+    assert [entry["work"] for entry in of_kind(journal_file, "work.timed_out")] == [
+        "webhook"
+    ]
 
 
 def playing_event() -> TrackIdentified:

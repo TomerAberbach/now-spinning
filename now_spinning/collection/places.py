@@ -80,8 +80,9 @@ class PlaceCache:
         place = self._places[company_id]
         return Unplaced.UNPLACEABLE if place is None else place
 
-    def remember(self, company_id: int, place: Place | None) -> None:
-        self._places[company_id] = place
+    def remember(self, places: Mapping[int, Place | None]) -> None:
+        """Add every place given, writing the file once."""
+        self._places.update(places)
         self._file.write(
             {
                 str(key): None if value is None else asdict(value)

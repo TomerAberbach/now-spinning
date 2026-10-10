@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from now_spinning import journal
+from now_spinning.journal.reader import of_kind
 from now_spinning.notify.sinks import Enricher, EventDispatcher, EventSink
 from now_spinning.playback import (
     Fact,
@@ -255,3 +256,48 @@ class StoppableSink(CapturingSink):
 
     async def stop(self, *, deadline_s: float = 0.0) -> None:
         self.stopped = True
+
+
+async def test_an_ending_not_filled_in_by_the_deadline_goes_out_as_it_was(
+    journal_file: Path,
+) -> None:
+    sink = CapturingSink()
+    dispatcher = EventDispatcher(
+        [sink], enricher=HeldEnricher(), enrich_deadline_s=0.01
+    )
+
+    await dispatcher.dispatch(fakes.ended_playback(datetime.now(UTC)))
+    await dispatcher.dispatch(needle_down())
+    await dispatcher.drain()
+
+    assert sink.seen == ["playback_ended", "playback_started"]
+    assert [entry["work"] for entry in of_kind(journal_file, "work.timed_out")] == [
+        "ending"
+    ]
+
+
+async def test_two_endings_are_filled_in_one_after_the_other() -> None:
+    enricher = OverlapNotingEnricher()
+    dispatcher = EventDispatcher([CapturingSink()], enricher=enricher)
+
+    await dispatcher.dispatch(fakes.ended_playback(datetime.now(UTC)))
+    await dispatcher.dispatch(fakes.ended_playback(datetime.now(UTC)))
+    await dispatcher.drain()
+
+    assert enricher.most_at_once == 1
+
+
+class OverlapNotingEnricher(Enricher):
+    def __init__(self) -> None:
+        self.running = 0
+        self.most_at_once = 0
+
+    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded]:
+        return self._note(event)
+
+    async def _note(self, event: PlaybackEnded) -> PlaybackEnded:
+        self.running += 1
+        self.most_at_once = max(self.most_at_once, self.running)
+        await asyncio.sleep(0.01)
+        self.running -= 1
+        return event

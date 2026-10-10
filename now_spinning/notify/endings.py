@@ -66,13 +66,12 @@ class EndingEnricher(Enricher):
         return replace(event, ending=replace(ending, fact=fact, suggestion=suggestion))
 
     async def _history(self) -> History:
+        """Raises where the history cannot be read, and the ending goes out
+        as it is. Ranked against an empty one, a suggestion would ignore the
+        repeat interval and a fact would miss the plays the history holds."""
         if self._history_reader is None:
             return History()
-        try:
-            return await thread.to_thread(self._history_reader.read)
-        except Exception as error:
-            journal.write(entries.WorkFailed.of(error, work="history"))
-            return History()
+        return await thread.to_thread(self._history_reader.read)
 
     async def _fact(
         self, event: PlaybackEnded, ending: SideEnded | RecordEnded, history: History

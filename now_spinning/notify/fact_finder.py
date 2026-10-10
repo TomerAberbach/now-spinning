@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +33,11 @@ class FactFinder(ABC):
         None where nothing is worth saying."""
 
 
+PLACES_DEADLINE_S = 20.0
+"""How long one ending looks companies up, within the dispatcher's deadline, so a
+slow lookup costs the distance and leaves the rest of the fact."""
+
+
 class PlaceLocator:
     def __init__(
         self,
@@ -40,29 +46,55 @@ class PlaceLocator:
         *,
         contact_source: ContactSource,
         geocoder: Geocoder,
+        deadline_s: float = PLACES_DEADLINE_S,
     ):
         self._home = home
         self._place_cache = place_cache
         self._contact_source = contact_source
         self._geocoder = geocoder
+        self._deadline_s = deadline_s
 
-    async def look_up(self, companies: list[Company]) -> list[tuple[int, Place | None]]:
-        """What the companies not yet in the cache resolve to. A lookup that
-        failed is left out, so it is asked again next time rather than
-        remembered as unplaceable."""
-        looked_up: list[tuple[int, Place | None]] = []
+    async def geography(self, companies: list[Company]) -> Geography:
+        """Where the companies are, looking up those not yet in the cache for
+        ``deadline_s`` at most. A lookup that failed is left out, so it is
+        asked again next time rather than remembered as unplaceable, and so
+        is a company the deadline left unasked."""
+        looked_up = await self._looked_up_by_deadline(companies)
+        if looked_up:
+            await thread.to_thread(self._place_cache.remember, looked_up)
+        return Geography(
+            self._place_cache.placed(company.discogs_id for company in companies),
+            self._home,
+        )
+
+    async def _looked_up_by_deadline(
+        self, companies: list[Company]
+    ) -> dict[int, Place | None]:
+        looked_up: dict[int, Place | None] = {}
+        try:
+            await asyncio.wait_for(
+                self._look_up(companies, looked_up), self._deadline_s
+            )
+        except TimeoutError:
+            journal.write(
+                entries.WorkTimedOut(work="places", waited_s=self._deadline_s)
+            )
+        return looked_up
+
+    async def _look_up(
+        self, companies: list[Company], looked_up: dict[int, Place | None]
+    ) -> None:
+        """Fills ``looked_up`` as each lookup finishes, so a deadline keeps
+        those that did."""
         for company in _each_once(companies):
             if self._place_cache.get(company.discogs_id) is not Unplaced.UNASKED:
                 continue
             try:
-                place = await self._locate(company)
+                looked_up[company.discogs_id] = await self._locate(company)
             except Exception as error:
                 journal.write(
                     entries.FactsPlaceLookupFailed.of(error, company=company.name)
                 )
-                continue
-            looked_up.append((company.discogs_id, place))
-        return looked_up
 
     async def _locate(self, company: Company) -> Place | None:
         contact = await self._contact_source.contact(company.discogs_id)
@@ -70,16 +102,6 @@ class PlaceLocator:
         if place is None:
             journal.write(entries.FactsPlaceUnresolved(company=company.name))
         return place
-
-    def geography(
-        self, companies: list[Company], looked_up_places: list[tuple[int, Place | None]]
-    ) -> Geography:
-        for company_id, place in looked_up_places:
-            self._place_cache.remember(company_id, place)
-        return Geography(
-            self._place_cache.placed(company.discogs_id for company in companies),
-            self._home,
-        )
 
 
 def _each_once(companies: list[Company]) -> list[Company]:
@@ -121,17 +143,17 @@ class CollectionFactFinder(FactFinder):
         # The lookups are HTTP coroutines and yield while they wait. The
         # ranking compares titles across the whole collection and the files
         # around it fsync, so that goes to a thread.
-        looked_up_places = (
-            []
+        geography = (
+            None
             if self._locator is None
-            else await self._locator.look_up(_companies(release))
+            else await self._locator.geography(_companies(release))
         )
         fact = await thread.to_thread(
             self._choose,
             release,
             side,
             releases,
-            looked_up_places,
+            geography,
             history,
             at=at,
             side_started_at=side_started_at,
@@ -147,17 +169,12 @@ class CollectionFactFinder(FactFinder):
         release: Release,
         side: str,
         releases: list[Release],
-        looked_up_places: list[tuple[int, Place | None]],
+        geography: Geography | None,
         history: History,
         *,
         at: datetime,
         side_started_at: datetime,
     ) -> Fact | None:
-        geography = (
-            None
-            if self._locator is None
-            else self._locator.geography(_companies(release), looked_up_places)
-        )
         ranked_facts = facts.rank(
             facts.FactContext(
                 release=release,

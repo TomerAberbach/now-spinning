@@ -37,7 +37,7 @@ def test_a_place_looked_up_once_is_read_back_by_the_next_session(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "places.json"
-    PlaceCache(path).remember(7, HAARLEM)
+    PlaceCache(path).remember({7: HAARLEM})
 
     assert PlaceCache.read(path).get(7) == HAARLEM
 
@@ -46,7 +46,7 @@ def test_a_company_that_could_not_be_placed_is_not_asked_about_again(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "places.json"
-    PlaceCache(path).remember(7, None)
+    PlaceCache(path).remember({7: None})
 
     assert PlaceCache.read(path).get(7) is Unplaced.UNPLACEABLE
 
@@ -59,8 +59,7 @@ def test_the_book_answers_the_places_of_the_companies_that_have_one(
     tmp_path: Path,
 ) -> None:
     place_cache = PlaceCache(tmp_path / "places.json")
-    place_cache.remember(7, HAARLEM)
-    place_cache.remember(8, None)
+    place_cache.remember({7: HAARLEM, 8: None})
 
     assert place_cache.placed([7, 8, 9]) == {7: HAARLEM}
 
@@ -96,8 +95,7 @@ def test_an_unwritable_book_is_journaled_and_kept_in_memory(
     path.mkdir()
     place_cache = PlaceCache(path)
 
-    place_cache.remember(7, HAARLEM)
-    place_cache.remember(8, None)
+    place_cache.remember({7: HAARLEM, 8: None})
 
     assert place_cache.get(7) == HAARLEM
     (unwritable,) = of_kind(journal_file, "cache.unwritable")

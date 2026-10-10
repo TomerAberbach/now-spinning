@@ -336,3 +336,26 @@ class HistoryNotingRecommender(Recommender):
     ) -> SuggestedRelease | None:
         self.histories.append(history)
         return None
+
+
+async def test_an_ending_whose_history_cannot_be_read_goes_out_as_it_was(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "2026-08.jsonl").mkdir()
+    fact_finder = HistoryNotingFactFinder()
+    recommender = HistoryNotingRecommender()
+    sink = fakes.FakeSink()
+    event_dispatcher = EventDispatcher(
+        [sink],
+        enricher=EndingEnricher(
+            fact_finder=fact_finder, recommender=recommender, history_dir=tmp_path
+        ),
+    )
+    record_ended = RecordEnded(release_id=RELEASE_ID, side="B")
+
+    await event_dispatcher.dispatch(fakes.ended_playback(AT, record_ended))
+    await event_dispatcher.drain()
+
+    assert fact_finder.histories == []
+    assert recommender.histories == []
+    assert ended(sink) == record_ended

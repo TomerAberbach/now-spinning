@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -226,6 +227,49 @@ async def test_a_company_credited_under_two_roles_is_looked_up_once(
     )
 
     assert contact_source.asked == [11]
+
+
+async def test_the_places_looked_up_before_the_deadline_are_kept(
+    tmp_path: Path,
+) -> None:
+    two_plant_release = release(
+        1,
+        companies=[
+            RECORD_INDUSTRY,
+            Company(discogs_id=12, name="Slow Plant", role="Pressed By"),
+        ],
+    )
+    place_cache_path = tmp_path / "places.json"
+    fact_finder = CollectionFactFinder(
+        InMemoryCollection([two_plant_release]),
+        locator=PlaceLocator(
+            AMSTERDAM,
+            PlaceCache(place_cache_path),
+            contact_source=HangingContacts({11: "Haarlem"}),
+            geocoder=ScriptedGeocoder({"Haarlem": HAARLEM}),
+            deadline_s=0.01,
+        ),
+    )
+
+    await fact_finder.find(
+        two_plant_release.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
+
+    place_cache = PlaceCache.read(place_cache_path)
+    assert place_cache.get(11) == HAARLEM
+    assert place_cache.get(12) is Unplaced.UNASKED
+
+
+class HangingContacts(ContactSource):
+    """Answers the companies it has a contact for, and hangs on the rest."""
+
+    def __init__(self, contacts_by_company_id: dict[int, str]) -> None:
+        self.contacts_by_company_id = contacts_by_company_id
+
+    async def contact(self, company_id: int) -> str | None:
+        if company_id not in self.contacts_by_company_id:
+            await asyncio.Event().wait()
+        return self.contacts_by_company_id[company_id]
 
 
 AT = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)

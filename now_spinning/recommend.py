@@ -9,7 +9,7 @@ import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 
 from .collection.release import Release
 from .history import History
@@ -63,8 +63,11 @@ def rank(
         _tags(just_played_release) if just_played_release is not None else frozenset()
     )
     stale_at = None if now is None else now - repeat_after
+    zone = None if now is None else now.tzinfo
     suggestions = [
-        _suggestion(release, history, just_played_tags, weights, stale_at, hour_shares)
+        _suggestion(
+            release, history, just_played_tags, weights, stale_at, hour_shares, zone
+        )
         for release in releases
         if just_played_release is None
         or release.discogs_id != just_played_release.discogs_id
@@ -114,14 +117,14 @@ def _suggestion(
     weights: dict[str, float],
     stale_at: datetime | None,
     hour_shares: Mapping[str, float],
+    zone: tzinfo | None,
 ) -> Suggestion:
     tags = _tags(release)
     shared = tuple(sorted(tags & just_played_tags))
-    seen_at = history.last_played(release.discogs_id)
     suggested_at = history.last_suggested(release.discogs_id)
     return Suggestion(
         release=release,
-        last_played=_unwatched(release, history) if seen_at is None else Seen(seen_at),
+        last_played=_last_played(release, history, zone),
         affinity=sum(weights[tag] for tag in shared),
         shared=shared,
         held_back=stale_at is not None
@@ -135,9 +138,24 @@ def _tags(release: Release) -> frozenset[str]:
     return frozenset(release.genres) | frozenset(release.styles)
 
 
-def _unwatched(release: Release, history: History) -> Unseen | Undated:
+def _last_played(release: Release, history: History, zone: tzinfo | None) -> LastPlayed:
+    """``zone`` is the clock its day is read on, or None to keep each
+    moment's own."""
+    seen_at = history.last_played(release.discogs_id)
+    if seen_at is None:
+        return _unwatched(release, history, zone)
+    return Seen(_in_zone(seen_at, zone))
+
+
+def _unwatched(
+    release: Release, history: History, zone: tzinfo | None
+) -> Unseen | Undated:
     known_ats = [at for at in (history.began_at, release.added_at) if at]
-    return Unseen(max(known_ats)) if known_ats else Undated()
+    return Unseen(_in_zone(max(known_ats), zone)) if known_ats else Undated()
+
+
+def _in_zone(at: datetime, zone: tzinfo | None) -> datetime:
+    return at if zone is None else at.astimezone(zone)
 
 
 def _order(suggestion: Suggestion, seed: str) -> tuple[object, ...]:
