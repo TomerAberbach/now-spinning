@@ -265,7 +265,7 @@ def test_a_held_screen_is_drawn_on_its_own_grace(
     state = showing(card_screen()).deferring(held_status_screen, 50.0)
 
     assert timers(state)[0] == PanelTimer(
-        50.0 + grace_s, DrawJob(held_status_screen, cause="grace", force=True)
+        50.0 + grace_s, DrawJob(held_status_screen, cause="grace")
     )
 
 
@@ -310,7 +310,7 @@ def test_the_due_timer_is_the_first_in_precedence_whose_moment_has_come() -> Non
 
     assert before_timer is None
     assert due_timer is not None and due_timer.job == DrawJob(
-        UNIDENTIFIED_SCREEN, cause="grace", force=True
+        UNIDENTIFIED_SCREEN, cause="grace"
     )
 
 
@@ -474,7 +474,7 @@ def test_after_a_failed_draw_no_draw_is_due_until_the_retry_interval() -> None:
 
     assert at_once is None
     assert retried is not None and retried.job == DrawJob(
-        UNIDENTIFIED_SCREEN, cause="grace", force=True
+        UNIDENTIFIED_SCREEN, cause="grace"
     )
 
 

@@ -230,7 +230,7 @@ class PanelState:
             timers.append(
                 PanelTimer(
                     at=deferred.at + _grace_s(policy, deferred.screen),
-                    job=DrawJob(deferred.screen, cause="grace", force=True),
+                    job=DrawJob(deferred.screen, cause="grace"),
                 )
             )
         if (until := self.standing_until(policy)) is not None:

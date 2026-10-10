@@ -785,6 +785,25 @@ async def test_identification_supersedes_the_deferred_unknown_screen() -> None:
     assert isinstance(painted_screen(sink), CardScreen)
 
 
+async def test_another_unidentified_track_leaves_the_unidentified_screen_alone() -> (
+    None
+):
+    panel = FakePanel()
+    clock = fakes.Clock()
+    sink = sink_with(panel, policy=RefreshPolicy(unidentified_grace_s=60), clock=clock)
+    await show(sink, unidentified_event())
+    clock.advance(60)
+    await sink.step()
+    clock.advance(RefreshPolicy().sleep_grace_s)
+    await sink.step()
+
+    await show(sink, gap(), unidentified_event())
+    clock.advance(60)
+    await sink.step()
+
+    assert len(panel.full) == 1
+
+
 async def test_a_track_change_forces_a_full_refresh() -> None:
     panel = FakePanel()
     sink = sink_with(panel)
