@@ -3,16 +3,22 @@ import logging
 import os
 import time
 import wave
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from now_spinning import journal
 from now_spinning.__main__ import main
+from now_spinning.audio.recorder import Recorder
 from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.source import AsPublished
+from now_spinning.config import load_config
+from now_spinning.control import ControlServer
 from now_spinning.process import Process
 from now_spinning.service import warn_if_clock_is_unset
+from now_spinning.thread import to_thread
 
 
 def test_a_clock_predating_the_config_is_reported(
@@ -113,6 +119,37 @@ def test_record_with_no_process_running_says_so(
 
     assert status == 1
     assert "Is the service running?" in capsys.readouterr().err
+
+
+async def test_snapshot_prints_the_open_journal_only_under_the_name_asked_for(
+    short_tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = an_install(short_tmp_path)
+    journal.start(
+        short_tmp_path / "journals",
+        datetime(2026, 1, 1, tzinfo=UTC),
+        keep=2,
+        version="test",
+        config={},
+    )
+    journal_path = journal.path()
+    assert journal_path is not None
+    control_socket = load_config(config_path).control_socket
+
+    async with ControlServer(control_socket, Recorder(sample_rate=8000, channels=1)):
+        other_status = await to_thread(
+            lambda: main(["snapshot", "other.jsonl", "-c", str(config_path)])
+        )
+        other_output = capsys.readouterr()
+        status = await to_thread(
+            lambda: main(["snapshot", journal_path.name, "-c", str(config_path)])
+        )
+
+    assert other_status == 1
+    assert other_output.out == ""
+    assert f"The open journal is {journal_path.name}" in other_output.err
+    assert status == 0
+    assert capsys.readouterr().out.splitlines() == journal_path.read_text().splitlines()
 
 
 def an_install(tmp_path: Path) -> Path:

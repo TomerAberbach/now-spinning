@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import __version__, journal
-from .args import Command, Record, ReplayRun, Run, RunSource, parse_args
+from .args import Command, Record, ReplayRun, Run, RunSource, Snapshot, parse_args
 from .audio import live_source, replay_source
 from .audio.recorder import (
     RecordingFailed,
@@ -23,7 +23,13 @@ from .clock import utc_now
 from .collection import build_collection, durations_report
 from .collection.collection import Collection
 from .config import Config, load_config
-from .control import ControlServer, Reply, request_recording
+from .control import (
+    ControlServer,
+    NoJournal,
+    RecordingReply,
+    request_recording,
+    request_snapshot,
+)
 from .identify import build_identifier
 from .identify.identification import Identifier
 from .install import NoInstall, how_to_run, service_unit, write_starting_files
@@ -43,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_command(args)
     if isinstance(args, Record):
         return _record(args)
+    if isinstance(args, Snapshot):
+        return _snapshot(args)
     return asyncio.run(_main(args))
 
 
@@ -81,12 +89,7 @@ def _record(args: Record) -> int:
     try:
         replies = request_recording(control_socket, args.record_s)
     except OSError as error:
-        print(
-            f"Nothing is taking requests at {control_socket} ({error}). "
-            "Is the service running?",
-            file=sys.stderr,
-        )
-        return 1
+        return _unanswered(control_socket, error)
     try:
         for reply in replies:
             if (status := _report(reply)) is not None:
@@ -101,7 +104,39 @@ def _record(args: Record) -> int:
     return 1
 
 
-def _report(reply: Reply) -> int | None:
+def _unanswered(control_socket: Path, error: OSError) -> int:
+    print(
+        f"Nothing is taking requests at {control_socket} ({error}). "
+        "Is the service running?",
+        file=sys.stderr,
+    )
+    return 1
+
+
+def _snapshot(args: Snapshot) -> int:
+    control_socket = load_config(args.config_path).control_socket
+    try:
+        reply = request_snapshot(control_socket)
+    except OSError as error:
+        return _unanswered(control_socket, error)
+    except ValueError as error:
+        print(f"The connection to the process broke ({error})", file=sys.stderr)
+        return 1
+    if isinstance(reply, NoJournal):
+        print("The process writes no journal files", file=sys.stderr)
+        return 1
+    if args.journal is not None and reply.path.name != args.journal:
+        print(
+            f"The open journal is {reply.path.name}, not {args.journal}",
+            file=sys.stderr,
+        )
+        return 1
+    for line in reply.lines:
+        print(line)
+    return 0
+
+
+def _report(reply: RecordingReply) -> int | None:
     """Returns the exit status the reply ends the command with, or None while
     the recording runs."""
     match reply:

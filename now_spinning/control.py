@@ -9,6 +9,7 @@ import json
 import os
 import socket
 from collections.abc import AsyncIterator, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
@@ -22,7 +23,8 @@ from .audio.recorder import (
     RecordingStarted,
 )
 from .files import as_object
-from .journal import entries
+from .journal import JournalSnapshot, entries
+from .thread import to_thread
 
 
 class ControlServer:
@@ -81,12 +83,20 @@ class ControlServer:
             writer.close()
 
     async def _replies(self, request: bytes) -> AsyncIterator[Reply]:
-        record_s = _record_s(request)
-        if record_s is None:
-            yield RecordingRefused(
-                "malformed", 'send one line of {"record_s": <seconds>}'
-            ).journaled()
-            return
+        match _parsed(request):
+            case None:
+                yield RecordingRefused(
+                    "malformed",
+                    'send one line of {"record_s": <seconds>} or {"snapshot": true}',
+                ).journaled()
+            case _SnapshotRequest():
+                snapshot = await to_thread(journal.snapshot)
+                yield NoJournal() if snapshot is None else snapshot
+            case record_s:
+                async for reply in self._recording(record_s):
+                    yield reply
+
+    async def _recording(self, record_s: float) -> AsyncIterator[Reply]:
         started = self._recorder.record(record_s)
         yield started
         if isinstance(started, RecordingRefused):
@@ -119,11 +129,20 @@ async def _answers(path: Path) -> bool:
     return True
 
 
-def _record_s(request: bytes) -> float | None:
+@dataclass(frozen=True)
+class _SnapshotRequest: ...
+
+
+def _parsed(request: bytes) -> float | _SnapshotRequest | None:
+    """The seconds a recording is asked for, a snapshot request, or None for
+    anything else."""
     try:
-        record_s = as_object(json.loads(request)).get("record_s")
+        raw = as_object(json.loads(request))
     except ValueError:
         return None
+    if raw.get("snapshot") is True:
+        return _SnapshotRequest()
+    record_s = raw.get("record_s")
     if isinstance(record_s, bool) or not isinstance(record_s, int | float):
         return None
     return float(record_s)
@@ -134,13 +153,33 @@ _REQUEST_GRACE_S = 5.0
 sends nothing cannot hold the server open at exit."""
 
 
-def request_recording(path: Path, record_s: float) -> Iterator[Reply]:
+def request_recording(path: Path, record_s: float) -> Iterator[RecordingReply]:
     """Raises OSError when nothing is listening at ``path``. Reading the
     replies raises OSError or ValueError when the connection breaks."""
+    return (_recording_reply(reply) for reply in _request(path, {"record_s": record_s}))
+
+
+def _recording_reply(reply: Reply) -> RecordingReply:
+    if isinstance(reply, JournalSnapshot | NoJournal):
+        raise ValueError(f"not a recording reply: {reply}")
+    return reply
+
+
+def request_snapshot(path: Path) -> JournalSnapshot | NoJournal:
+    """Raises OSError when nothing is listening at ``path``, and OSError or
+    ValueError when the connection breaks before the reply."""
+    for reply in _request(path, {"snapshot": True}):
+        if isinstance(reply, JournalSnapshot | NoJournal):
+            return reply
+        raise ValueError(f"not a snapshot: {reply}")
+    raise ValueError("the process closed the connection without a reply")
+
+
+def _request(path: Path, request: dict[str, Any]) -> Iterator[Reply]:
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         connection.connect(str(path))
-        connection.sendall(json.dumps({"record_s": record_s}).encode() + b"\n")
+        connection.sendall(json.dumps(request).encode() + b"\n")
     except OSError:
         connection.close()
         raise
@@ -153,7 +192,13 @@ def _replies_on(connection: socket.socket) -> Iterator[Reply]:
             yield _decode(as_object(json.loads(line)))
 
 
-Reply = RecordingStarted | RecordingSaved | RecordingFailed | RecordingRefused
+@dataclass(frozen=True)
+class NoJournal:
+    """The process writes no journal files."""
+
+
+RecordingReply = RecordingStarted | RecordingSaved | RecordingFailed | RecordingRefused
+Reply = RecordingReply | JournalSnapshot | NoJournal
 
 
 def _encode(reply: Reply) -> bytes:
@@ -166,6 +211,10 @@ def _encode(reply: Reply) -> bytes:
             raw = {"failed": detail}
         case RecordingRefused(reason=reason, detail=detail):
             raw = {"refused": reason, "detail": detail}
+        case JournalSnapshot(path=path, lines=lines):
+            raw = {"snapshot": str(path), "lines": list(lines)}
+        case NoJournal():
+            raw = {"no_journal": True}
     return json.dumps(raw).encode() + b"\n"
 
 
@@ -176,4 +225,10 @@ def _decode(raw: dict[str, Any]) -> Reply:
         return RecordingSaved(Path(raw["saved"]))
     if "failed" in raw:
         return RecordingFailed(str(raw["failed"]))
+    if "snapshot" in raw:
+        return JournalSnapshot(
+            Path(raw["snapshot"]), tuple(str(line) for line in raw["lines"])
+        )
+    if "no_journal" in raw:
+        return NoJournal()
     return RecordingRefused(str(raw.get("refused")), str(raw.get("detail")))

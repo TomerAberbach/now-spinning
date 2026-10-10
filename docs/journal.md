@@ -84,6 +84,10 @@ reason. A file opened for an unidentified side takes no record: the next
 identification splits again, as `different_record`. A hold still open when the
 process exits is written into the file it was holding for.
 
+Held entries stay off the disk until the hold settles, which can take a whole
+side. `now-spinning snapshot` prints the open file as settling now would leave
+it, held entries included, and leaves them held.
+
 Each file stands alone. It opens with its own `process.started`, holding the
 config in force and, on every file but a process's first, `previous`, the name
 of the file before it. The file being left ends with `journal.split` recording

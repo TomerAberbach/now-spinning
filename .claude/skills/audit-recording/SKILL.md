@@ -59,11 +59,13 @@ Arguments: $ARGUMENTS
 1. Find the recording and the journal the live process wrote while recording
    it.
    `scripts/record-on-pi` copies both into `recordings/`: `<stem>.wav`, or
-   `<stem>.<n>.wav`, beside `<stem>.jsonl`. A recording not yet copied is in
-   the Pi's journals directory under the same names. If no recording exists,
-   tell the user to make one with `scripts/record-on-pi <seconds>` and stop. If
-   the WAV has no journal beside it, tell the user the replay would have no
-   control and stop
+   `<stem>.<n>.wav`, beside `<stem>.jsonl`. When the journal was still open,
+   the copy includes the entries the process held after `journal.held`, and
+   they may later have moved to the next journal. A recording not yet copied
+   is in the Pi's journals directory under the same names. If no recording
+   exists, tell the user to make one with `scripts/record-on-pi <seconds>` and
+   stop. If the WAV has no journal beside it, tell the user the replay would
+   have no control and stop
 2. Read the original journal as a timeline: `scripts/journal <path>`. Note
    `first_block_t`, the recording's sample 0 on the live process's time base:
    the `t` of the journal's `wav.first_block` entry. When the recording began

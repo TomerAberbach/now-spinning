@@ -230,6 +230,47 @@ def test_held_entries_reach_the_file_only_on_commit(tmp_path: Path) -> None:
     ]
 
 
+def test_a_snapshot_is_what_a_commit_would_write_and_leaves_the_hold(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "s.jsonl"
+    journal_file = a_journal_file(path)
+    journal_file.write(entries.ProcessRunning(state="idle"))
+    journal_file.hold()
+    journal_file.write(entries.GapHeld())
+
+    snapshot = journal_file.snapshot()
+
+    assert [raw["kind"] for raw in read(path)] == ["process.running"]
+    journal_file.commit()
+    journal_file.close()
+    assert snapshot is not None
+    assert snapshot.path == path
+    assert snapshot.lines == tuple(path.read_text().splitlines())
+
+
+def test_a_snapshot_drops_a_held_write_once_the_file_already_took(
+    tmp_path: Path,
+) -> None:
+    journal_file = a_journal_file(tmp_path / "s.jsonl")
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+    journal_file.hold()
+    journal_file.write_once(1, entries.ProcessRunning(state="idle"))
+    journal_file.write_once(2, entries.SourceExhausted())
+
+    snapshot = journal_file.snapshot()
+
+    assert snapshot is not None
+    assert [json.loads(line)["kind"] for line in snapshot.lines] == [
+        "process.running",
+        "source.exhausted",
+    ]
+
+
+def test_a_journal_with_no_file_has_no_snapshot() -> None:
+    assert JournalFile().snapshot() is None
+
+
 def test_rotating_brackets_the_held_entries(tmp_path: Path) -> None:
     journal_file = a_journal_file(tmp_path / "one.jsonl")
     journal_file.write(entries.ProcessRunning(state="idle"))

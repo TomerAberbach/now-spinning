@@ -26,7 +26,14 @@ class Record:
     config_path: str = DEFAULT_CONFIG_NAME
 
 
-Args = Run | Command | Record
+@dataclass(frozen=True)
+class Snapshot:
+    journal: str | None = None
+    """The name the open journal must have, or None for any."""
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+Args = Run | Command | Record | Snapshot
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -75,10 +82,25 @@ def parse_args(argv: list[str] | None = None) -> Args:
     record.add_argument("seconds", type=float, help="How long to record")
     _add_shared_arguments(record, subcommand=True)
 
+    snapshot = subparsers.add_parser(
+        "snapshot",
+        help="Print the running process's open journal, with the entries it "
+        "holds until what is playing is settled, then exit",
+    )
+    snapshot.add_argument(
+        "journal",
+        nargs="?",
+        help="Print nothing and fail unless the open journal has this name",
+    )
+    _add_shared_arguments(snapshot, subcommand=True)
+
     namespace = parser.parse_args(argv)
     if namespace.command == "record":
         _reject_run_flags(parser, namespace)
         return Record(namespace.seconds, config_path=namespace.config)
+    if namespace.command == "snapshot":
+        _reject_run_flags(parser, namespace)
+        return Snapshot(namespace.journal, config_path=namespace.config)
     if namespace.command is not None:
         _reject_run_flags(parser, namespace)
         return Command(

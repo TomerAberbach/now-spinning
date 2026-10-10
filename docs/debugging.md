@@ -142,6 +142,11 @@ opt-in because a 20-minute side is about 210 MB, and one recording lasts up to
 an hour. On the Pi itself, `now-spinning record 600` asks for one and prints the
 WAV's path once it is saved.
 
+The journal copied with the recording includes the entries held at a needle
+drop, when that journal is still open. Those entries may later move to the next
+journal, which names this one as `previous`. On the Pi, `now-spinning snapshot`
+prints the open journal with its held entries.
+
 A recording is a companion of the journal. It is saved beside the journal open
 when it starts, under the same name with `.wav` in place of `.jsonl`, and
 renamed whenever that journal is renamed. While it runs it also follows the
@@ -264,11 +269,14 @@ The truth entries are specified in [examples/readme.md](../examples/readme.md).
 - `scripts/export_example.py` and `now_spinning/example/export.py` derive an
   example. `example/__init__.py` holds the `truth.*` kinds and `Anchor`, and
   `example/replay.py` runs the pipeline over one.
-- `now_spinning/args.py` parses `--replay`, `--loop`, `-v`, `-c` and `record`.
-- `scripts/record-on-pi` sends `record` over SSH and copies the files back.
-  `now_spinning/control.py` takes the request on the `control_socket` setting's
-  Unix socket, `audio/recorder.py` starts and stops the recording, and
-  `journal/segments.py`'s `Recording` names it after the open journal.
+- `now_spinning/args.py` parses `--replay`, `--loop`, `-v`, `-c`, `record` and
+  `snapshot`.
+- `scripts/record-on-pi` sends `record` over SSH, copies the files back, and
+  replaces the journal with `snapshot`'s copy while that journal is open.
+  `now_spinning/control.py` takes both requests on the `control_socket`
+  setting's Unix socket, `audio/recorder.py` starts and stops the recording,
+  `journal/segments.py`'s `Recording` names it after the open journal, and
+  `journal/writer.py`'s `JournalFile.snapshot` renders the held entries.
 - `tests/test_examples.py` replays every example, and
   `tests/notify/eink/test_eink_snapshots.py` writes and compares the goldens.
 - `scripts/replay-on-pi` builds the replay's install on the Pi, and

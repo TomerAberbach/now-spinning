@@ -162,6 +162,7 @@ uv run now-spinning init                       # Write config.toml and .env here
 uv run now-spinning                            # Live capture
 uv run now-spinning --replay side-a.wav -v     # Offline WAV replay (--loop to repeat)
 uv run now-spinning record 600                 # Ask the running process for a recording
+uv run now-spinning snapshot [<journal>]       # Its open journal, held entries included
 uv run now-spinning -c other/config.toml       # An install in another directory
 uv run now-spinning durations-report           # Observed vs Discogs durations
 

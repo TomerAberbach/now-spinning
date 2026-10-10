@@ -8,13 +8,21 @@ from pathlib import Path
 
 import pytest
 
+from now_spinning import journal
 from now_spinning.audio.recorder import (
     Recorder,
     RecordingRefused,
     RecordingSaved,
     RecordingStarted,
 )
-from now_spinning.control import ControlServer, Reply, request_recording
+from now_spinning.control import (
+    ControlServer,
+    NoJournal,
+    Reply,
+    request_recording,
+    request_snapshot,
+)
+from now_spinning.journal import JournalSnapshot, entries
 from now_spinning.thread import to_thread
 
 
@@ -66,6 +74,28 @@ async def test_a_request_past_the_line_limit_is_dropped_unlogged(
 
     assert reply == b""
     assert caplog.messages == []
+
+
+async def test_a_snapshot_request_is_answered_with_the_held_entries_too(
+    journal_file: Path, socket_path: Path
+) -> None:
+    journal.playback_began()
+    journal.write(entries.GapHeld())
+
+    async with a_server(socket_path):
+        reply = await to_thread(lambda: request_snapshot(socket_path))
+
+    assert isinstance(reply, JournalSnapshot)
+    assert reply.path == journal_file
+    assert "gap.held" in [json.loads(line)["kind"] for line in reply.lines]
+    assert "gap.held" not in journal_file.read_text()
+
+
+async def test_a_snapshot_with_no_journal_files_says_so(socket_path: Path) -> None:
+    async with a_server(socket_path):
+        reply = await to_thread(lambda: request_snapshot(socket_path))
+
+    assert reply == NoJournal()
 
 
 @pytest.mark.usefixtures("journal_file")

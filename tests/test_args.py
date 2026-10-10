@@ -1,6 +1,14 @@
 import pytest
 
-from now_spinning.args import Command, LiveRun, Record, ReplayRun, Run, parse_args
+from now_spinning.args import (
+    Command,
+    LiveRun,
+    Record,
+    ReplayRun,
+    Run,
+    Snapshot,
+    parse_args,
+)
 
 
 def test_defaults_are_a_live_run() -> None:
@@ -63,6 +71,16 @@ def test_record_takes_seconds_and_a_config() -> None:
 def test_record_refuses_a_run_flag() -> None:
     with pytest.raises(SystemExit):
         parse_args(["--replay", "side-a.wav", "record", "300"])
+
+
+def test_snapshot_takes_a_journal_name_and_a_config() -> None:
+    args = parse_args(["snapshot", "20261010-034540.jsonl", "-c", "other/config.toml"])
+
+    assert args == Snapshot("20261010-034540.jsonl", config_path="other/config.toml")
+
+
+def test_snapshot_takes_no_journal_name_too() -> None:
+    assert parse_args(["snapshot"]) == Snapshot()
 
 
 def test_verbose_is_taken_by_a_subcommand() -> None:

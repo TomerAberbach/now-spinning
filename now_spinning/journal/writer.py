@@ -5,7 +5,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -72,7 +72,7 @@ class JournalFile:
                 # check it against are too. ``_release`` checks them.
                 self._parked.append(_Parked(entry=entry, t=t, once_key=once_key))
                 return
-            if not self._first_time(once_key):
+            if not _first_time(self._once_keys, once_key):
                 return
             self._emit(entry, t)
 
@@ -81,6 +81,20 @@ class JournalFile:
             if self._file is not None and self._parked is None:
                 self._parked = []
             self._sync()
+
+    def snapshot(self) -> JournalSnapshot | None:
+        """The open file as a commit now would leave it, without committing
+        the held entries. None while no file is open."""
+        with self._lock:
+            if self._file is None or self._path is None:
+                return None
+            lines = self._path.read_text(encoding="utf-8").splitlines()
+            released = _first_times(self._parked or (), set(self._once_keys))
+            lines.extend(
+                dumps(line(parked.entry, seq=seq, t=parked.t))
+                for seq, parked in enumerate(released, start=self._seq + 1)
+            )
+            return JournalSnapshot(self._path, tuple(lines))
 
     def commit(self) -> None:
         with self._lock:
@@ -139,17 +153,8 @@ class JournalFile:
 
     def _release(self) -> None:
         parked_entries, self._parked = self._parked, None
-        for parked in parked_entries or ():
-            if self._first_time(parked.once_key):
-                self._emit(parked.entry, parked.t)
-
-    def _first_time(self, once_key: Hashable | None) -> bool:
-        if once_key is None:
-            return True
-        if once_key in self._once_keys:
-            return False
-        self._once_keys.add(once_key)
-        return True
+        for parked in _first_times(parked_entries or (), self._once_keys):
+            self._emit(parked.entry, parked.t)
 
     def _emit(self, entry: Entry, t: float) -> None:
         if self._file is None:
@@ -199,10 +204,34 @@ def _fsync_and_close(descriptor: int, release: threading.Lock | None) -> None:
 
 
 @dataclass(frozen=True)
+class JournalSnapshot:
+    path: Path
+    lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class _Parked:
     entry: Entry
     t: float
     once_key: Hashable | None
+
+
+def _first_times(
+    parked_entries: Iterable[_Parked], once_keys: set[Hashable]
+) -> Iterator[_Parked]:
+    """Adds each key it lets through to ``once_keys``."""
+    return (
+        parked for parked in parked_entries if _first_time(once_keys, parked.once_key)
+    )
+
+
+def _first_time(once_keys: set[Hashable], once_key: Hashable | None) -> bool:
+    if once_key is None:
+        return True
+    if once_key in once_keys:
+        return False
+    once_keys.add(once_key)
+    return True
 
 
 def _log(entry: Entry) -> None:

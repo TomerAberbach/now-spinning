@@ -8,7 +8,9 @@
 #
 # The running service records, so nothing restarts. The recording is named after
 # its journal and renamed with it. The journal copied is a snapshot, because the
-# service keeps writing it. Replay the WAV with `now-spinning --replay <wav>`.
+# service keeps writing it. While the journal is still open, the snapshot
+# includes the entries the service holds until what is playing is settled.
+# Replay the WAV with `now-spinning --replay <wav>`.
 set -euo pipefail
 
 source "$(dirname "$0")/pi-env"
@@ -60,5 +62,17 @@ if ! ssh "$host" "cd '$directory' && wav=\$(ls -t *.wav | head -1) &&
   tar cf - \"\$wav\" \"\$journal\"" 2>"$names" | tar xf - -C "$into"; then
   cat "$names" >&2
   exit 1
+fi
+
+# The copy above is what is on disk. A journal still open on the Pi may hold
+# entries back, so it is replaced with the process's snapshot. A journal the
+# process has moved past is complete on disk, and the snapshot is refused.
+journal="$(sed -n 2p "$names")"
+# shellcheck disable=SC2029
+if ssh "$host" "$pi_python -m now_spinning snapshot '$journal' -c $pi_install/config.toml" \
+  >"$into/$journal.snapshot" 2>/dev/null; then
+  mv "$into/$journal.snapshot" "$into/$journal"
+else
+  rm -f "$into/$journal.snapshot"
 fi
 sed "s|^|$into/|" "$names"

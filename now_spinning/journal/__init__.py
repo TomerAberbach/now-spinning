@@ -10,10 +10,11 @@ from ..clock import utc_now
 from . import entries
 from .entries import Elapsed, Entry
 from .segments import JournalSegmenter, NamedRelease, Recording
-from .writer import JournalFile
+from .writer import JournalFile, JournalSnapshot
 
 __all__ = [
     "Elapsed",
+    "JournalSnapshot",
     "NamedRelease",
     "Recording",
     "close",
@@ -25,6 +26,7 @@ __all__ = [
     "playback_began",
     "playback_ended",
     "set_clock",
+    "snapshot",
     "start",
     "stop",
     "unidentified",
@@ -99,6 +101,12 @@ def write_once(once_key: Hashable, entry: Entry) -> None:
 
 def elapsed(monotonic: float) -> Elapsed:
     return _journal.elapsed(monotonic)
+
+
+def snapshot() -> JournalSnapshot | None:
+    """The open file with its held entries, which stay held. None while no
+    journal files are written. Reads the file, so it blocks."""
+    return _journal.snapshot()
 
 
 _journal = JournalFile()
