@@ -4,9 +4,10 @@ from typing import Any
 
 import httpx2
 
-from now_spinning.collection.discogs import DiscogsSource, RateLimit
+from now_spinning.collection.discogs import DiscogsSource
 from now_spinning.collection.release import Release
 from now_spinning.config import DiscogsConfig
+from tests.collection.fakes import NO_THROTTLE
 
 
 def listing_entry(release_id: int, *, format_name: str = "Vinyl") -> dict[str, Any]:
@@ -108,11 +109,3 @@ def source_over(
         transport=discogs.transport(),
         rate_limit=NO_THROTTLE,
     )
-
-
-NO_THROTTLE = RateLimit(min_request_interval_s=0.0)
-"""Space requests as closely as a test is willing to wait.
-
-The interval a session runs at is a second, which is Discogs's cap rather
-than anything these tests are about.
-"""

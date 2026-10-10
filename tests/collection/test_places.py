@@ -8,6 +8,7 @@ from now_spinning.collection.places import (
     Unplaced,
     miles_between,
 )
+from now_spinning.journal.reader import of_kind
 
 
 def test_a_place_down_the_road_is_a_few_miles_off() -> None:
@@ -86,3 +87,18 @@ def test_an_entry_the_book_cannot_read_is_skipped_and_the_rest_kept(
     place_cache = PlaceCache.read(path)
     assert place_cache.get(7) is Unplaced.UNASKED
     assert place_cache.get(8) is Unplaced.UNPLACEABLE
+
+
+def test_an_unwritable_book_is_journaled_and_kept_in_memory(
+    tmp_path: Path, journal_file: Path
+) -> None:
+    path = tmp_path / "places.json"
+    path.mkdir()
+    place_cache = PlaceCache(path)
+
+    place_cache.remember(7, HAARLEM)
+    place_cache.remember(8, None)
+
+    assert place_cache.get(7) == HAARLEM
+    (unwritable,) = of_kind(journal_file, "cache.unwritable")
+    assert unwritable["path"] == str(path)

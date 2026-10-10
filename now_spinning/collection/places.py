@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 from pathlib import Path
 
-from ..files import as_object, read_json, write_json
+from ..files import CacheFile, as_object
 
 
 @dataclass(frozen=True)
@@ -51,19 +51,21 @@ class Unplaced(Enum):
 
 
 class PlaceCache:
-    def __init__(self, path: Path, places: dict[int, Place | None] | None = None):
-        self._path = path
-        self._places: dict[int, Place | None] = places or {}
+    def __init__(self, path: Path):
+        self._file = CacheFile(path)
+        self._places: dict[int, Place | None] = {}
 
     @classmethod
     def read(cls, path: Path) -> PlaceCache:
-        places: dict[int, Place | None] = {}
-        for key, value in as_object(read_json(path)).items():
+        place_cache = cls(path)
+        for key, value in as_object(place_cache._file.read()).items():
             try:
-                places[int(key)] = None if value is None else Place(**dict(value))
+                place_cache._places[int(key)] = (
+                    None if value is None else Place(**dict(value))
+                )
             except (TypeError, ValueError):
                 continue
-        return cls(path, places)
+        return place_cache
 
     def placed(self, company_ids: Iterable[int]) -> dict[int, Place]:
         return {
@@ -80,14 +82,9 @@ class PlaceCache:
 
     def remember(self, company_id: int, place: Place | None) -> None:
         self._places[company_id] = place
-        try:
-            write_json(
-                self._path,
-                {
-                    str(key): None if value is None else asdict(value)
-                    for key, value in self._places.items()
-                },
-            )
-        except OSError:
-            # Costs the lookup again next session, not the fact.
-            pass
+        self._file.write(
+            {
+                str(key): None if value is None else asdict(value)
+                for key, value in self._places.items()
+            }
+        )

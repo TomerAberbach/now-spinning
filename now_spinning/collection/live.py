@@ -87,10 +87,13 @@ class LiveCollection(Collection):
         )
 
     def _current(self) -> tuple[Release, ...]:
-        generation, view = self._view
-        if self._generation != generation:
+        view_generation, view = self._view
+        # Read before the overlay is built, so a bump while it builds tags the
+        # view as stale rather than current.
+        generation = self._generation
+        if generation != view_generation:
             view = self._overlaid()
-            self._view = (self._generation, view)
+            self._view = (generation, view)
         return view
 
     def _overlaid(self) -> tuple[Release, ...]:

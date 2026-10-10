@@ -1,19 +1,18 @@
 import asyncio
-import heapq
 import time
 from itertools import pairwise
 
 import httpx2
 import pytest
 
-from now_spinning.collection.discogs import DiscogsSource, Pacer, RateLimit
+from now_spinning.collection.discogs import DiscogsSource, RateLimit
 from now_spinning.config import DiscogsConfig
 from tests.collection.discogs.fakes import (
-    NO_THROTTLE,
     FakeDiscogs,
     listing_entry,
     release_document,
 )
+from tests.collection.fakes import NO_THROTTLE, VirtualTime, paced
 
 
 async def test_the_token_goes_in_a_header_and_never_in_the_url() -> None:
@@ -127,30 +126,25 @@ async def test_a_company_page_during_a_pass_is_paced_with_the_pass() -> None:
     assert all(gap >= interval_s for gap in gaps), gaps
 
 
-class VirtualTime:
-    """A clock that moves only when something sleeps on it, waking the sleeper
-    due first before the clock passes it."""
+async def test_a_refusal_holds_back_every_request_paced_with_it() -> None:
+    virtual_time = VirtualTime()
+    retry_after_s = 30.0
+    answered: list[tuple[str, float]] = []
 
-    def __init__(self) -> None:
-        self.now = 0.0
-        self._due: list[float] = []
+    def _refuse_the_first(request: httpx2.Request) -> httpx2.Response:
+        answered.append((request.url.path, virtual_time.now))
+        if len(answered) == 1:
+            return httpx2.Response(429, headers={"Retry-After": str(retry_after_s)})
+        return httpx2.Response(200, json={"id": 7, "contact_info": "Haarlem"})
 
-    def clock(self) -> float:
-        return self.now
-
-    async def sleep(self, seconds: float) -> None:
-        due = self.now + seconds
-        heapq.heappush(self._due, due)
-        while self._due[0] != due:
-            await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        heapq.heappop(self._due)
-        self.now = max(self.now, due)
-
-
-def paced(virtual_time: VirtualTime, interval_s: float) -> Pacer:
-    return Pacer(
-        RateLimit(min_request_interval_s=interval_s),
-        clock=virtual_time.clock,
-        sleep=virtual_time.sleep,
+    source = DiscogsSource(
+        DiscogsConfig(usernames=["tomer"]),
+        "token",
+        transport=httpx2.MockTransport(_refuse_the_first),
+        pacer=paced(virtual_time, 1.0),
     )
+
+    await asyncio.gather(source.contact(7), source.contact(8))
+
+    refused_at = answered[0][1]
+    assert all(at >= refused_at + retry_after_s for _, at in answered[1:]), answered

@@ -289,8 +289,8 @@ class WorkLearning:
     async def learn(self, releases: Sequence[Release]) -> Learned:
         """Never raises. A title or release that fails on its own is skipped
         this pass and journaled, so one odd title never stops the rest. The
-        source refusing past what can be waited out ends the pass, since
-        every title after it would be refused too."""
+        source refusing past what can be waited out, or being unreachable,
+        ends the pass, since every title after it would fail the same way."""
         now = self._wall_clock()
         pending = self._cache.unlearned(releases, now=now, ttl=self._ttl)
         pending_lengths = self._cache.unlearned_lengths(

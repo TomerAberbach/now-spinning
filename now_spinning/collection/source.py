@@ -10,7 +10,8 @@ from .work import FiledTrack, ReleaseListing, Work
 class ContactSource(ABC):
     @abstractmethod
     async def contact(self, company_id: int) -> str | None:
-        """None where the source has no contact block or could not be reached."""
+        """None where the source has no contact block or no page for the
+        company. Raises where the source could not answer."""
         ...
 
 
@@ -28,7 +29,8 @@ class ReleaseSource(ABC):
 
 
 class WorkSourceUnavailable(Exception):
-    """The source refused a request past what could be waited out."""
+    """The source refused a request past what could be waited out, or could
+    not be reached."""
 
 
 @dataclass(frozen=True)

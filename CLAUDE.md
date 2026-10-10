@@ -359,11 +359,11 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
 
 - The overlay and the cache are ordered on purpose in `collection/live.py`. The
   observed-duration overlay is inside matching because `_break_tie` ranks on
-  duration; it is rebuilt only when a fetch replaces the list, never mid-side;
+  duration; it is rebuilt only when `generation` moves, never on an observation;
   and what is written back to the collection cache is the fetched view
   (`AsPublished`), never the overlaid one. Nothing outside an implementation
-  replaces `releases`; membership changes move `generation`. A replay builds no
-  fetch layer
+  replaces `releases`. A fetch that changes membership and a learn pass that
+  learned something move `generation`. A replay builds no fetch layer
 - Only vinyl is fetched (`discogs/documents.py`'s `formats_are_vinyl`), and the
   full fetch stays on the TTL because only it pulls metadata edits through.
   `SIGHUP` forces one

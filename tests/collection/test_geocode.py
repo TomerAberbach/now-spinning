@@ -1,5 +1,13 @@
-from now_spinning.collection.geocode import address_queries
+from itertools import pairwise
+
+import httpx2
+import pytest
+
+from now_spinning.collection.geocode import NominatimGeocoder, address_queries
+from now_spinning.collection.pacing import Pacer
+from now_spinning.collection.places import Place
 from now_spinning.http import USER_AGENT, open_client
+from tests.collection.fakes import NO_THROTTLE, VirtualTime, paced
 
 
 def test_a_note_and_a_phone_number_are_not_part_of_an_address() -> None:
@@ -43,3 +51,62 @@ def test_a_client_we_open_names_us_to_whoever_answers() -> None:
     client = open_client(timeout_s=5.0)
 
     assert client.headers["User-Agent"] == USER_AGENT
+
+
+async def test_an_address_nominatim_finds_is_placed() -> None:
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(200, json=[{"lat": "52.38", "lon": "4.64"}])
+    )
+
+    place = await _geocoder(transport).geocode(HAARLEM_CONTACT)
+
+    assert place == Place(latitude=52.38, longitude=4.64)
+
+
+async def test_an_address_nominatim_finds_nothing_for_is_unplaced() -> None:
+    transport = httpx2.MockTransport(lambda request: httpx2.Response(200, json=[]))
+
+    assert await _geocoder(transport).geocode(HAARLEM_CONTACT) is None
+
+
+async def test_nominatim_failing_to_answer_is_raised_rather_than_unplaced() -> None:
+    transport = httpx2.MockTransport(lambda request: httpx2.Response(503))
+
+    with pytest.raises(httpx2.HTTPStatusError):
+        await _geocoder(transport).geocode(HAARLEM_CONTACT)
+
+
+async def test_nominatim_unreachable_is_raised_rather_than_unplaced() -> None:
+    def _unreachable(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("unreachable", request=request)
+
+    with pytest.raises(httpx2.ConnectError):
+        await _geocoder(httpx2.MockTransport(_unreachable)).geocode(HAARLEM_CONTACT)
+
+
+async def test_queries_are_spaced_across_blocks() -> None:
+    virtual_time = VirtualTime()
+    asked_at: list[float] = []
+
+    def _find_nothing(request: httpx2.Request) -> httpx2.Response:
+        asked_at.append(virtual_time.now)
+        return httpx2.Response(200, json=[])
+
+    interval_s = 1.0
+    geocoder = NominatimGeocoder(
+        transport=httpx2.MockTransport(_find_nothing),
+        pacer=paced(virtual_time, interval_s),
+    )
+
+    await geocoder.geocode(HAARLEM_CONTACT)
+    await geocoder.geocode(HAARLEM_CONTACT)
+
+    assert len(asked_at) == 2 * len(address_queries(HAARLEM_CONTACT))
+    assert all(later - earlier >= interval_s for earlier, later in pairwise(asked_at))
+
+
+def _geocoder(transport: httpx2.MockTransport) -> NominatimGeocoder:
+    return NominatimGeocoder(transport=transport, pacer=Pacer(NO_THROTTLE))
+
+
+HAARLEM_CONTACT = "Record Industry\nKoepellaan 12\n2011 Haarlem\nNetherlands"

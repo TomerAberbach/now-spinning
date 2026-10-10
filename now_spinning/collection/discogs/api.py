@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from typing import Any, cast
 
 import httpx2
@@ -10,7 +9,7 @@ from ...files import as_object
 from ...http import open_client
 from ..pacing import Pacer, RateLimit
 
-__all__ = ["DiscogsApi", "Pacer", "RateLimit"]
+__all__ = ["DiscogsApi", "Gone", "Pacer", "RateLimit"]
 
 
 class DiscogsApi:
@@ -57,23 +56,19 @@ class DiscogsApi:
     async def get(
         self, path: str, *, params: dict[str, str | int] | None = None
     ) -> dict[str, Any]:
-        waits = 0
-        while True:
-            await self._pacer.wait_for_a_slot()
-            response = await self._client.get(
+        response = await self._pacer.send(
+            lambda: self._client.get(
                 f"{_BASE_URL}{path}", params=params, headers=self._headers
-            )
-            if (
-                response.status_code == _TOO_MANY_REQUESTS
-                and waits < self._pacer.rate_limit.max_waits
-            ):
-                waits += 1
-                await asyncio.sleep(self._retry_after_s(response))
-                continue
-            response.raise_for_status()
-            return as_object(response.json())
+            ),
+            refused=_TOO_MANY_REQUESTS,
+            retry_after_s=self._retry_after_s,
+        )
+        if response.status_code in _GONE:
+            raise Gone(response.status_code)
+        response.raise_for_status()
+        return as_object(response.json())
 
-    def _retry_after_s(self, response: httpx2.Response) -> float:
+    def _retry_after_s(self, response: httpx2.Response, _waits: int) -> float:
         default = self._pacer.rate_limit.default_retry_after_s
         header = response.headers.get("Retry-After")
         try:
@@ -81,6 +76,15 @@ class DiscogsApi:
         except ValueError:
             # Retry-After may also be a date, which is worth no parser here.
             return default
+
+
+class Gone(Exception):
+    """What Discogs answers for a release merged into another or deleted, or
+    a page it no longer serves."""
+
+    def __init__(self, status: int):
+        super().__init__(f"HTTP {status}")
+        self.status = status
 
 
 RATE_LIMIT = RateLimit(
@@ -97,3 +101,5 @@ _PER_PAGE = 100
 _BASE_URL = "https://api.discogs.com"
 
 _TOO_MANY_REQUESTS = 429
+
+_GONE = (404, 410)

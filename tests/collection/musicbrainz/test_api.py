@@ -6,8 +6,8 @@ import pytest
 from now_spinning.collection.musicbrainz import MusicBrainzSource, RateLimit
 from now_spinning.collection.source import WorkSourceUnavailable
 from now_spinning.config import MusicBrainzConfig
+from tests.collection.fakes import NO_THROTTLE
 from tests.collection.musicbrainz.fakes import (
-    NO_THROTTLE,
     FakeMusicBrainz,
     artist_document,
     release_document,
@@ -92,6 +92,14 @@ async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
     with pytest.raises(WorkSourceUnavailable):
         source = _source(transport)
         await source.works_named("Money")
+
+
+async def test_an_unreachable_source_is_unavailable() -> None:
+    def _unreachable(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("unreachable", request=request)
+
+    with pytest.raises(WorkSourceUnavailable):
+        await _source(httpx2.MockTransport(_unreachable)).works_named("Money")
 
 
 async def test_an_artist_is_searched_for_by_name_or_alias() -> None:

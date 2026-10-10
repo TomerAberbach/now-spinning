@@ -3,10 +3,6 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx2
 
-from now_spinning.collection.musicbrainz import RateLimit
-
-NO_THROTTLE = RateLimit(min_request_interval_s=0.0, default_retry_after_s=0.0)
-
 
 def work_document(
     work_id: str,

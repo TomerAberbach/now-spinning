@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import httpx2
@@ -46,22 +45,23 @@ class MusicBrainzApi:
     async def get(
         self, path: str, *, params: dict[str, str | int] | None = None
     ) -> dict[str, Any]:
-        waits = 0
-        while True:
-            await self._pacer.wait_for_a_slot()
-            response = await self._client.get(
-                f"{_BASE_URL}{path}",
-                params={**(params or {}), "fmt": "json"},
-                headers={"User-Agent": _USER_AGENT, "Accept": "application/json"},
+        try:
+            response = await self._pacer.send(
+                lambda: self._client.get(
+                    f"{_BASE_URL}{path}",
+                    params={**(params or {}), "fmt": "json"},
+                    headers={"User-Agent": _USER_AGENT, "Accept": "application/json"},
+                ),
+                refused=_SERVICE_UNAVAILABLE,
+                retry_after_s=self._retry_after_s,
             )
-            if response.status_code == _SERVICE_UNAVAILABLE:
-                if waits < self._pacer.rate_limit.max_waits:
-                    await asyncio.sleep(self._retry_after_s(response, waits))
-                    waits += 1
-                    continue
-                raise WorkSourceUnavailable(f"refused {waits} times: {path}")
-            response.raise_for_status()
-            return as_object(response.json())
+        except httpx2.TransportError as error:
+            raise WorkSourceUnavailable(f"unreachable: {path}") from error
+        if response.status_code == _SERVICE_UNAVAILABLE:
+            waits = self._pacer.rate_limit.max_waits
+            raise WorkSourceUnavailable(f"refused {waits} times: {path}")
+        response.raise_for_status()
+        return as_object(response.json())
 
     def _retry_after_s(self, response: httpx2.Response, waits: int) -> float:
         """The header where the service names a wait longer than the backoff,

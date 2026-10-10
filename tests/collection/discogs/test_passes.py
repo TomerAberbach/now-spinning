@@ -8,12 +8,12 @@ from now_spinning.collection.discogs import DiscogsSource, UnexpectedPayload
 from now_spinning.config import DiscogsConfig
 from now_spinning.journal.reader import of_kind
 from tests.collection.discogs.fakes import (
-    NO_THROTTLE,
     FakeDiscogs,
     listing_entry,
     release_document,
     source_over,
 )
+from tests.collection.fakes import NO_THROTTLE
 
 
 async def test_fetch_merges_multiple_collections_and_keeps_shared_releases_once() -> (
@@ -112,6 +112,19 @@ async def test_a_release_discogs_no_longer_serves_is_skipped_and_journaled(
     assert (skipped["release_id"], skipped["status"]) == (merged_away, 404)
 
 
+async def test_a_release_discogs_no_longer_serves_is_asked_for_once_per_process() -> (
+    None
+):
+    merged_away = 2
+    discogs = FakeDiscogs(collections={"tomer": [listing_entry(merged_away)]})
+    source = source_over(discogs)
+
+    await source.fetch_added(set())
+    await source.fetch_added(set())
+
+    assert discogs.paths.count(f"/releases/{merged_away}") == 1
+
+
 async def test_a_release_whose_master_is_gone_comes_back_undated() -> None:
     document = release_document(1, "Orphaned") | {"master_id": 99, "year": 1977}
     discogs = FakeDiscogs(
@@ -125,12 +138,7 @@ async def test_a_release_whose_master_is_gone_comes_back_undated() -> None:
 
 async def test_a_page_that_lists_no_releases_at_all_is_an_error() -> None:
     with pytest.raises(UnexpectedPayload):
-        await DiscogsSource(
-            DiscogsConfig(usernames=["tomer"]),
-            "token",
-            transport=_answering({"message": "You are not authorized"}),
-            rate_limit=NO_THROTTLE,
-        ).fetch_all()
+        await _source(_answering({"message": "You are not authorized"})).fetch_all()
 
 
 async def test_a_listed_release_without_an_id_is_an_error() -> None:
@@ -140,12 +148,16 @@ async def test_a_listed_release_without_an_id_is_an_error() -> None:
     }
 
     with pytest.raises(UnexpectedPayload):
-        await DiscogsSource(
-            DiscogsConfig(usernames=["tomer"]),
-            "token",
-            transport=_answering(page_document),
-            rate_limit=NO_THROTTLE,
-        ).fetch_all()
+        await _source(_answering(page_document)).fetch_all()
+
+
+def _source(transport: httpx2.MockTransport) -> DiscogsSource:
+    return DiscogsSource(
+        DiscogsConfig(usernames=["tomer"]),
+        "token",
+        transport=transport,
+        rate_limit=NO_THROTTLE,
+    )
 
 
 def _answering(document: dict[str, Any]) -> httpx2.MockTransport:
@@ -175,3 +187,12 @@ async def test_a_company_discogs_has_no_page_for_answers_nothing() -> None:
     discogs = FakeDiscogs(collections={"tomer": []})
 
     assert await source_over(discogs).contact(7) is None
+
+
+async def test_a_company_page_discogs_fails_to_serve_is_raised_rather_than_empty() -> (
+    None
+):
+    source = _source(httpx2.MockTransport(lambda request: httpx2.Response(500)))
+
+    with pytest.raises(httpx2.HTTPStatusError):
+        await source.contact(7)
