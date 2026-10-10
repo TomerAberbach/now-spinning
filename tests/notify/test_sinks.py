@@ -20,6 +20,7 @@ from now_spinning.playback import (
     TrackInfo,
     TrackStarted,
 )
+from tests import fakes
 
 
 async def test_dispatcher_fans_every_event_out_in_order() -> None:
@@ -122,11 +123,11 @@ async def test_the_journal_says_what_a_playback_ending_carried(
     dispatcher = EventDispatcher([])
     at = datetime(2026, 1, 1, tzinfo=UTC)
 
-    await dispatcher.dispatch(PlaybackEnded(occurred_at=at))
+    await dispatcher.dispatch(fakes.ended_playback(at))
     await dispatcher.dispatch(
-        PlaybackEnded(
-            occurred_at=at,
-            ending=RecordEnded(
+        fakes.ended_playback(
+            at,
+            RecordEnded(
                 release_id=1,
                 side="B",
                 suggestion=SuggestedRelease(
@@ -164,7 +165,7 @@ async def test_an_event_dispatched_while_an_ending_is_filled_in_waits_behind_it(
     sink = CapturingSink()
     enricher = HeldEnricher()
     dispatcher = EventDispatcher([sink], enricher=enricher)
-    await dispatcher.dispatch(PlaybackEnded(occurred_at=datetime.now(UTC)))
+    await dispatcher.dispatch(fakes.ended_playback(datetime.now(UTC)))
     await asyncio.sleep(0)
 
     await dispatcher.dispatch(needle_down())
@@ -179,7 +180,7 @@ async def test_an_ending_whose_fill_in_raises_goes_out_as_it_was() -> None:
     sink = CapturingSink()
     dispatcher = EventDispatcher([sink], enricher=BrokenEnricher())
 
-    await dispatcher.dispatch(PlaybackEnded(occurred_at=datetime.now(UTC)))
+    await dispatcher.dispatch(fakes.ended_playback(datetime.now(UTC)))
     await dispatcher.dispatch(needle_down())
     await dispatcher.drain()
 
@@ -228,7 +229,7 @@ async def test_closing_gives_up_on_a_late_fill_in_and_still_stops_the_sinks() ->
     dispatcher = EventDispatcher([sink], enricher=HeldEnricher(), stop_deadline_s=0.05)
 
     async with dispatcher:
-        await dispatcher.dispatch(PlaybackEnded(occurred_at=datetime.now(UTC)))
+        await dispatcher.dispatch(fakes.ended_playback(datetime.now(UTC)))
 
     assert sink.stopped
 

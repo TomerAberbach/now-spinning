@@ -16,7 +16,9 @@ from tests.facts.releases import release
 async def test_a_side_ending_is_answered_with_a_fact_about_the_record() -> None:
     fact_finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
 
-    fact = await fact_finder.find(HERE.discogs_id, "A", AT, history=History())
+    fact = await fact_finder.find(
+        HERE.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
 
     assert fact is not None
     assert fact.text == "Side B holds the longest track on the album, at 17:29"
@@ -25,7 +27,9 @@ async def test_a_side_ending_is_answered_with_a_fact_about_the_record() -> None:
 async def test_a_fact_names_the_shape_and_group_that_made_it() -> None:
     fact_finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
 
-    fact = await fact_finder.find(HERE.discogs_id, "A", AT, history=History())
+    fact = await fact_finder.find(
+        HERE.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
 
     assert fact is not None
     assert (fact.shape, fact.group) == ("long_track_ahead", "ahead")
@@ -36,7 +40,9 @@ async def test_the_journal_says_what_the_fact_that_was_told_beat(
 ) -> None:
     fact_finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
 
-    await fact_finder.find(HERE.discogs_id, "A", AT, history=History())
+    await fact_finder.find(
+        HERE.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
 
     journal.close()
     told_entry = next(
@@ -56,7 +62,12 @@ async def test_a_record_the_collection_no_longer_holds_is_answered_with_nothing(
 ):
     fact_finder = CollectionFactFinder(InMemoryCollection([OTHER]))
 
-    assert await fact_finder.find(HERE.discogs_id, "A", AT, history=History()) is None
+    assert (
+        await fact_finder.find(
+            HERE.discogs_id, "A", AT, history=History(), side_started_at=AT
+        )
+        is None
+    )
 
 
 HERE = release(1, tracks=[("A1", "Opener", 300), ("B1", "Sister Ray", 1049)])
@@ -70,7 +81,9 @@ async def test_a_side_ending_no_shape_can_speak_about_is_answered_with_nothing()
     fact_finder = CollectionFactFinder(InMemoryCollection([quiet_release]))
 
     assert (
-        await fact_finder.find(quiet_release.discogs_id, "A", AT, history=History())
+        await fact_finder.find(
+            quiet_release.discogs_id, "A", AT, history=History(), side_started_at=AT
+        )
         is None
     )
 
@@ -81,8 +94,12 @@ async def test_the_journal_says_why_a_side_ending_got_nothing(
     quiet_release = release(3, tracks=[("A1", "Opener", 300)])
     fact_finder = CollectionFactFinder(InMemoryCollection([quiet_release]))
 
-    await fact_finder.find(HERE.discogs_id, "A", AT, history=History())
-    await fact_finder.find(quiet_release.discogs_id, "A", AT, history=History())
+    await fact_finder.find(
+        HERE.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
+    await fact_finder.find(
+        quiet_release.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
 
     journal.close()
     nothing_entries = [
@@ -108,9 +125,11 @@ async def test_a_plant_is_looked_up_once_and_the_distance_named(
     )
 
     first_fact = await fact_finder.find(
-        pressed_release.discogs_id, "A", AT, history=History()
+        pressed_release.discogs_id, "A", AT, history=History(), side_started_at=AT
     )
-    await fact_finder.find(pressed_release.discogs_id, "A", AT, history=History())
+    await fact_finder.find(
+        pressed_release.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
 
     assert first_fact is not None
     assert first_fact.text == "Pressed at Record Industry, 11 miles from here"
@@ -128,8 +147,12 @@ async def test_a_plant_nothing_could_place_is_remembered_as_unplaceable(
         locator=a_locator(tmp_path, contact_source),
     )
 
-    await fact_finder.find(pressed_release.discogs_id, "A", AT, history=History())
-    await fact_finder.find(pressed_release.discogs_id, "A", AT, history=History())
+    await fact_finder.find(
+        pressed_release.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
+    await fact_finder.find(
+        pressed_release.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
 
     assert contact_source.asked == [11]
     assert PlaceCache.read(tmp_path / "places.json").get(11) is Unplaced.UNPLACEABLE
@@ -146,7 +169,7 @@ async def test_a_plant_lookup_that_fails_still_leaves_the_plant_named(
     )
 
     fact = await fact_finder.find(
-        pressed_release.discogs_id, "A", AT, history=History()
+        pressed_release.discogs_id, "A", AT, history=History(), side_started_at=AT
     )
 
     assert fact is not None
@@ -163,8 +186,12 @@ async def test_a_plant_whose_lookup_failed_is_asked_about_again(
         locator=a_locator(tmp_path, contact_source),
     )
 
-    await fact_finder.find(pressed_release.discogs_id, "A", AT, history=History())
-    await fact_finder.find(pressed_release.discogs_id, "A", AT, history=History())
+    await fact_finder.find(
+        pressed_release.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
+    await fact_finder.find(
+        pressed_release.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
 
     assert contact_source.asked == [11, 11]
     assert PlaceCache.read(tmp_path / "places.json").get(11) is Unplaced.UNASKED
@@ -194,7 +221,9 @@ async def test_a_company_credited_under_two_roles_is_looked_up_once(
         InMemoryCollection([both_roles]), locator=a_locator(tmp_path, contact_source)
     )
 
-    await fact_finder.find(both_roles.discogs_id, "A", AT, history=History())
+    await fact_finder.find(
+        both_roles.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
 
     assert contact_source.asked == [11]
 

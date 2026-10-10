@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from ..collection.release import Release
-from .files import SCHEMA, append, release_field, stamp
+from .files import SCHEMA, append, named_release, stamp
 
 
 def write(
@@ -21,17 +20,11 @@ def write(
             "v": SCHEMA,
             "kind": KIND,
             "started_at": stamp(at),
-            "release": _named(suggested_release),
-            "after": _named(after_release),
+            "release": named_release(suggested_release),
+            "after": named_release(after_release),
         },
         at=at,
     )
 
 
 KIND = "suggestion"
-
-
-def _named(release: Release | None) -> dict[str, Any] | None:
-    if release is None:
-        return None
-    return release_field(release.discogs_id, release.artist, release.title)

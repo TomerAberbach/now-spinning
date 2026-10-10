@@ -1506,7 +1506,7 @@ async def test_an_ending_with_nothing_to_suggest_blanks_as_before() -> None:
 
 
 def lifted() -> PlaybackEnded:
-    return PlaybackEnded(occurred_at=datetime.now(UTC))
+    return fakes.ended_playback(datetime.now(UTC))
 
 
 SUGGESTION_LINE = SuggestionLine(artist="Chet Baker", title="Chet Baker Sings")
@@ -1529,9 +1529,8 @@ def _with_fact(text: str) -> PlaybackEnded:
 
 
 def side_over(fact: Fact | None = None) -> PlaybackEnded:
-    return PlaybackEnded(
-        occurred_at=datetime.now(UTC),
-        ending=SideEnded(release_id=1, side="A", fact=fact),
+    return fakes.ended_playback(
+        datetime.now(UTC), SideEnded(release_id=1, side="A", fact=fact)
     )
 
 
@@ -1539,9 +1538,9 @@ FACT_TEXT = "Side B holds the longest track on the album, at 17:29"
 
 
 def _suggested() -> PlaybackEnded:
-    return PlaybackEnded(
-        occurred_at=datetime.now(UTC),
-        ending=RecordEnded(
+    return fakes.ended_playback(
+        datetime.now(UTC),
+        RecordEnded(
             release_id=1,
             side="B",
             suggestion=SuggestedRelease(

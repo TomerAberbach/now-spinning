@@ -228,6 +228,28 @@ def test_the_sides_played_so_far_tonight_are_not_counted() -> None:
     assert text is None
 
 
+def test_a_side_joins_tonight_s_play_by_when_it_went_on() -> None:
+    history = watched(
+        r1=ReleasePlays(
+            at=(at(0), at(30), at(60)),
+            last_ended_at=at(60) + timedelta(minutes=20),
+        )
+    )
+    side_started_at = at(60, hour=21) + timedelta(minutes=15)
+
+    text = play_count(
+        seen(
+            release(1),
+            "B",
+            history,
+            now=side_started_at + timedelta(minutes=25),
+            side_started_at=side_started_at,
+        )
+    )
+
+    assert text is None
+
+
 def test_a_record_the_archive_first_saw_tonight_has_no_count() -> None:
     history = watched(r1=ReleasePlays(at=(at(60),), last_ended_at=at(60, hour=21)))
 
@@ -269,6 +291,7 @@ def seen(
     history: History,
     *,
     now: datetime | None = None,
+    side_started_at: datetime | None = None,
     zone: tzinfo | None = None,
 ) -> FactContext:
     return FactContext(
@@ -277,5 +300,6 @@ def seen(
         plays=history.plays,
         began_at=history.began_at,
         now=now,
+        side_started_at=side_started_at,
         zone=zone,
     )

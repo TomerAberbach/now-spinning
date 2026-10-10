@@ -192,9 +192,10 @@ straight through, and wrong where the needle was moved by hand.
 
 **Group by `release.discogs_id`.** Two pressings of a record share a title.
 
-**Expect a torn last line.** The Pi loses power when its plug is pulled. Each
-line is flushed to disk before the next, so the worst case is a final line that
-fails to parse. Skip it, and everything before it is intact.
+**Expect a torn line.** The Pi loses power when its plug is pulled. Each line is
+flushed to disk before the next, so the worst case is a line that fails to
+parse. The next line written starts on a line of its own, so the torn one can
+end up anywhere in the file. Skip it, and everything around it is intact.
 
 ## Appendix: in the code
 

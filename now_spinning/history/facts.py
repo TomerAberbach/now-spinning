@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..collection.release import Release
-from .files import SCHEMA, append, release_field, stamp
+from .files import SCHEMA, append, named_release, stamp
 
 
 def write(
@@ -22,7 +22,7 @@ def write(
             "v": SCHEMA,
             "kind": KIND,
             "started_at": stamp(at),
-            "release": release_field(release.discogs_id, release.artist, release.title),
+            "release": named_release(release),
             "fact": {"text": text, "shape": shape, "group": group},
         },
         at=at,

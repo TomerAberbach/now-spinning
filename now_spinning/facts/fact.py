@@ -34,6 +34,9 @@ class FactContext:
     began_at: datetime | None = None
     now: datetime | None = None
     """None where the history is read as it stands."""
+    side_started_at: datetime | None = None
+    """When the side that just played went on. None where ``now`` stands in for
+    it."""
     zone: tzinfo | None = None
     """None where a stored moment stands as stamped."""
 
@@ -49,7 +52,7 @@ class FactContext:
             return release_plays
         # The sides already played tonight are in the history by now, and a
         # count taken over them tells the listener what they just heard.
-        return release_plays.before(self.now)
+        return release_plays.before(self.side_started_at or self.now)
 
     def watched_elsewhere(self) -> Iterator[ReleasePlays]:
         for release_id, release_plays in self.plays.items():

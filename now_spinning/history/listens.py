@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -46,10 +45,18 @@ def correct(
     directory: Path, old_listen: Listen, new_listen: Listen
 ) -> tuple[Path, bool]:
     path = path_for(directory, old_listen.started_at)
-    # The line is found by its text, so it must be spelled as it was
-    # appended.
+    # Find the line by when it ran. Its text differs from ``old_listen``'s
+    # where an earlier correction failed to write.
+    started_at = stamp(old_listen.started_at)
+    ended_at = stamp(old_listen.ended_at)
     found = replace_line(
-        path, json.dumps(_line(old_listen)), json.dumps(_line(new_listen))
+        path,
+        lambda line: (
+            line.get("kind") == KIND
+            and line.get("started_at") == started_at
+            and line.get("ended_at") == ended_at
+        ),
+        _line(new_listen),
     )
     return path, found
 

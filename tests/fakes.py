@@ -42,7 +42,10 @@ from now_spinning.identify.identification import (
 )
 from now_spinning.notify.sinks import EventDispatcher, EventSink
 from now_spinning.playback import (
+    Ending,
+    Lifted,
     NowPlayingSnapshot,
+    PlaybackEnded,
     PlaybackEvent,
     TrackIdentified,
 )
@@ -100,6 +103,17 @@ class FakeSink(EventSink):
             )
             for event in self.received
         ]
+
+
+def playback_ended_of(sink: FakeSink) -> PlaybackEnded:
+    (event,) = [event for event in sink.received if isinstance(event, PlaybackEnded)]
+    return event
+
+
+def ended_playback(at: datetime, ending: Ending | None = None) -> PlaybackEnded:
+    """A playback that ended at ``at``, begun there too for a test that reads
+    nothing of when it began."""
+    return PlaybackEnded(occurred_at=at, ending=ending or Lifted(), started_at=at)
 
 
 def now_playing_of(sink: FakeSink, index: int) -> NowPlayingSnapshot:

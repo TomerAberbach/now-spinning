@@ -21,6 +21,7 @@ from now_spinning.playback import (
     TrackIdentified,
     TrackInfo,
 )
+from tests import fakes
 
 
 def test_playing_payload_spreads_context_into_event() -> None:
@@ -103,9 +104,9 @@ TRACK_CONTEXT_WIRE: dict[str, Any] = {
 
 def test_a_record_ending_carries_what_to_play_next() -> None:
     payload = build_payload(
-        PlaybackEnded(
-            occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
-            ending=RecordEnded(
+        fakes.ended_playback(
+            datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
+            RecordEnded(
                 release_id=1,
                 side="B",
                 suggestion=SuggestedRelease(
@@ -137,7 +138,8 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
 
 def test_a_side_ending_carries_neither() -> None:
     payload = build_payload(
-        PlaybackEnded(occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC)), None
+        fakes.ended_playback(datetime(2026, 8, 8, 21, 30, tzinfo=UTC)),
+        None,
     )
 
     assert payload["event"] == {"type": "playback_ended"}
@@ -151,9 +153,9 @@ def test_a_side_ending_carries_its_fact_in_the_payload() -> None:
     )
 
     payload = build_payload(
-        PlaybackEnded(
-            occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
-            ending=SideEnded(release_id=1, side="A", fact=fact),
+        fakes.ended_playback(
+            datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
+            SideEnded(release_id=1, side="A", fact=fact),
         ),
         None,
     )
@@ -167,7 +169,8 @@ def test_a_side_ending_carries_its_fact_in_the_payload() -> None:
 
 def test_an_ending_with_no_fact_carries_no_fact_field() -> None:
     payload = build_payload(
-        PlaybackEnded(occurred_at=datetime(2026, 8, 8, 21, 30, tzinfo=UTC)), None
+        fakes.ended_playback(datetime(2026, 8, 8, 21, 30, tzinfo=UTC)),
+        None,
     )
 
     assert "fact" not in payload["event"]
@@ -219,7 +222,7 @@ NOW_PLAYING = NowPlayingSnapshot(
 
 
 def stopped_event() -> PlaybackEnded:
-    return PlaybackEnded(occurred_at=datetime.now(UTC))
+    return fakes.ended_playback(datetime.now(UTC))
 
 
 ENABLED = WebhookConfig(enabled=True, url=HttpUrl("https://example.com/now-playing"))

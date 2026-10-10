@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from now_spinning.analyze.playback_reporter import PlaybackReporter
@@ -205,6 +208,21 @@ async def test_a_needle_lifted_mid_side_ends_as_a_lift() -> None:
     assert ended(sink) == Lifted()
 
 
+async def test_an_ending_says_when_its_playback_began() -> None:
+    began_at = datetime(2026, 8, 8, 20, tzinfo=UTC)
+    wall_clock = [began_at]
+    playback_reporter, sink = await reporting_from(
+        FIRST_TRACK, wall_clock=lambda: wall_clock[0]
+    )
+    wall_clock[0] = began_at + timedelta(minutes=20)
+
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE), 1_200.0
+    )
+
+    assert fakes.playback_ended_of(sink).started_at == began_at
+
+
 async def test_a_held_resume_reports_the_offset_as_of_when_the_music_came_back() -> (
     None
 ):
@@ -221,7 +239,7 @@ async def test_a_held_resume_reports_the_offset_as_of_when_the_music_came_back()
 
 
 async def reporting_from(
-    track: Track | None,
+    track: Track | None, *, wall_clock: Callable[[], datetime] = utc_now
 ) -> tuple[PlaybackReporter, fakes.FakeSink]:
     event_dispatcher, sink = fakes.dispatcher_with_sink()
     playhead = Playhead()
@@ -231,7 +249,9 @@ async def reporting_from(
             IDENTIFICATION,
             now=0.0,
         )
-    playback_reporter = PlaybackReporter(event_dispatcher, playhead, wall_clock=utc_now)
+    playback_reporter = PlaybackReporter(
+        event_dispatcher, playhead, wall_clock=wall_clock
+    )
     await playback_reporter.report(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
@@ -294,5 +314,4 @@ async def test_an_ending_says_whether_the_record_was_settled() -> None:
 
 
 def ended(sink: fakes.FakeSink) -> Ending:
-    (event,) = [e for e in sink.received if isinstance(e, PlaybackEnded)]
-    return event.ending
+    return fakes.playback_ended_of(sink).ending

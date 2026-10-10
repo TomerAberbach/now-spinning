@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from now_spinning.history import History
@@ -114,7 +114,7 @@ async def ending_with(
     recommender: Recommender | None = None,
 ) -> Ending:
     event_dispatcher, sink = dispatching_through(fact_finder, recommender)
-    await event_dispatcher.dispatch(PlaybackEnded(occurred_at=AT, ending=ending))
+    await event_dispatcher.dispatch(fakes.ended_playback(AT, ending))
     await event_dispatcher.drain()
     return ended(sink)
 
@@ -123,6 +123,7 @@ class ScriptedFactFinder(FactFinder):
     def __init__(self, answer: Fact | None = None) -> None:
         self.answer = answer
         self.asked: list[tuple[int, str]] = []
+        self.sides_started_at: list[datetime] = []
 
     async def find(
         self,
@@ -131,9 +132,28 @@ class ScriptedFactFinder(FactFinder):
         at: datetime,
         *,
         history: History,
+        side_started_at: datetime,
     ) -> Fact | None:
         self.asked.append((release_id, side))
+        self.sides_started_at.append(side_started_at)
         return self.answer
+
+
+async def test_the_fact_finder_is_told_when_the_side_went_on() -> None:
+    fact_finder = ScriptedFactFinder(SIDE_FACT)
+    event_dispatcher, _ = dispatching_through(fact_finder)
+    side_started_at = AT - timedelta(minutes=20)
+
+    await event_dispatcher.dispatch(
+        PlaybackEnded(
+            occurred_at=AT,
+            ending=SideEnded(release_id=RELEASE_ID, side="A"),
+            started_at=side_started_at,
+        )
+    )
+    await event_dispatcher.drain()
+
+    assert fact_finder.sides_started_at == [side_started_at]
 
 
 async def test_the_caller_is_not_held_up_while_the_ending_is_asked_about() -> None:
@@ -141,7 +161,7 @@ async def test_the_caller_is_not_held_up_while_the_ending_is_asked_about() -> No
     event_dispatcher, sink = dispatching_through(fact_finder)
 
     await event_dispatcher.dispatch(
-        PlaybackEnded(occurred_at=AT, ending=SideEnded(release_id=RELEASE_ID, side="A"))
+        fakes.ended_playback(AT, SideEnded(release_id=RELEASE_ID, side="A"))
     )
 
     assert sink.sent == []
@@ -154,7 +174,7 @@ async def test_what_follows_waits_for_the_ending_before_it() -> None:
     fact_finder = SlowFactFinder(SIDE_FACT)
     event_dispatcher, sink = dispatching_through(fact_finder)
     await event_dispatcher.dispatch(
-        PlaybackEnded(occurred_at=AT, ending=SideEnded(release_id=RELEASE_ID, side="A"))
+        fakes.ended_playback(AT, SideEnded(release_id=RELEASE_ID, side="A"))
     )
 
     await event_dispatcher.dispatch(PlaybackStarted(occurred_at=AT))
@@ -170,9 +190,7 @@ async def test_closing_the_dispatcher_lets_the_ending_out_first() -> None:
     event_dispatcher, sink = dispatching_through(fact_finder)
     async with event_dispatcher:
         await event_dispatcher.dispatch(
-            PlaybackEnded(
-                occurred_at=AT, ending=SideEnded(release_id=RELEASE_ID, side="A")
-            )
+            fakes.ended_playback(AT, SideEnded(release_id=RELEASE_ID, side="A"))
         )
         fact_finder.let.set()
 
@@ -207,6 +225,7 @@ class SlowFactFinder(FactFinder):
         at: datetime,
         *,
         history: History,
+        side_started_at: datetime,
     ) -> Fact | None:
         await self.let.wait()
         return self.answer
@@ -218,7 +237,7 @@ async def test_a_lookup_that_fails_costs_the_ending_its_fact_and_nothing_else() 
     )
 
     record_ended = RecordEnded(release_id=RELEASE_ID, side="B")
-    await event_dispatcher.dispatch(PlaybackEnded(occurred_at=AT, ending=record_ended))
+    await event_dispatcher.dispatch(fakes.ended_playback(AT, record_ended))
     await event_dispatcher.dispatch(PlaybackStarted(occurred_at=AT))
     await event_dispatcher.drain()
 
@@ -249,8 +268,7 @@ def dispatching_through(
 
 
 def ended(sink: fakes.FakeSink) -> Ending:
-    (event,) = [event for event in sink.received if isinstance(event, PlaybackEnded)]
-    return event.ending
+    return fakes.playback_ended_of(sink).ending
 
 
 class BrokenFactFinder(FactFinder):
@@ -261,6 +279,7 @@ class BrokenFactFinder(FactFinder):
         at: datetime,
         *,
         history: History,
+        side_started_at: datetime,
     ) -> Fact | None:
         raise RuntimeError("the archive is unreadable")
 
@@ -279,9 +298,7 @@ async def test_a_record_ending_reads_the_history_once_for_both_lookups(
     )
 
     await event_dispatcher.dispatch(
-        PlaybackEnded(
-            occurred_at=AT, ending=RecordEnded(release_id=RELEASE_ID, side="B")
-        )
+        fakes.ended_playback(AT, RecordEnded(release_id=RELEASE_ID, side="B"))
     )
     await event_dispatcher.drain()
 
@@ -304,6 +321,7 @@ class HistoryNotingFactFinder(FactFinder):
         at: datetime,
         *,
         history: History,
+        side_started_at: datetime,
     ) -> Fact | None:
         self.histories.append(history)
         return None

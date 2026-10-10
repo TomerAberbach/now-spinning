@@ -15,7 +15,6 @@ from now_spinning.notify.history import (
 )
 from now_spinning.playback import (
     NowPlayingSnapshot,
-    PlaybackEnded,
     PlaybackStarted,
     ReleaseInfo,
     SideEnded,
@@ -24,6 +23,7 @@ from now_spinning.playback import (
     TrackInfo,
     TrackStarted,
 )
+from tests import fakes
 
 
 async def test_a_played_track_is_written_when_it_ends(tmp_path: Path) -> None:
@@ -187,9 +187,7 @@ async def test_a_side_is_recorded_with_the_tracks_it_held(tmp_path: Path) -> Non
             side_ended=True,
         )
         await sink.handle(
-            PlaybackEnded(
-                occurred_at=moment(410), ending=SideEnded(release_id=1, side="A")
-            )
+            fakes.ended_playback(moment(410), SideEnded(release_id=1, side="A"))
         )
 
     (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
@@ -203,7 +201,7 @@ async def test_a_side_nothing_identified_is_still_recorded(tmp_path: Path) -> No
     async with running(tmp_path) as sink:
         await sink.handle(PlaybackStarted(occurred_at=moment(0)))
         await play(sink, started=5, ended=100)
-        await sink.handle(PlaybackEnded(occurred_at=moment(110)))
+        await sink.handle(fakes.ended_playback(moment(110)))
 
     (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
     assert playback["release"] is None
@@ -405,7 +403,7 @@ async def test_a_track_two_pressings_could_be_is_written_without_a_release(
         await play(
             sink, started=0, ended=200, identified=[(5, snapshot(settled=False), False)]
         )
-        await sink.handle(PlaybackEnded(occurred_at=moment(210)))
+        await sink.handle(fakes.ended_playback(moment(210)))
 
     (listen,) = listens(tmp_path)
     assert listen["release"] is None

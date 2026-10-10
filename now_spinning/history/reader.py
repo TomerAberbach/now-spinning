@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from itertools import accumulate
 from pathlib import Path
 
 from . import lines
-from .lines import Lines, ListenLine, PlaybackLine
+from .files import month_files
+from .lines import FactLine, Lines, ListenLine, PlaybackLine, SuggestionLine
 
 SAME_PLAY = timedelta(hours=1)
 """A flip takes a minute. The same record put on again after dinner is a second play."""
@@ -46,14 +48,14 @@ class ReleasePlays:
     def on_side(self, side: str) -> tuple[datetime, ...]:
         return self.sides.get(side, ())
 
-    def before(self, now: datetime) -> ReleasePlays | None:
-        """What was seen before the play still going at ``now``, or None where
-        that play is all of it."""
+    def before(self, side_started_at: datetime) -> ReleasePlays | None:
+        """What was seen before the play that a side going on at
+        ``side_started_at`` joins, or None where that play is all of it."""
         ended = self.last_ended_at
-        if ended is None or not self.at or now - ended > SAME_PLAY:
+        if ended is None or not self.at or not _same_play(ended, side_started_at):
             return self
         cut = self.at[-1]
-        if cut > now:
+        if cut > side_started_at:
             return self
         at = self.at[:-1]
         if not at:
@@ -108,48 +110,50 @@ class History:
 
 
 def read(directory: Path) -> History:
-    written = lines.read(directory)
-    shapes: dict[tuple[int, str], datetime] = {}
-    groups: dict[str, datetime] = {}
-    for fact_line in written.facts:
-        if fact_line.shape:
-            key = (fact_line.release_id, fact_line.shape)
-            shapes[key] = max(
-                fact_line.started_at, shapes.get(key, fact_line.started_at)
-            )
-        if fact_line.group:
-            groups[fact_line.group] = max(
-                fact_line.started_at, groups.get(fact_line.group, fact_line.started_at)
-            )
-    suggested: dict[int, datetime] = {}
-    for suggestion_line in written.suggestions:
-        release_id = suggestion_line.release_id
-        suggested[release_id] = max(
-            suggestion_line.started_at,
-            suggested.get(release_id, suggestion_line.started_at),
-        )
+    return HistoryReader(directory).read()
+
+
+class HistoryReader:
+    """Reads the history in ``directory``, parsing again only the month files
+    that changed since the last read. The history is never pruned, and only the
+    current month changes."""
+
+    def __init__(self, directory: Path):
+        self._directory = directory
+        self._months: dict[Path, tuple[_Version, Lines]] = {}
+
+    def read(self) -> History:
+        months = {path: self._month(path) for path in month_files(self._directory)}
+        self._months = months
+        return _history(lines.merged(month for _, month in months.values()))
+
+    def _month(self, path: Path) -> tuple[_Version, Lines]:
+        status = path.stat()
+        version = (status.st_ino, status.st_size, status.st_mtime_ns)
+        cached = self._months.get(path)
+        if cached is not None and cached[0] == version:
+            return cached
+        return version, lines.read_month(path)
+
+
+_Version = tuple[int, int, int]
+
+
+def _history(written: Lines) -> History:
     return History(
         began_at=written.began_at,
         plays=_plays(written),
-        suggested=suggested,
-        told_facts=ToldFacts(shapes=shapes, groups=groups),
+        suggested=_suggested(written.suggestions),
+        told_facts=_told_facts(written.facts),
     )
 
 
 def _plays(written: Lines) -> dict[int, ReleasePlays]:
-    listens = sorted(written.listens, key=lambda listen: listen.started_at)
+    listens = _ListensByStart(written.listens)
     playbacks_by_release_id: dict[int, list[PlaybackLine]] = {}
     for playback in written.playbacks:
-        if playback.release_id is None:
-            continue
-        on_side = _on_side(listens, playback)
-        if any(
-            heard(
-                listen,
-                playback,
-                played_through=listen is not on_side[-1] or listen.ended_side,
-            )
-            for listen in on_side
+        if playback.release_id is not None and _side_heard(
+            listens.on_side(playback), playback
         ):
             playbacks_by_release_id.setdefault(playback.release_id, []).append(playback)
     return {
@@ -158,19 +162,44 @@ def _plays(written: Lines) -> dict[int, ReleasePlays]:
     }
 
 
-def _on_side(listens: list[ListenLine], playback: PlaybackLine) -> list[ListenLine]:
-    """The listens overlapping the side, oldest first, whatever release each was
-    written with: a listen written while the record was in doubt has none.
-    ``listens`` is sorted, and no listen starts before the one ahead of it
-    ends."""
-    side_ended_at = playback.ended_at or playback.started_at
-    on_side: list[ListenLine] = []
-    index = bisect_left(listens, side_ended_at, key=lambda listen: listen.started_at)
-    for listen in (listens[earlier] for earlier in range(index - 1, -1, -1)):
-        if (listen.ended_at or listen.started_at) <= playback.started_at:
-            break
-        on_side.append(listen)
-    return on_side[::-1]
+class _ListensByStart:
+    """The listens sorted by start, beside the latest end among each prefix of
+    them, so the scan for a side's listens stops where no earlier listen can
+    reach into the side even when listens overlap."""
+
+    def __init__(self, listens: Iterable[ListenLine]):
+        self._listens = sorted(listens, key=lambda listen: listen.started_at)
+        self._ended_by = list(
+            accumulate((listen.ends_at for listen in self._listens), max)
+        )
+
+    def on_side(self, playback: PlaybackLine) -> list[ListenLine]:
+        """The listens overlapping the side, oldest first, whatever release each
+        was written with: a listen written while the record was in doubt has
+        none."""
+        on_side: list[ListenLine] = []
+        index = bisect_left(
+            self._listens, playback.ends_at, key=lambda listen: listen.started_at
+        )
+        for earlier in range(index - 1, -1, -1):
+            if self._ended_by[earlier] <= playback.started_at:
+                break
+            if self._listens[earlier].ends_at > playback.started_at:
+                on_side.append(self._listens[earlier])
+        return on_side[::-1]
+
+
+def _side_heard(on_side: list[ListenLine], playback: PlaybackLine) -> bool:
+    """Whether a track on the side was heard. Every track but the last played
+    through to the next one."""
+    return any(
+        heard(
+            listen,
+            playback,
+            played_through=listen is not on_side[-1] or listen.ended_side,
+        )
+        for listen in on_side
+    )
 
 
 def heard(listen: ListenLine, playback: PlaybackLine, *, played_through: bool) -> bool:
@@ -185,7 +214,7 @@ def heard(listen: ListenLine, playback: PlaybackLine, *, played_through: bool) -
         default=start,
     )
     if listen.duration_ms is None:
-        length = (listen.ended_at or listen.started_at) - listen.started_at
+        length = listen.ends_at - listen.started_at
         needed = timedelta(0) if played_through else HEARD_AFTER_AT_MOST
     else:
         length = timedelta(milliseconds=listen.duration_ms)
@@ -198,13 +227,46 @@ def _played(heard_playbacks: list[PlaybackLine]) -> ReleasePlays:
     sides: dict[str, list[datetime]] = {}
     ended_at: datetime | None = None
     for playback in sorted(heard_playbacks, key=lambda playback: playback.started_at):
-        if ended_at is None or playback.started_at - ended_at > SAME_PLAY:
+        if ended_at is None or not _same_play(ended_at, playback.started_at):
             plays.append(playback.started_at)
         if playback.side:
             sides.setdefault(playback.side, []).append(playback.started_at)
-        ended_at = playback.ended_at or playback.started_at
+        ended_at = playback.ends_at
     return ReleasePlays(
         at=tuple(plays),
         sides={side: tuple(at) for side, at in sides.items()},
         last_ended_at=ended_at,
     )
+
+
+def _same_play(ended_at: datetime, started_at: datetime) -> bool:
+    """Whether a side going on at ``started_at`` is the same play as one that
+    ended at ``ended_at``."""
+    return started_at - ended_at <= SAME_PLAY
+
+
+def _suggested(suggestion_lines: Iterable[SuggestionLine]) -> dict[int, datetime]:
+    suggested: dict[int, datetime] = {}
+    for suggestion_line in suggestion_lines:
+        release_id = suggestion_line.release_id
+        suggested[release_id] = max(
+            suggestion_line.started_at,
+            suggested.get(release_id, suggestion_line.started_at),
+        )
+    return suggested
+
+
+def _told_facts(fact_lines: Iterable[FactLine]) -> ToldFacts:
+    shapes: dict[tuple[int, str], datetime] = {}
+    groups: dict[str, datetime] = {}
+    for fact_line in fact_lines:
+        if fact_line.shape:
+            key = (fact_line.release_id, fact_line.shape)
+            shapes[key] = max(
+                fact_line.started_at, shapes.get(key, fact_line.started_at)
+            )
+        if fact_line.group:
+            groups[fact_line.group] = max(
+                fact_line.started_at, groups.get(fact_line.group, fact_line.started_at)
+            )
+    return ToldFacts(shapes=shapes, groups=groups)

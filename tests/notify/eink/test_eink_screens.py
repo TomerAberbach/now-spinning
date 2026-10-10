@@ -84,7 +84,7 @@ def _needle_dropped() -> PlaybackEvent:
 
 
 def _lifted() -> PlaybackEvent:
-    return PlaybackEnded(occurred_at=datetime.now(UTC))
+    return fakes.ended_playback(datetime.now(UTC))
 
 
 def _playing(now_playing: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
@@ -103,9 +103,9 @@ def _unidentified() -> PlaybackEvent:
 
 
 def _suggestion(artist: str, title: str, fact: str | None = None) -> PlaybackEnded:
-    return PlaybackEnded(
-        occurred_at=datetime.now(UTC),
-        ending=RecordEnded(
+    return fakes.ended_playback(
+        datetime.now(UTC),
+        RecordEnded(
             release_id=1,
             side="B",
             suggestion=SuggestedRelease(
@@ -122,9 +122,9 @@ def _suggestion(artist: str, title: str, fact: str | None = None) -> PlaybackEnd
 
 
 def _fact(text: str) -> PlaybackEnded:
-    return PlaybackEnded(
-        occurred_at=datetime.now(UTC),
-        ending=SideEnded(
+    return fakes.ended_playback(
+        datetime.now(UTC),
+        SideEnded(
             release_id=1, side="A", fact=Fact(text=text, shape="shape", group="group")
         ),
     )

@@ -25,10 +25,11 @@ class FactFinder(ABC):
         at: datetime,
         *,
         history: History,
+        side_started_at: datetime,
     ) -> Fact | None:
-        """``at`` is when the side ended, and ``history`` the listening
-        history as already read by the caller. None where nothing is worth
-        saying."""
+        """``at`` is when the side ended, ``side_started_at`` when it went on,
+        and ``history`` the listening history as already read by the caller.
+        None where nothing is worth saying."""
 
 
 class PlaceLocator:
@@ -110,6 +111,7 @@ class CollectionFactFinder(FactFinder):
         at: datetime,
         *,
         history: History,
+        side_started_at: datetime,
     ) -> Fact | None:
         releases = list(self._collection.releases)
         release = by_id(releases, release_id)
@@ -125,7 +127,14 @@ class CollectionFactFinder(FactFinder):
             else await self._locator.look_up(_companies(release))
         )
         fact = await thread.to_thread(
-            self._choose, release, side, releases, looked_up_places, at, history
+            self._choose,
+            release,
+            side,
+            releases,
+            looked_up_places,
+            history,
+            at=at,
+            side_started_at=side_started_at,
         )
         if fact is None:
             journal.write(
@@ -139,8 +148,10 @@ class CollectionFactFinder(FactFinder):
         side: str,
         releases: list[Release],
         looked_up_places: list[tuple[int, Place | None]],
-        at: datetime,
         history: History,
+        *,
+        at: datetime,
+        side_started_at: datetime,
     ) -> Fact | None:
         geography = (
             None
@@ -156,6 +167,7 @@ class CollectionFactFinder(FactFinder):
                 plays=history.plays,
                 began_at=history.began_at,
                 now=at,
+                side_started_at=side_started_at,
                 # The machine's zone, so a shape reading the clock reads the
                 # listener's.
                 zone=at.astimezone().tzinfo,

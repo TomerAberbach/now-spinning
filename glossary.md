@@ -107,7 +107,8 @@ the "Avoid" column is banned for that concept everywhere.
 | **Truth**             | What was playing during an example                                              | Ground truth, expected     |
 | **History**           | What was listened to across every session, one file per month, never pruned     | Archive, ledger, scrobbles |
 | **Listen**            | One track played, one history line                                              | Play, scrobble             |
-| **Release plays**     | One release's listens in the history                                            | Played, records            |
+| **Play**              | One putting on of a record: its sides within an hour of each other, each heard  | Spin                       |
+| **Release plays**     | One release's plays in the history                                              | Played, records            |
 | **Told facts**        | When each fact shape and group was last told                                    | Said                       |
 
 ## Notify

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from now_spinning.files import moment, write_json
+from now_spinning.files import integer, moment, write_json
 
 
 def test_written_payload_reads_back(tmp_path: Path) -> None:
@@ -39,6 +39,15 @@ def test_a_moment_reads_an_iso_stamp_and_nothing_else() -> None:
     assert moment("2025-12-31T17:54:39Z") == datetime(
         2025, 12, 31, 17, 54, 39, tzinfo=UTC
     )
+    assert moment("2025-12-31T17:54:39") == datetime(
+        2025, 12, 31, 17, 54, 39, tzinfo=UTC
+    )
     assert moment("last Tuesday") is None
     assert moment(None) is None
     assert moment(1_700_000_000) is None
+
+
+def test_an_integer_is_never_a_boolean() -> None:
+    assert integer(3) == 3
+    assert integer(True) is None
+    assert integer(3.0) is None

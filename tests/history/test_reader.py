@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from now_spinning.history import read
+from now_spinning.history import HistoryReader, read
 
 AT = datetime(2026, 8, 8, 20, 14, 0, tzinfo=UTC)
 
@@ -87,6 +87,37 @@ def test_a_torn_last_line_costs_the_line_and_not_the_archive(
     history = read(tmp_path)
 
     assert history.plays[12345].plays == 1
+
+
+def test_a_moment_with_no_offset_is_read_as_utc(tmp_path: Path) -> None:
+    written(
+        tmp_path,
+        "2026-07",
+        *heard_side(at="2026-07-02T20:00:00Z"),
+        *heard_side(at="2026-07-09T21:00:00"),
+    )
+
+    history = read(tmp_path)
+
+    assert history.last_played(12345) == datetime(2026, 7, 9, 21, tzinfo=UTC)
+
+
+def test_a_boolean_names_no_release(tmp_path: Path) -> None:
+    written(
+        tmp_path, "2026-07", *heard_side(at="2026-07-02T20:00:00Z", release_id=True)
+    )
+
+    assert read(tmp_path).plays == {}
+
+
+def test_a_month_written_since_the_last_read_is_read_again(tmp_path: Path) -> None:
+    first = heard_side(at="2026-07-02T20:00:00Z")
+    written(tmp_path, "2026-07", *first)
+    history_reader = HistoryReader(tmp_path)
+    history_reader.read()
+    written(tmp_path, "2026-07", *first, *heard_side(at="2026-07-09T21:00:00Z"))
+
+    assert history_reader.read().plays[12345].plays == 2
 
 
 def test_a_record_is_counted_once_a_side_rather_than_once_a_track(
@@ -222,6 +253,22 @@ def test_a_track_with_no_duration_played_through_is_heard(tmp_path: Path) -> Non
     assert read(tmp_path).plays[12345].plays == 2
 
 
+def test_a_track_heard_on_the_side_counts_past_an_overlapping_one(
+    tmp_path: Path,
+) -> None:
+    written(
+        tmp_path,
+        "2026-07",
+        playback_line(at="2026-07-02T20:00:00Z", until="2026-07-02T20:20:00Z"),
+        listen_line(at="2026-07-02T19:50:00Z", until="2026-07-02T20:10:00Z"),
+        listen_line(
+            at="2026-07-02T19:55:00Z", until="2026-07-02T19:58:00Z", release_id=999
+        ),
+    )
+
+    assert read(tmp_path).plays[12345].plays == 1
+
+
 def test_a_track_shorter_than_half_a_minute_is_never_heard(tmp_path: Path) -> None:
     written(
         tmp_path,
@@ -241,7 +288,7 @@ def test_a_track_shorter_than_half_a_minute_is_never_heard(tmp_path: Path) -> No
 def heard_side(
     *,
     at: str,
-    release_id: int | None = 12345,
+    release_id: int | bool | None = 12345,
     side: str | None = None,
     until: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -256,7 +303,7 @@ def listen_line(
     *,
     at: str,
     until: str,
-    release_id: int | None = 12345,
+    release_id: int | bool | None = 12345,
     duration_ms: int | None = 240_000,
     ended_side: bool = False,
 ) -> dict[str, Any]:
@@ -364,7 +411,7 @@ def written(directory: Path, month: str, *lines: dict[str, Any] | str) -> Path:
 def playback_line(
     *,
     at: str,
-    release_id: int | None = 12345,
+    release_id: int | bool | None = 12345,
     side: str | None = None,
     until: str | None = None,
 ) -> dict[str, Any]:

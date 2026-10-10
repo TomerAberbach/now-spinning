@@ -44,7 +44,7 @@ class PlaybackReporter:
         self._playhead = playhead
         self._wall_clock = wall_clock
         self._track_open = False
-        self._playing = False
+        self._playback_started_at: datetime | None = None
         # The playhead is reset before the ending goes out, so what the
         # ending is of is remembered here rather than asked for then.
         self._told: _Told | None = None
@@ -81,14 +81,16 @@ class PlaybackReporter:
         await self._begin_playback(occurred_at)
 
     async def _begin_playback(self, occurred_at: datetime) -> None:
-        self._playing = True
+        self._playback_started_at = occurred_at
         await self._event_outlet.dispatch(PlaybackStarted(occurred_at=occurred_at))
 
     async def _end_playback(self, occurred_at: datetime, *, record_ended: bool) -> None:
-        if not self._playing:
+        started_at, self._playback_started_at = self._playback_started_at, None
+        if started_at is None:
             return
-        self._playing = False
-        await self._report_playback_ended(occurred_at, record_ended=record_ended)
+        await self._report_playback_ended(
+            occurred_at, started_at=started_at, record_ended=record_ended
+        )
 
     async def _report_track_ended(
         self, occurred_at: datetime, *, side_ended: bool
@@ -102,7 +104,7 @@ class PlaybackReporter:
         )
 
     async def _report_playback_ended(
-        self, occurred_at: datetime, *, record_ended: bool
+        self, occurred_at: datetime, *, started_at: datetime, record_ended: bool
     ) -> None:
         closed = self._side_closed
         self._told = None
@@ -115,7 +117,7 @@ class PlaybackReporter:
         else:
             ending = SideEnded(closed.release_id, closed.side, settled=closed.settled)
         await self._event_outlet.dispatch(
-            PlaybackEnded(occurred_at=occurred_at, ending=ending)
+            PlaybackEnded(occurred_at=occurred_at, ending=ending, started_at=started_at)
         )
 
     def stamp(self, transition: TurntableTransition, now: float) -> StampedTransition:

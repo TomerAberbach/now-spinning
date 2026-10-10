@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import ClassVar
 
@@ -143,6 +143,8 @@ class PlaybackEnded(PlaybackEvent):
     type: ClassVar[str] = "playback_ended"
 
     ending: Ending = Lifted()
+    started_at: datetime = field(kw_only=True)
+    """When the playback began, which the ending's side went on at."""
 
 
 class EventOutlet(ABC):

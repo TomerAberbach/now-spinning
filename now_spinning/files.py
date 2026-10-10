@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,14 +18,25 @@ def as_array(value: Any) -> list[Any]:
     return cast("list[Any]", value) if isinstance(value, list) else []
 
 
+def integer(value: Any) -> int | None:
+    """``value`` where it is an integer, which a JSON ``true`` is not."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def moment(value: Any) -> datetime | None:
-    """The ISO 8601 moment ``value`` holds, or None where it holds none."""
+    """The ISO 8601 moment ``value`` holds, read as UTC where it states no
+    offset, or None where it holds none."""
     if not isinstance(value, str):
         return None
     try:
-        return datetime.fromisoformat(value)
+        return utc(datetime.fromisoformat(value))
     except ValueError:
         return None
+
+
+def utc(at: datetime) -> datetime:
+    """``at`` in UTC, read as UTC where it states no offset."""
+    return at.astimezone(UTC) if at.tzinfo is not None else at.replace(tzinfo=UTC)
 
 
 class CacheFile:
