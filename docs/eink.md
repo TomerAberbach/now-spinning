@@ -133,9 +133,9 @@ panel sleeps, the pin is driven low with `pinctrl`, or `raspi-gpio` on older
 Raspberry Pi OS. Both ship with the OS. Without either the panel still works,
 grays while idle, and is cleaned by the next refresh.
 
-On shutdown the panel is flushed through three black-and-white cycles and put to
-sleep, so no [ghost](https://en.wikipedia.org/wiki/Image_persistence) is left
-for storage. A panel that cannot be opened at start, because the driver is
+On shutdown a panel showing a frame is painted blank and put to sleep, because
+the manual asks for a cleared screen before storage. A panel already blank is
+only put to sleep. A panel that cannot be opened at start, because the driver is
 missing or nothing is wired, is left off, and the rest of the process runs
 unaffected.
 
@@ -170,7 +170,7 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
   (grace, standing hold, bar tick, sleep, anti-burn-in, retry) and their
   constants (`RefreshPolicy`).
 - `now_spinning/notify/eink/panel.py`: the hardware. Its comments contain the
-  waveform and register reasons, the chip-select parking and the flush.
+  waveform and register reasons, the chip-select parking and the deep clean.
 - `now_spinning/notify/eink/selftest.py`: `python -m now_spinning.notify.eink`.
 - Config: `EinkConfig` in `now_spinning/config.py`, `[eink]` in
   `now_spinning/templates/config.toml`.

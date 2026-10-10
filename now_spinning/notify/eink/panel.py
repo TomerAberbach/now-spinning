@@ -66,10 +66,8 @@ class Panel(ABC):
 
     @abstractmethod
     def sleep(self) -> None:
-        """Power down. The image stays visible, and the next refresh is full."""
-
-    @abstractmethod
-    def close(self) -> None: ...
+        """Power down. The image stays visible, and the next refresh is full. A
+        panel already asleep is left as it is."""
 
     def deep_clean(self) -> None:  # noqa: B027
         """Flush the ghosting a panel retains. A panel that retains none does
@@ -233,28 +231,19 @@ class WavesharePanel(Panel):
         epd.send_data(y0 & 0xFF)
         epd.send_data((y0 >> 8) & 0xFF)
 
-    def close(self) -> None:
-        try:
-            self._flush(_CLEAR_CYCLES)
-        except Exception as error:
-            journal.write(entries.EinkPanelFailed.of(error, action="clear"))
-            # A flush that raised left the panel powered and the chip select high.
-            self.sleep()
-
     def deep_clean(self) -> None:
-        self._flush(_DEEP_CLEAN_CYCLES)
-
-    def _flush(self, cycles: int) -> None:
         self._wake_bus()
         black = bytes(self.width // 8 * self.height)  # no bit set: ink everywhere
         # No _white_border after this init. A held margin is never driven back
         # from the black frames below; the init's own black-to-white row
         # flashes it with each cycle and leaves it at paper with the screen.
-        self._epd.init()
-        for _ in range(cycles):
-            self._epd.display(black)
-            self._epd.Clear()
-        self.sleep()
+        try:
+            self._epd.init()
+            for _ in range(_DEEP_CLEAN_CYCLES):
+                self._epd.display(black)
+                self._epd.Clear()
+        finally:
+            self.sleep()
 
     def _wake_bus(self) -> None:
         """Reopen the SPI device and hand the chip select back to it.
@@ -265,13 +254,17 @@ class WavesharePanel(Panel):
         assert, so it goes back to its alt function rather than to a level.
         """
         if not self._bus_open:
-            self._epdconfig.module_init()
+            # Marked open first: an open that raised part-way may have powered
+            # the module, and sleep is what powers it down.
             self._bus_open = True
+            self._epdconfig.module_init()
         if self._cs_parked and self._cs_pin is not None:
             self._set_pin(self._cs_pin, _CS_ALT)
             self._cs_parked = False
 
     def sleep(self) -> None:
+        if not self._bus_open:
+            return
         try:
             self._epd.sleep()
         except Exception as error:
@@ -311,7 +304,7 @@ def _white_border(epd: Any) -> None:
     Every driver init sets the border mode, and none leaves it white: bilevel
     follows the black-to-white row and flashes it, 4-gray follows
     black-to-black and drives it solid, partial holds VCOM and drifts. So this
-    follows every init except the closing flush's.
+    follows every init except the deep clean's.
     """
     epd.send_command(0x3C)
     epd.send_data(_BORDER_WHITE)
@@ -371,10 +364,8 @@ _LUT_ROW = 10
 """The partial waveform is five ten-byte rows, one per old/new bit transition then VCOM.
 Rows 0 and 3 are black holding black and white holding white."""
 
-_CLEAR_CYCLES = 3
-"""One black/white pass leaves a ghost that deepens as the unpowered panel settles."""
 _DEEP_CLEAN_CYCLES = 8
-"""Enough passes to lift ghosting the clearing flushes have left behind."""
+"""Enough passes to lift retained ghosting."""
 
 _CS_ALT = "a0"
 """SPI0_CE0 is alt function 0 on every Pi model."""
@@ -408,9 +399,6 @@ class RotatedPanel(Panel):
 
     def sleep(self) -> None:
         self._panel.sleep()
-
-    def close(self) -> None:
-        self._panel.close()
 
     def deep_clean(self) -> None:
         self._panel.deep_clean()

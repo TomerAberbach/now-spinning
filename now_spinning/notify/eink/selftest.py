@@ -33,7 +33,6 @@ def selftest(argv: list[str] | None = None) -> int:
         print("Deep-cleaned the panel — it should now be blank and ghost-free.")
         return 0
 
-    # Sleep, not close: close blanks the panel.
     if args.gray:
         panel.render_full(_ramp(panel.width, panel.height))
         panel.sleep()

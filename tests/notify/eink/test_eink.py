@@ -981,10 +981,10 @@ async def test_a_side_ending_is_drawn_though_the_blank_follows_it_at_once() -> N
         assert await _wait(
             lambda: sink.showing == screen(side_ran_out(), playing_event())
         )
+
+        assert len(panel.full) == 2
     finally:
         await sink.stop()
-
-    assert len(panel.full) == 2
 
 
 async def test_a_blank_panel_at_startup_sleeps_after_the_grace() -> None:
@@ -1010,22 +1010,38 @@ async def test_playing_with_a_bar_keeps_the_panel_awake() -> None:
         await sink.handle(playing_event())
         assert await _wait(lambda: len(panel.full) >= 1)
         await asyncio.sleep(0.15)
+
+        assert panel.slept == 0
     finally:
         await sink.stop()
 
-    assert panel.slept == 0
 
-
-async def test_stop_closes_the_panel() -> None:
+async def test_stop_blanks_a_frame_then_sleeps_the_panel() -> None:
     panel = FakePanel()
     sink = EinkSink(EinkConfig(), panel=panel)
 
+    await sink.start()
+    await sink.handle(playing_event())
+    assert await _wait(lambda: len(panel.full) >= 1)
     await sink.stop()
 
-    assert panel.closed
+    assert len(panel.full) == 2
+    assert isinstance(sink.showing, BlankScreen)
+    assert panel.slept == 1
 
 
-async def test_a_refresh_outlasting_the_grace_leaves_the_panel_unclosed() -> None:
+async def test_stop_only_sleeps_a_panel_already_blank() -> None:
+    panel = FakePanel()
+    sink = EinkSink(EinkConfig(), panel=panel)
+
+    await sink.start()
+    await sink.stop()
+
+    assert panel.full == []
+    assert panel.slept == 1
+
+
+async def test_a_refresh_outlasting_the_grace_leaves_the_panel_as_it_is() -> None:
     panel = SlowPanel()
     sink = EinkSink(EinkConfig(), panel=panel)
 
@@ -1035,7 +1051,7 @@ async def test_a_refresh_outlasting_the_grace_leaves_the_panel_unclosed() -> Non
         assert await _wait(panel.refreshing.is_set)
         await sink.stop(deadline_s=0.01)
 
-        assert not panel.closed
+        assert panel.slept == 0
     finally:
         panel.release.set()
 
@@ -1101,11 +1117,11 @@ def test_every_init_leaves_the_border_held_at_paper() -> None:
     assert len({data for _, data in borders}) == 1
 
 
-def test_the_closing_flush_leaves_the_border_on_the_init_that_flashes_it() -> None:
+def test_the_deep_clean_leaves_the_border_on_the_init_that_flashes_it() -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
 
-    panel.close()
+    panel.deep_clean()
 
     assert ("send_command", (0x3C,)) not in epd.calls
     assert "Clear" in driver_calls(epd)
@@ -1207,10 +1223,10 @@ def test_waveshare_partial_refresh_falls_back_to_full_when_unarmed() -> None:
     assert "TurnOnDisplay_Part" not in names
 
 
-def test_waveshare_close_cycles_black_and_white_then_sleeps() -> None:
+def test_waveshare_deep_clean_cycles_black_and_white_then_sleeps() -> None:
     epd = FakeEpd()
 
-    waveshare(epd).close()
+    waveshare(epd).deep_clean()
     names = [c[0] for c in epd.calls]
 
     assert names.count("display") == names.count("Clear") > 1
@@ -1218,12 +1234,13 @@ def test_waveshare_close_cycles_black_and_white_then_sleeps() -> None:
     assert names[-1] == "sleep"
 
 
-def test_a_flush_that_fails_still_sleeps_the_panel() -> None:
+def test_a_deep_clean_that_fails_still_sleeps_the_panel() -> None:
     epd = FakeEpd()
     epd.init = _raising(OSError(9, "Bad file descriptor"))
     pins = PinLog()
 
-    waveshare(epd, pins=pins).close()
+    with pytest.raises(OSError):
+        waveshare(epd, pins=pins).deep_clean()
 
     assert "sleep" in [c[0] for c in epd.calls]
     assert pins == [(8, ("op", "dl"))]
@@ -1247,13 +1264,14 @@ def test_refreshing_gives_the_chip_select_back_to_the_spi_controller() -> None:
     assert pins == [(8, ("op", "dl")), (8, ("a0",))]
 
 
-def test_the_chip_select_is_parked_once_per_sleep() -> None:
+def test_a_panel_already_asleep_is_not_slept_again() -> None:
     pins = PinLog()
-    panel = waveshare(FakeEpd(), pins=pins)
+    panel = waveshare(epd := FakeEpd(), pins=pins)
 
     panel.sleep()
     panel.sleep()
 
+    assert [c[0] for c in epd.calls].count("sleep") == 1
     assert pins == [(8, ("op", "dl"))]
 
 
@@ -1293,6 +1311,18 @@ def test_an_awake_panel_is_not_reopened() -> None:
     panel.render_full(panel_image(epd))
 
     assert config.opens == 0
+
+
+def test_a_reopen_that_failed_still_sleeps_the_panel() -> None:
+    panel = waveshare(epd := FakeEpd(), config := FakeEpdConfig())
+    panel.sleep()
+    config.module_init = _raising(OSError(16, "Device or resource busy"))
+
+    with pytest.raises(OSError):
+        panel.render_full(panel_image(epd))
+    panel.sleep()
+
+    assert [c[0] for c in epd.calls].count("sleep") == 2
 
 
 def test_a_sleep_that_failed_still_leaves_the_bus_to_be_reopened() -> None:
@@ -1698,7 +1728,7 @@ class FakePanel(Panel):
         self.full: list[Image] = []
         self.partial: list[tuple[Image, Strip]] = []
         self.slept = 0
-        self.closed = False
+        self.asleep = False
         self._refuses_partials = refuses_partials
 
     def render_partial(self, image: Image, strip: Strip) -> bool:
@@ -1706,16 +1736,17 @@ class FakePanel(Panel):
             self.render_full(image)
             return False
         self.partial.append((image, strip))
+        self.asleep = False
         return True
 
     def render_full(self, image: Image) -> None:
         self.full.append(image)
+        self.asleep = False
 
     def sleep(self) -> None:
-        self.slept += 1
-
-    def close(self) -> None:
-        self.closed = True
+        if not self.asleep:
+            self.slept += 1
+            self.asleep = True
 
 
 async def _wait(pred: Callable[[], bool], timeout: float = 5.0) -> bool:

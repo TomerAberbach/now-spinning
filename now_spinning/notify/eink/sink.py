@@ -25,6 +25,7 @@ from .schedule import (
     SleepJob,
 )
 from .screen import (
+    BlankScreen,
     CardScreen,
     Drawable,
     HeldScreen,
@@ -216,21 +217,23 @@ class EinkSink(EventSink):
         if self._worker is not None:
             # Asked to finish, and cancelled only at the deadline: a refresh
             # under way is seconds of SPI, and cancelling the await leaves it
-            # writing while the closing flush drives the same bus.
+            # writing while the closing blank drives the same bus.
             self._stopping.set()
             self._wake.set()
             try:
                 await asyncio.wait_for(self._worker, deadline_s)
             except TimeoutError:
                 # The worker is cancelled, still refreshing on its thread, so
-                # the panel is left unclosed and keeps whatever that draws.
+                # the panel is left as it was and keeps whatever that draws.
                 panel_is_ours = False
                 journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
             except Exception:
                 pass  # the worker died on its own, and the bus is free
             self._worker = None
         if self._panel is not None and panel_is_ours:
-            await to_thread(self._panel.close)
+            if self.showing is not None and not isinstance(self.showing, BlankScreen):
+                await self._paint(BlankScreen(), cause="stop", force=True)
+            await to_thread(self._panel.sleep)
 
     async def handle(self, event: PlaybackEvent) -> None:
         # The screen is built before the memory moves on: the ending that

@@ -1409,7 +1409,7 @@ class EinkPainted(Entry):
     that cannot refresh in part right now flashes instead."""
     woke: bool = False
     cause: str = "event"
-    """event | grace | hold_elapsed | tick | anti_burn_in | bar_completed"""
+    """event | stop | grace | hold_elapsed | tick | anti_burn_in | bar_completed"""
 
     def message(self) -> str:
         return "Drew the panel" + detail(
@@ -1471,7 +1471,7 @@ class EinkCloseSkipped(Entry):
 
     def message(self) -> str:
         return (
-            "A refresh outlasted the shutdown grace; left the panel unclosed "
+            "A refresh outlasted the shutdown grace; left the panel as it was "
             "rather than driving it from two threads"
             + detail(waited_s=f"{self.waited_s:.1f}")
         )
