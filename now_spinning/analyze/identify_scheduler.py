@@ -47,7 +47,7 @@ class ScheduleReason(StrEnum):
     SHUTDOWN = "shutdown"
     RESUMED = "resumed"
     REFUSED = "refused"
-    RETRY = "retry"
+    NEXT_ATTEMPT = "next_attempt"
 
 
 @dataclass(frozen=True)
@@ -93,15 +93,11 @@ class GaveUp: ...
 
 
 @dataclass(frozen=True)
-class Waiting: ...
-
-
-@dataclass(frozen=True)
-class Retrying:
+class NextAttempt:
     attempts: int
 
 
-Rejection = Retrying | GaveUp | Waiting
+Rejection = NextAttempt | GaveUp
 
 _TASK_BACKSTOP_S = 120.0
 """Not the request's deadline: the identifier bounds its own call. This bounds the whole
@@ -336,10 +332,12 @@ class IdentifyScheduler:
     def stop_asking(self) -> None:
         self._pending_identify = None
 
-    def refused(self, now: float, refused: Refused) -> Waiting | None:
+    def refused(self, now: float, refused: Refused) -> bool:
+        """Waits out what the service asked for, spending no attempt. True
+        where an identification is still pending."""
         pending_identify = self._pending_identify
         if pending_identify is None:
-            return None
+            return False
         self._pending_identify = replace(
             pending_identify, due=now + refused.retry_after_s
         )
@@ -348,7 +346,7 @@ class IdentifyScheduler:
                 reason=ScheduleReason.REFUSED, delay_s=refused.retry_after_s
             )
         )
-        return Waiting()
+        return True
 
     def rejected(self, now: float) -> Rejection | None:
         pending_identify = self._pending_identify
@@ -360,14 +358,16 @@ class IdentifyScheduler:
             self._pending_identify = None
             return GaveUp()
         due = now + min(
-            self._audio_config.min_clip_s * (1 + _RETRY_GROWTH * attempts),
-            _RETRY_MAX_S,
+            self._audio_config.min_clip_s * (1 + _ATTEMPT_SPACING_GROWTH * attempts),
+            _MAX_ATTEMPT_SPACING_S,
         )
         self._pending_identify = replace(pending_identify, attempts=attempts, due=due)
         journal.write(
-            entries.IdentifyScheduled(reason=ScheduleReason.RETRY, delay_s=due - now)
+            entries.IdentifyScheduled(
+                reason=ScheduleReason.NEXT_ATTEMPT, delay_s=due - now
+            )
         )
-        return Retrying(attempts=attempts)
+        return NextAttempt(attempts=attempts)
 
 
 _MAX_DEFERRALS = 3
@@ -399,8 +399,8 @@ def _answer(
     )
 
 
-# Each retry waits this much longer than the last, as a fraction of min_clip_s,
+# Each attempt waits this much longer than the last, as a fraction of min_clip_s,
 # so later clips drift past an intro that failed to fingerprint. The cap
 # keeps a long run of attempts sampling the track regularly.
-_RETRY_GROWTH = 0.5
-_RETRY_MAX_S = 45.0
+_ATTEMPT_SPACING_GROWTH = 0.5
+_MAX_ATTEMPT_SPACING_S = 45.0

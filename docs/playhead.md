@@ -210,12 +210,12 @@ agrees.
 
 ## Reset
 
-The playhead is reset when the turntable returns to idle, and when the needle
-drops again from stopped without passing through idle, because what goes on next
-may be another record. A reset drops the anchor, the readings and the boundaries
-spent, moves the session generation on so that any answer still out is dropped
-as stale, and drops any held identification. A gap between tracks resets
-nothing.
+The playhead is reset when the turntable returns to idle, when the needle drops
+again from stopped without passing through idle, and when music follows a
+confirmed run-out, because what goes on next may be another record. A reset
+drops the anchor, the readings and the boundaries spent, moves the session
+generation on so that any answer still out is dropped as stale, and drops any
+held identification. A gap between tracks resets nothing.
 
 ## Appendix: in the code
 

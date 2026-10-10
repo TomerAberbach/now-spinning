@@ -701,3 +701,43 @@ def test_zeros_past_the_cap_count_as_quiet(
 
 NO_SIGNAL = LOWEST_LEVEL_DBFS
 """Digital zeros: the source delivered nothing."""
+
+
+def test_a_click_after_a_lifted_needle_is_not_the_run_out() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+
+    # The first min_idle_silence_s window is just over half noisy, and the
+    # side's end arrives with a click right after it restarts.
+    order = drive(
+        rig,
+        [
+            (SURFACE, 4.5, False),
+            (SILENCE, 3.5, False),
+            (SURFACE, 0.1, True),
+            (SILENCE, 16.5, True),
+        ],
+    )
+
+    assert order == [TurntableState.STOPPED, TurntableState.IDLE]
+
+
+@pytest.mark.parametrize("record_s", [0.0, 300.0, 1234.5, 1800.0])
+def test_a_track_end_gap_is_found_at_the_same_block_however_far_into_the_record(
+    record_s: float,
+) -> None:
+    # 50 ms blocks put the window's 90% mark on a block boundary, where a
+    # float comparison tips by how far the time base has accumulated.
+    block_s = 0.05
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.PLAYING)
+    t = 0.0
+    for _ in range(round(record_s / block_s)):
+        t += block_s
+    rig.step(MUSIC, FLOOR, t, near_track_end=True)
+    t += block_s
+
+    blocks = 0
+    while rig.step(LEAD_IN, FLOOR, t, near_track_end=True) is None:
+        blocks += 1
+        t += block_s
+
+    assert blocks == 44

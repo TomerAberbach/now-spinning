@@ -210,8 +210,8 @@ tracks keeps it.
 
 - `now_spinning/analyze/identify_scheduler.py`: the schedule, attempts,
   deferrals, cancellation, the clip's length, the wait between attempts
-  (`_RETRY_GROWTH`, `_RETRY_MAX_S`, `_MAX_DEFERRALS`) and the two-minute bound
-  on a whole attempt (`_TASK_BACKSTOP_S`)
+  (`_ATTEMPT_SPACING_GROWTH`, `_MAX_ATTEMPT_SPACING_S`, `_MAX_DEFERRALS`) and
+  the two-minute bound on a whole attempt (`_TASK_BACKSTOP_S`)
 - `now_spinning/analyze/acceptance.py`: the confidence bar, the credit check
   (`_MIN_CREDIT_AGREEMENT`, `_UNCORROBORATED_CREDIT_AGREEMENT`) and the reach
   check

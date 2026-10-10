@@ -18,11 +18,11 @@ followed by the next track's `track_started`.
 
 | `type`             | What it means                                                                                                                                                |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `playback_started` | The needle went down. Nothing is known about the record yet.                                                                                                 |
+| `playback_started` | The needle went down, or music followed a confirmed run-out. Nothing is known about the record yet.                                                          |
 | `track_started`    | Music began. It contains no track fields, because nothing has identified the track yet.                                                                      |
 | `track_identified` | What the track is. It contains the track fields below.                                                                                                       |
 | `track_ended`      | A confirmed gap, the silence between two tracks, or the run-out, the silence at the end of the side. It contains `"side_ended": true` when the side is over. |
-| `playback_ended`   | The needle lifted, or the side ran out and nothing followed.                                                                                                 |
+| `playback_ended`   | The needle lifted, or the side ran out and then the groove settled or music followed.                                                                        |
 
 A clip, an excerpt of the music a few seconds in, is sent to the identifier, the
 service asked what is playing, so `track_started` arrives first and

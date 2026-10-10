@@ -22,7 +22,13 @@ from now_spinning.identify.identification import (
     Refused,
 )
 from now_spinning.journal.reader import of_kind
-from now_spinning.playback import TrackEnded, TrackIdentified, TrackStarted
+from now_spinning.playback import (
+    PlaybackEnded,
+    SideEnded,
+    TrackEnded,
+    TrackIdentified,
+    TrackStarted,
+)
 from tests import fakes
 from tests.fakes import (
     AlbumSessionUnderTest,
@@ -279,7 +285,7 @@ async def test_identification_confirming_a_timed_track_tells_the_sinks_nothing()
     assert under_test.sink.sent == []
 
 
-async def test_identify_retries_back_off_and_send_longer_samples() -> None:
+async def test_identify_attempts_back_off_and_send_longer_samples() -> None:
     source = fakes.ClipLoggingSource()
     under_test = failing_album_session(audio_source=source)
     await _already_playing(under_test)
@@ -313,7 +319,7 @@ async def test_an_attempt_after_a_resume_sends_only_what_played_since() -> None:
     assert source.requested[-1] <= sent_at - resumed_at
 
 
-async def test_retry_spacing_stops_growing_at_the_cap() -> None:
+async def test_attempt_spacing_stops_growing_at_the_cap() -> None:
     under_test = failing_album_session()
     under_test.config.identify.max_attempts = 12
     await _already_playing(under_test)
@@ -733,6 +739,29 @@ async def test_a_local_advance_measures_the_track_without_the_gap_after_it(
     assert duration_cache.observed_ms(1, "A1") == 199_000
 
 
+async def test_a_track_seeded_in_a_continued_gap_is_measured_to_that_gap(
+    tmp_path: Path,
+) -> None:
+    # An arbitrating call outlives a second gap, which continues the hold, and
+    # anchors track One at -150 s: the second gap at 202 s is its end.
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    under_test = await unseeded_album_session(
+        replace(IDENTIFICATION, play_offset_ms=199_000), duration_cache=duration_cache
+    )
+    await gap_at(under_test, now=27.0)
+    await resume_at(under_test, now=37.0)
+    await under_test.album_session.step(49.0)
+    await gap_at(under_test, now=52.0)
+    await settle(under_test)
+    await under_test.album_session.step(53.0)
+    assert tracked(under_test).started_at == -150.0
+
+    await resume_at(under_test, now=56.0)
+
+    assert tracked(under_test).track.title == "Two"
+    assert duration_cache.observed_ms(1, "A1") == 202_000
+
+
 async def test_run_out_blip_reverting_to_playing_emits_nothing() -> None:
     under_test = await seeded_album_session()
 
@@ -757,6 +786,30 @@ async def test_run_out_surviving_its_window_is_announced() -> None:
 
     states = [kind for kind, _ in under_test.sink.sent]
     assert states == ["track_ended"]
+
+
+async def test_music_after_a_confirmed_run_out_is_another_playback() -> None:
+    under_test = await seeded_album_session()
+    await transition_at(
+        under_test, TurntableState.PLAYING, TurntableState.RUN_OUT, now=100.0
+    )
+    await under_test.album_session.step(112.5)  # past RUN_OUT_CONFIRM_S (12)
+    under_test.sink.received.clear()
+
+    await transition_at(
+        under_test, TurntableState.RUN_OUT, TurntableState.PLAYING, now=118.0
+    )
+
+    assert [kind for kind, _ in under_test.sink.sent] == [
+        "playback_ended",
+        "playback_started",
+        "track_started",
+    ]
+    ended = under_test.sink.received[0]
+    assert isinstance(ended, PlaybackEnded)
+    assert isinstance(ended.ending, SideEnded)
+    assert under_test.playhead.now_playing is None
+    assert pending_identify(under_test).due == 118.0 + 12.0
 
 
 async def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap() -> None:
@@ -1228,8 +1281,22 @@ async def test_a_playback_given_up_on_splits_the_journal_when_it_ends(
     assert journal.path() != journal_file
 
 
-async def _given_up_on_a_track() -> AlbumSessionUnderTest:
-    under_test = await seeded_album_session()
+async def test_a_refusal_after_giving_up_keeps_the_journal_held(
+    journal_file: Path,
+) -> None:
+    identifier = _RefusingIdentifier(60.0)
+    under_test = await _given_up_on_a_track(identifier)
+
+    assert not await identify_once(under_test, 30.0)
+
+    assert identifier.calls == 1
+    assert journal.path() == journal_file
+
+
+async def _given_up_on_a_track(
+    identifier: FakeIdentifier | None = None,
+) -> AlbumSessionUnderTest:
+    under_test = await seeded_album_session(identifier=identifier)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     for _ in range(under_test.config.identify.max_attempts - 1):
         under_test.identify_scheduler.rejected(0.0)
@@ -1295,9 +1362,12 @@ async def seeded_album_session(
     *,
     release: Release = RELEASE,
     reading: Reading | None = None,
+    identifier: FakeIdentifier | None = None,
     wall_clock: Callable[[], datetime] | None = None,
 ) -> AlbumSessionUnderTest:
-    under_test = fakes.album_session(reading=reading, wall_clock=wall_clock)
+    under_test = fakes.album_session(
+        reading=reading, identifier=identifier, wall_clock=wall_clock
+    )
     under_test.playhead.seed(Readings(first_track_of(release)), IDENTIFICATION, now=0.0)
     await _already_playing(under_test)
     return under_test

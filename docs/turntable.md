@@ -153,15 +153,17 @@ track changed. Loud blocks short of sustained music count toward no other rule.
 Nothing else is judged until the silence has lasted `max_gap_silence_s` (4 s),
 because silence shorter than that is a gap. After that:
 
-| Rule                         | Condition                                                                                               |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `run_out_after_gap`          | At the side's end, silence for `min_run_out_silence_s` (6 s), and at least half the blocks so far noisy |
-| `true_silence_after_gap`     | A whole `min_idle_silence_s` (8 s) window of blocks with fewer than half noisy                          |
-| `run_out_after_long_silence` | Silence for `max_silence_s` (60 s), and the last whole window at least half noisy                       |
+| Rule                         | Condition                                                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `run_out_after_gap`          | At the side's end, silence for `min_run_out_silence_s` (6 s), and at least half the blocks of the last 6 s noisy |
+| `true_silence_after_gap`     | A whole `min_idle_silence_s` (8 s) window of blocks with fewer than half noisy                                   |
+| `run_out_after_long_silence` | Silence for `max_silence_s` (60 s), and the last whole window at least half noisy                                |
 
-A block is noisy when it is surface noise or above the quiet bound. The second
-rule is judged a whole window at a time, so a needle lifted after a noisy
-stretch is still seen at the next window.
+A block is noisy when it is surface noise or above the quiet bound. The first
+rule is judged over the stretch it waits for, so a click after a needle lifted
+earlier in the silence is no run-out. The second rule is judged a whole window
+at a time, so a needle lifted after a noisy stretch is still seen at the next
+window.
 
 The third rule is for a run-out the playhead did not expect: nothing identified
 the side, or its last track is published longer than it plays. Because the floor

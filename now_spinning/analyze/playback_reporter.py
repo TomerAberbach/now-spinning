@@ -57,8 +57,7 @@ class PlaybackReporter:
         to_state = stamped.transition.to_state
         occurred_at = stamped.occurred_at
         if to_state is TurntableState.NEEDLE_DOWN:
-            self._playing = True
-            await self._event_outlet.dispatch(PlaybackStarted(occurred_at=occurred_at))
+            await self._begin_playback(occurred_at)
         elif to_state is TurntableState.PLAYING:
             self._track_open = True
             await self._event_outlet.dispatch(TrackStarted(occurred_at=occurred_at))
@@ -71,11 +70,25 @@ class PlaybackReporter:
             await self._report_track_ended(occurred_at, side_ended=True)
         else:
             await self._report_track_ended(occurred_at, side_ended=stamped.side_ended)
-            if self._playing:
-                self._playing = False
-                await self._report_playback_ended(
-                    occurred_at, record_ended=stamped.record_ended
-                )
+            await self._end_playback(occurred_at, record_ended=stamped.record_ended)
+
+    async def begin_after_run_out(self, run_out: StampedTransition) -> None:
+        """Music after a confirmed run-out is another playback, though the
+        needle never left the record. The run-out ended the track, and whether
+        it ended the record is read where the needle reached it."""
+        occurred_at = self._wall_clock()
+        await self._end_playback(occurred_at, record_ended=run_out.record_ended)
+        await self._begin_playback(occurred_at)
+
+    async def _begin_playback(self, occurred_at: datetime) -> None:
+        self._playing = True
+        await self._event_outlet.dispatch(PlaybackStarted(occurred_at=occurred_at))
+
+    async def _end_playback(self, occurred_at: datetime, *, record_ended: bool) -> None:
+        if not self._playing:
+            return
+        self._playing = False
+        await self._report_playback_ended(occurred_at, record_ended=record_ended)
 
     async def _report_track_ended(
         self, occurred_at: datetime, *, side_ended: bool

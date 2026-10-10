@@ -62,6 +62,21 @@ def test_a_record_with_one_side_ends_when_that_side_does() -> None:
     assert playhead.at_end_of_record(now=170.0)
 
 
+def test_a_box_set_ends_on_the_side_its_tracklist_ends_on() -> None:
+    box_set = Release(
+        discogs_id=3,
+        title="Box",
+        artist="Artist",
+        tracks=(
+            Track(position="Z1", title="One", duration_ms=200_000),
+            Track(position="AA1", title="Two", duration_ms=200_000),
+        ),
+    )
+
+    assert not playhead_on(box_set, track_index=1).at_end_of_record(now=170.0)
+    assert playhead_on(box_set, track_index=2).at_end_of_record(now=170.0)
+
+
 def test_mid_side_is_the_end_of_neither() -> None:
     playhead = playhead_on(TWO_SIDED, track_index=3)
 

@@ -11,8 +11,8 @@ from now_spinning.analyze.identify_scheduler import (
     GaveUp,
     Identified,
     IdentifyScheduler,
+    NextAttempt,
     PendingIdentify,
-    Retrying,
     ScheduleReason,
     Unidentified,
 )
@@ -141,7 +141,7 @@ async def test_a_rejected_answer_keeps_the_attempts_moving() -> None:
 
     rejection = scheduler.rejected(now=20.0)
 
-    assert rejection == Retrying(attempts=1)
+    assert rejection == NextAttempt(attempts=1)
     assert scheduled(scheduler).due > 20.0
 
 

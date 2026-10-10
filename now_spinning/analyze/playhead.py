@@ -178,8 +178,7 @@ class _Reading:
     def at_end_of_record(self, elapsed_ms: int) -> bool:
         if not self.at_end_of_side(elapsed_ms):
             return False
-        sides = {track.side for track in self.release.tracks}
-        return self.track.side == max(sides)
+        return self.track.side == self.release.sides[-1]
 
     def at_end_of_side(self, elapsed_ms: int) -> bool:
         next_track = self.release.track_after(self.track)

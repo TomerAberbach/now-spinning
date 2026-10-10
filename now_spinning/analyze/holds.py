@@ -86,37 +86,60 @@ class _HeldGap:
     interrupted_identify: PendingIdentify | None = None
 
 
+@dataclass(frozen=True)
+class HeldRunOut:
+    """Neither its window nor what followed has confirmed it yet."""
+
+    stamped: StampedTransition
+
+
+@dataclass(frozen=True)
+class ConfirmedRunOut:
+    """Announced, and the needle is still in it."""
+
+    stamped: StampedTransition
+
+
 class RunOutHold:
+    """The run-out the needle is in, from where it reached it to where it left."""
+
     def __init__(self):
-        self._run_out_transition: StampedTransition | None = None
+        self._run_out: HeldRunOut | ConfirmedRunOut | None = None
 
     @property
-    def holding(self) -> bool:
-        return self._run_out_transition is not None
+    def confirmed(self) -> bool:
+        return isinstance(self._run_out, ConfirmedRunOut)
 
     def hold(self, stamped: StampedTransition) -> None:
-        self._run_out_transition = stamped
+        self._run_out = HeldRunOut(stamped)
         journal.write(entries.RunOutHeld())
 
-    def drop(self) -> None:
-        self._run_out_transition = None
-        journal.write(entries.RunOutDropped())
-
     def take_confirmed(self, now: float) -> StampedTransition | None:
-        run_out_transition = self._run_out_transition
-        if (
-            run_out_transition is None
-            or now - run_out_transition.now < RUN_OUT_CONFIRM_S
+        """The held transition, once its window confirms it."""
+        run_out = self._run_out
+        if not isinstance(run_out, HeldRunOut) or (
+            now - run_out.stamped.now < RUN_OUT_CONFIRM_S
         ):
             return None
-        return self.take()
+        self._run_out = ConfirmedRunOut(run_out.stamped)
+        journal.write(entries.RunOutConfirmed())
+        return run_out.stamped
 
-    def take(self) -> StampedTransition | None:
-        """Confirmed by what happened next rather than by its window."""
-        run_out_transition, self._run_out_transition = self._run_out_transition, None
-        if run_out_transition is not None:
-            journal.write(entries.RunOutConfirmed())
-        return run_out_transition
+    def resume(self) -> HeldRunOut | ConfirmedRunOut | None:
+        """Music resumed out of the run-out, which drops one still held."""
+        run_out, self._run_out = self._run_out, None
+        if isinstance(run_out, HeldRunOut):
+            journal.write(entries.RunOutDropped())
+        return run_out
+
+    def settle(self) -> StampedTransition | None:
+        """The needle left the run-out quietly, which confirms one still held
+        and answers its transition."""
+        run_out, self._run_out = self._run_out, None
+        if not isinstance(run_out, HeldRunOut):
+            return None
+        journal.write(entries.RunOutConfirmed())
+        return run_out.stamped
 
 
 RUN_OUT_CONFIRM_S = 12.0

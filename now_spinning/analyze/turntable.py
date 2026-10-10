@@ -120,6 +120,7 @@ class SignalTurntable(Turntable):
         self._floor_timer = _Timer()
         self._at_the_floor = False
         self._gap_meter = _DensityMeter(0.0)
+        self._run_out_density = _RollingDensity(turntable_config.min_run_out_silence_s)
         self._end_gap_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
         # Not ``_audible_density``: its wider window still holds the music from
         # before the collapse.
@@ -312,21 +313,24 @@ class SignalTurntable(Turntable):
     ) -> _Concluded | None:
         turntable_config = self._turntable_config
         self._audible_clock.update(classification, now)
-        self._note_floor(classification, now)
+        self._measure_time_at_the_floor(classification, now)
         if self._music_clock.update(classification, now):
             return self._to(TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED)
         if classification.music:
-            # Loud blocks short of the music debounce count toward neither the
-            # noisy fraction nor the timeout below.
+            # A loud block short of the music debounce is left out of the noisy
+            # fractions, and no rule below concludes on one.
             return None
-        self._gap_meter.count(classification.noisy, now)
+        self._gap_meter.count(classification.noisy)
+        self._run_out_density.count(classification.noisy, now)
         quiet_elapsed = self._state_elapsed(now)
         if quiet_elapsed < turntable_config.max_gap_silence_s:
             return None
+        # Over the last stretch as long as the rule waits, so a needle lifted
+        # earlier in the silence is not a run-out by one click after it.
         if (
             at_end_of_side
             and quiet_elapsed >= turntable_config.min_run_out_silence_s
-            and self._gap_meter.fraction() >= _SURFACE_NOISE_MIN_FRACTION
+            and self._run_out_density.fraction() >= _SURFACE_NOISE_MIN_FRACTION
         ):
             return self._to(
                 TurntableState.RUN_OUT, now, TransitionRule.RUN_OUT_AFTER_GAP
@@ -351,7 +355,9 @@ class SignalTurntable(Turntable):
             )
         return None
 
-    def _note_floor(self, classification: Classification, now: float) -> None:
+    def _measure_time_at_the_floor(
+        self, classification: Classification, now: float
+    ) -> None:
         floor_dbfs = classification.floor_dbfs
         if (
             not classification.quiet
@@ -368,7 +374,7 @@ class SignalTurntable(Turntable):
     ) -> _Concluded | None:
         if self._music_clock.update(classification, now):
             return self._to(TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED)
-        self._gap_meter.count(classification.noisy, now)
+        self._gap_meter.count(classification.noisy)
         noisy = self._gap_meter.settled(now, self._turntable_config.min_idle_silence_s)
         if noisy is not None and noisy <= _TRUE_SILENCE_MAX_FRACTION:
             return self._to(TurntableState.IDLE, now, TransitionRule.RUN_OUT_SETTLED)
@@ -428,6 +434,7 @@ class SignalTurntable(Turntable):
         self._floor_timer.reset()
         self._at_the_floor = False
         self._gap_meter.restart(now)
+        self._run_out_density.reset()
         self._end_gap_density.reset()
         self._end_audible_density.reset()
         self._audible_density.reset()
@@ -621,22 +628,19 @@ class _DensityMeter:
     def __init__(self, now: float):
         self.restart(now)
 
-    def count(self, hit: bool, now: float) -> None:
+    def count(self, hit: bool) -> None:
         self._blocks += 1
         if hit:
             self._hits += 1
 
     def settled(self, now: float, window_s: float) -> float | None:
         """None until the window has run ``window_s``, then its fraction, and
-        the next window starts."""
+        the next window starts. Only a whole window has a fraction."""
         if now - self._window_start < window_s:
             return None
-        fraction = self.fraction()
+        fraction = self._hits / self._blocks if self._blocks else 0.0
         self.restart(now)
         return fraction
-
-    def fraction(self) -> float:
-        return self._hits / self._blocks if self._blocks else 0.0
 
     def restart(self, now: float) -> None:
         self._blocks = 0
@@ -645,29 +649,39 @@ class _DensityMeter:
 
 
 class _RollingDensity:
+    """Held in whole milliseconds: ``now`` accumulates a block at a time, and
+    compared as floats a block fell in or out of the window by how far into the
+    record it was, so one gap replayed two ways."""
+
     def __init__(self, window_s: float):
-        self._window_s = window_s
-        self._entries: deque[tuple[float, bool]] = deque()
+        self._window_ms = _ms(window_s)
+        self._full_ms = self._window_ms * 9 // 10
+        self._entries: deque[tuple[int, bool]] = deque()
+        self._hits = 0
 
     def count(self, hit: bool, now: float) -> None:
-        self._entries.append((now, hit))
-        # Half-open window, compared in whole milliseconds: ``now`` accumulates a
-        # block at a time, and compared as floats the oldest block fell in or out
-        # by how far into the record it was, so one gap replayed at two densities.
-        window_ms = round(self._window_s * 1000)
-        while self._entries and round((now - self._entries[0][0]) * 1000) >= window_ms:
-            self._entries.popleft()
+        now_ms = _ms(now)
+        self._entries.append((now_ms, hit))
+        self._hits += hit
+        # Half-open.
+        while self._entries and now_ms - self._entries[0][0] >= self._window_ms:
+            self._hits -= self._entries.popleft()[1]
 
     def full(self, now: float) -> bool:
-        return bool(self._entries) and self._entries[0][0] <= now - self._window_s * 0.9
+        return bool(self._entries) and _ms(now) - self._entries[0][0] >= self._full_ms
 
     def fraction(self) -> float:
         if not self._entries:
             return 0.0
-        return sum(hit for _, hit in self._entries) / len(self._entries)
+        return self._hits / len(self._entries)
 
     def reset(self) -> None:
         self._entries.clear()
+        self._hits = 0
+
+
+def _ms(seconds: float) -> int:
+    return round(seconds * 1000)
 
 
 _MIN_AT_THE_FLOOR_S = 1.0
