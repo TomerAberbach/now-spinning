@@ -207,3 +207,13 @@ def an_example(**overrides: Any) -> Example:
         ],
         **overrides,
     )
+
+
+def test_an_example_rejects_a_start_its_tracklist_lacks() -> None:
+    with pytest.raises(ValueError, match="track starts at B9"):
+        Example(
+            release=Release(1, "Marbled", "Abhi the Nomad", (Track("A1", "x"),)),
+            block_ms=100,
+            levels=[],
+            track_starts=[TrackStart(0.0, "B9")],
+        )

@@ -480,7 +480,7 @@ def seeded_from(raw: dict[str, Any], rank: int) -> tuple[int, int]:
 
 
 def acr(
-    title: str, play_offset_ms: int, sample_end_ms: int = 5000, **rest: Any
+    title: str, play_offset_ms: int, sample_end_ms: int | None = 5000, **rest: Any
 ) -> dict[str, Any]:
     music = {
         "title": title,
@@ -507,3 +507,109 @@ def transition(
         "floor": floor,
         "rule": "x",
     }
+
+
+def test_a_fingerprint_with_no_matched_region_is_timed_from_the_clips_end() -> None:
+    (answer,) = answers(
+        read(*identify(20.0, acr("Mama Bling", 3000, sample_end_ms=None)))
+    )
+    assert fingerprinted_start(answer) == 20.0 - 3.0
+
+
+def test_a_held_identification_accepted_later_goes_to_its_own_answer() -> None:
+    lines = read(
+        *identify(20.0, acr("Mama Bling", 3000)),
+        *identify(40.0, acr("Dogs", 8000)),
+        accepted_line(45.0, "A1", 3000, 5000),
+    )
+
+    held, later = answers(lines)
+
+    assert held.position == "A1"
+    assert later.position is None
+    assert later.identification is not None
+    assert later.identification.title == "Dogs"
+
+
+def test_an_acceptance_of_a_response_with_no_request_changes_no_answer() -> None:
+    _, response = identify(40.0, acr("Dogs", 8000))
+    lines = read(
+        *identify(20.0, acr("Mama Bling", 3000), accepted="A1"),
+        response,
+        accepted_line(41.0, "A2", 8000, 5000),
+    )
+
+    (answer,) = answers(lines)
+
+    assert answer.position == "A1"
+    assert answer.identification is not None
+    assert answer.identification.title == "Mama Bling"
+
+
+def test_a_side_starts_at_the_first_onset_after_the_one_before_it_ends() -> None:
+    track_starts = place_tracks(SIDES, {"A1": 0.0, "B2": 80.0}, [], [0.0, 60.0])
+    assert track_starts == [
+        TrackStart(0.0, "A1", Anchor.FINGERPRINT),
+        TrackStart(60.0, "B1", Anchor.BOUNDARY),
+        TrackStart(80.0, "B2", Anchor.FINGERPRINT),
+    ]
+
+
+def test_sides_are_placed_in_the_order_they_were_played() -> None:
+    track_starts = place_tracks(SIDES, {"A1": 100.0, "B2": 20.0}, [], [0.0, 100.0])
+    assert track_starts == [
+        TrackStart(0.0, "B1", Anchor.BOUNDARY),
+        TrackStart(20.0, "B2", Anchor.FINGERPRINT),
+        TrackStart(100.0, "A1", Anchor.FINGERPRINT),
+    ]
+
+
+SIDES = Release(
+    discogs_id=1,
+    title="Marbled",
+    artist="Abhi the Nomad",
+    tracks=(
+        Track("A1", "Mama Bling", 20_000),
+        Track("B1", "Dogs", 20_000),
+        Track("B2", "Marbled", 20_000),
+    ),
+)
+
+
+def test_an_onset_at_the_traces_first_block_is_at_zero() -> None:
+    levels = [-30.0] * 10
+    lines = read(transition(0.5, "playing"))
+    assert music_onsets(lines, 100, levels) == [0.0]
+
+
+def test_two_pressings_of_one_record_are_one_record_played() -> None:
+    other_pressing = Release(
+        discogs_id=2, title=RELEASE.title, artist=RELEASE.artist, tracks=RELEASE.tracks
+    )
+    lines = read(
+        release_line(),
+        release_line(other_pressing),
+        accepted_line(10.0, "A1", 3000, 5000),
+        {**accepted_line(30.0, "A2", 3000, 5000), "release_id": 2},
+    )
+    assert played_release(lines) == other_pressing
+
+
+def test_a_reviewed_start_the_tracklist_lacks_stops_the_export() -> None:
+    journal_contents = read_journal(
+        [release_line(), levels_line(1.0, [-30.0] * 10), transition(0.5, "playing")]
+    )
+    renumbered = Release(
+        discogs_id=1,
+        title=RELEASE.title,
+        artist=RELEASE.artist,
+        tracks=(Track("1", "Mama Bling", 20_000),),
+    )
+    previous = Example(
+        release=renumbered,
+        block_ms=100,
+        levels=[],
+        track_starts=[TrackStart(5.0, "1", Anchor.MANUAL)],
+    )
+    with pytest.raises(ValueError, match="track starts at 1"):
+        derive(journal_contents, previous)

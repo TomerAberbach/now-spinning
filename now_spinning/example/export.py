@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ..collection.release import Release, release_of
+from ..collection.release import Release, Track, release_of
 from ..collection.titles import similar_titles
 from ..config import Config
 from ..identify.acrcloud import parse_response
@@ -75,8 +76,11 @@ _TIME_KEYS = entries.time_base_keys()
 
 
 def played_release(lines: list[Line]) -> Release:
+    """An acceptance records the likeliest of its readings, which can move
+    between pressings of one record as the playhead narrows them, so the
+    pressing is the latest acceptance's."""
     releases_by_id: dict[int, Release] = {}
-    played: set[int] = set()
+    played: list[int] = []
     for line in lines:
         match line.entry:
             case CollectionRelease() as collection_release:
@@ -84,7 +88,7 @@ def played_release(lines: list[Line]) -> Release:
                     collection_release
                 )
             case IdentifyAccepted(release_id=release_id):
-                played.add(release_id)
+                played.append(release_id)
             case _:
                 pass
     if not releases_by_id:
@@ -92,16 +96,18 @@ def played_release(lines: list[Line]) -> Release:
             "no collection.release entry; nothing was identified in this "
             "session, so there is no example to make"
         )
-    if len(played) > 1:
+    records = {
+        (release.artist, release.title)
+        if (release := releases_by_id.get(release_id))
+        else release_id
+        for release_id in played
+    }
+    if len(records) > 1:
         raise ValueError(
-            f"{len(played)} records played; an example is one record, so split "
+            f"{len(records)} records played; an example is one record, so split "
             "the journal first"
         )
-    return (
-        releases_by_id[next(iter(played))]
-        if played
-        else next(iter(releases_by_id.values()))
-    )
+    return releases_by_id[played[-1]] if played else next(iter(releases_by_id.values()))
 
 
 @dataclass(frozen=True)
@@ -128,17 +134,17 @@ def derive(
             ),
         ),
     )
-    placed = {track_start.position for track_start in track_starts}
     example = Example(
         release=journal_contents.release,
         block_ms=journal_contents.block_ms,
         levels=journal_contents.levels,
         track_starts=track_starts,
-        identifications=identifications(
-            paired_answers, journal_contents.release, track_starts
-        ),
         noise_floor_dbfs=noise_floor(journal_contents.lines),
     )
+    example.identifications = identifications(
+        paired_answers, journal_contents.release, track_starts
+    )
+    placed = {track_start.position for track_start in track_starts}
     unplaced = tuple(
         track.position
         for track in journal_contents.release.tracks
@@ -156,61 +162,72 @@ class Answer:
 
 
 def answers(lines: list[Line]) -> list[Answer]:
-    """Relies on a response being written straight after its own request and
-    an acceptance straight after the response it acted on. An answer holds
-    the identification the acceptance took, which need not be the first the
-    identifier ranked."""
-    answers: list[Answer] = []
+    """Relies on a response being written straight after its own request. An
+    answer holds the identification the acceptance took, which need not be the
+    first the identifier ranked, and may be accepted long after its response
+    when it was held until the collection grew."""
+    answered: list[tuple[Answer, tuple[Identification, ...]]] = []
+    latest: int | None = None
     identify_request: IdentifyRequest | None = None
-    identifications: tuple[Identification, ...] = ()
     for line in lines:
         match line.entry:
             case IdentifyRequest() as entry:
                 identify_request = entry
-            case IdentifyResponse(raw=raw) if identify_request is not None:
+            case IdentifyResponse(raw=raw):
+                latest = None
+                if identify_request is None:
+                    continue
                 identifications = parse_response(raw)
-                answers.append(
-                    Answer(
-                        clip_start_t=identify_request.clip_start_t,
-                        clip_end_t=identify_request.clip_end_t,
-                        identification=(
-                            identifications[0] if identifications else None
-                        ),
-                    )
+                answer = Answer(
+                    clip_start_t=identify_request.clip_start_t,
+                    clip_end_t=identify_request.clip_end_t,
+                    identification=identifications[0] if identifications else None,
                 )
+                answered.append((answer, identifications))
+                latest = len(answered) - 1
                 identify_request = None
-            case IdentifyAccepted() as accepted if answers:
-                answers[-1] = replace(
-                    answers[-1],
-                    position=accepted.position,
-                    identification=_accepted_identification(
-                        identifications, accepted, answers[-1].identification
-                    ),
-                )
+            case IdentifyAccepted() as accepted:
+                _apply_acceptance(answered, accepted, latest)
             case _:
                 pass
-    return answers
+    return [answer for answer, _ in answered]
 
 
-def _accepted_identification(
-    identifications: tuple[Identification, ...],
+def _apply_acceptance(
+    answered: list[tuple[Answer, tuple[Identification, ...]]],
     accepted: IdentifyAccepted,
-    ranked_first: Identification | None,
-) -> Identification | None:
-    """The acceptance records the offset it seeded from, which is the one
-    measurement that picks an identification out of the response. A journal
-    written before it was recorded is read as accepting the first."""
-    if accepted.play_offset_ms is None:
-        return ranked_first
-    return next(
-        (
-            identification
-            for identification in identifications
-            if identification.play_offset_ms == accepted.play_offset_ms
-            and identification.sample_end_ms == accepted.sample_end_ms
-        ),
-        ranked_first,
+    latest: int | None,
+) -> None:
+    found = _seeded_from(answered, accepted, latest)
+    if found is None:
+        return
+    index, identification = found
+    answer, identifications = answered[index]
+    answered[index] = (
+        replace(answer, position=accepted.position, identification=identification),
+        identifications,
     )
+
+
+def _seeded_from(
+    answered: list[tuple[Answer, tuple[Identification, ...]]],
+    accepted: IdentifyAccepted,
+    latest: int | None,
+) -> tuple[int, Identification | None] | None:
+    """The answer and identification the acceptance seeded from, picked out by
+    the offset it recorded. A journal written before the offset was recorded
+    is read as accepting the first ranked in the latest response, which has no
+    answer when its request is missing from the journal."""
+    if accepted.play_offset_ms is None:
+        return None if latest is None else (latest, answered[latest][0].identification)
+    for index in reversed(range(len(answered))):
+        for identification in answered[index][1]:
+            if (
+                identification.play_offset_ms == accepted.play_offset_ms
+                and identification.sample_end_ms == accepted.sample_end_ms
+            ):
+                return index, identification
+    return None
 
 
 def measured_starts(
@@ -242,8 +259,10 @@ def fingerprinted_start(answer: Answer) -> float | None:
     identification = answer.identification
     if identification is None or identification.play_offset_ms is None:
         return None
-    sampled = answer.clip_start_t + (identification.sample_end_ms or 0) / 1000
-    return sampled - identification.play_offset_ms / 1000
+    measured_at = identification.measured_at(
+        answer.clip_end_t, answer.clip_end_t - answer.clip_start_t
+    )
+    return measured_at - identification.play_offset_ms / 1000
 
 
 def _track_named(release: Release, title: str) -> str | None:
@@ -293,42 +312,114 @@ def place_tracks(
     unnamed: list[tuple[float, str]],
     onsets: list[float],
 ) -> list[TrackStart]:
+    placement = _Placement(
+        named,
+        spare_onsets=list(onsets),
+        spare_unnamed=list(unnamed),
+        expected_t=onsets[0] if onsets else None,
+    )
     track_starts: list[TrackStart] = []
-    spare_onsets = list(onsets)
-    spare_unnamed = list(unnamed)
-    previous_t: float | None = None
-    expected_t: float | None = onsets[0] if onsets else None
-
-    for track in release.tracks:
-        start = named.get(track.position)
-        anchor = Anchor.FINGERPRINT
-        if start is None and expected_t is not None:
-            target = expected_t
-            reachable = [
-                t for t in spare_onsets if previous_t is None or t > previous_t
-            ]
-            nearest = min(reachable, key=lambda t: abs(t - target), default=None)
-            if nearest is not None and abs(nearest - target) <= _ONSET_TOLERANCE_S:
-                start, anchor = nearest, Anchor.BOUNDARY
-                spare_onsets.remove(nearest)
-        if start is None and previous_t is not None:
-            unnamed_start = next(
-                ((t, title) for t, title in spare_unnamed if t > previous_t), None
+    for side_index, side in enumerate(_sides_in_played_order(release, named)):
+        for track_index, track in enumerate(release.tracks_on_side(side)):
+            placed = placement.start_of(
+                track, opens_side=side_index > 0 and track_index == 0
             )
-            if unnamed_start is not None:
-                start, anchor = unnamed_start[0], Anchor.MISMATCH
-                spare_unnamed.remove(unnamed_start)
-        if start is None:
-            if expected_t is None:
+            if placed is None:
                 continue
-            start, anchor = round(expected_t, 1), Anchor.EXTRAPOLATED
+            start, anchor = placed
+            track_starts.append(TrackStart(start, track.position, anchor))
+            placement.advance_past(track, start)
+    return sorted(track_starts, key=by_t)
 
-        track_starts.append(TrackStart(start, track.position, anchor))
-        previous_t = start
-        expected_t = (
+
+def _sides_in_played_order(release: Release, named: dict[str, float]) -> list[str]:
+    """In the order their fingerprints put them, and any side with none after
+    the rest in tracklist order."""
+
+    def first_named(side: str) -> float:
+        return min(
+            (
+                named[track.position]
+                for track in release.tracks_on_side(side)
+                if track.position in named
+            ),
+            default=math.inf,
+        )
+
+    return sorted(release.sides, key=first_named)
+
+
+@dataclass
+class _Placement:
+    named: dict[str, float]
+    spare_onsets: list[float]
+    spare_unnamed: list[tuple[float, str]]
+    expected_t: float | None
+    """Where the durations put the next track's start."""
+    previous_t: float | None = None
+
+    def start_of(
+        self, track: Track, *, opens_side: bool
+    ) -> tuple[float, Anchor] | None:
+        start = self.named.get(track.position)
+        if start is not None:
+            return start, Anchor.FINGERPRINT
+        onset = self._onset(opens_side=opens_side)
+        if onset is not None:
+            self.spare_onsets.remove(onset)
+            return onset, Anchor.BOUNDARY
+        unnamed_start = self._unnamed_start()
+        if unnamed_start is not None:
+            self.spare_unnamed.remove(unnamed_start)
+            return unnamed_start[0], Anchor.MISMATCH
+        if self.expected_t is None:
+            return None
+        return round(self.expected_t, 1), Anchor.EXTRAPOLATED
+
+    def advance_past(self, track: Track, start: float) -> None:
+        self.previous_t = start
+        self.expected_t = (
             None if track.duration_ms is None else start + track.duration_ms / 1000
         )
-    return sorted(track_starts, key=by_t)
+
+    def _onset(self, *, opens_side: bool) -> float | None:
+        later_onsets = [
+            t
+            for t in self.spare_onsets
+            if self.previous_t is None or t > self.previous_t
+        ]
+        if opens_side:
+            return _side_onset(later_onsets, self.expected_t)
+        return _nearest_onset(later_onsets, self.expected_t)
+
+    def _unnamed_start(self) -> tuple[float, str] | None:
+        if self.previous_t is None:
+            return None
+        previous_t = self.previous_t
+        return next(
+            ((t, title) for t, title in self.spare_unnamed if t > previous_t), None
+        )
+
+
+def _side_onset(later_onsets: list[float], expected_t: float | None) -> float | None:
+    """A side goes on after however long the flip took."""
+    return next(
+        (
+            t
+            for t in later_onsets
+            if expected_t is None or t >= expected_t - _ONSET_TOLERANCE_S
+        ),
+        None,
+    )
+
+
+def _nearest_onset(later_onsets: list[float], expected_t: float | None) -> float | None:
+    if expected_t is None:
+        return None
+    nearest = min(later_onsets, key=lambda t: abs(t - expected_t), default=None)
+    if nearest is None or abs(nearest - expected_t) > _ONSET_TOLERANCE_S:
+        return None
+    return nearest
 
 
 _ONSET_TOLERANCE_S = 30.0
@@ -346,7 +437,7 @@ def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[
         ):
             continue
         index = min(round(line.t / block_s), len(levels) - 1)
-        while index > 0 and levels[index] > _GROOVE_NOISE_MAX_DBFS:
+        while index >= 0 and levels[index] > _GROOVE_NOISE_MAX_DBFS:
             index -= 1
         onsets.append(round((index + 1) * block_s, 1))
     return sorted(onsets)

@@ -59,16 +59,8 @@ class Identified:
     clip_s: float
 
     def measured_at(self) -> float:
-        """When ``identification.play_offset_ms`` was measured, on the time base.
-
-        The identifier matched a region of the clip, so the end of the clip
-        differs from the end of what matched.
-        """
-        if self.identification.sample_end_ms is None:
-            return self.captured_at
-        return self.captured_at - (
-            self.clip_s - self.identification.sample_end_ms / 1000
-        )
+        """When ``identification.play_offset_ms`` was measured, on the time base."""
+        return self.identification.measured_at(self.captured_at, self.clip_s)
 
 
 @dataclass(frozen=True)

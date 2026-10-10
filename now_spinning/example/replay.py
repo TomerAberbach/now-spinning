@@ -213,9 +213,8 @@ async def drive(
 
     source = _LevelSource()
     config = Config()
-    in_memory_collection = InMemoryCollection([example.release])
     collection = (
-        in_memory_collection
+        InMemoryCollection([example.release])
         if duration_cache is None
         else LiveCollection(
             [example.release],

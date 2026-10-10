@@ -76,6 +76,16 @@ class Example:
     )
     noise_floor_dbfs: float | None = None
 
+    def __post_init__(self) -> None:
+        lacked = {track_start.position for track_start in self.track_starts} - {
+            track.position for track in self.release.tracks
+        }
+        if lacked:
+            raise ValueError(
+                f"track starts at {', '.join(sorted(lacked))}, which the tracklist "
+                "lacks"
+            )
+
     def truth_identifications_for(self, position: str) -> list[TruthIdentification]:
         return [
             truth_identification
