@@ -24,7 +24,9 @@ def return_after_a_gap(context: FactContext) -> str | None:
     last = release_plays.last_at
     if (now - last).days < _MIN_GAP_DAYS:
         return None
-    return f"Back on after {_months(last, now)} months; last played {last:%B %Y}"
+    return (
+        f"Back on after {_months(last, now)} months; last played {context.month(last)}"
+    )
 
 
 def longest_gap(context: FactContext) -> str | None:
@@ -40,7 +42,7 @@ def longest_gap(context: FactContext) -> str | None:
         for earlier, later in zip(release_plays.at, release_plays.at[1:], strict=False)
     ]
     just_closed = (now - release_plays.last_at).days
-    if just_closed < max(earlier_gaps) or just_closed < _MIN_GAP_DAYS:
+    if just_closed <= max(earlier_gaps) or just_closed < _MIN_GAP_DAYS:
         return None
     return f"Its longest wait between plays since {window}"
 
@@ -98,10 +100,10 @@ def tenure(context: FactContext) -> str | None:
     added_at = context.release.added_at
     if release_plays is None or window is None or added_at is None:
         return None
-    if context.began_at is None or added_at >= context.began_at:
+    if added_at >= window.began_at:
         return None
     return (
-        f"In the collection since {added_at.strftime('%B %Y')}. "
+        f"In the collection since {context.month(added_at)}. "
         f"Played {_times(release_plays.plays)} since {window}"
     )
 

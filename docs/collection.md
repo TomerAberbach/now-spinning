@@ -215,7 +215,8 @@ produces no reading and you suspect the tracklist rather than the identifier.
   list.
 - `now_spinning/collection/discogs/`: the Discogs API alone. `api.py` holds the
   rate limit and the two waits on a refusal, `documents.py` the parsing, the
-  master lookup for the original year, and `formats_are_vinyl`.
+  master lookup for the original year, the master id that groups an album's
+  pressings, and `formats_are_vinyl`.
 - `now_spinning/collection/musicbrainz/`: the MusicBrainz API alone, with its
   rate limit of one request a second per address, its backoff and query syntax.
 - `now_spinning/collection/pacing.py`, `Pacer`: the spacing of requests under

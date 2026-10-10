@@ -19,6 +19,8 @@ class Credit:
     """Marks a musician the sleeve does not name."""
 
 
+VARIOUS = "Various"
+
 _SIDE_RE = re.compile(r"^([A-Za-z]+)")
 
 
@@ -77,13 +79,26 @@ class Release:
     year: int | None = None
     """The pressing's."""
     original_year: int | None = None
-    """The recording's, where Discogs dates the master and it differs from the
-    pressing."""
+    """The recording's, and None where Discogs leaves it undated."""
     companies: tuple[Company, ...] = ()
+    master_id: int | None = None
+    """The master Discogs groups the album's pressings under, and None for a
+    release it groups under none."""
 
     @property
     def added_at(self) -> datetime | None:
         return moment(self.date_added)
+
+    @property
+    def credited_to_various(self) -> bool:
+        """Discogs credits a compilation to "Various", which reads as a name."""
+        return self.artist == VARIOUS
+
+    def same_album(self, other: Release) -> bool:
+        """Another pressing of one album shares its master."""
+        if self.master_id is not None and self.master_id == other.master_id:
+            return True
+        return self.discogs_id == other.discogs_id
 
     @property
     def sides(self) -> tuple[str, ...]:
@@ -147,6 +162,7 @@ def from_cached(cached: dict[str, Any]) -> Release:
             )
             for cached_company in as_array(cached.get("companies"))
         ),
+        master_id=cached.get("master_id"),
     )
 
 
@@ -230,6 +246,7 @@ def as_cached(release: Release) -> dict[str, Any]:
         "year": release.year,
         "original_year": release.original_year,
         "companies": [asdict(company) for company in release.companies],
+        "master_id": release.master_id,
     }
 
 

@@ -9,7 +9,7 @@ from .fact import (
     FactGroup,
     FactShape,
     length,
-    possessive,
+    named,
 )
 from .titles import repeats_within, same, shared_with_collection
 
@@ -28,7 +28,7 @@ def side_gone_cold(context: FactContext) -> str | None:
     months = (now - ahead[-1]).days / DAYS_PER_MONTH
     if months < _COLD_MONTHS:
         return None
-    return f"Side {after} has not come round since {ahead[-1]:%B %Y}"
+    return f"Side {after} has not come round since {context.month(ahead[-1])}"
 
 
 def side_imbalance(context: FactContext) -> str | None:
@@ -113,10 +113,7 @@ def shared_title_ahead(context: FactContext) -> str | None:
     if found is None:
         return None
     track, release = found
-    return (
-        f'"{track.title}" is on side {track.side} '
-        f'and on {possessive(release.artist)} "{release.title}"'
-    )
+    return f'"{track.title}" is on side {track.side} and on {named(release)}'
 
 
 SHAPES = (

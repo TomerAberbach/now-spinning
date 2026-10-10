@@ -61,6 +61,13 @@ def test_a_reissue_is_dated_by_the_recording_and_not_by_the_pressing() -> None:
     assert oldest(FactContext(this_release, "A", releases)) is not None
 
 
+def test_an_undated_recording_elsewhere_may_be_older() -> None:
+    this_release = release(1, original_year=1956)
+    releases = [this_release, release(2, year=2015), *filler(A_COLLECTION)]
+
+    assert oldest(FactContext(this_release, "A", releases)) is None
+
+
 A_COLLECTION = 24
 
 
@@ -80,6 +87,17 @@ def test_a_collection_holding_several_records_by_the_act_counts_them() -> None:
 def test_a_collection_holding_two_records_by_the_act_says_nothing() -> None:
     this_release = release(1, artist="The Beatles")
     releases = [this_release, release(2, artist="The Beatles")]
+
+    assert artist_depth(FactContext(this_release, "A", releases)) is None
+
+
+def test_compilations_are_not_records_by_one_act() -> None:
+    this_release = release(1, artist="Various")
+    releases = [
+        this_release,
+        release(2, artist="Various"),
+        release(3, artist="Various"),
+    ]
 
     assert artist_depth(FactContext(this_release, "A", releases)) is None
 

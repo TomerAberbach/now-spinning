@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+
+from ..collection.release import Track
 from ..playback import clock_text
 from .fact import (
     MIN_COLLECTION,
@@ -7,9 +10,10 @@ from .fact import (
     FactGroup,
     FactShape,
     length,
-    possessive,
+    named,
     sides_of,
 )
+from .roles import INSTRUMENTS, VOCALS, listed_role
 from .titles import shared_with_collection
 
 
@@ -19,41 +23,48 @@ def longest_side(context: FactContext) -> str | None:
     played = length(context.played)
     if played is None:
         return None
-    for release in context.releases:
-        for side, tracks in sides_of(release):
-            if (
-                release.discogs_id == context.release.discogs_id
-                and side == context.side
-            ):
-                continue
-            other = length(tracks)
-            if other is not None and other >= played:
-                return None
+    # A side with a track Discogs leaves untimed may be the longer one.
+    for tracks in _other_sides(context):
+        other = length(tracks)
+        if other is None or other >= played:
+            return None
     return "You just heard the longest side in the collection"
 
 
 def longest_track(context: FactContext) -> str | None:
     if len(context.releases) < MIN_COLLECTION:
         return None
-    timed = [track for track in context.played if track.duration_ms is not None]
+    timed = [
+        (track, track.duration_ms)
+        for track in context.played
+        if track.duration_ms is not None
+    ]
     if not timed:
         return None
-    longest_played_track = max(timed, key=lambda track: track.duration_ms or 0)
-    longest_ms = longest_played_track.duration_ms or 0
-    for release in context.releases:
-        for track in release.tracks:
-            if track.duration_ms is None:
-                continue
-            same_track = (
-                release.discogs_id == context.release.discogs_id
-                and track.index == longest_played_track.index
-            )
-            if not same_track and track.duration_ms >= longest_ms:
-                return None
+    longest_played_track, longest_ms = max(timed, key=lambda timing: timing[1])
+    # An untimed track may be the longer one.
+    for track in _other_tracks(context, longest_played_track):
+        if track.duration_ms is None or track.duration_ms >= longest_ms:
+            return None
     return (
         f'"{longest_played_track.title}" is the longest track in the collection, '
         f"at {clock_text(longest_ms)}"
     )
+
+
+def _other_sides(context: FactContext) -> Iterator[list[Track]]:
+    """Every side in the collection but the one that played."""
+    for release in (context.release, *context.others):
+        for side, tracks in sides_of(release):
+            if release is not context.release or side != context.side:
+                yield tracks
+
+
+def _other_tracks(context: FactContext, played: Track) -> Iterator[Track]:
+    for release in (context.release, *context.others):
+        for track in release.tracks:
+            if release is not context.release or track.index != played.index:
+                yield track
 
 
 def shared_title(context: FactContext) -> str | None:
@@ -61,7 +72,7 @@ def shared_title(context: FactContext) -> str | None:
     if found is None:
         return None
     track, release = found
-    return f'"{track.title}" is also on {possessive(release.artist)} "{release.title}"'
+    return f'"{track.title}" is also on {named(release)}'
 
 
 def one_writer(context: FactContext) -> str | None:
@@ -113,12 +124,63 @@ _WRITING = frozenset(
 def uncredited(context: FactContext) -> str | None:
     for track in context.played:
         for credit in track.credits:
-            if credit.uncredited:
+            if not credit.uncredited:
+                continue
+            played_or_sung = _played_or_sung(credit.role)
+            if played_or_sung is not None:
                 return (
-                    f"{credit.name} plays {credit.role.lower()} on "
-                    f'"{track.title}", uncredited on the sleeve'
+                    f'{credit.name} {played_or_sung} on "{track.title}", '
+                    "uncredited on the sleeve"
                 )
     return None
+
+
+def _played_or_sung(role: str) -> str | None:
+    """None for a role Discogs lists under neither instruments nor vocals, for
+    a group, and for a voice that is not singing."""
+    listed = listed_role(role)
+    if listed is None:
+        return None
+    if listed.heading == INSTRUMENTS and listed.name not in _NAMING_NO_INSTRUMENT:
+        return f"plays {listed.name.lower()}"
+    if listed.heading == VOCALS and (
+        listed.name.endswith(("Vocals", "Vocal")) or listed.name in _SUNG
+    ):
+        return "sings"
+    return None
+
+
+_NAMING_NO_INSTRUMENT = frozenset(
+    {
+        "Accompanied By",
+        "Backing Band",
+        "Brass Band",
+        "Concert Band",
+        "Instruments",
+        "Musician",
+        "Orchestra",
+        "Rhythm Section",
+        "Soloist",
+    }
+)
+"""Listed under instruments, though none is an instrument to play."""
+_SUNG = frozenset(
+    {
+        "Cantor",
+        "Choir",
+        "Chorus",
+        "Coro",
+        "Humming",
+        "Joik",
+        "Overtone Voice",
+        "Scat",
+        "Vocalese",
+        "Voice",
+        "Yodeling",
+    }
+)
+"""The vocals that are singing, beyond those named "Vocals". Rap, speech and
+whistling are listed beside them."""
 
 
 SHAPES = (

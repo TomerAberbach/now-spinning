@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from enum import StrEnum
+from functools import cached_property
 
 from ..collection.places import Geography
 from ..collection.release import Company, Release, Track
@@ -39,6 +40,9 @@ class FactContext:
     def local(self, at: datetime) -> datetime:
         return at if self.zone is None else at.astimezone(self.zone)
 
+    def month(self, at: datetime) -> str:
+        return f"{self.local(at):%B %Y}"
+
     def watched(self) -> ReleasePlays | None:
         release_plays = self.plays.get(self.release.discogs_id)
         if release_plays is None or self.now is None:
@@ -61,55 +65,66 @@ class FactContext:
         )
 
     @property
-    def window(self) -> str | None:
+    def window(self) -> Window | None:
         began = self.began_at
         if began is None:
             return None
         # A month name reads as the whole month, which would claim weeks
         # nobody was watching.
         if self.now is not None and (self.now - began).days < DAYS_PER_MONTH:
-            return f"{began.day} {began:%B}"
-        return f"{began:%B %Y}"
+            local = self.local(began)
+            return Window(began, f"{local.day} {local:%B}")
+        return Window(began, self.month(began))
 
     def miles_to(self, company: Company) -> int | None:
         if self.geography is None:
             return None
         return self.geography.miles_to(company.discogs_id)
 
-    @property
+    @cached_property
     def played(self) -> list[Track]:
         return self.release.tracks_on_side(self.side)
 
-    @property
+    @cached_property
     def ahead(self) -> list[Track]:
         after = self.next_side
         return [] if after is None else self.release.tracks_on_side(after)
 
-    @property
+    @cached_property
     def next_side(self) -> str | None:
         """The next in tracklist order, which on a double LP can be on the other
         record."""
-        sides = self.release.sides
-        if self.side not in sides:
-            return None
-        after = sides[sides.index(self.side) + 1 :]
-        return after[0] if after else None
+        return self._sides_after[0] if self._sides_after else None
 
-    @property
+    @cached_property
     def later(self) -> list[Track]:
-        sides = self.release.sides
-        if self.side not in sides:
-            return []
-        after = set(sides[sides.index(self.side) + 1 :])
+        after = set(self._sides_after)
         return [track for track in self.release.tracks if track.side in after]
 
-    @property
+    @cached_property
     def others(self) -> list[Release]:
+        """The releases of every other album, leaving out every pressing of this one."""
         return [
-            release
-            for release in self.releases
-            if release.discogs_id != self.release.discogs_id
+            release for release in self.releases if not release.same_album(self.release)
         ]
+
+    @cached_property
+    def _sides_after(self) -> tuple[str, ...]:
+        sides = self.release.sides
+        if self.side not in sides:
+            return ()
+        return sides[sides.index(self.side) + 1 :]
+
+
+@dataclass(frozen=True)
+class Window:
+    """Since when the history has been watching, and how a fact names it."""
+
+    began_at: datetime
+    text: str
+
+    def __str__(self) -> str:
+        return self.text
 
 
 DAYS_PER_MONTH = 30.44
@@ -145,5 +160,12 @@ def sides_of(release: Release) -> Iterator[tuple[str, list[Track]]]:
         yield side, release.tracks_on_side(side)
 
 
-def possessive(name: str) -> str:
+def named(release: Release) -> str:
+    title = f'"{release.title}"'
+    if release.credited_to_various:
+        return title
+    return f"{_possessive(release.artist)} {title}"
+
+
+def _possessive(name: str) -> str:
     return f"{name}'" if name.endswith("s") else f"{name}'s"

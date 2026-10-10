@@ -20,6 +20,12 @@ def test_a_reissue_names_both_years() -> None:
     assert text == "Recorded in 1956, pressed in 2023"
 
 
+def test_an_original_pressing_names_neither() -> None:
+    this_release = release(year=1956, original_year=1956)
+
+    assert recorded_then_pressed(FactContext(this_release, "A")) is None
+
+
 def test_a_pressing_with_no_recording_year_names_neither() -> None:
     this_release = release(year=2023)
 

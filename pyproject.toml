@@ -117,6 +117,8 @@ version = { attr = "now_spinning.__version__" }
 # from an index has no checkout to copy them from.
 "now_spinning" = ["templates/*"]
 "now_spinning.notify.eink" = ["fonts/*.ttf", "fonts/*.txt", "images/*.png"]
+# Discogs's credits list, which scripts/credit_roles.py refreshes.
+"now_spinning.facts" = ["roles.json"]
 
 [tool.setuptools.packages.find]
 include = ["now_spinning*"]

@@ -14,6 +14,7 @@ def filler(count: int, *, seconds: int = 120) -> list[Release]:
             1000 + n,  # above any id a test names, so padding never collides
             artist=f"Filler {n}",
             tracks=[("A1", f"Filler track {n}", seconds)],
+            original_year=2000,
         )
         for n in range(count)
     ]
@@ -35,6 +36,7 @@ def release(
     companies: Sequence[Company] = (),
     styles: Sequence[str] = (),
     added: str | None = None,
+    master_id: int | None = None,
 ) -> Release:
     guests_by_position = guests or {}
     credits_by_position = credits or {}
@@ -57,4 +59,5 @@ def release(
         companies=tuple(companies),
         styles=tuple(styles),
         date_added=added,
+        master_id=master_id,
     )

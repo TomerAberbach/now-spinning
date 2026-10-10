@@ -40,7 +40,14 @@ def test_the_cache_codec_round_trips_every_field() -> None:
 
 def test_a_cache_entry_from_before_a_field_existed_still_reads() -> None:
     cached = as_cached(_release_with_every_field())
-    for field in ("genres", "styles", "year", "original_year", "companies"):
+    for field in (
+        "genres",
+        "styles",
+        "year",
+        "original_year",
+        "companies",
+        "master_id",
+    ):
         del cached[field]
 
     release = from_cached(cached)
@@ -109,6 +116,7 @@ CACHED: dict[str, Any] = {
     "year": 2016,
     "original_year": 1973,
     "companies": [{"discogs_id": 7, "name": "EMI", "role": "Pressed By"}],
+    "master_id": 10362,
 }
 """Both documents as they were first written, key order included, so a cache or a
 journal already on disk still reads and re-serializes the same."""
@@ -225,4 +233,5 @@ def _release_with_every_field() -> Release:
         year=2016,
         original_year=1973,
         companies=(Company(discogs_id=7, name="EMI", role="Pressed By"),),
+        master_id=10362,
     )

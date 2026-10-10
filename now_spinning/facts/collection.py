@@ -3,8 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import timedelta
 
-from ..collection.release import Release
-from .fact import MIN_COLLECTION, FactContext, FactGroup, FactShape, possessive
+from .fact import MIN_COLLECTION, FactContext, FactGroup, FactShape, named
 
 
 def style_isolate(context: FactContext) -> str | None:
@@ -18,15 +17,16 @@ def style_isolate(context: FactContext) -> str | None:
 def oldest(context: FactContext) -> str | None:
     if len(context.releases) < MIN_COLLECTION:
         return None
-    made = _made_in(context.release)
-    if made is None:
-        return None
-    others = [
-        year for release in context.others if (year := _made_in(release)) is not None
+    made = context.release.original_year
+    dated = [
+        release.original_year
+        for release in context.others
+        if release.original_year is not None
     ]
-    if not others:
+    # An undated recording may be the older one.
+    if made is None or not dated or len(dated) < len(context.others):
         return None
-    margin = min(others) - made
+    margin = min(dated) - made
     if margin < _CLEAR_YEARS:
         return None
     return f"The oldest recording in the collection, by {margin} years"
@@ -34,7 +34,7 @@ def oldest(context: FactContext) -> str | None:
 
 def artist_depth(context: FactContext) -> str | None:
     artist = context.release.artist
-    if not artist:
+    if not artist or context.release.credited_to_various:
         return None
     count = sum(1 for release in context.releases if release.artist == artist)
     if count < 3:
@@ -54,10 +54,7 @@ def arrived_together(context: FactContext) -> str | None:
     if len(together) != 1:
         return None
     other_release = together[0]
-    return (
-        f"Arrived within a week of {possessive(other_release.artist)} "
-        f'"{other_release.title}"'
-    )
+    return f"Arrived within a week of {named(other_release)}"
 
 
 _TOGETHER = timedelta(days=7)
@@ -70,10 +67,6 @@ SHAPES = (
         "arrived_together", FactGroup.COLLECTION, rarity=0.86, find=arrived_together
     ),
 )
-
-
-def _made_in(release: Release) -> int | None:
-    return release.original_year or release.year
 
 
 _CLEAR_YEARS = 2

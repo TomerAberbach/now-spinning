@@ -16,6 +16,7 @@ from .api import RATE_LIMIT, DiscogsApi, Gone, Pacer, RateLimit
 from .documents import (
     UnexpectedPayload,
     formats_are_vinyl,
+    master_id,
     normalize_release,
     required_listing,
 )
@@ -141,10 +142,10 @@ async def _master(
     """A second request per release, for the only date that is about the
     recording rather than the pressing. None where Discogs no longer serves
     the master, since the release stands without the date."""
-    master_id = release_document.get("master_id")
-    if not isinstance(master_id, int) or master_id <= 0:
+    master = master_id(release_document)
+    if master is None:
         return None
     try:
-        return await api.master(master_id)
+        return await api.master(master)
     except Gone:
         return None

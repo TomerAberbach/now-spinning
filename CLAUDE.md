@@ -124,6 +124,7 @@ now-spinning
 │   ├── export_example.py     # Turn a journal into an example
 │   ├── recommend.py          # What to put on next, offline
 │   ├── facts.py              # What each side would end with, and how often
+│   ├── credit_roles.py       # Copy Discogs's credits list into facts/roles.json
 │   ├── discogs               # What the API serves for a release
 │   ├── pi-env                # Where the Pi is
 │   ├── pi-setup              # Prepare a Pi

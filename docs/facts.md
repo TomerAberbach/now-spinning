@@ -63,7 +63,9 @@ the groups.
 
 The shapes that compare the record to the rest of the collection apply only once
 the collection holds at least 20 records, because "the longest side in the
-collection" means little among five.
+collection" means little among five. Another pressing of the same album is the
+same record, so no shape compares the record with it. A compilation is named by
+its title alone, because Discogs credits it to "Various".
 
 ### `played`: the side that just played
 
@@ -81,6 +83,22 @@ letters, or a generic one such as "Intro" or "Theme", collides by chance. One
 writer is claimed only when every track on the side credits the same single
 writer. A side written by a partnership names nobody, because naming one of them
 credits the wrong half.
+
+The longest side or track is claimed only when every other side and track in the
+collection has a listed length, because an untimed one may be the longer.
+
+An uncredited player is told only for a role Discogs's
+[credits list](https://www.discogs.com/help/creditslist) files under instruments
+or vocals: "plays" for an instrument, "sings" for a voice that sings. A group
+listed as an instrument, such as an orchestra, and a voice that does not sing,
+such as rap or whistling, are not told. A role missing from the list is not told
+either, so a role Discogs added since the last copy stays silent until the copy
+is refreshed:
+
+```bash
+uv run python scripts/credit_roles.py               # fetch the page
+uv run python scripts/credit_roles.py saved.html    # where Discogs refuses it
+```
 
 ### `ahead`: the side still to come
 
@@ -122,7 +140,9 @@ distance shapes need `latitude` and `longitude`.
 | `arrived_together` | Arrived within a week of Chet Baker's "Chet Baker Sings" |
 
 The oldest recording is claimed only with a margin of at least two years,
-because a year apart is two records from the same era.
+because a year apart is two records from the same era, and only when Discogs
+dates every recording in the collection, because an undated one may be the
+older.
 
 ### `history`: what the listening history has watched
 
@@ -220,8 +240,10 @@ another collection cache, or another history directory.
 - `now_spinning/facts/`: the shapes and the ranking (`__init__.py`), the context
   a shape reads (`fact.py`), one module per group (`played.py`, `ahead.py`,
   `record.py`, `collection.py`, `history.py`) and the title comparison
-  (`titles.py`). A shape is a function from a `FactContext` to a sentence or
-  `None`, listed in its module's `SHAPES` with its group and a rarity from
+  (`titles.py`). `roles.py` reads `roles.json`, the copy of the credits list
+  that `scripts/credit_roles.py` writes, and `played.py` decides which headings
+  are played or sung. A shape is a function from a `FactContext` to a sentence
+  or `None`, listed in its module's `SHAPES` with its group and a rarity from
   `scripts/facts.py --rates`. A shape that would be false is never built rather
   than built and filtered, and its sentence must fit two wrapped lines on the
   panel with at most one number in it.

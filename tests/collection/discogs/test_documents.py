@@ -127,9 +127,10 @@ async def test_a_reissue_carries_the_year_the_recording_came_out() -> None:
     (release,) = await fetch_all(discogs)
 
     assert (release.original_year, release.year) == (1956, 2023)
+    assert release.master_id == 55
 
 
-async def test_an_original_pressing_carries_no_second_year() -> None:
+async def test_an_original_pressing_is_dated_by_its_master() -> None:
     document = release_document(1, "AlbumSession") | {"year": 1977, "master_id": 55}
     discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1)]},
@@ -139,7 +140,18 @@ async def test_an_original_pressing_carries_no_second_year() -> None:
 
     (release,) = await fetch_all(discogs)
 
-    assert release.original_year is None
+    assert release.original_year == 1977
+
+
+async def test_a_release_belonging_to_no_master_is_its_own_original() -> None:
+    document = release_document(1, "AlbumSession") | {"year": 1977}
+    discogs = FakeDiscogs(
+        collections={"tomer": [listing_entry(1)]}, releases={1: document}
+    )
+
+    (release,) = await fetch_all(discogs)
+
+    assert release.original_year == 1977
 
 
 async def test_a_release_belonging_to_no_master_is_not_asked_about_one() -> None:

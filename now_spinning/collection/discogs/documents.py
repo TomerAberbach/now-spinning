@@ -31,7 +31,6 @@ def normalize_release(
     listing_document: dict[str, Any],
     master_document: dict[str, Any] | None,
 ) -> Release:
-    original = _year((master_document or {}).get("year"))
     pressed = _year(release_document.get("year"))
     return Release(
         discogs_id=release_document["id"],
@@ -44,10 +43,28 @@ def normalize_release(
         date_added=_added_at(listing_document),
         rating=_rating(listing_document),
         year=pressed,
-        # A master dated the same year as the pressing is the original.
-        original_year=original if original != pressed else None,
+        original_year=_original_year(release_document, master_document, pressed),
         companies=_companies(release_document.get("companies")),
+        master_id=master_id(release_document),
     )
+
+
+def _original_year(
+    release_document: dict[str, Any],
+    master_document: dict[str, Any] | None,
+    pressed: int | None,
+) -> int | None:
+    """A release Discogs groups under no master is the only version it lists,
+    so the pressing is the original. A master Discogs no longer serves leaves
+    the recording undated."""
+    if master_document is not None:
+        return _year(master_document.get("year"))
+    return pressed if master_id(release_document) is None else None
+
+
+def master_id(release_document: dict[str, Any]) -> int | None:
+    value = release_document.get("master_id")
+    return value if isinstance(value, int) and value > 0 else None
 
 
 def _year(value: Any) -> int | None:

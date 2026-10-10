@@ -1,3 +1,5 @@
+import pytest
+
 from now_spinning.collection.release import Credit
 from now_spinning.facts import FactContext
 from now_spinning.facts.played import (
@@ -43,6 +45,24 @@ def test_a_side_with_one_undurationed_track_is_not_measured() -> None:
     assert longest_side(FactContext(this_release, "A", releases)) is None
 
 
+def test_an_untimed_side_elsewhere_may_be_longer() -> None:
+    this_release = release(1, tracks=[("A1", "Long one", 600)])
+    untimed_release = release(2, tracks=[("A1", "Timed", 60), ("A2", "Untimed", None)])
+    releases = [this_release, untimed_release, *filler(A_COLLECTION)]
+
+    assert longest_side(FactContext(this_release, "A", releases)) is None
+
+
+def test_another_pressing_of_the_album_does_not_tie_its_sides() -> None:
+    this_release = release(1, master_id=9, tracks=[("A1", "Long one", 600)])
+    pressing = release(2, master_id=9, tracks=[("A1", "Long one", 600)])
+    releases = [this_release, pressing, *filler(A_COLLECTION)]
+
+    text = longest_side(FactContext(this_release, "A", releases))
+
+    assert text == "You just heard the longest side in the collection"
+
+
 def test_the_longest_track_in_the_collection_is_named_with_its_length() -> None:
     this_release = release(tracks=[("A1", "Sister Ray", 17 * 60 + 29)])
     releases = [this_release, *filler(A_COLLECTION, seconds=240)]
@@ -59,6 +79,14 @@ def test_the_longest_track_being_on_a_later_side_is_not_this_side_s_claim() -> N
     assert longest_track(FactContext(this_release, "A", releases)) is None
 
 
+def test_an_untimed_track_elsewhere_may_be_longer() -> None:
+    this_release = release(1, tracks=[("A1", "Sister Ray", 17 * 60 + 29)])
+    untimed_release = release(2, tracks=[("A1", "Untimed", None)])
+    releases = [this_release, untimed_release, *filler(A_COLLECTION)]
+
+    assert longest_track(FactContext(this_release, "A", releases)) is None
+
+
 def test_a_song_on_another_record_names_the_record_it_is_also_on() -> None:
     this_release = release(1, tracks=[("A1", "Caravan Nights", 300)])
     other_release = release(
@@ -68,6 +96,29 @@ def test_a_song_on_another_record_names_the_record_it_is_also_on() -> None:
     text = shared_title(FactContext(this_release, "A", [this_release, other_release]))
 
     assert text == '"Caravan Nights" is also on Ellington\'s "Record 2"'
+
+
+def test_another_pressing_of_the_album_is_not_another_record() -> None:
+    this_release = release(1, master_id=9, tracks=[("A1", "Caravan Nights", 300)])
+    pressing = release(2, master_id=9, tracks=[("A1", "Caravan Nights", 300)])
+
+    assert (
+        shared_title(FactContext(this_release, "A", [this_release, pressing])) is None
+    )
+
+
+def test_a_compilation_is_named_by_its_title_alone() -> None:
+    this_release = release(1, tracks=[("A1", "Caravan Nights", 300)])
+    compilation = release(
+        2,
+        artist="Various",
+        title="Jazz Classics",
+        tracks=[("A1", "Caravan Nights", 320)],
+    )
+
+    text = shared_title(FactContext(this_release, "A", [this_release, compilation]))
+
+    assert text == '"Caravan Nights" is also on "Jazz Classics"'
 
 
 def test_a_title_naming_a_track_s_job_is_not_a_song_two_records_share() -> None:
@@ -164,6 +215,52 @@ def test_a_player_the_sleeve_does_not_name_is_the_fact_worth_telling() -> None:
         'George Martin plays organ on "Maxwell\'s Silver Hammer", '
         "uncredited on the sleeve"
     )
+
+
+@pytest.mark.parametrize(
+    ("role", "played_or_sung"),
+    [
+        ("Backing Vocals", "sings"),
+        ("lead vocals", "sings"),
+        ("Yangqin", "plays yangqin"),
+    ],
+)
+def test_an_uncredited_role_says_what_was_played_or_sung(
+    role: str, played_or_sung: str
+) -> None:
+    this_release = release(
+        tracks=[("A1", "One", 200)],
+        credits={"A1": [played("Linda McCartney", role, uncredited=True)]},
+    )
+
+    assert uncredited(FactContext(this_release, "A")) == (
+        f'Linda McCartney {played_or_sung} on "One", uncredited on the sleeve'
+    )
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        "Arranged By",
+        "Producer",
+        "Graphic Design",
+        "Leader",
+        "Orchestra",
+        "orchestra",
+        "Rap",
+        "Whistling",
+        "Kazoo Wrangler",
+    ],
+)
+def test_an_uncredited_role_that_is_neither_played_nor_sung_is_not_told(
+    role: str,
+) -> None:
+    this_release = release(
+        tracks=[("A1", "One", 200)],
+        credits={"A1": [played("George Martin", role, uncredited=True)]},
+    )
+
+    assert uncredited(FactContext(this_release, "A")) is None
 
 
 def test_a_player_the_sleeve_names_is_not_an_uncredited_one() -> None:
