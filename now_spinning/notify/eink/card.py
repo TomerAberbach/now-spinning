@@ -30,7 +30,12 @@ def draw_card(
     )
     if card_screen.progress is not None:
         progress_box = _draw_progress(
-            typesetter, draw, card_screen.progress, margin, W - margin, bottom
+            typesetter,
+            draw,
+            card_screen.progress,
+            margin,
+            margin + typesetter.inner_w,
+            bottom,
         )
         strip = progress_box.strip
         info_bottom = progress_box.top - typesetter.sp(2)
@@ -131,7 +136,7 @@ def _draw_progress(
     line_y = bottom - typesetter.sp(2)
     half = round(typesetter.height * _BAR_HALF)
     draw.rectangle([left, line_y - half, right, line_y + half], outline=0, width=2)
-    filled = round((right - left) * progress.fraction)
+    filled = progress.filled(right - left)
     if filled > 0:
         draw.rectangle([left, line_y - half, left + filled, line_y + half], fill=0)
     dur_font = typesetter.font(MONO, 0.038)

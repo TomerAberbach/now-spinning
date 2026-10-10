@@ -4,11 +4,14 @@ import pytest
 
 from now_spinning.config import EinkConfig
 from now_spinning.notify.eink.schedule import (
+    Asleep,
+    Awake,
     DrawJob,
     FullRefresh,
     PanelState,
     PanelTimer,
     PartialRefresh,
+    Power,
     RefreshPolicy,
     SkippedRefresh,
     SkipReason,
@@ -57,8 +60,10 @@ SUGGESTION_SCREEN = StatusScreen(
 UNIDENTIFIED_SCREEN = StatusScreen(StatusKind.UNIDENTIFIED)
 
 
-def showing(screen: Drawable, at: float = 0.0, **fields: Any) -> PanelState:
-    return PanelState(painted=Timed(screen, at), awake_since=at, **fields)
+def showing(
+    screen: Drawable, at: float = 0.0, *, power: Power | None = None, **fields: Any
+) -> PanelState:
+    return PanelState(painted=Timed(screen, at), power=power or Awake(at), **fields)
 
 
 NEEDLE_DOWN_SCREEN = StatusScreen(StatusKind.NEEDLE_DOWN)
@@ -76,7 +81,7 @@ NEEDLE_DOWN_SCREEN = StatusScreen(StatusKind.NEEDLE_DOWN)
         ),
         (showing(card_screen(90_000)), card_screen(30_000), FullRefresh()),
         (showing(card_screen()), card_screen(title="Solar"), FullRefresh()),
-        (showing(card_screen(0), asleep=True), card_screen(90_000), FullRefresh()),
+        (showing(card_screen(0), power=Asleep()), card_screen(90_000), FullRefresh()),
         (
             showing(card_screen(0), partials=POLICY.max_partials),
             card_screen(90_000),
@@ -88,7 +93,7 @@ NEEDLE_DOWN_SCREEN = StatusScreen(StatusKind.NEEDLE_DOWN)
     ids=[
         "the first paint is full",
         "the bar only grew: the strip alone",
-        "the same second on the bar changes nothing",
+        "the same pixel on the bar changes nothing",
         "a backward jump flashes",
         "a track change flashes",
         "a sleeping panel lost the base a partial builds on",
@@ -103,16 +108,6 @@ def test_the_refresh_a_screen_gets(
     refresh: FullRefresh | PartialRefresh | SkippedRefresh,
 ) -> None:
     assert refresh_for(state, screen) == refresh
-
-
-def test_a_partial_needs_a_strip_in_the_frame_to_write() -> None:
-    state = showing(card_screen(0))
-
-    refresh = state.refresh_for(
-        card_screen(90_000), 0.0, force=False, frame_has_strip=False, policy=POLICY
-    )
-
-    assert refresh == FullRefresh()
 
 
 def test_a_forced_draw_is_full_even_where_nothing_changed() -> None:
@@ -167,14 +162,15 @@ def test_a_paint_counts_partials_until_a_full_one_clears_them() -> None:
 
 
 def test_a_paint_wakes_the_panel_and_supersedes_what_was_held_back() -> None:
-    state = showing(NEEDLE_DOWN_SCREEN, asleep=True).deferring(UNIDENTIFIED_SCREEN, 5.0)
+    state = showing(NEEDLE_DOWN_SCREEN, power=Asleep()).deferring(
+        UNIDENTIFIED_SCREEN, 5.0
+    )
 
     painted_state = state.after_paint(card_screen(), 10.0, in_part=False)
 
     assert painted_state.showing == card_screen()
     assert painted_state.deferred is None
-    assert not painted_state.asleep
-    assert painted_state.awake_since == 10.0
+    assert painted_state.power == Awake(10.0)
 
 
 def test_a_screen_that_changed_nothing_still_supersedes_the_held_screen() -> None:
@@ -197,8 +193,29 @@ def refresh_for(
     state: PanelState, screen: Drawable, now: float = 0.0, *, force: bool = False
 ) -> FullRefresh | PartialRefresh | SkippedRefresh:
     return state.refresh_for(
-        screen, now, force=force, frame_has_strip=bar(screen) is not None, policy=POLICY
+        screen,
+        now,
+        force=force,
+        bar_px=BAR_PX,
+        policy=POLICY,
     )
+
+
+BAR_PX = 400
+
+
+def test_a_new_second_that_fills_no_new_pixel_changes_nothing() -> None:
+    state = showing(card_screen(90_000))
+
+    refresh = state.refresh_for(
+        card_screen(91_000),
+        0.0,
+        force=False,
+        bar_px=100,
+        policy=POLICY,
+    )
+
+    assert refresh == SkippedRefresh(SkipReason.UNCHANGED)
 
 
 @pytest.mark.parametrize(
@@ -225,7 +242,7 @@ def test_music_returning_unidentified_runs_a_nearly_finished_bar_out(
 
 
 def test_a_blank_panel_that_slept_waits_for_an_event_alone() -> None:
-    assert timers(PanelState(asleep=True)) == []
+    assert timers(PanelState(power=Asleep())) == []
 
 
 def test_a_static_screen_sleeps_a_grace_after_it_was_drawn() -> None:
@@ -235,7 +252,7 @@ def test_a_static_screen_sleeps_a_grace_after_it_was_drawn() -> None:
 
 
 def test_a_sleeping_panel_redraws_what_it_holds_against_burn_in() -> None:
-    state = showing(NEEDLE_DOWN_SCREEN, at=100.0, asleep=True)
+    state = showing(NEEDLE_DOWN_SCREEN, at=100.0, power=Asleep())
 
     assert timers(state) == [
         PanelTimer(
@@ -246,7 +263,7 @@ def test_a_sleeping_panel_redraws_what_it_holds_against_burn_in() -> None:
 
 
 def test_a_sleeping_blank_panel_is_never_redrawn() -> None:
-    state = showing(BlankScreen(), at=100.0, asleep=True)
+    state = showing(BlankScreen(), at=100.0, power=Asleep())
 
     assert timers(state) == []
 
@@ -479,9 +496,39 @@ def test_after_a_failed_draw_no_draw_is_due_until_the_retry_interval() -> None:
 
 
 def test_a_failed_draw_leaves_the_sleep_where_it_was() -> None:
-    state = showing(NEEDLE_DOWN_SCREEN, at=100.0).after_failure(100.0)
+    state = showing(NEEDLE_DOWN_SCREEN, at=100.0).after_failure(150.0)
 
     assert PanelTimer(100.0 + POLICY.sleep_grace_s, SleepJob()) in timers(state)
+
+
+def test_a_draw_that_failed_on_a_sleeping_panel_sleeps_it_after_the_grace() -> None:
+    state = showing(NEEDLE_DOWN_SCREEN, at=100.0, power=Asleep()).after_failure(200.0)
+
+    assert PanelTimer(200.0 + POLICY.sleep_grace_s, SleepJob()) in timers(state)
+
+
+def test_a_panel_failing_from_sleep_sleeps_though_every_retry_fails() -> None:
+    state = showing(NEEDLE_DOWN_SCREEN, at=100.0, power=Asleep()).after_failure(200.0)
+    retried_at = 200.0 + POLICY.retry_after_failure_s
+
+    assert PanelTimer(200.0 + POLICY.sleep_grace_s, SleepJob()) in timers(
+        state.after_failure(retried_at)
+    )
+
+
+def test_a_bar_slower_than_the_sleep_grace_ticks_before_the_panel_sleeps() -> None:
+    arrived_card_screen = card_screen(0)
+    state = (
+        PanelState()
+        .arrived(arrived_card_screen, 0.0)
+        .after_paint(arrived_card_screen, 0.0, in_part=False)
+    )
+    config = EinkConfig(min_progress_refresh_s=POLICY.sleep_grace_s * 2)
+
+    timer = state.due(POLICY.sleep_grace_s, policy=POLICY, config=config)
+
+    assert timer is not None
+    assert isinstance(timer.job, DrawJob) and timer.job.ticks
 
 
 def timers(state: PanelState, now: float = 0.0) -> list[PanelTimer]:

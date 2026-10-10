@@ -135,10 +135,11 @@ class SuggestionLine:
         return f"{self.title}   ·   {self.artist}" if self.artist else self.title
 
 
-def signature(screen: Screen) -> tuple[Screen, str | None]:
+def signature(screen: Screen, bar_px: int) -> tuple[Screen, int | None]:
+    """Equal for two screens that draw the same frame across a bar ``bar_px``
+    wide."""
     progress = bar(screen)
-    # To the second shown, so a tick that prints the same time is unchanged.
-    return (content_key(screen), progress.shown_elapsed if progress else None)
+    return (content_key(screen), progress.filled(bar_px) if progress else None)
 
 
 def content_key(screen: Screen) -> Screen:
@@ -167,12 +168,11 @@ class TrackProgress:
         return self.elapsed_ms / self.duration_ms
 
     @property
-    def shown_elapsed(self) -> str:
-        return clock_text(self.elapsed_ms)
-
-    @property
     def shown_duration(self) -> str:
         return clock_text(self.duration_ms)
+
+    def filled(self, bar_px: int) -> int:
+        return round(bar_px * self.fraction)
 
     def advanced_by(self, ms: int) -> TrackProgress:
         return replace(self, elapsed_ms=self.elapsed_ms + ms)

@@ -32,6 +32,10 @@ class FrameRenderer:
         self._config = config
         self._rng = rng or random.Random()
 
+    @property
+    def bar_px(self) -> int:
+        return self._typesetter.inner_w
+
     def frame(self, screen: Drawable) -> Frame:
         from PIL import Image, ImageDraw
 
@@ -63,6 +67,6 @@ def _quantize(image: Image) -> None:
 
 def _flatten(image: Image, strip: Strip) -> None:
     box = strip.crop(image.width)
-    region_image = image.crop(box)
-    flat_image = region_image.point([0 if v < MID_GRAY else 255 for v in range(256)])
+    strip_image = image.crop(box)
+    flat_image = strip_image.point([0 if v < MID_GRAY else 255 for v in range(256)])
     image.paste(flat_image, box)

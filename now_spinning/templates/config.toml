@@ -117,7 +117,8 @@ rotate = 0             # 0/90/180/270 to match how the panel is mounted
 grayscale = true
 # Least time between flash-free advances of the progress bar. 0 = off. The bar
 # on a long track ticks more slowly than this, so its ticks fit between
-# clean-up flashes. Because every refresh counts toward the panel's ~1M-refresh
+# clean-up flashes, though never more than 3 minutes apart, when the panel
+# would sleep. Because every refresh counts toward the panel's ~1M-refresh
 # life, keep this at 15-30s and avoid low values (e.g. 3s) on an always-on
 # build. See docs/eink.md.
 min_progress_refresh_s = 30.0

@@ -31,7 +31,7 @@ def draw_status(
     text_gap = typesetter.sp(3)
     block_gap = typesetter.sp(2)
 
-    room = W - 2 * typesetter.margin
+    room = typesetter.inner_w
     tagged_lines = _tagged(typesetter, draw, status_screen, text_font, room)
     fact_font = typesetter.font(SERIF_TEXT, FACT_SIZE)
     fact_lines = (

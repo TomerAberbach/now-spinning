@@ -1,7 +1,10 @@
 import asyncio
 import json
 import random
+import sys
 import threading
+import time
+import types
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -26,6 +29,7 @@ from now_spinning.notify.eink.card import (
     TITLE_SIZES,
 )
 from now_spinning.notify.eink.panel import (
+    ChipSelectStillParked,
     Panel,
     RotatedPanel,
     Strip,
@@ -277,6 +281,36 @@ def test_a_pair_line_past_the_last_line_and_size_is_still_elided() -> None:
     assert len(lines) == PAIR_MAX_LINES
     assert lines[-1].endswith("…")
     assert font.size == round(680 * min(ALBUM_SIZES))
+
+
+@pytest.mark.parametrize("max_lines", [1, PAIR_MAX_LINES])
+def test_a_word_too_long_for_any_size_is_elided_to_the_width(max_lines: int) -> None:
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680)
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+    word = "A" * 60
+
+    lines, font, spacing = typesetter.fit_line(
+        draw, word, MONO_BOLD, ARTIST_SIZES, 800, ARTIST_TRACKING, max_lines
+    )
+
+    assert len(lines) == 1
+    assert lines[0].startswith("AAA") and lines[0].endswith("…")
+    assert typesetter.measure(draw, lines[0], font, spacing) <= 800
+
+
+def test_a_title_word_too_long_for_any_size_is_elided_to_the_width() -> None:
+    from PIL import Image, ImageDraw
+
+    typesetter = Typesetter(960, 680)
+    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
+
+    lines, font = typesetter.fit_title(
+        draw, "Supercalifragilistic" * 4, SERIF_DISPLAY, TITLE_SIZES, 800, 400
+    )
+
+    assert max(typesetter.measure(draw, line, font, 0) for line in lines) <= 800
 
 
 def test_the_next_track_row_never_wraps() -> None:
@@ -542,10 +576,6 @@ def test_header_names_the_side_and_track(track: dict[str, Any], expected: str) -
                 "Movement",
                 "— Andante",
             ],
-        ),
-        (
-            "Supercalifragilisticexpialidocious",
-            ["Supercalifragilisticexpialidocious"],
         ),
     ],
 )
@@ -1075,6 +1105,37 @@ async def test_a_refresh_outlasting_the_grace_leaves_the_panel_as_it_is() -> Non
         panel.release.set()
 
 
+async def test_stop_holds_the_closing_refresh_to_the_same_deadline() -> None:
+    panel = SlowPanel(fast_refreshes=1)
+    sink = EinkSink(EinkConfig(), panel=panel)
+
+    await sink.start()
+    try:
+        await sink.handle(playing_event())
+        assert await _wait(lambda: len(panel.full) == 1)
+        started = time.monotonic()
+        await sink.stop(deadline_s=0.1)
+
+        assert time.monotonic() - started < 1
+        assert panel.slept == 0
+    finally:
+        panel.release.set()
+
+
+async def test_a_sleep_that_raised_leaves_the_worker_drawing() -> None:
+    panel = SleepFailingPanel()
+    sink = EinkSink(EinkConfig(), panel=panel, policy=RefreshPolicy(sleep_grace_s=0.05))
+
+    await sink.start()
+    try:
+        assert await _wait(lambda: panel.sleeps >= 1, timeout=2.0)
+        await sink.handle(playing_event())
+
+        assert await _wait(lambda: len(panel.full) == 1, timeout=2.0)
+    finally:
+        await sink.stop()
+
+
 async def test_a_missing_panel_fails_the_start_so_the_sink_is_left_out() -> None:
     sink = EinkSink(EinkConfig(driver="does-not-exist"))
 
@@ -1332,16 +1393,60 @@ def test_an_awake_panel_is_not_reopened() -> None:
     assert config.opens == 0
 
 
-def test_a_reopen_that_failed_still_sleeps_the_panel() -> None:
+def test_a_reopen_that_failed_cuts_the_power_and_the_next_refresh_retries_it() -> None:
     panel = waveshare(epd := FakeEpd(), config := FakeEpdConfig())
     panel.sleep()
     config.module_init = _raising(OSError(16, "Device or resource busy"))
 
     with pytest.raises(OSError):
         panel.render_full(panel_image(epd))
+    del config.module_init
+    panel.render_full(panel_image(epd))
+
+    assert config.exits == 1
+    assert config.opens == 1
+
+
+def test_a_chip_select_left_parked_fails_the_refresh_with_the_power_cut() -> None:
+    pins = PinLog(refuses=("a0",))
+    panel = waveshare(epd := FakeEpd(), config := FakeEpdConfig(), pins=pins)
     panel.sleep()
 
-    assert [c[0] for c in epd.calls].count("sleep") == 2
+    with pytest.raises(ChipSelectStillParked):
+        panel.render_full(panel_image(epd))
+
+    assert config.exits == 1
+    assert "init" not in [c[0] for c in epd.calls]
+
+
+def test_a_full_refresh_that_failed_leaves_partials_disarmed() -> None:
+    panel = waveshare(epd := FakeEpd())
+    panel.render_full(panel_image(epd))
+    epd.display_Base = _raising(OSError(5, "Input/output error"))
+
+    with pytest.raises(OSError):
+        panel.render_full(panel_image(epd))
+    del epd.display_Base
+
+    assert not partials_armed(panel, epd)
+
+
+def test_an_open_that_failed_after_init_sleeps_the_panel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    epd = FakeEpd()
+    epd.Clear = _raising(OSError(5, "Input/output error"))
+    module = types.SimpleNamespace(EPD=lambda: epd, epdconfig=FakeEpdConfig())
+
+    def driver_module(driver: str) -> types.SimpleNamespace:
+        return module
+
+    monkeypatch.setitem(
+        sys.modules, "epaper", types.SimpleNamespace(epaper=driver_module)
+    )
+
+    assert WavesharePanel.open("epd13in3k") is None
+    assert [c[0] for c in epd.calls][-1] == "sleep"
 
 
 def test_a_sleep_that_failed_still_leaves_the_bus_to_be_reopened() -> None:
@@ -1376,6 +1481,8 @@ class FakeEpd:
 
     init: Callable[..., Any]
     sleep: Callable[..., Any]
+    Clear: Callable[..., Any]
+    display_Base: Callable[..., Any]
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
@@ -1389,13 +1496,16 @@ class FakeEpd:
 
 
 class PinLog(list[tuple[int, tuple[str, ...]]]):
-    def __init__(self, *, available: bool = True):
+    def __init__(
+        self, *, available: bool = True, refuses: tuple[str, ...] | None = None
+    ):
         super().__init__()
         self._available = available
+        self._refuses = refuses
 
     def __call__(self, pin: int, *options: str) -> bool:
         self.append((pin, options))
-        return self._available
+        return self._available and options != self._refuses
 
 
 def waveshare(
@@ -1409,10 +1519,14 @@ def waveshare(
 class FakeEpdConfig:
     def __init__(self) -> None:
         self.opens = 0
+        self.exits = 0
 
     def module_init(self) -> int:
         self.opens += 1
         return 0
+
+    def module_exit(self) -> None:
+        self.exits += 1
 
 
 def panel_image(epd: Any, *, gray: bool = False) -> Image:
@@ -1777,15 +1891,29 @@ async def _wait(pred: Callable[[], bool], timeout: float = 5.0) -> bool:
 
 
 class SlowPanel(FakePanel):
-    def __init__(self) -> None:
+    """Refreshes after the first ``fast_refreshes`` hang until released."""
+
+    def __init__(self, *, fast_refreshes: int = 0) -> None:
         super().__init__()
         self.refreshing = threading.Event()
         self.release = threading.Event()
+        self._fast_refreshes = fast_refreshes
 
     def render_full(self, image: Image) -> None:
-        self.refreshing.set()
-        self.release.wait(5)
+        if len(self.full) >= self._fast_refreshes:
+            self.refreshing.set()
+            self.release.wait(5)
         super().render_full(image)
+
+
+class SleepFailingPanel(FakePanel):
+    def __init__(self) -> None:
+        super().__init__()
+        self.sleeps = 0
+
+    def sleep(self) -> None:
+        self.sleeps += 1
+        raise OSError(5, "Input/output error")
 
 
 class FailingPanel(FakePanel):

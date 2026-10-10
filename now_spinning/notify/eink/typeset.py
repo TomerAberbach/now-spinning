@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 if TYPE_CHECKING:
     from PIL.ImageDraw import ImageDraw
@@ -21,6 +21,13 @@ def shaping_available() -> bool:
     return bool(features.check("raqm"))
 
 
+class _Wrapped(NamedTuple):
+    lines: list[str]
+    balanced: bool
+    overflows: bool
+    """Whether a word too long to break sits alone over the width."""
+
+
 class Typesetter:
     def __init__(self, width: int, height: int):
         self.width = width
@@ -30,6 +37,10 @@ class Typesetter:
     @property
     def margin(self) -> int:
         return self.sp(8)
+
+    @property
+    def inner_w(self) -> int:
+        return self.width - 2 * self.margin
 
     def sp(self, step: int) -> int:
         return round(self.height * _SPACE[step])
@@ -80,8 +91,8 @@ class Typesetter:
         """
         for i, fraction in enumerate(sizes):
             font = self.font(name, fraction)
-            lines, balanced = self._wrap_balanced(draw, text, font, max_w)
-            if self.h_to_descender(lines, font) <= max_h:
+            lines, balanced, overflows = self._wrap_balanced(draw, text, font, max_w)
+            if not overflows and self.h_to_descender(lines, font) <= max_h:
                 if len(lines) > 1:
                     steps = 1 if balanced else len(sizes)
                     whole = self._single_line_below(
@@ -112,8 +123,8 @@ class Typesetter:
     ) -> tuple[list[str], FreeTypeFont] | None:
         for fraction in sizes:
             font = self.font(name, fraction)
-            lines = self.wrap(draw, text, font, max_w)
-            if len(lines) == 1:
+            lines, _, overflows = self._wrap_balanced(draw, text, font, max_w)
+            if len(lines) == 1 and not overflows:
                 return lines, font
         return None
 
@@ -156,21 +167,37 @@ class Typesetter:
             for fraction in sizes:
                 font = self.font(name, fraction)
                 spacing = self._spacing(font, tracking)
-                lines = self.wrap(draw, text, font, max_w, spacing) or [""]
-                widest = max(self.measure(draw, line, font, spacing) for line in lines)
-                # A word too long to break sits alone over the width, so the
-                # line count alone does not prove a fit.
-                if len(lines) <= budget and widest <= max_w:
-                    return lines, font, spacing
+                lines, _, overflows = self._wrap_balanced(
+                    draw, text, font, max_w, spacing
+                )
+                if len(lines) <= budget and not overflows:
+                    return lines or [""], font, spacing
         font = self.font(name, sizes[-1])
         spacing = self._spacing(font, tracking)
+        return (
+            self._cut_line(draw, text, font, max_w, spacing, max_lines),
+            font,
+            spacing,
+        )
+
+    def _cut_line(
+        self,
+        draw: ImageDraw,
+        text: str,
+        font: FreeTypeFont,
+        max_w: float,
+        spacing: float,
+        max_lines: int,
+    ) -> list[str]:
         lines = self.wrap(draw, text, font, max_w, spacing)
+        if len(lines) <= max_lines:
+            return lines
         # Elided from everything past the kept lines, not from the line the
         # wrap broke there, so the last line fills the width.
         kept = lines[: max_lines - 1]
         rest = " ".join(lines[max_lines - 1 :])
         kept.append(self.truncate(draw, rest, font, max_w, spacing))
-        return kept, font, spacing
+        return kept
 
     def font(self, name: str, fraction: float) -> FreeTypeFont:
         px = max(10, round(self.height * fraction))
@@ -199,8 +226,15 @@ class Typesetter:
     ) -> list[str]:
         """Wrap to ``max_w`` with the lines evened out, as CSS's ``text-wrap:
         balance`` does: the column is narrowed until one more line would be
-        needed."""
-        return self._wrap_balanced(draw, text, font, max_w, spacing)[0]
+        needed. No line is wider than ``max_w``: a word that is gets elided."""
+        # A word too long to break sits alone on its line, so eliding it
+        # leaves every other line where it was.
+        return [
+            line
+            if self.measure(draw, line, font, spacing) <= max_w
+            else self.truncate(draw, line, font, max_w, spacing)
+            for line in self._wrap_balanced(draw, text, font, max_w, spacing).lines
+        ]
 
     def _wrap_balanced(
         self,
@@ -209,6 +243,20 @@ class Typesetter:
         font: FreeTypeFont,
         max_w: float,
         spacing: float = 0,
+    ) -> _Wrapped:
+        lines, balanced = self._balance(draw, text, font, max_w, spacing)
+        overflows = any(
+            self.measure(draw, line, font, spacing) > max_w for line in lines
+        )
+        return _Wrapped(lines, balanced, overflows)
+
+    def _balance(
+        self,
+        draw: ImageDraw,
+        text: str,
+        font: FreeTypeFont,
+        max_w: float,
+        spacing: float,
     ) -> tuple[list[str], bool]:
         greedy_lines = self._wrap_greedy(draw, text, font, max_w, spacing)
         if len(greedy_lines) < 2:

@@ -15,6 +15,7 @@ from ..sinks import STOP_DEADLINE_S, EventSink
 from .panel import Panel, open_panel
 from .render import Frame, FrameRenderer
 from .schedule import (
+    Awake,
     DrawJob,
     FullRefresh,
     PanelState,
@@ -53,7 +54,7 @@ class EinkSink(EventSink):
         self._panel = panel
         self._renderer: FrameRenderer | None = None
         self._queue: deque[Screen] = deque()
-        self._state = PanelState(awake_since=self._clock())
+        self._state = PanelState(power=Awake(self._clock()))
         self._last_played: LastTrackLine | None = None
         self._wake = asyncio.Event()
         self._stopping = asyncio.Event()
@@ -76,8 +77,8 @@ class EinkSink(EventSink):
         if not shaping_available():
             journal.write(entries.EinkUnshapedText())
         self._stopping.clear()
-        self._state = replace(self._state, awake_since=self._clock())
-        self._worker = asyncio.create_task(self._run(), name="eink-display")
+        self._state = replace(self._state, power=Awake(self._clock()))
+        self._worker = asyncio.create_task(self._run(), name="eink-panel")
 
     async def _run(self) -> None:
         while not self._stopping.is_set():
@@ -129,13 +130,21 @@ class EinkSink(EventSink):
 
     async def _do(self, job: DrawJob | SleepJob) -> None:
         if isinstance(job, SleepJob):
-            await to_thread(self._opened_panel.sleep)
-            self._state = self._state.after_sleep()
+            await self._sleep_panel()
             journal.write(entries.EinkSlept())
             return
         if job.ticks:
             self._state = self._state.ticked(self._clock())
         await self._paint(job.screen, cause=job.cause, force=job.force)
+
+    async def _sleep_panel(self) -> None:
+        try:
+            await to_thread(self._opened_panel.sleep)
+        except Exception as error:
+            # Asleep regardless, as a Waveshare sleep that raised is: a sleep
+            # retried every turn would keep the worker spinning.
+            journal.write(entries.EinkPanelFailed.of(error, action="sleep"))
+        self._state = self._state.after_sleep()
 
     async def _paint(
         self, screen: Drawable, *, cause: str, force: bool = False
@@ -147,7 +156,7 @@ class EinkSink(EventSink):
                 screen,
                 self._clock(),
                 force=force,
-                frame_has_strip=frame.strip is not None,
+                bar_px=self._frame_renderer.bar_px,
                 policy=self._policy,
             )
             if isinstance(refresh, SkippedRefresh):
@@ -213,27 +222,30 @@ class EinkSink(EventSink):
             )
 
     async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
-        panel_is_ours = True
-        if self._worker is not None:
+        try:
+            async with asyncio.timeout(deadline_s):
+                await self._close()
+        except TimeoutError:
+            # The refresh under way is cancelled, still running on its thread,
+            # so the panel is left as it was and keeps whatever that draws.
+            journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
+
+    async def _close(self) -> None:
+        if (worker := self._worker) is not None:
+            self._worker = None
             # Asked to finish, and cancelled only at the deadline: a refresh
             # under way is seconds of SPI, and cancelling the await leaves it
             # writing while the closing blank drives the same bus.
             self._stopping.set()
             self._wake.set()
             try:
-                await asyncio.wait_for(self._worker, deadline_s)
-            except TimeoutError:
-                # The worker is cancelled, still refreshing on its thread, so
-                # the panel is left as it was and keeps whatever that draws.
-                panel_is_ours = False
-                journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
+                await worker
             except Exception:
                 pass  # the worker died on its own, and the bus is free
-            self._worker = None
-        if self._panel is not None and panel_is_ours:
+        if self._panel is not None:
             if self.showing is not None and not isinstance(self.showing, BlankScreen):
                 await self._paint(BlankScreen(), cause="stop", force=True)
-            await to_thread(self._panel.sleep)
+            await self._sleep_panel()
 
     async def handle(self, event: PlaybackEvent) -> None:
         # The screen is built before the memory moves on: the ending that

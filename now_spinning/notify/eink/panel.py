@@ -7,10 +7,12 @@ https://www.waveshare.com/wiki/13.3inch_e-Paper_HAT_(K)_Manual
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
 from ... import journal
@@ -57,7 +59,9 @@ class Panel(ABC):
     height: int
 
     @abstractmethod
-    def render_full(self, image: Image) -> None: ...
+    def render_full(self, image: Image) -> None:
+        """A refresh that raises may leave the panel powered, and the next
+        sleep powers it down."""
 
     @abstractmethod
     def render_partial(self, image: Image, strip: Strip) -> bool:
@@ -95,6 +99,21 @@ def _set_pin(pin: int, *options: str) -> bool:
     return False
 
 
+class _Controller(Enum):
+    """What the panel's controller holds between calls."""
+
+    ASLEEP = auto()
+    """Unpowered with the SPI device closed, and the chip select parked when a pin
+    tool can park it."""
+    WOKEN = auto()
+    """Powered since a sleep, with no full refresh completed: the first one owes the
+    Clear the manual asks for after deep sleep."""
+    FULL = auto()
+    """Powered in full-refresh mode, or in a mode a refresh that raised left unknown."""
+    ARMED = auto()
+    """Powered with the partial waveform loaded over a base both banks hold."""
+
+
 class WavesharePanel(Panel):
     def __init__(
         self,
@@ -108,12 +127,10 @@ class WavesharePanel(Panel):
         self._set_pin = set_pin
         self.width: int = epd.width
         self.height: int = epd.height
-        self._partial_armed = False
-        self._slept = False
-        self._bus_open = True
+        self._controller = _Controller.FULL
         cs_pin = getattr(epd, "cs_pin", None)
         self._cs_pin: int | None = cs_pin if isinstance(cs_pin, int) else None
-        self._cs_parked = False
+        """None where the driver has no pin, or once a pin tool failed to park it."""
 
     @classmethod
     def open(cls, driver: str) -> WavesharePanel | None:
@@ -122,16 +139,23 @@ class WavesharePanel(Panel):
 
             module = epaper.epaper(driver)
             epd = module.EPD()
+        except Exception:
+            journal.write(entries.EinkUnavailable(driver=driver))
+            return None
+        panel = cls(epd, module.epdconfig)
+        try:
             epd.init()
             _white_border(epd)
             epd.Clear()
         except Exception:
             journal.write(entries.EinkUnavailable(driver=driver))
+            # init may have powered the module before what followed it raised.
+            panel.sleep()
             return None
-        return cls(epd, module.epdconfig)
+        return panel
 
     def render_partial(self, image: Image, strip: Strip) -> bool:
-        if not self._partial_armed:
+        if self._controller is not _Controller.ARMED:
             self.render_full(image)
             return False
         y0, y1 = strip.top, strip.bottom
@@ -148,12 +172,16 @@ class WavesharePanel(Panel):
     def render_full(self, image: Image) -> None:
         levels = self._levels(image)
         self._wake_bus()
+        if self._controller is _Controller.ARMED:
+            # init loads the full waveform, so a refresh that raises past it
+            # must not leave partials driving it.
+            self._controller = _Controller.FULL
         self._epd.init()
         _white_border(self._epd)
-        if self._slept:
+        if self._controller is _Controller.WOKEN:
             # The manual: the first refresh after deep sleep may be unclean.
             self._epd.Clear()
-            self._slept = False
+            self._controller = _Controller.FULL
         # Levels 1 and 2 are the midtones, and only they need the 4-gray waveform.
         if bool((levels % 3).any()):
             self._render_gray(levels)
@@ -161,7 +189,7 @@ class WavesharePanel(Panel):
             # display_Base writes both banks: the base later partials compare to.
             self._epd.display_Base(_pack_mono(levels))
             self._arm_partials()
-        self._partial_armed = True
+        self._controller = _Controller.ARMED
 
     def _levels(self, image: Image) -> Levels:
         if image.size != (self.width, self.height):
@@ -252,29 +280,32 @@ class WavesharePanel(Panel):
         and cuts the module's power pin, and no later init() reopens either.
         A parked chip select is an ordinary output the SPI controller cannot
         assert, so it goes back to its alt function rather than to a level.
+        A wake that raises cuts the power again and leaves the panel asleep,
+        so the next refresh retries it from the start.
         """
-        if not self._bus_open:
-            # Marked open first: an open that raised part-way may have powered
-            # the module, and sleep is what powers it down.
-            self._bus_open = True
+        if self._controller is not _Controller.ASLEEP:
+            return
+        try:
             self._epdconfig.module_init()
-        if self._cs_parked and self._cs_pin is not None:
-            self._set_pin(self._cs_pin, _CS_ALT)
-            self._cs_parked = False
+            if self._cs_pin is not None and not self._set_pin(self._cs_pin, _CS_ALT):
+                raise ChipSelectStillParked(self._cs_pin)
+        except BaseException:
+            with contextlib.suppress(Exception):
+                self._epdconfig.module_exit()
+            raise
+        self._controller = _Controller.WOKEN
 
     def sleep(self) -> None:
-        if not self._bus_open:
+        if self._controller is _Controller.ASLEEP:
             return
         try:
             self._epd.sleep()
         except Exception as error:
             journal.write(entries.EinkPanelFailed.of(error, action="sleep"))
-        # Cleared even when sleep raised: a sleep that failed part-way is a bus
+        # Asleep even when sleep raised: a sleep that failed part-way is a bus
         # already gone, and reopening it is what recovers.
-        self._bus_open = False
+        self._controller = _Controller.ASLEEP
         self._park_cs()
-        self._partial_armed = False
-        self._slept = True
 
     def _park_cs(self) -> None:
         """Hold the chip select low while the panel is unpowered.
@@ -284,13 +315,16 @@ class WavesharePanel(Panel):
         the supply rail and half-powers the controller, and the screen drifts
         to a mottled gray over the following minutes.
         """
-        if self._cs_pin is None or self._cs_parked:
+        if self._cs_pin is None:
             return
-        if self._set_pin(self._cs_pin, "op", "dl"):
-            self._cs_parked = True
-        else:
+        if not self._set_pin(self._cs_pin, "op", "dl"):
             self._cs_pin = None
             journal.write(entries.EinkCsUnparkable())
+
+
+class ChipSelectStillParked(RuntimeError):
+    def __init__(self, pin: int):
+        super().__init__(f"GPIO {pin} could not be handed back to the SPI controller")
 
 
 _PIN_TOOLS = ("pinctrl", "raspi-gpio")

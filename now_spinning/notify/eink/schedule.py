@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from math import inf
 from typing import Generic, TypeVar
 
 from ...config import EinkConfig
@@ -44,6 +45,20 @@ class RefreshPolicy:
     retry_after_failure_s: float = 60
     """How long a draw that failed waits before the panel is tried again. A timer that
     stays due after a failed draw would otherwise be retried every turn."""
+
+
+@dataclass(frozen=True)
+class Awake:
+    since: float
+    """When the panel was last drawn, or woken by a draw that failed."""
+
+
+@dataclass(frozen=True)
+class Asleep:
+    """Only a sleep puts the panel here. A draw that fails may have powered it."""
+
+
+Power = Awake | Asleep
 
 
 @dataclass(frozen=True)
@@ -97,8 +112,7 @@ class PanelState:
     deferred: Timed[StatusScreen] | None = None
     """A hold's fallback, drawn after a grace unless something completes it."""
     partials: int = 0
-    asleep: bool = False
-    awake_since: float = 0.0
+    power: Power = Awake(0.0)
     ticked_at: float | None = None
     """Moves on every tick, drawn or not, or a tick that changed nothing visible would
     leave the worker turning without pause."""
@@ -119,15 +133,17 @@ class PanelState:
         return replace(
             self,
             painted=Timed(screen, at),
-            awake_since=at,
+            power=Awake(at),
             deferred=None,
             partials=self.partials + 1 if in_part else 0,
-            asleep=False,
             failed_at=None,
         )
 
     def after_failure(self, at: float) -> PanelState:
-        return replace(self, failed_at=at)
+        # An awake panel keeps the sleep it had, or every retry would push it
+        # back a grace and the panel would never sleep while failing.
+        power = self.power if isinstance(self.power, Awake) else Awake(at)
+        return replace(self, failed_at=at, power=power)
 
     @property
     def failing(self) -> bool:
@@ -140,7 +156,11 @@ class PanelState:
         return replace(self, deferred=None)
 
     def after_sleep(self) -> PanelState:
-        return replace(self, asleep=True)
+        return replace(self, power=Asleep())
+
+    @property
+    def asleep(self) -> bool:
+        return isinstance(self.power, Asleep)
 
     def bar_completion(self) -> CardScreen | None:
         """The held card with its bar run out, where the bar is near the end.
@@ -166,21 +186,23 @@ class PanelState:
         now: float,
         *,
         force: bool,
-        frame_has_strip: bool,
+        bar_px: int,
         policy: RefreshPolicy,
     ) -> Refresh:
+        """``bar_px`` is the width the frame draws the bar across."""
         if force:
             return FullRefresh()
         if isinstance(screen, BlankScreen) and self._standing(now, policy):
             return SkippedRefresh(SkipReason.STANDING)
         painted = self.painted
-        if painted is not None and signature(screen) == signature(painted.screen):
+        if painted is not None and signature(screen, bar_px) == signature(
+            painted.screen, bar_px
+        ):
             return SkippedRefresh(SkipReason.UNCHANGED)
         if (
             # Sleep loses the base image, so the panel would draw in full
             # anyway. Asking for what it will do keeps the journal accurate.
             not self.asleep
-            and frame_has_strip
             and painted is not None
             and content_key(screen) == content_key(painted.screen)
             and _bar_grew(screen, painted.screen)
@@ -239,24 +261,32 @@ class PanelState:
             )
         if (tick_timer := self._progress_tick(now, policy, config)) is not None:
             timers.append(tick_timer)
-        if self.asleep:
-            # The redraw wakes the panel, and the grace below sleeps it again.
-            # A blank is what the manual says to leave an unused panel on, and
-            # white holds no image to burn in.
-            if (painted := self.painted) is not None and not isinstance(
-                painted.screen, BlankScreen
-            ):
-                timers.append(
-                    PanelTimer(
-                        at=painted.at + policy.anti_burn_in_s,
-                        job=DrawJob(painted.screen, cause="anti_burn_in", force=True),
+        match self.power:
+            case Asleep():
+                # The redraw wakes the panel, and the grace below sleeps it
+                # again. A blank is what the manual says to leave an unused
+                # panel on, and white holds no image to burn in.
+                if (painted := self.painted) is not None and not isinstance(
+                    painted.screen, BlankScreen
+                ):
+                    timers.append(
+                        PanelTimer(
+                            at=painted.at + policy.anti_burn_in_s,
+                            job=DrawJob(
+                                painted.screen, cause="anti_burn_in", force=True
+                            ),
+                        )
                     )
-                )
-        else:
-            timers.append(
-                PanelTimer(at=self.awake_since + policy.sleep_grace_s, job=SleepJob())
-            )
+            case Awake():
+                timers.append(PanelTimer(at=self._sleeps_at(policy), job=SleepJob()))
         return timers
+
+    def _sleeps_at(self, policy: RefreshPolicy) -> float:
+        return (
+            self.power.since + policy.sleep_grace_s
+            if isinstance(self.power, Awake)
+            else inf
+        )
 
     def standing_until(self, policy: RefreshPolicy) -> float | None:
         """When the panel may let go of a screen that asks to be read, the end
@@ -281,6 +311,18 @@ class PanelState:
         card_screen = current.screen
         if not isinstance(card_screen, CardScreen) or card_screen.progress is None:
             return None
+        at = self._tick_at(Timed(card_screen, current.at), policy, config)
+        elapsed_ms = int((max(now, at) - current.at) * 1000)
+        ticked_card_screen = replace(
+            card_screen, progress=card_screen.progress.advanced_by(elapsed_ms)
+        )
+        return PanelTimer(
+            at=at, job=DrawJob(ticked_card_screen, cause="tick", ticks=True)
+        )
+
+    def _tick_at(
+        self, current: Timed[CardScreen], policy: RefreshPolicy, config: EinkConfig
+    ) -> float:
         since = max(
             current.at,
             self.painted.at if self.painted is not None else current.at,
@@ -289,18 +331,16 @@ class PanelState:
         interval = bar_interval_s(
             config=config,
             policy=policy,
-            showing=card_screen,
+            showing=current.screen,
             elapsed_s=since - current.at,
             partials=self.partials,
         )
         at = since + interval
-        elapsed_ms = int((max(now, at) - current.at) * 1000)
-        ticked_card_screen = replace(
-            card_screen, progress=card_screen.progress.advanced_by(elapsed_ms)
-        )
-        return PanelTimer(
-            at=at, job=DrawJob(ticked_card_screen, cause="tick", ticks=True)
-        )
+        if (sleeps_at := self._sleeps_at(policy)) > since:
+            # A tick after the sleep would wake the panel with a full refresh.
+            # Listed first, a tick at the same moment as the sleep wins.
+            at = min(at, sleeps_at)
+        return at
 
     @property
     def showing(self) -> Drawable | None:

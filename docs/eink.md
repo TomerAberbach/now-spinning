@@ -75,8 +75,8 @@ A refresh is one drive of the panel. A full refresh paints the whole panel,
 flashing it through black and white first. A partial refresh paints a strip of
 rows without the flash. Each screen arriving gets one of the following.
 
-- **Skipped** when it is identical to what the panel shows, to the second the
-  progress bar prints.
+- **Skipped** when it is identical to what the panel shows, to the pixel the
+  progress bar fills.
 - **Partial** when the progress bar alone has grown, the panel is awake, and
   fewer than 20 partial refreshes have run since the last full one. Waveshare's
   manual forbids partial refreshes without end, so the twenty-first is full.
@@ -93,9 +93,10 @@ flash-free.
 The bar advances by partial refreshes, one at least `min_progress_refresh_s`
 apart. A long track ticks more slowly than that, so the rest of the track fits
 the partial refreshes left before a full one would flash mid-track, with one
-held back to paint the bar full at the track's end. Set it to 0 to switch the
-bar's advance off. The card still shows where the track was when it was
-identified.
+held back to paint the bar full at the track's end. A tick never waits past the
+3 minutes after which the panel sleeps, because a tick on a sleeping panel is a
+full refresh. Set it to 0 to switch the bar's advance off. The card still shows
+where the track was when it was identified.
 
 Every refresh counts toward the panel's rated life of about a million. Keep the
 setting between 15 and 30 s, and avoid a value such as 3 s on an always-on
@@ -131,7 +132,11 @@ That back-feeds the unpowered controller through the pin's protection diode, and
 the panel drifts to a mottled gray over the following minutes. Whenever the
 panel sleeps, the pin is driven low with `pinctrl`, or `raspi-gpio` on older
 Raspberry Pi OS. Both ship with the OS. Without either the panel still works,
-grays while idle, and is cleaned by the next refresh.
+grays while idle, and is cleaned by the next refresh. A refresh whose pin cannot
+be handed back to the SPI driver fails with the panel unpowered, and is retried.
+
+A paint that fails may leave the panel powered, so it sleeps 3 minutes after the
+failure even when it was asleep before.
 
 On shutdown a panel showing a frame is painted blank and put to sleep, because
 the manual asks for a cleared screen before storage. A panel already blank is
