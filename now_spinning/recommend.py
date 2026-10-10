@@ -17,11 +17,11 @@ from .history import History
 
 @dataclass(frozen=True)
 class Unseen:
-    """Not seen playing since ``since``: the later of the history's start and
-    the day the record came home, the most recent moment it could still have
-    played unwatched."""
+    """Not seen playing since ``since``."""
 
     since: datetime
+    """The later of the history's start and the day the record came home, the most
+    recent moment it could still have played unwatched."""
 
 
 @dataclass(frozen=True)

@@ -130,9 +130,8 @@ async def _first_of(*awaitables: Coroutine[Any, Any, Any], timeout_s: float) -> 
 
 @dataclass(frozen=True)
 class RecordingStarted:
-    """``path`` is the name at the start, which changes with the journal's."""
-
     path: Path
+    """The name at the start, which changes with the journal's."""
     record_s: float
 
 

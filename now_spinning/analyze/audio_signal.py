@@ -36,11 +36,10 @@ class Floor:
 
 @dataclass(frozen=True)
 class Classification:
-    """``floor`` is None until a floor has been learned."""
-
     level_dbfs: float
     level_range: LevelRange
     floor: Floor | None = None
+    """None until a floor has been learned."""
 
     @property
     def music(self) -> bool:

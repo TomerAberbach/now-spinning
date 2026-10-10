@@ -6,10 +6,9 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Recognized:
-    """``identifications`` is in the service's own ranking, whose confidence
-    measures the audio and not the collection."""
-
     identifications: tuple[Identification, ...]
+    """In the service's own ranking, whose confidence measures the audio and not the
+    collection."""
 
     def __post_init__(self) -> None:
         if not self.identifications:
@@ -42,15 +41,14 @@ IdentifyOutcome = Recognized | Unrecognized | ClipUnusable | Refused | Unreachab
 
 @dataclass(frozen=True)
 class Identification:
-    """``play_offset_ms`` is where the recording had reached ``sample_end_ms``
-    into the clip, or at the clip's end where ``sample_end_ms`` is None."""
-
     title: str
     artist: str
     album: str | None
     fingerprint_id: str | None
     duration_ms: int | None
     play_offset_ms: int | None
+    """Where the recording had reached sample_end_ms into the clip, or at the clip's end
+    where sample_end_ms is None."""
     confidence: float | None
     sample_end_ms: int | None = None
 

@@ -50,10 +50,10 @@ class StatusScreen:
 
 @dataclass(frozen=True)
 class HeldScreen:
-    """The panel keeps what it shows. ``fallback_screen`` is drawn after a
-    grace unless an event completes the hold first."""
+    """The panel keeps what it shows."""
 
     fallback_screen: StatusScreen | None = None
+    """Drawn after a grace unless an event completes the hold first."""
 
 
 @dataclass(frozen=True)
@@ -150,10 +150,9 @@ def content_key(screen: Screen) -> Screen:
 
 @dataclass(frozen=True)
 class TrackProgress:
-    """``elapsed_ms`` is clamped into the running time: the playhead counts on
-    past a track whose end it missed."""
-
     elapsed_ms: int
+    """Clamped into the running time: the playhead counts on past a track whose end it
+    missed."""
     duration_ms: int
 
     def __post_init__(self) -> None:

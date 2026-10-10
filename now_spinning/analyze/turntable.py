@@ -32,13 +32,11 @@ class SideExpectation:
 
 @dataclass(frozen=True)
 class TurntableTransition:
-    """``music_since`` is on the time base and set only into ``playing``: where
-    the run of music that confirmed it began, a debounce before the transition.
-    """
-
     from_state: TurntableState
     to_state: TurntableState
     music_since: float | None = None
+    """On the time base and set only into playing: where the run of music that confirmed
+    it began, a debounce before the transition."""
     at_the_floor: bool = False
     """Set only out of silence: the quiet reached the noise floor for a while, so
     the needle was lifted rather than resting in a groove."""

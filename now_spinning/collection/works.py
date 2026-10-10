@@ -161,9 +161,8 @@ class WorkCache:
 
 @dataclass(frozen=True)
 class _Learned:
-    """``facts`` is None where nothing is filed under the title."""
-
     facts: WorkFacts | None
+    """None where nothing is filed under the title."""
     at: str
     """ISO 8601, when it was learned."""
 
@@ -188,9 +187,8 @@ _CACHE_VERSION = 1
 
 @dataclass(frozen=True)
 class _Lengths:
-    """``by_position`` is None where no pressing lent its lengths."""
-
     by_position: dict[str, int] | None
+    """None where no pressing lent its lengths."""
     at: str
 
 

@@ -256,14 +256,14 @@ class WavFirstBlock(Entry):
 
 @dataclass(frozen=True)
 class WavContinued(Entry):
-    """A recording a split moved into this file. ``first_block_t`` is where
-    its sample 0 is on the time base, from the ``wav.first_block`` the file
-    before holds."""
+    """A recording a split moved into this file."""
 
     kind = "wav.continued"
     log_level = logging.DEBUG
     path: str
     first_block_t: Elapsed
+    """Where its sample 0 is on the time base, from the wav.first_block the file before
+    holds."""
 
     def message(self) -> str:
         return "Recording continues in this file" + detail(
@@ -273,13 +273,11 @@ class WavContinued(Entry):
 
 @dataclass(frozen=True)
 class WavPadded(Entry):
-    """``padded_s`` is the audio dropped while the disk fell behind, written
-    to the WAV as zeros."""
-
     kind = "wav.padded"
     log_level = logging.WARNING
     path: str
     padded_s: float
+    """The audio dropped while the disk fell behind, written to the WAV as zeros."""
 
     def message(self) -> str:
         return "Recording fell behind the disk; zeros replace what it dropped" + detail(
@@ -571,12 +569,6 @@ class IdentifyDeferred(Entry):
 
 @dataclass(frozen=True)
 class IdentifyRequest(Entry):
-    """``rms_dbfs`` and ``peak_dbfs`` are of the clip as sent, in a band that
-    is neither the trace's nor the whole spectrum, so they compare with
-    neither. ``antialias_loss_db`` is what the filter removed and
-    ``above_cutoff_db`` what sat above its cutoff, so a loss near zero beside
-    a high cutoff reading is a filter that did not run."""
-
     kind = "identify.request"
     log_level = logging.DEBUG
     attempt: int
@@ -588,10 +580,17 @@ class IdentifyRequest(Entry):
     samples: int | None = None
     channel_imbalance_db: float | None = None
     rms_dbfs: float | None = None
+    """Of the clip as sent, in a band that is neither the trace's nor the whole
+    spectrum, so it compares with neither."""
     peak_dbfs: float | None = None
+    """Of the clip as sent, in a band that is neither the trace's nor the whole
+    spectrum, so it compares with neither."""
     clamped: int | None = None
     antialias_loss_db: float | None = None
+    """What the filter removed."""
     above_cutoff_db: float | None = None
+    """What sat above the filter's cutoff, so a loss near zero beside a high cutoff
+    reading is a filter that did not run."""
 
     def message(self) -> str:
         return "Sending a clip to the identifier" + detail(
@@ -989,17 +988,16 @@ class CollectionFetchFailed(Failure):
 
 @dataclass(frozen=True)
 class WorkLearned(Entry):
-    """``names`` is the other names of the works credited to the artist, and
-    ``unambiguous`` whether every work filed under the title is theirs.
-    ``found`` is false where nothing is filed under it."""
-
     kind = "work.learned"
     log_level = logging.DEBUG
     credit: str
     title: str
     found: bool
+    """False where nothing is filed under the title."""
     unambiguous: bool
+    """Whether every work filed under the title is the artist's."""
     names: tuple[str, ...] = ()
+    """The other names of the works credited to the artist."""
 
     def message(self) -> str:
         if not self.found:
@@ -1012,13 +1010,12 @@ class WorkLearned(Entry):
 
 @dataclass(frozen=True)
 class DurationsLearned(Entry):
-    """``formats`` is the media of the pressing whose lengths were taken."""
-
     kind = "duration.learned"
     log_level = logging.DEBUG
     release_id: int
     tracks: int
     formats: tuple[str, ...] = ()
+    """The media of the pressing whose lengths were taken."""
 
     def message(self) -> str:
         return "Learned track durations from a pressing filed elsewhere" + detail(
@@ -1042,13 +1039,12 @@ class DurationsLearnFailed(Failure):
 
 @dataclass(frozen=True)
 class DurationsUnlearned(Entry):
-    """``reason`` is ``no_release`` where none is filed under the title, and
-    ``tracklist_differs`` where none listed the same tracks."""
-
     kind = "duration.unlearned"
     log_level = logging.DEBUG
     release_id: int
     reason: str
+    """no_release where none is filed under the title, and tracklist_differs where none
+    listed the same tracks."""
 
     def message(self) -> str:
         return "No pressing filed elsewhere lends its track durations" + detail(

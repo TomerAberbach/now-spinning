@@ -663,12 +663,12 @@ class _Music:
 @dataclass
 class _JournaledPlayback:
     """One playback as the journal knows it. A new one at each needle drop,
-    so nothing of the playback before carries over. ``given_up`` is that the
-    identifier was given up on and the hold awaits one more answer."""
+    so nothing of the playback before carries over."""
 
     needle_down_at: float
     submissions_at_drop: int
     given_up: bool = False
+    """The identifier was given up on and the hold awaits one more answer."""
 
 
 _MIN_LEAD_IN_S = 1.0

@@ -13,11 +13,10 @@ from .work import WorkFacts
 
 @dataclass(frozen=True)
 class Credit:
-    """``uncredited`` marks a musician the sleeve does not name."""
-
     name: str
     role: str
     uncredited: bool = False
+    """Marks a musician the sleeve does not name."""
 
 
 _SIDE_RE = re.compile(r"^([A-Za-z]+)")
@@ -25,21 +24,21 @@ _SIDE_RE = re.compile(r"^([A-Za-z]+)")
 
 @dataclass(frozen=True)
 class Track:
-    """``artists`` is who Discogs credits the track to where that differs from
-    the release's credit, and empty otherwise. ``index`` is 1-based across the
-    whole tracklist, and 0 until a release numbers it. ``work`` is what is
-    filed under the title, laid over the tracklist like an observed duration
-    and None until something is. ``duration_learned`` marks a duration lent
-    by a pressing filed elsewhere, which may be another edit's."""
-
     position: str
     title: str
     duration_ms: int | None = None
     artists: tuple[str, ...] = ()
+    """Who Discogs credits the track to where that differs from the release's credit,
+    and empty otherwise."""
     credits: tuple[Credit, ...] = ()
     index: int = 0
+    """1-based across the whole tracklist, and 0 until a release numbers it."""
     work: WorkFacts | None = None
+    """What is filed under the title, laid over the tracklist like an observed duration
+    and None until something is."""
     duration_learned: bool = False
+    """Marks a duration lent by a pressing filed elsewhere, which may be another
+    edit's."""
     side: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -48,12 +47,10 @@ class Track:
 
 @dataclass(frozen=True)
 class Company:
-    """``role`` is Discogs's ``entity_type_name``: "Pressed By", "Recorded
-    At", "Mastered At"."""
-
     discogs_id: int
     name: str
     role: str
+    """Discogs's entity_type_name: "Pressed By", "Recorded At", "Mastered At"."""
 
 
 @dataclass(frozen=True)
@@ -67,10 +64,6 @@ class TrackRef:
 
 @dataclass(frozen=True)
 class Release:
-    """``date_added`` is ISO 8601 in UTC. ``year`` is the pressing's, and
-    ``original_year`` the recording's, where Discogs dates the master and it
-    differs from the pressing."""
-
     discogs_id: int
     title: str
     artist: str
@@ -79,9 +72,13 @@ class Release:
     genres: tuple[str, ...] = ()
     styles: tuple[str, ...] = ()
     date_added: str | None = None
+    """ISO 8601 in UTC."""
     rating: int | None = None
     year: int | None = None
+    """The pressing's."""
     original_year: int | None = None
+    """The recording's, where Discogs dates the master and it differs from the
+    pressing."""
     companies: tuple[Company, ...] = ()
 
     @property

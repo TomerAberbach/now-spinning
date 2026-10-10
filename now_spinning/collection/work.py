@@ -16,9 +16,8 @@ class WorkCredit:
 
 @dataclass(frozen=True)
 class Work:
-    """``names`` is every name the work is filed under, its title first."""
-
     names: tuple[str, ...]
+    """Every name the work is filed under, its title first."""
     credits: tuple[WorkCredit, ...]
 
 
@@ -33,14 +32,14 @@ class WorkName:
 
 @dataclass(frozen=True)
 class WorkFacts:
-    """What the works filed under a track's title say about it.
-    ``unambiguous`` is whether every work filed under the title is credited
-    to the track's artist, so the title alone names their work whoever is
-    performing it. ``names`` is the other names of the works credited to
-    them, in any language, each answering the same question for itself."""
+    """What the works filed under a track's title say about it."""
 
     unambiguous: bool = False
+    """Whether every work filed under the title is credited to the track's artist, so
+    the title alone names their work whoever is performing it."""
     names: tuple[WorkName, ...] = ()
+    """The other names of the works credited to the track's artist, in any language,
+    each answering the same question for itself."""
 
     def unambiguous_as(self, name: str | None) -> bool:
         """Whether ``name``, the title where None, names the artist's work
@@ -84,12 +83,13 @@ def _objects(value: object) -> list[dict[str, Any]]:
 
 @dataclass(frozen=True)
 class ReleaseListing:
-    """One release a search found: ``formats`` is every medium's format, and
-    ``track_count`` the tracks across them."""
+    """One release a search found."""
 
     release_id: str
     formats: tuple[str, ...]
+    """Every medium's format."""
     track_count: int
+    """The tracks across every medium."""
 
     @property
     def on_vinyl(self) -> bool:
@@ -98,8 +98,8 @@ class ReleaseListing:
 
 @dataclass(frozen=True)
 class FiledTrack:
-    """One track of a filed release, in tracklist order across its media.
-    ``length_ms`` is None where the source lists none."""
+    """One track of a filed release, in tracklist order across its media."""
 
     title: str
     length_ms: int | None
+    """None where the source lists none."""

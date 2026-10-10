@@ -26,14 +26,13 @@ HEARD_SHORTEST = timedelta(seconds=30)
 
 @dataclass(frozen=True)
 class ReleasePlays:
-    """``at`` holds one moment per play, oldest first: the record put on, with
-    however many of its sides went on within ``SAME_PLAY`` of each other.
-    Neither a playback (a side) nor a listen (a track) is a play. A playback
-    counts only where one of its listens was heard, and one nothing identified a
-    side on is in no side."""
-
     at: tuple[datetime, ...]
+    """One moment per play, oldest first: the record put on, with however many of its
+    sides went on within SAME_PLAY of each other. Neither a playback (a side) nor a
+    listen (a track) is a play. A playback counts only where one of its listens was
+    heard."""
     sides: Mapping[str, tuple[datetime, ...]] = field(default_factory=lambda: {})
+    """A playback nothing identified a side on is in no side."""
     last_ended_at: datetime | None = None
 
     @property

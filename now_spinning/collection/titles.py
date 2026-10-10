@@ -82,13 +82,12 @@ class TitleSearch:
 
 @dataclass(frozen=True)
 class Title:
-    """``base`` is the title without its trailing qualifier and
-    ``unparenthesized`` without its parentheses, each None where that leaves
-    the title unchanged."""
-
     text: str
     base: str | None
+    """The title without its trailing qualifier, and None where that leaves it
+    unchanged."""
     unparenthesized: str | None
+    """The title without its parentheses, and None where that leaves it unchanged."""
     qualifiers: tuple[str, ...]
     medley_parts: tuple[str, ...]
 

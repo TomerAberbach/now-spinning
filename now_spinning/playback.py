@@ -46,15 +46,13 @@ class ReleaseInfo:
 
 @dataclass(frozen=True)
 class TrackInfo:
-    """``side`` is empty for a tracklist numbered straight through, and
-    ``duration_ms`` None where the release publishes none and nothing has
-    been observed."""
-
     side: str
+    """Empty for a tracklist numbered straight through."""
     position: str
     index: int
     title: str
     duration_ms: int | None
+    """None where the release publishes none and nothing has been observed."""
 
     @property
     def number(self) -> str:
@@ -65,18 +63,16 @@ class TrackInfo:
 
 @dataclass(frozen=True)
 class NowPlayingSnapshot:
-    """``fingerprint_id`` is None where the tracklist, not a fingerprint,
-    supplied the track. ``settled`` is False while another record in the
-    collection could equally be the one playing, so what follows names the
-    likeliest."""
-
     release: ReleaseInfo
     track: TrackInfo
     play_offset_ms: int
     fingerprint_id: str | None
+    """None where the tracklist, not a fingerprint, supplied the track."""
     match_similarity: float | None
     next_track: TrackInfo | None
     settled: bool = True
+    """False while another record in the collection could equally be the one playing, so
+    the snapshot names the likeliest."""
 
     def started_at(self, occurred_at: datetime) -> datetime:
         return occurred_at - timedelta(milliseconds=self.play_offset_ms)
@@ -101,25 +97,23 @@ class TrackEnded(PlaybackEvent):
 
 @dataclass(frozen=True)
 class SideEnded:
-    """``settled`` is False where the record named was the likeliest of
-    several the playhead never told apart."""
-
     release_id: int
     side: str
     fact: Fact | None = None
     settled: bool = True
+    """False where the record named was the likeliest of several the playhead never told
+    apart."""
 
 
 @dataclass(frozen=True)
 class RecordEnded:
-    """``settled`` is False where the record named was the likeliest of
-    several the playhead never told apart."""
-
     release_id: int
     side: str
     fact: Fact | None = None
     suggestion: SuggestedRelease | None = None
     settled: bool = True
+    """False where the record named was the likeliest of several the playhead never told
+    apart."""
 
 
 @dataclass(frozen=True)

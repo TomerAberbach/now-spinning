@@ -42,17 +42,15 @@ class TrackDuration:
 
 @dataclass(frozen=True)
 class NowPlaying:
-    """``fingerprint_id`` is the fingerprint that anchored ``started_at`` at
-    the track's own start, and None where a local advance placed it or where
-    the recording identified was a medley the track is a later part of, or
-    a later part of a medley the track is."""
-
     release: Release
     track: Track
     started_at: float
     """On the monotonic time base, never the wall clock."""
     match_similarity: float | None = None
     fingerprint_id: str | None = None
+    """The fingerprint that anchored started_at at the track's own start, and None where
+    a local advance placed it or where the recording identified was a medley the track
+    is a later part of, or a later part of a medley the track is."""
     seeded_duration_ms: int | None = None
 
     def snapshot(
@@ -117,30 +115,26 @@ class SilenceWindow:
 
 @dataclass(frozen=True)
 class Seeded:
-    """``settled_learned`` records that the seed narrowed several readings
-    to one, and ``duration_learned`` that the track's duration is one the
-    sinks were not told: there was none, or the identifier's own length
-    displaced a lent one."""
-
     previous_track_ref: TrackRef | None
     changed: bool
     duration_learned: bool
+    """The track's duration is one the sinks were not told: there was none, or the
+    identifier's own length displaced a lent one."""
     settled_learned: bool
+    """The seed narrowed several readings to one."""
 
 
 @dataclass(frozen=True)
 class _Reading:
-    """``medley_part`` records that the identification and the track are a
-    medley and one of its parts, and which part. The medley's length is not
-    the track's, and the identifier measures its play offset from the
-    recording it named, so a part after the first is anchored some unknown
-    length of earlier parts away from the track's own start."""
-
     release: Release
     track: Track
     match_similarity: float | None
     seeded_duration_ms: int | None
     medley_part: int | None = None
+    """Set where the identification and the track are a medley and one of its parts:
+    which part. The medley's length is not the track's, and the identifier measures its
+    play offset from the recording it named, so a part after the first is anchored some
+    unknown length of earlier parts away from the track's own start."""
 
     @classmethod
     def of(cls, reading: Reading, identification: Identification) -> _Reading:
@@ -213,16 +207,14 @@ class _Reading:
 
 @dataclass(frozen=True)
 class _Anchored:
-    """``verified`` records that the identifier has confirmed the likeliest
-    reading since this anchor was set. Against a published duration that is
-    the one verify a track gets. Against a seeded one it holds nothing, so
-    every resume inside the band asks."""
-
     started_at: float
     fingerprint_id: str | None
     likeliest: _Reading
     alternatives: tuple[_Reading, ...] = ()
     verified: bool = False
+    """The identifier has confirmed the likeliest reading since this anchor was set.
+    Against a published duration that is the one verify a track gets. Against a seeded
+    one it holds nothing, so every resume inside the band asks."""
 
     @property
     def readings(self) -> tuple[_Reading, ...]:

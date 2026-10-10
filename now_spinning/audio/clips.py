@@ -75,18 +75,16 @@ def downmix_mono(pcm: NDArray[Any]) -> Pcm:
 
 @dataclass(frozen=True)
 class _Filtering:
-    """``loss_db`` is the level the filter removed and ``above_cutoff_db`` the
-    level above its cutoff, both relative to the unfiltered signal."""
-
     loss_db: float
+    """The level the filter removed, relative to the unfiltered signal."""
     above_cutoff_db: float
+    """The level above the filter's cutoff, relative to the unfiltered signal."""
 
 
 @dataclass(frozen=True)
 class _Shaping:
-    """``filtering`` is None where no filter ran."""
-
     filtering: _Filtering | None
+    """None where no filter ran."""
     clamped: int
 
 

@@ -49,11 +49,9 @@ def parsed(raws: Iterable[dict[str, Any]]) -> Iterator[Line]:
 
 @dataclass(frozen=True)
 class Span:
-    """``start_t`` is where the first block begins. A session stamps a
-    ``levels`` entry after its last block, which :meth:`ending_at` converts,
-    and an example stamps one before its first."""
-
     start_t: float
+    """Where the first block begins. A session stamps a levels entry after its last
+    block, which ending_at converts, and an example stamps one before its first."""
     block_ms: int
     dbfs: tuple[float, ...]
 

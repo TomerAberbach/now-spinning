@@ -23,20 +23,18 @@ class FactGroup(StrEnum):
 
 @dataclass(frozen=True)
 class FactContext:
-    """``side`` is the side that just played. ``geography`` is None where no
-    location is configured, ``now`` where the history is read as it stands,
-    and ``zone`` where a stored moment stands as stamped. ``next_side`` is
-    the next in tracklist order, which on a double LP can be on the other
-    record."""
-
     release: Release
     side: str
+    """The side that just played."""
     releases: Sequence[Release] = ()
     geography: Geography | None = None
+    """None where no location is configured."""
     plays: Mapping[int, ReleasePlays] = field(default_factory=lambda: {})
     began_at: datetime | None = None
     now: datetime | None = None
+    """None where the history is read as it stands."""
     zone: tzinfo | None = None
+    """None where a stored moment stands as stamped."""
 
     def local(self, at: datetime) -> datetime:
         return at if self.zone is None else at.astimezone(self.zone)
@@ -89,6 +87,8 @@ class FactContext:
 
     @property
     def next_side(self) -> str | None:
+        """The next in tracklist order, which on a double LP can be on the other
+        record."""
         sides = self.release.sides
         if self.side not in sides:
             return None
@@ -117,12 +117,11 @@ DAYS_PER_MONTH = 30.44
 
 @dataclass(frozen=True)
 class FactShape:
-    """``rarity`` is how few records the shape can speak about, 0 to 1,
-    measured with ``scripts/facts.py --rates``."""
-
     id: str
     group: FactGroup
     rarity: float
+    """How few records the shape can speak about, 0 to 1, measured with scripts/facts.py
+    --rates."""
     find: Callable[[FactContext], str | None]
 
     def __call__(self, context: FactContext) -> Fact | None:

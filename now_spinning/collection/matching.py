@@ -10,24 +10,23 @@ from .titles import Title, TitleForm, TitleSearch, normalize, parsed_title, rati
 
 @dataclass(frozen=True)
 class Reading:
-    """``similarity`` is the titles' agreement, which admits a match, and
-    ``artist_similarity`` the credits', which ranks one. ``title_form`` is
-    the form of the identification's title that found the track.
-    ``medley_part`` is set where one side is a medley and the other one of
-    its parts, which are different recordings: which part, counted from the
-    medley's start. ``found_as`` is the other name of the track's work the
-    track was found by, and None where it was found by its title.
-    ``matched_whole`` is whether what was searched by equals that name
-    whole, rather than a variant of it."""
-
     release: Release
     track: Track
     similarity: float
+    """The titles' agreement, which admits a match."""
     artist_similarity: float = 0.0
+    """The credits' agreement, which ranks a match."""
     title_form: TitleForm = TitleForm.AS_GIVEN
+    """The form of the identification's title that found the track."""
     medley_part: int | None = None
+    """Set where one side is a medley and the other one of its parts, which are
+    different recordings: which part, counted from the medley's start."""
     matched_whole: bool = False
+    """Whether what was searched by equals found_as whole, rather than a variant of
+    it."""
     found_as: str | None = None
+    """The other name of the track's work the track was found by, and None where it was
+    found by its title."""
 
 
 @dataclass(frozen=True)
@@ -48,12 +47,11 @@ class Readings:
 
 @dataclass(frozen=True)
 class Query:
-    """``duration_ms`` is the identified recording's length, where measured,
-    and ranks tracks that tie on title."""
-
     artist: str
     title: str
     duration_ms: int | None = None
+    """The identified recording's length, where measured, which ranks tracks that tie on
+    title."""
 
 
 def find(

@@ -22,13 +22,11 @@ from .turntable import TurntableState, TurntableTransition
 
 @dataclass(frozen=True)
 class StampedTransition:
-    """``now`` is the time-base moment the transition happened, and what the
-    playhead is read at when the event goes out, however much later that is:
-    a sink dates the track's start from the offset and ``occurred_at``
-    together, and the two must be of one moment."""
-
     transition: TurntableTransition
     now: float
+    """The time-base moment the transition happened, and what the playhead is read at
+    when the event goes out, however much later that is: a sink dates the track's start
+    from the offset and occurred_at together, and the two must be of one moment."""
     occurred_at: datetime
     side_ended: bool
     record_ended: bool

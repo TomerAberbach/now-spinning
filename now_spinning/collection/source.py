@@ -33,11 +33,10 @@ class WorkSourceUnavailable(Exception):
 
 @dataclass(frozen=True)
 class WorkSearch:
-    """``complete`` is whether ``works`` is every work the source has like
-    the title, rather than as many as it serves at once."""
-
     works: tuple[Work, ...]
     complete: bool
+    """Whether works is every work the source has like the title, rather than as many as
+    it serves at once."""
 
 
 class WorkSource(ABC):

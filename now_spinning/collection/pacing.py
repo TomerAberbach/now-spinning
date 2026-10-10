@@ -10,13 +10,11 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class RateLimit:
-    """``max_waits`` is how many refusals are waited out before one is
-    raised, and ``default_retry_after_s`` the wait where the service names
-    none."""
-
     min_request_interval_s: float = 1.0
     max_waits: int = 2
+    """How many refusals are waited out before one is raised."""
     default_retry_after_s: float = 60.0
+    """The wait where the service names none."""
 
 
 class Pacer:

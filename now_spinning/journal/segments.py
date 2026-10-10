@@ -266,10 +266,11 @@ of the record's release plays, and goes to a file of its own."""
 
 @dataclass(frozen=True)
 class _Held:
-    """A playback whose file is unsettled. ``idle_before_s`` is how long the
-    turntable stood idle before it, on the time base, and None for the first."""
+    """A playback whose file is unsettled."""
 
     idle_before_s: float | None
+    """How long the turntable stood idle before it, on the time base, and None for the
+    first."""
 
 
 @dataclass(frozen=True)
