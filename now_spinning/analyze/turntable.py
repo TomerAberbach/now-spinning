@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import bisect
+import math
 from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import Callable
@@ -64,12 +66,6 @@ class Turntable(ABC):
     @abstractmethod
     def flush(self) -> None: ...
 
-    @abstractmethod
-    def start(self) -> None: ...
-
-    @abstractmethod
-    def stop(self) -> None: ...
-
 
 class TransitionRule(StrEnum):
     SUSTAINED_MUSIC = "sustained_music"
@@ -117,6 +113,7 @@ class SignalTurntable(Turntable):
         self._turntable_config = turntable_config
         self._audio_signal = audio_signal
         self.state = initial_state
+        self._signal_time = _SignalTime()
         self._state_since: float | None = None
         self._onset_timer = _Timer()
         self._quiet_timer = _Timer()
@@ -139,16 +136,20 @@ class SignalTurntable(Turntable):
         side_expectation: SideExpectation,
         before_journaled: Callable[[TurntableTransition], None],
     ) -> TurntableTransition | None:
-        if self._state_since is None:
-            # The initial state is entered at the first step, as ``_to``
-            # enters every other.
-            self._state_since = now
-            self._gap_meter.restart(now)
-
         classification = self._audio_signal.classify(
             now, learning=self.state in _FLOOR_LEARN_STATES
         )
-        concluded = self._advance(classification, now, side_expectation)
+        # Every rule runs on signal time, so no signal neither ends a state nor
+        # counts toward one.
+        signal_now = self._signal_time.at(now, signal=not classification.no_signal)
+        if signal_now is None:
+            return None
+        if self._state_since is None:
+            # The initial state is entered at the first step, as ``_to``
+            # enters every other.
+            self._state_since = signal_now
+            self._gap_meter.restart(signal_now)
+        concluded = self._advance(classification, signal_now, side_expectation)
         if concluded is None:
             return None
         before_journaled(concluded.transition)
@@ -407,7 +408,7 @@ class SignalTurntable(Turntable):
         transition = TurntableTransition(
             from_state=self.state,
             to_state=to_state,
-            music_since=self._music_since()
+            music_since=self._signal_time.on_time_base(self._music_since())
             if to_state is TurntableState.PLAYING
             else None,
             at_the_floor=self._at_the_floor and self.state is TurntableState.SILENCE,
@@ -459,12 +460,6 @@ class SignalTurntable(Turntable):
     def flush(self) -> None:
         self._audio_signal.flush()
 
-    def start(self) -> None:
-        self._audio_signal.start()
-
-    def stop(self) -> None:
-        self._audio_signal.stop()
-
 
 _FLOOR_LEARN_STATES = {
     TurntableState.IDLE,
@@ -473,6 +468,51 @@ _FLOOR_LEARN_STATES = {
 }
 """run_out learns too: a lifted needle's residual noise must become the floor, or the
 run-out never reads as silence and never settles to idle."""
+
+
+class _SignalTime:
+    """The time base with each run of blocks with no signal cut out. Past
+    ``_MAX_NO_SIGNAL_S`` of a run the cutting stops, and the zeros count as quiet
+    like any other block."""
+
+    def __init__(self) -> None:
+        self._last_now: float | None = None
+        self._no_signal_since: float | None = None
+        self._cut_s = 0.0
+        # The signal time from which each total cut applies, oldest first.
+        self._cuts: list[tuple[float, float]] = [(-math.inf, 0.0)]
+
+    def at(self, now: float, *, signal: bool) -> float | None:
+        """None while no signal stops the clock."""
+        elapsed = 0.0 if self._last_now is None else now - self._last_now
+        self._last_now = now
+        if self._stops_the_clock(now, signal=signal):
+            self._cut_s += elapsed
+            return None
+        signal_now = now - self._cut_s
+        if self._cuts[-1][1] != self._cut_s:
+            self._cuts.append((signal_now, self._cut_s))
+        return signal_now
+
+    def _stops_the_clock(self, now: float, *, signal: bool) -> bool:
+        if signal:
+            self._no_signal_since = None
+            return False
+        if self._no_signal_since is None:
+            self._no_signal_since = now
+        return now - self._no_signal_since < _MAX_NO_SIGNAL_S
+
+    def on_time_base(self, signal_t: float | None) -> float | None:
+        """For a moment that had signal, so it falls between runs with none."""
+        if signal_t is None:
+            return None
+        index = bisect.bisect_right(self._cuts, signal_t, key=lambda cut: cut[0])
+        return signal_t + self._cuts[index - 1][1]
+
+
+_MAX_NO_SIGNAL_S = 5.0
+"""A source fails for a few blocks at a time. One that goes on delivering zeros past
+this has gone quiet, and the rules must judge it."""
 
 
 class _Timer:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import datetime
 from types import TracebackType
@@ -127,6 +128,7 @@ class Process:
         self._block_ms = block_ms
         self._audio_source = audio_source
         self._album_session = album_session
+        self._exit_stack = AsyncExitStack()
         self._running = False
         self._stop_requested = False
 
@@ -137,7 +139,10 @@ class Process:
         self._running = False
 
     async def __aenter__(self) -> Self:
-        await self._album_session.__aenter__()
+        async with AsyncExitStack() as exit_stack:
+            await exit_stack.enter_async_context(self._audio_source)
+            await exit_stack.enter_async_context(self._album_session)
+            self._exit_stack = exit_stack.pop_all()
         self._running = not self._stop_requested
         return self
 
@@ -148,7 +153,7 @@ class Process:
         traceback: TracebackType | None,
     ) -> None:
         self._running = False
-        await self._album_session.__aexit__(exc_type, exc_value, traceback)
+        await self._exit_stack.__aexit__(exc_type, exc_value, traceback)
 
     async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
         async with self:

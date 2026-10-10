@@ -203,12 +203,6 @@ async def drive(
         def finished(self) -> bool:
             return self._exhausted
 
-        def start(self) -> None:
-            pass
-
-        def stop(self) -> None:
-            pass
-
         def read_latest(self, frames: int) -> Pcm:
             if _index() >= len(levels) - 1:
                 self._exhausted = True

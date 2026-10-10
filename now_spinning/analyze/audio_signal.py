@@ -8,7 +8,7 @@ from enum import Enum, auto
 from .. import journal
 from ..audio import Pcm, frames_for
 from ..audio.clips import Clip, build_clip
-from ..audio.levels import NoiseFloorTracker, band_rms_dbfs
+from ..audio.levels import LOWEST_LEVEL_DBFS, NoiseFloorTracker, band_rms_dbfs
 from ..audio.source import AudioSource
 from ..config import AudioConfig, TurntableConfig
 from ..journal import entries
@@ -67,6 +67,12 @@ class Classification:
     def quiet(self) -> bool:
         return self.level_range is LevelRange.QUIET
 
+    @property
+    def no_signal(self) -> bool:
+        """The source delivered digital zeros, so the block measured nothing.
+        Its level range is still quiet."""
+        return self.level_dbfs <= LOWEST_LEVEL_DBFS
+
 
 class AudioSignal(ABC):
     @abstractmethod
@@ -82,12 +88,6 @@ class AudioSignal(ABC):
 
     @abstractmethod
     def flush(self) -> None: ...
-
-    @abstractmethod
-    def start(self) -> None: ...
-
-    @abstractmethod
-    def stop(self) -> None: ...
 
 
 class LevelTrace:
@@ -219,12 +219,6 @@ class AudioSourceSignal(AudioSignal):
 
     def clip(self, seconds: float) -> Clip:
         return build_clip(self._audio_source, seconds=seconds)
-
-    def start(self) -> None:
-        self._audio_source.start()
-
-    def stop(self) -> None:
-        self._audio_source.stop()
 
     def flush(self) -> None:
         self._level_trace.flush(floor=self._floor_dbfs)

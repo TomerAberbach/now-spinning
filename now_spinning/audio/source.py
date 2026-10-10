@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import threading
 from abc import ABC, abstractmethod
+from types import TracebackType
+from typing import Self
 
 import numpy as np
 
@@ -27,11 +29,16 @@ class AudioSource(ABC):
     def dropped_blocks(self) -> int:
         return 0
 
-    @abstractmethod
-    def start(self) -> None: ...
+    async def __aenter__(self) -> Self:
+        return self
 
-    @abstractmethod
-    def stop(self) -> None: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        return None
 
     def read_seconds(self, seconds: float) -> Pcm:
         return self.read_latest(frames_for(seconds, self.sample_rate))

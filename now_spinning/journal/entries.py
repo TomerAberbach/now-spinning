@@ -237,6 +237,22 @@ class WavFirstBlock(Entry):
 
 
 @dataclass(frozen=True)
+class WavPadded(Entry):
+    """``padded_s`` is the audio dropped while the disk fell behind, written
+    to the WAV as zeros."""
+
+    kind = "wav.padded"
+    log_level = logging.WARNING
+    path: str
+    padded_s: float
+
+    def message(self) -> str:
+        return "Recording fell behind the disk; zeros replace what it dropped" + detail(
+            path=self.path, padded_s=f"{self.padded_s:.1f}"
+        )
+
+
+@dataclass(frozen=True)
 class WavStopped(Entry):
     kind = "wav.stopped"
     path: str

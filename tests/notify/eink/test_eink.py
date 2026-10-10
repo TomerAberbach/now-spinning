@@ -586,7 +586,7 @@ async def test_a_refresh_on_a_sleeping_panel_asks_for_the_full_one_it_will_get()
     None
 ):
     panel = FakePanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, config=EinkConfig(min_progress_refresh_s=0), clock=clock)
 
     await show(sink, playing_event(play_offset_ms=0))
@@ -635,7 +635,7 @@ async def test_silence_is_not_shown_so_the_track_screen_holds_through_a_gap() ->
 
 async def test_anti_burn_in_redraws_what_is_on_screen_not_the_latest_event() -> None:
     panel = FakePanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, clock=clock)
 
     await show(sink, playing_event(), gap())
@@ -649,7 +649,7 @@ async def test_anti_burn_in_redraws_what_is_on_screen_not_the_latest_event() -> 
 
 
 async def test_a_gap_does_not_cost_the_run_out_screen_its_last_track() -> None:
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(
         FakePanel(), policy=RefreshPolicy(side_ending_grace_s=5), clock=clock
     )
@@ -696,7 +696,7 @@ async def test_the_end_of_side_screen_stands_before_the_panel_blanks() -> None:
 
 async def test_the_panel_blanks_once_the_end_of_side_hold_elapses() -> None:
     panel = FakePanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, policy=RefreshPolicy(end_of_side_hold_s=60), clock=clock)
 
     await show(
@@ -757,7 +757,7 @@ def elapsed_ms(screen: Screen) -> int:
 
 async def test_unidentified_playing_is_deferred_then_shown_on_the_fallback() -> None:
     panel = FakePanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, policy=RefreshPolicy(unidentified_grace_s=60), clock=clock)
 
     await show(sink, unidentified_event())
@@ -773,7 +773,7 @@ async def test_unidentified_playing_is_deferred_then_shown_on_the_fallback() -> 
 
 async def test_identification_supersedes_the_deferred_unknown_screen() -> None:
     panel = FakePanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, policy=RefreshPolicy(unidentified_grace_s=60), clock=clock)
 
     await show(sink, unidentified_event(), playing_event())
@@ -839,7 +839,7 @@ async def test_the_journal_says_the_panel_slept_and_which_frame_woke_it(
     journal_file: Path,
 ) -> None:
     panel = FakePanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, clock=clock)
 
     await show(sink, playing_event(), gap())
@@ -858,7 +858,7 @@ async def test_the_journal_says_the_panel_slept_and_which_frame_woke_it(
 
 
 async def test_the_journal_says_what_asked_for_each_draw(journal_file: Path) -> None:
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(FakePanel(), clock=clock)
 
     await show(sink, needle_dropped(), unidentified_event())
@@ -877,7 +877,7 @@ async def test_the_journal_says_the_refresh_the_panel_made_not_the_one_asked_for
     journal_file: Path,
 ) -> None:
     panel = FakePanel(refuses_partials=True)
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, clock=clock)
 
     await show(sink, playing_event())
@@ -893,7 +893,7 @@ async def test_the_journal_says_the_refresh_the_panel_made_not_the_one_asked_for
 
 async def test_a_turn_before_the_sleep_grace_leaves_the_panel_awake() -> None:
     panel = FakePanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, clock=clock)
 
     await show(sink, playing_event(), gap())
@@ -914,7 +914,7 @@ async def test_the_bar_advances_on_its_cadence_and_a_turn_before_it_draws_nothin
     None
 ):
     panel = FakePanel()
-    clock = Clock()
+    clock = fakes.Clock()
     config = EinkConfig(min_progress_refresh_s=15)
     sink = sink_with(panel, config=config, clock=clock)
 
@@ -1384,7 +1384,7 @@ def _raising(error: Exception) -> Callable[..., Any]:
 
 async def test_a_side_ending_waits_for_the_ending_a_run_out_puts_behind_it() -> None:
     panel = FakePanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, policy=RefreshPolicy(side_ending_grace_s=25), clock=clock)
 
     await show(sink, playing_event(), side_ran_out())
@@ -1425,7 +1425,7 @@ async def test_a_blank_never_supersedes_the_screen_in_front_of_it() -> None:
 
 
 async def test_the_screen_asking_for_a_record_stands_before_the_panel_blanks() -> None:
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(
         FakePanel(), policy=RefreshPolicy(suggestion_hold_s=300), clock=clock
     )
@@ -1542,7 +1542,7 @@ def shown_status_screen(sink: EinkSink) -> StatusScreen:
 
 async def test_a_side_ending_with_a_fact_blanks_once_its_hold_elapses() -> None:
     panel = FakePanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, policy=RefreshPolicy(end_of_side_hold_s=60), clock=clock)
 
     await show(sink, playing_event(), side_ran_out())
@@ -1585,7 +1585,7 @@ async def test_a_failing_panel_is_retried_at_a_bounded_rate_and_journaled_once(
     journal_file: Path,
 ) -> None:
     panel = FailingPanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(
         panel,
         policy=RefreshPolicy(unidentified_grace_s=10, retry_after_failure_s=60),
@@ -1623,7 +1623,7 @@ def journaled(path: Path) -> list[dict[str, Any]]:
 
 async def test_a_panel_that_recovers_is_drawn_on_the_next_event() -> None:
     panel = FailingPanel()
-    clock = Clock()
+    clock = fakes.Clock()
     sink = sink_with(panel, policy=RefreshPolicy(retry_after_failure_s=60), clock=clock)
 
     await show(sink, needle_dropped())
@@ -1648,28 +1648,17 @@ def screen(event: PlaybackEvent, previous_event: PlaybackEvent | None = None) ->
     return drawn_screen
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-
 def sink_with(
     panel: Panel,
     config: EinkConfig | None = None,
     policy: RefreshPolicy | None = None,
-    clock: Clock | None = None,
+    clock: fakes.Clock | None = None,
 ) -> EinkSink:
     return EinkSink(
         config or EinkConfig(),
         panel=panel,
         policy=policy,
-        clock=clock or Clock(),
+        clock=clock or fakes.Clock(),
     )
 
 

@@ -5,19 +5,12 @@ from now_spinning.audio import Pcm
 from now_spinning.audio.device import DeviceAudioSource
 from now_spinning.audio.source import RingBuffer
 from now_spinning.config import AudioConfig
-
-
-class FakeClock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
+from tests import fakes
 
 
 @pytest.fixture
-def clock() -> FakeClock:
-    return FakeClock()
+def clock() -> fakes.Clock:
+    return fakes.Clock(1000.0)
 
 
 def test_ring_returns_the_most_recent_frames_in_arrival_order() -> None:
@@ -37,7 +30,7 @@ def test_ring_reads_only_what_has_been_written() -> None:
     assert ring_buffer.read_latest(5).ravel().tolist() == [1, 2]
 
 
-def test_capture_that_never_opened_a_stream_is_not_stalled(clock: FakeClock) -> None:
+def test_capture_that_never_opened_a_stream_is_not_stalled(clock: fakes.Clock) -> None:
     source = DeviceAudioSource(AudioConfig())
 
     clock.now += 3600.0
@@ -45,8 +38,8 @@ def test_capture_that_never_opened_a_stream_is_not_stalled(clock: FakeClock) -> 
     assert not source.stalled
 
 
-def test_capture_delivering_blocks_is_not_stalled(clock: FakeClock) -> None:
-    source = started_source(clock)
+async def test_capture_delivering_blocks_is_not_stalled(clock: fakes.Clock) -> None:
+    source = await started_source(clock)
 
     clock.now += 4.0
     source.accept_block(block(4410))
@@ -55,8 +48,10 @@ def test_capture_delivering_blocks_is_not_stalled(clock: FakeClock) -> None:
     assert not source.stalled
 
 
-def test_capture_whose_blocks_stopped_arriving_is_stalled(clock: FakeClock) -> None:
-    source = started_source(clock)
+async def test_capture_whose_blocks_stopped_arriving_is_stalled(
+    clock: fakes.Clock,
+) -> None:
+    source = await started_source(clock)
 
     source.accept_block(block(4410))
     clock.now += 30.0
@@ -64,18 +59,29 @@ def test_capture_whose_blocks_stopped_arriving_is_stalled(clock: FakeClock) -> N
     assert source.stalled
 
 
-def test_stream_that_never_delivered_its_first_block_is_stalled(
-    clock: FakeClock,
+async def test_stream_that_never_delivered_its_first_block_is_stalled(
+    clock: fakes.Clock,
 ) -> None:
-    source = started_source(clock)
+    source = await started_source(clock)
 
     clock.now += 30.0
 
     assert source.stalled
 
 
-def test_dropped_blocks_are_counted_rather_than_logged(clock: FakeClock) -> None:
-    source = started_source(clock)
+async def test_a_closed_capture_is_not_stalled(clock: fakes.Clock) -> None:
+    source = await started_source(clock)
+
+    await source.__aexit__(None, None, None)
+    clock.now += 30.0
+
+    assert not source.stalled
+
+
+async def test_dropped_blocks_are_counted_rather_than_logged(
+    clock: fakes.Clock,
+) -> None:
+    source = await started_source(clock)
 
     source.accept_block(block(4410), overflowed=True)
     source.accept_block(block(4410))
@@ -84,10 +90,9 @@ def test_dropped_blocks_are_counted_rather_than_logged(clock: FakeClock) -> None
     assert source.dropped_blocks == 2
 
 
-def started_source(clock: FakeClock) -> DeviceAudioSource:
+async def started_source(clock: fakes.Clock) -> DeviceAudioSource:
     source = DeviceAudioSource(AudioConfig(), clock=clock, open_stream=FakeStream)
-    source.start()
-    return source
+    return await source.__aenter__()
 
 
 class FakeStream:

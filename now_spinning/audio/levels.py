@@ -9,11 +9,11 @@ from numpy.typing import NDArray
 
 
 def dbfs(amplitude: float) -> float:
-    """A linear amplitude against int16 full scale, floored at the silence
-    floor, which stands in for the negative infinity of a zero."""
+    """A linear amplitude against int16 full scale, floored at the lowest level,
+    which stands in for the negative infinity of a zero."""
     if amplitude <= 0:
-        return SILENCE_FLOOR_DBFS
-    return max(SILENCE_FLOOR_DBFS, 20.0 * float(np.log10(amplitude / FULL_SCALE)))
+        return LOWEST_LEVEL_DBFS
+    return max(LOWEST_LEVEL_DBFS, 20.0 * float(np.log10(amplitude / FULL_SCALE)))
 
 
 MUSIC_BAND_HZ = (300.0, 5000.0)
@@ -28,7 +28,7 @@ def band_rms_dbfs(
 ) -> float:
     """Float input is taken as already scaled to full scale 1.0."""
     if pcm.size == 0:
-        return SILENCE_FLOOR_DBFS
+        return LOWEST_LEVEL_DBFS
 
     samples = pcm.astype(np.float64)
     if samples.ndim > 1:
@@ -36,7 +36,7 @@ def band_rms_dbfs(
     if np.issubdtype(pcm.dtype, np.integer):
         samples = samples / FULL_SCALE
     if samples.size < 2:
-        return SILENCE_FLOOR_DBFS
+        return LOWEST_LEVEL_DBFS
 
     window, selected, window_power = _spectrum_constants(
         samples.size, sample_rate, band
@@ -47,8 +47,8 @@ def band_rms_dbfs(
     # plain RMS.
     power = 2.0 * spectrum[selected].sum() / (samples.size * window_power)
     if power <= 0.0:
-        return SILENCE_FLOOR_DBFS
-    return max(SILENCE_FLOOR_DBFS, 10.0 * np.log10(power))
+        return LOWEST_LEVEL_DBFS
+    return max(LOWEST_LEVEL_DBFS, 10.0 * np.log10(power))
 
 
 FULL_SCALE = 32768.0
@@ -65,12 +65,12 @@ def _spectrum_constants(
     return window, (freqs >= low) & (freqs < high), float(np.dot(window, window))
 
 
-SILENCE_FLOOR_DBFS = -120.0
+LOWEST_LEVEL_DBFS = -120.0
 
 
 @dataclass
 class NoiseFloorTracker:
-    floor_dbfs: float = SILENCE_FLOOR_DBFS
+    floor_dbfs: float = LOWEST_LEVEL_DBFS
     max_quiet_dbfs: float = -65.0
     """Under the quietest playing measured (-60), so a soft passage misread as a gap
     cannot raise the floor."""
@@ -79,30 +79,25 @@ class NoiseFloorTracker:
     """At ~10 blocks a second this converges within seconds, which a floor learned with
     the turntable off needs to climb to its idle noise once it is on."""
 
-    _initialized: bool = False
-
     @classmethod
     def learned_at(cls, floor_dbfs: float, *, max_quiet_dbfs: float) -> Self:
-        return cls(
-            floor_dbfs=floor_dbfs, max_quiet_dbfs=max_quiet_dbfs, _initialized=True
-        )
+        return cls(floor_dbfs=floor_dbfs, max_quiet_dbfs=max_quiet_dbfs)
 
     @property
     def learned(self) -> bool:
-        return self._initialized and self.floor_dbfs > SILENCE_FLOOR_DBFS
+        return self.floor_dbfs > LOWEST_LEVEL_DBFS
 
     def update(self, level_dbfs: float) -> float:
         if level_dbfs > self.max_quiet_dbfs:
             return self.floor_dbfs
 
-        if not self._initialized:
-            # A source not yet delivering reads as digital silence. Adopting
-            # that as the floor would leave the real one to be approached at
-            # the decay rate instead of adopted.
-            if level_dbfs <= SILENCE_FLOOR_DBFS:
-                return self.floor_dbfs
+        # Digital zeros come from a source not yet delivering, or one that
+        # failed for a moment, and measure no noise. Adopting them would leave
+        # the real floor to be approached at the decay rate.
+        if level_dbfs <= LOWEST_LEVEL_DBFS:
+            return self.floor_dbfs
+        if not self.learned:
             self.floor_dbfs = level_dbfs
-            self._initialized = True
         elif level_dbfs < self.floor_dbfs:
             self.floor_dbfs += self.attack * (level_dbfs - self.floor_dbfs)
         else:

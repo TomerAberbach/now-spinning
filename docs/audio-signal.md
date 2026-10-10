@@ -17,7 +17,7 @@ audio in fixed blocks of `[audio] block_ms`, 100 ms by default.
 A block's level is measured in [dBFS](https://en.wikipedia.org/wiki/DBFS):
 [decibels](https://en.wikipedia.org/wiki/Decibel) relative to full scale, so a
 level is negative and closer to zero is louder. Full scale is the loudest a
-16-bit sample can be. A block of digital silence reads as −120 dBFS.
+16-bit sample can be. A block of digital zeros reads as −120 dBFS.
 
 The level is measured over the 300 Hz to 5 kHz
 [band](https://en.wikipedia.org/wiki/Spectral_band) only, because noise is
@@ -76,6 +76,11 @@ If enough are audible, it's a soft passage. If few are and no music has played,
 it's a gap. Because music blocks count as audible, a stretch of music never
 reads as a gap.
 
+A block of digital zeros has no signal. The source measured nothing, which
+happens before the device delivers its first block or when it fails for a
+moment. The block is still in the quiet range, and
+[the turntable](turntable.md#no-signal) decides what to make of it.
+
 ## The noise floor
 
 A quiet block is one of these:
@@ -100,8 +105,8 @@ run-out reads as at the floor, the same as a lifted needle.
 The floor falls fast toward a quieter block and rises slowly toward a louder
 one, so it follows the quietest level while still rising when the setup gets
 noisier, such as a turntable switched on after the process started. The first
-quiet block above digital silence becomes the floor. Until then, every quiet
-block reads as at the floor.
+quiet block above digital zero becomes the floor, and a block of digital zeros
+never moves it. Until then, every quiet block reads as at the floor.
 
 ## The clip
 

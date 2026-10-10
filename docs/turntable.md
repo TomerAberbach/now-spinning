@@ -217,6 +217,19 @@ the next lead-in on the sound rule.
 giving up early means dropping a record that is playing. It is the only rule
 (`played_too_long`) that takes `playing` to `idle`.
 
+## No signal
+
+A block with no signal (see [the audio signal](audio-signal.md#classification))
+is no evidence of what the turntable is doing. The rules run on a clock that
+stops while there is no signal, so a stretch of it neither ends a state nor
+counts toward one. No signal mid-track leaves the track playing, and no signal
+in a gap doesn't read as the needle lifting. The music onset a transition into
+`playing` records is still on the time base.
+
+No signal stops the clock for 5 s at most. Past that, the zeros count as quiet
+like any other block, because a source that goes on delivering them has gone
+quiet.
+
 ## Appendix: in the code
 
 - `now_spinning/analyze/turntable.py`: the states, the rules, the sustained

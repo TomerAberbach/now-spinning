@@ -191,16 +191,19 @@ can go unseen.
 
 ### Saving the audio
 
-| Kind              | Level | Fields           |
-| ----------------- | ----- | ---------------- |
-| `wav.started`     | info  | `path`           |
-| `wav.first_block` | debug | `path`           |
-| `wav.stopped`     | info  | `path`           |
-| `wav.failed`      | error | `path`, `detail` |
+| Kind              | Level   | Fields             |
+| ----------------- | ------- | ------------------ |
+| `wav.started`     | info    | `path`             |
+| `wav.first_block` | debug   | `path`             |
+| `wav.padded`      | warning | `path`, `padded_s` |
+| `wav.stopped`     | info    | `path`             |
+| `wav.failed`      | error   | `path`, `detail`   |
 
 `wav.first_block` records the `t` of the first block written to the WAV. The
 recorder starts before the analysis loop, so the WAV's first sample is not
-`t=0`.
+`t=0`. `wav.padded` records audio the recorder dropped because the disk fell
+behind. The WAV holds zeros in its place, so later samples stay aligned with the
+journal's `t`.
 
 ### Offloaded work
 

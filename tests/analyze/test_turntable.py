@@ -13,6 +13,7 @@ from now_spinning.analyze.turntable import (
     TurntableTransition,
 )
 from now_spinning.audio.clips import Clip
+from now_spinning.audio.levels import LOWEST_LEVEL_DBFS
 from now_spinning.config import TurntableConfig
 from now_spinning.journal.reader import of_kind
 from tests.fakes import clip_of
@@ -75,7 +76,7 @@ def test_needle_thump_does_not_start_playing() -> None:
         rig,
         [
             (MUSIC, 0.1, False),
-            (LEAD_IN, 3.0, False),  # past max_music_dropout_s (2)
+            (LEAD_IN, 3.0, False),  # past max_music_no_signal_s (2)
             (MUSIC, 2.0, False),
         ],
     )
@@ -89,7 +90,7 @@ def test_music_dip_within_grace_keeps_accumulating() -> None:
         rig,
         [
             (MUSIC, 1.0, False),
-            (LEAD_IN, 0.3, False),  # under max_music_dropout_s (2)
+            (LEAD_IN, 0.3, False),  # under max_music_no_signal_s (2)
             (MUSIC, 1.0, False),
         ],
     )
@@ -588,12 +589,6 @@ class _ScriptedSignal(AudioSignal):
     def flush(self) -> None:
         pass
 
-    def start(self) -> None:
-        pass
-
-    def stop(self) -> None:
-        pass
-
 
 SILENCE = -110.0
 """Below FLOOR."""
@@ -660,3 +655,49 @@ def test_a_resume_says_whether_the_quiet_reached_the_floor(
     transition = _until_transition(rig, MUSIC, start=t)
 
     assert transition.at_the_floor is at_the_floor
+
+
+def test_no_signal_mid_track_does_not_end_the_track() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.PLAYING)
+
+    order = drive(
+        rig,
+        [(MUSIC, 1.0, False), (NO_SIGNAL, 3.0, False), (MUSIC, 1.0, False)],
+    )
+
+    assert order == []
+
+
+def test_no_signal_in_a_gap_is_not_a_lift() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+    t = _played(rig, [SURFACE] * 5 + [NO_SIGNAL] * 20, start=0.0)
+
+    transition = _until_transition(rig, MUSIC, start=t)
+
+    assert not transition.at_the_floor
+
+
+def test_music_after_no_signal_is_dated_on_the_time_base() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+    attack = _played(rig, [SURFACE] * 20 + [NO_SIGNAL] * 30, start=0.0)
+
+    transition = _until_transition(rig, MUSIC, start=attack)
+
+    assert transition.music_since == pytest.approx(attack)
+
+
+@pytest.mark.parametrize(
+    ("no_signal_s", "order"),
+    [(4.5, []), (6.0, [TurntableState.SILENCE])],
+    ids=["within the cap", "past the cap"],
+)
+def test_zeros_past_the_cap_count_as_quiet(
+    no_signal_s: float, order: list[TurntableState]
+) -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.PLAYING)
+
+    assert drive(rig, [(MUSIC, 1.0, False), (NO_SIGNAL, no_signal_s, False)]) == order
+
+
+NO_SIGNAL = LOWEST_LEVEL_DBFS
+"""Digital zeros: the source delivered nothing."""

@@ -4,6 +4,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
+from types import TracebackType
 from typing import Any
 
 import httpx2
@@ -227,14 +228,6 @@ class ScriptedTurntable(Turntable):
     def flush(self) -> None:
         pass
 
-    def start(self) -> None:
-        if self._source is not None:
-            self._source.start()
-
-    def stop(self) -> None:
-        if self._source is not None:
-            self._source.stop()
-
 
 @dataclass
 class AlbumSessionUnderTest:
@@ -317,12 +310,6 @@ class FakeSource(AudioSource):
     sample_rate = 8_000
     channels = 1
 
-    def start(self) -> None:
-        pass
-
-    def stop(self) -> None:
-        pass
-
     def read_latest(self, frames: int) -> Pcm:
         return np.zeros((max(1, frames), self.channels), dtype=np.int16)
 
@@ -360,5 +347,21 @@ class SilentSource(FakeSource):
     def stalled(self) -> bool:
         return self._stalled
 
-    def stop(self) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self.stopped = True
+
+
+class Clock:
+    def __init__(self, now: float = 0.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds

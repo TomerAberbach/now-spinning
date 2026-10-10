@@ -18,12 +18,13 @@ the "Avoid" column is banned for that concept everywhere.
 | **Deadband**       | The groove noise and faint music ranges, where one block proves neither a gap nor music                    | —                            |
 | **Noise floor**    | The level of quiet when nothing is left to play, learned from the audio                                    | Baseline                     |
 | **Audio signal**   | Layer 1: the source measured, floored and classified, block by block                                       | Audio layer                  |
-| **Classification** | One block's verdicts: music, audible, quiet, surface noise                                                 | Frame classification         |
+| **Classification** | One block's verdicts: music, audible, quiet, surface noise, no signal                                      | Frame classification         |
 | **Music**          | A block loud enough to call music                                                                          | —                            |
 | **Audible**        | A block louder than plausible groove noise: music, or faint music                                          | Musicish, music-like         |
 | **Quiet**          | One block at or below the quiet bound: a property of a moment                                              | Silence (for a block)        |
 | **Surface noise**  | A quiet block above the noise floor: the needle is down                                                    | Above-floor                  |
 | **At the floor**   | A quiet block within the margin of the noise floor: the needle lifted or the platter still                 | —                            |
+| **No signal**      | A block of digital zeros: the source measured nothing, and the turntable takes it as no evidence           | Dropout, silence             |
 | **Silence**        | Quiet sustained past a debounce: the state, and the stretch it lasts                                       | Quiet (for a stretch)        |
 | **True silence**   | Silence with no surface noise: the needle lifted or the platter still                                      | Dead air                     |
 | **Clip**           | The PCM excerpt sent for identification                                                                    | Sample, snippet              |

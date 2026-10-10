@@ -308,13 +308,14 @@ scripts/deploy-to-pi                           # Sync + restart + verify (refuse
 
 - The analysis is three layers, and each reaches only its neighbour
   (`analyze/`). Each drives the one below and reads only its public API; a layer
-  may forward a lower capability through its own API (`clip()`,
-  `start`/`stop`/`flush`) but never the lower object. `clip()` is the only
-  forward that passes data, and adding a second is a design decision. What the
-  layer below cannot determine (`SideExpectation`, whether the floor may learn
-  from this block) is passed down as a parameter, never returned up. The
-  composition root builds the layers so a test can hand any piece in already
-  made (`tests.fakes.ScriptedTurntable`). `AudioSignal.classify` stays one call
+  may forward a lower capability through its own API (`clip()`, `flush()`) but
+  never the lower object. `clip()` is the only forward that passes data, and
+  adding a second is a design decision. The audio source is a scoped lifetime
+  that `Process` enters, so no layer opens or closes it. What the layer below
+  cannot determine (`SideExpectation`, whether the floor may learn from this
+  block) is passed down as a parameter, never returned up. The composition root
+  builds the layers so a test can hand any piece in already made
+  (`tests.fakes.ScriptedTurntable`). `AudioSignal.classify` stays one call
   because the floor must take the level before that level is classified
 - `docs/audio-signal.md`, `docs/turntable.md`, `docs/identification.md` and
   `docs/playhead.md` mirror the detection code. Update the one concerned in the

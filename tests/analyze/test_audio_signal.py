@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
 
 from now_spinning import journal
 from now_spinning.analyze.audio_signal import (
@@ -14,6 +15,7 @@ from now_spinning.analyze.audio_signal import (
     coarsen_after_s,
 )
 from now_spinning.audio import Pcm
+from now_spinning.audio.levels import LOWEST_LEVEL_DBFS
 from now_spinning.audio.source import AudioSource
 from now_spinning.config import Config, TurntableConfig
 from now_spinning.process import build_signal
@@ -27,6 +29,17 @@ def test_no_learned_floor_leaves_nothing_above_it() -> None:
 def test_surface_noise_reads_above_a_learned_floor() -> None:
     classification = classify(-80.0, -95.0, TurntableConfig())
     assert classification.quiet and classification.above_floor
+
+
+@pytest.mark.parametrize(
+    ("level", "no_signal"),
+    [(LOWEST_LEVEL_DBFS, True), (-110.0, False)],
+    ids=["digital zeros", "the quietest groove"],
+)
+def test_digital_zeros_are_quiet_with_no_signal(level: float, no_signal: bool) -> None:
+    classification = classify(level, -95.0, TurntableConfig())
+    assert classification.quiet
+    assert classification.no_signal is no_signal
 
 
 def test_a_seeded_floor_classifies_the_first_block_it_ever_sees() -> None:
@@ -143,10 +156,6 @@ class _Blocks(AudioSource):
     @property
     def dropped_blocks(self) -> int:
         return 0
-
-    def start(self) -> None: ...
-
-    def stop(self) -> None: ...
 
     def read_latest(self, frames: int) -> Pcm:
         return np.zeros((max(1, frames), self.channels), dtype=np.int16)

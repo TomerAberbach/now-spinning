@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable
-from typing import Any
+from types import TracebackType
+from typing import Any, Self
 
+from .. import journal
 from ..config import AudioConfig
+from ..journal import entries
+from ..thread import to_thread
 from . import Pcm, frames_for
 from .source import AudioSource, RingBuffer
 
@@ -45,7 +50,12 @@ class DeviceAudioSource(AudioSource):
             last_block_at is not None and self._clock() - last_block_at > _STALL_AFTER_S
         )
 
-    def start(self) -> None:
+    async def __aenter__(self) -> Self:
+        # Opening the device blocks.
+        await to_thread(self._open)
+        return self
+
+    def _open(self) -> None:
         device_index = _resolve_device(self._audio_config.device)
         self._stream = self._open_stream(
             device=device_index,
@@ -72,12 +82,29 @@ class DeviceAudioSource(AudioSource):
         if self._on_block is not None:
             self._on_block(block)
 
-    def stop(self) -> None:
-        self._last_block_at = None
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        try:
+            # A hung device never returns from closing, and the process must
+            # still exit.
+            await asyncio.wait_for(to_thread(self._close), _CLOSE_GRACE_S)
+        except TimeoutError:
+            journal.write(
+                entries.WorkTimedOut(work="audio.close", waited_s=_CLOSE_GRACE_S)
+            )
+
+    def _close(self) -> None:
         if self._stream is not None:
             self._stream.stop()
             self._stream.close()
             self._stream = None
+        # After the stream stops, because a callback still running would set
+        # it again.
+        self._last_block_at = None
 
     def read_latest(self, frames: int) -> Pcm:
         return self._ring.read_latest(frames)
@@ -91,6 +118,8 @@ def _open_input_stream(**settings: Any) -> Any:
 
 _STALL_AFTER_S = 5.0
 """Blocks arrive every ``block_ms``, so this is far past any scheduling delay."""
+
+_CLOSE_GRACE_S = 5.0
 
 
 def _resolve_device(name: str | None) -> int | None:

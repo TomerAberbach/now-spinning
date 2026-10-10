@@ -633,7 +633,6 @@ class AlbumSession:
         self._duration_observer.discard()
 
     async def __aenter__(self) -> Self:
-        self._turntable.start()
         journal.write(entries.ProcessRunning(state=self._turntable.state.value))
         return self
 
@@ -646,7 +645,6 @@ class AlbumSession:
         await self._identify_scheduler.aclose()
         await self._held_identification.aclose()
         self._turntable.flush()
-        self._turntable.stop()
 
 
 @dataclass(frozen=True)

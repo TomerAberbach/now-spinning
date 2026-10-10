@@ -3,7 +3,7 @@ import pytest
 
 from now_spinning.audio.levels import (
     FULL_SCALE,
-    SILENCE_FLOOR_DBFS,
+    LOWEST_LEVEL_DBFS,
     NoiseFloorTracker,
     band_rms_dbfs,
     dbfs,
@@ -54,11 +54,11 @@ def test_band_level_averages_channels() -> None:
 
 
 def test_band_level_of_silence_returns_floor() -> None:
-    assert band_rms_dbfs(np.zeros(1000, dtype=np.int16), RATE) == SILENCE_FLOOR_DBFS
+    assert band_rms_dbfs(np.zeros(1000, dtype=np.int16), RATE) == LOWEST_LEVEL_DBFS
 
 
 def test_band_level_of_empty_pcm_returns_floor() -> None:
-    assert band_rms_dbfs(np.zeros(0, dtype=np.int16), RATE) == SILENCE_FLOOR_DBFS
+    assert band_rms_dbfs(np.zeros(0, dtype=np.int16), RATE) == LOWEST_LEVEL_DBFS
 
 
 def test_noise_floor_drops_quickly_to_quiet_minimum() -> None:
@@ -102,20 +102,29 @@ def test_seeded_floor_is_learned_and_decays_from_where_it_was_seeded() -> None:
 
 def test_floor_stays_unlearned_on_digitally_dead_input() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
-    tracker.update(SILENCE_FLOOR_DBFS)
+    tracker.update(LOWEST_LEVEL_DBFS)
     assert not tracker.learned
 
 
-def test_floor_learns_once_real_noise_follows_digital_silence() -> None:
+def test_a_learned_floor_ignores_digital_zeros() -> None:
+    tracker = NoiseFloorTracker.learned_at(-95.0, max_quiet_dbfs=-45.0)
+
+    for _ in range(100):
+        tracker.update(LOWEST_LEVEL_DBFS)
+
+    assert tracker.floor_dbfs == -95.0
+
+
+def test_floor_learns_once_real_noise_follows_digital_zeros() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
-    tracker.update(SILENCE_FLOOR_DBFS)
+    tracker.update(LOWEST_LEVEL_DBFS)
     tracker.update(-90.0)
     assert tracker.learned
 
 
-def test_the_first_quiet_block_after_digital_silence_is_adopted_as_the_floor() -> None:
+def test_the_first_quiet_block_after_digital_zeros_is_adopted_as_the_floor() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
-    tracker.update(SILENCE_FLOOR_DBFS)
+    tracker.update(LOWEST_LEVEL_DBFS)
 
     tracker.update(-90.0)
 
@@ -127,7 +136,7 @@ def test_the_first_quiet_block_after_digital_silence_is_adopted_as_the_floor() -
     [
         (FULL_SCALE, 0.0),
         (FULL_SCALE / 2, pytest.approx(-6.02, abs=0.01)),
-        (0.0, SILENCE_FLOOR_DBFS),
+        (0.0, LOWEST_LEVEL_DBFS),
     ],
     ids=["full scale", "half scale", "zero"],
 )

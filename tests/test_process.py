@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import time
+from typing import Self
 
 import pytest
 
@@ -70,8 +71,9 @@ class SlowToStartSource(fakes.FakeSource):
         self._start_s = start_s
         self._reads = 0
 
-    def start(self) -> None:
+    async def __aenter__(self) -> Self:
         time.sleep(self._start_s)
+        return self
 
     @property
     def finished(self) -> bool:
