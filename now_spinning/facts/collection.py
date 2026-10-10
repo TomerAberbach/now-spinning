@@ -12,7 +12,7 @@ def style_isolate(context: FactContext) -> str | None:
         return None
     counts = Counter(style for release in context.releases for style in release.styles)
     alone = [style for style in context.release.styles if counts[style] == 1]
-    return f"The only {alone[0]} record on the shelf" if alone else None
+    return f"The only {alone[0]} record in the collection" if alone else None
 
 
 def oldest(context: FactContext) -> str | None:
@@ -29,7 +29,7 @@ def oldest(context: FactContext) -> str | None:
     margin = min(others) - made
     if margin < _CLEAR_YEARS:
         return None
-    return f"The oldest recording on the shelf, by {margin} years"
+    return f"The oldest recording in the collection, by {margin} years"
 
 
 def artist_depth(context: FactContext) -> str | None:
@@ -39,7 +39,7 @@ def artist_depth(context: FactContext) -> str | None:
     count = sum(1 for release in context.releases if release.artist == artist)
     if count < 3:
         return None
-    return f"One of {count} {artist} records on this shelf"
+    return f"One of {count} {artist} records in the collection"
 
 
 def arrived_together(context: FactContext) -> str | None:
@@ -55,7 +55,7 @@ def arrived_together(context: FactContext) -> str | None:
         return None
     other_release = together[0]
     return (
-        f"Arrived the same week as {possessive(other_release.artist)} "
+        f"Arrived within a week of {possessive(other_release.artist)} "
         f'"{other_release.title}"'
     )
 

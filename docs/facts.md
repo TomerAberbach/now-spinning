@@ -62,18 +62,18 @@ shape belongs to one **group**, by what it is about. The ranking rotates over
 the groups.
 
 The shapes that compare the record to the rest of the collection apply only once
-the collection holds at least 20 records, because "the longest side on the
-shelf" means little among five.
+the collection holds at least 20 records, because "the longest side in the
+collection" means little among five.
 
 ### `played`: the side that just played
 
 | Shape                | Example                                                                        |
 | -------------------- | ------------------------------------------------------------------------------ |
-| `longest_side`       | You just heard the longest side on the shelf                                   |
-| `longest_track`      | "Sister Ray" is the longest track on the shelf, at 17:28                       |
+| `longest_side`       | You just heard the longest side in the collection                              |
+| `longest_track`      | "Sister Ray" is the longest track in the collection, at 17:28                  |
 | `shared_title`       | "Caravan" is also on Duke Ellington's "Indigos"                                |
 | `one_writer`         | Joni Mitchell wrote every track on that side                                   |
-| `side_scoped_player` | Chet Baker played on that side alone                                           |
+| `side_scoped_player` | Only that side credits Chet Baker                                              |
 | `uncredited`         | Paul McCartney plays drums on "Back In The U.S.S.R.", uncredited on the sleeve |
 
 A shared title is claimed only for a distinctive one: a title shorter than six
@@ -93,8 +93,8 @@ may be on the other record.
 | `side_imbalance`     | Side A has gone on 6 times to side B's 2 since March 2024 |
 | `reprise_ahead`      | "Wasted Time" comes back on side D                        |
 | `guest_ahead`        | Ry Cooder turns up on side B                              |
-| `long_track_ahead`   | Side B holds the longest track on the record, at 11:03    |
-| `side_shape_ahead`   | Side B runs 4:10 longer                                   |
+| `long_track_ahead`   | Side B holds the longest track on the album, at 11:03     |
+| `side_shape_ahead`   | Side B runs 4:10 longer than side A                       |
 | `shared_title_ahead` | "So What" is on side B and on Miles Davis' "Kind Of Blue" |
 
 ### `record`: where and when it was made
@@ -116,25 +116,25 @@ distance shapes need `latitude` and `longitude`.
 
 | Shape              | Example                                                  |
 | ------------------ | -------------------------------------------------------- |
-| `style_isolate`    | The only Bossa Nova record on the shelf                  |
-| `oldest`           | The oldest recording on the shelf, by 4 years            |
-| `artist_depth`     | One of 5 Bill Evans records on this shelf                |
-| `arrived_together` | Arrived the same week as Chet Baker's "Chet Baker Sings" |
+| `style_isolate`    | The only Bossa Nova record in the collection             |
+| `oldest`           | The oldest recording in the collection, by 4 years       |
+| `artist_depth`     | One of 5 Bill Evans records in the collection            |
+| `arrived_together` | Arrived within a week of Chet Baker's "Chet Baker Sings" |
 
 The oldest recording is claimed only with a margin of at least two years,
 because a year apart is two records from the same era.
 
 ### `history`: what the listening history has watched
 
-| Shape                | Example                                                     |
-| -------------------- | ----------------------------------------------------------- |
-| `play_count`         | Played 9 times since March 2024                             |
-| `return_after_a_gap` | Back on after 5 months; last played April 2025              |
-| `longest_gap`        | The longest this has sat unplayed since March 2024          |
-| `time_of_day`        | 4 of its 5 plays since March 2024 started after noon        |
-| `most_played`        | Your most played record since March 2024                    |
-| `milestone`          | The 50th side since March 2024                              |
-| `tenure`             | On the shelf since June 2019. Played twice since March 2024 |
+| Shape                | Example                                                          |
+| -------------------- | ---------------------------------------------------------------- |
+| `play_count`         | Played 9 times since March 2024                                  |
+| `return_after_a_gap` | Back on after 5 months; last played April 2025                   |
+| `longest_gap`        | Its longest wait between plays since March 2024                  |
+| `time_of_day`        | 4 of its 5 plays since March 2024 started after noon             |
+| `most_played`        | Your most played record since March 2024                         |
+| `milestone`          | The 50th side on the turntable since March 2024                  |
+| `tenure`             | In the collection since June 2019. Played twice since March 2024 |
 
 A **play** is the record put on, however many of its sides went on within an
 hour of each other. The same record put on again after dinner is a second play.

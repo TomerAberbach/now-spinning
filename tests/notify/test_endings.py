@@ -189,7 +189,7 @@ SUGGESTED_RELEASE = SuggestedRelease(
 )
 
 SIDE_FACT = Fact(
-    text="Side B holds the longest track on the record, at 17:29",
+    text="Side B holds the longest track on the album, at 17:29",
     shape="long_track_ahead",
     group="ahead",
 )

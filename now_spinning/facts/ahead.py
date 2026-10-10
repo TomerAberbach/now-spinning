@@ -89,7 +89,7 @@ def long_track_ahead(context: FactContext) -> str | None:
         return None
     return (
         f"Side {longest_track.side} holds the longest track "
-        f"on the record, at {clock_text(duration)}"
+        f"on the album, at {clock_text(duration)}"
     )
 
 
@@ -102,7 +102,10 @@ def side_shape_ahead(context: FactContext) -> str | None:
     if abs(difference) < _SIDE_DIFFERENCE_MS:
         return None
     how = "longer" if difference > 0 else "shorter"
-    return f"Side {after} runs {clock_text(abs(difference))} {how}"
+    return (
+        f"Side {after} runs {clock_text(abs(difference))} {how} "
+        f"than side {context.side}"
+    )
 
 
 def shared_title_ahead(context: FactContext) -> str | None:

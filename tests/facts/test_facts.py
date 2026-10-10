@@ -31,7 +31,7 @@ def test_a_tracklist_naming_no_sides_has_nothing_ahead_of_it() -> None:
     assert FactContext(numbered, "").next_side is None
 
 
-def test_the_record_on_the_platter_is_not_part_of_the_shelf_it_is_compared_to() -> None:
+def test_the_record_on_the_platter_is_left_out_of_the_comparison() -> None:
     this_release = release(1)
     other_release = release(2)
 

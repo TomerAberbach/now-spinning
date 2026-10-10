@@ -145,7 +145,7 @@ def test_a_side_ending_carries_neither() -> None:
 
 def test_a_side_ending_carries_its_fact_in_the_payload() -> None:
     fact = Fact(
-        text="Side B holds the longest track on the record, at 17:29",
+        text="Side B holds the longest track on the album, at 17:29",
         shape="long_track_ahead",
         group="ahead",
     )
@@ -159,7 +159,7 @@ def test_a_side_ending_carries_its_fact_in_the_payload() -> None:
     )
 
     assert payload["event"]["fact"] == {
-        "text": "Side B holds the longest track on the record, at 17:29",
+        "text": "Side B holds the longest track on the album, at 17:29",
         "shape": "long_track_ahead",
         "group": "ahead",
     }

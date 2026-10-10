@@ -226,19 +226,6 @@ UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py
 
 The truth entries are specified in [examples/readme.md](../examples/readme.md).
 
-## Migrating an old install
-
-An install written before the journal and history vocabulary was renamed holds
-files under the old names. With the service stopped, rewrite them once:
-
-```bash
-uv run python scripts/migrate_names.py /path/to/install
-```
-
-It renames the entry kinds and fields in every journal and history file, and the
-config keys it lists, and leaves a file already in the current vocabulary
-unchanged.
-
 ## Appendix: in the code
 
 - `scripts/journal` fetches and prints. `scripts/read_journal.py` renders the
@@ -250,7 +237,6 @@ unchanged.
 - `scripts/export_example.py` and `now_spinning/example/export.py` derive an
   example. `example/__init__.py` holds the `truth.*` kinds and `Anchor`, and
   `example/replay.py` runs the pipeline over one.
-- `scripts/migrate_names.py` holds the rename tables.
 - `now_spinning/args.py` parses `--replay`, `--loop`, `--wav`, `-v` and `-c`.
 - `tests/test_examples.py` replays every example, and
   `tests/notify/eink/test_eink_snapshots.py` writes and compares the goldens.

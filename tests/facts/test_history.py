@@ -88,7 +88,7 @@ def test_the_longest_gap_is_named_only_when_the_gap_just_closed_is_it() -> None:
 
     text = longest_gap(seen(release(1), "A", history, now=at(500)))
 
-    assert text == "The longest this has sat unplayed since March 2024"
+    assert text == "Its longest wait between plays since March 2024"
 
 
 def test_a_gap_shorter_than_an_earlier_one_is_not_the_longest() -> None:
@@ -154,7 +154,7 @@ def test_the_side_that_just_ended_makes_a_round_number_a_milestone() -> None:
 
     text = milestone(seen(release(1), "A", history))
 
-    assert text == "The 10th side since March 2024"
+    assert text == "The 10th side on the turntable since March 2024"
 
 
 def test_a_count_between_milestones_is_not_one() -> None:
@@ -171,7 +171,7 @@ def test_a_milestone_counts_sides_rather_than_plays() -> None:
 
     text = milestone(seen(release(1), "A", history))
 
-    assert text == "The 10th side since March 2024"
+    assert text == "The 10th side on the turntable since March 2024"
 
 
 def sides(count: int) -> ReleasePlays:
@@ -185,7 +185,7 @@ def test_owning_it_and_playing_it_are_two_windows_with_two_dates() -> None:
 
     text = tenure(seen(this_release, "A", history))
 
-    assert text == "On the shelf since March 2019. Played twice since March 2024"
+    assert text == "In the collection since March 2019. Played twice since March 2024"
 
 
 def test_a_record_bought_after_the_archive_started_says_nothing_of_tenure() -> None:

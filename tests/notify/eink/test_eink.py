@@ -1486,7 +1486,7 @@ def side_over(fact: Fact | None = None) -> PlaybackEnded:
     )
 
 
-FACT_TEXT = "Side B holds the longest track on the record, at 17:29"
+FACT_TEXT = "Side B holds the longest track on the album, at 17:29"
 
 
 def _suggested() -> PlaybackEnded:

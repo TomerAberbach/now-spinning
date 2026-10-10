@@ -123,7 +123,6 @@ now-spinning
 │   ├── recommend.py          # What to put on next, offline
 │   ├── facts.py              # What each side would end with, and how often
 │   ├── discogs               # What the API serves for a release
-│   ├── migrate_names.py      # Rewrite an install to the current names
 │   ├── pi-env                # Where the Pi is
 │   ├── pi-setup              # Prepare a Pi
 │   ├── sync-to-pi            # Copy the checkout over
@@ -173,7 +172,6 @@ uv run python scripts/facts.py --rates         # What each side would end with, 
 
 # The Pi
 scripts/deploy-to-pi                           # Sync + restart + verify (refuses mid-record)
-uv run python scripts/migrate_names.py <install>  # Rewrite an install to the current names
 ```
 
 `basedpyright` runs strict over `now_spinning`, `tests` and `scripts`, so

@@ -337,7 +337,7 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     ),
     (
         "09c__fact",
-        _fact("Side B holds the longest track on the record, at 17:29"),
+        _fact("Side B holds the longest track on the album, at 17:29"),
         _playing(_SOLAR),
     ),
     (
@@ -348,7 +348,7 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
         ),
         _playing(_SOLAR),
     ),
-    ("09e__fact__no_last_track", _fact("The oldest recording on the shelf"), None),
+    ("09e__fact__no_last_track", _fact("The oldest recording in the collection"), None),
     (
         "09f__fact__with_suggestion",
         _suggestion(

@@ -63,7 +63,7 @@ def test_a_long_track_still_to_come_is_named_with_its_side_and_length() -> None:
 
     text = long_track_ahead(FactContext(this_release, "A"))
 
-    assert text == "Side B holds the longest track on the record, at 17:29"
+    assert text == "Side B holds the longest track on the album, at 17:29"
 
 
 def test_a_longest_track_under_the_bar_is_not_worth_its_length() -> None:
@@ -83,7 +83,7 @@ def test_a_longer_side_ahead_is_named_with_the_difference() -> None:
 
     text = side_shape_ahead(FactContext(this_release, "A"))
 
-    assert text == "Side B runs 4:12 longer"
+    assert text == "Side B runs 4:12 longer than side A"
 
 
 def test_a_shorter_side_ahead_is_named_as_shorter() -> None:
@@ -91,7 +91,7 @@ def test_a_shorter_side_ahead_is_named_as_shorter() -> None:
 
     text = side_shape_ahead(FactContext(this_release, "A"))
 
-    assert text == "Side B runs 4:12 shorter"
+    assert text == "Side B runs 4:12 shorter than side A"
 
 
 def test_two_sides_of_much_the_same_length_say_nothing() -> None:

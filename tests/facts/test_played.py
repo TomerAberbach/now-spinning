@@ -11,13 +11,13 @@ from now_spinning.facts.played import (
 from tests.facts.releases import filler, release
 
 
-def test_the_longest_side_on_the_shelf_is_named() -> None:
+def test_the_longest_side_in_the_collection_is_named() -> None:
     this_release = release(tracks=[("A1", "Long one", 600), ("B1", "Short one", 300)])
     releases = [this_release, *filler(A_COLLECTION, seconds=240)]
 
     text = longest_side(FactContext(this_release, "A", releases))
 
-    assert text == "You just heard the longest side on the shelf"
+    assert text == "You just heard the longest side in the collection"
 
 
 def test_a_side_tied_for_the_longest_makes_no_claim_to_it() -> None:
@@ -28,7 +28,7 @@ def test_a_side_tied_for_the_longest_makes_no_claim_to_it() -> None:
     assert longest_side(FactContext(this_release, "A", releases)) is None
 
 
-def test_a_shelf_too_small_for_a_superlative_makes_none() -> None:
+def test_a_collection_too_small_for_a_superlative_makes_none() -> None:
     this_release = release(tracks=[("A1", "Long one", 600)])
 
     assert (
@@ -43,13 +43,13 @@ def test_a_side_with_one_undurationed_track_is_not_measured() -> None:
     assert longest_side(FactContext(this_release, "A", releases)) is None
 
 
-def test_the_longest_track_on_the_shelf_is_named_with_its_length() -> None:
+def test_the_longest_track_in_the_collection_is_named_with_its_length() -> None:
     this_release = release(tracks=[("A1", "Sister Ray", 17 * 60 + 29)])
     releases = [this_release, *filler(A_COLLECTION, seconds=240)]
 
     text = longest_track(FactContext(this_release, "A", releases))
 
-    assert text == '"Sister Ray" is the longest track on the shelf, at 17:29'
+    assert text == '"Sister Ray" is the longest track in the collection, at 17:29'
 
 
 def test_the_longest_track_being_on_a_later_side_is_not_this_side_s_claim() -> None:
@@ -138,7 +138,7 @@ def test_a_player_on_this_side_and_no_other_is_named() -> None:
     )
 
     assert side_scoped_player(FactContext(this_release, "A")) == (
-        "Alan Civil played on that side alone"
+        "Only that side credits Alan Civil"
     )
 
 

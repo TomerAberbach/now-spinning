@@ -40,7 +40,7 @@ async def test_the_record_that_just_played_is_not_the_answer(tmp_path: Path) -> 
     assert suggested_release.release.discogs_id == MORE_JAZZ.discogs_id
 
 
-async def test_a_shelf_of_one_record_has_nothing_to_say(tmp_path: Path) -> None:
+async def test_a_collection_of_one_record_has_nothing_to_say(tmp_path: Path) -> None:
     recommender = a_recommender(tmp_path, JAZZ)
 
     assert (
@@ -49,7 +49,7 @@ async def test_a_shelf_of_one_record_has_nothing_to_say(tmp_path: Path) -> None:
     assert suggestions(tmp_path) == []
 
 
-async def test_a_record_the_shelf_no_longer_holds_is_answered_by_the_history_alone(
+async def test_a_record_the_collection_no_longer_holds_is_answered_by_the_history_alone(
     tmp_path: Path,
 ) -> None:
     recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)

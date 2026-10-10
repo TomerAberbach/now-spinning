@@ -162,7 +162,7 @@ def test_the_same_seed_answers_the_same_way_twice() -> None:
     )
 
 
-def test_an_empty_shelf_suggests_nothing() -> None:
+def test_an_empty_collection_suggests_nothing() -> None:
     assert rank([], history()) == []
 
 
@@ -188,7 +188,7 @@ def test_a_record_suggested_long_ago_is_suggested_again() -> None:
     assert not suggestions[0].held_back
 
 
-def test_a_shelf_suggested_end_to_end_still_answers() -> None:
+def test_a_collection_suggested_end_to_end_still_answers() -> None:
     releases = [release(1), release(2)]
     history = History(
         began_at=BEGAN,

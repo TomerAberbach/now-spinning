@@ -42,7 +42,7 @@ def longest_gap(context: FactContext) -> str | None:
     just_closed = (now - release_plays.last_at).days
     if just_closed < max(earlier_gaps) or just_closed < _MIN_GAP_DAYS:
         return None
-    return f"The longest this has sat unplayed since {window}"
+    return f"Its longest wait between plays since {window}"
 
 
 def time_of_day(context: FactContext) -> str | None:
@@ -89,7 +89,7 @@ def milestone(context: FactContext) -> str | None:
     sides = context.sides_watched + 1
     if sides % _MILESTONE_EVERY:
         return None
-    return f"The {sides}th side since {window}"
+    return f"The {sides}th side on the turntable since {window}"
 
 
 def tenure(context: FactContext) -> str | None:
@@ -101,7 +101,7 @@ def tenure(context: FactContext) -> str | None:
     if context.began_at is None or added_at >= context.began_at:
         return None
     return (
-        f"On the shelf since {added_at.strftime('%B %Y')}. "
+        f"In the collection since {added_at.strftime('%B %Y')}. "
         f"Played {_times(release_plays.plays)} since {window}"
     )
 

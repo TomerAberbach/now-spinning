@@ -114,7 +114,7 @@ class CollectionFactFinder(FactFinder):
         releases = list(self._collection.releases)
         release = by_id(releases, release_id)
         if release is None:
-            journal.write(entries.FactsNothing(reason="not_on_shelf"))
+            journal.write(entries.FactsNothing(reason="not_in_collection"))
             return None
         # The lookups are HTTP coroutines and yield while they wait. The
         # ranking compares titles across the whole collection and the files

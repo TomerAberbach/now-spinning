@@ -19,7 +19,7 @@ async def test_a_side_ending_is_answered_with_a_fact_about_the_record() -> None:
     fact = await fact_finder.find(HERE.discogs_id, "A", AT, history=History())
 
     assert fact is not None
-    assert fact.text == "Side B holds the longest track on the record, at 17:29"
+    assert fact.text == "Side B holds the longest track on the album, at 17:29"
 
 
 async def test_a_fact_names_the_shape_and_group_that_made_it() -> None:
@@ -91,7 +91,7 @@ async def test_the_journal_says_why_a_side_ending_got_nothing(
         if json.loads(line)["kind"] == "facts.nothing"
     ]
     assert [entry["reason"] for entry in nothing_entries] == [
-        "not_on_shelf",
+        "not_in_collection",
         "no_shape_fired",
     ]
     assert nothing_entries[1]["shapes"] == len(facts.CATALOG)

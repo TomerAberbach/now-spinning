@@ -120,7 +120,7 @@ rest.
   "started_at": "2026-08-08T20:41:12.660000Z",
   "release": { "discogs_id": 12345, "artist": "Talk Talk", "title": "Spirit of Eden" },
   "fact": {
-    "text": "Side B holds the longest track on the record, at 17:29",
+    "text": "Side B holds the longest track on the album, at 17:29",
     "shape": "long_track_ahead",
     "group": "ahead"
   }

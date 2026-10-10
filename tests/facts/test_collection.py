@@ -14,7 +14,7 @@ def test_a_style_nothing_else_here_carries_is_named() -> None:
 
     assert (
         style_isolate(FactContext(this_release, "A", releases))
-        == "The only Modal record on the shelf"
+        == "The only Modal record in the collection"
     )
 
 
@@ -25,7 +25,7 @@ def test_a_style_another_record_shares_is_not_the_only_one() -> None:
     assert style_isolate(FactContext(this_release, "A", releases)) is None
 
 
-def test_a_shelf_too_small_to_rank_ranks_nothing() -> None:
+def test_a_collection_too_small_to_rank_ranks_nothing() -> None:
     this_release = release(1, styles=["Modal"])
 
     assert (
@@ -39,7 +39,7 @@ def test_the_oldest_recording_is_named_with_its_margin() -> None:
     releases = [this_release, release(2, original_year=1963), *filler(A_COLLECTION)]
 
     assert oldest(FactContext(this_release, "A", releases)) == (
-        "The oldest recording on the shelf, by 7 years"
+        "The oldest recording in the collection, by 7 years"
     )
 
 
@@ -64,7 +64,7 @@ def test_a_reissue_is_dated_by_the_recording_and_not_by_the_pressing() -> None:
 A_COLLECTION = 24
 
 
-def test_a_shelf_holding_several_records_by_the_act_counts_them() -> None:
+def test_a_collection_holding_several_records_by_the_act_counts_them() -> None:
     this_release = release(1, artist="The Beatles")
     releases = [
         this_release,
@@ -73,11 +73,11 @@ def test_a_shelf_holding_several_records_by_the_act_counts_them() -> None:
     ]
 
     assert artist_depth(FactContext(this_release, "A", releases)) == (
-        "One of 3 The Beatles records on this shelf"
+        "One of 3 The Beatles records in the collection"
     )
 
 
-def test_a_shelf_holding_two_records_by_the_act_says_nothing() -> None:
+def test_a_collection_holding_two_records_by_the_act_says_nothing() -> None:
     this_release = release(1, artist="The Beatles")
     releases = [this_release, release(2, artist="The Beatles")]
 
@@ -92,7 +92,7 @@ def test_the_one_record_bought_the_same_week_is_named() -> None:
 
     assert arrived_together(
         FactContext(this_release, "A", [this_release, other_release])
-    ) == ('Arrived the same week as Björk\'s "Homogenic"')
+    ) == ('Arrived within a week of Björk\'s "Homogenic"')
 
 
 def test_a_record_bought_in_a_batch_names_none_of_the_batch() -> None:

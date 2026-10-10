@@ -29,7 +29,7 @@ def longest_side(context: FactContext) -> str | None:
             other = length(tracks)
             if other is not None and other >= played:
                 return None
-    return "You just heard the longest side on the shelf"
+    return "You just heard the longest side in the collection"
 
 
 def longest_track(context: FactContext) -> str | None:
@@ -51,7 +51,7 @@ def longest_track(context: FactContext) -> str | None:
             if not same_track and track.duration_ms >= longest_ms:
                 return None
     return (
-        f'"{longest_played_track.title}" is the longest track on the shelf, '
+        f'"{longest_played_track.title}" is the longest track in the collection, '
         f"at {clock_text(longest_ms)}"
     )
 
@@ -98,11 +98,11 @@ def side_scoped_player(context: FactContext) -> str | None:
         if credit.role not in _WRITING
     }
     if not elsewhere_names:
-        # With nobody credited on the other sides, "on that side alone" is a
+        # With nobody credited on the other sides, "only that side" is a
         # statement about the tracklist rather than the player.
         return None
     only_here = sorted(names_here - elsewhere_names)
-    return f"{only_here[0]} played on that side alone" if only_here else None
+    return f"Only that side credits {only_here[0]}" if only_here else None
 
 
 _WRITING = frozenset(
