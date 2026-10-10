@@ -61,12 +61,12 @@ class JournalSegmenter:
         self._config = config
         self._wall_clock = wall_clock
         self._monotonic = monotonic
-        self._holding: _Holding = _Empty()
+        self._contents: _Contents = _NothingYet()
         self._held: _Held | None = None
         self._played_until: float | None = None
         self._recordings: list[Recording] = []
-        self._make_room(open_path=None)
-        self._current = self._path(at)
+        self._prune_for_new_file(open_path=None)
+        self._current = self._free_path(at)
         self._journal.rotate(self._current, first_entry=self._header(at))
         self._opened_at = monotonic()
 
@@ -85,49 +85,58 @@ class JournalSegmenter:
     def identified(self, named_release: NamedRelease) -> None:
         if (held := self._held) is not None:
             self._held = None
-            match self._verdict(held, named_release):
-                case _Split(reason=reason):
-                    self._split(named_release, reason=reason)
-                case _Continue(reason=reason):
-                    self._journal.commit()
-                    self._journal.write(
-                        entries.JournalContinued(
-                            reason=reason, side=named_release.side or None
-                        )
-                    )
-        self._holding = _Identified(
+            self._settle(held, named_release)
+        self._contents = _Identified(
             named_release.release_id, named_release.side, named_release.track_index
         )
         if not named(self._current):
             self._name_for(named_release)
 
-    def _verdict(self, held: _Held, named_release: NamedRelease) -> _Placement:
-        match self._holding:
-            case _Empty():
+    def _settle(self, held: _Held, named_release: NamedRelease) -> None:
+        match self._placement(held, named_release):
+            case _Split(reason=reason):
+                self._split(named_release, reason=reason)
+            case _Continue(reason=reason):
+                self._journal.commit()
+                self._journal.write(
+                    entries.JournalContinued(
+                        reason=reason, side=named_release.side or None
+                    )
+                )
+
+    def _placement(self, held: _Held, named_release: NamedRelease) -> _Placement:
+        match self._contents:
+            case _NothingYet():
                 return _Continue("first_record")
-            case _Unnamed():
+            case _Unidentified():
                 return _Split("different_record")
             case _Identified() as identified:
                 placement = _placed_against(identified, named_release)
                 if (
-                    placement == _Continue("same_side")
+                    isinstance(placement, _Continue)
                     and held.idle_before_s is not None
                     and held.idle_before_s > _SAME_PLAY_S
                 ):
-                    return _Split("restarted")
+                    return _Split("another_play")
                 return placement
 
     def _name_for(self, named_release: NamedRelease) -> None:
-        """Stamps the name afresh, from now less the real seconds since the
-        file opened: a Pi boots on the clock it last saved, and the stamp taken at
-        boot can be days stale by the time the network sets the clock."""
-        stamp = self._wall_clock() - timedelta(
+        path = self._free_path(self._opened_stamp(), named_release)
+        try:
+            self._journal.rename(path)
+        except OSError:
+            return
+        self._current = path
+        self._journal.write(entries.JournalNamed(path=path.name))
+        self._rename_recordings()
+
+    def _opened_stamp(self) -> datetime:
+        """When the open file opened, as now less the real seconds since: a Pi
+        boots on the clock it last saved, and the stamp taken at boot can be days
+        stale by the time the network sets the clock."""
+        return self._wall_clock() - timedelta(
             seconds=self._monotonic() - self._opened_at
         )
-        self._current = self._path(stamp, named_release)
-        self._journal.rename(self._current)
-        self._journal.write(entries.JournalNamed(path=self._current.name))
-        self._rename_recordings()
 
     def unidentified(self) -> None:
         if self._held is None:
@@ -149,9 +158,9 @@ class JournalSegmenter:
             self._journal.write(entries.JournalContinued(reason="false_start"))
 
     def _split(self, named_release: NamedRelease | None = None, *, reason: str) -> None:
-        self._make_room(open_path=self._current)
+        self._prune_for_new_file(open_path=self._current)
         at = self._wall_clock()
-        path = self._path(at, named_release)
+        path = self._free_path(at, named_release)
         previous_path, self._current = self._current, path
         self._journal.rotate(
             path,
@@ -159,7 +168,7 @@ class JournalSegmenter:
             first_entry=self._header(at, previous=previous_path.name),
         )
         self._opened_at = self._monotonic()
-        self._holding = _Unnamed() if named_release is None else _Empty()
+        self._contents = _Unidentified() if named_release is None else _NothingYet()
         self._move_open_recordings()
 
     def open_recording(self) -> Recording:
@@ -203,9 +212,19 @@ class JournalSegmenter:
                 return path
             number += 1
 
-    def _make_room(self, *, open_path: Path | None) -> None:
+    def _prune_for_new_file(self, *, open_path: Path | None) -> None:
         # One of the kept slots is for the file about to open.
         prune(self._directory, self._keep - 1, open_path=open_path)
+
+    def _free_path(
+        self, at: datetime, named_release: NamedRelease | None = None
+    ) -> Path:
+        """Stamped ``at``, or a second later for each file that has the stamp. A Pi
+        that loses power twice before saving its clock boots both times on the same
+        stamp, and opening an existing file appends to it."""
+        while (path := self._path(at, named_release)).exists():
+            at += timedelta(seconds=1)
+        return path
 
     def _path(self, at: datetime, named_release: NamedRelease | None = None) -> Path:
         stem = at.strftime(_STAMP)
@@ -260,8 +279,8 @@ class Recording:
 
 
 _SAME_PLAY_S = 3600.0
-"""History's ``SAME_PLAY``: a side going back on after this long idle begins another
-of the record's release plays, and goes to a file of its own."""
+"""History's ``SAME_PLAY``: a side of the same record going on after this long idle
+begins another of its plays, and goes to a file of its own."""
 
 
 @dataclass(frozen=True)
@@ -274,11 +293,11 @@ class _Held:
 
 
 @dataclass(frozen=True)
-class _Empty: ...
+class _NothingYet: ...
 
 
 @dataclass(frozen=True)
-class _Unnamed: ...
+class _Unidentified: ...
 
 
 @dataclass(frozen=True)
@@ -288,7 +307,7 @@ class _Identified:
     track_index: int
 
 
-_Holding = _Empty | _Unnamed | _Identified
+_Contents = _NothingYet | _Unidentified | _Identified
 
 
 def _placed_against(identified: _Identified, named_release: NamedRelease) -> _Placement:

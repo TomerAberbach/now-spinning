@@ -68,6 +68,12 @@ def trace(spans: Iterable[Span]) -> tuple[int, list[float]]:
     if not laid:
         return 100, []
     block_ms = min(span.block_ms for span in laid)
+    return block_ms, _holes_filled(_placed(laid, block_ms))
+
+
+def _placed(laid: list[Span], block_ms: int) -> list[float | None]:
+    """One slot per block of ``block_ms``, holding the level a span put there, or
+    None for a hole."""
     block_s = block_ms / 1000.0
 
     def stride(span: Span) -> int:
@@ -85,12 +91,17 @@ def trace(spans: Iterable[Span]) -> tuple[int, list[float]]:
             for offset in range(start + index * step, start + (index + 1) * step):
                 if 0 <= offset < len(placed):
                     placed[offset] = level
+    return placed
 
+
+def _holes_filled(placed: list[float | None]) -> list[float]:
+    """Each hole filled with the level before it, and a leading hole with the
+    first level. Empty when every slot is a hole."""
     levels: list[float] = []
     held = next((level for level in placed if level is not None), None)
     if held is None:
-        return block_ms, []
+        return []
     for level in placed:
         held = level if level is not None else held
         levels.append(held)
-    return block_ms, levels
+    return levels

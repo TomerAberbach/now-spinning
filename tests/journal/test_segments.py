@@ -74,6 +74,18 @@ def test_the_same_side_again_after_an_hour_idle_starts_a_new_file(
     assert len(journal_names(tmp_path)) == 2
 
 
+def test_the_next_side_after_an_hour_idle_starts_a_new_file(tmp_path: Path) -> None:
+    seconds = [0.0]
+    a_journal(tmp_path, clock=lambda: seconds[0])
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
+    seconds[0] = 3601.0
+
+    plays(MARBLED, "B1")
+
+    assert len(journal_names(tmp_path)) == 2
+
+
 def test_a_re_drop_further_into_the_side_continues_the_same_file(
     tmp_path: Path,
 ) -> None:
@@ -199,6 +211,30 @@ def test_a_name_is_stamped_when_the_file_opened_by_the_clock_at_naming(
     plays(MARBLED, "A1")
 
     assert journal_names(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
+
+
+def test_a_stamp_another_file_has_moves_on_a_second(tmp_path: Path) -> None:
+    earlier = tmp_path / "20260728-210000.jsonl"
+    earlier.write_text("{}\n")
+
+    a_journal(tmp_path)
+
+    assert journal_names(tmp_path) == [
+        "20260728-210000.jsonl",
+        "20260728-210001.jsonl",
+    ]
+    assert earlier.read_text() == "{}\n"
+
+
+def test_a_name_that_cannot_be_given_leaves_the_file_unnamed(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+    unnamed = journal.path()
+    assert unnamed is not None
+    unnamed.unlink()
+
+    plays(MARBLED, "A1")
+
+    assert journal.path() == unnamed
 
 
 def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:

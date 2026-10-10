@@ -56,23 +56,25 @@ identification into it renames it.
 
 ### Where a file divides
 
-Sides of one record are in one file, and the boundary between records is idle.
-Idle cannot draw the boundary by itself, though: playing side B after side A
-crosses idle exactly like putting a different record on. Telling the two apart
-takes an identification of what plays next, so the journal **holds** its entries
-at a needle drop, and what plays next **settles** where the held entries go:
+The sides of one play are in one file, and history counts a play the same way:
+sides of one record within an hour of each other. The boundary between records
+is idle. Idle cannot draw the boundary by itself, though: playing side B after
+side A crosses idle exactly like putting a different record on. Telling the two
+apart takes an identification of what plays next, so the journal **holds** its
+entries at a needle drop, and what plays next **settles** where the held entries
+go:
 
-| What plays next                                                | Where its entries go | Reason on the entry |
-| -------------------------------------------------------------- | -------------------- | ------------------- |
-| The first record identified into this file                     | The open file        | `first_record`      |
-| The next side of the same record                               | The open file        | `next_side`         |
-| The same side again, at or past the track the file had reached | The open file        | `same_side`         |
-| A needle drop lifted before anything was asked about it        | The open file        | `false_start`       |
-| A different record                                             | A new file           | `different_record`  |
-| A side out of order, side A after side B                       | A new file           | `out_of_order`      |
-| The same side again, behind the track the file had reached     | A new file           | `restarted`         |
-| The same side again, after more than an hour idle              | A new file           | `restarted`         |
-| A side nothing could identify                                  | A new file           | `unidentified`      |
+| What plays next                                                    | Where its entries go | Reason on the entry |
+| ------------------------------------------------------------------ | -------------------- | ------------------- |
+| The first record identified into this file                         | The open file        | `first_record`      |
+| The next side of the same record                                   | The open file        | `next_side`         |
+| The same side again, at or past the track the file had reached     | The open file        | `same_side`         |
+| A needle drop lifted before anything was asked about it            | The open file        | `false_start`       |
+| A different record                                                 | A new file           | `different_record`  |
+| A side out of order, side A after side B                           | A new file           | `out_of_order`      |
+| The same side again, behind the track the file had reached         | A new file           | `restarted`         |
+| The next side or the same side again, after more than an hour idle | A new file           | `another_play`      |
+| A side nothing could identify                                      | A new file           | `unidentified`      |
 
 The reason is recorded on `journal.continued` or `journal.split`. The hold
 begins before the needle drop is written, so a file opens on its own drop. A

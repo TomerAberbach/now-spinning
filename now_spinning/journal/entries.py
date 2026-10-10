@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 import traceback
 from dataclasses import MISSING, dataclass, field, fields
@@ -52,23 +53,7 @@ def parse(raw: dict[str, Any]) -> Entry | Unknown:
     entry_type = _type_of(kind) if isinstance(kind, str) else None
     if entry_type is None:
         return Unknown(kind=str(kind), raw=raw)
-    upgraded = entry_type.upgrade(raw)
-    hints = get_type_hints(entry_type)
-    values: dict[str, Any] = {}
-    for declared in fields(entry_type):
-        if declared.name in upgraded:
-            value = upgraded[declared.name]
-            if get_origin(hints.get(declared.name)) is tuple and isinstance(
-                value, list
-            ):
-                value = tuple(cast(list[Any], value))
-            values[declared.name] = value
-        elif _admits_none(hints.get(declared.name)):
-            # The writer leaves a None off the line.
-            values[declared.name] = None
-        elif declared.default is MISSING and declared.default_factory is MISSING:
-            raise ValueError(f"{kind}: no {declared.name!r} on the line")
-    return entry_type(**values)
+    return entry_type(**_values(entry_type, entry_type.upgrade(raw)))
 
 
 def _type_of(kind: str) -> type[Entry] | None:
@@ -87,6 +72,31 @@ def _every_entry(base: type[Entry]) -> list[type[Entry]]:
         found.append(entry)
         found.extend(_every_entry(entry))
     return found
+
+
+def _values(entry_type: type[Entry], upgraded: dict[str, Any]) -> dict[str, Any]:
+    """The constructor's arguments, read from the line."""
+    hints = _hints(entry_type)
+    values: dict[str, Any] = {}
+    for declared in fields(entry_type):
+        if declared.name in upgraded:
+            value = upgraded[declared.name]
+            if get_origin(hints.get(declared.name)) is tuple and isinstance(
+                value, list
+            ):
+                value = tuple(cast(list[Any], value))
+            values[declared.name] = value
+        elif _admits_none(hints.get(declared.name)):
+            # The writer leaves a None off the line.
+            values[declared.name] = None
+        elif declared.default is MISSING and declared.default_factory is MISSING:
+            raise ValueError(f"{entry_type.kind}: no {declared.name!r} on the line")
+    return values
+
+
+@functools.cache
+def _hints(entry_type: type[Entry]) -> dict[str, Any]:
+    return get_type_hints(entry_type)
 
 
 Elapsed = NewType("Elapsed", float)
@@ -251,7 +261,7 @@ class WavFirstBlock(Entry):
     path: str
 
     def message(self) -> str:
-        return "Recording captured its first block" + detail(path=self.path)
+        return "Recording wrote its first block" + detail(path=self.path)
 
 
 @dataclass(frozen=True)
@@ -354,7 +364,7 @@ class AudioStalled(Entry):
     detail: str
 
     def message(self) -> str:
-        return "Capture stalled; the device must be reopened" + detail(
+        return "Audio source stalled; the device must be reopened" + detail(
             detail=self.detail
         )
 
@@ -367,7 +377,7 @@ class AudioDroppedBlocks(Entry):
     since_last: int
 
     def message(self) -> str:
-        return "Capture dropped blocks; the interface may be failing" + detail(
+        return "Audio source dropped blocks; the interface may be failing" + detail(
             total=self.total, since_last=self.since_last
         )
 

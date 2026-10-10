@@ -6,9 +6,9 @@ import os
 import threading
 import time
 from collections.abc import Callable, Hashable, Iterable, Iterator
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from .entries import Elapsed, Entry
 
@@ -27,7 +27,6 @@ class JournalFile:
         on the wall's time rather than ``clock``, which a replay runs fast.
         None leaves them to the OS, which loses its last seconds to a pulled
         plug."""
-        self._path: Path | None = None
         self._sync_every_s = sync_every_s
         self._synced_at = time.monotonic()
         self._syncing = threading.Lock()
@@ -35,13 +34,13 @@ class JournalFile:
         self._origin = clock()
         self._lock = threading.Lock()
         self._seq = 0
-        self._file = None
-        self._parked: list[_Parked] | None = None
+        self._open_file: _OpenFile | None = None
+        self._held: list[_HeldEntry] | None = None
         self._once_keys: set[Hashable] = set()
 
     @property
     def path(self) -> Path | None:
-        return self._path
+        return None if self._open_file is None else self._open_file.path
 
     def now(self) -> float:
         """The time base, as an entry written now would be stamped."""
@@ -63,14 +62,14 @@ class JournalFile:
 
     def _write(self, entry: Entry, *, once_key: Hashable | None) -> None:
         _log(entry)
-        if self._file is None:
+        if self._open_file is None:
             return
         with self._lock:
             t = self._now()
-            if self._parked is not None:
+            if self._held is not None:
                 # Which file the entry goes to is unsettled, so the keys to
-                # check it against are too. ``_release`` checks them.
-                self._parked.append(_Parked(entry=entry, t=t, once_key=once_key))
+                # check it against are too. ``_write_held`` checks them.
+                self._held.append(_HeldEntry(entry=entry, t=t, once_key=once_key))
                 return
             if not _first_time(self._once_keys, once_key):
                 return
@@ -78,27 +77,35 @@ class JournalFile:
 
     def hold(self) -> None:
         with self._lock:
-            if self._file is not None and self._parked is None:
-                self._parked = []
+            if self._open_file is not None and self._held is None:
+                self._held = []
             self._sync()
 
     def snapshot(self) -> JournalSnapshot | None:
         """The open file as a commit now would leave it, without committing
-        the held entries. None while no file is open."""
+        the held entries. None while no file is open. The file is read outside
+        the lock, up to its length under the lock, so writes go on meanwhile
+        and a commit or rename in between leaves the snapshot unchanged."""
         with self._lock:
-            if self._file is None or self._path is None:
+            if (open_file := self._open_file) is None:
                 return None
-            lines = self._path.read_text(encoding="utf-8").splitlines()
-            released = _first_times(self._parked or (), set(self._once_keys))
-            lines.extend(
-                dumps(line(parked.entry, seq=seq, t=parked.t))
-                for seq, parked in enumerate(released, start=self._seq + 1)
-            )
-            return JournalSnapshot(self._path, tuple(lines))
+            reader = open_file.path.open("rb")
+            length = os.fstat(open_file.file.fileno()).st_size
+            held_lines = self._lines_a_commit_would_add()
+        with reader:
+            written = reader.read(length).decode("utf-8").splitlines()
+        return JournalSnapshot(open_file.path, (*written, *held_lines))
+
+    def _lines_a_commit_would_add(self) -> list[str]:
+        released = _first_times(self._held or (), set(self._once_keys))
+        return [
+            dumps(line(held.entry, seq=seq, t=held.t))
+            for seq, held in enumerate(released, start=self._seq + 1)
+        ]
 
     def commit(self) -> None:
         with self._lock:
-            self._release()
+            self._write_held()
             self._sync()
 
     def rotate(
@@ -110,18 +117,16 @@ class JournalFile:
     ) -> None:
         with self._lock:
             # last_entry and first_entry go past the hold, so they bracket the
-            # parked entries rather than following them.
+            # held entries rather than following them.
             if last_entry is not None:
                 self._record(last_entry)
-            if self._file is not None:
-                self._sync()
-                self._file.close()
+            self._close_file()
             self._seq = 0
             self._once_keys.clear()
             self._open(path)
             if first_entry is not None:
                 self._record(first_entry)
-            self._release()
+            self._write_held()
             self._sync()
 
     def _record(self, entry: Entry) -> None:
@@ -133,35 +138,40 @@ class JournalFile:
 
     def _open(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._path = path
-        self._file = path.open("a", encoding="utf-8")
+        self._open_file = _OpenFile(path, path.open("a", encoding="utf-8"))
 
     def rename(self, path: Path) -> None:
         with self._lock:
-            if self._file is None or self._path is None or path == self._path:
+            if (open_file := self._open_file) is None or path == open_file.path:
                 return
-            self._path.rename(path)
-            self._path = path
+            open_file.path.rename(path)
+            self._open_file = replace(open_file, path=path)
 
     def close(self) -> None:
         with self._lock:
-            self._release()
-            if self._file is not None:
-                self._sync()
-                self._file.close()
-                self._file = None
+            self._write_held()
+            self._close_file()
 
-    def _release(self) -> None:
-        parked_entries, self._parked = self._parked, None
-        for parked in _first_times(parked_entries or (), self._once_keys):
-            self._emit(parked.entry, parked.t)
+    def _close_file(self) -> None:
+        if (open_file := self._open_file) is not None:
+            self._sync()
+            open_file.file.close()
+            self._open_file = None
+
+    def _write_held(self) -> None:
+        held_entries, self._held = self._held, None
+        for held in _first_times(held_entries or (), self._once_keys):
+            self._emit(held.entry, held.t)
 
     def _emit(self, entry: Entry, t: float) -> None:
-        if self._file is None:
+        if (open_file := self._open_file) is None:
             return
         self._seq += 1
-        self._file.write(dumps(line(entry, seq=self._seq, t=t)) + "\n")
-        self._file.flush()
+        open_file.file.write(dumps(line(entry, seq=self._seq, t=t)) + "\n")
+        open_file.file.flush()
+        self._sync_if_due()
+
+    def _sync_if_due(self) -> None:
         if (
             self._sync_every_s is not None
             and time.monotonic() - self._synced_at >= self._sync_every_s
@@ -176,13 +186,13 @@ class JournalFile:
         meanwhile leaves it valid. ``release`` is the paced sync's lock, which
         keeps a hung card from gathering a thread per interval; a sync at a
         boundary takes none, so one still running never skips it."""
-        if self._sync_every_s is None or self._file is None:
+        if self._sync_every_s is None or self._open_file is None:
             if release is not None:
                 release.release()
             return
         self._synced_at = time.monotonic()
         try:
-            descriptor = os.dup(self._file.fileno())
+            descriptor = os.dup(self._open_file.file.fileno())
         except OSError:
             if release is not None:
                 release.release()
@@ -204,25 +214,29 @@ def _fsync_and_close(descriptor: int, release: threading.Lock | None) -> None:
 
 
 @dataclass(frozen=True)
+class _OpenFile:
+    path: Path
+    file: TextIO
+
+
+@dataclass(frozen=True)
 class JournalSnapshot:
     path: Path
     lines: tuple[str, ...]
 
 
 @dataclass(frozen=True)
-class _Parked:
+class _HeldEntry:
     entry: Entry
     t: float
     once_key: Hashable | None
 
 
 def _first_times(
-    parked_entries: Iterable[_Parked], once_keys: set[Hashable]
-) -> Iterator[_Parked]:
+    held_entries: Iterable[_HeldEntry], once_keys: set[Hashable]
+) -> Iterator[_HeldEntry]:
     """Adds each key it lets through to ``once_keys``."""
-    return (
-        parked for parked in parked_entries if _first_time(once_keys, parked.once_key)
-    )
+    return (held for held in held_entries if _first_time(once_keys, held.once_key))
 
 
 def _first_time(once_keys: set[Hashable], once_key: Hashable | None) -> bool:

@@ -267,6 +267,22 @@ def test_a_snapshot_drops_a_held_write_once_the_file_already_took(
     ]
 
 
+def test_a_rotate_that_cannot_open_its_file_leaves_no_file_open(
+    tmp_path: Path,
+) -> None:
+    journal_file = a_journal_file(tmp_path / "s.jsonl")
+    not_a_directory = tmp_path / "f"
+    not_a_directory.write_text("")
+
+    with pytest.raises(OSError):
+        journal_file.rotate(not_a_directory / "t.jsonl")
+
+    journal_file.write(entries.SourceExhausted())
+    journal_file.close()
+    assert journal_file.path is None
+    assert journal_file.snapshot() is None
+
+
 def test_a_journal_with_no_file_has_no_snapshot() -> None:
     assert JournalFile().snapshot() is None
 
@@ -306,10 +322,10 @@ def test_renaming_carries_the_open_file(tmp_path: Path) -> None:
     journal_file.write(entries.ProcessRunning(state="idle"))
     journal_file.rename(tmp_path / "s-marbled.jsonl")
     journal_file.write(entries.SourceExhausted())
+    assert journal_file.path == tmp_path / "s-marbled.jsonl"
     journal_file.close()
 
     assert not (tmp_path / "s.jsonl").exists()
-    assert journal_file.path == tmp_path / "s-marbled.jsonl"
     assert len(read(tmp_path / "s-marbled.jsonl")) == 2
 
 

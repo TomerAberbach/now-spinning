@@ -115,7 +115,7 @@ async def test_blocks_dropped_while_the_disk_falls_behind_are_written_as_zeros(
 
     with caplog.at_level(logging.DEBUG, logger="now_spinning"):
         async with wav_writer:
-            await logged(caplog, "Recording captured its first block")
+            await logged(caplog, "Recording wrote its first block")
             wav_writer.on_block(np.full(10, 3, dtype=np.int16))
 
     assert any(
