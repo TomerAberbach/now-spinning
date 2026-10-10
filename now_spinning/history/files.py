@@ -60,7 +60,7 @@ def replace_line(path: Path, old: str, new: str) -> bool:
     return True
 
 
-def lines(directory: Path) -> Iterator[dict[str, Any]]:
+def documents(directory: Path) -> Iterator[dict[str, Any]]:
     if not directory.is_dir():
         return
     for path in sorted(directory.glob("*.jsonl")):

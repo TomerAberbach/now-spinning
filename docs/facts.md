@@ -138,7 +138,13 @@ because a year apart is two records from the same era.
 
 A **play** is the record put on, however many of its sides went on within an
 hour of each other. The same record put on again after dinner is a second play.
-A time of day is read on the clock in the room.
+A side counts only once one of its tracks played for half its duration or 4
+minutes, whichever is shorter, after the needle drop. That is the rule
+[Last.fm](https://www.last.fm/api/scrobbling) scrobbles by, so a side lifted a
+minute in is no play. A track shorter than 30 seconds never counts. A track the
+tracklist gives no duration counts where it played through to the next track or
+the run-out, and otherwise after 4 minutes. A time of day is read on the clock
+in the room.
 
 The sides of this record already played tonight are cut before a history shape
 counts, so a count states what happened before tonight rather than what the
