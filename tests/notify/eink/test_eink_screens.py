@@ -348,13 +348,17 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
         ),
         _playing(_SOLAR),
     ),
-    ("09e__fact__no_last_track", _fact("The oldest recording in the collection"), None),
+    (
+        "09e__fact__no_last_track",
+        _fact("First released 4 years before anything else in the collection"),
+        None,
+    ),
     (
         "09f__fact__with_suggestion",
         _suggestion(
             "Chet Baker",
             "Chet Baker Sings",
-            "Recorded in 1956, pressed in 2023",
+            "First released in 1956, pressed in 2023",
         ),
         _playing(_SOLAR),
     ),

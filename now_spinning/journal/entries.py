@@ -21,9 +21,13 @@ from typing import (
 def time_base_keys() -> frozenset[str]:
     keys = {"t"}
     for entry in _every_entry(Entry):
-        hints = get_type_hints(entry)
-        keys.update(f.name for f in fields(entry) if hints.get(f.name) is Elapsed)
+        hints = _hints(entry)
+        keys.update(f.name for f in fields(entry) if _is_elapsed(hints.get(f.name)))
     return frozenset(keys)
+
+
+def _is_elapsed(hint: Any) -> bool:
+    return hint is Elapsed or Elapsed in _union_members(hint)
 
 
 @dataclass(frozen=True)
@@ -110,7 +114,11 @@ once that module is imported."""
 
 
 def _admits_none(hint: Any) -> bool:
-    return get_origin(hint) in (UnionType, Union) and type(None) in get_args(hint)
+    return type(None) in _union_members(hint)
+
+
+def _union_members(hint: Any) -> tuple[Any, ...]:
+    return get_args(hint) if get_origin(hint) in (UnionType, Union) else ()
 
 
 SCHEMA = 2
@@ -937,6 +945,11 @@ class DurationObserved(Entry):
     release_id: int
     position: str
     observed_ms: int
+    started_t: Elapsed | None = None
+    """Where the span began: the track's anchor, moved to the music where it fell in
+    the lead-in. Absent from a journal written before spans were journaled."""
+    ended_t: Elapsed | None = None
+    """Where the span closed: the next track's anchor, moved likewise."""
 
     def message(self) -> str:
         return "Observed a track duration" + detail(

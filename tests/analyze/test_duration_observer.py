@@ -197,6 +197,22 @@ def test_a_side_s_last_track_dropped_at_a_stop_is_discarded_as_last_of_side(
     assert discarded["reason"] == "last_of_side"
 
 
+def test_an_observed_span_is_journaled_with_where_it_began_and_closed(
+    journal_file: Path,
+) -> None:
+    observer, _ = _observer()
+    observer.start(_playing(started_at=10.0))
+
+    observer.finish_at(210.0, _at(2))
+
+    journal.close()
+    (observed,) = of_kind(journal_file, "duration.observed")
+    assert (observed["started_t"], observed["ended_t"]) == (
+        journal.elapsed(10.0),
+        journal.elapsed(210.0),
+    )
+
+
 def test_a_span_closed_by_an_anchor_before_its_quiet_is_discarded() -> None:
     # The next track's identification matched an edit with a longer intro,
     # so its offset places the start while this track was still playing.

@@ -78,7 +78,7 @@ def build(entry_type: type[entries.Entry]) -> entries.Entry:
 
 
 def _sample(annotation: Any) -> Any:
-    if isinstance(annotation, types.UnionType):
+    if typing.get_origin(annotation) in (types.UnionType, typing.Union):
         annotation = next(
             arg for arg in typing.get_args(annotation) if arg is not type(None)
         )
@@ -455,4 +455,5 @@ def a_journal_file(
 
 def test_every_field_on_the_time_base_is_known_by_name() -> None:
     assert {"t", "clip_start_t", "clip_end_t", "started_t"} <= entries.time_base_keys()
+    assert "ended_t" in entries.time_base_keys()  # optional, so typed Elapsed | None
     assert "duration_ms" not in entries.time_base_keys()

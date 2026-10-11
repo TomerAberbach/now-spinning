@@ -14,7 +14,7 @@ def style_isolate(context: FactContext) -> str | None:
     return f"The only {alone[0]} record in the collection" if alone else None
 
 
-def oldest(context: FactContext) -> str | None:
+def earliest_release(context: FactContext) -> str | None:
     if len(context.releases) < MIN_COLLECTION:
         return None
     made = context.release.original_year
@@ -23,13 +23,13 @@ def oldest(context: FactContext) -> str | None:
         for release in context.others
         if release.original_year is not None
     ]
-    # An undated recording may be the older one.
+    # An undated release may be the older one.
     if made is None or not dated or len(dated) < len(context.others):
         return None
     margin = min(dated) - made
     if margin < _CLEAR_YEARS:
         return None
-    return f"The oldest recording in the collection, by {margin} years"
+    return f"First released {margin} years before anything else in the collection"
 
 
 def artist_depth(context: FactContext) -> str | None:
@@ -61,7 +61,9 @@ _TOGETHER = timedelta(days=7)
 
 SHAPES = (
     FactShape("style_isolate", FactGroup.COLLECTION, rarity=0.76, find=style_isolate),
-    FactShape("oldest", FactGroup.COLLECTION, rarity=0.98, find=oldest),
+    FactShape(
+        "earliest_release", FactGroup.COLLECTION, rarity=0.98, find=earliest_release
+    ),
     FactShape("artist_depth", FactGroup.COLLECTION, rarity=0.63, find=artist_depth),
     FactShape(
         "arrived_together", FactGroup.COLLECTION, rarity=0.86, find=arrived_together

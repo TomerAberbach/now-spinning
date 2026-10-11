@@ -119,7 +119,7 @@ may be on the other record.
 
 | Shape                   | Example                                                   |
 | ----------------------- | --------------------------------------------------------- |
-| `recorded_then_pressed` | Recorded in 1959, pressed in 2021                         |
+| `released_then_pressed` | First released in 1959, pressed in 2021                   |
 | `plant_distance`        | Pressed at Pallas, 412 miles from here                    |
 | `studio_distance`       | Recorded at Van Gelder Studio, 3451 miles from here       |
 | `plant`                 | Pressed at Pallas                                         |
@@ -132,17 +132,19 @@ distance shapes need `latitude` and `longitude`.
 
 ### `collection`: this record against the rest
 
-| Shape              | Example                                                  |
-| ------------------ | -------------------------------------------------------- |
-| `style_isolate`    | The only Bossa Nova record in the collection             |
-| `oldest`           | The oldest recording in the collection, by 4 years       |
-| `artist_depth`     | One of 5 Bill Evans records in the collection            |
-| `arrived_together` | Arrived within a week of Chet Baker's "Chet Baker Sings" |
+| Shape              | Example                                                       |
+| ------------------ | ------------------------------------------------------------- |
+| `style_isolate`    | The only Bossa Nova record in the collection                  |
+| `earliest_release` | First released 4 years before anything else in the collection |
+| `artist_depth`     | One of 5 Bill Evans records in the collection                 |
+| `arrived_together` | Arrived within a week of Chet Baker's "Chet Baker Sings"      |
 
-The oldest recording is claimed only with a margin of at least two years,
+The earliest first release is claimed only with a margin of at least two years,
 because a year apart is two records from the same era, and only when Discogs
-dates every recording in the collection, because an undated one may be the
-older.
+dates every release in the collection, because an undated one may be the older.
+The year is when the album first came out, which may be years after its
+sessions: the master's on Discogs, or the pressing's where Discogs lists no
+other version.
 
 ### `history`: what the listening history has watched
 

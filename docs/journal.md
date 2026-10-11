@@ -321,7 +321,7 @@ identification and the track share only part of a medley.
 | `playhead.unsettled` | debug | `readings`, `boundaries`                                                                                               |
 | `playhead.settled`   | debug |                                                                                                                        |
 | `playhead.reset`     | debug |                                                                                                                        |
-| `duration.observed`  | debug | `release_id`, `position`, `observed_ms`                                                                                |
+| `duration.observed`  | debug | `release_id`, `position`, `observed_ms`, `started_t`, `ended_t`                                                        |
 | `duration.discarded` | debug | `position`, `reason`, `observed_ms`                                                                                    |
 
 `duration_source` is `tracklist`, `fingerprint`, `learned` or `none`, and
@@ -331,9 +331,11 @@ how far inside the preceding silence a seed's anchor fell, absent where it fell
 on music, and `before_quiet_ms` how far before that silence began, while the
 track before was still playing. `duration.discarded`'s `reason` is one of
 `unanchored`, `anchor_before_quiet`, `no_boundary`, `not_the_next_track`,
-`implausible` and `last_of_side`. `playhead.resume`'s `release_id` and
-`position` are the track the playhead holds after the resume, which an advance
-moved.
+`implausible` and `last_of_side`. `duration.observed`'s `started_t` and
+`ended_t` are where the span began and closed: the track's anchor and the next
+track's, each moved to the music where it fell in a lead-in. `playhead.resume`'s
+`release_id` and `position` are the track the playhead holds after the resume,
+which an advance moved.
 
 ### Collection
 

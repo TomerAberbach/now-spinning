@@ -79,7 +79,9 @@ class Release:
     year: int | None = None
     """The pressing's."""
     original_year: int | None = None
-    """The recording's, and None where Discogs leaves it undated."""
+    """The year the album was first released: the master's, or the pressing's
+    where Discogs groups it under no master. None where Discogs leaves it
+    undated."""
     companies: tuple[Company, ...] = ()
     master_id: int | None = None
     """The master Discogs groups the album's pressings under, and None for a

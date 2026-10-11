@@ -84,6 +84,15 @@ class DurationObserver:
         if not shortest <= observed_ms <= longest:
             _discarded(span, SpanDiscardReason.IMPLAUSIBLE, observed_ms)
             return
+        journal.write(
+            entries.DurationObserved(
+                release_id=span.track_ref.release_id,
+                position=span.position,
+                observed_ms=observed_ms,
+                started_t=journal.elapsed(span.started_at),
+                ended_t=journal.elapsed(end_anchor),
+            )
+        )
         self._collection.observe_duration(
             span.track_ref.release_id, span.position, observed_ms
         )

@@ -107,11 +107,6 @@ class LiveCollection(Collection):
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
     ) -> None:
-        journal.write(
-            entries.DurationObserved(
-                release_id=release_id, position=position, observed_ms=observed_ms
-            )
-        )
         previous_write, duration_cache = self._write, self._duration_cache
 
         async def write() -> None:

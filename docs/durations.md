@@ -58,14 +58,15 @@ stateDiagram-v2
 ```
 
 A span opens when a track starts, whether an identification seeded it or the
-playhead advanced onto it locally, and closes when the track after it starts. A
-fingerprint anchor up to five seconds before the music it came with is the
-silence the identifier's recording opens with, so the span starts, or closes, at
-the music instead. That holds where the music followed a lead-in: a gap, or a
-second or more of groove after the needle landed. An anchor further back, or one
-before music the needle dropped straight into, is a drop partway into the track,
-and stands. Only a span that meets every condition is observed. Each failed
-condition is journaled with its reason.
+playhead advanced onto it locally, and closes when the track after it starts, so
+it takes in the gap between them. A local advance starts the next track where
+the music came back. A fingerprint anchor up to five seconds before the music it
+came with is the silence the identifier's recording opens with, so the span
+starts, or closes, at the music instead. That holds where the music followed a
+lead-in: a gap, or a second or more of groove after the needle landed. An anchor
+further back, or one before music the needle dropped straight into, is a drop
+partway into the track, and stands. Only a span that meets every condition is
+observed. Each failed condition is journaled with its reason.
 
 - A [fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) pinned the
   span's start. A start the playhead placed by counting forward from an earlier
@@ -134,10 +135,10 @@ Miles Davis — Kind Of Blue (2825456)
 | mismatch | The observed duration differs from the published one by more than ten seconds |
 | missing  | Discogs lists no duration and the process has observed one                    |
 
-An observed span ends at the detected gap, a few seconds after the music, and
-starts on a play offset with its own noise, so a difference of ten seconds or
-less is measurement rather than an error on Discogs. A learned duration counts
-as missing, because Discogs lists none.
+An observed span takes in the gap after the track, and starts on a play offset
+with its own noise, so a difference of ten seconds or less is measurement rather
+than an error on Discogs. A learned duration counts as missing, because Discogs
+lists none.
 
 To act on a row, edit the release on Discogs and enter the observed duration,
 then send `SIGHUP` to the running service so the correction is fetched before
@@ -161,9 +162,8 @@ report.
 - `now_spinning/collection/durations.py`, `DurationCache`: the cache, the
   median, the overlay, and `build_report` and `format_report`. The report reads
   the collection cache, fetching first when it is older than the TTL.
-- `now_spinning/collection/live.py`: the observation is written on a thread
-  after the journal entry, and the overlay is rebuilt only when a fetch replaces
-  the list.
+- `now_spinning/collection/live.py`: the observation is written on a thread, and
+  the overlay is rebuilt only when a fetch replaces the list.
 - `now_spinning/collection/works.py`, `lengths_of`: learning lengths from a
   pressing filed on MusicBrainz, at most `_MAX_PRESSINGS_FETCHED` per album per
   pass. `Track.duration_learned` marks a learned duration.

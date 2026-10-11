@@ -70,6 +70,7 @@ class AlbumSession:
         # settled as a rest inside it: what a track change is measured
         # against. A quiet after it is a rest in whichever track follows.
         self._boundary_quiet: SilenceWindow | None = None
+        self._advanced_onto: _AdvancedOnto | None = None
         self._overrun_checked_track_ref: TrackRef | None = None
         self._session_generation = session_generation
 
@@ -352,16 +353,24 @@ class AlbumSession:
             self._identify_scheduler.schedule(now, ask)
 
     def _advance_span(self, now: float, quiet: SilenceWindow | None) -> None:
-        # The quiet advanced across is the one that ended the track before,
-        # wherever the held gap began.
+        # Closed where the advance anchored the next track, the music after
+        # the quiet, as a seed closes at the next track's anchor. The quiet
+        # advanced across is the one that ended the track before, wherever
+        # the held gap began.
         self._duration_observer.finish_at(
-            now if quiet is None else quiet.since, self._playhead.track_ref()
+            now if quiet is None else quiet.until, self._playhead.track_ref()
         )
         self._duration_observer.start(
             self._playhead.now_playing,
             quiet_before_at=None if quiet is None else quiet.since,
         )
         self._boundary_quiet = None
+        track_ref = self._playhead.track_ref()
+        self._advanced_onto = (
+            None
+            if quiet is None or track_ref is None
+            else _AdvancedOnto(track_ref, quiet)
+        )
 
     async def _begin_or_end_playback(
         self, transition: TurntableTransition, now: float
@@ -391,6 +400,7 @@ class AlbumSession:
         self._held_identification.cancel()
         self._overrun_checked_track_ref = None
         self._boundary_quiet = None
+        self._advanced_onto = None
 
     async def _apply_identify(self, now: float) -> None:
         answer = self._identify_scheduler.take()
@@ -481,7 +491,12 @@ class AlbumSession:
                 entries.CollectionRelease(**as_entry(reading.release)),
             )
         seeded = self._playhead.seed(
-            readings, identification, now=now, silence_window=self._boundary_quiet
+            readings,
+            identification,
+            now=now,
+            silence_window=self._quiet_before_seed(
+                likeliest_reading.release.ref(likeliest_reading.track)
+            ),
         )
         self._name_journal_if_settled()
         journal.write(
@@ -498,6 +513,17 @@ class AlbumSession:
             )
         )
         return seeded
+
+    def _quiet_before_seed(self, track_ref: TrackRef) -> SilenceWindow | None:
+        """A seed confirming the track a local advance moved onto is measured
+        against the quiet the advance crossed, which the advance took off the
+        boundary."""
+        if self._boundary_quiet is not None:
+            return self._boundary_quiet
+        advanced_onto = self._advanced_onto
+        if advanced_onto is not None and advanced_onto.track_ref == track_ref:
+            return advanced_onto.quiet
+        return None
 
     def _name_journal_if_settled(self) -> None:
         """The journal is named after the record playing, and while another
@@ -546,6 +572,7 @@ class AlbumSession:
         before at the seeded track's anchor and opens the seeded track's."""
         now_playing = self._playhead.now_playing
         quiet_at = self._take_boundary_quiet()
+        self._advanced_onto = None
         music_since = None if self._music is None else self._music.after_lead_in
         if self._playhead.track_ref() == previous_track_ref:
             self._duration_observer.reanchor(now_playing)
@@ -652,6 +679,14 @@ class AlbumSession:
         await self._identify_scheduler.aclose()
         await self._held_identification.aclose()
         self._turntable.flush()
+
+
+@dataclass(frozen=True)
+class _AdvancedOnto:
+    """The track a local advance moved onto, and the quiet it crossed."""
+
+    track_ref: TrackRef
+    quiet: SilenceWindow
 
 
 @dataclass(frozen=True)

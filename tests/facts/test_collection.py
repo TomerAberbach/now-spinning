@@ -2,7 +2,7 @@ from now_spinning.facts import FactContext
 from now_spinning.facts.collection import (
     arrived_together,
     artist_depth,
-    oldest,
+    earliest_release,
     style_isolate,
 )
 from tests.facts.releases import filler, release
@@ -34,23 +34,23 @@ def test_a_collection_too_small_to_rank_ranks_nothing() -> None:
     )
 
 
-def test_the_oldest_recording_is_named_with_its_margin() -> None:
+def test_the_earliest_release_is_named_with_its_margin() -> None:
     this_release = release(1, original_year=1956)
     releases = [this_release, release(2, original_year=1963), *filler(A_COLLECTION)]
 
-    assert oldest(FactContext(this_release, "A", releases)) == (
-        "The oldest recording in the collection, by 7 years"
+    assert earliest_release(FactContext(this_release, "A", releases)) == (
+        "First released 7 years before anything else in the collection"
     )
 
 
-def test_a_recording_a_year_older_than_the_next_is_not_clearly_the_oldest() -> None:
+def test_a_release_a_year_before_the_next_is_not_clearly_the_earliest() -> None:
     this_release = release(1, original_year=1962)
     releases = [this_release, release(2, original_year=1963), *filler(A_COLLECTION)]
 
-    assert oldest(FactContext(this_release, "A", releases)) is None
+    assert earliest_release(FactContext(this_release, "A", releases)) is None
 
 
-def test_a_reissue_is_dated_by_the_recording_and_not_by_the_pressing() -> None:
+def test_a_reissue_is_dated_by_its_first_release_and_not_by_the_pressing() -> None:
     this_release = release(1, year=2023, original_year=1956)
     releases = [
         this_release,
@@ -58,14 +58,14 @@ def test_a_reissue_is_dated_by_the_recording_and_not_by_the_pressing() -> None:
         *filler(A_COLLECTION),
     ]
 
-    assert oldest(FactContext(this_release, "A", releases)) is not None
+    assert earliest_release(FactContext(this_release, "A", releases)) is not None
 
 
-def test_an_undated_recording_elsewhere_may_be_older() -> None:
+def test_an_undated_release_elsewhere_may_be_older() -> None:
     this_release = release(1, original_year=1956)
     releases = [this_release, release(2, year=2015), *filler(A_COLLECTION)]
 
-    assert oldest(FactContext(this_release, "A", releases)) is None
+    assert earliest_release(FactContext(this_release, "A", releases)) is None
 
 
 A_COLLECTION = 24

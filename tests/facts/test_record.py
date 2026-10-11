@@ -4,7 +4,7 @@ from now_spinning.facts import FactContext
 from now_spinning.facts.record import (
     plant,
     plant_distance,
-    recorded_then_pressed,
+    released_then_pressed,
     same_plant,
     same_studio,
     studio,
@@ -15,21 +15,21 @@ from tests.facts.releases import release
 def test_a_reissue_names_both_years() -> None:
     this_release = release(year=2023, original_year=1956)
 
-    text = recorded_then_pressed(FactContext(this_release, "A"))
+    text = released_then_pressed(FactContext(this_release, "A"))
 
-    assert text == "Recorded in 1956, pressed in 2023"
+    assert text == "First released in 1956, pressed in 2023"
 
 
 def test_an_original_pressing_names_neither() -> None:
     this_release = release(year=1956, original_year=1956)
 
-    assert recorded_then_pressed(FactContext(this_release, "A")) is None
+    assert released_then_pressed(FactContext(this_release, "A")) is None
 
 
-def test_a_pressing_with_no_recording_year_names_neither() -> None:
+def test_a_pressing_with_no_first_release_year_names_neither() -> None:
     this_release = release(year=2023)
 
-    assert recorded_then_pressed(FactContext(this_release, "A")) is None
+    assert released_then_pressed(FactContext(this_release, "A")) is None
 
 
 def test_the_plant_that_pressed_the_copy_is_named() -> None:

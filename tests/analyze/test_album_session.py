@@ -9,7 +9,7 @@ import pytest
 
 from now_spinning import journal
 from now_spinning.analyze.identify_scheduler import PendingIdentify, ScheduleReason
-from now_spinning.analyze.playhead import NowPlaying, Playhead
+from now_spinning.analyze.playhead import NowPlaying, Playhead, PlayheadAsk
 from now_spinning.analyze.turntable import TurntableState
 from now_spinning.audio.source import AudioSource
 from now_spinning.collection.collection import Query, Reading, Readings
@@ -723,9 +723,11 @@ async def test_a_rest_in_the_next_track_is_not_the_quiet_that_ended_the_last(
     assert duration_cache.observed_ms(1, "A1") == 160_000
 
 
-async def test_a_local_advance_measures_the_track_without_the_gap_after_it(
+async def test_a_local_advance_measures_the_track_up_to_the_next_ones_start(
     tmp_path: Path,
 ) -> None:
+    # The advance anchors track Two where the music resumed, so One's span
+    # takes in the gap, as it does when an identification anchors Two.
     duration_cache = DurationCache(tmp_path / "durations.json")
     under_test = await unseeded_album_session(
         replace(IDENTIFICATION, play_offset_ms=12_000), duration_cache=duration_cache
@@ -736,14 +738,15 @@ async def test_a_local_advance_measures_the_track_without_the_gap_after_it(
     await gap_at(under_test, now=199.0)
     await resume_at(under_test, now=204.0)
 
-    assert duration_cache.observed_ms(1, "A1") == 199_000
+    assert duration_cache.observed_ms(1, "A1") == 204_000
 
 
-async def test_a_track_seeded_in_a_continued_gap_is_measured_to_that_gap(
+async def test_a_track_seeded_in_a_continued_gap_is_measured_across_that_gap(
     tmp_path: Path,
 ) -> None:
     # An arbitrating call outlives a second gap, which continues the hold, and
-    # anchors track One at -150 s: the second gap at 202 s is its end.
+    # anchors track One at -150 s: the music after the second gap, 206 s in, is
+    # where track Two starts.
     duration_cache = DurationCache(tmp_path / "durations.json")
     under_test = await unseeded_album_session(
         replace(IDENTIFICATION, play_offset_ms=199_000), duration_cache=duration_cache
@@ -759,7 +762,7 @@ async def test_a_track_seeded_in_a_continued_gap_is_measured_to_that_gap(
     await resume_at(under_test, now=56.0)
 
     assert tracked(under_test).track.title == "Two"
-    assert duration_cache.observed_ms(1, "A1") == 202_000
+    assert duration_cache.observed_ms(1, "A1") == 206_000
 
 
 async def test_run_out_blip_reverting_to_playing_emits_nothing() -> None:
@@ -1055,6 +1058,61 @@ async def test_a_seed_landing_in_the_quiet_keeps_its_anchor_and_is_measured(
         for entry in of_kind(path, "playhead.seeded")
     ]
     assert [entry.get("before_music_ms") for entry in seeded] == [3500]
+
+
+async def test_a_seed_confirming_an_advance_is_measured_against_the_quiet_crossed(
+    journal_file: Path,
+) -> None:
+    under_test = await unseeded_album_session(
+        replace(IDENTIFICATION, play_offset_ms=12_000)
+    )
+    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await poll_identify(under_test, 12.0)
+    await gap_at(under_test, now=199.0)
+    await resume_at(under_test, now=204.0, music_since=203.0)
+    under_test.identifier.identification = replace(
+        IDENTIFICATION, title="Two", play_offset_ms=15_000
+    )
+    under_test.collection.readings = (
+        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+    )
+    under_test.identify_scheduler.schedule(
+        204.0, PlayheadAsk.ADVANCED_WITHOUT_DURATION, delay=0.0
+    )
+
+    await poll_identify(under_test, 215.0)  # start at 200, 3 s before the attack
+
+    seeded = [
+        entry
+        for path in sorted(journal_file.parent.glob("*.jsonl"))
+        for entry in of_kind(path, "playhead.seeded")
+    ]
+    assert [entry.get("before_music_ms") for entry in seeded] == [None, 3000]
+
+
+async def test_a_seed_naming_another_track_is_not_measured_against_an_advance(
+    journal_file: Path,
+) -> None:
+    under_test = await unseeded_album_session(
+        replace(IDENTIFICATION, play_offset_ms=12_000)
+    )
+    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await poll_identify(under_test, 12.0)
+    await gap_at(under_test, now=199.0)
+    await resume_at(under_test, now=204.0, music_since=203.0)
+    under_test.identifier.identification = replace(
+        IDENTIFICATION, play_offset_ms=203_000
+    )
+    under_test.identify_scheduler.schedule(204.0, PlayheadAsk.VERIFY, delay=0.0)
+
+    await poll_identify(under_test, 215.0)  # One again, still from 12 s
+
+    seeded = [
+        entry
+        for path in sorted(journal_file.parent.glob("*.jsonl"))
+        for entry in of_kind(path, "playhead.seeded")
+    ]
+    assert [entry.get("before_quiet_ms") for entry in seeded] == [None, None]
 
 
 async def test_a_quiet_stretch_is_measured_only_against_its_own_playback(
@@ -1400,7 +1458,7 @@ async def test_a_run_out_blip_settles_the_gap_held_before_it(tmp_path: Path) -> 
     await gap_at(under_test, now=199.0)
     await resume_at(under_test, now=204.0)
 
-    assert duration_cache.observed_ms(1, "A1") == 199_000
+    assert duration_cache.observed_ms(1, "A1") == 204_000
 
 
 async def test_a_held_resume_keeps_the_offset_of_when_the_music_came_back() -> None:

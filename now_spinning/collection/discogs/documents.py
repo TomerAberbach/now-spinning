@@ -55,8 +55,8 @@ def _original_year(
     pressed: int | None,
 ) -> int | None:
     """A release Discogs groups under no master is the only version it lists,
-    so the pressing is the original. A master Discogs no longer serves leaves
-    the recording undated."""
+    so the pressing is the first release. A master Discogs no longer serves
+    leaves the first release undated."""
     if master_document is not None:
         return _year(master_document.get("year"))
     return pressed if master_id(release_document) is None else None

@@ -8,13 +8,13 @@ RECORDED_AT = "Recorded At"
 PLACED_ROLES = (PRESSED_BY, RECORDED_AT)
 
 
-def recorded_then_pressed(context: FactContext) -> str | None:
+def released_then_pressed(context: FactContext) -> str | None:
     release = context.release
     if release.original_year is None or release.year is None:
         return None
     if release.original_year == release.year:
         return None
-    return f"Recorded in {release.original_year}, pressed in {release.year}"
+    return f"First released in {release.original_year}, pressed in {release.year}"
 
 
 def plant_distance(context: FactContext) -> str | None:
@@ -43,10 +43,10 @@ def same_studio(context: FactContext) -> str | None:
 
 SHAPES = (
     FactShape(
-        "recorded_then_pressed",
+        "released_then_pressed",
         FactGroup.RECORD,
         rarity=0.51,
-        find=recorded_then_pressed,
+        find=released_then_pressed,
     ),
     FactShape("plant_distance", FactGroup.RECORD, rarity=0.8, find=plant_distance),
     FactShape("studio_distance", FactGroup.RECORD, rarity=0.95, find=studio_distance),
