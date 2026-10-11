@@ -1,0 +1,149 @@
+{
+  "events": [
+    {
+      "t": 30.0,
+      "event": "playback_started"
+    },
+    {
+      "t": 39.9,
+      "event": "track_started"
+    },
+    {
+      "t": 52.0,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Bloomdido"
+    },
+    {
+      "t": 246.2,
+      "event": "track_ended"
+    },
+    {
+      "t": 246.2,
+      "event": "track_started"
+    },
+    {
+      "t": 246.2,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "Melancholy Baby"
+    },
+    {
+      "t": 456.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 456.8,
+      "event": "track_started"
+    },
+    {
+      "t": 456.8,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Relaxing With Lee"
+    },
+    {
+      "t": 620.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 620.9,
+      "event": "track_started"
+    },
+    {
+      "t": 620.9,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Passport"
+    },
+    {
+      "t": 633.0,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Passport"
+    },
+    {
+      "t": 810.2,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 822.2,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1030.4,
+      "event": "playback_started"
+    },
+    {
+      "t": 1032.0,
+      "event": "track_started"
+    },
+    {
+      "t": 1044.1,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Leap Frog"
+    },
+    {
+      "t": 1183.2,
+      "event": "track_ended"
+    },
+    {
+      "t": 1183.2,
+      "event": "track_started"
+    },
+    {
+      "t": 1183.2,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "An Oscar For Treadwell"
+    },
+    {
+      "t": 1388.1,
+      "event": "track_ended"
+    },
+    {
+      "t": 1388.1,
+      "event": "track_started"
+    },
+    {
+      "t": 1388.1,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "Mohawk"
+    },
+    {
+      "t": 1604.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 1604.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1604.4,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Visa"
+    },
+    {
+      "t": 1616.5,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Visa"
+    },
+    {
+      "t": 1793.4,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1793.4,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 4,
+  "final_state": "idle"
+}
