@@ -54,16 +54,19 @@ def rank(
     seed: str = "",
     now: datetime | None = None,
     repeat_after: timedelta = timedelta(0),
+    zone: tzinfo | None = None,
 ) -> list[Suggestion]:
     """``seed`` orders the records nothing else separates. ``repeat_after``
-    holds back a record suggested more recently than that."""
+    holds back a record suggested more recently than that. ``zone`` is the
+    listener's, which hours and days are read in. None reads each moment by
+    the machine's rules for that moment, so a play either side of a
+    daylight-saving change keeps its own offset."""
     weights = _weights(releases)
-    hour_shares = _this_hour(releases, history, now)
+    hour_shares = _this_hour(releases, history, now, zone)
     just_played_tags: frozenset[str] = (
         _tags(just_played_release) if just_played_release is not None else frozenset()
     )
     stale_at = None if now is None else now - repeat_after
-    zone = None if now is None else now.tzinfo
     suggestions = [
         _suggestion(
             release, history, just_played_tags, weights, stale_at, hour_shares, zone
@@ -83,15 +86,19 @@ def _weights(releases: Sequence[Release]) -> dict[str, float]:
 
 
 def _this_hour(
-    releases: Sequence[Release], history: History, now: datetime | None
+    releases: Sequence[Release],
+    history: History,
+    now: datetime | None,
+    zone: tzinfo | None,
 ) -> dict[str, float]:
     if now is None:
         return {}
+    hour = now.astimezone(zone).hour
     tags_by_release_id = {release.discogs_id: _tags(release) for release in releases}
     counted: Counter[str] = Counter()
     plays = 0
     for release_id, at in history.each_play():
-        if not _near(at.astimezone(now.tzinfo).hour, now.hour):
+        if not _near(at.astimezone(zone).hour, hour):
             continue
         plays += 1
         counted.update(tags_by_release_id.get(release_id, frozenset()))
@@ -138,23 +145,17 @@ def _tags(release: Release) -> frozenset[str]:
 
 
 def _last_played(release: Release, history: History, zone: tzinfo | None) -> LastPlayed:
-    """``zone`` is the clock its day is read on, or None to keep each
-    moment's own."""
     seen_at = history.last_played(release.discogs_id)
     if seen_at is None:
         return _unwatched(release, history, zone)
-    return Seen(_in_zone(seen_at, zone))
+    return Seen(seen_at.astimezone(zone))
 
 
 def _unwatched(
     release: Release, history: History, zone: tzinfo | None
 ) -> Unseen | Undated:
     known_ats = [at for at in (history.began_at, release.added_at) if at]
-    return Unseen(_in_zone(max(known_ats), zone)) if known_ats else Undated()
-
-
-def _in_zone(at: datetime, zone: tzinfo | None) -> datetime:
-    return at if zone is None else at.astimezone(zone)
+    return Unseen(max(known_ats).astimezone(zone)) if known_ats else Undated()
 
 
 def _order(suggestion: Suggestion, seed: str) -> tuple[object, ...]:

@@ -156,9 +156,6 @@ class CollectionFactFinder(FactFinder):
                 began_at=history.began_at,
                 now=at,
                 side_started_at=side_started_at,
-                # The machine's zone, so a shape reading the clock reads the
-                # listener's.
-                zone=at.astimezone().tzinfo,
             ),
             told_facts=history.told_facts,
         )

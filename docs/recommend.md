@@ -65,11 +65,13 @@ before it left tied, and the first record wins.
 
 4. **What usually plays at this hour.** The hour is read on the listener's
    clock, as is the hour of every earlier play, so nine in the evening is nine
-   in the evening whatever the history files record. Every play in the history
-   within three hours of that hour, on any day, is counted by the tags of the
-   record played. A record scores the share of those plays its best tag has: if
-   two thirds of what plays around nine in the evening is Jazz, a Jazz record
-   scores two thirds. This decides little until the history has months in it.
+   in the evening whatever the history files record. Each play is read by the
+   offset in force when it played, so a play from before a daylight-saving
+   change keeps its hour. Every play in the history within three hours of that
+   hour, on any day, is counted by the tags of the record played. A record
+   scores the share of those plays its best tag has: if two thirds of what plays
+   around nine in the evening is Jazz, a Jazz record scores two thirds. This
+   decides little until the history has months in it.
 
 5. **Its rating, best first.** Ratings run 1 to 5. An unrated record counts as
    3.5, between a 3 and a 4, because about half a collection is unrated and
@@ -116,11 +118,12 @@ another collection cache, or another history directory.
 ## Appendix: in the code
 
 - `now_spinning/recommend.py`: `rank`, the pure ranking over releases and a
-  history. `Seen`, `Unseen` and `Undated` are the ways a record's last play is
-  known. Tag weights are inverse document frequency, `log(1 + total / count)`.
+  history, reading hours and days in `zone` or by the machine's rules. `Seen`,
+  `Unseen` and `Undated` are the ways a record's last play is known. Tag weights
+  are inverse document frequency, `log(1 + total / count)`.
 - `now_spinning/notify/recommender.py`: `HistoryRecommender` runs the ranking on
-  a thread, converts the instant to the listener's clock for the shuffle's day
-  and the hour, and journals the result with what decided it.
+  a thread, reads the shuffle's day on the listener's clock, and journals the
+  result with what decided it.
 - `now_spinning/notify/endings.py`: `EndingEnricher` attaches the suggestion to
   a settled `RecordEnded`, and swallows a recommender that raised.
 - `now_spinning/notify/history.py`: `HistorySink` writes the `suggestion` line

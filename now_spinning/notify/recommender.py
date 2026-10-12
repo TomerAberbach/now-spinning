@@ -60,18 +60,15 @@ class HistoryRecommender(Recommender):
     def _rank(
         self, just_played_release: Release | None, at: datetime, history: History
     ) -> recommend.Suggestion | None:
-        # The listener's clock. The day seeds the shuffle, so an evening of
-        # sides is answered the same way and tomorrow afresh, and the hour is
-        # compared with the hours the records played at. In UTC the day would
-        # turn mid-evening west of Greenwich, and a daylight-saving change
-        # would move every earlier play an hour.
-        local_at = at.astimezone()
+        # The day on the listener's clock seeds the shuffle, so an evening of
+        # sides is answered the same way and tomorrow afresh. In UTC the day
+        # would turn mid-evening west of Greenwich.
         suggestions = recommend.rank(
             self._collection.releases,
             history,
             just_played_release=just_played_release,
-            seed=local_at.date().isoformat(),
-            now=local_at,
+            seed=at.astimezone().date().isoformat(),
+            now=at,
             repeat_after=timedelta(days=self._config.min_repeat_interval_days),
         )
         return suggestions[0] if suggestions else None

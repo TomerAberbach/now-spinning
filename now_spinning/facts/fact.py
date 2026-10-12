@@ -38,10 +38,12 @@ class FactContext:
     """When the side that just played went on. None where ``now`` stands in for
     it."""
     zone: tzinfo | None = None
-    """None where a stored moment stands as stamped."""
+    """The listener's zone. None reads each moment by the machine's rules for that
+    moment, so a moment either side of a daylight-saving change keeps its own
+    offset."""
 
     def local(self, at: datetime) -> datetime:
-        return at if self.zone is None else at.astimezone(self.zone)
+        return at.astimezone(self.zone)
 
     def month(self, at: datetime) -> str:
         return f"{self.local(at):%B %Y}"

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo
 
 from now_spinning.collection.release import Release
 from now_spinning.facts import FactContext
@@ -143,6 +144,30 @@ def test_noon_is_the_listeners_and_not_the_one_the_history_stamps_with() -> None
     text = time_of_day(seen(release(1), "A", history, zone=WEST_OF_UTC))
 
     assert text == "4 of its 4 plays since February 2024 started after noon"
+
+
+def test_each_play_is_read_by_the_offset_in_force_when_it_played() -> None:
+    winter_mornings = tuple(
+        datetime(2026, 1, day, 16, 30, tzinfo=UTC) for day in range(5, 9)
+    )
+    history = watched(
+        began=datetime(2025, 12, 1, tzinfo=UTC), r1=ReleasePlays(at=winter_mornings)
+    )
+
+    text = time_of_day(
+        seen(
+            release(1),
+            "A",
+            history,
+            now=datetime(2026, 7, 1, 16, 30, tzinfo=UTC),
+            zone=NEW_YORK,
+        )
+    )
+
+    assert text == "4 of its 4 plays since November 2025 started before noon"
+
+
+NEW_YORK = ZoneInfo("America/New_York")
 
 
 def test_a_record_played_at_all_hours_says_nothing_about_the_clock() -> None:
@@ -292,7 +317,7 @@ def seen(
     *,
     now: datetime | None = None,
     side_started_at: datetime | None = None,
-    zone: tzinfo | None = None,
+    zone: tzinfo = UTC,
 ) -> FactContext:
     return FactContext(
         this_release,

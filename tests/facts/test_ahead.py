@@ -185,6 +185,7 @@ def watched(
         plays={1: ReleasePlays(at=every, sides=dict(sides), last_ended_at=every[-1])},
         began_at=BEGAN,
         now=now,
+        zone=UTC,
     )
 
 

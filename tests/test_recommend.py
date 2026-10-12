@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from now_spinning.collection.release import Release
 from now_spinning.history import History, ReleasePlays
@@ -16,6 +17,7 @@ def test_the_record_longest_unplayed_comes_first() -> None:
             r2="2026-02-01T20:00:00Z",
             r3="2026-04-01T20:00:00Z",
         ),
+        zone=UTC,
     )
 
     assert order(suggestions) == [2, 3, 1]
@@ -24,7 +26,7 @@ def test_the_record_longest_unplayed_comes_first() -> None:
 def test_a_record_the_history_never_saw_comes_before_one_it_did() -> None:
     releases = [release(1), release(2)]
 
-    suggestions = rank(releases, history(r1="2026-06-01T20:00:00Z"))
+    suggestions = rank(releases, history(r1="2026-06-01T20:00:00Z"), zone=UTC)
 
     assert order(suggestions) == [2, 1]
 
@@ -32,7 +34,7 @@ def test_a_record_the_history_never_saw_comes_before_one_it_did() -> None:
 def test_a_record_bought_after_a_play_is_not_the_longer_unplayed_one() -> None:
     releases = [release(1, added="2026-07-01T00:00:00+00:00"), release(2)]
 
-    suggestions = rank(releases, history(r2="2026-03-01T20:00:00Z"))
+    suggestions = rank(releases, history(r2="2026-03-01T20:00:00Z"), zone=UTC)
 
     assert order(suggestions) == [2, 1]
 
@@ -44,6 +46,7 @@ def test_the_record_just_played_is_not_suggested() -> None:
         [just_played_release, release(2)],
         history(),
         just_played_release=just_played_release,
+        zone=UTC,
     )
 
     assert order(suggestions) == [2]
@@ -56,6 +59,7 @@ def test_another_pressing_of_the_record_just_played_is_not_suggested() -> None:
         [just_played_release, release(2, master_id=7), release(3)],
         history(),
         just_played_release=just_played_release,
+        zone=UTC,
     )
 
     assert order(suggestions) == [3]
@@ -70,7 +74,9 @@ def test_a_rare_shared_style_beats_a_common_one() -> None:
         *[release(i, styles=("Pop Rock",)) for i in range(10, 20)],
     ]
 
-    suggestions = rank(releases, history(), just_played_release=playing_release)
+    suggestions = rank(
+        releases, history(), just_played_release=playing_release, zone=UTC
+    )
 
     assert order(suggestions)[0] == 3
 
@@ -83,7 +89,9 @@ def test_a_shared_genre_ranks_a_record_that_shares_no_style() -> None:
         release(3, genres=("Rock",)),
     ]
 
-    suggestions = rank(releases, history(), just_played_release=playing_release)
+    suggestions = rank(
+        releases, history(), just_played_release=playing_release, zone=UTC
+    )
 
     assert order(suggestions) == [2, 3]
 
@@ -100,6 +108,7 @@ def test_records_played_the_same_day_are_separated_by_what_just_played() -> None
         releases,
         history(r2="2026-03-01T14:00:00Z", r3="2026-03-01T17:30:00Z"),
         just_played_release=playing_release,
+        zone=UTC,
     )
 
     assert order(suggestions) == [3, 2]
@@ -117,6 +126,7 @@ def test_a_record_played_a_day_earlier_still_comes_first() -> None:
         releases,
         history(r2="2026-02-28T23:00:00Z", r3="2026-03-01T00:30:00Z"),
         just_played_release=playing_release,
+        zone=UTC,
     )
 
     assert order(suggestions) == [2, 3]
@@ -127,7 +137,10 @@ def test_what_the_record_shares_is_reported() -> None:
     other = release(2, genres=("Jazz",), styles=("Modal",))
 
     (suggestion,) = rank(
-        [playing_release, other], history(), just_played_release=playing_release
+        [playing_release, other],
+        history(),
+        just_played_release=playing_release,
+        zone=UTC,
     )
 
     assert suggestion.shared == ("Jazz", "Modal")
@@ -138,7 +151,9 @@ def test_a_record_sharing_nothing_is_still_suggested() -> None:
     playing_release = release(1, genres=("Jazz",))
     releases = [playing_release, release(2, genres=("Rock",))]
 
-    (suggestion,) = rank(releases, history(), just_played_release=playing_release)
+    (suggestion,) = rank(
+        releases, history(), just_played_release=playing_release, zone=UTC
+    )
 
     assert suggestion.shared == ()
     assert suggestion.affinity == 0
@@ -147,20 +162,20 @@ def test_a_record_sharing_nothing_is_still_suggested() -> None:
 def test_a_better_rated_record_wins_a_tie() -> None:
     releases = [release(1, rating=2), release(2, rating=5)]
 
-    assert order(rank(releases, history())) == [2, 1]
+    assert order(rank(releases, history(), zone=UTC)) == [2, 1]
 
 
 def test_an_unrated_record_beats_a_middling_one_and_loses_to_a_favourite() -> None:
     releases = [release(1, rating=2), release(2), release(3, rating=5)]
 
-    assert order(rank(releases, history())) == [3, 2, 1]
+    assert order(rank(releases, history(), zone=UTC)) == [3, 2, 1]
 
 
 def test_the_seed_decides_what_nothing_else_does() -> None:
     releases = [release(i) for i in range(1, 8)]
 
-    monday = order(rank(releases, history(), seed="2026-08-10"))
-    tuesday = order(rank(releases, history(), seed="2026-08-11"))
+    monday = order(rank(releases, history(), seed="2026-08-10", zone=UTC))
+    tuesday = order(rank(releases, history(), seed="2026-08-11", zone=UTC))
 
     assert monday != tuesday
     assert sorted(monday) == sorted(tuesday)
@@ -169,13 +184,13 @@ def test_the_seed_decides_what_nothing_else_does() -> None:
 def test_the_same_seed_answers_the_same_way_twice() -> None:
     releases = [release(i) for i in range(1, 8)]
 
-    assert order(rank(releases, history(), seed="x")) == order(
-        rank(releases, history(), seed="x")
+    assert order(rank(releases, history(), seed="x", zone=UTC)) == order(
+        rank(releases, history(), seed="x", zone=UTC)
     )
 
 
 def test_an_empty_collection_suggests_nothing() -> None:
-    assert rank([], history()) == []
+    assert rank([], history(), zone=UTC) == []
 
 
 def test_a_record_suggested_lately_waits_its_turn() -> None:
@@ -184,7 +199,7 @@ def test_a_record_suggested_lately_waits_its_turn() -> None:
         began_at=BEGAN, suggested=suggested_ats(r1="2026-08-06T21:00:00Z")
     )
 
-    suggestions = rank(releases, history, now=NOW, repeat_after=FORTNIGHT)
+    suggestions = rank(releases, history, now=NOW, repeat_after=FORTNIGHT, zone=UTC)
 
     assert order(suggestions) == [2, 1]
 
@@ -195,7 +210,9 @@ def test_a_record_suggested_long_ago_is_suggested_again() -> None:
         began_at=BEGAN, suggested=suggested_ats(r1="2026-06-01T21:00:00Z")
     )
 
-    suggestions = rank(releases, history, now=NOW, repeat_after=FORTNIGHT, seed="x")
+    suggestions = rank(
+        releases, history, now=NOW, repeat_after=FORTNIGHT, seed="x", zone=UTC
+    )
 
     assert not suggestions[0].held_back
 
@@ -207,7 +224,7 @@ def test_a_collection_suggested_end_to_end_still_answers() -> None:
         suggested=suggested_ats(r1="2026-08-06T21:00:00Z", r2="2026-08-07T21:00:00Z"),
     )
 
-    suggestions = rank(releases, history, now=NOW, repeat_after=FORTNIGHT)
+    suggestions = rank(releases, history, now=NOW, repeat_after=FORTNIGHT, zone=UTC)
 
     assert len(suggestions) == 2
     assert all(suggestion.held_back for suggestion in suggestions)
@@ -224,7 +241,7 @@ def test_nothing_is_held_back_without_a_window() -> None:
         began_at=BEGAN, suggested=suggested_ats(r1="2026-08-06T21:00:00Z")
     )
 
-    suggestions = rank(releases, history, now=NOW)
+    suggestions = rank(releases, history, now=NOW, zone=UTC)
 
     assert not any(suggestion.held_back for suggestion in suggestions)
 
@@ -247,7 +264,7 @@ def test_what_usually_plays_at_this_hour_breaks_a_tie() -> None:
         plays={3: at("2026-07-01T21:00:00Z", "2026-07-08T22:00:00Z")},
     )
 
-    suggestions = rank(releases, history, now=EVENING)
+    suggestions = rank(releases, history, now=EVENING, zone=UTC)
 
     assert order(suggestions) == [1, 2, 3]
     assert suggestions[0].fits_hour == 1.0
@@ -261,7 +278,7 @@ def test_a_morning_habit_says_nothing_about_the_evening() -> None:
     jazz, rock = release(1, genres=("Jazz",)), release(2, genres=("Rock",))
     history = History(began_at=BEGAN, plays={3: at("2026-07-01T08:00:00Z")})
 
-    suggestions = rank([jazz, rock], history, now=EVENING, seed="x")
+    suggestions = rank([jazz, rock], history, now=EVENING, seed="x", zone=UTC)
 
     assert all(suggestion.fits_hour == 0 for suggestion in suggestions)
 
@@ -273,17 +290,35 @@ def test_the_hour_wraps_around_midnight() -> None:
     releases = [release(1, genres=("Jazz",)), release(2, genres=("Jazz",))]
     history = History(began_at=BEGAN, plays={2: at("2026-07-01T23:30:00Z")})
 
-    suggestions = rank(releases, history, now=datetime(2026, 8, 9, 0, 30, tzinfo=UTC))
+    suggestions = rank(
+        releases, history, now=datetime(2026, 8, 9, 0, 30, tzinfo=UTC), zone=UTC
+    )
 
     assert suggestions[0].fits_hour == 1.0
 
 
-def test_the_hour_is_read_in_the_zone_the_caller_carries() -> None:
+def test_the_hour_is_read_in_the_listeners_zone() -> None:
     pacific = timezone(timedelta(hours=-8))
     history = History(began_at=BEGAN, plays={2: at("2026-07-02T05:00:00Z")})
     releases = [release(1, genres=("Jazz",)), release(2, genres=("Jazz",))]
 
-    suggestions = rank(releases, history, now=datetime(2026, 8, 8, 21, tzinfo=pacific))
+    suggestions = rank(
+        releases, history, now=datetime(2026, 8, 9, 5, tzinfo=UTC), zone=pacific
+    )
+
+    assert suggestions[0].fits_hour == 1.0
+
+
+def test_each_play_s_hour_is_read_by_the_offset_in_force_when_it_played() -> None:
+    history = History(began_at=BEGAN, plays={2: at("2026-01-15T04:00:00Z")})
+    releases = [release(1, genres=("Jazz",)), release(2, genres=("Jazz",))]
+
+    suggestions = rank(
+        releases,
+        history,
+        now=datetime(2026, 8, 9, 0, tzinfo=UTC),
+        zone=ZoneInfo("America/New_York"),
+    )
 
     assert suggestions[0].fits_hour == 1.0
 
@@ -295,7 +330,9 @@ def at(*moments: str) -> ReleasePlays:
 def test_nothing_fits_an_hour_without_a_moment_to_read() -> None:
     releases = [release(1), release(2)]
 
-    assert all(suggestion.fits_hour == 0 for suggestion in rank(releases, history()))
+    assert all(
+        suggestion.fits_hour == 0 for suggestion in rank(releases, history(), zone=UTC)
+    )
 
 
 def release(
