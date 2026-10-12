@@ -3,6 +3,9 @@
 </h1>
 
 <div align="center">
+  <a href="https://pypi.org/project/now-spinning">
+    <img src="https://badgen.net/pypi/v/now-spinning" alt="version" />
+  </a>
   <a href="https://github.com/TomerAberbach/now-spinning/actions/workflows/ci.yml">
     <img src="https://github.com/TomerAberbach/now-spinning/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" />
   </a>

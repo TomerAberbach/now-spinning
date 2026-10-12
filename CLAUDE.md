@@ -114,6 +114,7 @@ now-spinning
 │   └── screens/              # Edge-case screens no session produces
 │
 ├── scripts/
+│   ├── check                 # Every CI gate below, reporting each failure
 │   ├── format                # ruff + mdformat; the CI gate
 │   ├── lint                  # The CI gate
 │   ├── typecheck             # basedpyright strict; the CI gate
@@ -139,7 +140,9 @@ now-spinning
 │                             # collection, durations, webhook, eink, history, facts,
 │                             # recommend, journal, debugging. Code names go in each
 │                             # document's appendix, never inline
-├── .claude/skills/           # audit-journal, export-example and audit-recording
+├── .claude/
+│   ├── skills/               # audit-journal, export-example and audit-recording
+│   └── hooks/lint-format.sh  # Lints and formats each written file
 ├── glossary.md
 └── readme.md
 ```
@@ -150,6 +153,9 @@ Everything runs through `uv`:
 
 ```sh
 uv sync                                        # Runtime + dev deps
+
+# Everything CI runs. Run before handing work back
+scripts/check
 
 # The CI gates. CI runs these same scripts, so a local pass is the CI pass
 scripts/format [--check]                       # ruff + mdformat; takes --check alone

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run every CI gate, continuing past a failure so one run reports them all.
+# Usage: scripts/check
+set -uo pipefail
+
+cd "$(dirname "$0")/.."
+
+status=0
+for gate in "scripts/format --check" scripts/lint scripts/typecheck scripts/test; do
+  echo "==> $gate" >&2
+  $gate || status=1
+done
+
+exit $status
