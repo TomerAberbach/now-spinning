@@ -7,6 +7,7 @@ import pytest
 
 from now_spinning.analyze.audio_signal import AudioSignal, Classification, classify
 from now_spinning.analyze.turntable import (
+    IntoPlaying,
     SideExpectation,
     SignalTurntable,
     TurntableState,
@@ -387,6 +388,7 @@ def test_music_since_is_the_attack_not_the_confirmation() -> None:
     transition, at = _until_transition(rig, MUSIC, start=attack)
 
     assert rig.state is TurntableState.PLAYING
+    assert isinstance(transition, IntoPlaying)
     assert transition.music_since == pytest.approx(attack)
     assert at - attack >= TurntableConfig().min_playing_music_s
 
@@ -413,6 +415,7 @@ def test_music_resuming_after_a_faint_intro_began_with_the_intro() -> None:
     t = _played(rig, [FAINT_MUSIC] * 50, start=t)
     transition, _ = _until_transition(rig, MUSIC, start=t)
 
+    assert isinstance(transition, IntoPlaying)
     assert transition.music_since == pytest.approx(intro)
 
 
@@ -423,6 +426,7 @@ def test_a_quiet_block_between_a_faint_stretch_and_the_music_ends_the_intro() ->
 
     transition, _ = _until_transition(rig, MUSIC, start=t)
 
+    assert isinstance(transition, IntoPlaying)
     assert transition.music_since == pytest.approx(attack)
 
 
@@ -476,7 +480,7 @@ def test_only_a_transition_into_playing_carries_where_the_music_began() -> None:
 
     assert rig.state is TurntableState.IDLE
     assert [
-        (transition.to_state, transition.music_since is not None)
+        (transition.to_state, isinstance(transition, IntoPlaying))
         for transition in transitions
     ] == [
         (TurntableState.NEEDLE_DOWN, False),
@@ -516,7 +520,7 @@ def test_music_over_a_rejected_signal_is_debounced_once() -> None:
 
     transitions = drive_transitions(rig, [(LEAD_IN, 40.0, False), (MUSIC, 5.0, False)])
 
-    playing = [t for t in transitions if t.to_state is TurntableState.PLAYING]
+    playing = [t for t in transitions if isinstance(t, IntoPlaying)]
     assert len(playing) == 1
     assert playing[0].music_since == pytest.approx(40.0)
 
@@ -694,6 +698,7 @@ def test_music_after_no_signal_is_dated_on_the_time_base() -> None:
 
     transition, _ = _until_transition(rig, MUSIC, start=attack)
 
+    assert isinstance(transition, IntoPlaying)
     assert transition.music_since == pytest.approx(attack)
 
 

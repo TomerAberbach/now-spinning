@@ -10,7 +10,11 @@ import pytest
 from now_spinning import journal
 from now_spinning.analyze.identify_scheduler import PendingIdentify, ScheduleReason
 from now_spinning.analyze.playhead import NowPlaying, Playhead, PlayheadAsk
-from now_spinning.analyze.turntable import TurntableState
+from now_spinning.analyze.turntable import (
+    IntoPlaying,
+    TurntableState,
+    TurntableTransition,
+)
 from now_spinning.audio.source import AudioSource
 from now_spinning.collection.collection import Query, Reading, Readings
 from now_spinning.collection.durations import DurationCache
@@ -64,7 +68,7 @@ async def test_a_resume_after_the_needle_was_lifted_mid_track_is_verified() -> N
     await gap_at(under_test, now=40.0)
 
     under_test.turntable.emit(
-        TurntableState.SILENCE, TurntableState.PLAYING, at_the_floor=True
+        IntoPlaying(TurntableState.SILENCE, music_since=45.0, at_the_floor=True)
     )
     await under_test.album_session.step(45.0)
 
@@ -1730,7 +1734,12 @@ async def transition_at(
     now: float,
     music_since: float | None = None,
 ) -> None:
-    under_test.turntable.emit(before, after, music_since=music_since)
+    """A transition into playing given no ``music_since`` takes ``now``."""
+    under_test.turntable.emit(
+        IntoPlaying(before, music_since=now if music_since is None else music_since)
+        if after is TurntableState.PLAYING
+        else TurntableTransition(before, after)
+    )
     await under_test.album_session.step(now)
 
 

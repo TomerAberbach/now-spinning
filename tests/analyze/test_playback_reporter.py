@@ -5,7 +5,11 @@ import pytest
 
 from now_spinning.analyze.playback_reporter import PlaybackReporter
 from now_spinning.analyze.playhead import Playhead
-from now_spinning.analyze.turntable import TurntableState, TurntableTransition
+from now_spinning.analyze.turntable import (
+    IntoPlaying,
+    TurntableState,
+    TurntableTransition,
+)
 from now_spinning.clock import utc_now
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track
@@ -139,7 +143,7 @@ async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> No
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
     await playback_reporter.report(
-        TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.PLAYING), 0.0
+        IntoPlaying(TurntableState.NEEDLE_DOWN, music_since=0.0), 0.0
     )
     stamped = playback_reporter.stamp(
         TurntableTransition(TurntableState.PLAYING, TurntableState.IDLE),
@@ -229,7 +233,7 @@ async def test_a_held_resume_reports_the_offset_as_of_when_the_music_came_back()
     playback_reporter, sink = await reporting_from(FIRST_TRACK)
     resumed_at = 100.0
     stamped = playback_reporter.stamp(
-        TurntableTransition(TurntableState.SILENCE, TurntableState.PLAYING), resumed_at
+        IntoPlaying(TurntableState.SILENCE, music_since=resumed_at), resumed_at
     )
 
     await playback_reporter.emit(stamped)
@@ -256,7 +260,7 @@ async def reporting_from(
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
     await playback_reporter.report(
-        TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.PLAYING), 0.0
+        IntoPlaying(TurntableState.NEEDLE_DOWN, music_since=0.0), 0.0
     )
     sink.sent.clear()
     sink.received.clear()
@@ -300,7 +304,7 @@ async def test_an_ending_says_whether_the_record_was_settled() -> None:
         TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
     )
     await playback_reporter.report(
-        TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.PLAYING), 0.0
+        IntoPlaying(TurntableState.NEEDLE_DOWN, music_since=0.0), 0.0
     )
 
     await playback_reporter.report(

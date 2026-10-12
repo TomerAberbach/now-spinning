@@ -5,7 +5,7 @@ import math
 from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, StrEnum, auto
 
 from .. import journal
@@ -32,14 +32,27 @@ class SideExpectation:
 
 @dataclass(frozen=True)
 class TurntableTransition:
+    """A transition into playing is an ``IntoPlaying``."""
+
     from_state: TurntableState
     to_state: TurntableState
-    music_since: float | None = None
-    """On the time base and set only into playing: where the run of music that confirmed
-    it began, a debounce before the transition."""
     at_the_floor: bool = False
     """Set only out of silence: the quiet reached the noise floor for a while, so
     the needle was lifted rather than resting in a groove."""
+
+    def __post_init__(self) -> None:
+        if self.to_state is TurntableState.PLAYING and not isinstance(
+            self, IntoPlaying
+        ):
+            raise ValueError("a transition into playing must be an IntoPlaying")
+
+
+@dataclass(frozen=True, kw_only=True)
+class IntoPlaying(TurntableTransition):
+    to_state: TurntableState = field(default=TurntableState.PLAYING, init=False)
+    music_since: float
+    """On the time base: where the run of music that confirmed the transition began,
+    a debounce before it."""
 
 
 class Turntable(ABC):
@@ -192,7 +205,7 @@ class SignalTurntable(Turntable):
         if self._rejected is _Rejected.MUSIC:
             return None
         if self._rejected is _Rejected.SIGNAL:
-            if self._music_clock.update(classification, now):
+            if self._music_clock.update(classification, now) is not None:
                 return self._to(
                     in_state,
                     TurntableState.NEEDLE_DOWN,
@@ -216,9 +229,10 @@ class SignalTurntable(Turntable):
         self, in_state: _InState, classification: Classification, now: float
     ) -> _Concluded | None:
         turntable_config = self._turntable_config
-        if self._music_clock.update(classification, now):
-            return self._to(
-                in_state, TurntableState.PLAYING, now, TransitionRule.SUSTAINED_MUSIC
+        onset_at = self._music_clock.update(classification, now)
+        if onset_at is not None:
+            return self._into_playing(
+                in_state, onset_at, now, TransitionRule.SUSTAINED_MUSIC
             )
         if not classification.quiet:
             in_state.quiet_timer.reset()
@@ -333,9 +347,10 @@ class SignalTurntable(Turntable):
         turntable_config = self._turntable_config
         in_state.audible_clock.update(classification, now)
         in_state.measure_time_at_the_floor(classification, now)
-        if self._music_clock.update(classification, now):
-            return self._to(
-                in_state, TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED
+        onset_at = self._music_clock.update(classification, now)
+        if onset_at is not None:
+            return self._into_playing(
+                in_state, onset_at, now, TransitionRule.MUSIC_RESUMED
             )
         if classification.music:
             # A loud block short of the music debounce is left out of the
@@ -387,9 +402,10 @@ class SignalTurntable(Turntable):
     def _step_run_out(
         self, in_state: _InState, classification: Classification, now: float
     ) -> _Concluded | None:
-        if self._music_clock.update(classification, now):
-            return self._to(
-                in_state, TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED
+        onset_at = self._music_clock.update(classification, now)
+        if onset_at is not None:
+            return self._into_playing(
+                in_state, onset_at, now, TransitionRule.MUSIC_RESUMED
             )
         in_state.gap_meter.count(classification.off_the_floor)
         off_the_floor = in_state.gap_meter.window_closed(
@@ -435,15 +451,45 @@ class SignalTurntable(Turntable):
     ) -> _Concluded:
         """``rejected`` is what idle is refusing from here on, and only a
         transition into idle reads it."""
-        # Built before the music clock forgets the music onset.
-        transition = TurntableTransition(
-            from_state=self.state,
-            to_state=to_state,
-            music_since=self._signal_time.on_time_base(self._music_since(in_state))
-            if to_state is TurntableState.PLAYING
-            else None,
-            at_the_floor=in_state.at_the_floor,
+        return self._enter(
+            TurntableTransition(
+                from_state=self.state,
+                to_state=to_state,
+                at_the_floor=in_state.at_the_floor,
+            ),
+            now,
+            rule,
+            rejected=rejected,
         )
+
+    def _into_playing(
+        self,
+        in_state: _InState,
+        onset_at: float,
+        now: float,
+        rule: TransitionRule,
+    ) -> _Concluded:
+        return self._enter(
+            IntoPlaying(
+                from_state=self.state,
+                music_since=self._signal_time.on_time_base(
+                    self._music_since(in_state, onset_at)
+                ),
+                at_the_floor=in_state.at_the_floor,
+            ),
+            now,
+            rule,
+        )
+
+    def _enter(
+        self,
+        transition: TurntableTransition,
+        now: float,
+        rule: TransitionRule,
+        *,
+        rejected: _Rejected | None = None,
+    ) -> _Concluded:
+        to_state = transition.to_state
         self.state = to_state
         self._in_state = _InState(now, self._turntable_config)
         if to_state is TurntableState.IDLE:
@@ -457,17 +503,12 @@ class SignalTurntable(Turntable):
             self._music_clock.forget_debounce()
         return _Concluded(transition, rule)
 
-    def _music_since(self, in_state: _InState) -> float | None:
+    def _music_since(self, in_state: _InState, onset_at: float) -> float:
         """Music resuming out of silence began with the faint intro before it,
         where one ran unbroken into the music, and no further back than an
         intro runs."""
-        onset_at = self._music_clock.onset_at
         audible_since = in_state.audible_clock.since
-        if (
-            self.state is not TurntableState.SILENCE
-            or onset_at is None
-            or audible_since is None
-        ):
+        if self.state is not TurntableState.SILENCE or audible_since is None:
             return onset_at
         return max(audible_since, onset_at - _MAX_FAINT_INTRO_S)
 
@@ -519,10 +560,8 @@ class _SignalTime:
             self._no_signal_since = now
         return now - self._no_signal_since < _MAX_NO_SIGNAL_S
 
-    def on_time_base(self, signal_t: float | None) -> float | None:
+    def on_time_base(self, signal_t: float) -> float:
         """For a moment that had signal, so it falls between runs with none."""
-        if signal_t is None:
-            return None
         index = bisect.bisect_right(self._cuts, signal_t, key=lambda cut: cut[0])
         return signal_t + self._cuts[index - 1][1]
 
@@ -591,12 +630,12 @@ class _MusicClock:
         self._since: float | None = None
         self._last_at: float | None = None
 
-    def update(self, classification: Classification, now: float) -> bool:
-        """True once music has held ``min_playing_music_s``, dips shorter than
-        ``max_music_dropout_s`` allowed."""
+    def update(self, classification: Classification, now: float) -> float | None:
+        """Where the music began, once it has held ``min_playing_music_s``,
+        dips shorter than ``max_music_dropout_s`` allowed. None before."""
         if classification.quiet:
             self.reset()
-            return False
+            return None
         stale = (
             self._last_at is not None
             and now - self._last_at > self._turntable_config.max_music_dropout_s
@@ -604,11 +643,14 @@ class _MusicClock:
         if not classification.music:
             if stale:
                 self.reset()
-            return False
-        if self._since is None or stale:
-            self._since = now
+            return None
+        since = self._since
+        if since is None or stale:
+            since = self._since = now
         self._last_at = now
-        return now - self._since >= self._turntable_config.min_playing_music_s
+        if now - since < self._turntable_config.min_playing_music_s:
+            return None
+        return since
 
     def reset(self) -> None:
         self.forget_debounce()
@@ -618,10 +660,6 @@ class _MusicClock:
         """Discards the music being debounced and keeps when music was last
         heard, which no state change makes untrue."""
         self._since = None
-
-    @property
-    def onset_at(self) -> float | None:
-        return self._since
 
     def mark_music(self, now: float) -> None:
         self._last_at = now

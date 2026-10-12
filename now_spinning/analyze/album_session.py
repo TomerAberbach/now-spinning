@@ -34,6 +34,7 @@ from .playhead import (
     SilenceWindow,
 )
 from .turntable import (
+    IntoPlaying,
     SideExpectation,
     Turntable,
     TurntableState,
@@ -150,7 +151,7 @@ class AlbumSession:
             return
 
         if (
-            to_state is TurntableState.PLAYING
+            isinstance(transition, IntoPlaying)
             and transition.from_state is TurntableState.SILENCE
         ):
             await self._resume_from_gap(transition, now)
@@ -171,17 +172,16 @@ class AlbumSession:
         self, transition: TurntableTransition, now: float
     ) -> _Music | None:
         """None for a transition to anything but playing."""
-        if transition.to_state is not TurntableState.PLAYING:
+        if not isinstance(transition, IntoPlaying):
             return None
-        music_since = _music_since(transition)
-        return _Music(since=music_since, led_in=self._led_in(transition, music_since))
+        return _Music(since=transition.music_since, led_in=self._led_in(transition))
 
-    def _led_in(self, transition: TurntableTransition, music_since: float) -> bool:
+    def _led_in(self, transition: IntoPlaying) -> bool:
         if transition.from_state is not TurntableState.NEEDLE_DOWN:
             return True
         return (
             self._playback is not None
-            and music_since - self._playback.needle_down_at >= _MIN_LEAD_IN_S
+            and transition.music_since - self._playback.needle_down_at >= _MIN_LEAD_IN_S
         )
 
     def _hold_gap(self, transition: TurntableTransition, now: float) -> None:
@@ -198,7 +198,7 @@ class AlbumSession:
 
     async def _leave_run_out(self, transition: TurntableTransition, now: float) -> bool:
         """True where the move reverted the run-out, so it means nothing else."""
-        if transition.to_state is not TurntableState.PLAYING:
+        if not isinstance(transition, IntoPlaying):
             held = self._run_out_hold.settle()
             if held is not None:
                 await self._confirm_run_out(held)
@@ -217,12 +217,10 @@ class AlbumSession:
                 pass
         return False
 
-    async def _resume_from_gap(
-        self, transition: TurntableTransition, now: float
-    ) -> None:
+    async def _resume_from_gap(self, transition: IntoPlaying, now: float) -> None:
         holding = self._gap_hold.holding
         interrupted_identify = self._gap_hold.take_interrupted()
-        quiet = self._quiet_before(transition)
+        quiet = self._quiet_before(transition.music_since)
         if self._playhead.settle_readings():
             # Given up on telling the readings apart: the likeliest stands,
             # and the sinks were told it was one of several. Reported before
@@ -231,7 +229,7 @@ class AlbumSession:
             await self._playback_reporter.report_now_playing(now, corrects=True)
         resume_verdict = self._playhead.resume(
             now=now,
-            music_since=_music_since(transition),
+            music_since=transition.music_since,
             needle_lifted=transition.at_the_floor,
         )
         self._record_boundary_quiet(quiet, resume_verdict)
@@ -255,12 +253,10 @@ class AlbumSession:
                 self._identify_scheduler.schedule_if_idle(now, resume_verdict.ask)
         await self._playback_reporter.report(transition, now)
 
-    def _quiet_before(self, transition: TurntableTransition) -> SilenceWindow | None:
+    def _quiet_before(self, music_since: float) -> SilenceWindow | None:
         if self._left_playing_at is None:
             return None
-        return SilenceWindow(
-            since=self._left_playing_at, until=_music_since(transition)
-        )
+        return SilenceWindow(since=self._left_playing_at, until=music_since)
 
     def _record_boundary_quiet(
         self, quiet: SilenceWindow | None, resume_verdict: ResumeVerdict
@@ -678,10 +674,3 @@ def _redropped(transition: TurntableTransition) -> bool:
         transition.from_state is TurntableState.STOPPED
         and transition.to_state is TurntableState.NEEDLE_DOWN
     )
-
-
-def _music_since(transition: TurntableTransition) -> float:
-    """Where the music that took the turntable into playing began."""
-    music_since = transition.music_since
-    assert music_since is not None
-    return music_since
