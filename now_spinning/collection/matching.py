@@ -111,9 +111,7 @@ def _best(
                     release=release,
                     track=track,
                     similarity=similarity,
-                    artist_similarity=_credit_similarity(
-                        artist_q, release, track, release_sim
-                    ),
+                    artist_similarity=_credit_similarity(artist_q, track, release_sim),
                     title_form=search.form,
                     medley_part=search.medley_part(track_title, similarity),
                     matched_whole=search.matches_whole(track_title),
@@ -156,14 +154,12 @@ def _found(
     return best
 
 
-def _credit_similarity(
-    artist_q: str, release: Release, track: Track, release_sim: float
-) -> float:
+def _credit_similarity(artist_q: str, track: Track, release_sim: float) -> float:
     """The better of the track's own credit and the release's, since the
     identifier may name either."""
     if not track.artists:
         return release_sim
-    credited = artist_similarity(artist_q, normalize(release.credit(track)))
+    credited = artist_similarity(artist_q, normalize(", ".join(track.artists)))
     return max(credited, release_sim)
 
 
