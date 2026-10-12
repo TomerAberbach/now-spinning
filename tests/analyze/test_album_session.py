@@ -1,7 +1,7 @@
-import json
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -291,10 +291,7 @@ async def test_identify_attempts_back_off_and_send_longer_samples() -> None:
     await _already_playing(under_test)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
-    attempted: list[float] = []
-    while (scheduled := under_test.identify_scheduler.pending_identify) is not None:
-        attempted.append(scheduled.due)
-        await poll_identify(under_test, attempted[-1])
+    attempted = await _poll_every_due(under_test)
 
     assert attempted == [12.0, 30.0, 54.0, 84.0, 120.0, 162.0]
     assert source.requested == [12.0] + [20.0] * 5
@@ -325,16 +322,24 @@ async def test_attempt_spacing_stops_growing_at_the_cap() -> None:
     await _already_playing(under_test)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
-    gaps: list[float] = []
-    while (scheduled := under_test.identify_scheduler.pending_identify) is not None:
-        due = scheduled.due
-        await poll_identify(under_test, due)
-        next_pending_identify = under_test.identify_scheduler.pending_identify
-        if next_pending_identify is not None:
-            gaps.append(next_pending_identify.due - due)
+    attempted = await _poll_every_due(under_test)
+    gaps = [later - earlier for earlier, later in pairwise(attempted)]
 
     assert max(gaps) == 45.0
     assert gaps[-1] == 45.0
+
+
+async def _poll_every_due(under_test: AlbumSessionUnderTest) -> list[float]:
+    """When each attempt came due, polling until the scheduler gives up."""
+    attempted: list[float] = []
+    for _ in range(under_test.config.identify.max_attempts):
+        scheduled = under_test.identify_scheduler.pending_identify
+        if scheduled is None:
+            break
+        attempted.append(scheduled.due)
+        await poll_identify(under_test, scheduled.due)
+    assert under_test.identify_scheduler.pending_identify is None
+    return attempted
 
 
 async def test_resume_defers_an_identification_that_came_due_during_the_gap() -> None:
@@ -385,11 +390,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     under_test.identify_scheduler.interrupt(ScheduleReason.GAP)
 
     journal.close()
-    failures = [
-        json.loads(line)
-        for line in journal_file.read_text().splitlines()
-        if json.loads(line)["kind"] == "work.failed"
-    ]
+    failures = of_kind(journal_file, "work.failed")
     assert [f["work"] for f in failures] == ["identify"]
 
 
@@ -934,6 +935,17 @@ async def test_a_refusal_waits_out_what_the_service_asked_for() -> None:
     await poll_identify(under_test, 12.0)
 
     assert pending_identify(under_test).due == 72.0
+
+
+async def test_polls_inside_a_cool_off_ask_nothing() -> None:
+    under_test, identifier = await refused_album_session(60.0)
+    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await poll_identify(under_test, 12.0)
+
+    await poll_identify(under_test, 13.0)
+    await poll_identify(under_test, 71.0)
+
+    assert identifier.calls == 1
 
 
 async def test_identification_resumes_once_the_service_answers_again() -> None:

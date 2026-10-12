@@ -22,7 +22,7 @@ from .durations import DurationCache
 from .matching import Reading, find
 from .release import Release, TrackRef
 from .source import AsPublished, ReleaseSource
-from .works import WorkLearning
+from .works import WorkCache, WorkLearning
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -97,12 +97,7 @@ class LiveCollection(Collection):
         return view
 
     def _overlaid(self) -> tuple[Release, ...]:
-        # Observed durations first, so what was measured on this pressing
-        # outranks anything learned about it.
-        overlaid = self._duration_cache.overlay(self._published)
-        if self._works is not None:
-            overlaid = self._works.overlay(overlaid)
-        return tuple(overlaid)
+        return overlaid(self._published, self._duration_cache, self._works)
 
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
@@ -263,3 +258,16 @@ class LiveCollection(Collection):
 _RETRY_AFTER_FAILURE_S = 900.0
 """A brief network outage is the common failure and clears in minutes, so a failed pass
 retries well inside the TTL."""
+
+
+def overlaid(
+    published: Sequence[Release],
+    duration_cache: DurationCache,
+    works: WorkCache | WorkLearning | None,
+) -> tuple[Release, ...]:
+    """The releases as matching ranks them. Observed durations go first, so what
+    was measured on this pressing outranks anything learned about it."""
+    releases = duration_cache.overlay(published)
+    if works is not None:
+        releases = works.overlay(releases)
+    return tuple(releases)

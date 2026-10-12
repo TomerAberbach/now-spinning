@@ -7,10 +7,8 @@ from now_spinning.config import (
     AudioConfig,
     Config,
     DiscogsConfig,
-    EinkConfig,
     HistoryConfig,
     IdentifyConfig,
-    JournalConfig,
     RecommendConfig,
     TurntableConfig,
     WebhookConfig,
@@ -19,18 +17,21 @@ from now_spinning.config import (
 
 
 def test_defaults_are_valid() -> None:
-    TurntableConfig()
-    IdentifyConfig()
-    AudioConfig()
-    WebhookConfig()
-    EinkConfig()
-    JournalConfig()
+    Config()
 
 
-def test_optional_features_default_off() -> None:
-    assert not WebhookConfig().enabled
-    assert not EinkConfig().enabled
-    assert not JournalConfig().enabled
+def _optional_features() -> list[str]:
+    config = Config()
+    return [
+        name
+        for name in Config.model_fields
+        if hasattr(getattr(config, name), "enabled")
+    ]
+
+
+@pytest.mark.parametrize("section", _optional_features())
+def test_optional_features_default_off(section: str) -> None:
+    assert getattr(Config(), section).enabled is False
 
 
 def test_an_enabled_webhook_must_say_where_to_post() -> None:

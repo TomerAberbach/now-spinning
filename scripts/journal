@@ -20,6 +20,7 @@ dir="$pi_journals"
 args=()
 target=""
 save=""
+list=0
 
 while (($#)); do
   case "$1" in
@@ -28,8 +29,8 @@ while (($#)); do
       shift 2
       ;;
     --list)
-      # shellcheck disable=SC2029  # the directory is ours, expanded there
-      exec ssh "$host" "ls -lt $dir"
+      list=1
+      shift
       ;;
     --save)
       save="$2"
@@ -50,6 +51,11 @@ while (($#)); do
   esac
 done
 
+if ((list)); then
+  # shellcheck disable=SC2029  # the directory is ours, expanded there
+  exec ssh "$host" "ls -lt $dir"
+fi
+
 if [[ -f $target ]]; then
   exec uv run python scripts/read_journal.py "$target" "${args[@]+"${args[@]}"}"
 fi
@@ -66,7 +72,11 @@ fi
 
 if [[ -z $target ]]; then
   # shellcheck disable=SC2029
-  target="$(ssh "$host" "ls -t $dir/*.jsonl | head -1")"
+  target="$(ssh "$host" "ls -t $dir/*.jsonl 2>/dev/null | head -1")"
+  if [[ -z $target ]]; then
+    echo "No journals in $dir on $host." >&2
+    exit 1
+  fi
   echo "journal: $(basename "$target")" >&2
 else
   case "$target" in

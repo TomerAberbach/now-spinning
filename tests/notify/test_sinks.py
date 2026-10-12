@@ -1,5 +1,4 @@
 import asyncio
-import json
 from collections.abc import Coroutine
 from datetime import UTC, datetime
 from pathlib import Path
@@ -84,11 +83,9 @@ async def test_the_journal_says_which_identification_replaced_a_conclusion(
     await dispatcher.dispatch(_identified(corrects=True))
 
     journal.close()
-    written = [json.loads(line) for line in journal_file.read_text().splitlines()]
     assert [
         entry.get("corrects")
-        for entry in written
-        if entry["kind"] == "event.track_identified"
+        for entry in of_kind(journal_file, "event.track_identified")
     ] == [False, True]
 
 
@@ -148,15 +145,13 @@ async def test_the_journal_says_what_a_playback_ending_carried(
     )
 
     journal.close()
-    written = [json.loads(line) for line in journal_file.read_text().splitlines()]
     assert [
         (
             entry["record_ended"],
             entry.get("suggestion_release_id"),
             entry.get("fact_shape"),
         )
-        for entry in written
-        if entry["kind"] == "event.playback_ended"
+        for entry in of_kind(journal_file, "event.playback_ended")
     ] == [(False, None, None), (True, 2, "long_side_ahead")]
 
 

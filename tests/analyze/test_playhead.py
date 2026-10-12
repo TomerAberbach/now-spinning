@@ -1,4 +1,3 @@
-import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +16,7 @@ from now_spinning.analyze.playhead import (
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
+from now_spinning.journal.reader import of_kind
 
 
 def test_not_at_end_of_side_on_an_earlier_track() -> None:
@@ -232,11 +232,7 @@ def test_the_seed_is_journaled_on_the_time_base(tmp_path: Path) -> None:
     )
 
     journal.close()
-    (seeded,) = [
-        json.loads(line)
-        for line in path.read_text().splitlines()
-        if json.loads(line)["kind"] == "playhead.seeded"
-    ]
+    (seeded,) = of_kind(path, "playhead.seeded")
     assert seeded["started_t"] == 23.0
 
 

@@ -276,13 +276,9 @@ def album_session(
     identifier: FakeIdentifier | None = None,
     audio_source: AudioSource | None = None,
     duration_cache: DurationCache | None = None,
-    event_dispatcher: EventDispatcher | None = None,
-    sink: FakeSink | None = None,
     wall_clock: Callable[[], datetime] | None = None,
 ) -> AlbumSessionUnderTest:
-    if event_dispatcher is None:
-        event_dispatcher, sink = dispatcher_with_sink()
-    assert sink is not None
+    event_dispatcher, sink = dispatcher_with_sink()
     config = Config()
     collection = collection or FakeCollection(reading, duration_cache)
     identifier = identifier or FakeIdentifier(identification)

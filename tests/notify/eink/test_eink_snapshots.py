@@ -28,17 +28,11 @@ from now_spinning.notify.eink.screen import (
 from now_spinning.notify.sinks import EventSink
 from now_spinning.playback import PlaybackEvent, TrackIdentified
 from tests import goldens
-from tests.paths import EXAMPLES as _EXAMPLES_DIR
-
-EXAMPLES = sorted(p.parent for p in _EXAMPLES_DIR.glob("*/data.jsonl"))
+from tests.paths import EXAMPLE_DIRS
 
 
-@pytest.mark.parametrize(
-    "example", EXAMPLES or [None], ids=[e.name for e in EXAMPLES] or ["no-examples"]
-)
-async def test_transition_snapshots(example: Path | None) -> None:
-    if example is None:
-        pytest.skip("no examples recorded yet")
+@pytest.mark.parametrize("example", EXAMPLE_DIRS, ids=[e.name for e in EXAMPLE_DIRS])
+async def test_transition_snapshots(example: Path) -> None:
     captured = await _capture(load_example(example / "data.jsonl"))
 
     stale = goldens.compare(example / "eink", _screens(captured))

@@ -199,8 +199,7 @@ async def test_a_delivery_that_raises_costs_one_event_and_not_the_ones_after(
 
     assert posted == ["playback_ended"]
     journal.close()
-    kinds = [json.loads(line)["kind"] for line in journal_file.read_text().splitlines()]
-    assert "webhook.failed" in kinds
+    assert of_kind(journal_file, "webhook.failed")
 
 
 async def test_a_payload_the_receiver_refuses_is_posted_once(

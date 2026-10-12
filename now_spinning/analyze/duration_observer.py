@@ -29,7 +29,7 @@ class DurationObserver:
             self._span = None
             return
         self._span = _TrackSpan(
-            track_ref=now_playing.release.ref(now_playing.track),
+            track_ref=now_playing.track_ref,
             position=now_playing.track.position,
             started_at=at_the_music(now_playing.started_at, music_since),
             music_since=music_since,

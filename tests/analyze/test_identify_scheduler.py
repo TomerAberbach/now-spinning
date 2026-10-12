@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -30,6 +29,7 @@ from now_spinning.identify.identification import (
     Unreachable,
     Unrecognized,
 )
+from now_spinning.journal.reader import of_kind
 from tests.fakes import clip_of
 
 
@@ -284,8 +284,4 @@ async def settle(scheduler: IdentifyScheduler) -> None:
 
 def _failures(journal_file: Path) -> list[str]:
     journal.close()
-    return [
-        json.loads(line)["work"]
-        for line in journal_file.read_text().splitlines()
-        if json.loads(line)["kind"] == "work.failed"
-    ]
+    return [entry["work"] for entry in of_kind(journal_file, "work.failed")]

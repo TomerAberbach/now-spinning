@@ -70,6 +70,8 @@ def _rates(releases: list[Release], history: History) -> None:
             for fact in ranked_facts:
                 fired_counts[fact.shape] += 1
     print(f"{endings} side endings across {len(releases)} records")
+    if not endings:
+        return
     print(f"{covered} of them have something to say ({covered / endings:.0%})\n")
     width = max(len(shape.id) for shape in CATALOG)
     for shape in CATALOG:

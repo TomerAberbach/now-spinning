@@ -97,6 +97,9 @@ reportUnusedFunction = "none"
 # Auto mode saves marking every one of them.
 asyncio_mode = "auto"
 testpaths = ["tests"]
+# An empty parametrize, such as the examples glob finding nothing, fails instead
+# of skipping.
+empty_parameter_set_mark = "fail_at_collect"
 
 [tool.ruff]
 line-length = 88

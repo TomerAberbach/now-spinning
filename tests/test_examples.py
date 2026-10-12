@@ -9,19 +9,13 @@ from now_spinning.example import Example, TrackStart, TruthIdentification
 from now_spinning.example import load as load_example
 from now_spinning.example.replay import Clock, Scripted, TruthIdentifier, simulate
 from now_spinning.identify.identification import Recognized, Unrecognized
-from tests.paths import EXAMPLES as _EXAMPLES_DIR
-
-EXAMPLES = sorted(path.parent for path in _EXAMPLES_DIR.glob("*/data.jsonl"))
+from tests.paths import EXAMPLE_DIRS, EXAMPLES
 
 
 @pytest.mark.parametrize(
-    "example_dir",
-    EXAMPLES or [None],
-    ids=[example_dir.name for example_dir in EXAMPLES] or ["no-examples"],
+    "example_dir", EXAMPLE_DIRS, ids=[example_dir.name for example_dir in EXAMPLE_DIRS]
 )
-async def test_example_reproduces_expected_output(example_dir: Path | None) -> None:
-    if example_dir is None:
-        pytest.skip("no examples recorded yet")
+async def test_example_reproduces_expected_output(example_dir: Path) -> None:
     expected = json.loads((example_dir / "expected.json").read_text())
 
     result = await simulate(load_example(example_dir / "data.jsonl"))
@@ -148,10 +142,7 @@ def _boundary(result: dict[str, Any]) -> list[tuple[str, str | None]]:
 
 
 async def test_scripted_identify_failures_are_survived_by_retries() -> None:
-    example_dir = _EXAMPLES_DIR / "marbled"
-    if not example_dir.exists():
-        pytest.skip("marbled example not recorded")
-    loaded_example = load_example(example_dir / "data.jsonl")
+    loaded_example = load_example(EXAMPLES / "marbled" / "data.jsonl")
 
     result = await simulate(
         loaded_example, scripted=Scripted(no_match={1, 2}, confidences={3: 42})

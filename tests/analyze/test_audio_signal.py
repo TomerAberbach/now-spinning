@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -18,6 +17,7 @@ from now_spinning.audio import Pcm
 from now_spinning.audio.levels import LOWEST_LEVEL_DBFS
 from now_spinning.audio.source import AudioSource
 from now_spinning.config import Config, TurntableConfig
+from now_spinning.journal.reader import of_kind
 from now_spinning.process import build_signal
 
 
@@ -142,11 +142,7 @@ def trace(journal_file: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
         signal.classify(tick * DT, learning=False)
     signal.flush()
     journal.close()
-    return [
-        json.loads(line)
-        for line in journal_file.read_text().splitlines()
-        if json.loads(line)["kind"] == "levels"
-    ]
+    return of_kind(journal_file, "levels")
 
 
 class _Blocks(AudioSource):
@@ -221,8 +217,4 @@ def observing_signal(source: _Blocks) -> AudioSourceSignal:
 
 def journaled_dropped_blocks(journal_file: Path) -> list[dict[str, Any]]:
     journal.close()
-    return [
-        json.loads(line)
-        for line in journal_file.read_text().splitlines()
-        if json.loads(line)["kind"] == "audio.dropped_blocks"
-    ]
+    return of_kind(journal_file, "audio.dropped_blocks")

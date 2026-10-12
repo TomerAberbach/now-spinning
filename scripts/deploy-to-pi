@@ -24,22 +24,25 @@ for arg in "$@"; do
   esac
 done
 
-# What the turntable is doing, from the newest journal's last transition, read
-# through the install's own journal reader so the entry kind comes from the
-# code.
+# What the turntable is doing, from the last transition in the running
+# process's snapshot of its open journal. The file on disk lacks the entries
+# held after a needle drop, so it can end on idle mid-side. The entry kind is
+# read through the install's own journal reader so it comes from the code. A
+# process that answers no snapshot has no session to cut short, and reads as
+# idle.
 # shellcheck disable=SC2029  # every expansion below is ours
 state="$(ssh "$host" "
-  f=\$(ls -t $pi_journals/*.jsonl 2>/dev/null | head -1)
-  [ -n \"\$f\" ] && $pi_python - \"\$f\" <<'PY' || echo unknown
+  $pi_python -m now_spinning snapshot -c $pi_install/config.toml |
+    $pi_python -c '
 import sys
 from now_spinning.journal.entries import TurntableTransitioned
 from now_spinning.journal.reader import lines
-state = 'idle'
+state = \"idle\"
 for line in lines(sys.argv[1]):
     if isinstance(line.entry, TurntableTransitioned):
         state = line.entry.to_state
 print(state)
-PY
+' /dev/stdin
 " 2>/dev/null || echo unknown)"
 
 if [[ $state != "idle" && $state != "unknown" && $force -eq 0 ]]; then
@@ -62,8 +65,6 @@ set -e
 active=$(systemctl is-active now-spinning || true)
 resolved=$("$python" -c \
   "import now_spinning; print(now_spinning.__file__)" 2>/dev/null || echo "?")
-started=$(systemctl show now-spinning -p ActiveEnterTimestampMonotonic --value)
-newest=$(find "$src/now_spinning" -name "*.py" -newermt "-1 minute" | wc -l)
 
 echo "service:  $active"
 echo "running:  $resolved"
@@ -76,5 +77,4 @@ case "$resolved" in
     exit 1 ;;
 esac
 [ "$active" = "active" ] || { echo "PROBLEM:  the service is not active." >&2; exit 1; }
-echo "synced:   $newest source files written in the last minute"
 REMOTE

@@ -53,6 +53,10 @@ class NowPlaying:
     is a later part of, or a later part of a medley the track is."""
     seeded_duration_ms: int | None = None
 
+    @property
+    def track_ref(self) -> TrackRef:
+        return self.release.ref(self.track)
+
     def snapshot(
         self, *, play_offset_ms: int, settled: bool = True
     ) -> NowPlayingSnapshot:

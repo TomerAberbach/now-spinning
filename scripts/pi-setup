@@ -6,8 +6,8 @@
 #
 # Usage: pi-setup [--no-eink] [DIRECTORY]
 #
-#   --no-eink   Skip the e-ink display: no Pillow, SPI, or Waveshare driver,
-#               and the display stays off in a freshly created config.toml.
+#   --no-eink   Skip the e-ink panel: no Pillow, SPI, or Waveshare driver,
+#               and the panel stays off in a freshly created config.toml.
 #   DIRECTORY   Where the config, caches and journals go (default:
 #               ~/now-spinning).
 #
@@ -34,7 +34,7 @@ sudo apt-get update
 sudo apt-get install -y libportaudio2 libfribidi0
 
 if [ "$eink" -eq 1 ]; then
-  echo "==> Setting up the e-ink display (pass --no-eink to skip)"
+  echo "==> Setting up the e-ink panel (pass --no-eink to skip)"
   # lgpio lacks a prebuilt wheel for the Pi and compiles from source: it needs
   # SWIG and a C toolchain (absent on Raspberry Pi OS Lite) to build, and the
   # liblgpio C library to link against. Install them before Now Spinning builds
@@ -79,13 +79,13 @@ fi
 
 echo "==> Writing the config directory at $dir"
 # What init writes is what --no-eink may edit. A config already there is the
-# user's, and init keeps it: turning the display off in it would undo a setting
+# user's, and init keeps it: turning the panel off in it would undo a setting
 # they chose.
 fresh_config=0
 [ -f "$dir/config.toml" ] || fresh_config=1
 "$HOME/.local/bin/now-spinning" init --config "$dir/config.toml"
 if [ "$eink" -eq 0 ] && [ "$fresh_config" -eq 1 ]; then
-  # The starting config enables the display, so turn it off when it's being
+  # The starting config enables the panel, so turn it off when it's being
   # skipped. Scoped to the section: every optional feature has an enabled=, and
   # an unscoped substitution would switch off the journal and webhook too.
   sed -i '/^\[eink\]/,/^\[/ s/^enabled = true/enabled = false/' "$dir/config.toml"

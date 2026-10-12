@@ -11,7 +11,7 @@ from now_spinning.history import History, read
 
 
 def add_install_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--config", default=DEFAULT_CONFIG_NAME)
+    parser.add_argument("--config")
     parser.add_argument("--collection", type=Path, help="a collection cache to read")
     parser.add_argument("--history", type=Path, help="a history directory to read")
 
@@ -19,7 +19,7 @@ def add_install_arguments(parser: argparse.ArgumentParser) -> None:
 def read_install(
     args: argparse.Namespace,
 ) -> tuple[Config, Path, list[Release], History] | None:
-    config = _config(args.config)
+    config = install_config(args.config)
     cache_path: Path = args.collection or release_cache_path(config.cache_dir)
     if not cache_path.exists():
         print(f"No collection cache at {cache_path}", file=sys.stderr)
@@ -32,8 +32,15 @@ def read_install(
     )
 
 
-def _config(path: str) -> Config:
+def install_config(path: str | Path | None) -> Config:
+    """The config named, or the one in the working directory if there is one.
+    Exits when the config named is missing."""
+    if path is not None:
+        try:
+            return load_config(path)
+        except FileNotFoundError as error:
+            sys.exit(str(error))
     try:
-        return load_config(path)
+        return load_config(DEFAULT_CONFIG_NAME)
     except FileNotFoundError:
         return Config()

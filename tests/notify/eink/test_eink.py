@@ -1,5 +1,4 @@
 import asyncio
-import json
 import random
 import sys
 import threading
@@ -19,6 +18,7 @@ from PIL.ImageDraw import ImageDraw
 
 from now_spinning import journal
 from now_spinning.config import EinkConfig
+from now_spinning.journal.reader import read
 from now_spinning.notify.eink import card, status
 from now_spinning.notify.eink.card import (
     ALBUM_SIZES,
@@ -1050,13 +1050,16 @@ async def test_a_blank_panel_at_startup_sleeps_after_the_grace() -> None:
 
 
 async def test_playing_with_a_bar_keeps_the_panel_awake() -> None:
-
     panel = FakePanel()
-    sink = EinkSink(EinkConfig(min_progress_refresh_s=3600), panel=panel)
+    sink = EinkSink(
+        EinkConfig(min_progress_refresh_s=3600),
+        panel=panel,
+        policy=RefreshPolicy(sleep_grace_s=0.05),
+    )
 
     await sink.start()
     try:
-        await sink.handle(playing_event())
+        await sink.handle(playing_event(play_offset_ms=0, duration_ms=2_000))
         assert await _wait(lambda: len(panel.full) >= 1)
         await asyncio.sleep(0.15)
 
@@ -1176,25 +1179,24 @@ def partials_armed(panel: WavesharePanel, epd: Any) -> bool:
     return "TurnOnDisplay_Part" in [name for name, _ in epd.calls]
 
 
-def test_every_init_leaves_the_border_held_at_paper() -> None:
+@pytest.mark.parametrize("gray", [False, True])
+def test_every_init_leaves_the_border_held_at_paper(gray: bool) -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
 
-    borders: list[tuple[str, tuple[Any, ...]]] = []
-    for draw in (
-        lambda: panel.render_full(panel_image(epd)),
-        lambda: panel.render_full(panel_image(epd, gray=True)),
-    ):
-        epd.calls.clear()
-        draw()
-        inits = [i for i, (name, _) in enumerate(epd.calls) if name.startswith("init")]
-        assert inits
-        for i in inits:
-            assert epd.calls[i + 1] == ("send_command", (0x3C,))  # border waveform
-            borders.append(epd.calls[i + 2])
+    panel.render_full(panel_image(epd, gray=gray))
 
-    assert {name for name, _ in borders} == {"send_data"}
-    assert len({data for _, data in borders}) == 1
+    assert set(calls_after_each_init(epd)) == {
+        (("send_command", (0x3C,)), ("send_data", (0x60,)))
+    }
+
+
+def calls_after_each_init(epd: Any) -> list[tuple[tuple[str, tuple[Any, ...]], ...]]:
+    return [
+        tuple(epd.calls[i + 1 : i + 3])
+        for i, (name, _) in enumerate(epd.calls)
+        if name.startswith("init")
+    ]
 
 
 def test_the_deep_clean_leaves_the_border_on_the_init_that_flashes_it() -> None:
@@ -1776,11 +1778,7 @@ def unidentified_event() -> TrackStarted:
 
 def journaled(path: Path) -> list[dict[str, Any]]:
     journal.close()
-    return [
-        entry
-        for entry in (json.loads(line) for line in path.read_text().splitlines())
-        if entry["kind"].startswith("eink.")
-    ]
+    return [entry for entry in read(path) if entry["kind"].startswith("eink.")]
 
 
 async def test_a_panel_that_recovers_is_drawn_on_the_next_event() -> None:

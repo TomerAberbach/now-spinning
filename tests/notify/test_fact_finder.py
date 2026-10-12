@@ -1,5 +1,4 @@
 import asyncio
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,6 +9,7 @@ from now_spinning.collection.places import Place, PlaceCache, Unplaced
 from now_spinning.collection.release import Company
 from now_spinning.collection.source import ContactSource
 from now_spinning.history import History
+from now_spinning.journal.reader import of_kind
 from now_spinning.notify.fact_finder import CollectionFactFinder, PlaceLocator
 from tests.facts.releases import release
 
@@ -46,11 +46,7 @@ async def test_the_journal_says_what_the_fact_that_was_told_beat(
     )
 
     journal.close()
-    told_entry = next(
-        json.loads(line)
-        for line in journal_file.read_text().splitlines()
-        if json.loads(line)["kind"] == "facts.told"
-    )
+    (told_entry,) = of_kind(journal_file, "facts.told")
     assert told_entry["shape"] == "long_track_ahead"
     assert told_entry["passed_over"] and all(
         set(shape) == {"shape", "group"} and shape["shape"] != told_entry["shape"]
@@ -103,11 +99,7 @@ async def test_the_journal_says_why_a_side_ending_got_nothing(
     )
 
     journal.close()
-    nothing_entries = [
-        json.loads(line)
-        for line in journal_file.read_text().splitlines()
-        if json.loads(line)["kind"] == "facts.nothing"
-    ]
+    nothing_entries = of_kind(journal_file, "facts.nothing")
     assert [entry["reason"] for entry in nothing_entries] == [
         "not_in_collection",
         "no_shape_fired",

@@ -4,7 +4,7 @@ Usage:
     uv run python scripts/export_example.py <journal.jsonl> [name]
 
 Writes examples/<name>/ (default: the release's title, slugified):
-    data.jsonl     the journal's own entries, plus the ground truth
+    data.jsonl     the journal's own entries, plus the truth
     expected.json  the events the current pipeline emits; review it
 
 Each start is printed with its anchor. Check the ones that are not
