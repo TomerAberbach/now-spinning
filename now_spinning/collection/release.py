@@ -162,11 +162,12 @@ class Release:
 
 def releases_in(lines: Iterable[Line]) -> dict[int, Release]:
     """Every release a journal's lines list, by ID, each as its latest entry
-    lists it."""
+    lists it, in the order of each release's latest entry."""
     releases_by_id: dict[int, Release] = {}
     for line in lines:
         if isinstance(line.entry, CollectionRelease):
             release = release_of(line.entry)
+            releases_by_id.pop(release.discogs_id, None)
             releases_by_id[release.discogs_id] = release
     return releases_by_id
 

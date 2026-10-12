@@ -89,6 +89,18 @@ def test_a_journal_s_releases_are_each_as_its_latest_entry_lists_it() -> None:
     assert releases == {1: retitled, 2: other}
 
 
+def test_a_journal_s_releases_are_in_the_order_each_was_last_listed() -> None:
+    first = Release(discogs_id=1, title="Record", artist="Artist")
+    other = Release(discogs_id=2, title="Other", artist="Artist")
+
+    releases = releases_in(
+        Line(seq, float(seq), CollectionRelease(**as_entry(release)))
+        for seq, release in enumerate((first, other, first))
+    )
+
+    assert list(releases.values()) == [other, first]
+
+
 def test_the_cache_codec_round_trips_every_field() -> None:
     release = _release_with_every_field()
     cached = as_cached(release)
