@@ -33,6 +33,7 @@ class Typesetter:
         self.width = width
         self.height = height
         self._fonts: dict[tuple[str, int], FreeTypeFont] = {}
+        self._glyph_widths: dict[tuple[FreeTypeFont, str, str], float] = {}
 
     @property
     def margin(self) -> int:
@@ -322,7 +323,14 @@ class Typesetter:
     def tracked_w(
         self, draw: ImageDraw, text: str, font: FreeTypeFont, spacing: float
     ) -> float:
-        return sum(draw.textlength(ch, font=font) + spacing for ch in text) - spacing
+        return sum(self._glyph_w(draw, ch, font) + spacing for ch in text) - spacing
+
+    def _glyph_w(self, draw: ImageDraw, ch: str, font: FreeTypeFont) -> float:
+        key = (font, draw.mode, ch)
+        width = self._glyph_widths.get(key)
+        if width is None:
+            width = self._glyph_widths[key] = draw.textlength(ch, font=font)
+        return width
 
     def _spacing(self, font: FreeTypeFont, tracking: float) -> int:
         return max(1, round(font.size * tracking)) if tracking else 0

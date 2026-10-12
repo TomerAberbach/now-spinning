@@ -284,7 +284,9 @@ async def test_the_works_are_learned_at_start_and_after_each_fetch(
         await asyncio.sleep(0)
         assert lookup.asked == ["One"]
         await collection.fetch_full()
-        await asyncio.sleep(0)
+        async with asyncio.timeout(5):
+            while len(lookup.asked) < 2:
+                await asyncio.sleep(0.01)
 
     assert lookup.asked == ["One", "Two"]
 

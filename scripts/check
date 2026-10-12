@@ -1,14 +1,34 @@
 #!/usr/bin/env bash
-# Run every CI gate, continuing past a failure so one run reports them all.
+# Run every CI gate at once, continuing past a failure so one run reports them
+# all. Each gate's output is held until it ends and then printed in gate order,
+# so the reports never interleave. The suite runs across every core, which
+# scripts/test leaves off so a single file starts no workers.
 # Usage: scripts/check
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
 
+gates=("scripts/format --check" scripts/lint scripts/typecheck "scripts/test -n auto --dist worksteal")
+
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+
+# Output to a file is no terminal, so the tools would drop their color.
+if [[ -t 2 ]]; then
+  export FORCE_COLOR=1
+fi
+
+pids=()
+for i in "${!gates[@]}"; do
+  ${gates[i]} >"$out/$i" 2>&1 &
+  pids+=($!)
+done
+
 status=0
-for gate in "scripts/format --check" scripts/lint scripts/typecheck scripts/test; do
-  echo "==> $gate" >&2
-  $gate || status=1
+for i in "${!gates[@]}"; do
+  wait "${pids[i]}" || status=1
+  echo "==> ${gates[i]}" >&2
+  cat "$out/$i" >&2
 done
 
 exit $status
