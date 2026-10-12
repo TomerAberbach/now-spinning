@@ -6,7 +6,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from ..collection.release import Release, as_entry, releases_in
+from ..collection.release import Release, Track, as_entry, releases_in
 from ..journal.entries import CollectionRelease, Entry, Levels, detail, track_label
 from ..journal.reader import Span, lines, trace
 from ..journal.writer import dumps, line
@@ -132,6 +132,13 @@ def playing_at(track_starts: list[TrackStart], t: float) -> TrackStart | None:
         if t >= track_start.t:
             playing_track_start = track_start
     return playing_track_start
+
+
+def truth_track(release: Release, position: str) -> Track:
+    track = release.track_at(position)
+    if track is None:
+        raise ValueError(f"the truth starts {position}, which the release lacks")
+    return track
 
 
 def write(

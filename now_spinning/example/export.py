@@ -18,7 +18,15 @@ from ..journal.entries import (
     TurntableTransitioned,
 )
 from ..journal.reader import Line, Span, parsed, trace
-from . import Anchor, Example, TrackStart, TruthIdentification, by_t, playing_at
+from . import (
+    Anchor,
+    Example,
+    TrackStart,
+    TruthIdentification,
+    by_t,
+    playing_at,
+    truth_track,
+)
 
 
 @dataclass(frozen=True)
@@ -445,9 +453,7 @@ def identifications(
         if playing_track_start is None:
             continue
         position = playing_track_start.position
-        track = release.track_at(position)
-        if track is None:
-            raise ValueError(f"the truth starts {position}, which the release lacks")
+        track = truth_track(release, position)
         identification = answer.identification
         if identification is None:
             truth_identifications.append(

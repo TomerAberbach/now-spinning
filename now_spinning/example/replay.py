@@ -31,7 +31,7 @@ from ..playback import (
     TrackIdentified,
 )
 from ..process import Process, build_album_session, build_turntable
-from . import Example, TruthIdentification, playing_at
+from . import Example, TruthIdentification, playing_at, truth_track
 
 __all__ = [
     "REPLAY_EPOCH",
@@ -126,9 +126,7 @@ class TruthIdentifier(Identifier):
         if track_start is None:
             return None
         start_t, position = track_start.t, track_start.position
-        track = example.release.track_at(position)
-        if track is None:
-            raise ValueError(f"the truth starts {position}, which the release lacks")
+        track = truth_track(example.release, position)
         truth_identification = self._answer(position)
         if not truth_identification.matched:
             return None
