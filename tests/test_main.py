@@ -3,6 +3,8 @@ import json
 import logging
 import os
 import signal
+import socket
+import threading
 import time
 import wave
 from datetime import UTC, datetime
@@ -193,6 +195,31 @@ async def test_snapshot_prints_the_open_journal_only_under_the_name_asked_for(
     assert f"The open journal is {journal_path.name}" in other_output.err
     assert status == 0
     assert capsys.readouterr().out.splitlines() == journal_path.read_text().splitlines()
+
+
+def test_snapshot_cut_off_mid_reply_says_the_connection_broke(
+    short_tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = an_install(short_tmp_path)
+    control_socket = load_config(config_path).control_socket
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listening:
+        listening.bind(str(control_socket))
+        listening.listen()
+        hang_up = threading.Thread(target=lambda: hung_up_unanswered(listening))
+        hang_up.start()
+        status = main(["snapshot", "-c", str(config_path)])
+        hang_up.join()
+
+    assert status == 1
+    assert "The connection to the process broke" in capsys.readouterr().err
+
+
+def hung_up_unanswered(listening: socket.socket) -> None:
+    """Takes part of the request and hangs up on the rest, which Linux reports
+    to the client as a reset connection."""
+    connection, _ = listening.accept()
+    with connection:
+        connection.recv(1)
 
 
 def an_install(tmp_path: Path) -> Path:

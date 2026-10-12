@@ -117,10 +117,12 @@ def _unanswered(control_socket: Path, error: OSError) -> int:
 def _snapshot(args: Snapshot) -> int:
     control_socket = load_config(args.config_path).control_socket
     try:
-        reply = request_snapshot(control_socket)
+        read_reply = request_snapshot(control_socket)
     except OSError as error:
         return _unanswered(control_socket, error)
-    except ValueError as error:
+    try:
+        reply = read_reply()
+    except (OSError, ValueError) as error:
         print(f"The connection to the process broke ({error})", file=sys.stderr)
         return 1
     if isinstance(reply, NoJournal):

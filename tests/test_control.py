@@ -94,7 +94,7 @@ async def test_a_snapshot_request_is_answered_with_the_held_entries_too(
     journal.write(entries.GapHeld())
 
     async with a_server(socket_path):
-        reply = await to_thread(lambda: request_snapshot(socket_path))
+        reply = await to_thread(lambda: request_snapshot(socket_path)())
 
     assert isinstance(reply, JournalSnapshot)
     assert reply.path == journal_file
@@ -104,7 +104,7 @@ async def test_a_snapshot_request_is_answered_with_the_held_entries_too(
 
 async def test_a_snapshot_with_no_journal_files_says_so(socket_path: Path) -> None:
     async with a_server(socket_path):
-        reply = await to_thread(lambda: request_snapshot(socket_path))
+        reply = await to_thread(lambda: request_snapshot(socket_path)())
 
     assert reply == NoJournal()
 
@@ -179,7 +179,7 @@ async def test_a_snapshot_needs_no_device(
     journal_file: Path, socket_path: Path
 ) -> None:
     async with ControlServer(socket_path, ReplayRecorder()):
-        reply = await to_thread(lambda: request_snapshot(socket_path))
+        reply = await to_thread(lambda: request_snapshot(socket_path)())
 
     assert isinstance(reply, JournalSnapshot)
     assert reply.path == journal_file

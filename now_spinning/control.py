@@ -8,7 +8,7 @@ import contextlib
 import json
 import os
 import socket
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -183,10 +183,16 @@ def _recording_reply(reply: Reply) -> RecordingReply:
     return reply
 
 
-def request_snapshot(path: Path) -> JournalSnapshot | NoJournal:
-    """Raises OSError when nothing is listening at ``path``, and OSError or
-    ValueError when the connection breaks before the reply."""
-    for reply in _request(path, {"snapshot": True}):
+def request_snapshot(path: Path) -> Callable[[], JournalSnapshot | NoJournal]:
+    """Raises OSError when nothing is listening at ``path``. The function
+    returned reads the reply, and raises OSError or ValueError when the
+    connection breaks before it."""
+    replies = _request(path, {"snapshot": True})
+    return lambda: _snapshot_reply(replies)
+
+
+def _snapshot_reply(replies: Iterator[Reply]) -> JournalSnapshot | NoJournal:
+    for reply in replies:
         if isinstance(reply, JournalSnapshot | NoJournal):
             return reply
         raise ValueError(f"not a snapshot: {reply}")
