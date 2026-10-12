@@ -145,3 +145,21 @@ def test_a_config_named_otherwise_is_run_by_path(tmp_path: Path) -> None:
     config_path = tmp_path / "other.toml"
 
     assert how_to_run(config_path) == f"now-spinning --config {config_path}"
+
+
+def test_a_default_named_config_in_a_directory_with_a_space_is_run_from_it(
+    tmp_path: Path,
+) -> None:
+    install = tmp_path / "my install"
+
+    command = shlex.split(how_to_run(install / "config.toml"))
+
+    assert command == ["cd", str(install), "&&", "now-spinning"]
+
+
+def test_a_config_path_with_a_space_is_run_as_one_argument(tmp_path: Path) -> None:
+    config_path = tmp_path / "my install" / "other.toml"
+
+    command = shlex.split(how_to_run(config_path))
+
+    assert command == ["now-spinning", "--config", str(config_path)]

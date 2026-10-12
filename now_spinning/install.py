@@ -61,5 +61,5 @@ def _console_script() -> str:
 def how_to_run(config_path: Path) -> str:
     """The command that runs the install at ``config_path``."""
     if config_path.name != DEFAULT_CONFIG_NAME:
-        return f"now-spinning --config {config_path}"
-    return f"cd {config_path.parent} && now-spinning"
+        return f"now-spinning --config {shlex.quote(str(config_path))}"
+    return f"cd {shlex.quote(str(config_path.parent))} && now-spinning"
