@@ -1,24 +1,19 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from ..files import stamp
+from ..playback import ReleaseInfo, TrackInfo
 from .files import SCHEMA, append, path_for, release_field, replace_line
 
 
 @dataclass(frozen=True)
 class Identity:
-    release_id: int
-    artist: str
-    release_title: str
-    side: str
-    position: str
-    index: int
-    title: str
-    duration_ms: int | None
+    release: ReleaseInfo
+    track: TrackInfo
     fingerprint: bool
     match_similarity: float | None
 
@@ -70,14 +65,7 @@ def _line(listen: Listen) -> dict[str, Any]:
         "started_at": stamp(listen.started_at),
         "ended_at": stamp(listen.ended_at),
         "release": identity and release_document(identity),
-        "track": identity
-        and {
-            "side": identity.side,
-            "position": identity.position,
-            "index": identity.index,
-            "title": identity.title,
-            "duration_ms": identity.duration_ms,
-        },
+        "track": identity and asdict(identity.track),
         "anchored_by": identity
         and ("fingerprint" if identity.fingerprint else "tracklist"),
         "match_similarity": identity and identity.match_similarity,
@@ -90,4 +78,5 @@ KIND = "listen"
 
 
 def release_document(identity: Identity) -> dict[str, Any]:
-    return release_field(identity.release_id, identity.artist, identity.release_title)
+    release = identity.release
+    return release_field(release.discogs_id, release.artist, release.title)

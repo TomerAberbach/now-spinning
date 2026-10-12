@@ -8,7 +8,7 @@ from ..collection.collection import Reading, Readings
 from ..collection.release import Release, Track, TrackRef
 from ..identify.identification import Identification
 from ..journal import entries
-from ..playback import NowPlayingSnapshot, ReleaseInfo, TrackInfo
+from ..playback import NowPlayingSnapshot, TrackInfo
 
 
 class DurationSource(StrEnum):
@@ -62,12 +62,7 @@ class NowPlaying:
     ) -> NowPlayingSnapshot:
         next_track = self.release.track_after(self.track)
         return NowPlayingSnapshot(
-            release=ReleaseInfo(
-                discogs_id=self.release.discogs_id,
-                artist=self.release.artist,
-                title=self.release.title,
-                cover_image=self.release.cover_image,
-            ),
+            release=self.release.info(),
             track=_track_info(self.track, self.duration_ms),
             play_offset_ms=play_offset_ms,
             fingerprint_id=self.fingerprint_id,
@@ -185,8 +180,7 @@ class _Reading:
         return self.track.side == self.release.sides[-1]
 
     def at_end_of_side(self, elapsed_ms: int) -> bool:
-        next_track = self.release.track_after(self.track)
-        if next_track is not None and next_track.side == self.track.side:
+        if self.release.next_on_side(self.track) is not None:
             return False
         if self.duration_ms is None:
             return True
@@ -453,8 +447,8 @@ class Playhead:
             )
         if not reading.end_proven:
             return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE)
-        next_track = reading.release.track_after(reading.track)
-        if next_track is None or next_track.side != reading.track.side:
+        next_track = reading.release.next_on_side(reading.track)
+        if next_track is None:
             # The side's last track: past it is the run-out, and a local
             # advance across the side would leave the run-out undetectable.
             return ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)

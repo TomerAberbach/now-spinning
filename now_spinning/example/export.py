@@ -4,14 +4,13 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ..collection.release import Release, Track, release_of
+from ..collection.release import Release, Track, releases_in
 from ..collection.titles import similar_titles
 from ..config import Config
 from ..identify import identifications_in
 from ..identify.identification import Identification
 from ..journal import entries
 from ..journal.entries import (
-    CollectionRelease,
     IdentifyAccepted,
     IdentifyRequest,
     IdentifyResponse,
@@ -79,18 +78,12 @@ def played_release(lines: list[Line]) -> Release:
     """An acceptance records the likeliest of its readings, which can move
     between pressings of one record as the playhead narrows them, so the
     pressing is the latest acceptance's."""
-    releases_by_id: dict[int, Release] = {}
-    played: list[int] = []
-    for line in lines:
-        match line.entry:
-            case CollectionRelease() as collection_release:
-                releases_by_id[collection_release.discogs_id] = release_of(
-                    collection_release
-                )
-            case IdentifyAccepted(release_id=release_id):
-                played.append(release_id)
-            case _:
-                pass
+    releases_by_id = releases_in(lines)
+    played = [
+        line.entry.release_id
+        for line in lines
+        if isinstance(line.entry, IdentifyAccepted)
+    ]
     if not releases_by_id:
         raise ValueError(
             "no collection.release entry; nothing was identified in this "
@@ -446,14 +439,15 @@ def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[
 def identifications(
     answers: list[Answer], release: Release, track_starts: list[TrackStart]
 ) -> list[tuple[float, TruthIdentification]]:
-    tracks_by_position = {track.position: track for track in release.tracks}
     truth_identifications: list[tuple[float, TruthIdentification]] = []
     for answer in answers:
         playing_track_start = playing_at(track_starts, answer.clip_end_t)
         if playing_track_start is None:
             continue
         position = playing_track_start.position
-        track = tracks_by_position[position]
+        track = release.track_at(position)
+        if track is None:
+            raise ValueError(f"the truth starts {position}, which the release lacks")
         identification = answer.identification
         if identification is None:
             truth_identifications.append(

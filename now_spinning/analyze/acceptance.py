@@ -119,13 +119,13 @@ def _credit_agrees(
     )
     if reading.artist_similarity >= bar:
         return True
-    credited = reading.track.artists or (reading.release.artist,)
+    credited = reading.release.credit(reading.track)
     if _names_their_work(reading):
         journal.write(
             entries.IdentifyCreditWaived(
                 confidence=confidence,
                 identified=identification.artist,
-                credited=", ".join(credited),
+                credited=credited,
                 title=reading.track.title,
             )
         )
@@ -134,7 +134,7 @@ def _credit_agrees(
         entries.IdentifyRejectedCredit(
             confidence=confidence,
             identified=identification.artist,
-            credited=", ".join(credited),
+            credited=credited,
             agreement=round(reading.artist_similarity, 2),
             required=bar,
         )

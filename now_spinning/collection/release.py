@@ -8,6 +8,8 @@ from typing import Any
 
 from ..files import as_array, as_object, moment
 from ..journal.entries import CollectionRelease
+from ..journal.reader import Line
+from ..playback import ReleaseInfo
 from .work import WorkFacts
 
 
@@ -91,6 +93,19 @@ class Release:
     def added_at(self) -> datetime | None:
         return moment(self.date_added)
 
+    def info(self) -> ReleaseInfo:
+        return ReleaseInfo(
+            discogs_id=self.discogs_id,
+            artist=self.artist,
+            title=self.title,
+            cover_image=self.cover_image,
+        )
+
+    def credit(self, track: Track) -> str:
+        """Who the track is credited to: its own credit where Discogs lists
+        one, and the release's otherwise."""
+        return ", ".join(track.artists) if track.artists else self.artist
+
     @property
     def credited_to_various(self) -> bool:
         """Discogs credits a compilation to "Various", which reads as a name."""
@@ -124,13 +139,37 @@ class Release:
     def tracks_on_side(self, side: str) -> list[Track]:
         return [track for track in self.tracks if track.side == side]
 
+    def track_at(self, position: str) -> Track | None:
+        return next(
+            (track for track in self.tracks if track.position == position), None
+        )
+
     def track_after(self, track: Track) -> Track | None:
         return next(
             (other for other in self.tracks if other.index == track.index + 1), None
         )
 
+    def next_on_side(self, track: Track) -> Track | None:
+        """The track after ``track``, and None where ``track`` is the last
+        before the tracklist turns to another side or ends."""
+        next_track = self.track_after(track)
+        if next_track is None or next_track.side != track.side:
+            return None
+        return next_track
+
     def ref(self, track: Track) -> TrackRef:
         return TrackRef(release_id=self.discogs_id, track_index=track.index)
+
+
+def releases_in(lines: Iterable[Line]) -> dict[int, Release]:
+    """Every release a journal's lines list, by ID, each as its latest entry
+    lists it."""
+    releases_by_id: dict[int, Release] = {}
+    for line in lines:
+        if isinstance(line.entry, CollectionRelease):
+            release = release_of(line.entry)
+            releases_by_id[release.discogs_id] = release
+    return releases_by_id
 
 
 def release_of(entry: CollectionRelease) -> Release:

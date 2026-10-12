@@ -126,9 +126,9 @@ class TruthIdentifier(Identifier):
         if track_start is None:
             return None
         start_t, position = track_start.t, track_start.position
-        track = next(
-            track for track in example.release.tracks if track.position == position
-        )
+        track = example.release.track_at(position)
+        if track is None:
+            raise ValueError(f"the truth starts {position}, which the release lacks")
         truth_identification = self._answer(position)
         if truth_identification is not None and not truth_identification.matched:
             return None

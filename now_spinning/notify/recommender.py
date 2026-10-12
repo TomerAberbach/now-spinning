@@ -11,7 +11,7 @@ from ..config import RecommendConfig
 from ..history import History
 from ..history import suggestions as suggestion_lines
 from ..journal import entries
-from ..playback import ReleaseInfo, SuggestedRelease
+from ..playback import SuggestedRelease
 from ..recommend import LastPlayed, Seen, Undated, Unseen
 
 
@@ -62,12 +62,7 @@ class HistoryRecommender(Recommender):
             )
         )
         return SuggestedRelease(
-            release=ReleaseInfo(
-                discogs_id=release.discogs_id,
-                artist=release.artist,
-                title=release.title,
-                cover_image=release.cover_image,
-            ),
+            release=release.info(),
             shared=suggestion.shared,
         )
 

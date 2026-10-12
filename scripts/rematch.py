@@ -31,13 +31,12 @@ from now_spinning.collection.cache import read_cache, release_cache_path
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.durations import DurationCache, duration_cache_path
 from now_spinning.collection.live import overlaid
-from now_spinning.collection.release import Release, release_of
+from now_spinning.collection.release import Release, by_id, releases_in
 from now_spinning.collection.works import WorkCache, work_cache_path
 from now_spinning.config import Config
 from now_spinning.identify import identifications_in
 from now_spinning.identify.identification import Identification
 from now_spinning.journal.entries import (
-    CollectionRelease,
     IdentifyResponse,
     PlayheadReset,
     PlayheadResume,
@@ -98,7 +97,7 @@ def _releases(
     known = {release.discogs_id for release in releases}
     releases += [
         release
-        for release in _releases_from_journal(journal_lines)
+        for release in releases_in(journal_lines).values()
         if release.discogs_id not in known
     ]
     return overlaid(
@@ -176,15 +175,6 @@ def _verdict_label(verdict: Acceptance) -> str:
     )
 
 
-def _releases_from_journal(journal_lines: list[Line]) -> list[Release]:
-    releases_by_id: dict[int, Release] = {}
-    for line in journal_lines:
-        if isinstance(line.entry, CollectionRelease):
-            release = release_of(line.entry)
-            releases_by_id[release.discogs_id] = release
-    return list(releases_by_id.values())
-
-
 @dataclass(frozen=True)
 class _Tracked:
     release_id: int
@@ -196,16 +186,10 @@ def _tracked_playhead(
 ) -> NowPlaying | None:
     if tracked is None:
         return None
-    release = next(
-        (release for release in releases if release.discogs_id == tracked.release_id),
-        None,
-    )
+    release = by_id(releases, tracked.release_id)
     if release is None:
         return None
-    track = next(
-        (track for track in release.tracks if track.position == tracked.position),
-        None,
-    )
+    track = release.track_at(tracked.position)
     # Acceptance reads the position alone, so the start is left at zero.
     return (
         None

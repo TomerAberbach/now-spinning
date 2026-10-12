@@ -295,7 +295,7 @@ def test_a_track_ending_settles_one_listen_from_where_it_started() -> None:
     assert isinstance(write, AppendListen)
     assert write.listen.started_at == moment(0)
     assert write.listen.identity is not None
-    assert write.listen.identity.title == "Eden"
+    assert write.listen.identity.track.title == "Eden"
     assert write.listen.seconds == 200
 
 
@@ -334,7 +334,7 @@ def test_a_late_identification_settles_as_a_replacement_of_what_was_written() ->
     assert isinstance(write, Replace)
     assert write.old_listen == appended.listen
     assert write.new_listen.identity is not None
-    assert write.new_listen.identity.title == "Eden"
+    assert write.new_listen.identity.track.title == "Eden"
     assert write.new_listen.corrected is True
 
 
@@ -390,7 +390,7 @@ def test_a_correction_anchored_before_the_open_track_writes_no_negative_listen()
     assert writes == []
     assert isinstance(ended, AppendListen)
     assert ended.listen.identity is not None
-    assert ended.listen.identity.title == "Desire"
+    assert ended.listen.identity.track.title == "Desire"
     assert ended.listen.corrected is True
     assert ended.listen.seconds > 0
 

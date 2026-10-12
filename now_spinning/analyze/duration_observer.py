@@ -36,7 +36,7 @@ class DurationObserver:
             anchored_by_fingerprint=now_playing.fingerprint_id is not None
             and not _before_quiet(now_playing.started_at, quiet_before_at),
             published_ms=now_playing.track.duration_ms,
-            last_of_side=_last_of_side(now_playing),
+            last_of_side=now_playing.release.next_on_side(now_playing.track) is None,
             quiet_before_at=quiet_before_at,
         )
 
@@ -166,11 +166,6 @@ def _before_quiet(anchor: float, quiet_at: float | None) -> bool:
 _ANCHOR_DRIFT_S = 10.0
 """Play offsets are noisy by seconds. A re-seed moving the anchor further than this is a
 capped or wrong-edit offset."""
-
-
-def _last_of_side(now_playing: NowPlaying) -> bool:
-    next_track = now_playing.release.track_after(now_playing.track)
-    return next_track is None or next_track.side != now_playing.track.side
 
 
 class SpanDiscardReason(StrEnum):

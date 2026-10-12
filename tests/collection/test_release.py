@@ -13,9 +13,11 @@ from now_spinning.collection.release import (
     from_entry,
     parse_side,
     release_of,
+    releases_in,
 )
 from now_spinning.collection.work import WorkFacts, WorkName
 from now_spinning.journal.entries import CollectionRelease
+from now_spinning.journal.reader import Line
 
 
 def test_parse_side_letter_positions() -> None:
@@ -28,6 +30,63 @@ def test_parse_side_letter_positions() -> None:
 def test_parse_side_missing() -> None:
     assert parse_side("1") == ""
     assert parse_side("") == ""
+
+
+def test_a_side_ends_where_the_tracklist_turns_to_another_side() -> None:
+    interleaved = Release(
+        discogs_id=1,
+        title="Record",
+        artist="Artist",
+        tracks=(
+            Track("A1", "One"),
+            Track("A2", "Two"),
+            Track("B1", "Three"),
+            Track("A3", "Four"),
+        ),
+    )
+    one, two, three, four = interleaved.tracks
+
+    assert interleaved.next_on_side(one) == two
+    assert interleaved.next_on_side(two) is None
+    assert interleaved.next_on_side(three) is None
+    assert interleaved.next_on_side(four) is None
+
+
+def test_a_track_is_credited_to_its_own_artists_or_else_the_release_s() -> None:
+    credited = Track("A1", "One", artists=("Guest", "Host"))
+    release = Release(
+        discogs_id=1,
+        title="Record",
+        artist="Artist",
+        tracks=(credited, Track("A2", "Two")),
+    )
+
+    assert [release.credit(track) for track in release.tracks] == [
+        "Guest, Host",
+        "Artist",
+    ]
+
+
+def test_a_track_is_found_by_its_position() -> None:
+    release = Release(
+        discogs_id=1, title="Record", artist="Artist", tracks=(Track("A1", "One"),)
+    )
+
+    assert release.track_at("A1") == release.tracks[0]
+    assert release.track_at("B1") is None
+
+
+def test_a_journal_s_releases_are_each_as_its_latest_entry_lists_it() -> None:
+    first = Release(discogs_id=1, title="Record", artist="Artist")
+    other = Release(discogs_id=2, title="Other", artist="Artist")
+    retitled = replace(first, title="Record (Remastered)")
+
+    releases = releases_in(
+        Line(seq, float(seq), CollectionRelease(**as_entry(release)))
+        for seq, release in enumerate((first, other, retitled))
+    )
+
+    assert releases == {1: retitled, 2: other}
 
 
 def test_the_cache_codec_round_trips_every_field() -> None:

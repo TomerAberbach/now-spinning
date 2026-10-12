@@ -28,7 +28,7 @@ def write(directory: Path, playback: Playback) -> Path:
             "started_at": stamp(playback.started_at),
             "ended_at": stamp(playback.ended_at),
             "release": identity and release_document(identity),
-            "side": identity and identity.side,
+            "side": identity and identity.track.side,
             "listens": playback.listens,
             "ended_side": playback.ended_side,
         },

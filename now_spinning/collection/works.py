@@ -106,7 +106,7 @@ class WorkCache:
         self, release: Release, track: Track, lengths: dict[str, int]
     ) -> Track:
         if track.work is None:
-            facts = self.facts(credit_of(release, track), track.title)
+            facts = self.facts(release.credit(track), track.title)
             if facts is not None:
                 track = replace(track, work=facts)
         if track.duration_ms is None and (length := lengths.get(track.position)):
@@ -143,7 +143,7 @@ class WorkCache:
         pending: dict[str, tuple[str, str]] = {}
         for release in releases:
             for track in release.tracks:
-                credit = credit_of(release, track)
+                credit = release.credit(track)
                 key = _key(credit, track.title)
                 if key in pending:
                     continue
@@ -206,12 +206,6 @@ def _parse_lengths(payload: dict[str, Any]) -> dict[str, _Lengths]:
 
 def _key(credit: str, title: str) -> str:
     return f"{normalize(credit)}\x1f{normalize(title)}"
-
-
-def credit_of(release: Release, track: Track) -> str:
-    """Who the track is credited to: its own credit where Discogs lists one,
-    and the release's otherwise."""
-    return ", ".join(track.artists) if track.artists else release.artist
 
 
 @dataclass(frozen=True)
@@ -477,7 +471,9 @@ async def lengths_of(release: Release, source: WorkSource) -> LentLengths | Unle
         filed = await source.release_tracks(listing.release_id)
         if _same_tracklist(release, filed):
             last_of_sides = {
-                release.tracks_on_side(side)[-1].position for side in release.sides
+                track.position
+                for track in release.tracks
+                if release.next_on_side(track) is None
             }
             return LentLengths(
                 by_position={

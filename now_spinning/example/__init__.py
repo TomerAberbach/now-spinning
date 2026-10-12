@@ -6,7 +6,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from ..collection.release import Release, as_entry, release_of
+from ..collection.release import Release, as_entry, releases_in
 from ..journal.entries import CollectionRelease, Entry, Levels, detail, track_label
 from ..journal.reader import Span, lines, trace
 from ..journal.writer import dumps, line
@@ -89,16 +89,15 @@ class Example:
 
 
 def load(path: str | Path) -> Example:
-    release = None
+    parsed_lines = list(lines(path))
+    release = next(reversed(releases_in(parsed_lines).values()), None)
     spans: list[Span] = []
     track_starts: list[TrackStart] = []
     truth_identifications: list[tuple[float, TruthIdentification]] = []
     noise_floor_dbfs: float | None = None
 
-    for parsed_line in lines(path):
+    for parsed_line in parsed_lines:
         match parsed_line.entry:
-            case CollectionRelease() as collection_release:
-                release = release_of(collection_release)
             case Levels(block_ms=block_ms, dbfs=dbfs):
                 spans.append(Span(parsed_line.t, block_ms, dbfs))
             case TruthTrackStart(position=position, anchor=anchor):

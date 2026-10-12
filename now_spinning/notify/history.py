@@ -263,24 +263,22 @@ def _identity(snapshot: NowPlayingSnapshot) -> Identity | None:
     if not snapshot.settled:
         return None
     return Identity(
-        release_id=snapshot.release.discogs_id,
-        artist=snapshot.release.artist,
-        release_title=snapshot.release.title,
-        side=snapshot.track.side,
-        position=snapshot.track.position,
-        index=snapshot.track.index,
-        title=snapshot.track.title,
-        duration_ms=snapshot.track.duration_ms,
+        release=snapshot.release,
+        track=snapshot.track,
         fingerprint=snapshot.fingerprint_id is not None,
         match_similarity=snapshot.match_similarity,
     )
 
 
 def _same_track(identity: Identity, other_identity: Identity) -> bool:
-    return (identity.release_id, identity.side, identity.index) == (
-        other_identity.release_id,
-        other_identity.side,
-        other_identity.index,
+    return (
+        identity.release.discogs_id,
+        identity.track.side,
+        identity.track.index,
+    ) == (
+        other_identity.release.discogs_id,
+        other_identity.track.side,
+        other_identity.track.index,
     )
 
 
@@ -290,7 +288,7 @@ def _anchor(event: TrackIdentified) -> datetime:
 
 def _named(identity: Identity | None) -> dict[str, str | None]:
     return {
-        "artist": identity.artist if identity else None,
-        "title": identity.title if identity else None,
-        "position": identity.position if identity else None,
+        "artist": identity.release.artist if identity else None,
+        "title": identity.track.title if identity else None,
+        "position": identity.track.position if identity else None,
     }
