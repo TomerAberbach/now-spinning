@@ -268,23 +268,18 @@ class SignalTurntable(Turntable):
                 rejected=_Rejected.MUSIC,
             )
         in_state.audible_density.count(classification.audible, now)
-        if near_track_end and not at_end_of_side:
-            in_state.end_gap_density.count(classification.music, now)
-            in_state.end_audible_density.count(classification.audible, now)
-            if (
-                in_state.end_gap_density.full(now)
-                and in_state.end_gap_density.fraction() <= _TRACK_END_MUSIC_MAX_FRACTION
-                and in_state.end_audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
-            ):
-                return self._to(
-                    in_state,
-                    TurntableState.SILENCE,
-                    now,
-                    TransitionRule.NEAR_TRACK_END_DENSITY,
-                )
-        else:
-            in_state.end_gap_density.reset()
-            in_state.end_audible_density.reset()
+        if self._collapsed_near_track_end(
+            in_state,
+            classification,
+            now,
+            watching=near_track_end and not at_end_of_side,
+        ):
+            return self._to(
+                in_state,
+                TurntableState.SILENCE,
+                now,
+                TransitionRule.NEAR_TRACK_END_DENSITY,
+            )
         if classification.music:
             self._music_clock.mark_music(now)
             in_state.quiet_timer.reset()
@@ -336,6 +331,28 @@ class SignalTurntable(Turntable):
                 in_state, TurntableState.SILENCE, now, TransitionRule.SUSTAINED_QUIET
             )
         return None
+
+    def _collapsed_near_track_end(
+        self,
+        in_state: _InState,
+        classification: Classification,
+        now: float,
+        *,
+        watching: bool,
+    ) -> bool:
+        """Whether the music near a track's end has fallen to a gap's density.
+        The meters count only while ``watching``, and restart when it stops."""
+        if not watching:
+            in_state.end_gap_density.reset()
+            in_state.end_audible_density.reset()
+            return False
+        in_state.end_gap_density.count(classification.music, now)
+        in_state.end_audible_density.count(classification.audible, now)
+        return (
+            in_state.end_gap_density.full(now)
+            and in_state.end_gap_density.fraction() <= _TRACK_END_MUSIC_MAX_FRACTION
+            and in_state.end_audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
+        )
 
     def _step_silence(
         self,
