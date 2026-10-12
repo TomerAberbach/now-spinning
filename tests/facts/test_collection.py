@@ -25,6 +25,20 @@ def test_a_style_another_record_shares_is_not_the_only_one() -> None:
     assert style_isolate(FactContext(this_release, "A", releases)) is None
 
 
+def test_another_pressing_of_the_record_leaves_its_style_its_own() -> None:
+    this_release = release(1, styles=["Modal"], master_id=7)
+    releases = [
+        this_release,
+        release(2, styles=["Modal"], master_id=7),
+        *filler(A_COLLECTION),
+    ]
+
+    assert (
+        style_isolate(FactContext(this_release, "A", releases))
+        == "The only Modal record in the collection"
+    )
+
+
 def test_a_collection_too_small_to_rank_ranks_nothing() -> None:
     this_release = release(1, styles=["Modal"])
 
@@ -87,6 +101,17 @@ def test_a_collection_holding_several_records_by_the_act_counts_them() -> None:
 def test_a_collection_holding_two_records_by_the_act_says_nothing() -> None:
     this_release = release(1, artist="The Beatles")
     releases = [this_release, release(2, artist="The Beatles")]
+
+    assert artist_depth(FactContext(this_release, "A", releases)) is None
+
+
+def test_another_pressing_of_the_record_is_not_another_record_by_the_act() -> None:
+    this_release = release(1, artist="The Beatles", master_id=7)
+    releases = [
+        this_release,
+        release(2, artist="The Beatles", master_id=7),
+        release(3, artist="The Beatles"),
+    ]
 
     assert artist_depth(FactContext(this_release, "A", releases)) is None
 

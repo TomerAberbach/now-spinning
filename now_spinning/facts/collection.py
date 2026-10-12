@@ -9,8 +9,8 @@ from .fact import MIN_COLLECTION, FactContext, FactGroup, FactShape, named
 def style_isolate(context: FactContext) -> str | None:
     if len(context.releases) < MIN_COLLECTION:
         return None
-    counts = Counter(style for release in context.releases for style in release.styles)
-    alone = [style for style in context.release.styles if counts[style] == 1]
+    counts = Counter(style for release in context.others for style in release.styles)
+    alone = [style for style in context.release.styles if not counts[style]]
     return f"The only {alone[0]} record in the collection" if alone else None
 
 
@@ -36,7 +36,7 @@ def artist_depth(context: FactContext) -> str | None:
     artist = context.release.artist
     if not artist or context.release.credited_to_various:
         return None
-    count = sum(1 for release in context.releases if release.artist == artist)
+    count = 1 + sum(1 for release in context.others if release.artist == artist)
     if count < 3:
         return None
     return f"One of {count} {artist} records in the collection"
