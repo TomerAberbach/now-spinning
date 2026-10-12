@@ -370,8 +370,8 @@ side. A clip with some quiet in it can still fail."""
 def _unreachable(error: BaseException, waited_s: float) -> Unreachable:
     if isinstance(error, TimeoutError):
         journal.write(entries.WorkTimedOut(work="identify", waited_s=waited_s))
-        return Unreachable()
-    journal.write(entries.WorkFailed.of(error, work="identify"))
+    else:
+        journal.write(entries.WorkFailed.of(error, work="identify"))
     return Unreachable()
 
 

@@ -112,21 +112,9 @@ class SignalTurntable(Turntable):
         self._audio_signal = audio_signal
         self.state = initial_state
         self._signal_time = _SignalTime()
-        self._state_since: float | None = None
-        self._onset_timer = _Timer()
-        self._quiet_timer = _Timer()
         self._music_clock = _MusicClock(turntable_config)
-        self._audible_clock = _AudibleClock(turntable_config)
-        self._floor_timer = _Timer()
-        self._at_the_floor = False
-        self._gap_meter = _DensityMeter(0.0)
-        self._run_out_density = _RollingDensity(turntable_config.min_run_out_silence_s)
-        self._end_gap_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
-        # Not ``_audible_density``: its wider window still holds the music from
-        # before the collapse.
-        self._end_audible_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
-        self._audible_density = _RollingDensity(turntable_config.max_gap_silence_s)
         self._rejected: _Rejected | None = None
+        self._in_state: _InState | None = None
 
     def step(
         self,
@@ -143,12 +131,14 @@ class SignalTurntable(Turntable):
         signal_now = self._signal_time.at(now, signal=not classification.no_signal)
         if signal_now is None:
             return None
-        if self._state_since is None:
+        in_state = self._in_state
+        if in_state is None:
             # The initial state is entered at the first step, as ``_to``
             # enters every other.
-            self._state_since = signal_now
-            self._gap_meter.restart(signal_now)
-        concluded = self._advance(classification, signal_now, side_expectation)
+            in_state = self._in_state = _InState(signal_now, self._turntable_config)
+        concluded = self._advance(
+            in_state, classification, signal_now, side_expectation
+        )
         if concluded is None:
             return None
         before_journaled(concluded.transition)
@@ -165,36 +155,38 @@ class SignalTurntable(Turntable):
 
     def _advance(
         self,
+        in_state: _InState,
         classification: Classification,
         now: float,
         side_expectation: SideExpectation,
     ) -> _Concluded | None:
-        if self.state is TurntableState.IDLE:
-            return self._step_idle(classification, now)
-        if self.state is TurntableState.NEEDLE_DOWN:
-            return self._step_needle_down(classification, now)
-        if self.state is TurntableState.PLAYING:
-            return self._step_playing(
-                classification,
-                now,
-                side_expectation.at_end_of_side,
-                side_expectation.near_track_end,
-            )
-        if self.state is TurntableState.SILENCE:
-            return self._step_silence(
-                classification, now, side_expectation.at_end_of_side
-            )
-        if self.state is TurntableState.RUN_OUT:
-            return self._step_run_out(classification, now)
-        if self.state is TurntableState.STOPPED:
-            return self._step_stopped(classification, now)
-        return None
+        match self.state:
+            case TurntableState.IDLE:
+                return self._step_idle(in_state, classification, now)
+            case TurntableState.NEEDLE_DOWN:
+                return self._step_needle_down(in_state, classification, now)
+            case TurntableState.PLAYING:
+                return self._step_playing(
+                    in_state,
+                    classification,
+                    now,
+                    side_expectation.at_end_of_side,
+                    side_expectation.near_track_end,
+                )
+            case TurntableState.SILENCE:
+                return self._step_silence(
+                    in_state, classification, now, side_expectation.at_end_of_side
+                )
+            case TurntableState.RUN_OUT:
+                return self._step_run_out(in_state, classification, now)
+            case TurntableState.STOPPED:
+                return self._step_stopped(in_state, classification, now)
 
     def _step_idle(
-        self, classification: Classification, now: float
+        self, in_state: _InState, classification: Classification, now: float
     ) -> _Concluded | None:
         if classification.quiet:
-            self._onset_timer.reset()
+            in_state.onset_timer.reset()
             self._rejected = None
             return None
         if self._rejected is _Rejected.MUSIC:
@@ -202,82 +194,99 @@ class SignalTurntable(Turntable):
         if self._rejected is _Rejected.SIGNAL:
             if self._music_clock.update(classification, now):
                 return self._to(
-                    TurntableState.NEEDLE_DOWN, now, TransitionRule.SUSTAINED_MUSIC
+                    in_state,
+                    TurntableState.NEEDLE_DOWN,
+                    now,
+                    TransitionRule.SUSTAINED_MUSIC,
                 )
             return None
         if (
-            self._onset_timer.elapsed(now)
+            in_state.onset_timer.elapsed(now)
             >= self._turntable_config.min_needle_down_signal_s
         ):
             return self._to(
-                TurntableState.NEEDLE_DOWN, now, TransitionRule.SUSTAINED_SIGNAL
+                in_state,
+                TurntableState.NEEDLE_DOWN,
+                now,
+                TransitionRule.SUSTAINED_SIGNAL,
             )
         return None
 
     def _step_needle_down(
-        self, classification: Classification, now: float
+        self, in_state: _InState, classification: Classification, now: float
     ) -> _Concluded | None:
         turntable_config = self._turntable_config
         if self._music_clock.update(classification, now):
-            return self._to(TurntableState.PLAYING, now, TransitionRule.SUSTAINED_MUSIC)
+            return self._to(
+                in_state, TurntableState.PLAYING, now, TransitionRule.SUSTAINED_MUSIC
+            )
         if not classification.quiet:
-            self._quiet_timer.reset()
-            if self._state_elapsed(now) >= turntable_config.max_needle_down_s:
+            in_state.quiet_timer.reset()
+            if in_state.elapsed(now) >= turntable_config.max_needle_down_s:
                 return self._to(
+                    in_state,
                     TurntableState.IDLE,
                     now,
                     TransitionRule.NO_MUSIC_IN_TIME,
                     rejected=_Rejected.SIGNAL,
                 )
-        elif self._quiet_timer.elapsed(now) >= turntable_config.min_idle_silence_s:
-            return self._to(TurntableState.IDLE, now, TransitionRule.QUIET_AFTER_ONSET)
+        elif in_state.quiet_timer.elapsed(now) >= turntable_config.min_idle_silence_s:
+            return self._to(
+                in_state, TurntableState.IDLE, now, TransitionRule.QUIET_AFTER_ONSET
+            )
         return None
 
     def _step_playing(
         self,
+        in_state: _InState,
         classification: Classification,
         now: float,
         at_end_of_side: bool,
         near_track_end: bool,
     ) -> _Concluded | None:
         turntable_config = self._turntable_config
-        if self._state_elapsed(now) >= turntable_config.max_playing_s:
+        if in_state.elapsed(now) >= turntable_config.max_playing_s:
             return self._to(
+                in_state,
                 TurntableState.IDLE,
                 now,
                 TransitionRule.PLAYED_TOO_LONG,
                 rejected=_Rejected.MUSIC,
             )
-        self._audible_density.count(classification.audible, now)
+        in_state.audible_density.count(classification.audible, now)
         if near_track_end and not at_end_of_side:
-            self._end_gap_density.count(classification.music, now)
-            self._end_audible_density.count(classification.audible, now)
+            in_state.end_gap_density.count(classification.music, now)
+            in_state.end_audible_density.count(classification.audible, now)
             if (
-                self._end_gap_density.full(now)
-                and self._end_gap_density.fraction() <= _TRACK_END_MUSIC_MAX_FRACTION
-                and self._end_audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
+                in_state.end_gap_density.full(now)
+                and in_state.end_gap_density.fraction() <= _TRACK_END_MUSIC_MAX_FRACTION
+                and in_state.end_audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
             ):
                 return self._to(
-                    TurntableState.SILENCE, now, TransitionRule.NEAR_TRACK_END_DENSITY
+                    in_state,
+                    TurntableState.SILENCE,
+                    now,
+                    TransitionRule.NEAR_TRACK_END_DENSITY,
                 )
         else:
-            self._end_gap_density.reset()
-            self._end_audible_density.reset()
+            in_state.end_gap_density.reset()
+            in_state.end_audible_density.reset()
         if classification.music:
             self._music_clock.mark_music(now)
-            self._quiet_timer.reset()
+            in_state.quiet_timer.reset()
             return None
         if at_end_of_side:
             # The audible bound holds for the true-silence exit too: a long
             # decrescendo sits in the deadband, which the quiet timer counts,
             # and one dip below the floor would end the side mid-orchestra.
-            quiet_elapsed = self._quiet_timer.elapsed(now)
+            quiet_elapsed = in_state.quiet_timer.elapsed(now)
             if (
                 quiet_elapsed >= turntable_config.min_run_out_silence_s
                 and classification.above_floor
-                and self._audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
+                and in_state.audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
             ):
                 return self._to(
+                    in_state,
                     TurntableState.RUN_OUT,
                     now,
                     TransitionRule.RUN_OUT_AFTER_LAST_TRACK,
@@ -285,9 +294,10 @@ class SignalTurntable(Turntable):
             if (
                 quiet_elapsed >= turntable_config.min_idle_silence_s
                 and not classification.above_floor
-                and self._audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
+                and in_state.audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
             ):
                 return self._to(
+                    in_state,
                     TurntableState.STOPPED,
                     now,
                     TransitionRule.TRUE_SILENCE_AFTER_LAST_TRACK,
@@ -297,32 +307,43 @@ class SignalTurntable(Turntable):
             if (
                 self._music_clock.music_absent_for(now)
                 >= turntable_config.max_gap_silence_s
-                and self._audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
+                and in_state.audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
             ):
                 return self._to(
-                    TurntableState.SILENCE, now, TransitionRule.NO_MUSIC_IN_DEADBAND
+                    in_state,
+                    TurntableState.SILENCE,
+                    now,
+                    TransitionRule.NO_MUSIC_IN_DEADBAND,
                 )
-            self._quiet_timer.reset()
+            in_state.quiet_timer.reset()
             return None
-        if self._quiet_timer.elapsed(now) >= turntable_config.min_gap_silence_s:
-            return self._to(TurntableState.SILENCE, now, TransitionRule.SUSTAINED_QUIET)
+        if in_state.quiet_timer.elapsed(now) >= turntable_config.min_gap_silence_s:
+            return self._to(
+                in_state, TurntableState.SILENCE, now, TransitionRule.SUSTAINED_QUIET
+            )
         return None
 
     def _step_silence(
-        self, classification: Classification, now: float, at_end_of_side: bool
+        self,
+        in_state: _InState,
+        classification: Classification,
+        now: float,
+        at_end_of_side: bool,
     ) -> _Concluded | None:
         turntable_config = self._turntable_config
-        self._audible_clock.update(classification, now)
-        self._measure_time_at_the_floor(classification, now)
+        in_state.audible_clock.update(classification, now)
+        in_state.measure_time_at_the_floor(classification, now)
         if self._music_clock.update(classification, now):
-            return self._to(TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED)
+            return self._to(
+                in_state, TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED
+            )
         if classification.music:
             # A loud block short of the music debounce is left out of the noisy
             # fractions, and no rule below concludes on one.
             return None
-        self._gap_meter.count(classification.noisy)
-        self._run_out_density.count(classification.noisy, now)
-        quiet_elapsed = self._state_elapsed(now)
+        in_state.gap_meter.count(classification.noisy)
+        in_state.run_out_density.count(classification.noisy, now)
+        quiet_elapsed = in_state.elapsed(now)
         if quiet_elapsed < turntable_config.max_gap_silence_s:
             return None
         # Over the last stretch as long as the rule waits, so a needle lifted
@@ -330,20 +351,23 @@ class SignalTurntable(Turntable):
         if (
             at_end_of_side
             and quiet_elapsed >= turntable_config.min_run_out_silence_s
-            and self._run_out_density.fraction() >= _SURFACE_NOISE_MIN_FRACTION
+            and in_state.run_out_density.fraction() >= _SURFACE_NOISE_MIN_FRACTION
         ):
             return self._to(
-                TurntableState.RUN_OUT, now, TransitionRule.RUN_OUT_AFTER_GAP
+                in_state, TurntableState.RUN_OUT, now, TransitionRule.RUN_OUT_AFTER_GAP
             )
         # A whole window at a time, and the window restarts: a needle lifted
         # after a noisy stretch is still seen, while one block at the floor
         # right after a restart is a fraction of nothing.
-        noisy = self._gap_meter.settled(now, turntable_config.min_idle_silence_s)
+        noisy = in_state.gap_meter.settled(now, turntable_config.min_idle_silence_s)
         if noisy is None:
             return None
         if noisy < _SURFACE_NOISE_MIN_FRACTION:
             return self._to(
-                TurntableState.STOPPED, now, TransitionRule.TRUE_SILENCE_AFTER_GAP
+                in_state,
+                TurntableState.STOPPED,
+                now,
+                TransitionRule.TRUE_SILENCE_AFTER_GAP,
             )
         # Surface noise this long is the needle circling a run-out the playhead
         # did not expect: nothing identified the side, or its last track was
@@ -351,55 +375,56 @@ class SignalTurntable(Turntable):
         # the needle lifts, because the floor learns nothing in silence.
         if quiet_elapsed >= turntable_config.max_silence_s:
             return self._to(
-                TurntableState.RUN_OUT, now, TransitionRule.RUN_OUT_AFTER_LONG_SILENCE
+                in_state,
+                TurntableState.RUN_OUT,
+                now,
+                TransitionRule.RUN_OUT_AFTER_LONG_SILENCE,
             )
         return None
 
-    def _measure_time_at_the_floor(
-        self, classification: Classification, now: float
-    ) -> None:
-        floor_dbfs = classification.floor_dbfs
-        if (
-            not classification.quiet
-            or floor_dbfs is None
-            or classification.level_dbfs > floor_dbfs + _AT_THE_FLOOR_DB
-        ):
-            self._floor_timer.reset()
-            return
-        if self._floor_timer.elapsed(now) >= _MIN_AT_THE_FLOOR_S:
-            self._at_the_floor = True
-
     def _step_run_out(
-        self, classification: Classification, now: float
+        self, in_state: _InState, classification: Classification, now: float
     ) -> _Concluded | None:
         if self._music_clock.update(classification, now):
-            return self._to(TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED)
-        self._gap_meter.count(classification.noisy)
-        noisy = self._gap_meter.settled(now, self._turntable_config.min_idle_silence_s)
+            return self._to(
+                in_state, TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED
+            )
+        in_state.gap_meter.count(classification.noisy)
+        noisy = in_state.gap_meter.settled(
+            now, self._turntable_config.min_idle_silence_s
+        )
         if noisy is not None and noisy <= _TRUE_SILENCE_MAX_FRACTION:
-            return self._to(TurntableState.IDLE, now, TransitionRule.RUN_OUT_SETTLED)
+            return self._to(
+                in_state, TurntableState.IDLE, now, TransitionRule.RUN_OUT_SETTLED
+            )
         return None
 
     def _step_stopped(
-        self, classification: Classification, now: float
+        self, in_state: _InState, classification: Classification, now: float
     ) -> _Concluded | None:
         turntable_config = self._turntable_config
         if not classification.quiet:
             if (
-                self._onset_timer.elapsed(now)
+                in_state.onset_timer.elapsed(now)
                 >= turntable_config.min_needle_down_signal_s
             ):
                 return self._to(
-                    TurntableState.NEEDLE_DOWN, now, TransitionRule.SUSTAINED_SIGNAL
+                    in_state,
+                    TurntableState.NEEDLE_DOWN,
+                    now,
+                    TransitionRule.SUSTAINED_SIGNAL,
                 )
             return None
-        self._onset_timer.reset()
-        if self._state_elapsed(now) >= turntable_config.min_idle_silence_s:
-            return self._to(TurntableState.IDLE, now, TransitionRule.QUIET_AFTER_STOP)
+        in_state.onset_timer.reset()
+        if in_state.elapsed(now) >= turntable_config.min_idle_silence_s:
+            return self._to(
+                in_state, TurntableState.IDLE, now, TransitionRule.QUIET_AFTER_STOP
+            )
         return None
 
     def _to(
         self,
+        in_state: _InState,
         to_state: TurntableState,
         now: float,
         rule: TransitionRule,
@@ -408,21 +433,19 @@ class SignalTurntable(Turntable):
     ) -> _Concluded:
         """``rejected`` is what idle is refusing from here on, and only a
         transition into idle reads it."""
-        # Built before the resets below, which discard the music onset.
+        # Built before the music clock forgets the music onset.
         transition = TurntableTransition(
             from_state=self.state,
             to_state=to_state,
-            music_since=self._signal_time.on_time_base(self._music_since())
+            music_since=self._signal_time.on_time_base(self._music_since(in_state))
             if to_state is TurntableState.PLAYING
             else None,
-            at_the_floor=self._at_the_floor and self.state is TurntableState.SILENCE,
+            at_the_floor=in_state.at_the_floor,
         )
         self.state = to_state
-        self._state_since = now
+        self._in_state = _InState(now, self._turntable_config)
         if to_state is TurntableState.IDLE:
             self._rejected = rejected
-        self._onset_timer.reset()
-        self._quiet_timer.reset()
         # The music that took a rejected signal into needle_down is the same
         # debounce needle_down finishes, so it is not paid for twice.
         if not (
@@ -430,22 +453,14 @@ class SignalTurntable(Turntable):
             and rule is TransitionRule.SUSTAINED_MUSIC
         ):
             self._music_clock.forget_debounce()
-        self._audible_clock.reset()
-        self._floor_timer.reset()
-        self._at_the_floor = False
-        self._gap_meter.restart(now)
-        self._run_out_density.reset()
-        self._end_gap_density.reset()
-        self._end_audible_density.reset()
-        self._audible_density.reset()
         return _Concluded(transition, rule)
 
-    def _music_since(self) -> float | None:
+    def _music_since(self, in_state: _InState) -> float | None:
         """Music resuming out of silence began with the faint intro before it,
         where one ran unbroken into the music, and no further back than an
         intro runs."""
         onset_at = self._music_clock.onset_at
-        audible_since = self._audible_clock.since
+        audible_since = in_state.audible_clock.since
         if (
             self.state is not TurntableState.SILENCE
             or onset_at is None
@@ -453,11 +468,6 @@ class SignalTurntable(Turntable):
         ):
             return onset_at
         return max(audible_since, onset_at - _MAX_FAINT_INTRO_S)
-
-    def _state_elapsed(self, now: float) -> float:
-        if self._state_since is None:
-            return 0.0
-        return now - self._state_since
 
     def clip(self, seconds: float) -> Clip:
         return self._audio_signal.clip(seconds)
@@ -518,6 +528,44 @@ class _SignalTime:
 _MAX_NO_SIGNAL_S = 5.0
 """A source fails for a few blocks at a time. One that goes on delivering zeros past
 this has gone quiet, and the rules must judge it."""
+
+
+class _InState:
+    """What a state measures from the moment it is entered. The music clock,
+    the signal time and what idle rejects outlast a transition, so they are
+    kept apart."""
+
+    def __init__(self, since: float, turntable_config: TurntableConfig):
+        self.since = since
+        self.onset_timer = _Timer()
+        self.quiet_timer = _Timer()
+        self.floor_timer = _Timer()
+        self.at_the_floor = False
+        self.audible_clock = _AudibleClock(turntable_config)
+        self.gap_meter = _DensityMeter(since)
+        self.run_out_density = _RollingDensity(turntable_config.min_run_out_silence_s)
+        self.end_gap_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
+        # Not ``audible_density``: its wider window still holds the music from
+        # before the collapse.
+        self.end_audible_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
+        self.audible_density = _RollingDensity(turntable_config.max_gap_silence_s)
+
+    def elapsed(self, now: float) -> float:
+        return now - self.since
+
+    def measure_time_at_the_floor(
+        self, classification: Classification, now: float
+    ) -> None:
+        floor_dbfs = classification.floor_dbfs
+        if (
+            not classification.quiet
+            or floor_dbfs is None
+            or classification.level_dbfs > floor_dbfs + _AT_THE_FLOOR_DB
+        ):
+            self.floor_timer.reset()
+            return
+        if self.floor_timer.elapsed(now) >= _MIN_AT_THE_FLOOR_S:
+            self.at_the_floor = True
 
 
 class _Timer:
