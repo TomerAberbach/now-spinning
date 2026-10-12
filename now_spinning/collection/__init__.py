@@ -34,12 +34,11 @@ async def build_collection(
     ``[musicbrainz]`` is on."""
     source, release_cache, fetched = await _load_or_fetch(config, cache_dir, secrets)
     collection = LiveCollection(
-        fetched.published,
+        fetched,
         source=source,
         release_cache=release_cache,
         duration_cache=DurationCache(duration_cache_path(cache_dir)),
         config=config,
-        cache_age_s=fetched.age_s,
         works=_work_learning(musicbrainz, cache_dir) if musicbrainz.enabled else None,
     )
     return collection, source

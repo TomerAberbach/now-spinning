@@ -16,7 +16,7 @@ from .. import journal
 from ..config import DiscogsConfig
 from ..journal import entries
 from ..thread import to_thread
-from .cache import JsonReleaseCache
+from .cache import Fetched, JsonReleaseCache
 from .collection import Collection, Query
 from .durations import DurationCache
 from .matching import Reading, find
@@ -31,27 +31,23 @@ if TYPE_CHECKING:
 class LiveCollection(Collection):
     def __init__(
         self,
-        releases: Sequence[Release],
+        fetched: Fetched,
         *,
         source: ReleaseSource,
         release_cache: JsonReleaseCache,
         duration_cache: DurationCache,
         config: DiscogsConfig,
-        cache_age_s: float = 0.0,
         works: WorkLearning | None = None,
     ):
-        """``cache_age_s`` is how long ago ``releases`` were fetched, so the
-        first full fetch falls due on the TTL from that fetch rather than from
-        this start. A process restarted more often than the TTL would
-        otherwise never run one. ``works`` lays what is filed under each
-        title over the tracklists, and learns it for the titles it lacks."""
+        """``works`` lays what is filed under each title over the tracklists,
+        and learns it for the titles it lacks."""
         self._source = source
         self._works = works
-        self._cache_age_s = cache_age_s
+        self._cache_age_s = fetched.age_s
         self._release_cache = release_cache
         self._duration_cache = duration_cache
         self._config = config
-        self._published = AsPublished(releases)
+        self._published = fetched.published
         self._generation = 0
         # One tuple, so a reader never sees a new generation beside a stale view.
         self._view = (self._generation, self._overlaid())

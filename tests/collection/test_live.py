@@ -12,7 +12,7 @@ from now_spinning.collection.source import WorkSearch
 from now_spinning.collection.work import Work, WorkCredit, WorkFacts, WorkName
 from now_spinning.collection.works import WorkCache, WorkLearning
 from now_spinning.config import DiscogsConfig
-from tests.collection.fakes import FakeReleaseSource
+from tests.collection.fakes import FakeReleaseSource, fetched
 from tests.collection.test_works import FakeWorkSource
 
 
@@ -207,12 +207,11 @@ def test_the_first_pass_falls_due_on_the_ttl_from_the_cached_fetch(
 ) -> None:
     config.cache_ttl_hours = 24.0
     collection = LiveCollection(
-        [OWNED],
+        fetched(OWNED, age_s=20 * 3600.0),
         source=FakeReleaseSource(all_releases=[]),
         release_cache=JsonReleaseCache(config.cache_dir / "discogs.json", []),
         duration_cache=DurationCache(config.cache_dir / "durations.json"),
         config=config,
-        cache_age_s=20 * 3600.0,
     )
 
     assert collection.first_full_delay() == pytest.approx(4 * 3600.0)
@@ -221,12 +220,11 @@ def test_the_first_pass_falls_due_on_the_ttl_from_the_cached_fetch(
 def test_a_cache_past_the_ttl_is_fetched_at_once(config: DiscogsConfigAt) -> None:
     config.cache_ttl_hours = 24.0
     collection = LiveCollection(
-        [OWNED],
+        fetched(OWNED, age_s=30 * 3600.0),
         source=FakeReleaseSource(all_releases=[]),
         release_cache=JsonReleaseCache(config.cache_dir / "discogs.json", []),
         duration_cache=DurationCache(config.cache_dir / "durations.json"),
         config=config,
-        cache_age_s=30 * 3600.0,
     )
 
     assert collection.first_full_delay() == 0.0
@@ -249,7 +247,7 @@ def collection_over(
     config: DiscogsConfigAt, release_source: FakeReleaseSource
 ) -> LiveCollection:
     return LiveCollection(
-        [OWNED],
+        fetched(OWNED),
         source=release_source,
         release_cache=JsonReleaseCache(
             config.cache_dir / "discogs.json", config.usernames
@@ -270,7 +268,7 @@ async def test_the_works_are_learned_at_start_and_after_each_fetch(
         wall_clock=lambda: NOW,
     )
     collection = LiveCollection(
-        [OWNED],
+        fetched(OWNED),
         source=FakeReleaseSource(all_releases=[OWNED, BOUGHT_LATER]),
         release_cache=JsonReleaseCache(
             config.cache_dir / "discogs.json", config.usernames
@@ -306,7 +304,7 @@ async def test_what_was_learned_is_laid_over_the_tracklist_when_the_pass_ends(
         wall_clock=lambda: NOW,
     )
     collection = LiveCollection(
-        [OWNED],
+        fetched(OWNED),
         source=FakeReleaseSource(all_releases=[OWNED]),
         release_cache=JsonReleaseCache(
             config.cache_dir / "discogs.json", config.usernames

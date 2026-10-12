@@ -1,6 +1,7 @@
 import asyncio
 import heapq
 
+from now_spinning.collection.cache import Fetched
 from now_spinning.collection.pacing import Pacer, RateLimit
 from now_spinning.collection.release import Release
 from now_spinning.collection.source import AsPublished, ReleaseSource
@@ -29,6 +30,10 @@ def answer(releases_or_error: list[Release] | Exception | None) -> AsPublished:
     if isinstance(releases_or_error, Exception):
         raise releases_or_error
     return AsPublished(releases_or_error or ())
+
+
+def fetched(*releases: Release, age_s: float = 0.0) -> Fetched:
+    return Fetched(AsPublished(releases), age_s)
 
 
 NO_THROTTLE = RateLimit(min_request_interval_s=0.0, default_retry_after_s=0.0)
