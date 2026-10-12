@@ -222,7 +222,7 @@ async def test_a_pass_learns_every_title_the_cache_lacks(tmp_path: Path) -> None
         unambiguous=True, names=(WorkName("風の谷のナウシカ", unambiguous=False),)
     )
     assert cache.learned_at(GHIBLI.artist, "Kiki’s Delivery Service") == NOW
-    assert learning.overlay([GHIBLI])[0].tracks[0].work is not None
+    assert cache.overlay([GHIBLI])[0].tracks[0].work is not None
 
 
 NOW = datetime(2026, 9, 13, tzinfo=UTC)
@@ -425,7 +425,7 @@ async def test_a_pass_learns_the_lengths_of_a_release_listing_none(
 
     assert learned.count == 1
     assert cache.lengths(GHIBLI.discogs_id) == {"A1": 600_000}
-    assert learning.overlay([GHIBLI])[0].tracks[0].duration_ms == 600_000
+    assert cache.overlay([GHIBLI])[0].tracks[0].duration_ms == 600_000
 
 
 class FakeWorkSource(WorkSource):

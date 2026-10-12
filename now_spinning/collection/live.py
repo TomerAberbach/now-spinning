@@ -97,7 +97,11 @@ class LiveCollection(Collection):
         return view
 
     def _overlaid(self) -> tuple[Release, ...]:
-        return overlaid(self._published, self._duration_cache, self._works)
+        return overlaid(
+            self._published,
+            self._duration_cache,
+            None if self._works is None else self._works.cache,
+        )
 
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
@@ -130,7 +134,9 @@ class LiveCollection(Collection):
         self._worker = asyncio.create_task(self._run(), name="collection-fetch")
         if self._works is not None:
             self._learn_wake.set()
-            self._learner = asyncio.create_task(self._learn(), name="works-learn")
+            self._learner = asyncio.create_task(
+                self._learn(self._works), name="works-learn"
+            )
         return self
 
     async def _run(self) -> None:
@@ -207,7 +213,7 @@ class LiveCollection(Collection):
         self._generation += 1
         self._learn_wake.set()
 
-    async def _learn(self) -> None:
+    async def _learn(self, works: WorkLearning) -> None:
         """What a pass learns reaches the tracklists when the pass ends, as
         what an additions fetch finds does, so a record bought this afternoon
         is matched by its works this afternoon. A pass the source stopped
@@ -219,9 +225,7 @@ class LiveCollection(Collection):
             except TimeoutError:
                 pass
             self._learn_wake.clear()
-            if self._works is None:
-                return
-            learned = await self._works.learn(self._published)
+            learned = await works.learn(self._published)
             if learned.count:
                 self._generation += 1
             retry_s = _RETRY_AFTER_FAILURE_S if learned.stopped else None
@@ -252,11 +256,11 @@ retries well inside the TTL."""
 def overlaid(
     published: Sequence[Release],
     duration_cache: DurationCache,
-    works: WorkCache | WorkLearning | None,
+    work_cache: WorkCache | None,
 ) -> tuple[Release, ...]:
     """The releases as matching ranks them. Observed durations go first, so what
     was measured on this pressing outranks anything learned about it."""
     releases = duration_cache.overlay(published)
-    if works is not None:
-        releases = works.overlay(releases)
+    if work_cache is not None:
+        releases = work_cache.overlay(releases)
     return tuple(releases)

@@ -266,9 +266,8 @@ class Lookups:
 
 
 class WorkLearning:
-    """The pass that fills the cache from the source, and the overlay the
-    cache lays over the tracklists. A pass records each answer as it comes,
-    so one that stops leaves the rest to the next."""
+    """The pass that fills the cache from the source. A pass records each
+    answer as it comes, so one that stops leaves the rest to the next."""
 
     def __init__(
         self,
@@ -283,8 +282,9 @@ class WorkLearning:
         self._ttl = ttl
         self._wall_clock = wall_clock
 
-    def overlay(self, releases: Sequence[Release]) -> list[Release]:
-        return self._cache.overlay(releases)
+    @property
+    def cache(self) -> WorkCache:
+        return self._cache
 
     async def learn(self, releases: Sequence[Release]) -> Learned:
         """Never raises. A title or release that fails on its own is skipped
