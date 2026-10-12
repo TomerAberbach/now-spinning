@@ -125,6 +125,11 @@ class IdentifyScheduler:
         return self._pending_identify
 
     @property
+    def idle(self) -> bool:
+        """No identification is scheduled or awaiting another attempt."""
+        return self._pending_identify is None
+
+    @property
     def submissions(self) -> int:
         """How many calls went out, ever. A caller compares two readings."""
         return self._submissions
@@ -141,6 +146,13 @@ class IdentifyScheduler:
             delay = self._audio_config.min_clip_s
         journal.write(entries.IdentifyScheduled(reason=reason, delay_s=delay))
         self._pending_identify = PendingIdentify(due=now + delay, clip_from=clip_from)
+
+    def schedule_if_idle(
+        self, now: float, reason: ScheduleReason | PlayheadAsk
+    ) -> None:
+        """An identification already scheduled keeps its schedule."""
+        if self.idle:
+            self.schedule(now, reason)
 
     def defer(self, now: float) -> None:
         pending_identify = self._pending_identify

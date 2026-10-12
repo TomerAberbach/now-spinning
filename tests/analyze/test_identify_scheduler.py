@@ -15,6 +15,7 @@ from now_spinning.analyze.identify_scheduler import (
     ScheduleReason,
     Unidentified,
 )
+from now_spinning.analyze.playhead import PlayheadAsk
 from now_spinning.analyze.resolve import Resolution, Resolver
 from now_spinning.audio.clips import Clip
 from now_spinning.collection.collection import Reading, Readings
@@ -174,6 +175,36 @@ async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
     scheduler.resume(50.0, interrupted_identify)
     assert scheduled(scheduler).attempts == 1
     assert scheduled(scheduler).due == 50.0 + Config().audio.min_clip_s
+
+
+async def test_scheduling_while_idle_schedules() -> None:
+    scheduler = build_scheduler()
+    assert scheduler.idle
+
+    scheduler.schedule_if_idle(10.0, PlayheadAsk.VERIFY)
+
+    assert not scheduler.idle
+    assert scheduled(scheduler).due == 10.0 + Config().audio.min_clip_s
+
+
+async def test_an_identification_already_scheduled_keeps_its_schedule() -> None:
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    scheduler.rejected(now=10.0)
+    before = scheduled(scheduler)
+
+    scheduler.schedule_if_idle(50.0, PlayheadAsk.VERIFY)
+
+    assert scheduled(scheduler) == before
+
+
+async def test_an_identification_stopped_leaves_the_scheduler_idle() -> None:
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+
+    scheduler.stop_asking()
+
+    assert scheduler.idle
 
 
 def scheduled(scheduler: IdentifyScheduler) -> PendingIdentify:

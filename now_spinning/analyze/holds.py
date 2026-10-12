@@ -11,51 +11,45 @@ from .playback_reporter import PlaybackReporter, StampedTransition
 class GapHold:
     def __init__(self, playback_reporter: PlaybackReporter):
         self._playback_reporter = playback_reporter
-        self._held_gap: _HeldGap | None = None
+        self._held_gap: _Holding | _Arbitrating | None = None
 
     @property
     def holding(self) -> bool:
         return self._held_gap is not None
 
     @property
-    def arbitrating(self) -> bool:
-        return (
-            self._held_gap is not None and self._held_gap.resume_transition is not None
-        )
-
-    @property
-    def began_at(self) -> float | None:
-        return None if self._held_gap is None else self._held_gap.stamped.now
+    def arbitrating_since(self) -> float | None:
+        """Where the held gap began, while the resume after it is held too."""
+        held_gap = self._held_gap
+        return held_gap.stamped.now if isinstance(held_gap, _Arbitrating) else None
 
     def hold(
         self, stamped: StampedTransition, interrupted_identify: PendingIdentify | None
     ) -> None:
         assert self._held_gap is None
-        self._held_gap = _HeldGap(
-            stamped=stamped, interrupted_identify=interrupted_identify
-        )
+        self._held_gap = _Holding(stamped, interrupted_identify)
         journal.write(entries.GapHeld())
 
     def continue_hold(self) -> None:
         """The resume held with the gap is dropped, and nothing is interrupted,
         or each flap of a very quiet next track would re-defer the arbitrating
         identification."""
-        assert self._held_gap is not None
-        self._held_gap.resume_transition = None
+        held_gap = self._held_gap
+        assert held_gap is not None
+        if isinstance(held_gap, _Arbitrating):
+            self._held_gap = _Holding(held_gap.stamped, interrupted_identify=None)
         journal.write(entries.GapContinued())
 
     def take_interrupted(self) -> PendingIdentify | None:
-        if self._held_gap is None:
+        held_gap = self._held_gap
+        if not isinstance(held_gap, _Holding):
             return None
-        interrupted_identify, self._held_gap.interrupted_identify = (
-            self._held_gap.interrupted_identify,
-            None,
-        )
-        return interrupted_identify
+        self._held_gap = _Holding(held_gap.stamped, interrupted_identify=None)
+        return held_gap.interrupted_identify
 
-    def arbitrate(self, resume_transition: StampedTransition) -> None:
+    def arbitrate(self, resume: StampedTransition) -> None:
         assert self._held_gap is not None
-        self._held_gap.resume_transition = resume_transition
+        self._held_gap = _Arbitrating(self._held_gap.stamped, resume)
         journal.write(entries.GapArbitrating())
 
     def drop(self, *, held: bool = False) -> None:
@@ -63,27 +57,35 @@ class GapHold:
         self._held_gap = None
         journal.write(entries.GapDropped(held=held))
 
-    async def flush(self, *, side_ended: bool | None = None) -> None:
-        held_gap = self._held_gap
+    async def flush(self, *, ends_side: bool = False) -> None:
+        held_gap, self._held_gap = self._held_gap, None
         if held_gap is None:
             return
-        self._held_gap = None
-        journal.write(
-            entries.GapFlushed(with_resume=held_gap.resume_transition is not None)
-        )
+        resume = held_gap.resume if isinstance(held_gap, _Arbitrating) else None
+        journal.write(entries.GapFlushed(with_resume=resume is not None))
         stamped = held_gap.stamped
-        if side_ended is not None:
-            stamped = replace(stamped, side_ended=side_ended)
+        if ends_side:
+            stamped = replace(stamped, side_ended=True)
         await self._playback_reporter.emit(stamped)
-        if held_gap.resume_transition is not None:
-            await self._playback_reporter.emit(held_gap.resume_transition)
+        if resume is not None:
+            await self._playback_reporter.emit(resume)
 
 
-@dataclass
-class _HeldGap:
+@dataclass(frozen=True)
+class _Holding:
+    """A gap the resume after it has yet to judge."""
+
     stamped: StampedTransition
-    resume_transition: StampedTransition | None = None
-    interrupted_identify: PendingIdentify | None = None
+    interrupted_identify: PendingIdentify | None
+
+
+@dataclass(frozen=True)
+class _Arbitrating:
+    """A gap and the resume after it, held while an identification decides
+    whether the gap was a track boundary."""
+
+    stamped: StampedTransition
+    resume: StampedTransition
 
 
 @dataclass(frozen=True)

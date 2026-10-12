@@ -115,7 +115,7 @@ def test_seed_keeps_discogs_duration_over_the_identified_one() -> None:
 def test_local_advance_clears_stale_identification_fields() -> None:
     playhead = seeded_playhead(track_index=1)
 
-    assert playhead.resume(now=199.0).advanced
+    assert resumed(playhead, now=199.0).advanced
     assert now_playing_of(playhead).track.position == "A2"
     assert now_playing_of(playhead).fingerprint_id is None
     assert now_playing_of(playhead).match_similarity is None
@@ -132,7 +132,7 @@ def test_resume_past_a_learned_duration_verifies_instead_of_advancing() -> None:
         now=0.0,
     )
 
-    assert playhead.resume(now=175.0) == ResumeVerdict(
+    assert resumed(playhead, now=175.0) == ResumeVerdict(
         GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE
     )
     assert now_playing_of(playhead).track.position == "A1"
@@ -193,7 +193,7 @@ def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
         now=0.0,
     )
 
-    assert playhead.resume(now=175.0) == ResumeVerdict(
+    assert resumed(playhead, now=175.0) == ResumeVerdict(
         GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE
     )
     assert now_playing_of(playhead).track.position == "A1"
@@ -290,7 +290,7 @@ def test_an_unsettled_resume_asks_for_an_identification() -> None:
     playhead = Playhead()
     playhead.seed(_both(), _identification("Don't You"), now=0.0)
 
-    assert playhead.resume(now=220.0) == ResumeVerdict(
+    assert resumed(playhead, now=220.0) == ResumeVerdict(
         GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY
     )
 
@@ -347,7 +347,7 @@ def test_readings_nothing_tells_apart_are_given_up_on() -> None:
     assert verdicts == [ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)] * 3
     assert not playhead.settled
     assert playhead.settle_readings()
-    playhead.resume(now=880.0)
+    resumed(playhead, now=880.0)
     assert playhead.settled
     assert playhead.track_ref() is not None
 
@@ -355,7 +355,7 @@ def test_readings_nothing_tells_apart_are_given_up_on() -> None:
 def test_a_local_advance_stops_at_the_last_track_of_the_side() -> None:
     playhead = playhead_on(TWO_SIDED, track_index=2)
 
-    verdict = playhead.resume(now=199.0)
+    verdict = resumed(playhead, now=199.0)
 
     assert not verdict.advanced
     assert now_playing_of(playhead).track.position == "A2"
@@ -407,7 +407,7 @@ TWO_SIDED = Release(
 def test_a_local_advance_anchors_where_the_music_came_back() -> None:
     playhead = seeded_playhead(track_index=1)
 
-    assert playhead.resume(now=199.0, music_since=197.5).advanced
+    assert resumed(playhead, now=199.0, music_since=197.5).advanced
 
     assert now_playing_of(playhead).started_at == 197.5
 
@@ -513,14 +513,14 @@ def _identification(title: str) -> Identification:
 def _boundary(playhead: Playhead, *, now: float) -> ResumeVerdict:
     """A gap and its resume, as the album session drives them."""
     playhead.settle_readings()
-    return playhead.resume(now=now)
+    return resumed(playhead, now=now)
 
 
 def test_a_verify_stands_against_a_published_duration() -> None:
     playhead = seeded_playhead(track_index=1)
     playhead.mark_verified()
 
-    assert playhead.resume(now=120.0) == ResumeVerdict(GapVerdict.SPURIOUS)
+    assert resumed(playhead, now=120.0) == ResumeVerdict(GapVerdict.SPURIOUS)
 
 
 def test_a_verify_never_stands_against_a_seeded_duration() -> None:
@@ -535,7 +535,7 @@ def test_a_verify_never_stands_against_a_seeded_duration() -> None:
     )
     playhead.mark_verified()
 
-    assert playhead.resume(now=157.0) == ResumeVerdict(
+    assert resumed(playhead, now=157.0) == ResumeVerdict(
         GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY
     )
 
@@ -563,8 +563,8 @@ def test_a_match_on_a_medley_first_part_is_anchored_at_the_track_start() -> None
     playhead = _seeded_at_medley_part(0)
 
     assert now_playing_of(playhead).fingerprint_id == "x"
-    assert playhead.resume(now=120.0) == ResumeVerdict(GapVerdict.SPURIOUS)
-    assert playhead.resume(now=195.0) == ResumeVerdict(GapVerdict.REAL, advanced=True)
+    assert resumed(playhead, now=120.0) == ResumeVerdict(GapVerdict.SPURIOUS)
+    assert resumed(playhead, now=195.0) == ResumeVerdict(GapVerdict.REAL, advanced=True)
 
 
 def test_a_match_on_a_later_medley_part_anchors_nothing() -> None:
@@ -573,10 +573,10 @@ def test_a_match_on_a_later_medley_part_anchors_nothing() -> None:
     playhead = _seeded_at_medley_part(1)
 
     assert now_playing_of(playhead).fingerprint_id is None
-    assert playhead.resume(now=120.0) == ResumeVerdict(
+    assert resumed(playhead, now=120.0) == ResumeVerdict(
         GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY
     )
-    assert playhead.resume(now=195.0) == ResumeVerdict(
+    assert resumed(playhead, now=195.0) == ResumeVerdict(
         GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE
     )
 
@@ -631,3 +631,76 @@ def now_playing_of(playhead: Playhead) -> NowPlaying:
     now_playing = playhead.now_playing
     assert now_playing is not None
     return now_playing
+
+
+def resumed(
+    playhead: Playhead, *, now: float, music_since: float | None = None
+) -> ResumeVerdict:
+    return playhead.resume(
+        now=now,
+        music_since=now if music_since is None else music_since,
+        needle_lifted=False,
+    )
+
+
+def test_a_resume_inside_the_track_after_a_lifted_needle_verifies() -> None:
+    playhead = seeded_playhead(track_index=1)
+
+    verdict = playhead.resume(now=120.0, music_since=120.0, needle_lifted=True)
+
+    assert verdict == ResumeVerdict(GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY)
+
+
+def test_a_resume_is_journaled_with_the_track_it_left_and_the_one_it_holds(
+    journal_file: Path,
+) -> None:
+    playhead = seeded_playhead(track_index=1)
+
+    resumed(playhead, now=199.0)
+
+    journal.close()
+    (resume,) = of_kind(journal_file, "playhead.resume")
+    assert resume["advanced"] is True
+    assert resume["offset_ms"] == 199_000
+    assert resume["duration_ms"] == 200_000
+    assert resume["position"] == "A2"
+
+
+def test_an_overrun_clips_from_where_the_track_should_have_ended() -> None:
+    playhead = seeded_playhead(track_index=1)
+
+    assert playhead.overrun(now=205.0, max_overrun_s=10.0) is None
+    assert playhead.overrun(now=211.0, max_overrun_s=10.0) == 200.0
+
+
+def test_a_track_overruns_once(journal_file: Path) -> None:
+    playhead = seeded_playhead(track_index=1)
+
+    playhead.overrun(now=211.0, max_overrun_s=10.0)
+
+    assert playhead.overrun(now=230.0, max_overrun_s=10.0) is None
+    journal.close()
+    assert len(of_kind(journal_file, "playhead.overrun")) == 1
+
+
+def test_a_track_with_no_duration_never_overruns() -> None:
+    playhead = seeded_playhead(track_index=1, duration_ms=None)
+
+    assert playhead.overrun(now=10_000.0, max_overrun_s=10.0) is None
+
+
+def test_a_reset_forgets_the_track_and_its_overrun(journal_file: Path) -> None:
+    playhead = seeded_playhead(track_index=1)
+    playhead.overrun(now=211.0, max_overrun_s=10.0)
+
+    playhead.reset()
+
+    assert playhead.now_playing is None
+    playhead.seed(
+        Readings(Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)),
+        IDENTIFICATION,
+        now=0.0,
+    )
+    assert playhead.overrun(now=211.0, max_overrun_s=10.0) == 200.0
+    journal.close()
+    assert len(of_kind(journal_file, "playhead.reset")) == 1

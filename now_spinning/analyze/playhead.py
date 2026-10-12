@@ -255,6 +255,7 @@ class Playhead:
     def __init__(self) -> None:
         self._anchored: _Anchored | None = None
         self._boundaries = 0
+        self._overrun_track_ref: TrackRef | None = None
 
     def next_track_ref(self) -> TrackRef | None:
         track_ref = self.track_ref()
@@ -288,8 +289,10 @@ class Playhead:
             self._anchored = replace(self._anchored, verified=True)
 
     def reset(self) -> None:
+        journal.write(entries.PlayheadReset())
         self._anchored = None
         self._boundaries = 0
+        self._overrun_track_ref = None
 
     def at_end_of_side(self, *, now: float) -> bool:
         anchored = self._anchored
@@ -413,10 +416,39 @@ class Playhead:
     def settled(self) -> bool:
         return self._anchored is None or not self._anchored.alternatives
 
-    def resume(self, *, now: float, music_since: float | None = None) -> ResumeVerdict:
+    def resume(
+        self, *, now: float, music_since: float, needle_lifted: bool
+    ) -> ResumeVerdict:
         """``music_since`` is where the music that proved the resume began,
         which is where a local advance anchors the next track. ``now`` is the
-        debounce later, and is what the verdict is judged at."""
+        debounce later, and is what the verdict is judged at.
+        ``needle_lifted`` is a quiet that reached the noise floor: the needle
+        was lifted and put down again, maybe elsewhere, so a resume inside the
+        track verifies it."""
+        offset_ms = self.offset_ms(now=now)
+        duration_ms = self._known_duration_ms()
+        resume_verdict = self._judge_resume(now=now, music_since=music_since)
+        if (
+            needle_lifted
+            and resume_verdict.gap is GapVerdict.SPURIOUS
+            and resume_verdict.ask is None
+        ):
+            resume_verdict = replace(resume_verdict, ask=PlayheadAsk.VERIFY)
+        reading = None if self._anchored is None else self._anchored.likeliest
+        journal.write(
+            entries.PlayheadResume(
+                gap=resume_verdict.gap.name.lower(),
+                advanced=resume_verdict.advanced,
+                ask=resume_verdict.ask,
+                offset_ms=offset_ms,
+                duration_ms=duration_ms,
+                release_id=None if reading is None else reading.release.discogs_id,
+                position=None if reading is None else reading.track.position,
+            )
+        )
+        return resume_verdict
+
+    def _judge_resume(self, *, now: float, music_since: float) -> ResumeVerdict:
         anchored = self._anchored
         if anchored is None:
             return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE)
@@ -424,9 +456,7 @@ class Playhead:
             # Still telling the readings apart: the identifier is asked at
             # the boundary, and the playhead stays where it is.
             return ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)
-        return self._advance(
-            anchored, now=now, onset=now if music_since is None else music_since
-        )
+        return self._advance(anchored, now=now, onset=music_since)
 
     def _advance(
         self, anchored: _Anchored, *, now: float, onset: float
@@ -492,6 +522,31 @@ class Playhead:
         self._anchored = replace(anchored, alternatives=())
         journal.write(entries.PlayheadSettled())
         return True
+
+    def overrun(self, *, now: float, max_overrun_s: float) -> float | None:
+        """Where a clip begins, the first time the tracked track plays
+        ``max_overrun_s`` past its duration with no gap seen, and None
+        otherwise. The clip begins where the track should have ended, so it
+        holds the track that followed and none of the fade before it."""
+        now_playing = self.now_playing
+        if now_playing is None or now_playing.duration_ms is None:
+            return None
+        if self._overrun_track_ref == now_playing.track_ref:
+            return None
+        offset_ms = self.offset_ms(now=now)
+        if offset_ms <= now_playing.duration_ms + max_overrun_s * 1000:
+            return None
+        journal.write(
+            entries.PlayheadOverrun(
+                position=now_playing.track.position,
+                title=now_playing.track.title,
+                offset_ms=offset_ms,
+                duration_ms=now_playing.duration_ms,
+                overrun_s=max_overrun_s,
+            )
+        )
+        self._overrun_track_ref = now_playing.track_ref
+        return now_playing.started_at + now_playing.duration_ms / 1000
 
 
 def _track_info(track: Track, duration_ms: int | None) -> TrackInfo:

@@ -220,6 +220,8 @@ class ScriptedTurntable(Turntable):
         music_since: float | None = None,
         at_the_floor: bool = False,
     ) -> None:
+        """A transition into playing given no ``music_since`` takes the moment
+        of the step that returns it."""
         self._queued.append(
             TurntableTransition(before, after, music_since, at_the_floor=at_the_floor)
         )
@@ -234,6 +236,10 @@ class ScriptedTurntable(Turntable):
         if not self._queued:
             return None
         transition = self._queued.popleft()
+        if transition.to_state is TurntableState.PLAYING and (
+            transition.music_since is None
+        ):
+            transition = replace(transition, music_since=now)
         before_journaled(transition)
         self.state = transition.to_state
         return transition
