@@ -92,7 +92,7 @@ def test_floor_unlearned_until_a_quiet_block_is_seen() -> None:
 
 
 def test_seeded_floor_is_learned_and_decays_from_where_it_was_seeded() -> None:
-    tracker = NoiseFloorTracker.learned_at(-95.0, max_quiet_dbfs=-45.0)
+    tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0, floor_dbfs=-95.0)
 
     assert tracker.learned
     assert tracker.floor_dbfs == -95.0
@@ -107,7 +107,7 @@ def test_floor_stays_unlearned_on_digitally_dead_input() -> None:
 
 
 def test_a_learned_floor_ignores_digital_zeros() -> None:
-    tracker = NoiseFloorTracker.learned_at(-95.0, max_quiet_dbfs=-45.0)
+    tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0, floor_dbfs=-95.0)
 
     for _ in range(100):
         tracker.update(LOWEST_LEVEL_DBFS)
@@ -144,16 +144,6 @@ def test_dbfs_is_measured_against_int16_full_scale(
     amplitude: float, expected: float
 ) -> None:
     assert dbfs(amplitude) == expected
-
-
-def test_band_level_follows_the_band_it_is_given_for_one_block_length() -> None:
-    sine = _sine(1000)
-
-    in_band = band_rms_dbfs(sine, RATE, band=(300.0, 5000.0))
-    out_of_band = band_rms_dbfs(sine, RATE, band=(5000.0, 15000.0))
-
-    assert in_band > -10.0
-    assert out_of_band < -60.0
 
 
 def test_band_level_follows_the_sample_rate_it_is_given() -> None:

@@ -51,18 +51,15 @@ where the source's 44.1 kHz stereo would be 3.5 MB. Resampling costs tens of
 milliseconds."""
 
 
-def build_clip(
-    source: AudioSource,
-    *,
-    seconds: float,
-    target_rate: int = _FINGERPRINT_SAMPLERATE,
-) -> Clip:
+def build_clip(source: AudioSource, *, seconds: float) -> Clip:
     pcm = source.read_seconds(seconds)
     mono = downmix_mono(pcm)
-    resampled, shaping = _resample(mono, source.sample_rate, target_rate)
+    resampled, shaping = _resample(mono, source.sample_rate, _FINGERPRINT_SAMPLERATE)
     return Clip(
-        wav=pcm_to_wav_bytes(resampled, target_rate),
-        measurement=_measure(resampled, target_rate, shaping, _imbalance(pcm)),
+        wav=pcm_to_wav_bytes(resampled, _FINGERPRINT_SAMPLERATE),
+        measurement=_measure(
+            resampled, _FINGERPRINT_SAMPLERATE, shaping, _imbalance(pcm)
+        ),
     )
 
 

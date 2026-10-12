@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, Self
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -21,11 +21,7 @@ MUSIC_BAND_HZ = (300.0, 5000.0)
 groove."""
 
 
-def band_rms_dbfs(
-    pcm: NDArray[Any],
-    sample_rate: int,
-    band: tuple[float, float] = MUSIC_BAND_HZ,
-) -> float:
+def band_rms_dbfs(pcm: NDArray[Any], sample_rate: int) -> float:
     """Float input is taken as already scaled to full scale 1.0."""
     if pcm.size == 0:
         return LOWEST_LEVEL_DBFS
@@ -38,9 +34,7 @@ def band_rms_dbfs(
     if samples.size < 2:
         return LOWEST_LEVEL_DBFS
 
-    window, selected, window_power = _spectrum_constants(
-        samples.size, sample_rate, band
-    )
+    window, selected, window_power = _spectrum_constants(samples.size, sample_rate)
     spectrum = np.abs(np.fft.rfft(samples * window)) ** 2
 
     # Parseval, divided by the window's power so the result compares with a
@@ -56,12 +50,12 @@ FULL_SCALE = 32768.0
 
 @lru_cache(maxsize=8)
 def _spectrum_constants(
-    size: int, sample_rate: int, band: tuple[float, float]
+    size: int, sample_rate: int
 ) -> tuple[NDArray[np.float64], NDArray[np.bool_], float]:
     """Cached, so the arrays are shared. Don't write to them."""
     window = np.hanning(size)
     freqs = np.fft.rfftfreq(size, 1.0 / sample_rate)
-    low, high = band
+    low, high = MUSIC_BAND_HZ
     return window, (freqs >= low) & (freqs < high), float(np.dot(window, window))
 
 
@@ -70,18 +64,12 @@ LOWEST_LEVEL_DBFS = -120.0
 
 @dataclass
 class NoiseFloorTracker:
+    max_quiet_dbfs: float
     floor_dbfs: float = LOWEST_LEVEL_DBFS
-    max_quiet_dbfs: float = -65.0
-    """Under the quietest playing measured (-60), so a soft passage misread as a gap
-    cannot raise the floor."""
     attack: float = 0.5
     decay: float = 0.02
     """At ~10 blocks a second this converges within seconds, which a floor learned with
     the turntable off needs to climb to its idle noise once it is on."""
-
-    @classmethod
-    def learned_at(cls, floor_dbfs: float, *, max_quiet_dbfs: float) -> Self:
-        return cls(floor_dbfs=floor_dbfs, max_quiet_dbfs=max_quiet_dbfs)
 
     @property
     def learned(self) -> bool:

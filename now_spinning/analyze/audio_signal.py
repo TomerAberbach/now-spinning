@@ -175,13 +175,11 @@ class AudioSourceSignal(AudioSignal):
         self._measure = measure
         self._dropped_blocks_reported = 0
         self._dropped_blocks_reported_at: float | None = None
-        max_quiet_dbfs = turntable_config.max_quiet_dbfs
-        self._noise_floor_tracker = (
-            NoiseFloorTracker(max_quiet_dbfs=max_quiet_dbfs)
+        self._noise_floor_tracker = NoiseFloorTracker(
+            max_quiet_dbfs=turntable_config.max_quiet_dbfs,
+            floor_dbfs=LOWEST_LEVEL_DBFS
             if noise_floor_dbfs is None
-            else NoiseFloorTracker.learned_at(
-                noise_floor_dbfs, max_quiet_dbfs=max_quiet_dbfs
-            )
+            else noise_floor_dbfs,
         )
 
     def classify(self, now: float, *, learning: bool) -> Classification:
