@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import TracebackType
 from typing import Any
 
@@ -36,6 +36,8 @@ from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config, IdentifyConfig
 from now_spinning.generation import SessionGeneration
+from now_spinning.history.lines import ListenLine
+from now_spinning.history.listens import Identity, Listen, Playback
 from now_spinning.identify.acrcloud import AcrCloudIdentifier
 from now_spinning.identify.identification import (
     Identification,
@@ -53,6 +55,7 @@ from now_spinning.playback import (
     PlaybackEvent,
     ReleaseInfo,
     TrackIdentified,
+    TrackInfo,
 )
 
 
@@ -118,6 +121,54 @@ def ended_playback(at: datetime, ending: Ending | None = None) -> PlaybackEnded:
     """A playback that ended at ``at``, begun there too for a test that reads
     nothing of when it began."""
     return PlaybackEnded(occurred_at=at, ending=ending or Lifted(), started_at=at)
+
+
+def history_playback(
+    release: ReleaseInfo, started_at: datetime, ended_at: datetime
+) -> Playback:
+    """A side of ``release`` that played out, holding one heard track."""
+    return Playback(
+        started_at=started_at,
+        ended_at=ended_at,
+        identity=_heard_identity(release),
+        listens=1,
+        ended_side=True,
+    )
+
+
+def history_listen(
+    release: ReleaseInfo, started_at: datetime, ended_at: datetime
+) -> Listen:
+    """The heard track of ``history_playback``'s side."""
+    return Listen(
+        started_at=started_at,
+        ended_at=ended_at,
+        identity=_heard_identity(release),
+        corrected=False,
+        ended_side=True,
+    )
+
+
+def _heard_identity(release: ReleaseInfo) -> Identity:
+    return Identity(
+        release=release,
+        track=TrackInfo(
+            side="A", position="A1", index=1, title="Opener", duration_ms=200_000
+        ),
+        fingerprint=True,
+        match_similarity=None,
+    )
+
+
+def listen_line(started_at: datetime, *, minutes: int) -> ListenLine:
+    """A track of minutes as the history reads it back."""
+    return ListenLine(
+        started_at=started_at,
+        ended_at=started_at + timedelta(minutes=minutes),
+        release_id=1,
+        duration_ms=None,
+        ended_side=False,
+    )
 
 
 ENDED_RELEASE = ReleaseInfo(

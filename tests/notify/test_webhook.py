@@ -169,6 +169,29 @@ def test_a_side_ending_carries_its_fact_in_the_payload() -> None:
     }
 
 
+def test_a_side_ending_carries_its_suggestion_in_the_payload() -> None:
+    suggestion = SuggestedRelease(
+        release=ReleaseInfo(
+            discogs_id=2,
+            artist="Chet Baker",
+            title="Chet Baker Sings",
+            cover_image=None,
+        ),
+        shared=("Cool Jazz",),
+    )
+
+    payload = build_payload(
+        fakes.ended_playback(
+            datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
+            SideEnded(release=fakes.ENDED_RELEASE, side="A", suggestion=suggestion),
+        ),
+        None,
+    )
+
+    assert payload["event"]["suggestion"]["title"] == "Chet Baker Sings"
+    assert "record_ended" not in payload["event"]
+
+
 def test_an_ending_with_no_fact_carries_no_fact_field() -> None:
     payload = build_payload(
         fakes.ended_playback(datetime(2026, 8, 8, 21, 30, tzinfo=UTC)),

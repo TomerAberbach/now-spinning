@@ -94,7 +94,7 @@ nothing on the record was identified, the case a `listen` cannot cover.
 
 ### `suggestion`
 
-The suggestion made when a record ended, beside the record it followed. `after`
+The suggestion made when a side ended, beside the record it followed. `after`
 may be null, because earlier versions wrote null where the collection no longer
 held the record that ended.
 

@@ -68,11 +68,19 @@ because they are scripted rather than recorded.
 
 `<example>/eink/` holds a PNG of every screen the panel would show while
 replaying that session, in order (`tests/notify/eink/test_eink_snapshots.py`).
+Where the example keeps its record's front cover as `cover.jpg`, `cover.png` is
+the cover screen showing it. Fetch the covers an example lacks, through the
+sources the service asks, with:
+
+```bash
+uv run python scripts/example_covers.py [examples/<name> ...]
+```
 
 `screens/` holds the ones no session produces — identification never landing, a
 title too long for the panel, an empty or full progress bar, a missing artist,
-the blank resting screens (`tests/notify/eink/test_eink_screens.py`). Add a case
-there by appending to its `_SCREENS` list.
+the blank screen and the idle rotation's screens
+(`tests/notify/eink/test_eink_screens.py`). Add a case there by appending to its
+`_SCREENS` list, or to `_idle_screens` for a screen no event selects.
 
 Both are written on first run and compared after that. Regenerate them, and
 prune the ones no longer rendered, with:

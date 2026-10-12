@@ -161,6 +161,9 @@ class PlaybackLine(_Timed):
 class SuggestionLine:
     started_at: datetime
     release_id: int
+    release: ReleaseInfo | None = None
+    """None where the line names the release without an artist and a title."""
+    after_release_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -238,7 +241,12 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
     if release_id is None:
         return None
     if kind == SUGGESTION:
-        return SuggestionLine(started_at, release_id)
+        return SuggestionLine(
+            started_at,
+            release_id,
+            _release_info(document.get("release")),
+            _release_id(document, "after"),
+        )
     if kind == FACT:
         fact_document = as_object(document.get("fact"))
         return FactLine(
@@ -250,11 +258,22 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
     return None
 
 
-def _release_id(document: dict[str, Any]) -> int | None:
-    release = document.get("release")
+def _release_id(document: dict[str, Any], key: str = "release") -> int | None:
+    release = document.get(key)
     if not isinstance(release, dict):
         return None
     return integer(cast("dict[str, Any]", release).get("discogs_id"))
+
+
+def _release_info(value: Any) -> ReleaseInfo | None:
+    release = as_object(value)
+    discogs_id = integer(release.get("discogs_id"))
+    artist, title = _text(release, "artist"), _text(release, "title")
+    if discogs_id is None or artist is None or title is None:
+        return None
+    return ReleaseInfo(
+        discogs_id=discogs_id, artist=artist, title=title, cover_image=None
+    )
 
 
 def _duration_ms(line: dict[str, Any]) -> int | None:

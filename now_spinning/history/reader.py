@@ -46,14 +46,20 @@ class ReleasePlays:
     def on_side(self, side: str) -> tuple[datetime, ...]:
         return self.sides.get(side, ())
 
+    def joined_play_began_at(self, side_started_at: datetime) -> datetime | None:
+        """When the play that a side going on at ``side_started_at`` joins
+        began, or None where the side begins a play of its own."""
+        ended = self.last_ended_at
+        if ended is None or not self.at or not _same_play(ended, side_started_at):
+            return None
+        began_at = self.at[-1]
+        return None if began_at > side_started_at else began_at
+
     def before(self, side_started_at: datetime) -> ReleasePlays | None:
         """What was seen before the play that a side going on at
         ``side_started_at`` joins, or None where that play is all of it."""
-        ended = self.last_ended_at
-        if ended is None or not self.at or not _same_play(ended, side_started_at):
-            return self
-        cut = self.at[-1]
-        if cut > side_started_at:
+        cut = self.joined_play_began_at(side_started_at)
+        if cut is None:
             return self
         at = self.at[:-1]
         if not at:
@@ -88,11 +94,37 @@ class ToldFacts:
 
 
 @dataclass(frozen=True)
+class CurrentPlay:
+    """The play a side going on joins: its record, and when the play began."""
+
+    release_id: int
+    began_at: datetime
+
+    def suggested(self, suggestion_line: SuggestionLine) -> bool:
+        """Whether the suggestion was made within this play, after one of its
+        sides."""
+        return (
+            suggestion_line.after_release_id == self.release_id
+            and suggestion_line.started_at >= self.began_at
+        )
+
+
+@dataclass(frozen=True)
+class LastSide:
+    release_id: int
+    started_at: datetime
+
+
+@dataclass(frozen=True)
 class History:
     began_at: datetime | None = None
     plays: Mapping[int, ReleasePlays] = field(default_factory=lambda: {})
-    suggested: Mapping[int, datetime] = field(default_factory=lambda: {})
     told_facts: ToldFacts = field(default_factory=lambda: ToldFacts({}, {}))
+    listens: tuple[ListenLine, ...] = ()
+    """Every track played, identified or not, in the order written."""
+    suggestions: tuple[SuggestionLine, ...] = ()
+    last_side: LastSide | None = None
+    """The side that ended last among those a release is named for."""
 
     def last_played(self, release_id: int) -> datetime | None:
         release_plays = self.plays.get(release_id)
@@ -103,8 +135,35 @@ class History:
             for at in release_plays.at:
                 yield release_id, at
 
-    def last_suggested(self, release_id: int) -> datetime | None:
-        return self.suggested.get(release_id)
+    def suggested_at(
+        self, *, outside: CurrentPlay | None = None
+    ) -> dict[int, datetime]:
+        """When each release was last suggested, passing over the suggestions
+        made within ``outside``, where it is given."""
+        latest: dict[int, datetime] = {}
+        for suggestion_line in self.suggestions:
+            if outside is not None and outside.suggested(suggestion_line):
+                continue
+            release_id = suggestion_line.release_id
+            if (
+                release_id not in latest
+                or suggestion_line.started_at > latest[release_id]
+            ):
+                latest[release_id] = suggestion_line.started_at
+        return latest
+
+    def current_play(self, release_id: int, side_started_at: datetime) -> CurrentPlay:
+        """The play of ``release_id`` that a side going on at
+        ``side_started_at`` joins: the last play, where its last side ended
+        within SAME_PLAY of this one, and a play beginning with this side
+        otherwise."""
+        release_plays = self.plays.get(release_id)
+        began_at = (
+            None
+            if release_plays is None
+            else release_plays.joined_play_began_at(side_started_at)
+        )
+        return CurrentPlay(release_id, began_at or side_started_at)
 
 
 def read(directory: Path) -> History:
@@ -141,9 +200,21 @@ def _history(written: Lines) -> History:
     return History(
         began_at=written.began_at,
         plays=_plays(written),
-        suggested=_suggested(written.suggestions),
+        suggestions=written.suggestions,
         told_facts=_told_facts(written.facts),
+        listens=written.listens,
+        last_side=_last_side(written.playbacks),
     )
+
+
+def _last_side(playbacks: Iterable[PlaybackLine]) -> LastSide | None:
+    named = (
+        (playback.ends_at, LastSide(playback.release_id, playback.started_at))
+        for playback in playbacks
+        if playback.release_id is not None
+    )
+    last = max(named, key=lambda ended: ended[0], default=None)
+    return None if last is None else last[1]
 
 
 def _plays(written: Lines) -> dict[int, ReleasePlays]:
@@ -241,17 +312,6 @@ def _same_play(ended_at: datetime, started_at: datetime) -> bool:
     """Whether a side going on at ``started_at`` is the same play as one that
     ended at ``ended_at``."""
     return started_at - ended_at <= SAME_PLAY
-
-
-def _suggested(suggestion_lines: Iterable[SuggestionLine]) -> dict[int, datetime]:
-    suggested: dict[int, datetime] = {}
-    for suggestion_line in suggestion_lines:
-        release_id = suggestion_line.release_id
-        suggested[release_id] = max(
-            suggestion_line.started_at,
-            suggested.get(release_id, suggestion_line.started_at),
-        )
-    return suggested
 
 
 def _told_facts(fact_lines: Iterable[FactLine]) -> ToldFacts:

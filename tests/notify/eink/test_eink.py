@@ -6,7 +6,7 @@ import time
 import types
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,7 +17,10 @@ from PIL.Image import Image
 from PIL.ImageDraw import ImageDraw
 
 from now_spinning import journal
+from now_spinning.collection.covers import Covers
 from now_spinning.config import EinkConfig
+from now_spinning.history import HistoryReader
+from now_spinning.history.lines import write_playback
 from now_spinning.journal.reader import read
 from now_spinning.notify.eink import card, status
 from now_spinning.notify.eink.card import (
@@ -28,6 +31,7 @@ from now_spinning.notify.eink.card import (
     PAIR_MAX_LINES,
     TITLE_SIZES,
 )
+from now_spinning.notify.eink.idle import IdleScreens
 from now_spinning.notify.eink.panel import (
     ChipSelectStillParked,
     Panel,
@@ -41,13 +45,16 @@ from now_spinning.notify.eink.schedule import RefreshPolicy, bar_interval_s
 from now_spinning.notify.eink.screen import (
     BlankScreen,
     CardScreen,
+    CoverScreen,
     Drawable,
     HeldScreen,
+    IdleScreen,
     LastTrackLine,
+    ListeningScreen,
+    RecordLine,
     Screen,
     StatusKind,
     StatusScreen,
-    SuggestionLine,
     bar,
     last_played_after,
     screen_for,
@@ -507,10 +514,12 @@ def _title_wrapping_to(typesetter: Typesetter, lines: int) -> str:
     raise AssertionError(f"no title wraps to {lines} lines")
 
 
-def test_the_resting_state_leaves_the_panel_blank() -> None:
-    resting_screen = screen(lifted(), playing_event())
-    assert isinstance(resting_screen, BlankScreen)
-    frame = FrameRenderer(480, 320, config=EinkConfig()).frame(resting_screen)
+def test_a_lift_hands_the_panel_to_the_idle_rotation() -> None:
+    assert screen(lifted(), playing_event()) == IdleScreen()
+
+
+def test_a_blank_leaves_the_panel_white() -> None:
+    frame = FrameRenderer(480, 320, config=EinkConfig()).frame(BlankScreen())
 
     assert frame.image.getextrema() == (255, 255)
     assert frame.strip is None
@@ -726,10 +735,17 @@ async def test_the_end_of_side_screen_stands_before_the_panel_blanks() -> None:
     assert painted_screen(sink) == screen(side_ran_out(), playing_event())
 
 
-async def test_the_panel_blanks_once_the_end_of_side_hold_elapses() -> None:
+async def test_the_rotation_follows_the_end_of_side_once_its_hold_elapses(
+    tmp_path: Path,
+) -> None:
     panel = FakePanel()
     clock = fakes.Clock()
-    sink = sink_with(panel, policy=replace(POLICY, end_of_side_hold_s=60), clock=clock)
+    sink = sink_with(
+        panel,
+        policy=replace(POLICY, end_of_side_hold_s=60),
+        clock=clock,
+        idle_screens=idle_screens_over_a_history(tmp_path),
+    )
 
     await show(
         sink,
@@ -743,7 +759,7 @@ async def test_the_panel_blanks_once_the_end_of_side_hold_elapses() -> None:
     await sink.step()
 
     assert len(panel.full) == 3
-    assert painted_screen(sink) == screen(lifted())
+    assert isinstance(painted_screen(sink), ListeningScreen)
 
 
 async def test_a_side_flipped_at_once_never_costs_a_flash_to_say_it_ended() -> None:
@@ -1001,12 +1017,10 @@ async def test_a_static_screen_sleeps_after_the_grace_period() -> None:
 
     await sink.start()
     try:
-        await sink.handle(lifted())
+        await sink.handle(needle_dropped())
         assert await _wait(lambda: panel.slept >= 1)
     finally:
         await sink.stop()
-
-    assert len(panel.full) == 1
 
 
 async def test_a_held_blank_is_not_dropped_by_the_worker() -> None:
@@ -1602,19 +1616,342 @@ async def test_a_blank_never_supersedes_the_screen_in_front_of_it() -> None:
     assert shown_status_screen(sink).kind is StatusKind.END_OF_SIDE
 
 
-async def test_the_screen_asking_for_a_record_stands_before_the_panel_blanks() -> None:
+async def test_the_end_of_a_record_stands_its_time_then_shows_the_suggested_cover(
+    tmp_path: Path,
+) -> None:
     clock = fakes.Clock()
+    covers = FakeCovers(tmp_path)
     sink = sink_with(
-        FakePanel(), policy=replace(POLICY, suggestion_hold_s=300), clock=clock
+        FakePanel(),
+        policy=replace(POLICY, idle_interval_s=300),
+        clock=clock,
+        idle_screens=IdleScreens(covers=covers, wall_clock=at_noon, zone=UTC),
     )
 
     await show(sink, playing_event(), _suggested())
+    await asyncio.sleep(0)
     assert shown_status_screen(sink).suggestion_line == SUGGESTION_LINE
+    clock.advance(299)
+    await sink.step()
+    assert shown_status_screen(sink).suggestion_line == SUGGESTION_LINE
+
+    clock.advance(1)
+    await sink.step()
+
+    assert covers.fetched == [2]
+    assert painted_screen(sink) == CoverScreen(
+        cover=tmp_path / "2.jpg", suggestion_line=SUGGESTION_LINE
+    )
+
+
+async def test_a_suggestion_already_fetched_is_not_fetched_again(
+    tmp_path: Path,
+) -> None:
+    covers = FakeCovers(tmp_path)
+    sink = sink_with(
+        FakePanel(), idle_screens=IdleScreens(covers=covers, wall_clock=at_noon)
+    )
+    ended_release_playing = TrackIdentified(
+        occurred_at=NOON, now_playing=replace(NOW_PLAYING, release=fakes.ENDED_RELEASE)
+    )
+    await show(sink, playing_event(), _suggested())
+    await asyncio.sleep(0)
+
+    await show(sink, needle_dropped(), ended_release_playing, lifted())
+    await asyncio.sleep(0)
+
+    assert covers.fetched == [2]
+
+
+async def test_a_cover_cut_short_is_passed_over(tmp_path: Path) -> None:
+    clock = fakes.Clock()
+    covers = FakeCovers(tmp_path, cut_short=True)
+    panel = FakePanel()
+    sink = sink_with(
+        panel,
+        policy=replace(POLICY, idle_interval_s=300),
+        clock=clock,
+        idle_screens=IdleScreens(covers=covers, wall_clock=at_noon, zone=UTC),
+    )
+    await show(sink, playing_event(), _suggested())
+    await asyncio.sleep(0)
 
     clock.advance(300)
     await sink.step()
 
-    assert painted_screen(sink) == BlankScreen()
+    assert len(panel.full) == 3, "the end of record was not drawn again"
+    assert shown_status_screen(sink).suggestion_line == SUGGESTION_LINE
+
+
+async def test_the_suggested_cover_follows_the_end_of_a_side(tmp_path: Path) -> None:
+    clock = fakes.Clock()
+    sink = sink_with(
+        FakePanel(),
+        policy=replace(POLICY, end_of_side_hold_s=60),
+        clock=clock,
+        idle_screens=idle_screens_over_a_history(tmp_path, covers=FakeCovers(tmp_path)),
+    )
+    side_ended_with_a_suggestion = fakes.ended_playback(
+        NOON,
+        SideEnded(
+            release=fakes.ENDED_RELEASE,
+            side="A",
+            suggestion=SuggestedRelease(release=CHET_BAKER_SINGS, shared=()),
+        ),
+    )
+    await show(sink, playing_event(), side_ran_out(), side_ended_with_a_suggestion)
+    await asyncio.sleep(0)
+
+    clock.advance(60)
+    await sink.step()
+
+    assert painted_screen(sink) == CoverScreen(
+        cover=tmp_path / "2.jpg", suggestion_line=SUGGESTION_LINE
+    )
+
+
+async def test_an_end_of_record_with_nothing_to_rotate_to_is_drawn_again() -> None:
+    panel = FakePanel()
+    clock = fakes.Clock()
+    sink = sink_with(panel, policy=replace(POLICY, idle_interval_s=300), clock=clock)
+
+    await show(sink, playing_event(), _suggested())
+    clock.advance(300)
+    await sink.step()
+
+    assert len(panel.full) == 3
+    assert shown_status_screen(sink).suggestion_line == SUGGESTION_LINE
+
+
+async def test_the_rotation_waits_out_the_night(tmp_path: Path) -> None:
+    clock = fakes.Clock()
+    wall_clock = WallClock(clock, datetime(2026, 10, 12, 1, 0, tzinfo=UTC))
+    sink = sink_with(
+        FakePanel(),
+        policy=replace(POLICY, end_of_side_hold_s=60),
+        clock=clock,
+        wall_clock=wall_clock,
+        idle_screens=idle_screens_over_a_history(tmp_path, wall_clock),
+    )
+
+    await show(sink, playing_event(), side_ran_out(), side_over())
+    clock.advance(60)
+    await sink.step()
+    assert shown_status_screen(sink).kind is StatusKind.END_OF_SIDE
+
+    clock.advance(6 * 3600 - 61)
+    await sink.step()
+    assert shown_status_screen(sink).kind is StatusKind.END_OF_SIDE
+
+    clock.advance(1)
+    await sink.step()
+    assert isinstance(painted_screen(sink), ListeningScreen)
+
+
+async def test_a_lift_at_night_is_drawn_at_once(tmp_path: Path) -> None:
+    clock = fakes.Clock()
+    wall_clock = WallClock(clock, datetime(2026, 10, 12, 3, 0, tzinfo=UTC))
+    sink = sink_with(
+        FakePanel(),
+        clock=clock,
+        wall_clock=wall_clock,
+        idle_screens=idle_screens_over_a_history(tmp_path, wall_clock),
+    )
+
+    await show(sink, playing_event(), lifted())
+
+    assert isinstance(painted_screen(sink), ListeningScreen)
+
+
+async def test_the_journal_says_when_the_night_holds_the_rotation(
+    journal_file: Path,
+) -> None:
+    clock = fakes.Clock()
+    sink = sink_with(
+        FakePanel(),
+        policy=replace(POLICY, end_of_side_hold_s=60),
+        clock=clock,
+        wall_clock=WallClock(clock, datetime(2026, 10, 12, 5, 0, tzinfo=UTC)),
+    )
+
+    await show(sink, playing_event(), side_ran_out(), side_over())
+    clock.advance(60)
+    await sink.step()
+
+    assert [
+        entry["resumes_in_s"]
+        for entry in journaled(journal_file)
+        if entry["kind"] == "eink.night"
+    ] == [2 * 3600 - 60]
+
+
+async def test_a_start_shows_the_rotation_from_the_history(tmp_path: Path) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+
+    await sink.start()
+    try:
+        shown = await _wait(lambda: isinstance(sink.showing, ListeningScreen))
+    finally:
+        await sink.stop()
+
+    assert shown
+
+
+async def test_a_start_at_night_draws_nothing_until_morning(tmp_path: Path) -> None:
+    clock = fakes.Clock()
+    wall_clock = WallClock(clock, datetime(2026, 10, 12, 4, 0, tzinfo=UTC))
+    panel = FakePanel()
+    sink = sink_with(
+        panel,
+        clock=clock,
+        wall_clock=wall_clock,
+        idle_screens=idle_screens_over_a_history(tmp_path, wall_clock),
+    )
+
+    await sink.start()
+    try:
+        drawn = await _wait(lambda: bool(panel.full), timeout=0.2)
+    finally:
+        await sink.stop()
+
+    assert not drawn
+
+
+async def test_a_start_with_an_empty_history_draws_nothing(tmp_path: Path) -> None:
+    panel = FakePanel()
+    sink = sink_with(
+        panel,
+        idle_screens=IdleScreens(history_reader=HistoryReader(tmp_path)),
+    )
+
+    await sink.start()
+    try:
+        drawn = await _wait(lambda: bool(panel.full), timeout=0.2)
+    finally:
+        await sink.stop()
+
+    assert not drawn
+
+
+def idle_screens_over_a_history(
+    directory: Path,
+    wall_clock: Callable[[], datetime] | None = None,
+    *,
+    covers: Covers | None = None,
+) -> IdleScreens:
+    """Over a history holding one side, played the evening before, so the
+    listening screen has a day to draw."""
+    write_playback(
+        directory,
+        fakes.history_playback(
+            fakes.ENDED_RELEASE,
+            datetime(2026, 10, 11, 20, 40, tzinfo=UTC),
+            datetime(2026, 10, 11, 21, 0, tzinfo=UTC),
+        ),
+    )
+    return IdleScreens(
+        history_reader=HistoryReader(directory),
+        covers=covers,
+        wall_clock=wall_clock or at_noon,
+        zone=UTC,
+    )
+
+
+@pytest.mark.parametrize(
+    "size,text_box",
+    [((960, 680), (590, 0, 960, 680)), ((680, 960), (0, 590, 680, 960))],
+    ids=["beside the cover when landscape", "under the cover when portrait"],
+)
+def test_the_cover_screen_sets_its_text_where_it_has_room(
+    size: tuple[int, int], text_box: tuple[int, int, int, int], tmp_path: Path
+) -> None:
+    cover = tmp_path / "cover.png"
+    ImageModule.new("L", (600, 600), 255).save(cover)
+    cover_screen = CoverScreen(
+        cover=cover,
+        suggestion_line=RecordLine(artist="I Fight Dragons", title="KABOOM!"),
+    )
+    width, height = size
+
+    image = FrameRenderer(width, height, config=EinkConfig()).frame(cover_screen).image
+
+    inked = np.asarray(image.convert("L")) < 128
+    left, top, right, bottom = text_box
+    assert inked.any()
+    assert inked.sum() == inked[top:bottom, left:right].sum()
+
+
+async def test_a_stop_waits_for_the_cover_fetch_it_cancels() -> None:
+    covers = HangingCovers()
+    sink = sink_with(
+        FakePanel(), idle_screens=IdleScreens(covers=covers, wall_clock=at_noon)
+    )
+    await sink.start()
+    await sink.handle(playing_event())
+    await sink.handle(_suggested())
+    await asyncio.sleep(0)
+
+    await sink.stop()
+
+    assert covers.events == ["fetch began", "fetch cancelled", "closed"]
+
+
+class HangingCovers(Covers):
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    async def fetch(self, release_id: int) -> None:
+        self.events.append("fetch began")
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            # A request winding down takes longer than the stop's own turns.
+            await asyncio.sleep(0.05)
+            self.events.append("fetch cancelled")
+            raise
+
+    def kept(self, release_id: int) -> Path | None:
+        return None
+
+    async def aclose(self) -> None:
+        self.events.append("closed")
+
+
+class WallClock:
+    """The wall clock moving with a monotonic one, from ``start``."""
+
+    def __init__(self, clock: fakes.Clock, start: datetime):
+        self._clock = clock
+        self._start = start
+
+    def __call__(self) -> datetime:
+        return self._start + timedelta(seconds=self._clock.now)
+
+
+class FakeCovers(Covers):
+    """Keeps a plain image for every release it is asked to fetch, or the
+    first half of one where it is ``cut_short``."""
+
+    def __init__(self, directory: Path, *, cut_short: bool = False):
+        self._directory = directory
+        self._cut_short = cut_short
+        self.fetched: list[int] = []
+
+    async def fetch(self, release_id: int) -> None:
+        self.fetched.append(release_id)
+        path = self._path(release_id)
+        ImageModule.new("L", (200, 200), 128).save(path)
+        if self._cut_short:
+            path.write_bytes(path.read_bytes()[: path.stat().st_size // 2])
+
+    def kept(self, release_id: int) -> Path | None:
+        path = self._path(release_id)
+        return path if path.exists() else None
+
+    def _path(self, release_id: int) -> Path:
+        # JPEG, as the archive serves: one cut short still passes a check of
+        # its header.
+        return self._directory / f"{release_id}.jpg"
 
 
 async def test_a_record_going_on_replaces_what_to_play_next_at_once() -> None:
@@ -1626,8 +1963,16 @@ async def test_a_record_going_on_replaces_what_to_play_next_at_once() -> None:
     assert painted_screen(sink) == screen(needle_dropped())
 
 
-async def test_an_ending_with_nothing_to_suggest_blanks_as_before() -> None:
-    sink = sink_with(FakePanel(), policy=replace(POLICY, end_of_side_hold_s=0))
+async def test_a_lift_hands_the_panel_to_the_rotation_at_once(tmp_path: Path) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+
+    await show(sink, playing_event(), lifted())
+
+    assert isinstance(painted_screen(sink), ListeningScreen)
+
+
+async def test_a_lift_with_nothing_to_rotate_through_blanks_the_panel() -> None:
+    sink = sink_with(FakePanel())
 
     await show(sink, playing_event(), lifted())
 
@@ -1635,10 +1980,10 @@ async def test_an_ending_with_nothing_to_suggest_blanks_as_before() -> None:
 
 
 def lifted() -> PlaybackEnded:
-    return fakes.ended_playback(datetime.now(UTC))
+    return fakes.ended_playback(NOON)
 
 
-SUGGESTION_LINE = SuggestionLine(artist="Chet Baker", title="Chet Baker Sings")
+SUGGESTION_LINE = RecordLine(artist="Chet Baker", title="Chet Baker Sings")
 
 
 def _finished_with_a_fact() -> PlaybackEnded:
@@ -1673,16 +2018,15 @@ def _suggested() -> PlaybackEnded:
             release=fakes.ENDED_RELEASE,
             side="B",
             suggestion=SuggestedRelease(
-                release=ReleaseInfo(
-                    discogs_id=2,
-                    artist="Chet Baker",
-                    title="Chet Baker Sings",
-                    cover_image=None,
-                ),
-                shared=("Cool Jazz",),
+                release=CHET_BAKER_SINGS, shared=("Cool Jazz",)
             ),
         ),
     )
+
+
+CHET_BAKER_SINGS = ReleaseInfo(
+    discogs_id=2, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
+)
 
 
 @pytest.mark.parametrize(
@@ -1695,7 +2039,7 @@ def _suggested() -> PlaybackEnded:
     ids=["a_record_to_put_on_next", "a_fact", "both"],
 )
 async def test_the_end_of_side_screen_shows_what_the_ending_contains(
-    playback_ended: PlaybackEnded, suggestion: SuggestionLine | None, fact: str | None
+    playback_ended: PlaybackEnded, suggestion: RecordLine | None, fact: str | None
 ) -> None:
     sink = sink_with(FakePanel())
 
@@ -1717,7 +2061,7 @@ def shown_status_screen(sink: EinkSink) -> StatusScreen:
     return screen
 
 
-async def test_a_side_ending_with_a_fact_blanks_once_its_hold_elapses() -> None:
+async def test_a_side_ending_with_a_fact_gives_way_once_its_hold_elapses() -> None:
     panel = FakePanel()
     clock = fakes.Clock()
     sink = sink_with(panel, policy=replace(POLICY, end_of_side_hold_s=60), clock=clock)
@@ -1739,7 +2083,7 @@ def painted_screen(sink: EinkSink) -> Screen:
     return sink.showing
 
 
-async def test_the_journal_says_a_standing_screen_is_followed_by_a_blank(
+async def test_the_journal_says_how_long_a_standing_screen_holds(
     journal_file: Path,
 ) -> None:
     sink = sink_with(FakePanel(), policy=replace(POLICY, end_of_side_hold_s=60))
@@ -1828,13 +2172,26 @@ def sink_with(
     config: EinkConfig | None = None,
     policy: RefreshPolicy | None = None,
     clock: fakes.Clock | None = None,
+    wall_clock: Callable[[], datetime] | None = None,
+    idle_screens: IdleScreens | None = None,
 ) -> EinkSink:
+    """At noon on a Monday in UTC unless ``wall_clock`` says otherwise, so no
+    test runs into the night."""
+    wall_clock = wall_clock or at_noon
     return EinkSink(
         config or EinkConfig(),
         panel=panel,
         policy=policy,
         clock=clock or fakes.Clock(),
+        idle_screens=idle_screens or IdleScreens(wall_clock=wall_clock, zone=UTC),
     )
+
+
+NOON = datetime(2026, 10, 12, 12, 0, tzinfo=UTC)
+
+
+def at_noon() -> datetime:
+    return NOON
 
 
 async def show(sink: EinkSink, *events: PlaybackEvent) -> None:
@@ -1852,7 +2209,7 @@ async def test_a_standing_suggestion_lets_the_panel_sleep_on_the_grace() -> None
     sink = EinkSink(
         EinkConfig(),
         panel=panel,
-        policy=replace(POLICY, sleep_grace_s=0.05, suggestion_hold_s=10),
+        policy=replace(POLICY, sleep_grace_s=0.05, idle_interval_s=10),
     )
 
     await sink.start()

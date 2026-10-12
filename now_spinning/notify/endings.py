@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Coroutine
 from dataclasses import replace
-from datetime import datetime
 from typing import Any
 
 from .. import journal, recommend, thread
@@ -38,27 +37,18 @@ class EndingEnricher(Enricher):
         # pressings, and a fact or a suggestion about that one would be about
         # a record that may not have played.
         match event.ending:
-            case SideEnded(settled=True) as ending if self._fact_finder is not None:
-                return self._side_ended(event, ending)
-            case RecordEnded(settled=True) as ending:
-                return self._record_ended(event, ending)
+            case (SideEnded(settled=True) | RecordEnded(settled=True)) as ending:
+                return self._ended(event, ending)
             case _:
                 return None
 
-    async def _side_ended(
-        self, event: PlaybackEnded, ending: SideEnded
-    ) -> PlaybackEnded:
-        history = await self._history()
-        ranked_facts = await self._facts(event, ending, history)
-        return replace(event, ending=replace(ending, fact=_told_fact(ranked_facts)))
-
-    async def _record_ended(
-        self, event: PlaybackEnded, ending: RecordEnded
+    async def _ended(
+        self, event: PlaybackEnded, ending: SideEnded | RecordEnded
     ) -> PlaybackEnded:
         history = await self._history()
         ranked_facts, suggestion = await asyncio.gather(
             self._facts(event, ending, history),
-            self._suggestion(ending.release.discogs_id, event.occurred_at, history),
+            self._suggestion(event, ending, history),
         )
         return replace(
             event,
@@ -93,12 +83,17 @@ class EndingEnricher(Enricher):
             return []
 
     async def _suggestion(
-        self, release_id: int, at: datetime, history: History
+        self, event: PlaybackEnded, ending: SideEnded | RecordEnded, history: History
     ) -> recommend.Suggestion | None:
         if self._recommender is None:
             return None
         try:
-            return await self._recommender.suggest(release_id, at, history=history)
+            return await self._recommender.suggest(
+                ending.release.discogs_id,
+                event.occurred_at,
+                history=history,
+                side_started_at=event.started_at,
+            )
         except Exception as error:
             journal.write(entries.WorkFailed.of(error, work="suggestion"))
             return None

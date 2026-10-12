@@ -1,11 +1,12 @@
 # Suggestions
 
-When a record finishes, Now Spinning suggests one to put on next: the record
-that has gone longest unplayed, among those most like the one that just played.
-The **suggestion** is one record. Every place a record ending is shown receives
-it: the [e-ink panel](eink.md) shows it on the end-of-side screen, the
-[webhook](webhook.md) includes it, and the [history](history.md) keeps a line of
-it. A record ends as [the playhead](playhead.md) determines.
+When a side finishes, Now Spinning suggests a record to put on after this one:
+the record that has gone longest unplayed, among those most like the one that
+just played. The **suggestion** is one record. Every place an ending is shown
+receives it: the [e-ink panel](eink.md) shows it on the end-of-record screen and
+on the screens it shows between records, the [webhook](webhook.md) includes it,
+and the [history](history.md) keeps a line of it. A record ends as
+[the playhead](playhead.md) determines.
 
 Turn it on with `[recommend] enabled`. The ranking reads the listening history,
 and the history keeps what was suggested, so `[history] enabled` is required. A
@@ -13,8 +14,10 @@ config with recommend and no history is refused at startup.
 
 ## When a suggestion is made
 
-A suggestion is made at the end of a record. The end of a side with another side
-after it means a flip, and nothing is up for decision.
+A suggestion is made at the end of every side. The end of a side with another
+side after it likely means a flip, so the panel keeps the suggestion off the
+end-of-side screen and shows it once the side has stood its time, in case the
+record does not go back on.
 
 A record in doubt gets no suggestion. Where the playhead was holding two
 pressings of one recording and no track settled which one played, the ending is
@@ -38,6 +41,10 @@ before it left tied, and the first record wins.
    dropped, so a window longer than the collection still leaves something to
    say. Set the window to 0 to suggest whatever ranks first, however lately it
    was put forward.
+
+   A suggestion made after an earlier side of the same play holds nothing back,
+   so every side of one putting on of a record suggests the same record. A play
+   is the record's sides going on within an hour of each other.
 
 2. **The day a record last played, oldest first.** The day, not the moment. A
    record played forty days ago and one played forty-one differ by nothing that
@@ -86,7 +93,7 @@ before it left tied, and the first record wins.
 
 | Where           | What                                                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| The e-ink panel | The record under `NEXT?`, beneath the `LAST` line naming the track that just finished.                                  |
+| The e-ink panel | The record under `NEXT?`, beneath the `LAST` line naming the track that just finished, and its cover between records.   |
 | The webhook     | A `suggestion` object in the playback-ended payload, with the record and the tags it shares with the one that finished. |
 | The history     | A `suggestion` line beside the listens, with the record suggested and the record it followed.                           |
 
@@ -128,8 +135,9 @@ another collection cache, or another history directory.
   suggestion with what decided it once every answer for the ending is in.
 - `now_spinning/notify/history.py`: `HistorySink` writes the `suggestion` line
   from the ending it receives.
-- `now_spinning/history/lines.py` and `reader.py`: the `suggestion` line and
-  `History.last_suggested`, which the repeat window reads.
+- `now_spinning/history/lines.py` and `reader.py`: the `suggestion` line,
+  `History.suggested_at`, which the repeat window reads, and `CurrentPlay`, the
+  play whose own suggestions it passes over.
 - `now_spinning/config.py`: `RecommendConfig`, and the validator that refuses
   `[recommend]` without `[history]`.
 - `now_spinning/playback.py`: `SuggestedRelease`, what a sink receives.

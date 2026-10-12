@@ -66,7 +66,7 @@ def draw_status(
         y += _group_h(typesetter, tagged_lines, text_font, block_gap)
     if fact_lines:
         y += text_gap if tagged_lines else block_gap
-        _draw_centered(typesetter, draw, fact_lines, fact_font, cx, y)
+        draw_centered(typesetter, draw, fact_lines, fact_font, cx, y)
 
 
 _STATUS_ICON_R = 0.17
@@ -128,7 +128,7 @@ def _tagged(
             else None,
         ),
         (
-            _NEXT_TAG,
+            NEXT_TAG,
             status_screen.suggestion_line.text
             if status_screen.suggestion_line is not None
             else None,
@@ -148,7 +148,7 @@ def _tagged(
 
 
 LAST_TAG = "LAST"
-_NEXT_TAG = "NEXT?"
+NEXT_TAG = "NEXT?"
 """A question: nothing says the record will go on."""
 
 
@@ -227,7 +227,7 @@ def _draw_tagged(
 TAG_TRACKING = 4
 
 
-def _draw_centered(
+def draw_centered(
     typesetter: Typesetter,
     draw: ImageDraw,
     lines: list[str],

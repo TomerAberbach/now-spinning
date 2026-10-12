@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Any
 
 import pytest
@@ -7,13 +8,13 @@ from now_spinning.notify.eink.schedule import (
     Awake,
     DrawJob,
     FullRefresh,
+    IdleJob,
     PanelState,
     PanelTimer,
     PartialRefresh,
     Power,
     RefreshPolicy,
     SkippedRefresh,
-    SkipReason,
     SleepJob,
     Timed,
     bar_advancing,
@@ -23,10 +24,11 @@ from now_spinning.notify.eink.screen import (
     BlankScreen,
     CardScreen,
     Drawable,
+    ListeningScreen,
+    RecordLine,
     Screen,
     StatusKind,
     StatusScreen,
-    SuggestionLine,
     TrackProgress,
     bar,
 )
@@ -53,9 +55,15 @@ POLICY = RefreshPolicy(min_progress_refresh_s=30)
 END_OF_SIDE_SCREEN = StatusScreen(StatusKind.END_OF_SIDE)
 SUGGESTION_SCREEN = StatusScreen(
     StatusKind.END_OF_SIDE,
-    suggestion_line=SuggestionLine(artist="Chet Baker", title="Sings"),
+    suggestion_line=RecordLine(artist="Chet Baker", title="Sings"),
 )
 UNIDENTIFIED_SCREEN = StatusScreen(StatusKind.UNIDENTIFIED)
+LISTENING_SCREEN = ListeningScreen(
+    heading="1 hour of spinning in the past year",
+    subheading=None,
+    first_day=date(2026, 1, 1),
+    minutes=(60,),
+)
 
 
 def showing(
@@ -75,7 +83,7 @@ NEEDLE_DOWN_SCREEN = StatusScreen(StatusKind.NEEDLE_DOWN)
         (
             showing(card_screen(90_000)),
             card_screen(90_400),
-            SkippedRefresh(SkipReason.UNCHANGED),
+            SkippedRefresh(),
         ),
         (showing(card_screen(90_000)), card_screen(30_000), FullRefresh()),
         (showing(card_screen()), card_screen(title="Solar"), FullRefresh()),
@@ -118,23 +126,21 @@ def test_a_forced_draw_is_full_even_where_nothing_changed() -> None:
     "standing_screen,hold_s",
     [
         (END_OF_SIDE_SCREEN, POLICY.end_of_side_hold_s),
-        (SUGGESTION_SCREEN, POLICY.suggestion_hold_s),
+        (SUGGESTION_SCREEN, POLICY.idle_interval_s),
     ],
-    ids=["end of side", "a suggestion"],
+    ids=["end of side", "end of record"],
 )
-def test_a_standing_screen_refuses_a_blank_until_its_hold_elapses(
+def test_a_standing_screen_stands_until_its_hold_elapses(
     standing_screen: StatusScreen, hold_s: float
 ) -> None:
     state = showing(standing_screen, at=100.0)
 
-    assert refresh_for(state, BlankScreen(), now=100.0 + hold_s - 1) == SkippedRefresh(
-        SkipReason.STANDING
-    )
-    assert refresh_for(state, BlankScreen(), now=100.0 + hold_s) == FullRefresh()
+    assert state.standing(100.0 + hold_s - 1, POLICY)
+    assert not state.standing(100.0 + hold_s, POLICY)
     assert state.standing_until(POLICY) == 100.0 + hold_s
 
 
-def test_a_standing_screen_is_replaced_at_once_by_anything_but_a_blank() -> None:
+def test_a_standing_screen_is_replaced_at_once_by_another_screen() -> None:
     state = showing(END_OF_SIDE_SCREEN, at=100.0)
 
     assert refresh_for(state, NEEDLE_DOWN_SCREEN, now=101.0) == FullRefresh()
@@ -144,7 +150,6 @@ def test_a_status_that_reports_a_state_does_not_stand() -> None:
     state = showing(NEEDLE_DOWN_SCREEN)
 
     assert state.standing_until(POLICY) is None
-    assert refresh_for(state, BlankScreen(), now=0.0) == FullRefresh()
 
 
 def test_a_paint_counts_partials_until_a_full_one_clears_them() -> None:
@@ -176,15 +181,7 @@ def test_a_screen_that_changed_nothing_still_supersedes_the_held_screen() -> Non
     refresh = refresh_for(state, card_screen())
     assert isinstance(refresh, SkippedRefresh)
 
-    assert state.after_skip(refresh).deferred is None
-
-
-def test_a_refused_blank_leaves_the_held_screen_held() -> None:
-    state = showing(END_OF_SIDE_SCREEN).deferring(UNIDENTIFIED_SCREEN, 5.0)
-    refresh = refresh_for(state, BlankScreen())
-    assert isinstance(refresh, SkippedRefresh)
-
-    assert state.after_skip(refresh).deferred == Timed(UNIDENTIFIED_SCREEN, 5.0)
+    assert state.after_skip().deferred is None
 
 
 def refresh_for(
@@ -213,7 +210,7 @@ def test_a_new_second_that_fills_no_new_pixel_changes_nothing() -> None:
         policy=POLICY,
     )
 
-    assert refresh == SkippedRefresh(SkipReason.UNCHANGED)
+    assert refresh == SkippedRefresh()
 
 
 @pytest.mark.parametrize(
@@ -284,11 +281,59 @@ def test_a_held_screen_is_drawn_on_its_own_grace(
     )
 
 
-def test_a_standing_screen_is_followed_by_a_blank_when_its_hold_elapses() -> None:
-    state = showing(SUGGESTION_SCREEN, at=100.0)
+@pytest.mark.parametrize(
+    "screen,hold_s",
+    [
+        (END_OF_SIDE_SCREEN, POLICY.end_of_side_hold_s),
+        (SUGGESTION_SCREEN, POLICY.idle_interval_s),
+        (LISTENING_SCREEN, POLICY.idle_interval_s),
+    ],
+    ids=["end of side", "end of record", "an idle screen"],
+)
+def test_the_idle_rotation_moves_on_when_a_screen_has_stood_its_time(
+    screen: Drawable, hold_s: float
+) -> None:
+    state = showing(screen, at=100.0)
+
+    assert timers(state)[0] == PanelTimer(100.0 + hold_s, IdleJob())
+
+
+@pytest.mark.parametrize("screen", [card_screen(), NEEDLE_DOWN_SCREEN, BlankScreen()])
+def test_the_idle_rotation_leaves_any_other_screen_alone(screen: Drawable) -> None:
+    state = showing(screen, at=100.0)
+
+    assert not any(isinstance(timer.job, IdleJob) for timer in timers(state))
+
+
+def test_the_night_holds_the_idle_rotation_until_it_ends() -> None:
+    state = showing(LISTENING_SCREEN, at=100.0).idle_held_until(50_000.0)
+
+    assert timers(state)[0] == PanelTimer(50_000.0, IdleJob())
+
+
+def test_a_night_ending_before_the_screen_has_stood_its_time_moves_nothing() -> None:
+    state = showing(LISTENING_SCREEN, at=100.0).idle_held_until(200.0)
+
+    assert timers(state)[0] == PanelTimer(100.0 + POLICY.idle_interval_s, IdleJob())
+
+
+def test_a_paint_ends_the_nights_hold() -> None:
+    state = (
+        showing(LISTENING_SCREEN, at=100.0)
+        .idle_held_until(50_000.0)
+        .after_paint(LISTENING_SCREEN, 300.0, in_part=False)
+    )
+
+    assert timers(state)[0] == PanelTimer(300.0 + POLICY.idle_interval_s, IdleJob())
+
+
+def test_the_idle_rotation_waits_out_a_failed_draw() -> None:
+    state = showing(LISTENING_SCREEN, at=100.0).after_failure(
+        100.0 + POLICY.idle_interval_s
+    )
 
     assert timers(state)[0] == PanelTimer(
-        100.0 + POLICY.suggestion_hold_s, DrawJob(BlankScreen(), cause="hold_elapsed")
+        100.0 + POLICY.idle_interval_s + POLICY.retry_after_failure_s, IdleJob()
     )
 
 
@@ -303,7 +348,7 @@ def test_timers_take_precedence_in_a_fixed_order() -> None:
 
     assert [type(timer.job) for timer in timers(state)] == [
         DrawJob,
-        DrawJob,
+        IdleJob,
         DrawJob,
         SleepJob,
     ]
@@ -311,7 +356,6 @@ def test_timers_take_precedence_in_a_fixed_order() -> None:
         timer.job.cause for timer in timers(state) if isinstance(timer.job, DrawJob)
     ] == [
         "grace",
-        "hold_elapsed",
         "tick",
     ]
 

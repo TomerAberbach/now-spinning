@@ -87,8 +87,9 @@ min_match_ratio = 0.8   # difflib ratio floor for a query title against a track 
 # title in Japanese finds the track listed in English. A tracklist that
 # lists no durations on Discogs borrows them from a pressing filed there
 # with the same tracks. Learned once per title and release in the
-# background, one request a second, and kept in the cache. Non-commercial
-# use of the service is free.
+# background, one request a second, and kept in the cache. It also supplies
+# the e-ink panel the suggested record's front cover, from its Cover Art
+# Archive. Non-commercial use of the service is free.
 enabled = true
 timeout_s = 15.0
 cache_ttl_days = 30.0   # how long what was learned about a title stands
@@ -124,6 +125,11 @@ grayscale = true
 # life, keep this at 15-30s and avoid low values (e.g. 3s) on an always-on
 # build. See docs/eink.md.
 min_progress_refresh_s = 30.0
+# Between records the panel changes screen every 3 hours, except at night: a
+# change due from the start hour to the end hour (local time) waits until the
+# end hour. Equal hours = no night.
+night_start_hour = 0
+night_end_hour = 7
 
 [history]
 # The listening history: one line per track played, appended to a file per

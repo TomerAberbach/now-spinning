@@ -421,6 +421,9 @@ boundary of its own.
 | `eink.unavailable`   | warning | `driver`                             |
 | `eink.painted`       | debug   | `screen`, `refresh`, `woke`, `cause` |
 | `eink.standing`      | debug   | `screen`, `hold_s`                   |
+| `eink.night`         | debug   | `resumes_in_s`                       |
+| `cover.found`        | debug   | `release_id`, `via`                  |
+| `cover.missing`      | debug   | `release_id`                         |
 | `eink.slept`         | debug   |                                      |
 | `eink.render_failed` | error   | `error`, `traceback`                 |
 | `eink.panel_failed`  | error   | `action`, `error`, `traceback`       |
@@ -433,10 +436,14 @@ for: a panel woken from sleep, for instance, draws the frame in full. `woke`
 records that the panel was asleep before this frame, so the screen blanked to
 white before it drew. `cause` records what asked for the draw: `event` for an
 event the sinks received, `stop` for the blank painted on shutdown, or one of
-the sink's own timers (`grace`, `hold_elapsed`, `tick`, `anti_burn_in`,
+the sink's own timers (`grace`, `idle`, `tick`, `anti_burn_in`,
 `bar_completed`), which run on the panel's schedule. `eink.standing` follows a
 screen meant to be read, such as the end of a side, and records the hold after
-which the panel blanks.
+which the idle rotation takes over. `eink.night` records a rotation held for the
+night, and how long until it moves. `cover.found` records a front cover kept for
+a suggested record, and `via` how the pressing led to it: `release`, `barcode`,
+`master` or `search`. `cover.missing` records a record with no cover anywhere. A
+lookup that could not be answered is `work.failed` with `work` set to `cover`.
 
 ### History
 

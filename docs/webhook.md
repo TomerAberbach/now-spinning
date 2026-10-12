@@ -131,7 +131,7 @@ A `playback_ended` records how the playback ended.
 | How it ended                                 | Ending        | What the event contains                                                                          |
 | -------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------ |
 | The needle lifted mid-side                   | None          | Its `type` alone                                                                                 |
-| The side played out and another follows      | Side ending   | `fact`, where `[facts]` is on                                                                    |
+| The side played out and another follows      | Side ending   | `fact` where `[facts]` is on, and `suggestion` where `[recommend]` is on                         |
 | The side that finished the record played out | Record ending | `"record_ended": true`, `fact` where `[facts]` is on, and `suggestion` where `[recommend]` is on |
 
 Only the tracklist distinguishes a flipped side from a finished record, so a
@@ -161,7 +161,8 @@ record that the sleeve could not have told you.
 `text` is the sentence, `shape` the kind of sentence it is, and `group` what it
 is about, so a receiver can distinguish the kinds without parsing the sentence.
 
-A record ending may contain a `suggestion` as well: the record to put on next.
+A side ending, flipped or finished, may contain a `suggestion` as well: the
+record to put on after this one.
 
 ```json
 {

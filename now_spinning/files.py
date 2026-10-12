@@ -87,11 +87,11 @@ def write_json(path: Path, payload: object) -> None:
     replace_durably(path, json.dumps(payload, indent=2))
 
 
-def replace_durably(path: Path, text: str) -> None:
+def replace_durably(path: Path, contents: str | bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f"{path.name}.new")
-    with temp.open("w", encoding="utf-8") as handle:
-        handle.write(text)
+    with temp.open("wb") as handle:
+        handle.write(contents.encode() if isinstance(contents, str) else contents)
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temp, path)

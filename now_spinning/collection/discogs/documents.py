@@ -46,6 +46,7 @@ def normalize_release(
         original_year=_original_year(release_document, master_document, pressed),
         companies=_companies(release_document.get("companies")),
         master_id=master_id(release_document),
+        barcodes=_barcodes(release_document.get("identifiers")),
     )
 
 
@@ -175,6 +176,17 @@ def _cover_image(release_document: dict[str, Any]) -> str | None:
         if uri:
             return cast("str", uri)
     return None
+
+
+def _barcodes(identifiers: Any) -> tuple[str, ...]:
+    """Discogs lists one barcode several ways, spaced and unspaced."""
+    digits = (
+        "".join(ch for ch in value if ch.isdigit())
+        for identifier in as_array(identifiers)
+        if as_object(identifier).get("type") == "Barcode"
+        and isinstance(value := as_object(identifier).get("value"), str)
+    )
+    return tuple(dict.fromkeys(barcode for barcode in digits if barcode))
 
 
 def _names(value: Any) -> tuple[str, ...]:

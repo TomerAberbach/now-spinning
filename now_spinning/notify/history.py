@@ -295,9 +295,10 @@ def _told(ending: Ending, at: datetime) -> list[Write]:
     """The fact and the suggestion the ending went out with. An ending whose
     enrichment ran out of time went out with neither."""
     match ending:
-        case SideEnded(release=release, fact=fact):
-            suggestion = None
-        case RecordEnded(release=release, fact=fact, suggestion=suggestion):
+        case (
+            SideEnded(release=release, fact=fact, suggestion=suggestion)
+            | RecordEnded(release=release, fact=fact, suggestion=suggestion)
+        ):
             pass
         case _:
             return []

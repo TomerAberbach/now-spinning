@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 
 from .collection.release import Release
-from .history import History
+from .history import CurrentPlay, History
 
 
 @dataclass(frozen=True)
@@ -55,9 +55,11 @@ def rank(
     repeat_after: timedelta,
     seed: str | None = None,
     zone: tzinfo | None = None,
+    current_play: CurrentPlay | None = None,
 ) -> list[Suggestion]:
     """``at`` is the moment asked about. ``repeat_after`` holds back a record
-    suggested more recently than that. ``seed`` orders the records nothing
+    suggested more recently than that, other than within ``current_play``, so
+    the sides of one play are answered alike. ``seed`` orders the records nothing
     else separates, and defaults to the listener's date, so an evening of
     sides is answered the same way and the next day afresh. ``zone`` is the
     listener's, which hours and days are read in. None reads each moment by
@@ -71,9 +73,17 @@ def rank(
         _tags(just_played_release) if just_played_release is not None else frozenset()
     )
     stale_at = at - repeat_after
+    suggested_at = history.suggested_at(outside=current_play)
     suggestions = [
         _suggestion(
-            release, history, just_played_tags, weights, stale_at, hour_shares, zone
+            release,
+            history,
+            just_played_tags,
+            weights,
+            stale_at,
+            hour_shares,
+            zone,
+            suggested_at.get(release.discogs_id),
         )
         for release in releases
         if just_played_release is None or not release.same_album(just_played_release)
@@ -123,10 +133,10 @@ def _suggestion(
     stale_at: datetime,
     hour_shares: Mapping[str, float],
     zone: tzinfo | None,
+    suggested_at: datetime | None,
 ) -> Suggestion:
     tags = _tags(release)
     shared = tuple(sorted(tags & just_played_tags))
-    suggested_at = history.last_suggested(release.discogs_id)
     return Suggestion(
         release=release,
         last_played=_last_played(release, history, zone),

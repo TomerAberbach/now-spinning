@@ -2,12 +2,13 @@
 
 The panel shows what is playing: the track, the record, the artist, where on the
 record you are, what comes next, and how far into the track the playhead is, the
-position tracked within the side. Between records it shows how the last side
-ended, what to put on next, and one thing about the record that the sleeve could
-not have told you. Turn it on with `[eink] enabled`. How to pick and wire one is
-in [hardware](hardware.md). The events that select what it shows are described
-in [the webhook](webhook.md), and the suggestion and the fact in
-[recommend](recommend.md) and [facts](facts.md).
+position tracked within the side. When a side ends it shows how the side ended,
+what to put on next, and one thing about the record that the sleeve could not
+have told you. Between records it changes screen every three hours, between a
+year of listening and the suggested record's cover. Turn it on with
+`[eink] enabled`. How to pick and wire one is in [hardware](hardware.md). The
+events that select what it shows are described in [the webhook](webhook.md), and
+the suggestion and the fact in [recommend](recommend.md) and [facts](facts.md).
 
 ## The screens
 
@@ -31,10 +32,11 @@ it.
   `LAST`, the record to put on next tagged `NEXT?` where recommending is on and
   the record ended, and the fact where facts are on.
 
-**Blank** is shown when the needle is lifted mid-side, and after an end of side
-has stood long enough to be read, because idle can last days and a frame, the
-screen rendered to pixels, left up
-[burns in](https://en.wikipedia.org/wiki/Screen_burn-in).
+**The idle screens** are what the panel shows between records, described under
+[the idle rotation](#the-idle-rotation).
+
+**Blank** is shown when the idle rotation has nothing to show, and when the
+process stops.
 
 A **held** screen keeps whatever the panel shows. A gap between tracks holds the
 card, so the panel does not flicker through a status at every track boundary.
@@ -48,15 +50,15 @@ card, so the panel does not flicker through a status at every track boundary.
 | `track_identified`                     | The card.                                                                                                                                                                |
 | `track_ended`                          | Held. A bar within 5% of its end is drawn full, because the playhead stops where the gap began, seconds short of the track's duration.                                   |
 | `track_ended` with `side_ended`        | Held. Falls back to a bare *End of side* after 25 s, though the `playback_ended` behind it, with the fact and the suggestion, arrives sooner when the lookups are quick. |
-| `playback_ended`, needle lifted        | Blank.                                                                                                                                                                   |
+| `playback_ended`, needle lifted        | The idle rotation, from its first screen.                                                                                                                                |
 | `playback_ended`, side or record ended | *End of side*, with the fact and the suggestion.                                                                                                                         |
 
 ### Standing screens
 
-An *End of side* stands for 2 minutes, or 5 minutes when it contains a
-suggestion, because acting on it means finding the record. A blank arriving
-inside that time is skipped. Any other screen replaces it at once. When the time
-elapses the panel blanks.
+An *End of side* stands for 2 minutes, or 3 hours when it ends the record and
+contains a suggestion, because acting on it means finding the record. A lift
+arriving inside that time leaves it up. Any other screen replaces it at once.
+When the time elapses the idle rotation takes over.
 
 ```mermaid
 stateDiagram-v2
@@ -64,10 +66,66 @@ stateDiagram-v2
     card --> held: track_ended
     held --> card: track_identified
     held --> end_of_side: playback_ended
-    end_of_side --> blank: hold elapsed
+    end_of_side --> idle: hold elapsed
     end_of_side --> needle_down: playback_started
-    blank --> needle_down: playback_started
+    idle --> idle: 3 h elapsed
+    idle --> needle_down: playback_started
 ```
+
+## The idle rotation
+
+Between records the panel moves to the next idle screen every 3 hours, taking
+turns.
+
+- **Listening**: a year of days as a grid of cells, a column a week, each shaded
+  by the minutes listened that day: none, under 45, under 90, under 180, and
+  more. The panel has four grays, so the lightest shade is
+  [dithered](https://en.wikipedia.org/wiki/Ordered_dithering) from white and
+  light gray. Above the grid are the hours spun, the days with a record on and
+  the busiest of them. A history younger than a year is drawn from the day it
+  began. It needs `[history] enabled`.
+- **Cover**: the suggested record's front cover, dithered into the panel's
+  grays, beside its title and artist. It needs `[recommend] enabled` and
+  `[musicbrainz] enabled`.
+
+The rotation starts at the cover, while what to put on next is still the
+question, and after an end of record at listening, because the end of record
+already names the suggestion. A screen with nothing to show is passed over: the
+cover with no suggestion or no cover found, listening with no history. Where
+every screen is passed over, an end of record is drawn again and anything else
+gives way to a blank.
+
+A lift starts the rotation at once. The suggestion stands where it was made
+after the record lifted, and is dropped otherwise.
+
+A process that starts with the history on starts the rotation from the history,
+with the suggestion written after the last side a record is named for. A history
+with nothing in it leaves the panel as it was.
+
+### The night
+
+A rotation due from `night_start_hour` to `night_end_hour` (local time, 00:00 to
+07:00 by default) waits until the end hour, so the panel is not woken for
+nobody. An event at night is still drawn. Set both hours the same to rotate
+around the clock.
+
+### Covers
+
+A cover is looked up when a suggestion is made, so it is ready by the time the
+rotation reaches it, and kept under the cache directory. The pressing's own
+cover is asked for first, then its album's, which may be another edition's:
+
+1. The release [MusicBrainz](https://musicbrainz.org) links to the pressing's
+   Discogs page, on the [Cover Art Archive](https://coverartarchive.org).
+2. The release MusicBrainz files under the pressing's barcode.
+3. The album MusicBrainz links to the Discogs master.
+4. The album an exact search for the title and artist names.
+
+Discogs's own images are left out: they are photographs of a copy as often as
+scans.
+
+A record with no cover anywhere is looked up again after
+`[musicbrainz] cache_ttl_days`.
 
 ## Refreshes
 
@@ -112,10 +170,11 @@ minutes outlasts a gap between tracks and a side flip, so an ordinary side wakes
 the panel once.
 
 While asleep with a frame up, the panel is painted again every 12 hours against
-burn-in, because the manual requires a refresh at least every 24 hours. The
-paint wakes the panel, and 3 minutes later it sleeps again. A blank is never
-painted again: white is what the manual says to leave an unused panel on, and it
-holds no image to burn in.
+burn-in, because the manual requires a refresh at least every 24 hours. The idle
+rotation paints sooner, so this applies to a screen it leaves alone. The paint
+wakes the panel, and 3 minutes later it sleeps again. A blank is never painted
+again: white is what the manual says to leave an unused panel on, and it holds
+no image to burn in.
 
 ```mermaid
 stateDiagram-v2
@@ -169,19 +228,25 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - `now_spinning/notify/eink/sink.py`: the event sink, its worker task and the
   turn that picks the next screen or the due timer.
 - `now_spinning/notify/eink/screen.py`: the screen types and which event selects
-  which. `card.py` and `status.py` draw them. `render.py` turns a screen into a
+  which. `card.py`, `status.py`, `listening.py` and `cover.py` draw them, and
+  `dither.py` makes the grays the panel lacks. `render.py` turns a screen into a
   frame and its strip.
+- `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, what it keeps
+  of the playbacks before, the listening tally and the night.
+- `now_spinning/collection/covers.py`: the cover cache and the order its sources
+  are asked in. `collection/musicbrainz/` is the source.
 - `now_spinning/notify/eink/schedule.py`: the refresh decision, the timers
-  (grace, standing hold, bar tick, sleep, anti-burn-in, retry) and their timings
+  (grace, idle rotation, bar tick, sleep, anti-burn-in, retry) and their timings
   (`RefreshPolicy`).
 - `now_spinning/notify/eink/panel.py`: the hardware. Its comments contain the
   waveform and register reasons, the chip-select parking and the deep clean.
 - `now_spinning/notify/eink/selftest.py`: `python -m now_spinning.notify.eink`.
 - Config: `EinkConfig` in `now_spinning/config.py`, `[eink]` in
   `now_spinning/templates/config.toml`.
-- Journal entry kinds: `eink.painted`, `eink.standing`, `eink.slept`,
-  `eink.unavailable`, `eink.unshaped_text`, `eink.render_failed`,
-  `eink.panel_failed`, `eink.close_skipped`, `eink.cs_unparkable`.
-- Tests: `tests/notify/eink/test_eink.py`, `test_schedule.py`,
+- Journal entry kinds: `eink.painted`, `eink.standing`, `eink.night`,
+  `eink.slept`, `cover.found`, `cover.missing`, `eink.unavailable`,
+  `eink.unshaped_text`, `eink.render_failed`, `eink.panel_failed`,
+  `eink.close_skipped`, `eink.cs_unparkable`.
+- Tests: `tests/notify/eink/test_eink.py`, `test_schedule.py`, `test_idle.py`,
   `test_eink_screens.py` and `test_eink_snapshots.py`, the last two against the
   goldens under `examples/*/eink/` and `examples/screens/`.

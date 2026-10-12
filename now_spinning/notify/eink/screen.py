@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import date
 from enum import StrEnum
+from pathlib import Path
 
 from ...playback import (
     Fact,
@@ -12,6 +14,7 @@ from ...playback import (
     PlaybackStarted,
     RecordEnded,
     SideEnded,
+    SuggestedRelease,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
@@ -37,14 +40,15 @@ class LastTrackLine:
 
 @dataclass(frozen=True)
 class BlankScreen:
-    """Idle can last days, and a held image burns in."""
+    """What the panel is left on when it closes, or when the idle rotation has
+    nothing to show."""
 
 
 @dataclass(frozen=True)
 class StatusScreen:
     kind: StatusKind
     last_track_line: LastTrackLine | None = None
-    suggestion_line: SuggestionLine | None = None
+    suggestion_line: RecordLine | None = None
     fact: str | None = None
 
 
@@ -54,6 +58,29 @@ class HeldScreen:
 
     fallback_screen: StatusScreen | None = None
     """Drawn after a grace unless an event completes the hold first."""
+
+
+@dataclass(frozen=True)
+class IdleScreen:
+    """The next screen of the idle rotation, which the sink builds from what it
+    has kept of the playbacks before."""
+
+
+@dataclass(frozen=True)
+class ListeningScreen:
+    heading: str
+    subheading: str | None
+    first_day: date
+    """The day the first cell stands for."""
+    minutes: tuple[int, ...]
+    """Minutes listened, one a day from ``first_day`` through today."""
+
+
+@dataclass(frozen=True)
+class CoverScreen:
+    cover: Path
+    """An image the renderer can open, checked before the screen is built."""
+    suggestion_line: RecordLine
 
 
 @dataclass(frozen=True)
@@ -69,8 +96,8 @@ class CardScreen:
     """None: the side ends with this track."""
 
 
-Drawable = CardScreen | StatusScreen | BlankScreen
-Screen = Drawable | HeldScreen
+Drawable = CardScreen | StatusScreen | BlankScreen | ListeningScreen | CoverScreen
+Screen = Drawable | HeldScreen | IdleScreen
 
 
 def screen_for(event: PlaybackEvent, last_track_line: LastTrackLine | None) -> Screen:
@@ -88,7 +115,7 @@ def screen_for(event: PlaybackEvent, last_track_line: LastTrackLine | None) -> S
         case PlaybackStarted():
             return StatusScreen(StatusKind.NEEDLE_DOWN, last_track_line)
         case PlaybackEnded(ending=Lifted()):
-            return BlankScreen()
+            return IdleScreen()
         case PlaybackEnded(ending=SideEnded(fact=fact)):
             return StatusScreen(
                 StatusKind.END_OF_SIDE, last_track_line, fact=_text(fact)
@@ -98,16 +125,17 @@ def screen_for(event: PlaybackEvent, last_track_line: LastTrackLine | None) -> S
                 StatusKind.END_OF_SIDE,
                 last_track_line,
                 suggestion_line=(
-                    None
-                    if suggestion is None
-                    else SuggestionLine(
-                        artist=suggestion.release.artist, title=suggestion.release.title
-                    )
+                    None if suggestion is None else suggested_line(suggestion)
                 ),
                 fact=_text(fact),
             )
         case _:
             raise ValueError(f"no screen for {event.type}")
+
+
+def suggested_line(suggestion: SuggestedRelease) -> RecordLine:
+    release = suggestion.release
+    return RecordLine(artist=release.artist, title=release.title)
 
 
 def _text(fact: Fact | None) -> str | None:
@@ -118,6 +146,19 @@ def is_end_of_side(screen: Screen | None) -> bool:
     return isinstance(screen, StatusScreen) and screen.kind is StatusKind.END_OF_SIDE
 
 
+def is_end_of_record(screen: Screen | None) -> bool:
+    """An end of side that asks for the next record."""
+    return (
+        isinstance(screen, StatusScreen)
+        and screen.kind is StatusKind.END_OF_SIDE
+        and screen.suggestion_line is not None
+    )
+
+
+def is_idle(screen: Screen | None) -> bool:
+    return isinstance(screen, ListeningScreen | CoverScreen)
+
+
 class StatusKind(StrEnum):
     NEEDLE_DOWN = "needle_down"
     END_OF_SIDE = "end_of_side"
@@ -125,7 +166,7 @@ class StatusKind(StrEnum):
 
 
 @dataclass(frozen=True)
-class SuggestionLine:
+class RecordLine:
     artist: str
     title: str
 

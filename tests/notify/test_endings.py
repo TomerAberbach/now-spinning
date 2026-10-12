@@ -46,15 +46,17 @@ async def test_a_finished_record_is_reported_with_what_to_play_next(
     assert recommender.asked == [RELEASE.discogs_id]
 
 
-async def test_a_side_ending_asks_for_no_suggestion(tmp_path: Path) -> None:
+async def test_a_side_ending_is_reported_with_what_to_play_after_the_record(
+    tmp_path: Path,
+) -> None:
     recommender = ScriptedRecommender(SUGGESTION)
 
     ending = await ending_with(
         tmp_path, SideEnded(release=RELEASE, side="A"), recommender=recommender
     )
 
-    assert recommender.asked == []
-    assert ending == SideEnded(release=RELEASE, side="A")
+    assert ending == SideEnded(release=RELEASE, side="A", suggestion=SUGGESTED_RELEASE)
+    assert recommender.asked == [RELEASE.discogs_id]
 
 
 async def test_a_side_ending_is_reported_with_a_fact_about_the_record(
@@ -310,7 +312,12 @@ ELLINGTON = release(2, artist="Ellington", tracks=[("A1", "Caravan Nights", 320)
 
 class HangingRecommender(Recommender):
     async def suggest(
-        self, after_release_id: int, at: datetime, *, history: History
+        self,
+        after_release_id: int,
+        at: datetime,
+        *,
+        history: History,
+        side_started_at: datetime | None = None,
     ) -> recommend.Suggestion | None:
         await asyncio.Event().wait()
         return None
@@ -322,7 +329,12 @@ class ScriptedRecommender(Recommender):
         self.asked: list[int] = []
 
     async def suggest(
-        self, after_release_id: int, at: datetime, *, history: History
+        self,
+        after_release_id: int,
+        at: datetime,
+        *,
+        history: History,
+        side_started_at: datetime | None = None,
     ) -> recommend.Suggestion | None:
         self.asked.append(after_release_id)
         return self.answer
@@ -405,7 +417,12 @@ class HistoryNotingRecommender(Recommender):
         self.histories: list[History] = []
 
     async def suggest(
-        self, after_release_id: int, at: datetime, *, history: History
+        self,
+        after_release_id: int,
+        at: datetime,
+        *,
+        history: History,
+        side_started_at: datetime | None = None,
     ) -> recommend.Suggestion | None:
         self.histories.append(history)
         return None

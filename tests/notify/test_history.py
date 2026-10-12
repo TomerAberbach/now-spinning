@@ -243,6 +243,25 @@ SUGGESTED = ReleaseInfo(
 )
 
 
+async def test_the_suggestion_a_side_ending_went_out_with_follows_its_side(
+    tmp_path: Path,
+) -> None:
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        await sink.handle(
+            fakes.ended_playback(
+                moment(210),
+                SideEnded(
+                    release=snapshot().release,
+                    side="A",
+                    suggestion=SuggestedRelease(release=SUGGESTED, shared=()),
+                ),
+            )
+        )
+
+    assert [line["kind"] for line in lines(tmp_path)] == ["playback", "suggestion"]
+
+
 async def test_an_ending_with_neither_fact_nor_suggestion_writes_only_its_side(
     tmp_path: Path,
 ) -> None:

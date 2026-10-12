@@ -124,7 +124,10 @@ the "Avoid" column is banned for that concept everywhere.
 | **Fact**                             | The sentence a side ending is given; a **fact shape** writes it, in a **fact group** | Trivia, blurb               |
 | **Suggestion**                       | The release to play next                                                             | Recommendation, play next   |
 | **Panel**                            | The e-ink hardware                                                                   | Display                     |
-| **Screen**                           | What should be shown: card, status, blank, held                                      | Page, view                  |
+| **Screen**                           | What should be shown: card, status, blank, held, or an idle screen                   | Page, view                  |
+| **Idle rotation**                    | The screens shown between records, a new one every few hours: listening, cover       | Screensaver, idle mode      |
+| **Night**                            | The hours the idle rotation stands still                                             | Quiet hours                 |
+| **Cover**                            | A record's front cover, the pressing's own where one is found                        | Artwork, sleeve image       |
 | **Frame**                            | A screen rendered to pixels                                                          | Image, bitmap               |
 | **Render / draw / paint**            | Screen to frame / pixels onto an image / a frame onto the panel                      | Update, redraw              |
 | **Refresh**                          | Driving the panel: full, partial, or skipped                                         | —                           |

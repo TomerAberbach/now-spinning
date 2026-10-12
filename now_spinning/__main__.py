@@ -30,7 +30,7 @@ from .audio.recorder import (
 )
 from .audio.source import AudioSource, AudioStalledError
 from .clock import utc_now
-from .collection import build_collection, durations_report
+from .collection import build_collection, durations_report, musicbrainz
 from .collection.collection import Collection
 from .config import Config, load_config
 from .control import (
@@ -223,10 +223,15 @@ async def _fetch_and_run(
     fetch_request: _FullFetchRequest,
     identifier: Identifier,
 ) -> None:
+    musicbrainz_pacer = musicbrainz.new_pacer()
     async with notifier.starting_slowly():
         built = await stop_request.unless_requested(
             build_collection(
-                config.discogs, config.musicbrainz, config.cache_dir, config.secrets
+                config.discogs,
+                config.musicbrainz,
+                config.cache_dir,
+                config.secrets,
+                musicbrainz_pacer=musicbrainz_pacer,
             )
         )
     if built is None:
@@ -234,7 +239,9 @@ async def _fetch_and_run(
     collection, contact_source = built
     fetch_request.attach(collection)
 
-    event_dispatcher = build_dispatcher(config, collection, contact_source)
+    event_dispatcher = build_dispatcher(
+        config, collection, contact_source, musicbrainz_pacer=musicbrainz_pacer
+    )
     source, recorder = _audio_source(run.source, config)
     album_session = build_album_session(
         config,

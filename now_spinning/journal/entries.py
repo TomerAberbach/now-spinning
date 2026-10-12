@@ -1060,6 +1060,28 @@ class DurationUnlearned(Entry):
 
 
 @dataclass(frozen=True)
+class CoverFound(Entry):
+    kind = "cover.found"
+    log_level = logging.DEBUG
+    release_id: int
+    via: str
+    """release | master | search: how the release led to its album's cover."""
+
+    def message(self) -> str:
+        return "Kept a front cover" + detail(release_id=self.release_id, via=self.via)
+
+
+@dataclass(frozen=True)
+class CoverMissing(Entry):
+    kind = "cover.missing"
+    log_level = logging.DEBUG
+    release_id: int
+
+    def message(self) -> str:
+        return "Found no front cover" + detail(release_id=self.release_id)
+
+
+@dataclass(frozen=True)
 class WorkPass(Entry):
     kind = "work.pass"
     tracks: int
@@ -1406,13 +1428,13 @@ class EinkPainted(Entry):
     kind = "eink.painted"
     log_level = logging.DEBUG
     screen: str
-    """card | status | blank, and a status's kind"""
+    """card | status | blank | listening | cover, and a status's kind"""
     refresh: str
     """full | partial: the refresh the panel made, not the one asked for. A panel
     that cannot refresh in part right now flashes instead."""
     woke: bool = False
     cause: str = "event"
-    """event | stop | grace | hold_elapsed | tick | anti_burn_in | bar_completed"""
+    """event | stop | grace | idle | tick | anti_burn_in | bar_completed"""
 
     def message(self) -> str:
         return "Drew the panel" + detail(
@@ -1431,8 +1453,20 @@ class EinkStanding(Entry):
     hold_s: float
 
     def message(self) -> str:
-        return "Holding the panel before it blanks" + detail(
+        return "Holding the panel before the idle rotation" + detail(
             screen=self.screen, hold_s=self.hold_s
+        )
+
+
+@dataclass(frozen=True)
+class EinkNight(Entry):
+    kind = "eink.night"
+    log_level = logging.DEBUG
+    resumes_in_s: float
+
+    def message(self) -> str:
+        return "Holding the idle rotation for the night" + detail(
+            resumes_in_s=self.resumes_in_s
         )
 
 

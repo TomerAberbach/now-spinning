@@ -9,15 +9,17 @@ from dataclasses import replace
 from ... import journal
 from ...config import EinkConfig
 from ...journal import entries
-from ...playback import PlaybackEvent
+from ...playback import PlaybackEvent, SuggestedRelease
 from ...thread import to_thread
 from ..sinks import STOP_DEADLINE_S, EventSink
+from .idle import IdleMemory, IdleScreens
 from .panel import Panel, open_panel
 from .render import Frame, FrameRenderer
 from .schedule import (
     Awake,
     DrawJob,
     FullRefresh,
+    IdleJob,
     PanelState,
     PanelTimer,
     PartialRefresh,
@@ -28,9 +30,12 @@ from .schedule import (
 from .screen import (
     BlankScreen,
     CardScreen,
+    CoverScreen,
     Drawable,
     HeldScreen,
+    IdleScreen,
     LastTrackLine,
+    ListeningScreen,
     Screen,
     StatusScreen,
     last_played_after,
@@ -47,7 +52,10 @@ class EinkSink(EventSink):
         panel: Panel | None = None,
         policy: RefreshPolicy | None = None,
         clock: Callable[[], float] = time.monotonic,
+        idle_screens: IdleScreens | None = None,
     ):
+        """``idle_screens``'s wall clock places the night as well as the
+        screens' days."""
         self._config = config
         self._policy = policy or RefreshPolicy(
             min_progress_refresh_s=config.min_progress_refresh_s
@@ -58,6 +66,10 @@ class EinkSink(EventSink):
         self._queue: deque[Screen] = deque()
         self._state = PanelState(power=Awake(self._clock()))
         self._last_played: LastTrackLine | None = None
+        self._idle_screens = idle_screens or IdleScreens()
+        self._idle_memory = IdleMemory()
+        self._cover_fetch: asyncio.Task[None] | None = None
+        """The suggested record's, superseded by the next suggestion's."""
         self._wake = asyncio.Event()
         self._stopping = asyncio.Event()
         self._worker: asyncio.Task[None] | None = None
@@ -82,7 +94,30 @@ class EinkSink(EventSink):
         self._state = replace(self._state, power=Awake(self._clock()))
         self._worker = asyncio.create_task(self._run(), name="eink-panel")
 
+    async def _recall(self) -> None:
+        """Start the idle rotation from the history, so a restart between
+        records leaves the panel showing something."""
+        if self._idle_memory.last_record is not None:
+            return
+        try:
+            recalled = await to_thread(self._idle_screens.recalled)
+        except Exception as error:
+            journal.write(entries.WorkFailed.of(error, work="eink.recall"))
+            return
+        if recalled is None:
+            return
+        self._idle_memory = recalled
+        self._state = self._state.rotating_at(self._clock())
+        if (
+            recalled.last_record is not None
+            and recalled.last_record.suggestion is not None
+        ):
+            self._start_cover_fetch(recalled.last_record.suggestion)
+
     async def _run(self) -> None:
+        # On the worker, so reading the history keeps the process waiting on
+        # nothing.
+        await self._recall()
         while not self._stopping.is_set():
             if not self._queue:
                 try:
@@ -105,10 +140,15 @@ class EinkSink(EventSink):
         now = self._clock()
         if (screen := self._next_queued()) is not None:
             self._state = self._state.arrived(screen, now)
-            if isinstance(screen, HeldScreen):
-                await self._hold(screen.fallback_screen)
-            else:
-                await self._paint(screen, cause="event")
+            match screen:
+                case HeldScreen():
+                    await self._hold(screen.fallback_screen)
+                case IdleScreen():
+                    # A standing screen moves on to the rotation by its timer.
+                    if not self._state.standing(now, self._policy):
+                        await self._paint_idle(cause="event")
+                case _:
+                    await self._paint(screen, cause="event")
         elif (timer := self._due(now)) is not None:
             await self._do(timer.job)
 
@@ -130,10 +170,13 @@ class EinkSink(EventSink):
     def _due(self, now: float) -> PanelTimer | None:
         return self._state.due(now, policy=self._policy)
 
-    async def _do(self, job: DrawJob | SleepJob) -> None:
+    async def _do(self, job: DrawJob | SleepJob | IdleJob) -> None:
         if isinstance(job, SleepJob):
             await self._sleep_panel()
             journal.write(entries.EinkSlept())
+            return
+        if isinstance(job, IdleJob):
+            await self._rotate()
             return
         if job.ticks:
             self._state = self._state.ticked(self._clock())
@@ -147,6 +190,37 @@ class EinkSink(EventSink):
             # retried every turn would keep the worker spinning.
             journal.write(entries.EinkPanelFailed.of(error, action="sleep"))
         self._state = self._state.after_sleep()
+
+    async def _rotate(self) -> None:
+        """The rotation's timed move, which waits out the night rather than
+        wake the panel in it."""
+        night = self._idle_screens.night_left(
+            start_hour=self._config.night_start_hour,
+            end_hour=self._config.night_end_hour,
+        )
+        if night is None:
+            await self._paint_idle(cause="idle")
+            return
+        resumes_at = self._clock() + night.total_seconds()
+        self._state = self._state.idle_held_until(resumes_at)
+        journal.write(entries.EinkNight(resumes_in_s=round(night.total_seconds())))
+
+    async def _paint_idle(self, *, cause: str) -> None:
+        showing, last_record = self.showing, self._idle_memory.last_record
+        try:
+            screen = await to_thread(
+                self._idle_screens.next_screen, showing, last_record
+            )
+        except Exception as error:
+            self._failed(error)
+            return
+        if isinstance(screen, BlankScreen) and isinstance(showing, BlankScreen | None):
+            # Nothing to show and nothing shown: a blank would only flash.
+            self._state = self._state.rotating_at(None)
+            return
+        # Forced, so the rotation's time restarts even where the screen is the
+        # one it replaces.
+        await self._paint(screen, cause=cause, force=True)
 
     async def _paint(
         self, screen: Drawable, *, cause: str, force: bool = False
@@ -162,7 +236,7 @@ class EinkSink(EventSink):
                 policy=self._policy,
             )
             if isinstance(refresh, SkippedRefresh):
-                self._state = state.after_skip(refresh)
+                self._state = state.after_skip()
                 return
             woke = state.asleep
             in_part = await self._drive(frame, refresh)
@@ -170,11 +244,14 @@ class EinkSink(EventSink):
             self._state = state = state.after_paint(screen, at, in_part=in_part)
             self._record(screen, state, at, in_part=in_part, woke=woke, cause=cause)
         except Exception as error:
-            # Once per streak of failures: a panel that stays broken is
-            # retried at a bounded rate, and the first failure says why.
-            if not self._state.failing:
-                journal.write(entries.EinkRenderFailed.of(error))
-            self._state = self._state.after_failure(self._clock())
+            self._failed(error)
+
+    def _failed(self, error: Exception) -> None:
+        # Once per streak of failures: a panel that stays broken is retried at
+        # a bounded rate, and the first failure says why.
+        if not self._state.failing:
+            journal.write(entries.EinkRenderFailed.of(error))
+        self._state = self._state.after_failure(self._clock())
 
     @property
     def _frame_renderer(self) -> FrameRenderer:
@@ -233,6 +310,7 @@ class EinkSink(EventSink):
             journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
 
     async def _close(self) -> None:
+        await self._cancel_cover_fetch()
         if (worker := self._worker) is not None:
             self._worker = None
             # Asked to finish, and cancelled only at the deadline: a refresh
@@ -244,6 +322,7 @@ class EinkSink(EventSink):
                 await worker
             except Exception:
                 pass  # the worker died on its own, and the bus is free
+        await self._idle_screens.aclose()
         if self._panel is not None:
             if self.showing is not None and not isinstance(self.showing, BlankScreen):
                 await self._paint(BlankScreen(), cause="stop", force=True)
@@ -254,7 +333,39 @@ class EinkSink(EventSink):
         # clears what last played is also the last event to name it.
         self._queue.append(screen_for(event, self._last_played))
         self._last_played = last_played_after(event, self._last_played)
+        self._remember(event)
         self._wake.set()
+
+    def _remember(self, event: PlaybackEvent) -> None:
+        previous = _suggested_release_id(self._idle_memory)
+        self._idle_memory = self._idle_memory.after(event)
+        last_record = self._idle_memory.last_record
+        if (
+            last_record is not None
+            and last_record.suggestion is not None
+            and _suggested_release_id(self._idle_memory) != previous
+        ):
+            self._start_cover_fetch(last_record.suggestion)
+
+    async def _cancel_cover_fetch(self) -> None:
+        """Awaited before the covers close, so no fetch reaches a closed
+        client. The covers close for good, as the webhook's client does."""
+        if (fetch := self._cover_fetch) is not None:
+            fetch.cancel()
+            await asyncio.gather(fetch, return_exceptions=True)
+
+    def _start_cover_fetch(self, suggestion: SuggestedRelease) -> None:
+        if self._cover_fetch is not None:
+            self._cover_fetch.cancel()
+        self._cover_fetch = asyncio.create_task(
+            self._fetch_cover(suggestion), name="eink-cover"
+        )
+
+    async def _fetch_cover(self, suggestion: SuggestedRelease) -> None:
+        try:
+            await self._idle_screens.fetch_cover(suggestion)
+        except Exception as error:
+            journal.write(entries.WorkFailed.of(error, work="cover"))
 
 
 class PanelUnavailable(RuntimeError):
@@ -275,7 +386,22 @@ def _supersedes(newer: Screen, older: Screen) -> bool:
     )
 
 
+def _suggested_release_id(idle_memory: IdleMemory) -> int | None:
+    last_record = idle_memory.last_record
+    if last_record is None or last_record.suggestion is None:
+        return None
+    return last_record.suggestion.release.discogs_id
+
+
 def _screen_name(screen: Drawable) -> str:
-    if isinstance(screen, StatusScreen):
-        return f"status:{screen.kind.value}"
-    return "card" if isinstance(screen, CardScreen) else "blank"
+    match screen:
+        case StatusScreen():
+            return f"status:{screen.kind.value}"
+        case CardScreen():
+            return "card"
+        case BlankScreen():
+            return "blank"
+        case ListeningScreen():
+            return "listening"
+        case CoverScreen():
+            return "cover"

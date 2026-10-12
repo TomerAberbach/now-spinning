@@ -116,6 +116,20 @@ async def test_the_year_a_pressing_was_made_comes_back_with_it() -> None:
     assert release.year == 1978
 
 
+def test_a_barcode_listed_several_ways_comes_back_once_as_digits() -> None:
+    document = release_document(1, "Spirit of Eden") | {
+        "identifiers": [
+            {"type": "Barcode", "value": "0 77779 17562 4"},
+            {"type": "Barcode", "value": "077779175624"},
+            {"type": "Matrix / Runout", "value": "YEX 1234"},
+        ]
+    }
+
+    release = normalize_release(document, {}, None)
+
+    assert release.barcodes == ("077779175624",)
+
+
 async def test_a_reissue_carries_the_year_the_recording_came_out() -> None:
     document = release_document(1, "AlbumSession") | {"year": 2023, "master_id": 55}
     discogs = FakeDiscogs(

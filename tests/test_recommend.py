@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 from now_spinning.collection.release import Release
 from now_spinning.history import History, ReleasePlays
+from now_spinning.history.lines import SuggestionLine
 from now_spinning.recommend import Suggestion, rank
 
 
@@ -202,7 +203,7 @@ def test_an_empty_collection_suggests_nothing() -> None:
 def test_a_record_suggested_lately_waits_its_turn() -> None:
     releases = [release(1), release(2)]
     history = History(
-        began_at=BEGAN, suggested=suggested_ats(r1="2026-08-06T21:00:00Z")
+        began_at=BEGAN, suggestions=suggestion_lines(r1="2026-08-06T21:00:00Z")
     )
 
     suggestions = ranked(releases, history, at=NOW, repeat_after=FORTNIGHT)
@@ -213,7 +214,7 @@ def test_a_record_suggested_lately_waits_its_turn() -> None:
 def test_a_record_suggested_long_ago_is_suggested_again() -> None:
     releases = [release(1), release(2)]
     history = History(
-        began_at=BEGAN, suggested=suggested_ats(r1="2026-06-01T21:00:00Z")
+        began_at=BEGAN, suggestions=suggestion_lines(r1="2026-06-01T21:00:00Z")
     )
 
     suggestions = ranked(releases, history, at=NOW, repeat_after=FORTNIGHT, seed="x")
@@ -225,7 +226,9 @@ def test_a_collection_suggested_end_to_end_still_answers() -> None:
     releases = [release(1), release(2)]
     history = History(
         began_at=BEGAN,
-        suggested=suggested_ats(r1="2026-08-06T21:00:00Z", r2="2026-08-07T21:00:00Z"),
+        suggestions=suggestion_lines(
+            r1="2026-08-06T21:00:00Z", r2="2026-08-07T21:00:00Z"
+        ),
     )
 
     suggestions = ranked(releases, history, at=NOW, repeat_after=FORTNIGHT)
@@ -242,7 +245,7 @@ FORTNIGHT = timedelta(days=14)
 def test_nothing_is_held_back_without_a_window() -> None:
     releases = [release(1), release(2)]
     history = History(
-        began_at=BEGAN, suggested=suggested_ats(r1="2026-08-06T21:00:00Z")
+        began_at=BEGAN, suggestions=suggestion_lines(r1="2026-08-06T21:00:00Z")
     )
 
     suggestions = ranked(releases, history, at=NOW)
@@ -250,11 +253,11 @@ def test_nothing_is_held_back_without_a_window() -> None:
     assert not any(suggestion.held_back for suggestion in suggestions)
 
 
-def suggested_ats(**at: str) -> dict[int, datetime]:
-    return {
-        int(release_id.lstrip("r")): datetime.fromisoformat(moment)
+def suggestion_lines(**at: str) -> tuple[SuggestionLine, ...]:
+    return tuple(
+        SuggestionLine(datetime.fromisoformat(moment), int(release_id.lstrip("r")))
         for release_id, moment in at.items()
-    }
+    )
 
 
 def test_what_usually_plays_at_this_hour_breaks_a_tie() -> None:

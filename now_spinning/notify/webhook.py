@@ -160,17 +160,22 @@ def _ending_object(ending: Ending) -> dict[str, Any]:
     match ending:
         case Lifted():
             return {}
-        case SideEnded(fact=fact):
-            return _fact_field(fact)
+        case SideEnded(fact=fact, suggestion=suggestion):
+            return {**_fact_field(fact), **_suggestion_field(suggestion)}
         case RecordEnded(fact=fact, suggestion=suggestion):
-            body: dict[str, Any] = {"record_ended": True, **_fact_field(fact)}
-            if suggestion is not None:
-                body["suggestion"] = _suggestion_object(suggestion)
-            return body
+            return {
+                "record_ended": True,
+                **_fact_field(fact),
+                **_suggestion_field(suggestion),
+            }
 
 
 def _fact_field(fact: Fact | None) -> dict[str, Any]:
     return {} if fact is None else {"fact": asdict(fact)}
+
+
+def _suggestion_field(suggestion: SuggestedRelease | None) -> dict[str, Any]:
+    return {} if suggestion is None else {"suggestion": _suggestion_object(suggestion)}
 
 
 def _suggestion_object(suggestion: SuggestedRelease) -> dict[str, Any]:

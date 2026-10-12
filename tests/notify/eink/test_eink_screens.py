@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from random import Random
 from typing import Any, cast
 
@@ -13,8 +14,20 @@ pytest.importorskip("PIL")
 from PIL.Image import Image
 
 from now_spinning.config import EinkConfig
+from now_spinning.history import History
+from now_spinning.notify.eink.idle import listening_screen
 from now_spinning.notify.eink.render import FrameRenderer
-from now_spinning.notify.eink.screen import HeldScreen, last_played_after, screen_for
+from now_spinning.notify.eink.screen import (
+    BlankScreen,
+    CoverScreen,
+    Drawable,
+    HeldScreen,
+    IdleScreen,
+    ListeningScreen,
+    RecordLine,
+    last_played_after,
+    screen_for,
+)
 from now_spinning.playback import (
     Fact,
     NowPlayingSnapshot,
@@ -34,8 +47,8 @@ from tests import fakes, goldens
 from tests.paths import EXAMPLES
 
 
-def test_screen_catalog_snapshots() -> None:
-    stale = goldens.compare(_OUT_DIR, _rendered())
+def test_screen_catalog_snapshots(tmp_path: Path) -> None:
+    stale = goldens.compare(_OUT_DIR, _rendered(_idle_screens(tmp_path)))
 
     assert not stale, (
         "screen goldens out of date — if intended, rerun with "
@@ -46,10 +59,14 @@ def test_screen_catalog_snapshots() -> None:
 _OUT_DIR = EXAMPLES / "screens"
 
 
-def _rendered() -> Iterator[tuple[str, Image]]:
+def _rendered(
+    idle_screens: list[tuple[str, Drawable]],
+) -> Iterator[tuple[str, Image]]:
     renderer = FrameRenderer(
         _W, _H, config=EinkConfig(), rng=cast("Random", _LongestVerb())
     )
+    for label, screen in idle_screens:
+        yield label, renderer.frame(screen).image
     for label, event, previous_event in _SCREENS:
         last_track_line = (
             None if previous_event is None else last_played_after(previous_event, None)
@@ -59,6 +76,7 @@ def _rendered() -> Iterator[tuple[str, Image]]:
             assert screen.fallback_screen is not None
             yield label, renderer.frame(screen.fallback_screen).image
             continue
+        assert not isinstance(screen, IdleScreen)
         yield label, renderer.frame(screen).image
 
 
@@ -73,18 +91,15 @@ class _LongestVerb:
         return max(options, key=len)
 
 
-def test_labels_are_unique() -> None:
+def test_labels_are_unique(tmp_path: Path) -> None:
     labels = [label for label, _, _ in _SCREENS]
+    labels += [label for label, _ in _idle_screens(tmp_path)]
 
     assert len(set(labels)) == len(labels)
 
 
 def _needle_dropped() -> PlaybackEvent:
     return PlaybackStarted(occurred_at=datetime.now(UTC))
-
-
-def _lifted() -> PlaybackEvent:
-    return fakes.ended_playback(datetime.now(UTC))
 
 
 def _playing(now_playing: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
@@ -322,8 +337,6 @@ _AGUAS = _now_playing(
 
 _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     ("00__needle_down", _needle_dropped(), None),
-    ("01__idle__blank", _lifted(), _playing(_GLORIA)),
-    ("02__stopped__blank", _lifted(), _playing(_GLORIA)),
     ("03__run_out", _side_ran_out(), _playing(_SOLAR)),
     ("04__run_out__no_last_track", _side_ran_out(), None),
     ("05__run_out__last_track_wraps", _side_ran_out(), _playing(_COURT)),
@@ -412,3 +425,74 @@ def test_a_track_two_pressings_could_be_is_drawn_as_the_likeliest() -> None:
 
     assert screen_for(in_doubt, None) == screen_for(settled, None)
     assert last_played_after(in_doubt, None) == last_played_after(settled, None)
+
+
+def _idle_screens(directory: Path) -> list[tuple[str, Drawable]]:
+    """Screens no event selects, built as the idle rotation builds them."""
+    return [
+        ("01__blank", BlankScreen()),
+        ("30__listening", _listening(began_days_ago=900)),
+        ("30a__listening__since_history_began", _listening(began_days_ago=75)),
+        ("30b__listening__nothing_played", _listening(began_days_ago=900, played=())),
+        ("31__cover", CoverScreen(_sleeve(directory, (600, 600)), _CHET_BAKER_SINGS)),
+        (
+            "31a__cover__wraps",
+            CoverScreen(
+                _sleeve(directory, (600, 600)),
+                RecordLine(artist=_CRIMSON, title=_COURT_LP),
+            ),
+        ),
+        (
+            "31b__cover__not_square",
+            CoverScreen(_sleeve(directory, (800, 500)), _CHET_BAKER_SINGS),
+        ),
+    ]
+
+
+_AT = datetime(2026, 10, 10, 22, 41, tzinfo=UTC)
+"""A Saturday night."""
+
+_CHET_BAKER_SINGS = RecordLine(artist="Chet Baker", title="Chet Baker Sings")
+
+
+def _listening(
+    *,
+    began_days_ago: int,
+    played: tuple[int, ...] = (0, 0, 25, 0, 50, 0, 0, 100, 0, 200, 30),
+) -> ListeningScreen:
+    """A week of listening repeated through the year, in minutes a day."""
+    listens = tuple(
+        fakes.listen_line(_AT - timedelta(days=day), minutes=minutes)
+        for day in range(began_days_ago)
+        if played and (minutes := played[day % len(played)])
+    )
+    history = History(began_at=_AT - timedelta(days=began_days_ago), listens=listens)
+    screen = listening_screen(history, _AT, UTC)
+    assert screen is not None
+    return screen
+
+
+def _sleeve(directory: Path, size: tuple[int, int]) -> Path:
+    """A stand-in for a front cover: a gradient behind a disc, so dithering
+    shows across every gray."""
+    from PIL import Image, ImageDraw
+
+    width, height = size
+    sleeve_image = Image.linear_gradient("L").resize(size).rotate(45, fillcolor=128)
+    draw = ImageDraw.Draw(sleeve_image)
+    r = min(size) // 3
+    draw.ellipse(
+        (width // 2 - r, height // 2 - r, width // 2 + r, height // 2 + r), fill=20
+    )
+    draw.ellipse(
+        (
+            width // 2 - r // 4,
+            height // 2 - r // 4,
+            width // 2 + r // 4,
+            height // 2 + r // 4,
+        ),
+        fill=230,
+    )
+    path = directory / f"sleeve-{width}x{height}.png"
+    sleeve_image.convert("RGB").save(path)
+    return path

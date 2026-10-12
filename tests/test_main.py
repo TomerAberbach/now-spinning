@@ -121,7 +121,7 @@ def test_a_crash_while_starting_is_journaled_as_one(
 ) -> None:
     config_path = an_install(tmp_path)
 
-    async def crash(*args: object) -> None:
+    async def crash(*args: object, **kwargs: object) -> None:
         raise RuntimeError("boom")
 
     monkeypatch.setattr("now_spinning.__main__.build_collection", crash)
@@ -141,7 +141,7 @@ def test_a_full_fetch_asked_for_while_starting_reaches_the_collection(
     collection = FakeCollection(None)
 
     async def build_after_a_sighup(
-        *args: object,
+        *args: object, **kwargs: object
     ) -> tuple[FakeCollection, DiscogsSource]:
         os.kill(os.getpid(), signal.SIGHUP)
         await asyncio.sleep(0.1)

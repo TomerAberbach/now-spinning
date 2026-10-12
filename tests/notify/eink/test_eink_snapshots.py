@@ -3,6 +3,7 @@ from __future__ import annotations
 import random
 from collections.abc import Iterator
 from dataclasses import replace
+from itertools import chain
 from pathlib import Path
 
 import pytest
@@ -11,17 +12,19 @@ pytest.importorskip("PIL")
 
 from PIL.Image import Image
 
+from now_spinning.collection.release import Release
 from now_spinning.config import EinkConfig
 from now_spinning.example import Example
 from now_spinning.example import load as load_example
 from now_spinning.example.replay import Clock, drive
 from now_spinning.notify.eink.render import FrameRenderer
 from now_spinning.notify.eink.screen import (
-    BlankScreen,
     CardScreen,
+    CoverScreen,
     HeldScreen,
+    IdleScreen,
+    RecordLine,
     bar,
-    is_end_of_side,
     last_played_after,
     screen_for,
 )
@@ -33,9 +36,13 @@ from tests.paths import EXAMPLE_DIRS
 
 @pytest.mark.parametrize("example", EXAMPLE_DIRS, ids=[e.name for e in EXAMPLE_DIRS])
 async def test_transition_snapshots(example: Path) -> None:
-    captured = await _capture(load_example(example / "data.jsonl"))
+    loaded_example = load_example(example / "data.jsonl")
+    captured = await _capture(loaded_example)
 
-    stale = goldens.compare(example / "eink", _screens(captured))
+    stale = goldens.compare(
+        example / "eink",
+        chain(_screens(captured), _cover(example / COVER_NAME, loaded_example.release)),
+    )
 
     assert not stale, (
         f"{example.name}: goldens out of date — if intended, rerun with "
@@ -71,14 +78,11 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
     for i, (event, previous_event, t) in enumerate(captured):
         screen = screen_for(event, last_track_line)
         last_track_line = last_played_after(event, last_track_line)
-        if isinstance(screen, HeldScreen):
+        if isinstance(screen, HeldScreen | IdleScreen):
             continue
         desc = _desc(event, previous_event)
         yield f"{n:03d}__{desc}", renderer.frame(screen).image
         n += 1
-        if is_end_of_side(screen):
-            yield f"{n:03d}__{desc}__blanked", renderer.frame(BlankScreen()).image
-            n += 1
 
         progress = bar(screen)
         if progress is None:
@@ -104,6 +108,21 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
 
 
 _W, _H = 960, 680
+
+
+def _cover(path: Path, release: Release) -> Iterator[tuple[str, Image]]:
+    """The cover screen with the example's own record, where its front cover
+    is kept beside the example."""
+    if not path.exists():
+        return
+    renderer = FrameRenderer(_W, _H, config=EinkConfig())
+    cover_screen = CoverScreen(
+        path, RecordLine(artist=release.artist, title=release.title)
+    )
+    yield "cover", renderer.frame(cover_screen).image
+
+
+COVER_NAME = "cover.jpg"
 
 
 def _desc(event: PlaybackEvent, previous_event: PlaybackEvent | None) -> str:

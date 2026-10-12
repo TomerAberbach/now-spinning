@@ -104,6 +104,8 @@ class SideEnded:
     release: ReleaseInfo
     side: str
     fact: Fact | None = None
+    suggestion: SuggestedRelease | None = None
+    """The record to put on after this one, for a sink that outlasts the flip."""
     settled: bool = True
     """False where the record named was the likeliest of several the playhead never told
     apart."""

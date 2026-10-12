@@ -42,9 +42,29 @@ class MusicBrainzApi:
     async def release(self, release_id: str) -> dict[str, Any]:
         return await self.get(f"/release/{release_id}", params={"inc": "recordings"})
 
+    async def search_release_groups(self, query: str) -> dict[str, Any]:
+        return await self.get(
+            "/release-group", params={"query": query, "limit": RELEASE_GROUP_PAGE_SIZE}
+        )
+
+    async def url(self, resource: str, *, inc: str) -> dict[str, Any] | None:
+        """What links to ``resource``, or None where nothing is filed under it."""
+        response = await self._send("/url", params={"resource": resource, "inc": inc})
+        if response.status_code == _NOT_FOUND:
+            return None
+        response.raise_for_status()
+        return as_object(response.json())
+
     async def get(
         self, path: str, *, params: dict[str, str | int] | None = None
     ) -> dict[str, Any]:
+        response = await self._send(path, params=params)
+        response.raise_for_status()
+        return as_object(response.json())
+
+    async def _send(
+        self, path: str, *, params: dict[str, str | int] | None = None
+    ) -> httpx2.Response:
         try:
             response = await self._pacer.send(
                 lambda: self._client.get(
@@ -60,8 +80,7 @@ class MusicBrainzApi:
         if response.status_code == _SERVICE_UNAVAILABLE:
             waits = self._pacer.rate_limit.max_waits
             raise WorkSourceUnavailable(f"refused {waits} times: {path}")
-        response.raise_for_status()
-        return as_object(response.json())
+        return response
 
     def _retry_after_s(self, response: httpx2.Response, waits: int) -> float:
         """The header where the service names a wait longer than the backoff,
@@ -90,6 +109,11 @@ ARTIST_PAGE_SIZE = 3
 RELEASE_PAGE_SIZE = 25
 """Enough releases to hold every pressing of one album."""
 
+RELEASE_GROUP_PAGE_SIZE = 5
+"""The album the title names ranks first, and a few more catch its namesakes."""
+
 _BASE_URL = "https://musicbrainz.org/ws/2"
+
+_NOT_FOUND = 404
 
 _SERVICE_UNAVAILABLE = 503

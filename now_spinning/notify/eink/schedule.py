@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from enum import StrEnum
 from math import inf
 from typing import Generic, TypeVar
 
@@ -12,7 +11,9 @@ from .screen import (
     Screen,
     StatusScreen,
     bar,
+    is_end_of_record,
     is_end_of_side,
+    is_idle,
 )
 
 S = TypeVar("S", bound=Screen)
@@ -35,8 +36,9 @@ class RefreshPolicy:
     """A run-out takes about twelve seconds to settle to idle, and the playback ending
     that fills the end-of-side screen in arrives only then."""
     end_of_side_hold_s: float = 120
-    suggestion_hold_s: float = 300
-    """Longer than the end of side: acting on it means finding the record."""
+    idle_interval_s: float = 3 * 3600
+    """How long an end of record or an idle screen stands before the idle rotation moves
+    on."""
     anti_burn_in_s: float = 12 * 3600
     """The manual asks for a refresh at least every 24 h against burn-in."""
     min_progress_refresh_s: float
@@ -62,7 +64,7 @@ Power = Awake | Asleep
 
 @dataclass(frozen=True)
 class SkippedRefresh:
-    reason: SkipReason
+    """The screen draws the frame the panel already holds."""
 
 
 @dataclass(frozen=True)
@@ -74,11 +76,6 @@ class FullRefresh: ...
 
 
 Refresh = PartialRefresh | FullRefresh | SkippedRefresh
-
-
-class SkipReason(StrEnum):
-    UNCHANGED = "unchanged"
-    STANDING = "standing"
 
 
 @dataclass(frozen=True)
@@ -95,9 +92,14 @@ class SleepJob: ...
 
 
 @dataclass(frozen=True)
+class IdleJob:
+    """Draw the idle rotation's next screen, which only the sink can build."""
+
+
+@dataclass(frozen=True)
 class PanelTimer:
     at: float
-    job: DrawJob | SleepJob
+    job: DrawJob | SleepJob | IdleJob
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,12 @@ class PanelState:
     failed_at: float | None = None
     """When the last draw failed, None once one has succeeded. Every timed draw waits a
     retry interval past it."""
+    idle_resumes_at: float | None = None
+    """Where the night holds the idle rotation, when it may move on. A paint clears
+    it."""
+    rotation_due_at: float | None = None
+    """A rotation asked for before anything was drawn, as at startup. A paint clears
+    it."""
 
     def arrived(self, screen: Screen, at: float) -> PanelState:
         return replace(self, current=Timed(screen, at))
@@ -136,6 +144,8 @@ class PanelState:
             deferred=None,
             partials=self.partials + 1 if in_part else 0,
             failed_at=None,
+            idle_resumes_at=None,
+            rotation_due_at=None,
         )
 
     def after_failure(self, at: float) -> PanelState:
@@ -148,11 +158,15 @@ class PanelState:
     def failing(self) -> bool:
         return self.failed_at is not None
 
-    def after_skip(self, skipped_refresh: SkippedRefresh) -> PanelState:
-        if skipped_refresh.reason is SkipReason.STANDING:
-            return self
+    def after_skip(self) -> PanelState:
         # An unchanged arrival is still what the hold waited for.
         return replace(self, deferred=None)
+
+    def idle_held_until(self, at: float) -> PanelState:
+        return replace(self, idle_resumes_at=at)
+
+    def rotating_at(self, at: float | None) -> PanelState:
+        return replace(self, rotation_due_at=at)
 
     def after_sleep(self) -> PanelState:
         return replace(self, power=Asleep())
@@ -191,13 +205,11 @@ class PanelState:
         """``bar_px`` is the width the frame draws the bar across."""
         if force:
             return FullRefresh()
-        if isinstance(screen, BlankScreen) and self._standing(now, policy):
-            return SkippedRefresh(SkipReason.STANDING)
         painted = self.painted
         if painted is not None and _signature(screen, bar_px) == _signature(
             painted.screen, bar_px
         ):
-            return SkippedRefresh(SkipReason.UNCHANGED)
+            return SkippedRefresh()
         if (
             # Sleep loses the base image, so the panel would draw in full
             # anyway. Asking for what it will do keeps the journal accurate.
@@ -210,7 +222,9 @@ class PanelState:
             return PartialRefresh()
         return FullRefresh()
 
-    def _standing(self, now: float, policy: RefreshPolicy) -> bool:
+    def standing(self, now: float, policy: RefreshPolicy) -> bool:
+        """Whether the panel holds a screen that asks to be read, which the idle
+        rotation leaves up until its time is out."""
         until = self.standing_until(policy)
         return until is not None and now < until
 
@@ -229,9 +243,9 @@ class PanelState:
             return timers
         retry_at = self.failed_at + policy.retry_after_failure_s
         return [
-            replace(timer, at=max(timer.at, retry_at))
-            if isinstance(timer.job, DrawJob)
-            else timer
+            timer
+            if isinstance(timer.job, SleepJob)
+            else replace(timer, at=max(timer.at, retry_at))
             for timer in timers
         ]
 
@@ -244,10 +258,8 @@ class PanelState:
                     job=DrawJob(deferred.screen, cause="grace"),
                 )
             )
-        if (until := self.standing_until(policy)) is not None:
-            timers.append(
-                PanelTimer(at=until, job=DrawJob(BlankScreen(), cause="hold_elapsed"))
-            )
+        if (idle_at := self._idle_at(policy)) is not None:
+            timers.append(PanelTimer(at=idle_at, job=IdleJob()))
         if (tick_timer := self._progress_tick(now, policy)) is not None:
             timers.append(tick_timer)
         match self.power:
@@ -279,15 +291,25 @@ class PanelState:
 
     def standing_until(self, policy: RefreshPolicy) -> float | None:
         """When the panel may let go of a screen that asks to be read, the end
-        of a side or a suggestion. None for any other screen."""
+        of a side or of a record. None for any other screen."""
         painted = self.painted
         if painted is None:
             return None
-        if _asks_for_a_record(painted.screen):
-            return painted.at + policy.suggestion_hold_s
+        if is_end_of_record(painted.screen):
+            return painted.at + policy.idle_interval_s
         if is_end_of_side(painted.screen):
             return painted.at + policy.end_of_side_hold_s
         return None
+
+    def _idle_at(self, policy: RefreshPolicy) -> float | None:
+        at = self.rotation_due_at
+        if at is None and (painted := self.painted) is not None:
+            at = self.standing_until(policy)
+            if at is None and is_idle(painted.screen):
+                at = painted.at + policy.idle_interval_s
+        if at is None:
+            return None
+        return at if self.idle_resumes_at is None else max(at, self.idle_resumes_at)
 
     def _progress_tick(self, now: float, policy: RefreshPolicy) -> PanelTimer | None:
         current = self.current
@@ -360,10 +382,6 @@ def _grace_s(policy: RefreshPolicy, screen: StatusScreen) -> float:
     if is_end_of_side(screen):
         return policy.side_ending_grace_s
     return policy.unidentified_grace_s
-
-
-def _asks_for_a_record(screen: Drawable) -> bool:
-    return isinstance(screen, StatusScreen) and screen.suggestion_line is not None
 
 
 def bar_advancing(
