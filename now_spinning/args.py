@@ -46,6 +46,11 @@ Args = Run | Init | ServiceUnit | DurationsReport | Record | Snapshot
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
+    parser = _parser()
+    return _args_of(parser, parser.parse_args(argv))
+
+
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="now-spinning")
     _add_shared_arguments(parser, subcommand=False)
     parser.add_argument(
@@ -102,8 +107,10 @@ def parse_args(argv: list[str] | None = None) -> Args:
         help="Print nothing and fail unless the open journal has this name",
     )
     _add_config_argument(snapshot, subcommand=True)
+    return parser
 
-    namespace = parser.parse_args(argv)
+
+def _args_of(parser: argparse.ArgumentParser, namespace: argparse.Namespace) -> Args:
     if namespace.command is None:
         return Run(
             _run_source(parser, namespace),
