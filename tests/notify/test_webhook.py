@@ -109,7 +109,7 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
         fakes.ended_playback(
             datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
             RecordEnded(
-                release=PLAYED,
+                release=fakes.ENDED_RELEASE,
                 side="B",
                 suggestion=SuggestedRelease(
                     release=ReleaseInfo(
@@ -138,11 +138,6 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
     }
 
 
-PLAYED = ReleaseInfo(
-    discogs_id=1, artist="Miles Davis", title="Kind of Blue", cover_image=None
-)
-
-
 def test_a_side_ending_carries_neither() -> None:
     payload = build_payload(
         fakes.ended_playback(datetime(2026, 8, 8, 21, 30, tzinfo=UTC)),
@@ -162,7 +157,7 @@ def test_a_side_ending_carries_its_fact_in_the_payload() -> None:
     payload = build_payload(
         fakes.ended_playback(
             datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
-            SideEnded(release=PLAYED, side="A", fact=fact),
+            SideEnded(release=fakes.ENDED_RELEASE, side="A", fact=fact),
         ),
         None,
     )

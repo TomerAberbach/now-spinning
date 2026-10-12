@@ -1657,14 +1657,9 @@ def _with_fact(text: str) -> PlaybackEnded:
     return side_over(Fact(text=text, shape="long_track_ahead", group="ahead"))
 
 
-PLAYED = ReleaseInfo(
-    discogs_id=1, artist="Miles Davis", title="Kind of Blue", cover_image=None
-)
-
-
 def side_over(fact: Fact | None = None) -> PlaybackEnded:
     return fakes.ended_playback(
-        datetime.now(UTC), SideEnded(release=PLAYED, side="A", fact=fact)
+        datetime.now(UTC), SideEnded(release=fakes.ENDED_RELEASE, side="A", fact=fact)
     )
 
 
@@ -1675,7 +1670,7 @@ def _suggested() -> PlaybackEnded:
     return fakes.ended_playback(
         datetime.now(UTC),
         RecordEnded(
-            release=PLAYED,
+            release=fakes.ENDED_RELEASE,
             side="B",
             suggestion=SuggestedRelease(
                 release=ReleaseInfo(

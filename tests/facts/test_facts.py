@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -6,7 +6,7 @@ from now_spinning.facts import CATALOG, FactContext, rank
 from now_spinning.facts.fact import FactGroup, FactShape
 from now_spinning.history import History, ToldFacts
 from now_spinning.playback import Fact
-from tests.facts.contexts import fact_context
+from tests.facts.contexts import NOW, fact_context
 from tests.facts.releases import release
 
 
@@ -166,9 +166,6 @@ def test_a_group_never_used_comes_before_every_group_that_has_been() -> None:
 
     assert fact is not None
     assert fact.text == "never used"
-
-
-NOW = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
 
 
 def told(

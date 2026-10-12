@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from now_spinning.facts import FactContext
 from now_spinning.facts.ahead import (
@@ -11,7 +11,7 @@ from now_spinning.facts.ahead import (
     side_shape_ahead,
 )
 from now_spinning.history import History, ReleasePlays
-from tests.facts.contexts import fact_context
+from tests.facts.contexts import BEGAN, LONG_AFTER, fact_context
 from tests.facts.releases import filler, release
 
 
@@ -194,5 +194,3 @@ def watched(
 
 
 TWO_SIDES = [("A1", "One", 300), ("B1", "Two", 300)]
-BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
-LONG_AFTER = BEGAN + timedelta(days=1000)

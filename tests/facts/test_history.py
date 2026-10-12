@@ -13,7 +13,7 @@ from now_spinning.facts.history import (
     time_of_day,
 )
 from now_spinning.history import History, ReleasePlays
-from tests.facts.contexts import fact_context
+from tests.facts.contexts import BEGAN, LONG_AFTER, fact_context
 from tests.facts.releases import release
 
 
@@ -291,8 +291,6 @@ def test_a_record_the_archive_first_saw_tonight_has_no_count() -> None:
     assert text is None
 
 
-BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
-LONG_AFTER = BEGAN + timedelta(days=1000)
 WEST_OF_UTC = timezone(timedelta(hours=-5))
 
 

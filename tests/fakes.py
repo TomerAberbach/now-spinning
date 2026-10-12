@@ -51,6 +51,7 @@ from now_spinning.playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
+    ReleaseInfo,
     TrackIdentified,
 )
 
@@ -117,6 +118,12 @@ def ended_playback(at: datetime, ending: Ending | None = None) -> PlaybackEnded:
     """A playback that ended at ``at``, begun there too for a test that reads
     nothing of when it began."""
     return PlaybackEnded(occurred_at=at, ending=ending or Lifted(), started_at=at)
+
+
+ENDED_RELEASE = ReleaseInfo(
+    discogs_id=1, artist="Miles Davis", title="Kind of Blue", cover_image=None
+)
+"""The release of an ending a test reads nothing of."""
 
 
 def now_playing_of(sink: FakeSink, index: int) -> NowPlayingSnapshot:
