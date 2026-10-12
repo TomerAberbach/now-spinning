@@ -71,7 +71,7 @@ def best_resolution(
             reading.similarity,
             reading.medley_part is None,
             reading.artist_similarity,
-            reading.release.ref(reading.track) == preferred_track_ref,
+            reading.release.track_ref(reading.track) == preferred_track_ref,
             resolution.identification.confidence or 0.0,
         )
 

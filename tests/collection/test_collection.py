@@ -749,7 +749,7 @@ def test_the_tracking_context_orders_what_duration_ties() -> None:
 def _at(collection: InMemoryCollection, position: str) -> TrackRef:
     release = collection.releases[0]
     track = next(track for track in release.tracks if track.position == position)
-    return release.ref(track)
+    return release.track_ref(track)
 
 
 def test_a_match_needing_the_qualifier_dropped_says_so() -> None:

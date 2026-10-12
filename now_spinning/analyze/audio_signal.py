@@ -54,7 +54,7 @@ class Classification:
         return None if self.floor is None else self.floor.dbfs
 
     @property
-    def noisy(self) -> bool:
+    def off_the_floor(self) -> bool:
         return self.above_floor or not self.quiet
 
     @property

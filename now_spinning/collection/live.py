@@ -41,7 +41,7 @@ class LiveCollection(Collection):
         works: WorkLearning | None = None,
     ):
         """``cache_age_s`` is how long ago ``releases`` were fetched, so the
-        first full pass falls due on the TTL from that fetch rather than from
+        first full fetch falls due on the TTL from that fetch rather than from
         this start. A process restarted more often than the TTL would
         otherwise never run one. ``works`` lays what is filed under each
         title over the tracklists, and learns it for the titles it lacks."""
@@ -169,7 +169,7 @@ class LiveCollection(Collection):
         return min(_RETRY_AFTER_FAILURE_S, interval_s)
 
     async def fetch_full(self) -> bool:
-        """Never run beside another pass: two would swap their collections in
+        """Never run beside another fetch: two would swap their collections in
         whichever order they finished."""
         try:
             published = await self._source.fetch_all()
@@ -182,7 +182,7 @@ class LiveCollection(Collection):
         return True
 
     async def fetch_additions(self) -> bool:
-        """Never run beside another pass, like :meth:`fetch_full`."""
+        """Never run beside another fetch, like :meth:`fetch_full`."""
         published = self._published
         try:
             added_releases = await self._source.fetch_added(
@@ -249,8 +249,8 @@ class LiveCollection(Collection):
 
 
 _RETRY_AFTER_FAILURE_S = 900.0
-"""A brief network outage is the common failure and clears in minutes, so a failed pass
-retries well inside the TTL."""
+"""A brief network outage is the common failure and clears in minutes, so a failed fetch
+or a stopped learn pass retries well inside the TTL."""
 
 
 def overlaid(

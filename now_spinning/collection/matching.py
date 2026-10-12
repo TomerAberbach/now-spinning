@@ -216,7 +216,7 @@ def _ranked(
     if preferred_track_ref is not None:
         ordered_readings.sort(
             key=lambda reading: (
-                reading.release.ref(reading.track) != preferred_track_ref
+                reading.release.track_ref(reading.track) != preferred_track_ref
             )
         )
     return _one_per_release(_by_duration(ordered_readings, query.duration_ms))

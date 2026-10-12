@@ -147,19 +147,19 @@ def derive(
 
 
 @dataclass(frozen=True)
-class Answer:
+class RecordedResponse:
     clip_start_t: float
     clip_end_t: float
     identification: Identification | None
     position: str | None = None
 
 
-def answers(lines: list[Line]) -> list[Answer]:
+def answers(lines: list[Line]) -> list[RecordedResponse]:
     """Relies on a response being written straight after its own request. An
     answer holds the identification the acceptance took, which need not be the
     first the identifier ranked, and may be accepted long after its response
     when it was held until the collection grew."""
-    answered: list[tuple[Answer, tuple[Identification, ...]]] = []
+    answered: list[tuple[RecordedResponse, tuple[Identification, ...]]] = []
     latest: int | None = None
     identify_request: IdentifyRequest | None = None
     for line in lines:
@@ -171,7 +171,7 @@ def answers(lines: list[Line]) -> list[Answer]:
                 if identify_request is None:
                     continue
                 identifications = identifications_in(raw)
-                answer = Answer(
+                answer = RecordedResponse(
                     clip_start_t=identify_request.clip_start_t,
                     clip_end_t=identify_request.clip_end_t,
                     identification=identifications[0] if identifications else None,
@@ -187,7 +187,7 @@ def answers(lines: list[Line]) -> list[Answer]:
 
 
 def _apply_acceptance(
-    answered: list[tuple[Answer, tuple[Identification, ...]]],
+    answered: list[tuple[RecordedResponse, tuple[Identification, ...]]],
     accepted: IdentifyAccepted,
     latest: int | None,
 ) -> None:
@@ -203,7 +203,7 @@ def _apply_acceptance(
 
 
 def _seeded_from(
-    answered: list[tuple[Answer, tuple[Identification, ...]]],
+    answered: list[tuple[RecordedResponse, tuple[Identification, ...]]],
     accepted: IdentifyAccepted,
     latest: int | None,
 ) -> tuple[int, Identification | None] | None:
@@ -224,7 +224,7 @@ def _seeded_from(
 
 
 def measured_starts(
-    answers: list[Answer], release: Release
+    answers: list[RecordedResponse], release: Release
 ) -> tuple[dict[str, float], list[tuple[float, str]]]:
     clusters: dict[tuple[str, str], list[float]] = {}
     for answer in answers:
@@ -248,7 +248,7 @@ def measured_starts(
     return named, sorted(unnamed)
 
 
-def fingerprinted_start(answer: Answer) -> float | None:
+def fingerprinted_start(answer: RecordedResponse) -> float | None:
     identification = answer.identification
     if identification is None or identification.play_offset_ms is None:
         return None
@@ -437,7 +437,7 @@ def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[
 
 
 def identifications(
-    answers: list[Answer], release: Release, track_starts: list[TrackStart]
+    answers: list[RecordedResponse], release: Release, track_starts: list[TrackStart]
 ) -> list[tuple[float, TruthIdentification]]:
     truth_identifications: list[tuple[float, TruthIdentification]] = []
     for answer in answers:

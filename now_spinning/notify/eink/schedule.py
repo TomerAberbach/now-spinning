@@ -104,7 +104,7 @@ class PanelTimer:
 class PanelState:
     painted: Timed[Drawable] | None = None
     """What the panel holds. Not every arrival is drawn (a gap is held through, an
-    unidentified track deferred), so the anti-burn-in redraw and the standing hold
+    unidentified track deferred), so the anti-burn-in refresh and the standing hold
     read this, never ``current``."""
     current: Timed[Screen] | None = None
     """The latest arrival, which the bar advances from."""
@@ -252,7 +252,7 @@ class PanelState:
             timers.append(tick_timer)
         match self.power:
             case Asleep():
-                # The redraw wakes the panel, and the grace below sleeps it
+                # The refresh wakes the panel, and the grace below sleeps it
                 # again. A blank is what the manual says to leave an unused
                 # panel on, and white holds no image to burn in.
                 if (painted := self.painted) is not None and not isinstance(
@@ -279,7 +279,7 @@ class PanelState:
 
     def standing_until(self, policy: RefreshPolicy) -> float | None:
         """When the panel may let go of a screen that asks to be read, the end
-        of a side or the record to play next. None for any other screen."""
+        of a side or a suggestion. None for any other screen."""
         painted = self.painted
         if painted is None:
             return None

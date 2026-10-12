@@ -233,14 +233,14 @@ async def drive(
                 # shifts rounded event times.
                 clock.now = tick * block_s
                 await process.step(clock.now)
-                await _settle()
+                await _yield_turns()
                 if source.finished:
                     break
 
     return sink, identifier, album_session.turntable_state
 
 
-async def _settle() -> None:
+async def _yield_turns() -> None:
     for _ in range(_TURNS_PER_BLOCK):
         await asyncio.sleep(0)
 

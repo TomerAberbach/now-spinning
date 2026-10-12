@@ -157,7 +157,7 @@ class Release:
             return None
         return next_track
 
-    def ref(self, track: Track) -> TrackRef:
+    def track_ref(self, track: Track) -> TrackRef:
         return TrackRef(release_id=self.discogs_id, track_index=track.index)
 
 

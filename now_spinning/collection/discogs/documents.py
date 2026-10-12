@@ -16,7 +16,7 @@ def required_listing(value: Any, field: str) -> list[Any]:
 
 class UnexpectedPayload(ValueError):
     """Raised where a lenient reading would answer a collection of nothing,
-    which would be saved over the cache and swapped in as a successful pass."""
+    which would be saved over the cache and swapped in as a successful fetch."""
 
 
 def formats_are_vinyl(formats: Any) -> bool:

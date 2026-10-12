@@ -148,7 +148,9 @@ def test_a_span_closed_by_a_track_further_on_is_not_observed() -> None:
             fingerprint_id="x",
         )
     )
-    observer.finish_at(210.0, three_track_release.ref(three_track_release.tracks[2]))
+    observer.finish_at(
+        210.0, three_track_release.track_ref(three_track_release.tracks[2])
+    )
 
     assert collection.observations == []
 
@@ -178,7 +180,7 @@ def test_a_side_s_last_track_is_not_observed_however_it_closes() -> None:
         )
     )
 
-    observer.finish_at(210.0, two_sided.ref(two_sided.tracks[2]))
+    observer.finish_at(210.0, two_sided.track_ref(two_sided.tracks[2]))
 
     assert collection.observations == []
 
@@ -232,7 +234,7 @@ def test_an_anchor_within_noise_of_the_quiet_still_closes_the_span() -> None:
 
 
 def _at(index: int) -> TrackRef:
-    return RELEASE.ref(RELEASE.tracks[index - 1])
+    return RELEASE.track_ref(RELEASE.tracks[index - 1])
 
 
 def test_a_span_anchored_before_the_quiet_before_it_is_not_observed() -> None:

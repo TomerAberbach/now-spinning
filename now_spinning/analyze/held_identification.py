@@ -34,7 +34,7 @@ class HeldIdentification:
         self._resolve = resolve
         self._session_generation = session_generation
         self._held_answer: _HeldAnswer | None = None
-        self._rematch_offloaded: Offloaded[Identified | None] | None = None
+        self._look_again_offloaded: Offloaded[Identified | None] | None = None
 
     def hold(self, answer: Identified, *, preferred_track_ref: TrackRef | None) -> None:
         """Held against the generation the collection promises to move past.
@@ -62,15 +62,15 @@ class HeldIdentification:
 
     async def poll(self) -> None:
         held_answer = self._held_answer
-        if held_answer is None or self._rematch_offloaded is not None:
+        if held_answer is None or self._look_again_offloaded is not None:
             return
         if self._collection.generation == held_answer.collection_generation:
             return
         # Kept while the second look is out: one that finds nothing waits
         # for the next move rather than costing the answer.
         held_answer.collection_generation = self._collection.generation
-        self._rematch_offloaded = Offloaded(
-            asyncio.create_task(self._look_again(held_answer), name="rematch-held"),
+        self._look_again_offloaded = Offloaded(
+            asyncio.create_task(self._look_again(held_answer), name="look-again-held"),
             label="held_identification",
             session_generation=self._session_generation,
         )
@@ -88,11 +88,11 @@ class HeldIdentification:
         )
 
     def take(self) -> Identified | None:
-        rematch_offloaded = self._rematch_offloaded
-        if rematch_offloaded is None or not rematch_offloaded.done:
+        look_again_offloaded = self._look_again_offloaded
+        if look_again_offloaded is None or not look_again_offloaded.done:
             return None
-        self._rematch_offloaded = None
-        match rematch_offloaded.take():
+        self._look_again_offloaded = None
+        match look_again_offloaded.take():
             case Answered(value=Identified() as answer):
                 self._held_answer = None
                 return answer
@@ -107,18 +107,21 @@ class HeldIdentification:
                 return None
 
     async def wait_for_answer(self) -> None:
-        rematch_offloaded = self._rematch_offloaded
-        if rematch_offloaded is not None:
-            await rematch_offloaded.wait()
+        look_again_offloaded = self._look_again_offloaded
+        if look_again_offloaded is not None:
+            await look_again_offloaded.wait()
 
     async def aclose(self) -> None:
-        rematch_offloaded = self._rematch_offloaded
+        look_again_offloaded = self._look_again_offloaded
         self.cancel()
-        if rematch_offloaded is not None:
-            await rematch_offloaded.wait()
+        if look_again_offloaded is not None:
+            await look_again_offloaded.wait()
 
     def cancel(self) -> None:
         self._held_answer = None
-        rematch_offloaded, self._rematch_offloaded = self._rematch_offloaded, None
-        if rematch_offloaded is not None:
-            rematch_offloaded.cancel()
+        look_again_offloaded, self._look_again_offloaded = (
+            self._look_again_offloaded,
+            None,
+        )
+        if look_again_offloaded is not None:
+            look_again_offloaded.cancel()

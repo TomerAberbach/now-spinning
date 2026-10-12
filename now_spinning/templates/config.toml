@@ -8,9 +8,9 @@
 # default off, so this file is the recommendation of what to turn on rather than
 # a copy of the defaults.
 #
-# Sections follow the signal's path: capture it, classify what the turntable is
-# doing, identify the music, resolve it against the collection, send the events,
-# and write it all down.
+# Sections follow the signal's path: read it from the audio source, classify
+# what the turntable is doing, identify the music, resolve it against the
+# collection, send the events, and write it all down.
 
 # Where every cache is kept: the collection, the observed durations, what
 # MusicBrainz filed about the works, and the pressing plants' places.

@@ -79,7 +79,7 @@ class HistorySink(QueuedSink[Write]):
     ):
         super().__init__(work="history.write")
         self._dir = config.dir
-        self._ledger = HistoryLedger()
+        self._tally = HistoryTally()
         self._wall_clock = wall_clock
 
     async def _process(self, item: Write) -> None:
@@ -119,13 +119,13 @@ class HistorySink(QueuedSink[Write]):
         )
 
     async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
-        self._enqueue_all(self._ledger.close(self._wall_clock()))
+        self._enqueue_all(self._tally.close(self._wall_clock()))
         await super().stop(deadline_s=deadline_s)
 
     async def handle(self, event: PlaybackEvent) -> None:
-        # The ledger settles in memory. The fsync each line takes waits on
+        # The tally settles in memory. The fsync each line takes waits on
         # the SD card, and that is the worker's wait rather than the loop's.
-        self._enqueue_all(self._ledger.apply(event))
+        self._enqueue_all(self._tally.apply(event))
 
     def _enqueue_all(self, writes: list[Write]) -> None:
         for write in writes:
@@ -148,7 +148,7 @@ class OpenListen:
         )
 
 
-class HistoryLedger:
+class HistoryTally:
     def __init__(self) -> None:
         self._open_listen: OpenListen | None = None
         self._open_playback: OpenPlayback | None = None

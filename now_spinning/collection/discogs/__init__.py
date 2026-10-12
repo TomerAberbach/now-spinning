@@ -26,7 +26,7 @@ __all__ = ["DiscogsSource", "UnexpectedPayload"]
 
 
 class DiscogsSource(ReleaseSource, ContactSource):
-    """Every request a source makes, a pass or a company page, goes through
+    """Every request a source makes, a fetch or a company page, goes through
     one pacer, so the token is paced as one."""
 
     def __init__(
@@ -93,7 +93,7 @@ class DiscogsSource(ReleaseSource, ContactSource):
         try:
             release_document = await api.release(release_id)
         except Gone as gone:
-            # The listing still names it, so the pass goes on without it rather
+            # The listing still names it, so the fetch goes on without it rather
             # than failing on every run until the listing catches up.
             self._unavailable_ids.add(release_id)
             journal.write(

@@ -633,7 +633,7 @@ class IdentifyResponse(Entry):
 
 
 @dataclass(frozen=True)
-class IdentifyNoMatch(Entry):
+class IdentifyUnrecognized(Entry):
     kind = "identify.unrecognized"
     attempt: int
 
@@ -1016,7 +1016,7 @@ class WorkLearned(Entry):
 
 
 @dataclass(frozen=True)
-class DurationsLearned(Entry):
+class DurationLearned(Entry):
     kind = "duration.learned"
     log_level = logging.DEBUG
     release_id: int
@@ -1033,7 +1033,7 @@ class DurationsLearned(Entry):
 
 
 @dataclass(frozen=True, kw_only=True)
-class DurationsLearnFailed(Failure):
+class DurationLearnFailed(Failure):
     kind = "duration.learn_failed"
     log_level = logging.WARNING
     release_id: int
@@ -1045,7 +1045,7 @@ class DurationsLearnFailed(Failure):
 
 
 @dataclass(frozen=True)
-class DurationsUnlearned(Entry):
+class DurationUnlearned(Entry):
     kind = "duration.unlearned"
     log_level = logging.DEBUG
     release_id: int
@@ -1060,7 +1060,7 @@ class DurationsUnlearned(Entry):
 
 
 @dataclass(frozen=True)
-class WorksLearned(Entry):
+class WorkPass(Entry):
     kind = "work.pass"
     tracks: int
 
@@ -1083,7 +1083,7 @@ class WorkLearnFailed(Failure):
 
 
 @dataclass(frozen=True, kw_only=True)
-class WorksLearnFailed(Failure):
+class WorkPassFailed(Failure):
     kind = "work.pass_failed"
     log_level = logging.WARNING
 
@@ -1320,7 +1320,7 @@ class RecommendSuggested(Entry):
 
     def message(self) -> str:
         held = "; every record has been suggested lately" if self.held_back else ""
-        return f"Play next: {_release(self.artist, self.title)}{held}" + detail(
+        return f"Suggested {_release(self.artist, self.title)}{held}" + detail(
             affinity=self.affinity,
             shares=", ".join(self.shared) or None,
             last_played=self.last_played,

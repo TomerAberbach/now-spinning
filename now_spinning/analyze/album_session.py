@@ -385,7 +385,9 @@ class AlbumSession:
             case Unidentified(outcome=outcome):
                 # The other outcomes were journaled where they happened.
                 if isinstance(outcome, Unrecognized):
-                    journal.write(entries.IdentifyNoMatch(attempt=answer.attempt + 1))
+                    journal.write(
+                        entries.IdentifyUnrecognized(attempt=answer.attempt + 1)
+                    )
                 rejection = self._identify_scheduler.rejected(now)
         await self._flush_gap_unless_arbitrating(rejection)
 
@@ -427,7 +429,7 @@ class AlbumSession:
         self._identify_scheduler.stop_asking()
         if self._playback is not None:
             self._playback.given_up = False
-        await self._settle_seed(now, seeded)
+        await self._apply_seed(now, seeded)
         return True
 
     async def _accept_identification(self, answer: Identified) -> Seeded | None:
@@ -462,7 +464,7 @@ class AlbumSession:
             identification,
             now=now,
             silence_window=self._quiet_before_seed(
-                likeliest_reading.release.ref(likeliest_reading.track)
+                likeliest_reading.release.track_ref(likeliest_reading.track)
             ),
         )
         self._name_journal_if_settled()
@@ -514,7 +516,7 @@ class AlbumSession:
             return self._playhead.next_track_ref()
         return self._playhead.track_ref()
 
-    async def _settle_seed(self, now: float, seeded: Seeded) -> None:
+    async def _apply_seed(self, now: float, seeded: Seeded) -> None:
         self._seed_span(seeded)
         if await self._resolve_held_resume(seeded):
             return
@@ -525,11 +527,11 @@ class AlbumSession:
             return
         if seeded.previous_track_ref is not None:
             self._playhead.mark_verified()
-        if seeded.settled_learned:
+        if seeded.narrowed:
             # The same track, and now the record it is on: what the sinks
             # were told was the likeliest of several.
             await self._playback_reporter.report_now_playing(now, corrects=True)
-        elif seeded.duration_learned:
+        elif seeded.duration_untold:
             # Not a correction, but the sinks held a track they could not time.
             await self._playback_reporter.report_now_playing(now)
 

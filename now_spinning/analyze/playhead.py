@@ -55,7 +55,7 @@ class NowPlaying:
 
     @property
     def track_ref(self) -> TrackRef:
-        return self.release.ref(self.track)
+        return self.release.track_ref(self.track)
 
     def snapshot(
         self, *, play_offset_ms: int, settled: bool = True
@@ -116,10 +116,10 @@ class SilenceWindow:
 class Seeded:
     previous_track_ref: TrackRef | None
     changed: bool
-    duration_learned: bool
+    duration_untold: bool
     """The track's duration is one the sinks were not told: there was none, or the
     identifier's own length displaced a lent one."""
-    settled_learned: bool
+    narrowed: bool
     """The seed narrowed several readings to one."""
 
 
@@ -151,7 +151,7 @@ class _Reading:
 
     @property
     def track_ref(self) -> TrackRef:
-        return self.release.ref(self.track)
+        return self.release.track_ref(self.track)
 
     @property
     def end_proven(self) -> bool:
@@ -362,8 +362,8 @@ class Playhead:
         return Seeded(
             previous_track_ref=previous_track_ref,
             changed=self.track_ref() != previous_track_ref,
-            duration_learned=self._known_duration_ms() not in (None, duration_before),
-            settled_learned=not was_settled and self.settled,
+            duration_untold=self._known_duration_ms() not in (None, duration_before),
+            narrowed=not was_settled and self.settled,
         )
 
     def track_ref(self) -> TrackRef | None:

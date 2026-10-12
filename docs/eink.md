@@ -53,8 +53,8 @@ card, so the panel does not flicker through a status at every track boundary.
 
 ### Standing screens
 
-An *End of side* stands for 2 minutes, or 5 minutes when it contains a record to
-play next, because acting on it means finding the record. A blank arriving
+An *End of side* stands for 2 minutes, or 5 minutes when it contains a
+suggestion, because acting on it means finding the record. A blank arriving
 inside that time is skipped. Any other screen replaces it at once. When the time
 elapses the panel blanks.
 

@@ -1,4 +1,4 @@
-# What to play next
+# Suggestions
 
 When a record finishes, Now Spinning suggests one to put on next: the record
 that has gone longest unplayed, among those most like the one that just played.

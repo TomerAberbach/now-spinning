@@ -850,7 +850,7 @@ async def test_a_record_the_fetch_turns_up_is_matched_without_identifying_again(
     await identify_once(under_test, 0.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
-    await rematch_at(under_test, now=5.0)
+    await look_again_at(under_test, now=5.0)
 
     assert tracked(under_test).track.title == "One"
     assert [kind for kind, _ in under_test.sink.sent] == ["track_identified"]
@@ -867,13 +867,13 @@ async def test_a_record_the_fetch_turns_up_starts_where_the_clip_was_taken() -> 
     await identify_once(first_time_under_test, 0.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
-    await rematch_at(under_test, now=5.0)
+    await look_again_at(under_test, now=5.0)
 
     assert identifier.calls == 1
     assert tracked(under_test).started_at == tracked(first_time_under_test).started_at
 
 
-async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
+async def test_nothing_is_looked_up_again_while_the_collection_is_unchanged() -> None:
     collection = _GrowingCollection()
     under_test = await album_session_over(
         collection, _CountingIdentifier(IDENTIFICATION)
@@ -881,7 +881,7 @@ async def test_nothing_is_rematched_while_the_collection_is_unchanged() -> None:
     await identify_once(under_test, 0.0)
 
     collection.add(BOUGHT_TODAY)
-    await rematch_at(under_test, now=5.0)
+    await look_again_at(under_test, now=5.0)
 
     assert under_test.playhead.now_playing is None
     assert under_test.sink.sent == []
@@ -898,13 +898,13 @@ async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
         under_test, TurntableState.PLAYING, TurntableState.IDLE, now=3.0
     )
     collection.finds_the_record(BOUGHT_TODAY)
-    await rematch_at(under_test, now=5.0)
+    await look_again_at(under_test, now=5.0)
 
     assert under_test.playhead.now_playing is None
     assert _identified(under_test) == []
 
 
-async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
+async def test_a_refused_request_holds_no_identification_to_look_up_again() -> None:
     collection = _GrowingCollection(accepts_requests=False)
     under_test = await album_session_over(
         collection, _CountingIdentifier(IDENTIFICATION)
@@ -912,7 +912,7 @@ async def test_a_refused_request_holds_no_identification_to_rematch() -> None:
     await identify_once(under_test, 0.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
-    await rematch_at(under_test, now=5.0)
+    await look_again_at(under_test, now=5.0)
 
     assert under_test.playhead.now_playing is None
     assert under_test.sink.sent == []
@@ -1184,10 +1184,10 @@ async def test_a_held_identification_waits_out_a_fetch_that_found_nothing() -> N
     under_test = await album_session_over(collection, identifier)
     await identify_once(under_test, 0.0)
     collection.finds_nothing_new()
-    await rematch_at(under_test, now=5.0)
+    await look_again_at(under_test, now=5.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
-    await rematch_at(under_test, now=10.0)
+    await look_again_at(under_test, now=10.0)
 
     assert tracked(under_test).track.title == "One"
     assert identifier.calls == 1
@@ -1217,7 +1217,7 @@ async def test_a_later_answer_is_held_against_a_fetch_already_promised() -> None
     await identify_once(under_test, 100.0)
 
     collection.finds_the_record(BOUGHT_TODAY)
-    await rematch_at(under_test, now=105.0)
+    await look_again_at(under_test, now=105.0)
 
     assert tracked(under_test).started_at == 95.0
 
@@ -1228,7 +1228,7 @@ def tracked(under_test: AlbumSessionUnderTest) -> NowPlaying:
     return now_playing
 
 
-async def rematch_at(under_test: AlbumSessionUnderTest, now: float) -> None:
+async def look_again_at(under_test: AlbumSessionUnderTest, now: float) -> None:
     await under_test.album_session.step(now)
     await under_test.held_identification.wait_for_answer()
     await under_test.album_session.step(now)

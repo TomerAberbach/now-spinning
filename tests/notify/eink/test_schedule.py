@@ -120,7 +120,7 @@ def test_a_forced_draw_is_full_even_where_nothing_changed() -> None:
         (END_OF_SIDE_SCREEN, POLICY.end_of_side_hold_s),
         (SUGGESTION_SCREEN, POLICY.suggestion_hold_s),
     ],
-    ids=["end of side", "a record to play next"],
+    ids=["end of side", "a suggestion"],
 )
 def test_a_standing_screen_refuses_a_blank_until_its_hold_elapses(
     standing_screen: StatusScreen, hold_s: float

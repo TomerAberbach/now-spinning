@@ -1,8 +1,8 @@
 # Bundled fonts
 
-Fonts for the e-ink now-playing display (`notify/eink/`), bundled so the Pi
-needs no font install. All are licensed under the SIL Open Font License 1.1;
-each family's full license (with its copyright notice) sits beside it.
+Fonts for the e-ink now-playing panel (`notify/eink/`), bundled so the Pi needs
+no font install. All are licensed under the SIL Open Font License 1.1; each
+family's full license (with its copyright notice) sits beside it.
 
 | File(s)                                               | Family           | License                   | Source                                                        |
 | ----------------------------------------------------- | ---------------- | ------------------------- | ------------------------------------------------------------- |

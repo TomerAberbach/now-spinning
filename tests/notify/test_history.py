@@ -10,8 +10,8 @@ from now_spinning.files import stamp
 from now_spinning.notify.history import (
     AppendListen,
     AppendPlayback,
-    HistoryLedger,
     HistorySink,
+    HistoryTally,
     Replace,
 )
 from now_spinning.playback import (
@@ -328,11 +328,11 @@ async def test_a_correction_reaching_before_the_open_track_replaces_it(
 
 
 def test_nothing_settles_until_a_track_ends() -> None:
-    ledger = HistoryLedger()
+    tally = HistoryTally()
 
-    writes = ledger.apply(PlaybackStarted(occurred_at=moment(0)))
-    writes += ledger.apply(TrackStarted(occurred_at=moment(2)))
-    writes += ledger.apply(
+    writes = tally.apply(PlaybackStarted(occurred_at=moment(0)))
+    writes += tally.apply(TrackStarted(occurred_at=moment(2)))
+    writes += tally.apply(
         TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
     )
 
@@ -340,9 +340,9 @@ def test_nothing_settles_until_a_track_ends() -> None:
 
 
 def test_a_track_ending_settles_one_listen_from_where_it_started() -> None:
-    ledger = HistoryLedger()
-    ledger.apply(TrackStarted(occurred_at=moment(0)))
-    ledger.apply(
+    tally = HistoryTally()
+    tally.apply(TrackStarted(occurred_at=moment(0)))
+    tally.apply(
         TrackIdentified(
             occurred_at=moment(5),
             now_playing=snapshot(play_offset_ms=5_000),
@@ -350,7 +350,7 @@ def test_a_track_ending_settles_one_listen_from_where_it_started() -> None:
         )
     )
 
-    (write,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+    (write,) = tally.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
 
     assert isinstance(write, AppendListen)
     assert write.listen.started_at == moment(0)
@@ -360,10 +360,10 @@ def test_a_track_ending_settles_one_listen_from_where_it_started() -> None:
 
 
 def test_a_re_drop_mid_track_counts_from_the_needle_drop() -> None:
-    ledger = HistoryLedger()
-    ledger.apply(PlaybackStarted(occurred_at=moment(0)))
-    ledger.apply(TrackStarted(occurred_at=moment(2)))
-    ledger.apply(
+    tally = HistoryTally()
+    tally.apply(PlaybackStarted(occurred_at=moment(0)))
+    tally.apply(TrackStarted(occurred_at=moment(2)))
+    tally.apply(
         TrackIdentified(
             occurred_at=moment(14),
             now_playing=snapshot(play_offset_ms=90_000),
@@ -371,18 +371,18 @@ def test_a_re_drop_mid_track_counts_from_the_needle_drop() -> None:
         )
     )
 
-    (write,) = ledger.apply(TrackEnded(occurred_at=moment(60), side_ended=False))
+    (write,) = tally.apply(TrackEnded(occurred_at=moment(60), side_ended=False))
 
     assert isinstance(write, AppendListen)
     assert write.listen.started_at == moment(0)
 
 
 def test_a_late_identification_settles_as_a_replacement_of_what_was_written() -> None:
-    ledger = HistoryLedger()
-    ledger.apply(TrackStarted(occurred_at=moment(0)))
-    (appended,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+    tally = HistoryTally()
+    tally.apply(TrackStarted(occurred_at=moment(0)))
+    (appended,) = tally.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
 
-    (write,) = ledger.apply(
+    (write,) = tally.apply(
         TrackIdentified(
             occurred_at=moment(210),
             now_playing=snapshot(play_offset_ms=100_000),
@@ -399,29 +399,29 @@ def test_a_late_identification_settles_as_a_replacement_of_what_was_written() ->
 
 
 def test_closing_settles_the_track_and_the_side_still_playing() -> None:
-    ledger = HistoryLedger()
-    ledger.apply(PlaybackStarted(occurred_at=moment(0)))
-    ledger.apply(TrackStarted(occurred_at=moment(2)))
-    ledger.apply(
+    tally = HistoryTally()
+    tally.apply(PlaybackStarted(occurred_at=moment(0)))
+    tally.apply(TrackStarted(occurred_at=moment(2)))
+    tally.apply(
         TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
     )
 
-    listen, playback = ledger.close(moment(1_200))
+    listen, playback = tally.close(moment(1_200))
 
     assert isinstance(listen, AppendListen) and isinstance(playback, AppendPlayback)
     assert listen.listen.ended_at == playback.playback.ended_at == moment(1_200)
     assert playback.playback.listens == 1
-    assert ledger.close(moment(1_300)) == []
+    assert tally.close(moment(1_300)) == []
 
 
 def test_a_shutdown_clock_behind_the_last_event_ends_nothing_before_it() -> None:
-    ledger = HistoryLedger()
-    ledger.apply(TrackStarted(occurred_at=moment(0)))
-    ledger.apply(
+    tally = HistoryTally()
+    tally.apply(TrackStarted(occurred_at=moment(0)))
+    tally.apply(
         TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
     )
 
-    (listen,) = ledger.close(moment(-60))
+    (listen,) = tally.close(moment(-60))
 
     assert isinstance(listen, AppendListen)
     assert listen.listen.ended_at == moment(5)
@@ -430,13 +430,13 @@ def test_a_shutdown_clock_behind_the_last_event_ends_nothing_before_it() -> None
 def test_a_correction_anchored_before_the_open_track_writes_no_negative_listen() -> (
     None
 ):
-    ledger = HistoryLedger()
-    ledger.apply(TrackStarted(occurred_at=moment(0)))
-    ledger.apply(
+    tally = HistoryTally()
+    tally.apply(TrackStarted(occurred_at=moment(0)))
+    tally.apply(
         TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
     )
 
-    writes = ledger.apply(
+    writes = tally.apply(
         TrackIdentified(
             occurred_at=moment(60),
             now_playing=snapshot(
@@ -445,7 +445,7 @@ def test_a_correction_anchored_before_the_open_track_writes_no_negative_listen()
             corrects=True,
         )
     )
-    (ended,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+    (ended,) = tally.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
 
     assert writes == []
     assert isinstance(ended, AppendListen)
@@ -567,11 +567,11 @@ def lines(tmp_path: Path) -> list[dict[str, Any]]:
 
 
 def test_an_unsettled_identification_names_no_record_on_a_written_track() -> None:
-    ledger = HistoryLedger()
-    ledger.apply(TrackStarted(occurred_at=moment(0)))
-    ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+    tally = HistoryTally()
+    tally.apply(TrackStarted(occurred_at=moment(0)))
+    tally.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
 
-    writes = ledger.apply(
+    writes = tally.apply(
         TrackIdentified(
             occurred_at=moment(210),
             now_playing=snapshot(settled=False, play_offset_ms=100_000),
@@ -583,13 +583,13 @@ def test_an_unsettled_identification_names_no_record_on_a_written_track() -> Non
 
 
 def test_a_record_falling_into_doubt_ends_what_was_settled_at_the_boundary() -> None:
-    ledger = HistoryLedger()
-    ledger.apply(TrackStarted(occurred_at=moment(0)))
-    ledger.apply(
+    tally = HistoryTally()
+    tally.apply(TrackStarted(occurred_at=moment(0)))
+    tally.apply(
         TrackIdentified(occurred_at=moment(5), now_playing=snapshot(), corrects=False)
     )
 
-    (ended,) = ledger.apply(
+    (ended,) = tally.apply(
         TrackIdentified(
             occurred_at=moment(120),
             now_playing=snapshot(
@@ -598,7 +598,7 @@ def test_a_record_falling_into_doubt_ends_what_was_settled_at_the_boundary() -> 
             corrects=True,
         )
     )
-    (open_listen,) = ledger.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
+    (open_listen,) = tally.apply(TrackEnded(occurred_at=moment(200), side_ended=False))
 
     assert isinstance(ended, AppendListen) and isinstance(open_listen, AppendListen)
     assert ended.listen.identity is not None

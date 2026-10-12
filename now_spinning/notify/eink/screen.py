@@ -81,7 +81,7 @@ def screen_for(event: PlaybackEvent, last_track_line: LastTrackLine | None) -> S
             return HeldScreen(StatusScreen(StatusKind.UNIDENTIFIED, last_track_line))
         case TrackEnded(side_ended=True):
             # Held for the playback ending behind it, which arrives once the
-            # run-out settles, with the fact and the record to play next.
+            # run-out settles, with the fact and the suggestion.
             return HeldScreen(StatusScreen(StatusKind.END_OF_SIDE, last_track_line))
         case TrackEnded():
             return HeldScreen()

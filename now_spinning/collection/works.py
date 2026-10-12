@@ -298,10 +298,10 @@ class WorkLearning:
                 if await self._learn_lengths(release):
                     learned += 1
         except Exception as error:
-            journal.write(entries.WorksLearnFailed.of(error))
+            journal.write(entries.WorkPassFailed.of(error))
             stopped = True
         if learned:
-            journal.write(entries.WorksLearned(tracks=learned))
+            journal.write(entries.WorkPass(tracks=learned))
         return Learned(count=learned, stopped=stopped)
 
     async def _learn_title(self, credit: str, title: str, lookups: Lookups) -> bool:
@@ -333,7 +333,7 @@ class WorkLearning:
             raise
         except Exception as error:
             journal.write(
-                entries.DurationsLearnFailed.of(error, release_id=release.discogs_id)
+                entries.DurationLearnFailed.of(error, release_id=release.discogs_id)
             )
             return False
         if isinstance(lent, str):
@@ -344,7 +344,7 @@ class WorkLearning:
                 at=self._wall_clock(),
             )
             journal.write(
-                entries.DurationsUnlearned(release_id=release.discogs_id, reason=lent)
+                entries.DurationUnlearned(release_id=release.discogs_id, reason=lent)
             )
             return True
         await to_thread(
@@ -354,7 +354,7 @@ class WorkLearning:
             at=self._wall_clock(),
         )
         journal.write(
-            entries.DurationsLearned(
+            entries.DurationLearned(
                 release_id=release.discogs_id,
                 tracks=len(lent.by_position),
                 formats=lent.formats,

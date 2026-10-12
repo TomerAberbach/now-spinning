@@ -39,7 +39,7 @@ MID_GRAY = _PAPER_LEVEL << _LEVEL_BITS
 
 @dataclass(frozen=True)
 class Strip:
-    """Rows a partial refresh may redraw: full width, black and white only,
+    """Rows a partial refresh may paint: full width, black and white only,
     and ink that only grows.
 
     A partial write goes into one RAM bank a row's stride at a time, the

@@ -49,7 +49,7 @@ is read from:
 | `[webhook]`     | Posting every playback event (a playback or track starting or ending) to a URL (optional)                                                        | [webhook.md](webhook.md)               |
 | `[eink]`        | The panel, its driver, rotation and refresh rate (optional)                                                                                      | [eink.md](eink.md)                     |
 | `[history]`     | The listening history, a line per track played (optional)                                                                                        | [history.md](history.md)               |
-| `[recommend]`   | Suggesting what to play next when a record ends (optional, needs the history)                                                                    | [recommend.md](recommend.md)           |
+| `[recommend]`   | Suggesting the next record when a record ends (optional, needs the history)                                                                      | [recommend.md](recommend.md)           |
 | `[facts]`       | A fact about the record when a side ends, and where the turntable is (optional)                                                                  | [facts.md](facts.md)                   |
 | `[journal]`     | The journal files, how many to keep, and the level trace                                                                                         | [journal.md](journal.md)               |
 

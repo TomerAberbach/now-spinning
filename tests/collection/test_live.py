@@ -185,7 +185,7 @@ def collection_finding_additions(
     return collection_over(config, release_source), release_source.asked_about
 
 
-def test_a_failed_pass_retries_well_inside_the_ttl(config: DiscogsConfigAt) -> None:
+def test_a_failed_fetch_retries_well_inside_the_ttl(config: DiscogsConfigAt) -> None:
     config.cache_ttl_hours = 24.0
     collection = collection_fetching(config, ConnectionError("discogs is down"))
 

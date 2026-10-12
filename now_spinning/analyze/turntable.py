@@ -186,7 +186,7 @@ class SignalTurntable(Turntable):
         self, in_state: _InState, classification: Classification, now: float
     ) -> _Concluded | None:
         if classification.quiet:
-            in_state.onset_timer.reset()
+            in_state.needle_drop_timer.reset()
             self._rejected = None
             return None
         if self._rejected is _Rejected.MUSIC:
@@ -201,7 +201,7 @@ class SignalTurntable(Turntable):
                 )
             return None
         if (
-            in_state.onset_timer.elapsed(now)
+            in_state.needle_drop_timer.elapsed(now)
             >= self._turntable_config.min_needle_down_signal_s
         ):
             return self._to(
@@ -338,11 +338,11 @@ class SignalTurntable(Turntable):
                 in_state, TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED
             )
         if classification.music:
-            # A loud block short of the music debounce is left out of the noisy
-            # fractions, and no rule below concludes on one.
+            # A loud block short of the music debounce is left out of the
+            # off-the-floor fractions, and no rule below concludes on one.
             return None
-        in_state.gap_meter.count(classification.noisy)
-        in_state.run_out_density.count(classification.noisy, now)
+        in_state.gap_meter.count(classification.off_the_floor)
+        in_state.run_out_density.count(classification.off_the_floor, now)
         quiet_elapsed = in_state.elapsed(now)
         if quiet_elapsed < turntable_config.max_gap_silence_s:
             return None
@@ -357,12 +357,14 @@ class SignalTurntable(Turntable):
                 in_state, TurntableState.RUN_OUT, now, TransitionRule.RUN_OUT_AFTER_GAP
             )
         # A whole window at a time, and the window restarts: a needle lifted
-        # after a noisy stretch is still seen, while one block at the floor
+        # after a stretch off the floor is still seen, while one block at the floor
         # right after a restart is a fraction of nothing.
-        noisy = in_state.gap_meter.settled(now, turntable_config.min_idle_silence_s)
-        if noisy is None:
+        off_the_floor = in_state.gap_meter.window_closed(
+            now, turntable_config.min_idle_silence_s
+        )
+        if off_the_floor is None:
             return None
-        if noisy < _SURFACE_NOISE_MIN_FRACTION:
+        if off_the_floor < _SURFACE_NOISE_MIN_FRACTION:
             return self._to(
                 in_state,
                 TurntableState.STOPPED,
@@ -389,11 +391,11 @@ class SignalTurntable(Turntable):
             return self._to(
                 in_state, TurntableState.PLAYING, now, TransitionRule.MUSIC_RESUMED
             )
-        in_state.gap_meter.count(classification.noisy)
-        noisy = in_state.gap_meter.settled(
+        in_state.gap_meter.count(classification.off_the_floor)
+        off_the_floor = in_state.gap_meter.window_closed(
             now, self._turntable_config.min_idle_silence_s
         )
-        if noisy is not None and noisy <= _TRUE_SILENCE_MAX_FRACTION:
+        if off_the_floor is not None and off_the_floor <= _TRUE_SILENCE_MAX_FRACTION:
             return self._to(
                 in_state, TurntableState.IDLE, now, TransitionRule.RUN_OUT_SETTLED
             )
@@ -405,7 +407,7 @@ class SignalTurntable(Turntable):
         turntable_config = self._turntable_config
         if not classification.quiet:
             if (
-                in_state.onset_timer.elapsed(now)
+                in_state.needle_drop_timer.elapsed(now)
                 >= turntable_config.min_needle_down_signal_s
             ):
                 return self._to(
@@ -415,7 +417,7 @@ class SignalTurntable(Turntable):
                     TransitionRule.SUSTAINED_SIGNAL,
                 )
             return None
-        in_state.onset_timer.reset()
+        in_state.needle_drop_timer.reset()
         if in_state.elapsed(now) >= turntable_config.min_idle_silence_s:
             return self._to(
                 in_state, TurntableState.IDLE, now, TransitionRule.QUIET_AFTER_STOP
@@ -537,7 +539,7 @@ class _InState:
 
     def __init__(self, since: float, turntable_config: TurntableConfig):
         self.since = since
-        self.onset_timer = _Timer()
+        self.needle_drop_timer = _Timer()
         self.quiet_timer = _Timer()
         self.floor_timer = _Timer()
         self.at_the_floor = False
@@ -681,7 +683,7 @@ class _DensityMeter:
         if hit:
             self._hits += 1
 
-    def settled(self, now: float, window_s: float) -> float | None:
+    def window_closed(self, now: float, window_s: float) -> float | None:
         """None until the window has run ``window_s``, then its fraction, and
         the next window starts. Only a whole window has a fraction."""
         if now - self._window_start < window_s:

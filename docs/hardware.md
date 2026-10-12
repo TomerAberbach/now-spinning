@@ -63,7 +63,7 @@ sets the rules the panel is driven under. Now Spinning follows them without
 configuration:
 
 - **Sleep** the panel between refreshes
-- **Redraw** an unchanged frame at least daily
+- **Refresh** an unchanged frame at least daily
 - **Blank** the panel before power is cut
 
 Keeping a sleeping panel from graying needs `pinctrl` or, on older Raspberry Pi

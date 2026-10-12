@@ -169,10 +169,10 @@ def test_the_identifiers_length_displacing_a_lent_one_is_reported() -> None:
         readings, replace(IDENTIFICATION, duration_ms=181_000), now=0.0
     )
 
-    assert seeded.duration_learned
+    assert seeded.duration_untold
     assert not playhead.seed(
         readings, replace(IDENTIFICATION, duration_ms=181_000), now=0.0
-    ).duration_learned
+    ).duration_untold
 
 
 def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
@@ -249,7 +249,7 @@ def test_one_reading_is_settled() -> None:
     playhead.seed(Readings(_at(EP, "A2")), _identification("Don't You"), now=0.0)
 
     assert playhead.settled
-    assert playhead.track_ref() == EP.ref(EP.tracks[1])
+    assert playhead.track_ref() == EP.track_ref(EP.tracks[1])
 
 
 def test_two_readings_are_unsettled_and_answer_as_the_likeliest() -> None:
@@ -257,7 +257,7 @@ def test_two_readings_are_unsettled_and_answer_as_the_likeliest() -> None:
     playhead.seed(_both(), _identification("Don't You"), now=0.0)
 
     assert not playhead.settled
-    assert playhead.track_ref() == EP.ref(EP.tracks[1])
+    assert playhead.track_ref() == EP.track_ref(EP.tracks[1])
     snapshot = playhead.current_snapshot(now=0.0)
     assert snapshot is not None
     assert snapshot.release.discogs_id == EP.discogs_id
@@ -304,7 +304,7 @@ def test_a_track_only_one_reading_has_settles_it() -> None:
     )
 
     assert playhead.settled
-    assert playhead.track_ref() == EP.ref(EP.tracks[2])
+    assert playhead.track_ref() == EP.track_ref(EP.tracks[2])
 
 
 def test_a_reading_that_cannot_reach_the_next_track_is_dropped() -> None:
@@ -318,7 +318,7 @@ def test_a_reading_that_cannot_reach_the_next_track_is_dropped() -> None:
     )
 
     assert playhead.settled
-    assert playhead.track_ref() == ALBUM.ref(ALBUM.tracks[1])
+    assert playhead.track_ref() == ALBUM.track_ref(ALBUM.tracks[1])
 
 
 def test_an_identification_no_reading_explains_starts_again() -> None:
@@ -328,7 +328,7 @@ def test_an_identification_no_reading_explains_starts_again() -> None:
     playhead.seed(Readings(_at(ALBUM, "B4")), _identification("Working"), now=220.0)
 
     assert playhead.settled
-    assert playhead.track_ref() == ALBUM.ref(ALBUM.tracks[1])
+    assert playhead.track_ref() == ALBUM.track_ref(ALBUM.tracks[1])
 
 
 def test_the_side_ends_only_where_every_reading_agrees() -> None:
