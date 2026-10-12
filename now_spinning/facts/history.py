@@ -8,7 +8,7 @@ from .fact import DAYS_PER_MONTH, FactContext, FactGroup, FactShape
 def play_count(context: FactContext) -> str | None:
     release_plays = context.watched()
     window = context.window
-    if release_plays is None or window is None or release_plays.plays < _MIN_PLAYBACKS:
+    if release_plays is None or window is None or release_plays.plays < _MIN_PLAYS:
         return None
     return f"Played {_times(release_plays.plays)} since {window}"
 
@@ -53,7 +53,7 @@ def time_of_day(context: FactContext) -> str | None:
     if (
         release_plays is None
         or window is None
-        or release_plays.plays < _MIN_TIME_OF_DAY_PLAYBACKS
+        or release_plays.plays < _MIN_TIME_OF_DAY_PLAYS
     ):
         return None
     mornings = sum(1 for at in release_plays.at if context.local(at).hour < 12)
@@ -72,7 +72,7 @@ def time_of_day(context: FactContext) -> str | None:
 def most_played(context: FactContext) -> str | None:
     window = context.window
     release_plays = context.watched()
-    if window is None or release_plays is None or release_plays.plays < _MIN_PLAYBACKS:
+    if window is None or release_plays is None or release_plays.plays < _MIN_PLAYS:
         return None
     others = [
         other_release_plays.plays for other_release_plays in context.watched_elsewhere()
@@ -127,9 +127,9 @@ def _months(earlier: datetime, later: datetime) -> int:
 
 
 _MIN_GAP_DAYS = 90
-_MIN_TIME_OF_DAY_PLAYBACKS = 4
+_MIN_TIME_OF_DAY_PLAYS = 4
 _MIN_HALF_SHARE = 0.8
-_MIN_PLAYBACKS = 3
+_MIN_PLAYS = 3
 _MILESTONE_EVERY = 10
 
 

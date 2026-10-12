@@ -191,7 +191,7 @@ def _side_heard(on_side: list[ListenLine], playback: PlaybackLine) -> bool:
     """Whether a track on the side was heard. Every track but the last played
     through to the next one."""
     return any(
-        heard(
+        _heard(
             listen,
             playback,
             played_through=listen is not on_side[-1] or listen.ended_side,
@@ -200,7 +200,7 @@ def _side_heard(on_side: list[ListenLine], playback: PlaybackLine) -> bool:
     )
 
 
-def heard(listen: ListenLine, playback: PlaybackLine, *, played_through: bool) -> bool:
+def _heard(listen: ListenLine, playback: PlaybackLine, *, played_through: bool) -> bool:
     """Whether the track played within the side for ``HEARD_SHARE`` of it or
     ``HEARD_AFTER_AT_MOST``, whichever is shorter. Only the stretch after the
     needle drop counts, since a fingerprint dates a track dropped into partway
