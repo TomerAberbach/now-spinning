@@ -123,27 +123,24 @@ def build_album_session(
 
 class Process:
     def __init__(
-        self, audio_source: AudioSource, album_session: AlbumSession, *, block_ms: int
+        self,
+        audio_source: AudioSource,
+        album_session: AlbumSession,
+        *,
+        block_ms: int,
+        stop_request: StopRequest | None = None,
     ):
         self._block_ms = block_ms
         self._audio_source = audio_source
         self._album_session = album_session
+        self._stop_request = StopRequest() if stop_request is None else stop_request
         self._exit_stack = AsyncExitStack()
-        self._running = False
-        self._stop_requested = False
-
-    def stop(self) -> None:
-        """Stops the loop, or keeps one asked for before the loop began from
-        starting."""
-        self._stop_requested = True
-        self._running = False
 
     async def __aenter__(self) -> Self:
         async with AsyncExitStack() as exit_stack:
             await exit_stack.enter_async_context(self._audio_source)
             await exit_stack.enter_async_context(self._album_session)
             self._exit_stack = exit_stack.pop_all()
-        self._running = not self._stop_requested
         return self
 
     async def __aexit__(
@@ -152,13 +149,12 @@ class Process:
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        self._running = False
         await self._exit_stack.__aexit__(exc_type, exc_value, traceback)
 
     async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
         async with self:
             block_pacer = _BlockPacer(self._block_ms / 1000.0)
-            while self._running:
+            while not self._stop_request.requested:
                 await self.step(time.monotonic())
                 if heartbeat is not None:
                     # After the step, so a ping proves a block was measured.
@@ -217,17 +213,9 @@ class StopRequest:
 
     def __init__(self) -> None:
         self._event = asyncio.Event()
-        self._process: Process | None = None
 
     def request(self) -> None:
         self._event.set()
-        if self._process is not None:
-            self._process.stop()
-
-    def attach(self, process: Process) -> None:
-        self._process = process
-        if self.requested:
-            process.stop()
 
     @property
     def requested(self) -> bool:

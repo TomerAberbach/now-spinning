@@ -19,7 +19,7 @@ from now_spinning.audio.recorder import Recorder
 from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.discogs import DiscogsSource
 from now_spinning.collection.source import AsPublished
-from now_spinning.config import DiscogsConfig, load_config
+from now_spinning.config import AudioConfig, DiscogsConfig, load_config
 from now_spinning.control import ControlServer
 from now_spinning.process import Process
 from now_spinning.service import warn_if_clock_is_unset
@@ -181,7 +181,9 @@ async def test_snapshot_prints_the_open_journal_only_under_the_name_asked_for(
     assert journal_path is not None
     control_socket = load_config(config_path).control_socket
 
-    async with ControlServer(control_socket, Recorder(sample_rate=8000, channels=1)):
+    async with ControlServer(
+        control_socket, Recorder(AudioConfig(sample_rate=8000, channels=1))
+    ):
         other_status = await to_thread(
             lambda: main(["snapshot", "other.jsonl", "-c", str(config_path)])
         )

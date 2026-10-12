@@ -6,12 +6,15 @@ from collections.abc import Coroutine
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from .. import journal
 from ..journal import entries
 from . import Pcm
 from .wav import WavWriter
+
+if TYPE_CHECKING:
+    from ..config import AudioConfig
 
 
 class Recorder:
@@ -19,9 +22,10 @@ class Recorder:
     for, one recording at a time. A recording is a journal file's companion, so
     none is made while no journal files are written."""
 
-    def __init__(self, sample_rate: int, channels: int):
-        self._sample_rate = sample_rate
-        self._channels = channels
+    def __init__(self, device: AudioConfig | None):
+        """``device`` is None for a replay, which has no device to record, so
+        every request is refused."""
+        self._device = device
         # Swapped on the loop and read on PortAudio's thread. A single store of
         # a reference needs no lock.
         self._writer: WavWriter | None = None
@@ -45,6 +49,8 @@ class Recorder:
         return started
 
     def _started(self, record_s: float) -> RecordingInProgress | RecordingRefused:
+        if self._device is None:
+            return RecordingRefused("no_device", "a replay has no device")
         if self._closed:
             return RecordingRefused("stopping", "the process is stopping")
         if self._active is not None:
@@ -63,15 +69,15 @@ class Recorder:
             return RecordingRefused("unwritable", str(error))
         if recording is None:
             return RecordingRefused("journal_off", "[journal] enabled is off")
-        return self._start(recording, record_s)
+        return self._start(self._device, recording, record_s)
 
     def _start(
-        self, recording: journal.Recording, record_s: float
+        self, device: AudioConfig, recording: journal.Recording, record_s: float
     ) -> RecordingInProgress:
         stop = asyncio.Event()
         # Set before the task starts, so no block between this request and the
         # task's first step is lost.
-        self._writer = WavWriter(recording, self._sample_rate, self._channels)
+        self._writer = WavWriter(recording, device.sample_rate, device.channels)
         finished = asyncio.create_task(
             self._run(self._writer, recording, record_s, stop), name="recording"
         )
@@ -117,16 +123,6 @@ class Recorder:
 
 
 _MAX_RECORD_S = 3600.0
-
-
-class ReplayRecorder(Recorder):
-    """Refuses every request, because a replay has no device to record."""
-
-    def __init__(self) -> None:
-        super().__init__(sample_rate=0, channels=0)
-
-    def _started(self, record_s: float) -> RecordingInProgress | RecordingRefused:
-        return RecordingRefused("no_device", "a replay has no device")
 
 
 async def _first_of(*awaitables: Coroutine[Any, Any, Any], timeout_s: float) -> None:

@@ -10,14 +10,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import __version__, journal
-from .args import Command, Record, ReplayRun, Run, RunSource, Snapshot, parse_args
+from .args import (
+    DurationsReport,
+    Init,
+    Record,
+    ReplayRun,
+    Run,
+    RunSource,
+    ServiceUnit,
+    Snapshot,
+    parse_args,
+)
 from .audio import live_source, replay_source
 from .audio.recorder import (
     RecordingFailed,
     RecordingRefused,
     RecordingSaved,
     RecordingStarted,
-    ReplayRecorder,
 )
 from .audio.source import AudioSource, AudioStalledError
 from .clock import utc_now
@@ -45,30 +54,19 @@ if TYPE_CHECKING:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
-    if isinstance(args, Command):
-        return _run_command(args)
-    if isinstance(args, Record):
-        return _record(args)
-    if isinstance(args, Snapshot):
-        return _snapshot(args)
-    return asyncio.run(_main(args))
-
-
-def _run_command(args: Command) -> int:
-    config_path = Path(args.config_path)
-    if args.name == "init":
-        return _init(config_path)
-    if args.name == "durations-report":
-        _configure_logging(args.verbose)
-        config = load_config(args.config_path)
-        print(
-            asyncio.run(
-                durations_report(config.discogs, config.cache_dir, config.secrets)
-            )
-        )
-        return 0
-    return _service_unit(config_path)
+    match parse_args(argv):
+        case Init(config_path=config_path):
+            return _init(Path(config_path))
+        case ServiceUnit(config_path=config_path):
+            return _service_unit(Path(config_path))
+        case DurationsReport() as report:
+            return _durations_report(report)
+        case Record() as record:
+            return _record(record)
+        case Snapshot() as snapshot:
+            return _snapshot(snapshot)
+        case Run() as run:
+            return asyncio.run(_main(run))
 
 
 def _init(config_path: Path) -> int:
@@ -81,6 +79,28 @@ def _init(config_path: Path) -> int:
     print(
         "Fill in .env (ACR_* and DISCOGS_TOKEN) and edit the config, "
         f"then run: {how_to_run(config_path)}"
+    )
+    return 0
+
+
+def _service_unit(config_path: Path) -> int:
+    try:
+        unit = service_unit(config_path)
+    except NoInstall as error:
+        print(
+            f"{error}. Run: now-spinning init --config {config_path}",
+            file=sys.stderr,
+        )
+        return 1
+    print(unit)
+    return 0
+
+
+def _durations_report(report: DurationsReport) -> int:
+    _configure_logging(report.verbose)
+    config = load_config(report.config_path)
+    print(
+        asyncio.run(durations_report(config.discogs, config.cache_dir, config.secrets))
     )
     return 0
 
@@ -103,6 +123,27 @@ def _record(args: Record) -> int:
         file=sys.stderr,
     )
     return 1
+
+
+def _report(reply: RecordingReply) -> int | None:
+    """Returns the exit status the reply ends the command with, or None while
+    the recording runs."""
+    match reply:
+        case RecordingStarted(path=path, record_s=record_s):
+            print(
+                f"Recording {record_s:g} s to {path}, renamed with its journal",
+                file=sys.stderr,
+            )
+            return None
+        case RecordingSaved(path=path):
+            print(path)
+            return 0
+        case RecordingFailed(detail=detail):
+            print(f"Recording failed: {detail}", file=sys.stderr)
+            return 1
+        case RecordingRefused(detail=detail):
+            print(f"Recording refused: {detail}", file=sys.stderr)
+            return 1
 
 
 def _unanswered(control_socket: Path, error: OSError) -> int:
@@ -136,40 +177,6 @@ def _snapshot(args: Snapshot) -> int:
         return 1
     for line in reply.lines:
         print(line)
-    return 0
-
-
-def _report(reply: RecordingReply) -> int | None:
-    """Returns the exit status the reply ends the command with, or None while
-    the recording runs."""
-    match reply:
-        case RecordingStarted(path=path, record_s=record_s):
-            print(
-                f"Recording {record_s:g} s to {path}, renamed with its journal",
-                file=sys.stderr,
-            )
-            return None
-        case RecordingSaved(path=path):
-            print(path)
-            return 0
-        case RecordingFailed(detail=detail):
-            print(f"Recording failed: {detail}", file=sys.stderr)
-            return 1
-        case RecordingRefused(detail=detail):
-            print(f"Recording refused: {detail}", file=sys.stderr)
-            return 1
-
-
-def _service_unit(config_path: Path) -> int:
-    try:
-        unit = service_unit(config_path)
-    except NoInstall as error:
-        print(
-            f"{error}. Run: now-spinning init --config {config_path}",
-            file=sys.stderr,
-        )
-        return 1
-    print(unit)
     return 0
 
 
@@ -240,9 +247,11 @@ async def _fetch_and_run(
         event_dispatcher,
     )
     process = Process(
-        source, analysis_stack.album_session, block_ms=config.audio.block_ms
+        source,
+        analysis_stack.album_session,
+        block_ms=config.audio.block_ms,
+        stop_request=stop_request,
     )
-    stop_request.attach(process)
     await _run_process(
         process,
         notifier,
@@ -327,7 +336,7 @@ def _audio_source(
     run_source: RunSource, config: Config
 ) -> tuple[AudioSource, Recorder]:
     if isinstance(run_source, ReplayRun):
-        return replay_source(run_source.path, loop=run_source.loop), ReplayRecorder()
+        return replay_source(run_source.path, loop=run_source.loop)
     return live_source(config.audio)
 
 

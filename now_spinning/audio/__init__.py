@@ -17,10 +17,12 @@ def frames_for(seconds: float, sample_rate: int) -> int:
     return int(seconds * sample_rate)
 
 
-def replay_source(path: str, *, loop: bool = False) -> AudioSource:
+def replay_source(path: str, *, loop: bool = False) -> tuple[AudioSource, Recorder]:
+    """The WAV file, and a recorder that refuses every request."""
+    from .recorder import Recorder
     from .wav import WavAudioSource
 
-    return WavAudioSource(path, loop=loop)
+    return WavAudioSource(path, loop=loop), Recorder(None)
 
 
 def live_source(config: AudioConfig) -> tuple[AudioSource, Recorder]:
@@ -29,5 +31,5 @@ def live_source(config: AudioConfig) -> tuple[AudioSource, Recorder]:
     from .device import DeviceAudioSource
     from .recorder import Recorder
 
-    recorder = Recorder(config.sample_rate, config.channels)
+    recorder = Recorder(config)
     return DeviceAudioSource(config, on_block=recorder.on_block), recorder

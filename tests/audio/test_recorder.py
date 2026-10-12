@@ -12,10 +12,11 @@ from now_spinning.audio.recorder import (
     RecordingRefused,
     RecordingSaved,
 )
+from now_spinning.config import AudioConfig
 
 
 async def test_records_the_blocks_for_as_long_as_asked(journal_file: Path) -> None:
-    async with Recorder(sample_rate=8000, channels=1) as recorder:
+    async with Recorder(AudioConfig(sample_rate=8000, channels=1)) as recorder:
         started = started_recording(recorder, 0.05)
         recorder.on_block(np.ones(10, dtype=np.int16))
         saved = await started.finished
@@ -26,7 +27,7 @@ async def test_records_the_blocks_for_as_long_as_asked(journal_file: Path) -> No
 
 
 async def test_exit_saves_a_recording_cut_short(journal_file: Path) -> None:
-    async with Recorder(sample_rate=8000, channels=1) as recorder:
+    async with Recorder(AudioConfig(sample_rate=8000, channels=1)) as recorder:
         started = started_recording(recorder, 3600)
         recorder.on_block(np.ones(10, dtype=np.int16))
 
@@ -36,7 +37,7 @@ async def test_exit_saves_a_recording_cut_short(journal_file: Path) -> None:
 
 @pytest.mark.usefixtures("journal_file")
 async def test_a_second_recording_is_refused_while_one_runs() -> None:
-    async with Recorder(sample_rate=8000, channels=1) as recorder:
+    async with Recorder(AudioConfig(sample_rate=8000, channels=1)) as recorder:
         started_recording(recorder, 3600)
 
         refused = recorder.record(60)
@@ -47,7 +48,7 @@ async def test_a_second_recording_is_refused_while_one_runs() -> None:
 
 @pytest.mark.usefixtures("journal_file")
 async def test_a_recording_after_exit_is_refused() -> None:
-    async with Recorder(sample_rate=8000, channels=1) as recorder:
+    async with Recorder(AudioConfig(sample_rate=8000, channels=1)) as recorder:
         pass
 
     refused = recorder.record(60)
@@ -59,7 +60,7 @@ async def test_a_recording_after_exit_is_refused() -> None:
 @pytest.mark.usefixtures("journal_file")
 @pytest.mark.parametrize("record_s", [0, -1, 3601])
 async def test_a_duration_out_of_bounds_is_refused(record_s: float) -> None:
-    async with Recorder(sample_rate=8000, channels=1) as recorder:
+    async with Recorder(AudioConfig(sample_rate=8000, channels=1)) as recorder:
         refused = recorder.record(record_s)
 
     assert isinstance(refused, RecordingRefused)
@@ -72,7 +73,7 @@ async def test_a_recording_is_refused_while_no_journal_files_are_written(
     journal.configure()
 
     with caplog.at_level(logging.INFO, logger="now_spinning"):
-        async with Recorder(sample_rate=8000, channels=1) as recorder:
+        async with Recorder(AudioConfig(sample_rate=8000, channels=1)) as recorder:
             refused = recorder.record(60)
 
     assert isinstance(refused, RecordingRefused)

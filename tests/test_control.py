@@ -14,8 +14,8 @@ from now_spinning.audio.recorder import (
     RecordingRefused,
     RecordingSaved,
     RecordingStarted,
-    ReplayRecorder,
 )
+from now_spinning.config import AudioConfig
 from now_spinning.control import (
     ControlServer,
     NoJournal,
@@ -169,7 +169,7 @@ async def test_exit_leaves_a_socket_another_process_put_in_its_place(
 async def test_a_recording_with_no_device_to_record_is_refused(
     socket_path: Path,
 ) -> None:
-    async with ControlServer(socket_path, ReplayRecorder()):
+    async with ControlServer(socket_path, Recorder(None)):
         replies = await requested(socket_path, 0.05)
 
     assert [type(reply) for reply in replies] == [RecordingRefused]
@@ -178,7 +178,7 @@ async def test_a_recording_with_no_device_to_record_is_refused(
 async def test_a_snapshot_needs_no_device(
     journal_file: Path, socket_path: Path
 ) -> None:
-    async with ControlServer(socket_path, ReplayRecorder()):
+    async with ControlServer(socket_path, Recorder(None)):
         reply = await to_thread(lambda: request_snapshot(socket_path)())
 
     assert isinstance(reply, JournalSnapshot)
@@ -225,7 +225,9 @@ def hung_up(socket_path: Path) -> bytes:
 
 
 def a_server(socket_path: Path) -> ControlServer:
-    return ControlServer(socket_path, Recorder(sample_rate=8000, channels=1))
+    return ControlServer(
+        socket_path, Recorder(AudioConfig(sample_rate=8000, channels=1))
+    )
 
 
 async def requested(socket_path: Path, record_s: float) -> list[Reply]:

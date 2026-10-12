@@ -14,8 +14,17 @@ class Run:
 
 
 @dataclass(frozen=True)
-class Command:
-    name: str
+class Init:
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+@dataclass(frozen=True)
+class ServiceUnit:
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+@dataclass(frozen=True)
+class DurationsReport:
     config_path: str = DEFAULT_CONFIG_NAME
     verbose: bool = False
 
@@ -33,7 +42,7 @@ class Snapshot:
     config_path: str = DEFAULT_CONFIG_NAME
 
 
-Args = Run | Command | Record | Snapshot
+Args = Run | Init | ServiceUnit | DurationsReport | Record | Snapshot
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -52,13 +61,13 @@ def parse_args(argv: list[str] | None = None) -> Args:
     # A subcommand's namespace is copied over the outer one, so any default
     # but SUPPRESS would overwrite a --config or -v given before the
     # subcommand.
-    _add_shared_arguments(
+    _add_config_argument(
         subparsers.add_parser(
             "init", help="Write a starting config file and .env, then exit"
         ),
         subcommand=True,
     )
-    _add_shared_arguments(
+    _add_config_argument(
         subparsers.add_parser(
             "service-unit",
             help="Print a systemd unit that runs this install, then exit",
@@ -80,7 +89,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
         "journal, wait until it is saved, then print its path",
     )
     record.add_argument("seconds", type=float, help="How long to record")
-    _add_shared_arguments(record, subcommand=True)
+    _add_config_argument(record, subcommand=True)
 
     snapshot = subparsers.add_parser(
         "snapshot",
@@ -92,25 +101,32 @@ def parse_args(argv: list[str] | None = None) -> Args:
         nargs="?",
         help="Print nothing and fail unless the open journal has this name",
     )
-    _add_shared_arguments(snapshot, subcommand=True)
+    _add_config_argument(snapshot, subcommand=True)
 
     namespace = parser.parse_args(argv)
-    if namespace.command == "record":
-        _reject_run_flags(parser, namespace)
-        return Record(namespace.seconds, config_path=namespace.config)
-    if namespace.command == "snapshot":
-        _reject_run_flags(parser, namespace)
-        return Snapshot(namespace.journal, config_path=namespace.config)
-    if namespace.command is not None:
-        _reject_run_flags(parser, namespace)
-        return Command(
-            namespace.command, config_path=namespace.config, verbose=namespace.verbose
+    if namespace.command is None:
+        return Run(
+            _run_source(parser, namespace),
+            config_path=namespace.config,
+            verbose=namespace.verbose,
         )
-    return Run(
-        _run_source(parser, namespace),
-        config_path=namespace.config,
-        verbose=namespace.verbose,
-    )
+    _reject_run_flags(parser, namespace)
+    config_path: str = namespace.config
+    if namespace.command == "durations-report":
+        return DurationsReport(config_path, verbose=namespace.verbose)
+    if namespace.verbose:
+        parser.error(
+            f"-v applies to a run or durations-report, not to {namespace.command}"
+        )
+    match namespace.command:
+        case "init":
+            return Init(config_path)
+        case "service-unit":
+            return ServiceUnit(config_path)
+        case "record":
+            return Record(namespace.seconds, config_path=config_path)
+        case _:
+            return Snapshot(namespace.journal, config_path=config_path)
 
 
 @dataclass(frozen=True)
@@ -127,19 +143,23 @@ RunSource = LiveRun | ReplayRun
 
 
 def _add_shared_arguments(parser: argparse.ArgumentParser, *, subcommand: bool) -> None:
-    """The arguments a run and every subcommand take, in either position."""
-    parser.add_argument(
-        "-c",
-        "--config",
-        default=argparse.SUPPRESS if subcommand else DEFAULT_CONFIG_NAME,
-        help=f"Path to the config file (default: {DEFAULT_CONFIG_NAME})",
-    )
+    """The arguments a run and durations-report take, in either position."""
+    _add_config_argument(parser, subcommand=subcommand)
     parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
         default=argparse.SUPPRESS if subcommand else False,
         help="Enable debug logging",
+    )
+
+
+def _add_config_argument(parser: argparse.ArgumentParser, *, subcommand: bool) -> None:
+    parser.add_argument(
+        "-c",
+        "--config",
+        default=argparse.SUPPRESS if subcommand else DEFAULT_CONFIG_NAME,
+        help=f"Path to the config file (default: {DEFAULT_CONFIG_NAME})",
     )
 
 

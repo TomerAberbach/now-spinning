@@ -133,12 +133,7 @@ class WavWriter:
             self._dropped_frames = 0
 
     async def __aenter__(self) -> Self:
-        if self._worker is None:
-            self._stop.clear()
-            self._ended.clear()
-            self._worker = asyncio.create_task(
-                to_thread(self._drain), name="wav-recorder"
-            )
+        self._worker = asyncio.create_task(to_thread(self._drain), name="wav-recorder")
         return self
 
     async def ended(self) -> None:

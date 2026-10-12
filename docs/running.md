@@ -60,9 +60,9 @@ webhook enabled without a URL it refuses to start rather than misbehaving.
 
 ```
 now-spinning [-c PATH] [-v] [--replay PATH [--loop]]
-now-spinning [-c PATH] [-v] record SECONDS
-now-spinning [-c PATH] [-v] init
-now-spinning [-c PATH] [-v] service-unit
+now-spinning [-c PATH] record SECONDS
+now-spinning [-c PATH] init
+now-spinning [-c PATH] service-unit
 now-spinning [-c PATH] [-v] durations-report
 ```
 
@@ -80,8 +80,9 @@ subcommands do one thing and exit.
 | `service-unit`        | Print a [systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install, filled in from where it is run. Fails when the config is missing               |
 | `durations-report`    | Print the observed track durations that are missing from or contradict Discogs. See [durations.md](durations.md)                                              |
 
-`-c` and `-v` may come before or after a subcommand. A run flag given with a
-subcommand is an error.
+`-c` and `-v` may come before or after a subcommand. Only a run and
+`durations-report` take `-v`, and a run flag given with a subcommand is an
+error.
 
 A replay runs the same process as a live run: it fetches the collection, calls
 the identifier, posts to the webhook, refreshes the panel and writes the

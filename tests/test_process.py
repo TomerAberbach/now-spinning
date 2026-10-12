@@ -22,10 +22,11 @@ async def test_stalled_source_aborts_the_loop_instead_of_reading_stale_audio() -
 
 
 async def test_a_stop_asked_for_before_the_loop_began_keeps_it_from_starting() -> None:
+    stop_request = StopRequest()
     source = fakes.SilentSource(stalled=True)
-    process = a_process(source)
+    process = a_process(source, stop_request)
 
-    process.stop()
+    stop_request.request()
     await process.run()
 
     assert source.stopped
@@ -110,18 +111,13 @@ async def test_startup_work_that_finishes_first_answers() -> None:
     assert not stop_request.requested
 
 
-async def test_a_stop_requested_before_the_process_exists_reaches_it() -> None:
-    stop_request = StopRequest()
-    source = fakes.SilentSource(stalled=True)
-    process = a_process(source)
-
-    stop_request.request()
-    stop_request.attach(process)
-    await process.run()
-
-    assert source.stopped
-
-
-def a_process(source: fakes.FakeSource) -> Process:
+def a_process(
+    source: fakes.FakeSource, stop_request: StopRequest | None = None
+) -> Process:
     album_session = fakes.album_session(audio_source=source).album_session
-    return Process(source, album_session, block_ms=Config().audio.block_ms)
+    return Process(
+        source,
+        album_session,
+        block_ms=Config().audio.block_ms,
+        stop_request=stop_request,
+    )

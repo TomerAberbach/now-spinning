@@ -1,11 +1,13 @@
 import pytest
 
 from now_spinning.args import (
-    Command,
+    DurationsReport,
+    Init,
     LiveRun,
     Record,
     ReplayRun,
     Run,
+    ServiceUnit,
     Snapshot,
     parse_args,
 )
@@ -28,19 +30,19 @@ def test_flags_parse_into_a_replay() -> None:
 def test_a_subcommand_keeps_the_default_config() -> None:
     args = parse_args(["init"])
 
-    assert args == Command("init", config_path="config.toml")
+    assert args == Init(config_path="config.toml")
 
 
 def test_a_subcommand_takes_a_config_of_its_own() -> None:
     args = parse_args(["service-unit", "-c", "/etc/now-spinning/config.toml"])
 
-    assert args == Command("service-unit", config_path="/etc/now-spinning/config.toml")
+    assert args == ServiceUnit(config_path="/etc/now-spinning/config.toml")
 
 
 def test_a_config_before_the_subcommand_stands() -> None:
     args = parse_args(["-c", "/etc/now-spinning/config.toml", "init"])
 
-    assert args == Command("init", config_path="/etc/now-spinning/config.toml")
+    assert args == Init(config_path="/etc/now-spinning/config.toml")
 
 
 def test_loop_applies_to_replay_only(capsys: pytest.CaptureFixture[str]) -> None:
@@ -83,19 +85,27 @@ def test_snapshot_takes_no_journal_name_too() -> None:
     assert parse_args(["snapshot"]) == Snapshot()
 
 
-def test_verbose_is_taken_by_a_subcommand() -> None:
-    args = parse_args(["-v", "init"])
+def test_verbose_is_taken_by_the_durations_report() -> None:
+    args = parse_args(["-v", "durations-report"])
 
-    assert args == Command("init", verbose=True)
+    assert args == DurationsReport(verbose=True)
 
 
 def test_the_durations_report_is_a_subcommand() -> None:
     args = parse_args(["durations-report", "-c", "other/config.toml"])
 
-    assert args == Command("durations-report", config_path="other/config.toml")
+    assert args == DurationsReport(config_path="other/config.toml")
 
 
-def test_verbose_is_taken_after_a_subcommand_too() -> None:
-    args = parse_args(["init", "-v"])
+def test_verbose_is_taken_after_the_durations_report_too() -> None:
+    args = parse_args(["durations-report", "-v"])
 
-    assert args == Command("init", verbose=True)
+    assert args == DurationsReport(verbose=True)
+
+
+@pytest.mark.parametrize("subcommand", ["init", "service-unit", "record", "snapshot"])
+@pytest.mark.parametrize("position", ["before", "after"])
+def test_verbose_is_refused_where_nothing_logs(subcommand: str, position: str) -> None:
+    arguments = [subcommand, "60"] if subcommand == "record" else [subcommand]
+    with pytest.raises(SystemExit):
+        parse_args(["-v", *arguments] if position == "before" else [*arguments, "-v"])
