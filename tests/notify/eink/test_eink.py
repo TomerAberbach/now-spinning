@@ -969,8 +969,7 @@ async def test_the_bar_advances_on_its_cadence_and_a_turn_before_it_draws_nothin
 
     await show(sink, playing_event(play_offset_ms=0))
     interval = bar_interval_s(
-        config=config,
-        policy=RefreshPolicy(),
+        policy=RefreshPolicy(min_progress_refresh_s=config.min_progress_refresh_s),
         showing=card_screen(play_offset_ms=0),
         elapsed_s=0,
         partials=0,

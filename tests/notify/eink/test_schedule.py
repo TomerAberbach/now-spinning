@@ -2,7 +2,6 @@ from typing import Any
 
 import pytest
 
-from now_spinning.config import EinkConfig
 from now_spinning.notify.eink.schedule import (
     Asleep,
     Awake,
@@ -50,8 +49,7 @@ def card_screen(
     return CardScreen(**{**fields, **overrides})
 
 
-POLICY = RefreshPolicy()
-CONFIG = EinkConfig(min_progress_refresh_s=30)
+POLICY = RefreshPolicy(min_progress_refresh_s=30)
 END_OF_SIDE_SCREEN = StatusScreen(StatusKind.END_OF_SIDE)
 SUGGESTION_SCREEN = StatusScreen(
     StatusKind.END_OF_SIDE,
@@ -322,8 +320,8 @@ def test_the_due_timer_is_the_first_in_precedence_whose_moment_has_come() -> Non
     state = showing(END_OF_SIDE_SCREEN, at=0.0).deferring(UNIDENTIFIED_SCREEN, 0.0)
     grace_s = POLICY.unidentified_grace_s
 
-    before_timer = state.due(grace_s - 1, policy=POLICY, config=CONFIG)
-    due_timer = state.due(grace_s, policy=POLICY, config=CONFIG)
+    before_timer = state.due(grace_s - 1, policy=POLICY)
+    due_timer = state.due(grace_s, policy=POLICY)
 
     assert before_timer is None
     assert due_timer is not None and due_timer.job == DrawJob(
@@ -341,7 +339,6 @@ def test_the_bar_ticks_an_interval_after_it_arrived_with_the_bar_as_it_will_stan
         .after_paint(arrived_card_screen, 100.0, in_part=False)
     )
     interval = bar_interval_s(
-        config=CONFIG,
         policy=POLICY,
         showing=arrived_card_screen,
         elapsed_s=0,
@@ -409,26 +406,24 @@ def test_a_bar_switched_off_never_ticks() -> None:
 
     assert [
         type(timer.job)
-        for timer in state.timers(
-            0.0, policy=POLICY, config=EinkConfig(min_progress_refresh_s=0)
-        )
+        for timer in state.timers(0.0, policy=RefreshPolicy(min_progress_refresh_s=0))
     ] == [SleepJob]
 
 
 @pytest.mark.parametrize(
-    "showing,config,advancing",
+    "showing,policy,advancing",
     [
-        (card_screen(), EinkConfig(), True),
-        (BlankScreen(), EinkConfig(), False),
-        (card_screen(duration_ms=None), EinkConfig(), False),
-        (card_screen(), EinkConfig(min_progress_refresh_s=0), False),
+        (card_screen(), RefreshPolicy(), True),
+        (BlankScreen(), RefreshPolicy(), False),
+        (card_screen(duration_ms=None), RefreshPolicy(), False),
+        (card_screen(), RefreshPolicy(min_progress_refresh_s=0), False),
     ],
     ids=["a bar", "no bar", "no running time", "disabled"],
 )
 def test_the_bar_advances_only_on_a_screen_that_has_one(
-    showing: Screen, config: EinkConfig, advancing: bool
+    showing: Screen, policy: RefreshPolicy, advancing: bool
 ) -> None:
-    assert bar_advancing(config=config, showing=showing, painted=None) is advancing
+    assert bar_advancing(policy=policy, showing=showing, painted=None) is advancing
 
 
 def test_a_bar_drawn_full_stops_ticking_so_the_panel_can_sleep() -> None:
@@ -437,10 +432,10 @@ def test_a_bar_drawn_full_stops_ticking_so_the_panel_can_sleep() -> None:
     at_the_end_card_screen = card_screen(200_000, 200_000)
 
     assert bar_advancing(
-        config=EinkConfig(), showing=playing_card_screen, painted=halfway_card_screen
+        policy=POLICY, showing=playing_card_screen, painted=halfway_card_screen
     )
     assert not bar_advancing(
-        config=EinkConfig(), showing=playing_card_screen, painted=at_the_end_card_screen
+        policy=POLICY, showing=playing_card_screen, painted=at_the_end_card_screen
     )
 
 
@@ -468,7 +463,6 @@ def test_ticks_re_pace_around_partials_already_spent() -> None:
 
 def interval_for(duration_ms: int, *, partials: int = 0) -> float:
     return bar_interval_s(
-        config=CONFIG,
         policy=POLICY,
         showing=card_screen(0, duration_ms),
         elapsed_s=0.0,
@@ -484,10 +478,8 @@ def test_after_a_failed_draw_no_draw_is_due_until_the_retry_interval() -> None:
         .after_failure(grace_s)
     )
 
-    at_once = state.due(grace_s, policy=POLICY, config=CONFIG)
-    retried = state.due(
-        grace_s + POLICY.retry_after_failure_s, policy=POLICY, config=CONFIG
-    )
+    at_once = state.due(grace_s, policy=POLICY)
+    retried = state.due(grace_s + POLICY.retry_after_failure_s, policy=POLICY)
 
     assert at_once is None
     assert retried is not None and retried.job == DrawJob(
@@ -523,16 +515,16 @@ def test_a_bar_slower_than_the_sleep_grace_ticks_before_the_panel_sleeps() -> No
         .arrived(arrived_card_screen, 0.0)
         .after_paint(arrived_card_screen, 0.0, in_part=False)
     )
-    config = EinkConfig(min_progress_refresh_s=POLICY.sleep_grace_s * 2)
+    policy = RefreshPolicy(min_progress_refresh_s=POLICY.sleep_grace_s * 2)
 
-    timer = state.due(POLICY.sleep_grace_s, policy=POLICY, config=config)
+    timer = state.due(policy.sleep_grace_s, policy=policy)
 
     assert timer is not None
     assert isinstance(timer.job, DrawJob) and timer.job.ticks
 
 
 def timers(state: PanelState, now: float = 0.0) -> list[PanelTimer]:
-    return state.timers(now, policy=POLICY, config=CONFIG)
+    return state.timers(now, policy=POLICY)
 
 
 def test_a_draw_that_succeeded_ends_the_failure_streak() -> None:

@@ -49,7 +49,10 @@ class EinkSink(EventSink):
         clock: Callable[[], float] = time.monotonic,
     ):
         self._config = config
-        self._policy = policy or RefreshPolicy()
+        self._policy = replace(
+            policy or RefreshPolicy(),
+            min_progress_refresh_s=config.min_progress_refresh_s,
+        )
         self._clock = clock
         self._panel = panel
         self._renderer: FrameRenderer | None = None
@@ -94,7 +97,7 @@ class EinkSink(EventSink):
 
     def _wake_interval(self) -> float | None:
         now = self._clock()
-        timers = self._state.timers(now, policy=self._policy, config=self._config)
+        timers = self._state.timers(now, policy=self._policy)
         if not timers:
             return None
         return max(0.0, min(timer.at for timer in timers) - now)
@@ -126,7 +129,7 @@ class EinkSink(EventSink):
         self._state = self._state.deferring(fallback_screen, self._clock())
 
     def _due(self, now: float) -> PanelTimer | None:
-        return self._state.due(now, policy=self._policy, config=self._config)
+        return self._state.due(now, policy=self._policy)
 
     async def _do(self, job: DrawJob | SleepJob) -> None:
         if isinstance(job, SleepJob):

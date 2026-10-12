@@ -172,8 +172,8 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
   which. `card.py` and `status.py` draw them. `render.py` turns a screen into a
   frame and its strip.
 - `now_spinning/notify/eink/schedule.py`: the refresh decision, the timers
-  (grace, standing hold, bar tick, sleep, anti-burn-in, retry) and their
-  constants (`RefreshPolicy`).
+  (grace, standing hold, bar tick, sleep, anti-burn-in, retry) and their timings
+  (`RefreshPolicy`).
 - `now_spinning/notify/eink/panel.py`: the hardware. Its comments contain the
   waveform and register reasons, the chip-select parking and the deep clean.
 - `now_spinning/notify/eink/selftest.py`: `python -m now_spinning.notify.eink`.

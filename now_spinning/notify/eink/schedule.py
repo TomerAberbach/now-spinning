@@ -5,7 +5,6 @@ from enum import StrEnum
 from math import inf
 from typing import Generic, TypeVar
 
-from ...config import EinkConfig
 from .screen import (
     BlankScreen,
     CardScreen,
@@ -42,6 +41,8 @@ class RefreshPolicy:
     """Longer than the end of side: acting on it means finding the record."""
     anti_burn_in_s: float = 12 * 3600
     """The manual asks for a refresh at least every 24 h against burn-in."""
+    min_progress_refresh_s: float = 30
+    """The shortest interval between bar advances. Zero stops the bar advancing."""
     retry_after_failure_s: float = 60
     """How long a draw that failed waits before the panel is tried again. A timer that
     stays due after a failed draw would otherwise be retried every turn."""
@@ -215,25 +216,17 @@ class PanelState:
         until = self.standing_until(policy)
         return until is not None and now < until
 
-    def due(
-        self, now: float, *, policy: RefreshPolicy, config: EinkConfig
-    ) -> PanelTimer | None:
+    def due(self, now: float, *, policy: RefreshPolicy) -> PanelTimer | None:
         return next(
-            (
-                timer
-                for timer in self.timers(now, policy=policy, config=config)
-                if timer.at <= now
-            ),
+            (timer for timer in self.timers(now, policy=policy) if timer.at <= now),
             None,
         )
 
-    def timers(
-        self, now: float, *, policy: RefreshPolicy, config: EinkConfig
-    ) -> list[PanelTimer]:
+    def timers(self, now: float, *, policy: RefreshPolicy) -> list[PanelTimer]:
         """In precedence order. The same list gives the turn its job and the
         worker its wake interval, so the two cannot disagree. After a failed
         draw, no draw is due until the retry interval has passed."""
-        timers = self._timers(now, policy, config)
+        timers = self._timers(now, policy)
         if self.failed_at is None:
             return timers
         retry_at = self.failed_at + policy.retry_after_failure_s
@@ -244,9 +237,7 @@ class PanelState:
             for timer in timers
         ]
 
-    def _timers(
-        self, now: float, policy: RefreshPolicy, config: EinkConfig
-    ) -> list[PanelTimer]:
+    def _timers(self, now: float, policy: RefreshPolicy) -> list[PanelTimer]:
         timers: list[PanelTimer] = []
         if (deferred := self.deferred) is not None:
             timers.append(
@@ -259,7 +250,7 @@ class PanelState:
             timers.append(
                 PanelTimer(at=until, job=DrawJob(BlankScreen(), cause="hold_elapsed"))
             )
-        if (tick_timer := self._progress_tick(now, policy, config)) is not None:
+        if (tick_timer := self._progress_tick(now, policy)) is not None:
             timers.append(tick_timer)
         match self.power:
             case Asleep():
@@ -300,18 +291,16 @@ class PanelState:
             return painted.at + policy.end_of_side_hold_s
         return None
 
-    def _progress_tick(
-        self, now: float, policy: RefreshPolicy, config: EinkConfig
-    ) -> PanelTimer | None:
+    def _progress_tick(self, now: float, policy: RefreshPolicy) -> PanelTimer | None:
         current = self.current
         if current is None or not bar_advancing(
-            config=config, showing=current.screen, painted=self.showing
+            policy=policy, showing=current.screen, painted=self.showing
         ):
             return None
         card_screen = current.screen
         if not isinstance(card_screen, CardScreen) or card_screen.progress is None:
             return None
-        at = self._tick_at(Timed(card_screen, current.at), policy, config)
+        at = self._tick_at(Timed(card_screen, current.at), policy)
         elapsed_ms = int((max(now, at) - current.at) * 1000)
         ticked_card_screen = replace(
             card_screen, progress=card_screen.progress.advanced_by(elapsed_ms)
@@ -320,16 +309,13 @@ class PanelState:
             at=at, job=DrawJob(ticked_card_screen, cause="tick", ticks=True)
         )
 
-    def _tick_at(
-        self, current: Timed[CardScreen], policy: RefreshPolicy, config: EinkConfig
-    ) -> float:
+    def _tick_at(self, current: Timed[CardScreen], policy: RefreshPolicy) -> float:
         since = max(
             current.at,
             self.painted.at if self.painted is not None else current.at,
             self.ticked_at if self.ticked_at is not None else current.at,
         )
         interval = bar_interval_s(
-            config=config,
             policy=policy,
             showing=current.screen,
             elapsed_s=since - current.at,
@@ -369,9 +355,9 @@ def _asks_for_a_record(screen: Drawable) -> bool:
 
 
 def bar_advancing(
-    *, config: EinkConfig, showing: Screen, painted: Drawable | None
+    *, policy: RefreshPolicy, showing: Screen, painted: Drawable | None
 ) -> bool:
-    if config.min_progress_refresh_s <= 0:
+    if policy.min_progress_refresh_s <= 0:
         return False
     progress = bar(showing)
     if progress is None:
@@ -382,7 +368,6 @@ def bar_advancing(
 
 def bar_interval_s(
     *,
-    config: EinkConfig,
     policy: RefreshPolicy,
     showing: Screen,
     elapsed_s: float,
@@ -390,7 +375,7 @@ def bar_interval_s(
 ) -> float:
     """The configured cadence, stretched so the rest of the track fits the
     partials left before a full refresh would flash mid-track."""
-    configured = config.min_progress_refresh_s
+    configured = policy.min_progress_refresh_s
     remaining_s = _bar_remaining_s(showing, elapsed_s)
     if remaining_s is None:
         return configured
