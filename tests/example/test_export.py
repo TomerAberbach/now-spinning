@@ -26,6 +26,7 @@ from now_spinning.example.export import (
     read_journal,
     rebase,
 )
+from now_spinning.identify import identifications_in
 from now_spinning.journal.reader import Line, parsed
 
 
@@ -362,9 +363,7 @@ def test_an_answer_before_the_first_track_is_dropped() -> None:
 
 
 def _identification(title: str, play_offset_ms: int) -> Any:
-    from now_spinning.identify.acrcloud import parse_response
-
-    return parse_response(acr(title, play_offset_ms))[0]
+    return identifications_in(acr(title, play_offset_ms))[0]
 
 
 def test_derive_builds_the_example_a_session_supports() -> None:

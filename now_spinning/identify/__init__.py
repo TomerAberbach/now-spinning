@@ -3,9 +3,11 @@ it is named in its own module alone."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from ..config import IdentifyConfig, Secrets
-from .acrcloud import AcrCloudIdentifier
-from .identification import Identifier
+from .acrcloud import AcrCloudIdentifier, parse_response
+from .identification import Identification, Identifier
 
 
 def build_identifier(config: IdentifyConfig, secrets: Secrets) -> Identifier:
@@ -15,3 +17,9 @@ def build_identifier(config: IdentifyConfig, secrets: Secrets) -> Identifier:
         secrets.acr_access_secret,
         host=secrets.acr_host,
     )
+
+
+def identifications_in(raw: dict[str, Any]) -> tuple[Identification, ...]:
+    """The identifications in a reply the identifier sent, as the journal
+    records it."""
+    return parse_response(raw)

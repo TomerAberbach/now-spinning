@@ -7,7 +7,7 @@ from typing import Any
 from ..collection.release import Release, Track, release_of
 from ..collection.titles import similar_titles
 from ..config import Config
-from ..identify.acrcloud import parse_response
+from ..identify import identifications_in
 from ..identify.identification import Identification
 from ..journal import entries
 from ..journal.entries import (
@@ -177,7 +177,7 @@ def answers(lines: list[Line]) -> list[Answer]:
                 latest = None
                 if identify_request is None:
                     continue
-                identifications = parse_response(raw)
+                identifications = identifications_in(raw)
                 answer = Answer(
                     clip_start_t=identify_request.clip_start_t,
                     clip_end_t=identify_request.clip_end_t,

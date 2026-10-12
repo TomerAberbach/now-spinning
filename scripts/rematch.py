@@ -34,7 +34,7 @@ from now_spinning.collection.live import overlaid
 from now_spinning.collection.release import Release, release_of
 from now_spinning.collection.works import WorkCache, work_cache_path
 from now_spinning.config import Config
-from now_spinning.identify.acrcloud import parse_response
+from now_spinning.identify import identifications_in
 from now_spinning.identify.identification import Identification
 from now_spinning.journal.entries import (
     CollectionRelease,
@@ -77,7 +77,7 @@ def main() -> int:
                 print(
                     _judged(
                         line.t,
-                        parse_response(raw),
+                        identifications_in(raw),
                         collection,
                         config,
                         _tracked_playhead(tracked, releases),

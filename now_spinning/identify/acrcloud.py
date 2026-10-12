@@ -72,7 +72,7 @@ class AcrCloudIdentifier(Identifier):
         return Refused(retry_after_s=remaining) if remaining > 0 else None
 
     def _form_fields(self, wav_bytes: bytes) -> dict[str, str]:
-        timestamp = str(int(time.time()))
+        timestamp = str(int(utc_now().timestamp()))
         return {
             "access_key": self._access_key,
             "sample_bytes": str(len(wav_bytes)),

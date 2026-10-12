@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from now_spinning.collection.release import release_of
-from now_spinning.identify.acrcloud import parse_response
+from now_spinning.identify import identifications_in
 from now_spinning.journal.entries import (
     CollectionRelease,
     IdentifyResponse,
@@ -85,7 +85,7 @@ def _expanded(raw_line: dict[str, Any]) -> list[str]:
 
 
 def _render_response(identify_response: IdentifyResponse) -> list[str]:
-    identifications = parse_response(identify_response.raw)
+    identifications = identifications_in(identify_response.raw)
     if not identifications:
         return ["    (no result)"]
     return [
