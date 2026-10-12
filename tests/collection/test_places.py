@@ -5,7 +5,6 @@ from now_spinning.collection.places import (
     Geography,
     Place,
     PlaceCache,
-    Unplaced,
     miles_between,
 )
 from now_spinning.journal.reader import of_kind
@@ -39,7 +38,7 @@ def test_a_place_looked_up_once_is_read_back_by_the_next_session(
     path = tmp_path / "places.json"
     PlaceCache(path).remember({7: HAARLEM})
 
-    assert PlaceCache.read(path).get(7) == HAARLEM
+    assert PlaceCache(path).placed([7]) == {7: HAARLEM}
 
 
 def test_a_company_that_could_not_be_placed_is_not_asked_about_again(
@@ -48,11 +47,13 @@ def test_a_company_that_could_not_be_placed_is_not_asked_about_again(
     path = tmp_path / "places.json"
     PlaceCache(path).remember({7: None})
 
-    assert PlaceCache.read(path).get(7) is Unplaced.UNPLACEABLE
+    place_cache = PlaceCache(path)
+    assert place_cache.asked(7)
+    assert place_cache.placed([7]) == {}
 
 
 def test_a_company_nobody_has_looked_up_is_unasked(tmp_path: Path) -> None:
-    assert PlaceCache(tmp_path / "places.json").get(7) is Unplaced.UNASKED
+    assert not PlaceCache(tmp_path / "places.json").asked(7)
 
 
 def test_the_book_answers_the_places_of_the_companies_that_have_one(
@@ -65,7 +66,7 @@ def test_the_book_answers_the_places_of_the_companies_that_have_one(
 
 
 def test_a_missing_book_is_an_empty_one_rather_than_an_error(tmp_path: Path) -> None:
-    assert PlaceCache.read(tmp_path / "nothing.json").get(7) is Unplaced.UNASKED
+    assert not PlaceCache(tmp_path / "nothing.json").asked(7)
 
 
 def test_an_unreadable_book_is_an_empty_one_rather_than_an_error(
@@ -74,7 +75,7 @@ def test_an_unreadable_book_is_an_empty_one_rather_than_an_error(
     path = tmp_path / "places.json"
     path.write_text("{not json", encoding="utf-8")
 
-    assert PlaceCache.read(path).get(7) is Unplaced.UNASKED
+    assert not PlaceCache(path).asked(7)
 
 
 def test_an_entry_the_book_cannot_read_is_skipped_and_the_rest_kept(
@@ -83,9 +84,9 @@ def test_an_entry_the_book_cannot_read_is_skipped_and_the_rest_kept(
     path = tmp_path / "places.json"
     path.write_text(json.dumps({"7": {"latitude": 1.0}, "8": None}), encoding="utf-8")
 
-    place_cache = PlaceCache.read(path)
-    assert place_cache.get(7) is Unplaced.UNASKED
-    assert place_cache.get(8) is Unplaced.UNPLACEABLE
+    place_cache = PlaceCache(path)
+    assert not place_cache.asked(7)
+    assert place_cache.asked(8)
 
 
 def test_an_unwritable_book_is_journaled_and_kept_in_memory(
@@ -97,6 +98,6 @@ def test_an_unwritable_book_is_journaled_and_kept_in_memory(
 
     place_cache.remember({7: HAARLEM, 8: None})
 
-    assert place_cache.get(7) == HAARLEM
+    assert place_cache.placed([7]) == {7: HAARLEM}
     (unwritable,) = of_kind(journal_file, "cache.unwritable")
     assert unwritable["path"] == str(path)

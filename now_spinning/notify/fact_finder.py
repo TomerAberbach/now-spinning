@@ -8,7 +8,7 @@ from pathlib import Path
 from .. import facts, journal, thread
 from ..collection.collection import Collection
 from ..collection.geocode import Geocoder
-from ..collection.places import Geography, Place, PlaceCache, Unplaced
+from ..collection.places import Geography, Place, PlaceCache
 from ..collection.release import Company, Release, by_id
 from ..collection.source import ContactSource
 from ..history import History
@@ -87,7 +87,7 @@ class PlaceLocator:
         """Fills ``looked_up`` as each lookup finishes, so a deadline keeps
         those that did."""
         for company in _each_once(companies):
-            if self._place_cache.get(company.discogs_id) is not Unplaced.UNASKED:
+            if self._place_cache.asked(company.discogs_id):
                 continue
             try:
                 looked_up[company.discogs_id] = await self._locate(company)

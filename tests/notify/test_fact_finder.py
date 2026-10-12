@@ -5,7 +5,7 @@ from pathlib import Path
 from now_spinning import facts, journal
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.geocode import Geocoder
-from now_spinning.collection.places import Place, PlaceCache, Unplaced
+from now_spinning.collection.places import Place, PlaceCache
 from now_spinning.collection.release import Company
 from now_spinning.collection.source import ContactSource
 from now_spinning.history import History
@@ -127,7 +127,7 @@ async def test_a_plant_is_looked_up_once_and_the_distance_named(
     assert first_fact is not None
     assert first_fact.text == "Pressed at Record Industry, 11 miles from here"
     assert contact_source.asked == [11]
-    assert PlaceCache.read(tmp_path / "places.json").get(11) == HAARLEM
+    assert PlaceCache(tmp_path / "places.json").placed([11]) == {11: HAARLEM}
 
 
 async def test_a_plant_nothing_could_place_is_remembered_as_unplaceable(
@@ -148,7 +148,9 @@ async def test_a_plant_nothing_could_place_is_remembered_as_unplaceable(
     )
 
     assert contact_source.asked == [11]
-    assert PlaceCache.read(tmp_path / "places.json").get(11) is Unplaced.UNPLACEABLE
+    place_cache = PlaceCache(tmp_path / "places.json")
+    assert place_cache.asked(11)
+    assert place_cache.placed([11]) == {}
 
 
 async def test_a_plant_lookup_that_fails_still_leaves_the_plant_named(
@@ -187,7 +189,7 @@ async def test_a_plant_whose_lookup_failed_is_asked_about_again(
     )
 
     assert contact_source.asked == [11, 11]
-    assert PlaceCache.read(tmp_path / "places.json").get(11) is Unplaced.UNASKED
+    assert not PlaceCache(tmp_path / "places.json").asked(11)
 
 
 class BrokenContacts(ContactSource):
@@ -247,9 +249,9 @@ async def test_the_places_looked_up_before_the_deadline_are_kept(
         two_plant_release.discogs_id, "A", AT, history=History(), side_started_at=AT
     )
 
-    place_cache = PlaceCache.read(place_cache_path)
-    assert place_cache.get(11) == HAARLEM
-    assert place_cache.get(12) is Unplaced.UNASKED
+    place_cache = PlaceCache(place_cache_path)
+    assert place_cache.placed([11]) == {11: HAARLEM}
+    assert not place_cache.asked(12)
 
 
 class HangingContacts(ContactSource):

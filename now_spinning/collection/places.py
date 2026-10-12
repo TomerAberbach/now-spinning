@@ -3,7 +3,6 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
-from enum import Enum
 from pathlib import Path
 
 from ..files import CacheFile, as_object
@@ -45,40 +44,21 @@ def place_cache_path(cache_dir: Path) -> Path:
     return cache_dir / "places.json"
 
 
-class Unplaced(Enum):
-    UNASKED = "unasked"
-    UNPLACEABLE = "unplaceable"
-
-
 class PlaceCache:
     def __init__(self, path: Path):
         self._file = CacheFile(path)
-        self._places: dict[int, Place | None] = {}
+        self._places = _parse(self._file.read())
 
-    @classmethod
-    def read(cls, path: Path) -> PlaceCache:
-        place_cache = cls(path)
-        for key, value in as_object(place_cache._file.read()).items():
-            try:
-                place_cache._places[int(key)] = (
-                    None if value is None else Place(**dict(value))
-                )
-            except (TypeError, ValueError):
-                continue
-        return place_cache
+    def asked(self, company_id: int) -> bool:
+        """Whether the company was looked up, placed or not."""
+        return company_id in self._places
 
     def placed(self, company_ids: Iterable[int]) -> dict[int, Place]:
         return {
             company_id: place
             for company_id in company_ids
-            if isinstance(place := self.get(company_id), Place)
+            if (place := self._places.get(company_id)) is not None
         }
-
-    def get(self, company_id: int) -> Place | Unplaced:
-        if company_id not in self._places:
-            return Unplaced.UNASKED
-        place = self._places[company_id]
-        return Unplaced.UNPLACEABLE if place is None else place
 
     def remember(self, places: Mapping[int, Place | None]) -> None:
         """Add every place given, writing the file once."""
@@ -89,3 +69,14 @@ class PlaceCache:
                 for key, value in self._places.items()
             }
         )
+
+
+def _parse(payload: object) -> dict[int, Place | None]:
+    """Each entry that reads as a place or as unplaceable, skipping the rest."""
+    places: dict[int, Place | None] = {}
+    for key, value in as_object(payload).items():
+        try:
+            places[int(key)] = None if value is None else Place(**dict(value))
+        except (TypeError, ValueError):
+            continue
+    return places

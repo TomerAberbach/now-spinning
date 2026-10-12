@@ -55,7 +55,7 @@ def _fact_finder(
         if location is None
         else PlaceLocator(
             Place(*location),
-            PlaceCache.read(place_cache_path(config.cache_dir)),
+            PlaceCache(place_cache_path(config.cache_dir)),
             contact_source=contact_source,
             geocoder=NominatimGeocoder(),
         )
