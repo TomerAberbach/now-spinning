@@ -18,9 +18,10 @@ from PIL.ImageDraw import ImageDraw
 
 from now_spinning import journal
 from now_spinning.collection.covers import Covers
+from now_spinning.collection.source import WorkSourceUnavailable
 from now_spinning.config import EinkConfig
 from now_spinning.history import HistoryReader
-from now_spinning.history.lines import write_playback
+from now_spinning.history.lines import write_playback, write_suggestion
 from now_spinning.journal.reader import read
 from now_spinning.notify.eink import card, status
 from now_spinning.notify.eink.card import (
@@ -1691,15 +1692,7 @@ async def test_the_suggested_cover_follows_the_end_of_a_side(tmp_path: Path) -> 
         clock=clock,
         idle_screens=idle_screens_over_a_history(tmp_path, covers=FakeCovers(tmp_path)),
     )
-    side_ended_with_a_suggestion = fakes.ended_playback(
-        NOON,
-        SideEnded(
-            release=fakes.ENDED_RELEASE,
-            side="A",
-            suggestion=SuggestedRelease(release=CHET_BAKER_SINGS, shared=()),
-        ),
-    )
-    await show(sink, playing_event(), side_ran_out(), side_ended_with_a_suggestion)
+    await show(sink, playing_event(), side_ran_out(), _side_ended_with_a_suggestion())
     await asyncio.sleep(0)
 
     clock.advance(60)
@@ -1707,6 +1700,86 @@ async def test_the_suggested_cover_follows_the_end_of_a_side(tmp_path: Path) -> 
 
     assert painted_screen(sink) == CoverScreen(
         cover=tmp_path / "2.jpg", suggestion_line=SUGGESTION_LINE
+    )
+
+
+async def test_a_cover_whose_fetch_failed_is_fetched_again_and_shown_once_kept(
+    tmp_path: Path,
+) -> None:
+    clock = fakes.Clock()
+    covers = FakeCovers(tmp_path, failures=1)
+    sink = sink_with(
+        FakePanel(),
+        policy=replace(POLICY, end_of_side_hold_s=60),
+        clock=clock,
+        idle_screens=idle_screens_over_a_history(tmp_path, covers=covers),
+    )
+    await show(sink, playing_event(), side_ran_out(), _side_ended_with_a_suggestion())
+    await asyncio.sleep(0)
+    clock.advance(60)
+    await sink.step()
+    assert isinstance(painted_screen(sink), ListeningScreen)
+
+    await asyncio.sleep(0)
+    await sink.step()
+
+    assert covers.fetched == [2, 2]
+    assert painted_screen(sink) == CoverScreen(
+        cover=tmp_path / "2.jpg", suggestion_line=SUGGESTION_LINE
+    )
+
+
+async def test_a_start_opens_on_the_cover_once_its_fetch_finishes(
+    tmp_path: Path,
+) -> None:
+    panel = FakePanel()
+    covers = FakeCovers(tmp_path, gated=True)
+    idle_screens = idle_screens_over_a_history(
+        tmp_path, covers=covers, suggestion=CHET_BAKER_SINGS
+    )
+    sink = sink_with(panel, idle_screens=idle_screens)
+    await sink.start()
+    try:
+        drawn_before_the_cover = await _wait(lambda: bool(panel.full), timeout=0.2)
+
+        covers.release()
+        shown = await _wait(lambda: isinstance(sink.showing, CoverScreen))
+        drawn = len(panel.full)
+    finally:
+        await sink.stop()
+
+    assert not drawn_before_the_cover
+    assert shown
+    assert drawn == 1, "the rotation was drawn before the cover"
+
+
+async def test_a_start_whose_cover_fetch_failed_waits_a_move_to_fetch_it_again(
+    tmp_path: Path,
+) -> None:
+    covers = FakeCovers(tmp_path, failures=1)
+    idle_screens = idle_screens_over_a_history(
+        tmp_path, covers=covers, suggestion=CHET_BAKER_SINGS
+    )
+    sink = sink_with(FakePanel(), idle_screens=idle_screens)
+
+    await sink.start()
+    try:
+        shown = await _wait(lambda: isinstance(sink.showing, ListeningScreen))
+    finally:
+        await sink.stop()
+
+    assert shown
+    assert covers.fetched == [2]
+
+
+def _side_ended_with_a_suggestion() -> PlaybackEnded:
+    return fakes.ended_playback(
+        NOON,
+        SideEnded(
+            release=fakes.ENDED_RELEASE,
+            side="A",
+            suggestion=SuggestedRelease(release=CHET_BAKER_SINGS, shared=()),
+        ),
     )
 
 
@@ -1838,17 +1911,26 @@ def idle_screens_over_a_history(
     wall_clock: Callable[[], datetime] | None = None,
     *,
     covers: Covers | None = None,
+    suggestion: ReleaseInfo | None = None,
 ) -> IdleScreens:
     """Over a history holding one side, played the evening before, so the
-    listening screen has a day to draw."""
+    listening screen has a day to draw, and ``suggestion`` made after it."""
+    side_ended_at = datetime(2026, 10, 11, 21, 0, tzinfo=UTC)
     write_playback(
         directory,
         fakes.history_playback(
             fakes.ENDED_RELEASE,
             datetime(2026, 10, 11, 20, 40, tzinfo=UTC),
-            datetime(2026, 10, 11, 21, 0, tzinfo=UTC),
+            side_ended_at,
         ),
     )
+    if suggestion is not None:
+        write_suggestion(
+            directory,
+            suggestion,
+            after_release=fakes.ENDED_RELEASE,
+            at=side_ended_at,
+        )
     return IdleScreens(
         history_reader=HistoryReader(directory),
         covers=covers,
@@ -1900,7 +1982,7 @@ class HangingCovers(Covers):
     def __init__(self) -> None:
         self.events: list[str] = []
 
-    async def fetch(self, release_id: int) -> None:
+    async def fetch(self, release_id: int) -> bool:
         self.events.append("fetch began")
         try:
             await asyncio.Event().wait()
@@ -1909,6 +1991,7 @@ class HangingCovers(Covers):
             await asyncio.sleep(0.05)
             self.events.append("fetch cancelled")
             raise
+        return False
 
     def kept(self, release_id: int) -> Path | None:
         return None
@@ -1930,19 +2013,41 @@ class WallClock:
 
 class FakeCovers(Covers):
     """Keeps a plain image for every release it is asked to fetch, or the
-    first half of one where it is ``cut_short``."""
+    first half of one where it is ``cut_short``. The first ``failures``
+    fetches raise, and a ``gated`` fetch waits for ``release``."""
 
-    def __init__(self, directory: Path, *, cut_short: bool = False):
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        cut_short: bool = False,
+        failures: int = 0,
+        gated: bool = False,
+    ):
         self._directory = directory
         self._cut_short = cut_short
+        self._failures = failures
+        self._gate = asyncio.Event()
+        if not gated:
+            self._gate.set()
         self.fetched: list[int] = []
 
-    async def fetch(self, release_id: int) -> None:
+    def release(self) -> None:
+        self._gate.set()
+
+    async def fetch(self, release_id: int) -> bool:
         self.fetched.append(release_id)
+        await self._gate.wait()
+        if self._failures:
+            self._failures -= 1
+            raise WorkSourceUnavailable("answered 500")
         path = self._path(release_id)
+        if path.exists():
+            return False
         ImageModule.new("L", (200, 200), 128).save(path)
         if self._cut_short:
             path.write_bytes(path.read_bytes()[: path.stat().st_size // 2])
+        return True
 
     def kept(self, release_id: int) -> Path | None:
         path = self._path(release_id)

@@ -63,7 +63,7 @@ class FrameRenderer:
             case ListeningScreen():
                 draw_listening(self._typesetter, image, draw, screen, grayscale=gray)
             case CoverScreen():
-                draw_cover(self._typesetter, image, draw, screen, grayscale=gray)
+                draw_cover(self._typesetter, image, draw, screen)
             case BlankScreen():
                 pass
         if gray:

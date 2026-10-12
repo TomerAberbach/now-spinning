@@ -8,6 +8,7 @@ from .screen import (
     BlankScreen,
     CardScreen,
     Drawable,
+    ListeningScreen,
     Screen,
     StatusScreen,
     bar,
@@ -36,6 +37,10 @@ class RefreshPolicy:
     """A run-out takes about twelve seconds to settle to idle, and the playback ending
     that fills the end-of-side screen in arrives only then."""
     end_of_side_hold_s: float = 120
+    cover_wait_s: float = 30
+    """How long the first rotation after a start waits for the suggested record's cover
+    to be fetched, so the panel opens on it rather than redrawing for it seconds
+    later."""
     idle_interval_s: float = 3 * 3600
     """How long an end of record or an idle screen stands before the idle rotation moves
     on."""
@@ -124,11 +129,12 @@ class PanelState:
     """Where the night holds the idle rotation, when it may move on. A paint clears
     it."""
     rotation_due_at: float | None = None
-    """A rotation asked for before anything was drawn, as at startup. A paint clears
-    it."""
+    """A rotation asked for outside the screens' own timers, as at startup or when a
+    cover arrives. A paint or an event clears it."""
 
     def arrived(self, screen: Screen, at: float) -> PanelState:
-        return replace(self, current=Timed(screen, at))
+        """An event takes over from a rotation asked for before it."""
+        return replace(self, current=Timed(screen, at), rotation_due_at=None)
 
     def deferring(self, fallback: StatusScreen, at: float) -> PanelState:
         return replace(self, deferred=Timed(fallback, at))
@@ -167,6 +173,17 @@ class PanelState:
 
     def rotating_at(self, at: float | None) -> PanelState:
         return replace(self, rotation_due_at=at)
+
+    def after_cover_fetch(self, at: float, *, kept: bool) -> PanelState:
+        """A rotation waiting on the fetch moves now, and so does one showing
+        a screen other than the cover that was kept."""
+        painted = self.painted
+        lacks_the_cover = painted is not None and isinstance(
+            painted.screen, ListeningScreen | BlankScreen
+        )
+        if self.rotation_due_at is not None or (kept and lacks_the_cover):
+            return self.rotating_at(at)
+        return self
 
     def after_sleep(self) -> PanelState:
         return replace(self, power=Asleep())

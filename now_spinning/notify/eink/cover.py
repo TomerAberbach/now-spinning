@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from .dither import diffused
+from .dither import atkinson
 from .screen import CoverScreen, RecordLine
 from .status import NEXT_TAG, TAG_SIZE, TAG_TRACKING
 from .typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
@@ -22,17 +22,13 @@ def draw_cover(
     image: Image,
     draw: ImageDraw,
     cover_screen: CoverScreen,
-    *,
-    grayscale: bool,
 ) -> None:
     layout = _layout(typesetter)
-    _draw_cover_image(image, cover_screen.cover, layout, grayscale=grayscale)
+    _draw_cover_image(image, cover_screen.cover, layout)
     _draw_record(typesetter, draw, cover_screen.suggestion_line, layout)
 
 
-def _draw_cover_image(
-    image: Image, cover: Path, layout: _Layout, *, grayscale: bool
-) -> None:
+def _draw_cover_image(image: Image, cover: Path, layout: _Layout) -> None:
     from PIL import Image, ImageOps
 
     with Image.open(cover) as cover_image:
@@ -47,7 +43,7 @@ def _draw_cover_image(
         )
     cover_x = layout.cover_x + (layout.side - fitted_image.width) // 2
     cover_y = layout.cover_y + (layout.side - fitted_image.height) // 2
-    image.paste(diffused(fitted_image, grayscale=grayscale), (cover_x, cover_y))
+    image.paste(atkinson(fitted_image), (cover_x, cover_y))
 
 
 def _draw_record(

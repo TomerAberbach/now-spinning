@@ -84,8 +84,8 @@ turns.
   light gray. Above the grid are the hours spun, the days with a record on and
   the busiest of them. A history younger than a year is drawn from the day it
   began. It needs `[history] enabled`.
-- **Cover**: the suggested record's front cover, dithered into the panel's
-  grays, beside its title and artist. It needs `[recommend] enabled` and
+- **Cover**: the suggested record's front cover, dithered into black and white,
+  beside its title and artist. It needs `[recommend] enabled` and
   `[musicbrainz] enabled`.
 
 The rotation starts at the cover, while what to put on next is still the
@@ -99,7 +99,9 @@ A lift starts the rotation at once. The suggestion stands where it was made
 after the record lifted, and is dropped otherwise.
 
 A process that starts with the history on starts the rotation from the history,
-with the suggestion written after the last side a record is named for. A history
+with the suggestion written after the last side a record is named for. Its first
+screen waits up to 30 seconds for that suggestion's cover to be fetched, so the
+panel opens on the cover rather than redrawing for it moments later. A history
 with nothing in it leaves the panel as it was.
 
 ### The night
@@ -124,8 +126,10 @@ cover is asked for first, then its album's, which may be another edition's:
 Discogs's own images are left out: they are photographs of a copy as often as
 scans.
 
-A record with no cover anywhere is looked up again after
-`[musicbrainz] cache_ttl_days`.
+A cover kept while the rotation shows something else between records is shown at
+once. A record with no cover anywhere is looked up again after
+`[musicbrainz] cache_ttl_days`. A lookup that fails, because MusicBrainz or the
+archive could not answer, is tried again at the rotation's next move.
 
 ## Refreshes
 

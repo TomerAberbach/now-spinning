@@ -3,6 +3,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from now_spinning import journal
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.covers import CoverCache
@@ -36,6 +38,27 @@ async def test_a_found_cover_is_kept_on_disk(tmp_path: Path) -> None:
 
     kept = covers.kept(RELEASE.discogs_id)
     assert kept is not None and kept.read_bytes() == FRONT
+
+
+@pytest.mark.parametrize(
+    "found,already_kept,expected",
+    [
+        (FoundCover(FRONT, via="master"), False, True),
+        (FoundCover(FRONT, via="master"), True, False),
+        (None, False, False),
+    ],
+    ids=["found", "kept before", "none filed"],
+)
+async def test_a_fetch_says_whether_it_kept_a_cover(
+    found: FoundCover | None, already_kept: bool, expected: bool, tmp_path: Path
+) -> None:
+    covers = _covers(tmp_path, FakeCoverSource(found))
+    if already_kept:
+        await covers.fetch(RELEASE.discogs_id)
+
+    kept = await covers.fetch(RELEASE.discogs_id)
+
+    assert kept is expected
 
 
 async def test_a_kept_cover_is_not_looked_up_again(tmp_path: Path) -> None:

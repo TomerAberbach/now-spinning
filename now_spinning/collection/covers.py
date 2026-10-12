@@ -24,10 +24,10 @@ def cover_dir(cache_dir: Path) -> Path:
 
 class Covers(ABC):
     @abstractmethod
-    async def fetch(self, release_id: int) -> None:
+    async def fetch(self, release_id: int) -> bool:
         """Keep the release's front cover where one can be found, unless one is
-        kept already or was looked for lately. Raises where the source could
-        not answer."""
+        kept already or was looked for lately. True where this call kept a
+        cover. Raises where the source could not answer."""
         ...
 
     @abstractmethod
@@ -62,23 +62,24 @@ class CoverCache(Covers):
         self._missing = CacheFile(directory / "missing.json")
         self._one_at_a_time = asyncio.Lock()
 
-    async def fetch(self, release_id: int) -> None:
+    async def fetch(self, release_id: int) -> bool:
         async with self._one_at_a_time:
-            await self._fetch(release_id)
+            return await self._fetch(release_id)
 
-    async def _fetch(self, release_id: int) -> None:
+    async def _fetch(self, release_id: int) -> bool:
         if await thread.to_thread(self._known, release_id):
-            return
+            return False
         release = by_id(self._collection.releases, release_id)
         if release is None:
-            return
+            return False
         found = await self._source.front_cover(release)
         if found is None:
             await thread.to_thread(self._mark_missing, release_id)
             journal.write(entries.CoverMissing(release_id=release_id))
-            return
+            return False
         await thread.to_thread(replace_durably, self._path(release_id), found.image)
         journal.write(entries.CoverFound(release_id=release_id, via=found.via))
+        return True
 
     def kept(self, release_id: int) -> Path | None:
         path = self._path(release_id)

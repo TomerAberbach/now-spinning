@@ -4,7 +4,7 @@ import asyncio
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from ... import journal
 from ...config import EinkConfig
@@ -68,8 +68,9 @@ class EinkSink(EventSink):
         self._last_played: LastTrackLine | None = None
         self._idle_screens = idle_screens or IdleScreens()
         self._idle_memory = IdleMemory()
-        self._cover_fetch: asyncio.Task[None] | None = None
-        """The suggested record's, superseded by the next suggestion's."""
+        self._cover_fetch: asyncio.Task[_FetchOutcome] | _FetchFailed | None = None
+        """The suggested record's, superseded by the next suggestion's: under
+        way or finished until the worker acts on it, then how it failed."""
         self._wake = asyncio.Event()
         self._stopping = asyncio.Event()
         self._worker: asyncio.Task[None] | None = None
@@ -107,12 +108,15 @@ class EinkSink(EventSink):
         if recalled is None:
             return
         self._idle_memory = recalled
-        self._state = self._state.rotating_at(self._clock())
+        rotates_at = self._clock()
         if (
             recalled.last_record is not None
             and recalled.last_record.suggestion is not None
         ):
             self._start_cover_fetch(recalled.last_record.suggestion)
+            # Moved up once the fetch finishes.
+            rotates_at += self._policy.cover_wait_s
+        self._state = self._state.rotating_at(rotates_at)
 
     async def _run(self) -> None:
         # On the worker, so reading the history keeps the process waiting on
@@ -138,6 +142,8 @@ class EinkSink(EventSink):
 
     async def step(self) -> None:
         now = self._clock()
+        if isinstance(fetch := self._cover_fetch, asyncio.Task) and fetch.done():
+            self._after_cover_fetch(fetch.result(), now)
         if (screen := self._next_queued()) is not None:
             self._state = self._state.arrived(screen, now)
             match screen:
@@ -149,8 +155,17 @@ class EinkSink(EventSink):
                         await self._paint_idle(cause="event")
                 case _:
                     await self._paint(screen, cause="event")
-        elif (timer := self._due(now)) is not None:
+            return
+        if (timer := self._due(now)) is not None:
             await self._do(timer.job)
+
+    def _after_cover_fetch(self, outcome: _FetchOutcome, now: float) -> None:
+        """A failure is kept for the retry."""
+        if isinstance(outcome, _FetchFailed):
+            self._cover_fetch, kept = outcome, False
+        else:
+            self._cover_fetch, kept = None, outcome
+        self._state = self._state.after_cover_fetch(now, kept=kept)
 
     def _next_queued(self) -> Screen | None:
         screen = self._queue.popleft() if self._queue else None
@@ -206,6 +221,7 @@ class EinkSink(EventSink):
         journal.write(entries.EinkNight(resumes_in_s=round(night.total_seconds())))
 
     async def _paint_idle(self, *, cause: str) -> None:
+        self._retry_cover_fetch()
         showing, last_record = self.showing, self._idle_memory.last_record
         try:
             screen = await to_thread(
@@ -310,7 +326,6 @@ class EinkSink(EventSink):
             journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
 
     async def _close(self) -> None:
-        await self._cancel_cover_fetch()
         if (worker := self._worker) is not None:
             self._worker = None
             # Asked to finish, and cancelled only at the deadline: a refresh
@@ -322,6 +337,8 @@ class EinkSink(EventSink):
                 await worker
             except Exception:
                 pass  # the worker died on its own, and the bus is free
+        # After the worker, which may start a fetch until it finishes.
+        await self._cancel_cover_fetch()
         await self._idle_screens.aclose()
         if self._panel is not None:
             if self.showing is not None and not isinstance(self.showing, BlankScreen):
@@ -347,25 +364,49 @@ class EinkSink(EventSink):
         ):
             self._start_cover_fetch(last_record.suggestion)
 
+    def _retry_cover_fetch(self) -> None:
+        """Once a retry interval has passed, so the move a failed fetch
+        releases at a start does not ask again at once."""
+        failed = self._cover_fetch
+        suggestion = _suggestion(self._idle_memory)
+        if (
+            isinstance(failed, _FetchFailed)
+            and suggestion is not None
+            and self._clock() - failed.at >= self._policy.retry_after_failure_s
+        ):
+            self._start_cover_fetch(suggestion)
+
     async def _cancel_cover_fetch(self) -> None:
         """Awaited before the covers close, so no fetch reaches a closed
         client. The covers close for good, as the webhook's client does."""
-        if (fetch := self._cover_fetch) is not None:
+        if isinstance(fetch := self._cover_fetch, asyncio.Task):
             fetch.cancel()
             await asyncio.gather(fetch, return_exceptions=True)
 
     def _start_cover_fetch(self, suggestion: SuggestedRelease) -> None:
-        if self._cover_fetch is not None:
-            self._cover_fetch.cancel()
+        if isinstance(fetch := self._cover_fetch, asyncio.Task):
+            fetch.cancel()
         self._cover_fetch = asyncio.create_task(
             self._fetch_cover(suggestion), name="eink-cover"
         )
 
-    async def _fetch_cover(self, suggestion: SuggestedRelease) -> None:
+    async def _fetch_cover(self, suggestion: SuggestedRelease) -> _FetchOutcome:
+        """Whether the fetch kept a cover, or when it failed."""
         try:
-            await self._idle_screens.fetch_cover(suggestion)
+            outcome = await self._idle_screens.fetch_cover(suggestion)
         except Exception as error:
             journal.write(entries.WorkFailed.of(error, work="cover"))
+            outcome = _FetchFailed(at=self._clock())
+        self._wake.set()
+        return outcome
+
+
+@dataclass(frozen=True)
+class _FetchFailed:
+    at: float
+
+
+_FetchOutcome = bool | _FetchFailed
 
 
 class PanelUnavailable(RuntimeError):
@@ -386,11 +427,14 @@ def _supersedes(newer: Screen, older: Screen) -> bool:
     )
 
 
-def _suggested_release_id(idle_memory: IdleMemory) -> int | None:
+def _suggestion(idle_memory: IdleMemory) -> SuggestedRelease | None:
     last_record = idle_memory.last_record
-    if last_record is None or last_record.suggestion is None:
-        return None
-    return last_record.suggestion.release.discogs_id
+    return None if last_record is None else last_record.suggestion
+
+
+def _suggested_release_id(idle_memory: IdleMemory) -> int | None:
+    suggestion = _suggestion(idle_memory)
+    return None if suggestion is None else suggestion.release.discogs_id
 
 
 def _screen_name(screen: Drawable) -> str:

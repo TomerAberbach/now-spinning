@@ -149,11 +149,12 @@ class IdleScreens:
             self._wall_clock(), self._zone, start_hour=start_hour, end_hour=end_hour
         )
 
-    async def fetch_cover(self, suggestion: SuggestedRelease) -> None:
-        """Keep the suggested record's cover for the cover screen. Raises where
-        the cover's source could not answer."""
-        if self._covers is not None:
-            await self._covers.fetch(suggestion.release.discogs_id)
+    async def fetch_cover(self, suggestion: SuggestedRelease) -> bool:
+        """Keep the suggested record's cover for the cover screen. True where
+        this call kept it. Raises where the cover's source could not answer."""
+        if self._covers is None:
+            return False
+        return await self._covers.fetch(suggestion.release.discogs_id)
 
     async def aclose(self) -> None:
         if self._covers is not None:
