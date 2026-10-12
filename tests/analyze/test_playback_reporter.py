@@ -180,7 +180,7 @@ async def test_an_ending_says_which_record_and_side_it_was_of() -> None:
         TRACK_ALL_BUT_OVER_S,
     )
 
-    assert ended(sink) == SideEnded(release_id=RELEASE.discogs_id, side="A")
+    assert ended(sink) == SideEnded(release=RELEASE.info(), side="A")
 
 
 async def test_a_finished_record_ends_as_the_record() -> None:
@@ -191,7 +191,7 @@ async def test_a_finished_record_ends_as_the_record() -> None:
         TRACK_ALL_BUT_OVER_S,
     )
 
-    assert ended(sink) == RecordEnded(release_id=RELEASE.discogs_id, side="B")
+    assert ended(sink) == RecordEnded(release=RELEASE.info(), side="B")
 
 
 async def test_a_needle_lifted_mid_side_ends_as_a_lift() -> None:
@@ -308,9 +308,7 @@ async def test_an_ending_says_whether_the_record_was_settled() -> None:
         TRACK_ALL_BUT_OVER_S,
     )
 
-    assert ended(sink) == SideEnded(
-        release_id=RELEASE.discogs_id, side="A", settled=False
-    )
+    assert ended(sink) == SideEnded(release=RELEASE.info(), side="A", settled=False)
 
 
 def ended(sink: fakes.FakeSink) -> Ending:

@@ -7,9 +7,9 @@ it: the [e-ink panel](eink.md) shows it on the end-of-side screen, the
 [webhook](webhook.md) includes it, and the [history](history.md) keeps a line of
 it. A record ends as [the playhead](playhead.md) determines.
 
-Turn it on with `[recommend] enabled`. The ranking reads the listening history
-and writes what it suggested back into it, so `[history] enabled` is required. A
-config with one and not the other is refused at startup.
+Turn it on with `[recommend] enabled`. The ranking reads the listening history,
+and the history keeps what was suggested, so `[history] enabled` is required. A
+config with recommend and no history is refused at startup.
 
 ## When a suggestion is made
 
@@ -120,10 +120,11 @@ another collection cache, or another history directory.
   known. Tag weights are inverse document frequency, `log(1 + total / count)`.
 - `now_spinning/notify/recommender.py`: `HistoryRecommender` runs the ranking on
   a thread, converts the instant to the listener's clock for the shuffle's day
-  and the hour, writes the `suggestion` history line and journals the result
-  with what decided it.
+  and the hour, and journals the result with what decided it.
 - `now_spinning/notify/endings.py`: `EndingEnricher` attaches the suggestion to
   a settled `RecordEnded`, and swallows a recommender that raised.
+- `now_spinning/notify/history.py`: `HistorySink` writes the `suggestion` line
+  from the ending it receives.
 - `now_spinning/history/lines.py` and `reader.py`: the `suggestion` line and
   `History.last_suggested`, which the repeat window reads.
 - `now_spinning/config.py`: `RecommendConfig`, and the validator that refuses

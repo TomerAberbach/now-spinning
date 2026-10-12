@@ -7,15 +7,26 @@ from datetime import datetime
 from .. import journal, thread
 from ..clock import utc_now
 from ..config import HistoryConfig
-from ..history.lines import correct_listen, write_listen, write_playback
+from ..history.lines import (
+    correct_listen,
+    write_fact,
+    write_listen,
+    write_playback,
+    write_suggestion,
+)
 from ..history.listens import Identity, Listen, Playback
 from ..journal import entries
 from ..playback import (
+    Ending,
+    Fact,
     Lifted,
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
+    RecordEnded,
+    ReleaseInfo,
+    SideEnded,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
@@ -34,18 +45,34 @@ class AppendPlayback:
 
 
 @dataclass(frozen=True)
+class AppendFact:
+    release: ReleaseInfo
+    fact: Fact
+    at: datetime
+
+
+@dataclass(frozen=True)
+class AppendSuggestion:
+    release: ReleaseInfo
+    after: ReleaseInfo
+    at: datetime
+
+
+@dataclass(frozen=True)
 class Replace:
     old_listen: Listen
     new_listen: Listen
 
 
-Write = AppendListen | AppendPlayback | Replace
+Write = AppendListen | AppendPlayback | AppendFact | AppendSuggestion | Replace
 
 
 class HistorySink(QueuedSink[Write]):
-    """``wall_clock`` stamps the shutdown, which no event carries: the track
-    and the side still playing end when the process stops, and the last
-    event's instant is minutes stale by then."""
+    """The only writer of the history directory, so every line goes out on
+    one worker, in the order its events arrived. ``wall_clock`` stamps the
+    shutdown, which no event carries: the track and the side still playing
+    end when the process stops, and the last event's instant is minutes stale
+    by then."""
 
     def __init__(
         self, config: HistoryConfig, *, wall_clock: Callable[[], datetime] = utc_now
@@ -61,6 +88,12 @@ class HistorySink(QueuedSink[Write]):
                 await self._append(listen)
             case AppendPlayback(playback=playback):
                 await thread.to_thread(write_playback, self._dir, playback)
+            case AppendFact(release=release, fact=fact, at=at):
+                await thread.to_thread(write_fact, self._dir, release, fact, at)
+            case AppendSuggestion(release=release, after=after, at=at):
+                await thread.to_thread(
+                    write_suggestion, self._dir, release, after_release=after, at=at
+                )
             case Replace(old_listen=old_listen, new_listen=new_listen):
                 await self._replace(old_listen, new_listen)
 
@@ -138,7 +171,7 @@ class HistoryLedger:
             case PlaybackEnded():
                 return self._playback_ended(
                     event.occurred_at, ended_side=not isinstance(event.ending, Lifted)
-                )
+                ) + _told(event.ending, event.occurred_at)
             case _:
                 return []
 
@@ -256,6 +289,24 @@ class OpenPlayback:
             listens=self.listens,
             ended_side=ended_side,
         )
+
+
+def _told(ending: Ending, at: datetime) -> list[Write]:
+    """The fact and the suggestion the ending went out with. An ending whose
+    enrichment ran out of time went out with neither."""
+    match ending:
+        case SideEnded(release=release, fact=fact):
+            suggestion = None
+        case RecordEnded(release=release, fact=fact, suggestion=suggestion):
+            pass
+        case _:
+            return []
+    writes: list[Write] = []
+    if fact is not None:
+        writes.append(AppendFact(release, fact, at))
+    if suggestion is not None:
+        writes.append(AppendSuggestion(suggestion.release, release, at))
+    return writes
 
 
 def _identity(snapshot: NowPlayingSnapshot) -> Identity | None:

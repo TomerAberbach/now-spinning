@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from now_spinning.config import HistoryConfig
+from now_spinning.files import stamp
 from now_spinning.notify.history import (
     AppendListen,
     AppendPlayback,
@@ -14,10 +15,13 @@ from now_spinning.notify.history import (
     Replace,
 )
 from now_spinning.playback import (
+    Fact,
     NowPlayingSnapshot,
     PlaybackStarted,
+    RecordEnded,
     ReleaseInfo,
     SideEnded,
+    SuggestedRelease,
     TrackEnded,
     TrackIdentified,
     TrackInfo,
@@ -187,7 +191,9 @@ async def test_a_side_is_recorded_with_the_tracks_it_held(tmp_path: Path) -> Non
             side_ended=True,
         )
         await sink.handle(
-            fakes.ended_playback(moment(410), SideEnded(release_id=1, side="A"))
+            fakes.ended_playback(
+                moment(410), SideEnded(release=snapshot().release, side="A")
+            )
         )
 
     (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
@@ -195,6 +201,60 @@ async def test_a_side_is_recorded_with_the_tracks_it_held(tmp_path: Path) -> Non
     assert playback["side"] == "A"
     assert playback["release"]["title"] == "Spirit of Eden"
     assert playback["ended_side"] is True
+
+
+async def test_the_fact_and_suggestion_an_ending_went_out_with_follow_its_side(
+    tmp_path: Path,
+) -> None:
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        await play(sink, started=5, ended=200, identified=[(10, snapshot(), False)])
+        await sink.handle(
+            fakes.ended_playback(
+                moment(210),
+                RecordEnded(
+                    release=snapshot().release,
+                    side="A",
+                    fact=Fact(text="a sentence", shape="s", group="g"),
+                    suggestion=SuggestedRelease(release=SUGGESTED, shared=()),
+                ),
+            )
+        )
+
+    written = lines(tmp_path)
+    assert [line["kind"] for line in written] == [
+        "listen",
+        "playback",
+        "fact",
+        "suggestion",
+    ]
+    fact_line, suggestion_line = written[2:]
+    assert fact_line["release"]["discogs_id"] == 12345
+    assert fact_line["fact"] == {"text": "a sentence", "shape": "s", "group": "g"}
+    assert suggestion_line["release"]["discogs_id"] == SUGGESTED.discogs_id
+    assert suggestion_line["after"]["discogs_id"] == 12345
+    assert (
+        fact_line["started_at"] == suggestion_line["started_at"] == stamp(moment(210))
+    )
+
+
+SUGGESTED = ReleaseInfo(
+    discogs_id=2, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
+)
+
+
+async def test_an_ending_with_neither_fact_nor_suggestion_writes_only_its_side(
+    tmp_path: Path,
+) -> None:
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        await sink.handle(
+            fakes.ended_playback(
+                moment(210), RecordEnded(release=snapshot().release, side="A")
+            )
+        )
+
+    assert [line["kind"] for line in lines(tmp_path)] == ["playback"]
 
 
 async def test_a_side_nothing_identified_is_still_recorded(tmp_path: Path) -> None:

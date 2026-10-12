@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from now_spinning.collection.geocode import Geocoder
 from now_spinning.collection.places import Place, PlaceCache
 from now_spinning.collection.release import Company
 from now_spinning.collection.source import ContactSource
-from now_spinning.history import History
+from now_spinning.history import History, ToldFacts
 from now_spinning.journal.reader import of_kind
 from now_spinning.notify.fact_finder import CollectionFactFinder, PlaceLocator
 from tests.facts.releases import release
@@ -52,6 +53,55 @@ async def test_the_journal_says_what_the_fact_that_was_told_beat(
         set(shape) == {"shape", "group"} and shape["shape"] != told_entry["shape"]
         for shape in told_entry["passed_over"]
     )
+
+
+async def test_a_ranking_cancelled_before_it_answers_journals_nothing(
+    journal_file: Path,
+) -> None:
+    fact_finder = CollectionFactFinder(InMemoryCollection([HERE, OTHER]))
+    told_facts = GatedToldFacts()
+    threads_before = threading.active_count()
+    finding = asyncio.create_task(
+        fact_finder.find(
+            HERE.discogs_id,
+            "A",
+            AT,
+            history=History(told_facts=told_facts),
+            side_started_at=AT,
+        )
+    )
+    while not told_facts.reached.is_set():
+        await asyncio.sleep(0.001)
+
+    finding.cancel()
+    await asyncio.gather(finding, return_exceptions=True)
+    told_facts.let.set()
+    await _threads_back_to(threads_before)
+
+    journal.close()
+    assert of_kind(journal_file, "facts.told") == []
+
+
+class GatedToldFacts(ToldFacts):
+    """Holds the ranking's thread at its first look until ``let`` is set."""
+
+    def __init__(self) -> None:
+        super().__init__({}, {})
+        self.reached = threading.Event()
+        self.let = threading.Event()
+
+    def shape_told(self, release_id: int, shape: str) -> datetime | None:
+        self.reached.set()
+        self.let.wait(timeout=5)
+        return None
+
+
+async def _threads_back_to(count: int) -> None:
+    for _ in range(500):
+        if threading.active_count() <= count:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("the ranking thread never finished")
 
 
 async def test_a_record_the_collection_no_longer_holds_is_answered_with_nothing() -> (

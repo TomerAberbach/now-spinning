@@ -11,6 +11,7 @@ from ..playback import (
     PlaybackEnded,
     PlaybackStarted,
     RecordEnded,
+    ReleaseInfo,
     SideEnded,
     TrackEnded,
     TrackIdentified,
@@ -113,9 +114,9 @@ class PlaybackReporter:
         if closed is None:
             ending = Lifted()
         elif record_ended:
-            ending = RecordEnded(closed.release_id, closed.side, settled=closed.settled)
+            ending = RecordEnded(closed.release, closed.side, settled=closed.settled)
         else:
-            ending = SideEnded(closed.release_id, closed.side, settled=closed.settled)
+            ending = SideEnded(closed.release, closed.side, settled=closed.settled)
         await self._event_outlet.dispatch(
             PlaybackEnded(occurred_at=occurred_at, ending=ending, started_at=started_at)
         )
@@ -138,9 +139,7 @@ class PlaybackReporter:
         snapshot = self._playhead.current_snapshot(now=now)
         if snapshot is None:
             return
-        self._told = _Told(
-            snapshot.release.discogs_id, snapshot.track.side, snapshot.settled
-        )
+        self._told = _Told(snapshot.release, snapshot.track.side, snapshot.settled)
         await self._event_outlet.dispatch(
             TrackIdentified(
                 occurred_at=occurred_at, now_playing=snapshot, corrects=corrects
@@ -150,6 +149,6 @@ class PlaybackReporter:
 
 @dataclass(frozen=True)
 class _Told:
-    release_id: int
+    release: ReleaseInfo
     side: str
     settled: bool

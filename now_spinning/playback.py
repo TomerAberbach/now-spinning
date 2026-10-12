@@ -101,7 +101,7 @@ class TrackEnded(PlaybackEvent):
 
 @dataclass(frozen=True)
 class SideEnded:
-    release_id: int
+    release: ReleaseInfo
     side: str
     fact: Fact | None = None
     settled: bool = True
@@ -111,7 +111,7 @@ class SideEnded:
 
 @dataclass(frozen=True)
 class RecordEnded:
-    release_id: int
+    release: ReleaseInfo
     side: str
     fact: Fact | None = None
     suggestion: SuggestedRelease | None = None

@@ -95,7 +95,8 @@ nothing on the record was identified, the case a `listen` cannot cover.
 ### `suggestion`
 
 What was suggested to play next when a record ended, beside the record it
-followed. `after` is null for a record the collection no longer holds.
+followed. `after` may be null, because earlier versions wrote null where the
+collection no longer held the record that ended.
 
 ```json
 {
@@ -204,10 +205,9 @@ end up anywhere in the file. Skip it, and everything around it is intact.
   append and the line replacement (`files.py`), and the reader that counts plays
   from heard tracks (`reader.py`, `playback.SAME_PLAY`, `HEARD_SHARE`,
   `HEARD_AFTER_AT_MOST`, `HEARD_SHORTEST`).
-- `now_spinning/notify/history.py`: the sink, and the bookkeeping that turns
-  events into lines (`HistoryLedger`).
-- `now_spinning/notify/recommender.py` and `notify/fact_finder.py` write the
-  `suggestion` and `fact` lines.
+- `now_spinning/notify/history.py`: the sink, the only writer of the history
+  directory, and the bookkeeping that turns events into lines (`HistoryLedger`),
+  the `suggestion` and `fact` lines among them.
 - Config: `HistoryConfig` in `now_spinning/config.py`, `[history]` in
   `now_spinning/templates/config.toml`.
 - Journal entry kinds: `history.listen_recorded`, `history.listen_corrected`,

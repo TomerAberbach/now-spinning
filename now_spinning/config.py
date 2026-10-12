@@ -228,9 +228,11 @@ class Config(_Strict):
     machine it was built on."""
 
     @model_validator(mode="after")
-    def suggesting_needs_a_history(self) -> Config:
+    def ranking_needs_a_history(self) -> Config:
         if self.recommend.enabled and not self.history.enabled:
             raise ValueError("[recommend] needs [history] enabled")
+        if self.facts.enabled and not self.history.enabled:
+            raise ValueError("[facts] needs [history] enabled")
         return self
 
     def snapshot(self) -> dict[str, Any]:

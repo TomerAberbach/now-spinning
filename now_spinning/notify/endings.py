@@ -4,7 +4,6 @@ import asyncio
 from collections.abc import Coroutine
 from dataclasses import replace
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from .. import journal, thread
@@ -17,22 +16,19 @@ from .sinks import Enricher
 
 
 class EndingEnricher(Enricher):
-    """``history_dir`` is where the listening history is, read once per
-    ending and handed to the finder and the recommender, or None where there
-    is none."""
+    """Reads the listening history once per ending and hands it to the finder
+    and the recommender."""
 
     def __init__(
         self,
+        history_reader: HistoryReader,
         *,
         fact_finder: FactFinder | None = None,
         recommender: Recommender | None = None,
-        history_dir: Path | None = None,
     ):
+        self._history_reader = history_reader
         self._fact_finder = fact_finder
         self._recommender = recommender
-        self._history_reader = (
-            None if history_dir is None else HistoryReader(history_dir)
-        )
 
     def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded] | None:
         # An ending whose record is in doubt names the likeliest of two
@@ -61,7 +57,7 @@ class EndingEnricher(Enricher):
         history = await self._history()
         fact, suggestion = await asyncio.gather(
             self._fact(event, ending, history),
-            self._suggestion(ending.release_id, event.occurred_at, history),
+            self._suggestion(ending.release.discogs_id, event.occurred_at, history),
         )
         return replace(event, ending=replace(ending, fact=fact, suggestion=suggestion))
 
@@ -69,8 +65,6 @@ class EndingEnricher(Enricher):
         """Raises where the history cannot be read, and the ending goes out
         as it is. Ranked against an empty one, a suggestion would ignore the
         repeat interval and a fact would miss the plays the history holds."""
-        if self._history_reader is None:
-            return History()
         return await thread.to_thread(self._history_reader.read)
 
     async def _fact(
@@ -80,7 +74,7 @@ class EndingEnricher(Enricher):
             return None
         try:
             return await self._fact_finder.find(
-                ending.release_id,
+                ending.release.discogs_id,
                 ending.side,
                 event.occurred_at,
                 history=history,

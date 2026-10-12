@@ -102,11 +102,16 @@ def _unidentified() -> PlaybackEvent:
     return TrackStarted(occurred_at=datetime.now(UTC))
 
 
+PLAYED = ReleaseInfo(
+    discogs_id=1, artist="Miles Davis", title="Kind of Blue", cover_image=None
+)
+
+
 def _suggestion(artist: str, title: str, fact: str | None = None) -> PlaybackEnded:
     return fakes.ended_playback(
         datetime.now(UTC),
         RecordEnded(
-            release_id=1,
+            release=PLAYED,
             side="B",
             suggestion=SuggestedRelease(
                 release=ReleaseInfo(
@@ -125,7 +130,7 @@ def _fact(text: str) -> PlaybackEnded:
     return fakes.ended_playback(
         datetime.now(UTC),
         SideEnded(
-            release_id=1, side="A", fact=Fact(text=text, shape="shape", group="group")
+            release=PLAYED, side="A", fact=Fact(text=text, shape="shape", group="group")
         ),
     )
 

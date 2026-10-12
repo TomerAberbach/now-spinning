@@ -147,7 +147,8 @@ min_repeat_interval_days = 14
 # When a side ends, say one thing about the record that a sleeve and twenty
 # minutes of listening could not have told you: where a track turns up again,
 # how the side ahead compares, where the record stands in the collection. It
-# ranks against the collection, so it needs one. See docs/facts.md.
+# ranks against the collection and the history, so it needs `[history]
+# enabled`. See docs/facts.md.
 enabled = true
 # Where the turntable is, which is what "12 miles from here" is measured to.
 # Leave both out and a fact names the pressing plant without the distance;

@@ -1,10 +1,8 @@
-import json
 import time
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -12,13 +10,14 @@ from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import RecommendConfig
 from now_spinning.history import read
+from now_spinning.history.lines import write_suggestion
 from now_spinning.journal.reader import of_kind
 from now_spinning.notify.recommender import HistoryRecommender
 from now_spinning.playback import ReleaseInfo, SuggestedRelease
 
 
 async def test_a_finished_record_is_answered_with_one_like_it(tmp_path: Path) -> None:
-    recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ, ROCK)
+    recommender = a_recommender(JAZZ, MORE_JAZZ, ROCK)
 
     suggested_release = await recommender.suggest(
         JAZZ.discogs_id, AT, history=read(tmp_path)
@@ -36,7 +35,7 @@ async def test_a_finished_record_is_answered_with_one_like_it(tmp_path: Path) ->
 
 
 async def test_the_record_that_just_played_is_not_the_answer(tmp_path: Path) -> None:
-    recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
+    recommender = a_recommender(JAZZ, MORE_JAZZ)
 
     suggested_release = await recommender.suggest(
         JAZZ.discogs_id, AT, history=read(tmp_path)
@@ -47,18 +46,17 @@ async def test_the_record_that_just_played_is_not_the_answer(tmp_path: Path) -> 
 
 
 async def test_a_collection_of_one_record_has_nothing_to_say(tmp_path: Path) -> None:
-    recommender = a_recommender(tmp_path, JAZZ)
+    recommender = a_recommender(JAZZ)
 
     assert (
         await recommender.suggest(JAZZ.discogs_id, AT, history=read(tmp_path)) is None
     )
-    assert suggestions(tmp_path) == []
 
 
 async def test_a_record_the_collection_no_longer_holds_is_answered_by_the_history_alone(
     tmp_path: Path,
 ) -> None:
-    recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
+    recommender = a_recommender(JAZZ, MORE_JAZZ)
 
     suggested_release = await recommender.suggest(
         ROCK.discogs_id, AT, history=read(tmp_path)
@@ -66,44 +64,25 @@ async def test_a_record_the_collection_no_longer_holds_is_answered_by_the_histor
 
     assert suggested_release is not None
     assert suggested_release.shared == ()
-    assert suggestions(tmp_path)[0]["after"] is None
-
-
-async def test_what_was_suggested_is_written_down_beside_what_was_played(
-    tmp_path: Path,
-) -> None:
-    recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ)
-
-    await recommender.suggest(JAZZ.discogs_id, AT, history=read(tmp_path))
-
-    (suggestion,) = suggestions(tmp_path)
-    assert suggestion["started_at"] == "2026-08-08T21:30:00Z"
-    assert suggestion["release"]["artist"] == "Chet Baker"
-    assert suggestion["after"]["title"] == "Kind Of Blue"
-
-
-def suggestions(tmp_path: Path) -> list[dict[str, Any]]:
-    return [
-        line
-        for path in sorted(tmp_path.glob("*.jsonl"))
-        for line in map(json.loads, path.read_text(encoding="utf-8").splitlines())
-        if line["kind"] == "suggestion"
-    ]
 
 
 async def test_a_record_suggested_and_declined_is_not_suggested_again(
     tmp_path: Path,
 ) -> None:
-    recommender = a_recommender(tmp_path, JAZZ, MORE_JAZZ, ROCK)
+    recommender = a_recommender(JAZZ, MORE_JAZZ, ROCK)
 
     first_suggested_release = await recommender.suggest(
         JAZZ.discogs_id, AT, history=read(tmp_path)
+    )
+    assert first_suggested_release is not None
+    write_suggestion(
+        tmp_path, first_suggested_release.release, after_release=JAZZ.info(), at=AT
     )
     second_suggested_release = await recommender.suggest(
         JAZZ.discogs_id, AT, history=read(tmp_path)
     )
 
-    assert first_suggested_release is not None and second_suggested_release is not None
+    assert second_suggested_release is not None
     assert first_suggested_release.release.discogs_id == MORE_JAZZ.discogs_id
     assert second_suggested_release.release.discogs_id == ROCK.discogs_id
 
@@ -112,7 +91,7 @@ async def test_the_journal_names_the_day_last_played_on_the_listeners_clock(
     tmp_path: Path, journal_file: Path, los_angeles: None
 ) -> None:
     came_home_late = replace(MORE_JAZZ, date_added="2026-08-08T03:00:00Z")
-    recommender = a_recommender(tmp_path, JAZZ, came_home_late)
+    recommender = a_recommender(JAZZ, came_home_late)
 
     await recommender.suggest(JAZZ.discogs_id, AT, history=read(tmp_path))
 
@@ -129,11 +108,9 @@ def los_angeles(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     time.tzset()
 
 
-def a_recommender(tmp_path: Path, *releases: Release) -> HistoryRecommender:
+def a_recommender(*releases: Release) -> HistoryRecommender:
     return HistoryRecommender(
-        RecommendConfig(enabled=True),
-        InMemoryCollection(list(releases)),
-        history_dir=tmp_path,
+        RecommendConfig(enabled=True), InMemoryCollection(list(releases))
     )
 
 

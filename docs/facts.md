@@ -7,9 +7,9 @@ is shown receives it: the [e-ink panel](eink.md) shows it under the last track,
 and the [webhook](webhook.md) includes it. A side ends as
 [the playhead](playhead.md) determines.
 
-Turn it on with `[facts] enabled`. Facts rank the record against the collection,
-so a collection is required. The shapes that read the
-[listening history](history.md) need `[history] enabled` as well.
+Turn it on with `[facts] enabled`. Facts rank the record against the collection
+and the [listening history](history.md), so `[history] enabled` is required. A
+config with facts and no history is refused at startup.
 
 ## When a fact is told
 
@@ -189,9 +189,8 @@ Every shape is asked, and the ones that apply are ranked. The first wins.
    half the collection reads as filler, and one true of two records reads as a
    discovery.
 
-The first two steps read what was told before, so a fact leaves a `fact` line in
-the history beside the listens. An install without the history ranks on rarity
-alone and repeats itself.
+The first two steps read what was told before, so the history keeps a `fact`
+line beside the listens for every fact a side ending went out with.
 
 ## Distances
 
@@ -251,16 +250,20 @@ another collection cache, or another history directory.
   than built and filtered, and its sentence must fit two wrapped lines on the
   panel with at most one number in it.
 - `now_spinning/notify/fact_finder.py`: `CollectionFactFinder` builds the
-  context from the collection and the history and runs the ranking on a thread.
-  `PlaceLocator` looks companies up and keeps `PlaceCache`.
+  context from the collection and the history, runs the ranking on a thread, and
+  journals what it chose once the thread returns. `PlaceLocator` looks companies
+  up and keeps `PlaceCache`.
 - `now_spinning/notify/endings.py`: `EndingEnricher` attaches the fact to a
   settled `SideEnded` or `RecordEnded`, and swallows a finder that raised.
 - `now_spinning/collection/places.py` and `geocode.py`: `Place`, `Geography`,
   the haversine distance, the place cache (`places.json` in the cache directory)
   and `NominatimGeocoder`.
+- `now_spinning/notify/history.py`: `HistorySink` writes the `fact` line from
+  the ending it receives.
 - `now_spinning/history/lines.py` and `reader.py`: the `fact` history line and
   `ToldFacts`, what the ranking reads back.
-- `now_spinning/config.py`: `FactsConfig`.
+- `now_spinning/config.py`: `FactsConfig`, and the validator that refuses
+  `[facts]` without `[history]`.
 - Journal entry kinds: `facts.told`, `facts.nothing`, `facts.place_unresolved`,
   `facts.place_lookup_failed`, and `work.timed_out` with `work` set to `places`.
 - Tests: `tests/facts/`, `tests/notify/test_fact_finder.py`.

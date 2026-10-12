@@ -10,6 +10,7 @@ from ..collection.geocode import NominatimGeocoder
 from ..collection.places import Place, PlaceCache, place_cache_path
 from ..collection.source import ContactSource
 from ..config import Config
+from ..history import HistoryReader
 from .endings import EndingEnricher
 from .fact_finder import CollectionFactFinder, FactFinder, PlaceLocator
 from .history import HistorySink
@@ -22,12 +23,7 @@ def build_dispatcher(
     config: Config, collection: Collection, contact_source: ContactSource
 ) -> EventDispatcher:
     return EventDispatcher(
-        _sinks(config),
-        enricher=EndingEnricher(
-            fact_finder=_fact_finder(config, collection, contact_source),
-            recommender=_recommender(config, collection),
-            history_dir=config.history.dir if config.history.enabled else None,
-        ),
+        _sinks(config), enricher=_enricher(config, collection, contact_source)
     )
 
 
@@ -42,6 +38,19 @@ def _sinks(config: Config) -> list[EventSink]:
 
         sinks.append(EinkSink(config.eink))
     return sinks
+
+
+def _enricher(
+    config: Config, collection: Collection, contact_source: ContactSource
+) -> EndingEnricher | None:
+    # Config refuses facts or recommend without the history, which both rank on.
+    if not (config.facts.enabled or config.recommend.enabled):
+        return None
+    return EndingEnricher(
+        HistoryReader(config.history.dir),
+        fact_finder=_fact_finder(config, collection, contact_source),
+        recommender=_recommender(config, collection),
+    )
 
 
 def _fact_finder(
@@ -60,18 +69,10 @@ def _fact_finder(
             geocoder=NominatimGeocoder(),
         )
     )
-    return CollectionFactFinder(
-        collection,
-        locator=locator,
-        history_dir=config.history.dir if config.history.enabled else None,
-    )
+    return CollectionFactFinder(collection, locator=locator)
 
 
 def _recommender(config: Config, collection: Collection) -> Recommender | None:
     if not config.recommend.enabled:
         return None
-    # The history is on wherever recommending is: Config refuses the other
-    # combination, so the recommender reads and writes it unconditionally.
-    return HistoryRecommender(
-        config.recommend, collection, history_dir=config.history.dir
-    )
+    return HistoryRecommender(config.recommend, collection)

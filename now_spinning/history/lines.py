@@ -96,7 +96,7 @@ def write_suggestion(
     directory: Path,
     suggested_release: ReleaseInfo,
     *,
-    after_release: ReleaseInfo | None,
+    after_release: ReleaseInfo,
     at: datetime,
 ) -> Path:
     return append(
@@ -106,7 +106,7 @@ def write_suggestion(
             "kind": SUGGESTION,
             "started_at": stamp(at),
             "release": _release(suggested_release),
-            "after": None if after_release is None else _release(after_release),
+            "after": _release(after_release),
         },
         at=at,
     )

@@ -126,7 +126,12 @@ async def test_the_journal_says_what_a_playback_ending_carried(
         fakes.ended_playback(
             at,
             RecordEnded(
-                release_id=1,
+                release=ReleaseInfo(
+                    discogs_id=1,
+                    artist="Miles Davis",
+                    title="Kind of Blue",
+                    cover_image=None,
+                ),
                 side="B",
                 suggestion=SuggestedRelease(
                     release=ReleaseInfo(

@@ -7,6 +7,7 @@ from now_spinning.config import (
     AudioConfig,
     Config,
     DiscogsConfig,
+    FactsConfig,
     HistoryConfig,
     IdentifyConfig,
     RecommendConfig,
@@ -45,6 +46,11 @@ def test_suggesting_what_to_play_next_needs_a_history_to_rank_on() -> None:
             recommend=RecommendConfig(enabled=True),
             history=HistoryConfig(enabled=False),
         )
+
+
+def test_telling_facts_needs_a_history_to_rank_on() -> None:
+    with pytest.raises(ValidationError):
+        Config(facts=FactsConfig(enabled=True), history=HistoryConfig(enabled=False))
 
 
 def test_a_history_without_suggestions_is_an_ordinary_config() -> None:

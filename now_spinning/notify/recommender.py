@@ -2,14 +2,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
-from pathlib import Path
 
 from .. import journal, recommend, thread
 from ..collection.collection import Collection
 from ..collection.release import Release, by_id
 from ..config import RecommendConfig
 from ..history import History
-from ..history.lines import write_suggestion
 from ..journal import entries
 from ..playback import SuggestedRelease
 from ..recommend import LastPlayed, Seen, Undated, Unseen
@@ -26,23 +24,16 @@ class Recommender(ABC):
 
 
 class HistoryRecommender(Recommender):
-    def __init__(
-        self,
-        config: RecommendConfig,
-        collection: Collection,
-        *,
-        history_dir: Path,
-    ):
+    def __init__(self, config: RecommendConfig, collection: Collection):
         self._config = config
         self._collection = collection
-        self._dir = history_dir
 
     async def suggest(
         self, after_release_id: int, at: datetime, *, history: History
     ) -> SuggestedRelease | None:
         just_played_release = by_id(self._collection.releases, after_release_id)
         suggestion = await thread.to_thread(
-            self._rank_and_record, just_played_release, at, history
+            self._rank, just_played_release, at, history
         )
         if suggestion is None:
             journal.write(entries.RecommendNothing())
@@ -66,7 +57,7 @@ class HistoryRecommender(Recommender):
             shared=suggestion.shared,
         )
 
-    def _rank_and_record(
+    def _rank(
         self, just_played_release: Release | None, at: datetime, history: History
     ) -> recommend.Suggestion | None:
         # The listener's clock. The day seeds the shuffle, so an evening of
@@ -83,18 +74,7 @@ class HistoryRecommender(Recommender):
             now=local_at,
             repeat_after=timedelta(days=self._config.min_repeat_interval_days),
         )
-        if not suggestions:
-            return None
-        suggestion = suggestions[0]
-        write_suggestion(
-            self._dir,
-            suggestion.release.info(),
-            after_release=None
-            if just_played_release is None
-            else just_played_release.info(),
-            at=at,
-        )
-        return suggestion
+        return suggestions[0] if suggestions else None
 
 
 def _last_played(last_played: LastPlayed) -> tuple[str | None, bool]:
