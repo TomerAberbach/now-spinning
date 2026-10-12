@@ -119,7 +119,7 @@ Arguments: $ARGUMENTS
 - Two clips cover the same span when their requests' `clip_start_t` and
   `clip_end_t` agree within half a second after conversion. They can't agree
   exactly: `wav.first_block` is stamped as the first block reaches the disk, a
-  block or more after it was captured
+  block or more after the device delivered it
 
 # What the comparison decides
 

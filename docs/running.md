@@ -61,6 +61,7 @@ webhook enabled without a URL it refuses to start rather than misbehaving.
 ```
 now-spinning [-c PATH] [-v] [--replay PATH [--loop]]
 now-spinning [-c PATH] record SECONDS
+now-spinning [-c PATH] snapshot [JOURNAL]
 now-spinning [-c PATH] init
 now-spinning [-c PATH] service-unit
 now-spinning [-c PATH] [-v] durations-report
@@ -69,16 +70,17 @@ now-spinning [-c PATH] [-v] durations-report
 The default mode is a run: a process over a live or replayed audio source. The
 subcommands do one thing and exit.
 
-| Flag or command       | What it does                                                                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-c`, `--config PATH` | The config file. Defaults to `config.toml` in the working directory                                                                                           |
-| `-v`, `--verbose`     | Show debug-level journal entries on the terminal, including the level trace. The files are unaffected                                                         |
-| `--replay PATH`       | Replay a recorded [WAV](https://en.wikipedia.org/wiki/WAV) through the full pipeline instead of reading the audio device                                      |
-| `--loop`              | Repeat the replayed WAV. Only with `--replay`                                                                                                                 |
-| `record SECONDS`      | Ask the running process to record its audio to a 16-bit WAV beside its journal, wait until it is saved, then print its path. See [debugging.md](debugging.md) |
-| `init`                | Write a starting `config.toml` and `.env` beside it, then print the command that runs the install                                                             |
-| `service-unit`        | Print a [systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install, filled in from where it is run. Fails when the config is missing               |
-| `durations-report`    | Print the observed track durations that are missing from or contradict Discogs. See [durations.md](durations.md)                                              |
+| Flag or command       | What it does                                                                                                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c`, `--config PATH` | The config file. Defaults to `config.toml` in the working directory                                                                                                                |
+| `-v`, `--verbose`     | Show debug-level journal entries on the terminal, including the level trace. The files are unaffected                                                                              |
+| `--replay PATH`       | Replay a recorded [WAV](https://en.wikipedia.org/wiki/WAV) through the full pipeline instead of reading the audio device                                                           |
+| `--loop`              | Repeat the replayed WAV. Only with `--replay`                                                                                                                                      |
+| `record SECONDS`      | Ask the running process to record its audio to a 16-bit WAV beside its journal, wait until it is saved, then print its path. See [debugging.md](debugging.md)                      |
+| `snapshot [JOURNAL]`  | Print the running process's open journal, with the entries it holds until what is playing is settled. With `JOURNAL`, print nothing and fail unless the open journal has that name |
+| `init`                | Write a starting `config.toml` and `.env` beside it, then print the command that runs the install                                                                                  |
+| `service-unit`        | Print a [systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install, filled in from where it is run. Fails when the config is missing                                    |
+| `durations-report`    | Print the observed track durations that are missing from or contradict Discogs. See [durations.md](durations.md)                                                                   |
 
 `-c` and `-v` may come before or after a subcommand. Only a run and
 `durations-report` take `-v`, and a run flag given with a subcommand is an
@@ -93,11 +95,13 @@ run's.
 ## What a run does
 
 1. Loads the config and opens the journal, when `[journal] enabled` is on.
-2. Fetches the collection. On a cold cache this pages the whole Discogs
+2. Builds the identifier, before the fetch, so missing secrets fail the start in
+   seconds.
+3. Fetches the collection. On a cold cache this pages the whole Discogs
    collection, a request per release, and can take minutes.
-3. Builds the identifier, the event sinks (the webhook, the panel and the
-   history) and the audio source.
-4. Reports readiness and runs the loop: one block of audio every
+4. Builds the event sinks (the webhook, the panel and the history) and the audio
+   source.
+5. Reports readiness and runs the loop: one block of audio every
    `[audio] block_ms`, measured, classified, and passed up through the
    turntable, which reads the audio as states such as idle and playing, to the
    album session, which tracks the record and track playing.
@@ -153,8 +157,8 @@ output with `journalctl -u now-spinning -f`. Every line it shows is a
 - `now_spinning/__main__.py`: the entry point, the signal handlers, and the
   order things are built and torn down in
 - `now_spinning/args.py`: the command line
-- `now_spinning/control.py`: the socket `record` reaches the running process
-  through
+- `now_spinning/control.py`: the socket `record` and `snapshot` reach the
+  running process through
 - `now_spinning/config.py`: the sections, their defaults and validators, and the
   rooting of relative paths at the config directory
 - `now_spinning/install.py`: `init` and `service-unit`

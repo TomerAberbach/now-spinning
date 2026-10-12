@@ -209,7 +209,8 @@ produces no reading and you suspect the tracklist rather than the identifier.
 - `now_spinning/collection/live.py`, `LiveCollection`: the fetch schedule, the
   additions requests, the overlays, and the collection cache write. The
   observed-duration overlay is inside matching because tie-breaking ranks on
-  duration, and it is rebuilt only when a fetch replaces the list.
+  duration, and it is rebuilt only when a fetch replaces the list or a learning
+  pass learns something.
 - `now_spinning/collection/source.py`: the `ReleaseSource`, `ContactSource` and
   `WorkSource` interfaces, and `AsPublished`, the type of a fetched or cached
   list.

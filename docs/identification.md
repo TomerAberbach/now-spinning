@@ -238,6 +238,5 @@ tracks keeps it.
   `identify.refused`, `collection.awaiting_new`, `work.stale`, `work.timed_out`,
   `work.failed`
 - Tests: `tests/analyze/test_identify_scheduler.py`,
-  `tests/analyze/test_identify_scheduler_refused.py`,
   `tests/analyze/test_acceptance.py`, `tests/analyze/test_resolve.py`,
   `tests/analyze/test_album_session.py`, `tests/identify/`

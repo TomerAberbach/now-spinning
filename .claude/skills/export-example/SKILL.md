@@ -57,15 +57,15 @@ With no name, `export_example.py` slugifies the release's title.
 4. Export it: `uv run python scripts/export_example.py <copy.jsonl> [name]`.
    This writes `examples/<name>/data.jsonl` and `examples/<name>/expected.json`.
    Export a full playthrough of one record alone. The script refuses a journal
-   holding two releases or holding no level trace. A side broken off partway
-   makes an example asserting that a fragment is the whole record
+   holding two records, nothing identified, or no level trace. A side broken
+   off partway makes an example asserting that a fragment is the whole record
 5. Review every start the export marked `REVIEW` and every track it reported as
-   `NOT PLACED`, as in "Reviewing the ground truth". Correct them and re-run
+   `NOT PLACED`, as in "Reviewing the truth". Correct them and re-run
    step 4, because `expected.json` comes from the starts as they stood
 6. Read `expected.json` against the audit. Anything the audit called wrong is
    now an assertion in the file. Say so, and either propose the fix or record in
    the report why the example is being committed with the wrong behaviour in it
-7. Generate the display goldens, which a new example has none of:
+7. Generate the e-ink goldens, which a new example has none of:
    `UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py`.
    Then look at the PNGs it wrote under `examples/<name>/eink/`. They are
    committed as correct, so a screen that looks wrong is a finding
@@ -74,7 +74,7 @@ With no name, `export_example.py` slugifies the release's title.
 9. Report what the example asserts, which starts you reviewed and corrected,
    and anything still outstanding for the user to decide
 
-# Reviewing the ground truth
+# Reviewing the truth
 
 `export_example.py` prints each track start with the anchor it derived. It marks
 `REVIEW` on `mismatch`, `boundary` and `extrapolated`, the anchors that guess at
@@ -108,7 +108,7 @@ is the reference.
 they are fixed in opposite places:
 
 - The export is wrong: a track start is misplaced, so the replay diverges from
-  what the session did. Fix the ground truth and re-export
+  what the session did. Fix the truth and re-export
 - The pipeline is wrong, or has changed: the replay is faithful and the events
   differ anyway. This is what an example reports on any other change, and the
   fix belongs in `now_spinning/`, proposed and not applied

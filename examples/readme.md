@@ -78,7 +78,7 @@ Both are written on first run and compared after that. Regenerate them, and
 prune the ones no longer rendered, with:
 
 ```bash
-UPDATE_SNAPSHOTS=1 uv run pytest tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py
+UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py
 ```
 
 Review the diff before committing — it's the only place a layout change is
@@ -86,10 +86,10 @@ visible.
 
 ## Adding an example
 
-1. Play the record. Every process journals itself, so there is nothing to
-   enable; the journal is written to `journals/`. A session you only have audio
-   for still works: `now-spinning -c config.toml --replay side-a.wav` replays it
-   and writes a journal like any other process.
+1. Play the record with `[journal] enabled` on. The journal is written to
+   `journals/`. A session you only have audio for still works:
+   `now-spinning -c config.toml --replay side-a.wav` replays it and writes a
+   journal like any other process.
 
 2. Copy the journal off the Pi and run:
 
@@ -105,7 +105,7 @@ visible.
 4. Review `expected.json` — it's what the test asserts, so make sure it matches
    what actually happened in the session.
 
-5. Run `uv run pytest tests/test_examples.py` and commit the directory.
+5. Run `scripts/test tests/test_examples.py` and commit the directory.
 
 After changing turntable, playhead or album session behavior on purpose, re-run
 the export against the same journal and review the `expected.json` diff; it

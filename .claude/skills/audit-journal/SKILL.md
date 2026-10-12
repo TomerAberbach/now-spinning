@@ -78,9 +78,9 @@ their names suggest:
 
 - `turntable.transitioned` contains a `rule` as well as the two states. Three rules
   find a gap and two end a side, so the states alone don't show which one fired
-- `identify.response` contains every candidate the identifier ranked, which
-  `scripts/journal` expands. That ranking is the identifier's, and the match may
-  be a candidate it ranked lower
+- `identify.response` contains every identification the identifier ranked,
+  which `scripts/journal` expands. That ranking is the identifier's, and the
+  reading accepted may come from an identification it ranked lower
 - every identify call ends in exactly one outcome entry, and that entry records
   why the answer stood or was rejected. `identify.unrecognized` and
   `identify.refused` are ends in themselves. An answer that named a record is
@@ -89,8 +89,8 @@ their names suggest:
   `identify.rejected_unreachable`. `identify.accepted` sets `low_confidence`
   where an answer below `min_confidence` was admitted on owning the record.
   `identify.gave_up` closes the track after its last attempt
-- `event.dispatched` is what the sinks were told, and what a display or a
-  webhook acted on. It can differ from what the machine concluded. The
+- `event.dispatched` is what the sinks were told, and what the panel or a
+  webhook acted on. It can differ from what the turntable concluded. The
   difference is a hold, or the reporter answering `side_ended` from where the
   playhead was as the track ended rather than from the state that followed
 
@@ -103,8 +103,8 @@ Each of these has happened. Check the session against all of them, and say in
 the report which you checked and found correct.
 
 **A wrong track or a wrong record.** Compare what was accepted against what
-played. Read the `identify.response` candidates: the collection may have matched
-a candidate the identifier ranked below its first, or matched a title the
+played. Read the identifications in `identify.response`: the collection may have
+matched one the identifier ranked below its first, or matched a title the
 identification never contained, once a trailing qualifier was dropped and "Song
 (Intro)" matched "Song". A confident answer for a record that is not in the
 collection can still match a title that is.
@@ -135,7 +135,7 @@ in a side are normal. An overrun on most of a side's tracks is a finding about
 gap detection on that pressing.
 
 **Wasted identify calls.** Count `identify.request` against `identify.accepted`.
-Look for calls on a track already identified, retries after the answer was
+Look for calls on a track already identified, attempts after the answer was
 already right, and calls spent while the answer could not have been used.
 
 **Durations lost.** A `duration.discarded` records why one was discarded. A

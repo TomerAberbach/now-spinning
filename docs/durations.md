@@ -90,15 +90,15 @@ position. The cache keeps the last nine observations per track, and the duration
 used is their median, so observations of a pressing since replaced, or a Discogs
 entry since corrected, are outvoted by newer ones.
 
-The cache overlays the tracklist when the collection is loaded and again when a
-fetch replaces it, never mid-side. An observed duration fills a track that
-Discogs lists no duration for. Once the track has three observations, so one bad
-span cannot carry the median, their median replaces a published duration it
-differs from by more than 5%, because the observations measured this pressing.
-Within 5% the published figure stands, since a span is measured from a play
-offset and a detected gap that are each a second or two off. A disagreement
-shows up in the report either way, until Discogs is corrected. The cache is
-written crash-safely, like every cache.
+The cache overlays the tracklist when the collection is loaded, and again when a
+fetch replaces it or a learning pass learns something, never on an observation.
+An observed duration fills a track that Discogs lists no duration for. Once the
+track has three observations, so one bad span cannot carry the median, their
+median replaces a published duration it differs from by more than 5%, because
+the observations measured this pressing. Within 5% the published figure stands,
+since a span is measured from a play offset and a detected gap that are each a
+second or two off. A disagreement shows up in the report either way, until
+Discogs is corrected. The cache is written crash-safely, like every cache.
 
 ## Learned durations
 
@@ -163,7 +163,8 @@ report.
   median, the overlay, and `build_report` and `format_report`. The report reads
   the collection cache, fetching first when it is older than the TTL.
 - `now_spinning/collection/live.py`: the observation is written on a thread, and
-  the overlay is rebuilt only when a fetch replaces the list.
+  the overlay is rebuilt only when a fetch replaces the list or a learning pass
+  learns something.
 - `now_spinning/collection/works.py`, `lengths_of`: learning lengths from a
   pressing filed on MusicBrainz, at most `_MAX_PRESSINGS_FETCHED` per album per
   pass. `Track.duration_learned` marks a learned duration.

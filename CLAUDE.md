@@ -12,16 +12,16 @@ now-spinning
 │   ├── __main__.py           # CLI entry: load config, build each package, signals, exit order
 │   ├── args.py               # The command line alone, separate so parsing is testable
 │   ├── process.py            # The loop and composition root: build_signal, build_turntable,
-│   │                         # build_album_session (returns an AnalysisStack of every piece)
+│   │                         # build_album_session
 │   ├── clock.py              # utc_now: the wall clock, read here alone
 │   ├── thread.py             # to_thread: blocking work on daemon threads; on_the_calling_thread
-│   │                         # is the one override, for a replay
+│   │                         # is the one override, for an example replay
 │   ├── config.py             # pydantic-settings over config.toml + the .env beside it
 │   ├── install.py            # `init` and the systemd unit, from templates/
 │   ├── service.py            # sd_notify readiness, watchdog, start-deadline extension
 │   ├── files.py              # write_json/read_json/CacheFile: the crash-safe JSON write
 │   ├── http.py               # open_client: the one HTTP client every service is reached through
-│   ├── control.py            # The Unix socket a running process takes `record` on
+│   ├── control.py            # The Unix socket a running process takes `record` and `snapshot` on
 │   ├── generation.py         # SessionGeneration: what the session believes is playing, as a number
 │   ├── offload.py            # Offloaded: one task stamped with the generation it left under
 │   ├── recommend.py          # What to put on next, ranked; pure, so scripts/recommend.py runs it
@@ -55,8 +55,9 @@ now-spinning
 │   │   └── acrcloud.py       # The one implementation; ACRCloud is named nowhere else
 │   │
 │   ├── collection/           # The releases the user owns, and everything asked of them
-│   │   ├── source.py         # Collection ABC, on its own so the import direction holds
-│   │   ├── collection.py     # InMemoryCollection
+│   │   ├── source.py         # The source ABCs and AsPublished, apart so discogs/ and
+│   │   │                     # musicbrainz/ import nothing of matching
+│   │   ├── collection.py     # Collection ABC and InMemoryCollection
 │   │   ├── live.py           # LiveCollection: the fetch layer, the overlay and the cache
 │   │   ├── matching.py       # Find: a query against the releases, readings likeliest first
 │   │   ├── release.py        # Release, Track and Company types
@@ -79,7 +80,8 @@ now-spinning
 │   │
 │   ├── example/              # The example format, the replay over one, and the truth export
 │   ├── facts/                # What a side can end with, ranked; pure, like recommend.py
-│   ├── history/              # The listening history: a line per listen, a file per month
+│   ├── history/              # The listening history: a line per listen, a file per month;
+│   │                         # lines.py writes and reads every line kind
 │   │
 │   └── notify/               # Where playback events go
 │       ├── sinks.py          # EventSink ABC + EventDispatcher
@@ -126,6 +128,7 @@ now-spinning
 │   ├── recommend.py          # What to put on next, offline
 │   ├── facts.py              # What each side would end with, and how often
 │   ├── credit_roles.py       # Copy Discogs's credits list into facts/roles.json
+│   ├── install_args.py       # The install arguments the offline scripts share
 │   ├── discogs               # What the API serves for a release
 │   ├── pi-env                # Where the Pi is
 │   ├── pi-setup              # Prepare a Pi
@@ -175,7 +178,7 @@ uv run now-spinning durations-report           # Observed vs Discogs durations
 
 # Read what happened
 scripts/journal [--list]                       # The newest journal on the Pi, as a timeline
-scripts/rematch.py <journal.jsonl>             # Re-run matching over its recorded answers
+uv run python scripts/rematch.py <journal.jsonl> # Re-run matching over its recorded answers
 scripts/discogs <release-id>                   # What the API serves for a release
 
 # Offline analyses
@@ -202,8 +205,8 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
   Reaching a private name says the interface is missing something
 - An example is a journal plus `truth.*` entries, and the replay ignores the
   config on its `process.started`, so a threshold change shows up as an
-  `expected.json` diff. Re-exporting never overwrites a reviewed start with a
-  derived one
+  `expected.json` diff. Re-exporting overwrites a reviewed start only with a
+  fingerprint's
 - Run the e-ink goldens through `scripts/test`, never bare `pytest`. Type is
   shaped, and shaping requires fribidi (`typeset.py` pins `RAQM`); without it
   the goldens error out. macOS strips `DYLD_*` from protected interpreters, so
@@ -232,12 +235,16 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
   A disabled feature is absent, never present and silent:
   `notify.build_dispatcher` builds no sink for a section that is off, so nothing
   downstream holds an `if disabled` branch. `templates/config.toml` is the
-  recommendation of what to turn on rather than a copy of the defaults
-- Leave `[journal] enabled` on for every process, and ask the running process
-  for a recording (`scripts/record-on-pi`) when the audio is needed. Audio is
-  needed only to change the layer below the journal. A recording is a journal
-  feature: it is named after the open journal, renamed and pruned with it, and
-  refused while no journal files are written
+  recommendation of what to turn on rather than a copy of the defaults.
+  `[journal] levels` is the exception: it defaults on, and turning it off drops
+  the level trace from the journal
+- The journal is optional, and `[journal] enabled` defaults off like every
+  feature. `templates/config.toml` turns it on because a recording and
+  `snapshot` need journal files. Ask the running process for a recording
+  (`scripts/record-on-pi`) when the audio is needed. Audio is needed only to
+  change the layer below the journal. A recording is a journal feature: it is
+  named after the open journal, renamed and pruned with it, and refused while no
+  journal files are written
 - A published release names no dependency by URL. PyPI rejects it, so the `eink`
   extra takes `waveshare-epaper`, pinned: diff its `epd13in3k.py` and
   `epdconfig.py` against Waveshare's repo before moving the pin. Its declared
@@ -270,14 +277,18 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
   quiet because files are off. Messages follow the shape in docs/journal.md, and
   `tests/journal/test_journal.py` checks it
 - Where the journal files divide arrives through `journal.*` (`playback_began`,
-  `identified`, `playback_ended`), the same ambient way as `journal.write`. Keep
-  `hold`/`commit`/`rotate`/`rename` off that surface: they are the mechanics
-  `segments.py` drives, and a caller reaching them places entries behind the
-  segmenter's back. Use `journal.write_once` for an entry written once per
-  journal, because only the journal knows when a file rotated
+  `identified`, `unidentified`, `playback_ended`), the same ambient way as
+  `journal.write`. Keep `hold`/`commit`/`rotate`/`rename` off that surface: they
+  are the mechanics `segments.py` drives, and a caller reaching them places
+  entries behind the segmenter's back. Use `journal.write_once` for an entry
+  written once per journal, because only the journal knows when a file rotated
 - A history line records what happened, never a verdict on it (see
   docs/history.md). A new field is additive and `v` moves only when an existing
   one changes meaning
+- Only `HistorySink` (`notify/history.py`) writes the history directory, on its
+  one worker. It writes the fact and suggestion lines from the enriched ending.
+  `FactFinder` and `Recommender` read the history they are handed and write
+  nothing
 
 ### Concurrency and time
 
@@ -285,15 +296,22 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
   `thread.to_thread`, never `asyncio.to_thread`. asyncio's executor joins its
   workers at interpreter exit, so a hung panel refresh or fsync would keep the
   service from restarting. `thread` runs each job on its own daemon thread and
-  leaves a hung one behind. Never patch `to_thread` per module: a replay
-  redirects every module through `thread.on_the_calling_thread()`, and one
-  module missed makes it silently stop reproducing
+  leaves a hung one behind. Never patch `to_thread` per module: an example
+  replay redirects every module through `thread.on_the_calling_thread()`, and
+  one module missed makes it silently stop reproducing
 - No layer reads the clock. `now` is always a parameter. The examples replay on
   a virtual clock injected at `Process.step`, so a `time.monotonic()` inside a
   layer produces plausible, wrong example output rather than failing. The wall
-  clock enters at `analyze/playback_reporter.py` alone, where sink vocabulary
-  begins, and `FactFinder` and `Recommender` take the instant rather than
-  reading one
+  clock enters the playback events at `analyze/playback_reporter.py` alone,
+  where sink vocabulary begins, and `FactFinder` and `Recommender` take the
+  instant rather than reading one. `HistorySink` reads the wall clock to stamp
+  the shutdown, which no event carries. Outside the layers, `LiveCollection`'s
+  fetch schedule reads `time.monotonic()`, and `Pacer`'s clock defaults to it.
+  An example replay builds neither
+- Facts and recommend read an instant's local time through a `zone`, by the
+  offset in force at that instant, where `None` means the system's rules. Never
+  capture one offset and apply it to every instant. Tests pass a `zone`, so none
+  depends on the system's
 - Offloaded work follows staleness rules, because the album session moves while
   it runs: the coroutine closes over copies, anything compared against previous
   state is read at apply, anything anchored in time uses `captured_at` rather
@@ -311,7 +329,8 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
 - An interface is an ABC, and an implementation says which one it implements. No
   `Protocol` unless the thing cannot be subclassed. Defaults live on the base.
   Where a base class would put the import in the wrong direction, it moves to
-  its own module (`collection/source.py`)
+  its own module: `collection/source.py` holds the source ABCs, so `discogs/`
+  and `musicbrainz/` implement them without importing matching
 - Every HTTP call is ours, over `httpx2`, pinned because it releases fast. No
   service SDK. Each service's rate limit is ours to respect
 
@@ -370,7 +389,7 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
   and what is written back to the collection cache is the fetched view
   (`AsPublished`), never the overlaid one. Nothing outside an implementation
   replaces `releases`. A fetch that changes membership and a learn pass that
-  learned something move `generation`. A replay builds no fetch layer
+  learned something move `generation`. An example replay builds no fetch layer
 - Only vinyl is fetched (`discogs/documents.py`'s `formats_are_vinyl`), and the
   full fetch stays on the TTL because only it pulls metadata edits through.
   `SIGHUP` forces one
