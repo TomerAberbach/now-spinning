@@ -145,9 +145,8 @@ class Release:
         )
 
     def track_after(self, track: Track) -> Track | None:
-        return next(
-            (other for other in self.tracks if other.index == track.index + 1), None
-        )
+        # ``index`` is 1-based, so it is the successor's position in ``tracks``.
+        return self.tracks[track.index] if 0 <= track.index < len(self.tracks) else None
 
     def next_on_side(self, track: Track) -> Track | None:
         """The track after ``track``, and None where ``track`` is the last
