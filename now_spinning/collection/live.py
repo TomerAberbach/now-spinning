@@ -16,7 +16,7 @@ from .. import journal
 from ..config import DiscogsConfig
 from ..journal import entries
 from ..thread import to_thread
-from .cache import ReleaseCache
+from .cache import JsonReleaseCache
 from .collection import Collection, Query
 from .durations import DurationCache
 from .matching import Reading, find
@@ -34,7 +34,7 @@ class LiveCollection(Collection):
         releases: Sequence[Release],
         *,
         source: ReleaseSource | None,
-        release_cache: ReleaseCache | None,
+        release_cache: JsonReleaseCache | None,
         duration_cache: DurationCache,
         config: DiscogsConfig,
         cache_age_s: float = 0.0,

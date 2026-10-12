@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from now_spinning.collection.cache import (
+    Fetched,
     JsonReleaseCache,
-    ReleaseCache,
     load_or_fetch_collection,
     read_cache,
 )
@@ -23,8 +23,8 @@ def test_cache_is_ignored_when_the_configured_collections_change(
     path = tmp_path / "cache.json"
     release_cache_at(path, ["tomer"]).save(AsPublished([_release()]))
 
-    assert release_cache_at(path, ["tomer"]).load(ttl_hours=24.0) is not None
-    assert release_cache_at(path, ["tomer", "partner"]).load(ttl_hours=24.0) is None
+    assert loaded(release_cache_at(path, ["tomer"]), ttl_hours=24.0) is not None
+    assert loaded(release_cache_at(path, ["tomer", "partner"]), ttl_hours=24.0) is None
 
 
 def test_a_cached_release_comes_back_filed_as_it_was(tmp_path: Path) -> None:
@@ -32,7 +32,7 @@ def test_a_cached_release_comes_back_filed_as_it_was(tmp_path: Path) -> None:
     filed_release = replace(_release(), genres=("Rock",), styles=("Prog Rock",))
     release_cache.save(AsPublished([filed_release]))
 
-    assert release_cache.load(ttl_hours=24.0) == (filed_release,)
+    assert loaded(release_cache, ttl_hours=24.0) == (filed_release,)
 
 
 def test_a_cache_written_before_records_were_filed_still_loads(
@@ -46,18 +46,18 @@ def test_a_cache_written_before_records_were_filed_still_loads(
         del cached_release["genres"], cached_release["styles"]
     path.write_text(json.dumps(payload), encoding="utf-8")
 
-    assert release_cache.load(ttl_hours=24.0) == (_release(),)
+    assert loaded(release_cache, ttl_hours=24.0) == (_release(),)
 
 
 def test_a_missing_or_unreadable_file_is_no_cache(tmp_path: Path) -> None:
     path = tmp_path / "cache.json"
     release_cache = release_cache_at(path)
 
-    assert release_cache.load(ttl_hours=24.0) is None
+    assert loaded(release_cache, ttl_hours=24.0) is None
 
     path.write_text("{not json", encoding="utf-8")
 
-    assert release_cache.load(ttl_hours=24.0) is None
+    assert loaded(release_cache, ttl_hours=24.0) is None
 
 
 def test_the_whole_cache_is_read_back_whatever_its_age(tmp_path: Path) -> None:
@@ -73,6 +73,11 @@ def release_cache_at(
     return JsonReleaseCache(path, usernames or [])
 
 
+def loaded(release_cache: JsonReleaseCache, *, ttl_hours: float) -> AsPublished | None:
+    fetched = release_cache.load(ttl_hours)
+    return None if fetched is None else fetched.published
+
+
 def test_a_file_that_is_not_a_cache_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "cache.json"
     path.write_text("[]", encoding="utf-8")
@@ -85,8 +90,8 @@ def test_a_store_loads_what_it_saved(tmp_path: Path) -> None:
     release_cache = JsonReleaseCache(tmp_path / "cache.json", ["tomer"])
     release_cache.save(AsPublished([_release()]))
 
-    assert release_cache.load(ttl_hours=24.0) == (_release(),)
-    assert release_cache.load(ttl_hours=0.0) is None
+    assert loaded(release_cache, ttl_hours=24.0) == (_release(),)
+    assert loaded(release_cache, ttl_hours=0.0) is None
 
 
 async def test_a_fresh_store_saves_the_startup_a_fetch(tmp_path: Path) -> None:
@@ -94,11 +99,13 @@ async def test_a_fresh_store_saves_the_startup_a_fetch(tmp_path: Path) -> None:
     release_cache.save(AsPublished([_release()]))
     release_source = FakeReleaseSource(all_releases=ConnectionError("never asked"))
 
-    published = await load_or_fetch_collection(
+    fetched = await load_or_fetch_collection(
         release_source, release_cache, ttl_hours=24.0
     )
 
-    assert [release.discogs_id for release in published] == [_release().discogs_id]
+    assert [release.discogs_id for release in fetched.published] == [
+        _release().discogs_id
+    ]
 
 
 async def test_a_fetch_is_kept_for_the_next_startup(tmp_path: Path) -> None:
@@ -107,11 +114,11 @@ async def test_a_fetch_is_kept_for_the_next_startup(tmp_path: Path) -> None:
 
     await load_or_fetch_collection(release_source, release_cache, ttl_hours=24.0)
 
-    assert release_cache.load(ttl_hours=24.0) == (_release(),)
+    assert loaded(release_cache, ttl_hours=24.0) == (_release(),)
 
 
 async def test_a_fetch_is_saved_off_the_loop(tmp_path: Path) -> None:
-    release_cache = ThreadRecordingCache()
+    release_cache = ThreadRecordingCache(tmp_path / "cache.json")
     release_source = FakeReleaseSource(all_releases=[_release()])
 
     await load_or_fetch_collection(release_source, release_cache, ttl_hours=24.0)
@@ -120,11 +127,12 @@ async def test_a_fetch_is_saved_off_the_loop(tmp_path: Path) -> None:
     assert len(release_cache.saved_on) == 1
 
 
-class ThreadRecordingCache(ReleaseCache):
-    def __init__(self) -> None:
+class ThreadRecordingCache(JsonReleaseCache):
+    def __init__(self, path: Path) -> None:
+        super().__init__(path, [])
         self.saved_on: list[threading.Thread] = []
 
-    def load(self, ttl_hours: float) -> AsPublished | None:
+    def load(self, ttl_hours: float) -> Fetched | None:
         return None
 
     def save(self, published: AsPublished) -> None:
@@ -138,11 +146,13 @@ async def test_expired_cache_is_used_when_discogs_cannot_be_reached(
     release_cache.save(AsPublished([_release()]))
     release_source = FakeReleaseSource(all_releases=ConnectionError("discogs is down"))
 
-    published = await load_or_fetch_collection(
+    fetched = await load_or_fetch_collection(
         release_source, release_cache, ttl_hours=0.0
     )
 
-    assert [release.discogs_id for release in published] == [_release().discogs_id]
+    assert [release.discogs_id for release in fetched.published] == [
+        _release().discogs_id
+    ]
 
 
 async def test_unreachable_discogs_with_no_cache_at_all_still_raises(
@@ -161,11 +171,36 @@ async def test_an_unwritable_cache_does_not_stop_a_fetched_collection(
     release_cache = JsonReleaseCache(tmp_path / "missing" / "cache.json", [])
     release_source = FakeReleaseSource(all_releases=[_release()])
 
-    published = await load_or_fetch_collection(
+    fetched = await load_or_fetch_collection(
         release_source, release_cache, ttl_hours=24.0
     )
 
-    assert [release.discogs_id for release in published] == [_release().discogs_id]
+    assert [release.discogs_id for release in fetched.published] == [
+        _release().discogs_id
+    ]
+
+
+async def test_a_fetch_the_cache_could_not_keep_is_as_old_as_the_fetch(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "cache" / "cache.json"
+    release_cache = JsonReleaseCache(path, [])
+    release_cache.save(AsPublished([_release()]))
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["fetched_at"] -= 48 * 3600.0
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.parent.chmod(0o555)
+    try:
+        fetched = await load_or_fetch_collection(
+            FakeReleaseSource(all_releases=[_release()]),
+            release_cache,
+            ttl_hours=24.0,
+        )
+    finally:
+        path.parent.chmod(0o755)
+
+    assert fetched.age_s == 0.0
+    assert release_cache.load(float("inf")) is not None
 
 
 async def test_loading_the_collection_is_journaled_however_it_was_loaded(

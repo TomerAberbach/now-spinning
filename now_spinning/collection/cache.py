@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import time
-from abc import ABC, abstractmethod
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from .. import journal
+from ..clock import utc_now
 from ..files import CacheFile, as_array, as_object, read_json
 from ..journal import entries
 from ..thread import to_thread
@@ -17,55 +17,47 @@ def release_cache_path(cache_dir: Path) -> Path:
     return cache_dir / "discogs.json"
 
 
-class ReleaseCache(ABC):
+@dataclass(frozen=True)
+class Fetched:
+    published: AsPublished
+    age_s: float
+    """How long ago ``published`` was fetched."""
+
+
+class JsonReleaseCache:
     """``save`` blocks on an fsync, so it is called on a thread."""
 
-    @abstractmethod
-    def load(self, ttl_hours: float) -> AsPublished | None:
-        """None where nothing was kept within ``ttl_hours``."""
-        ...
-
-    @abstractmethod
-    def save(self, published: AsPublished) -> None: ...
-
-
-class JsonReleaseCache(ReleaseCache):
     def __init__(self, path: Path, usernames: Sequence[str]):
         self._file = CacheFile(path)
         self._usernames = list(usernames)
 
-    def load(self, ttl_hours: float) -> AsPublished | None:
+    def load(self, ttl_hours: float) -> Fetched | None:
+        """None where nothing was kept within ``ttl_hours``."""
         payload = as_object(self._file.read())
         if not payload:
             return None
         try:
-            age_hours = (time.time() - payload.get("fetched_at", 0)) / 3600.0
-            if age_hours > ttl_hours:
+            age_s = max(0.0, utc_now().timestamp() - payload.get("fetched_at", 0))
+            if age_s > ttl_hours * 3600.0:
                 return None
             if payload.get("usernames", []) != self._usernames:
                 return None
             if payload.get("version") != _CACHE_VERSION:
                 return None
-            return AsPublished(
-                from_cached(cached_release)
-                for cached_release in payload.get("releases", [])
+            return Fetched(
+                AsPublished(
+                    from_cached(cached_release)
+                    for cached_release in payload.get("releases", [])
+                ),
+                age_s,
             )
         except (KeyError, TypeError):
             return None
 
-    def age_s(self) -> float:
-        """How long ago the kept releases were fetched, or zero where nothing
-        is kept."""
-        payload = as_object(self._file.read())
-        fetched_at = payload.get("fetched_at")
-        if not isinstance(fetched_at, (int, float)):
-            return 0.0
-        return max(0.0, time.time() - fetched_at)
-
     def save(self, published: AsPublished) -> None:
         payload = {
             "version": _CACHE_VERSION,
-            "fetched_at": time.time(),
+            "fetched_at": utc_now().timestamp(),
             "usernames": self._usernames,
             "releases": [as_cached(release) for release in published],
         }
@@ -88,20 +80,20 @@ def read_cache(path: Path) -> list[Release]:
 
 
 async def load_or_fetch_collection(
-    source: ReleaseSource, release_cache: ReleaseCache, *, ttl_hours: float
-) -> AsPublished:
-    published = release_cache.load(ttl_hours)
-    if published is None:
+    source: ReleaseSource, release_cache: JsonReleaseCache, *, ttl_hours: float
+) -> Fetched:
+    fetched = release_cache.load(ttl_hours)
+    if fetched is None:
         try:
-            published = await source.fetch_all()
+            fetched = Fetched(await source.fetch_all(), age_s=0.0)
         except Exception as error:
-            published = release_cache.load(float("inf"))
-            if published is None:
+            fetched = release_cache.load(float("inf"))
+            if fetched is None:
                 raise
             journal.write(
-                entries.CollectionCacheStale.of(error, releases=len(published))
+                entries.CollectionCacheStale.of(error, releases=len(fetched.published))
             )
         else:
-            await to_thread(release_cache.save, published)
-    journal.write(entries.CollectionLoaded(releases=len(published)))
-    return published
+            await to_thread(release_cache.save, fetched.published)
+    journal.write(entries.CollectionLoaded(releases=len(fetched.published)))
+    return fetched

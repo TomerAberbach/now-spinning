@@ -29,16 +29,16 @@ async def build_collection(
     goes through it. The works behind the tracklists are learned only where
     ``[musicbrainz]`` is on."""
     source, release_cache = _discogs(config, cache_dir, secrets)
-    releases = await load_or_fetch_collection(
+    fetched = await load_or_fetch_collection(
         source, release_cache, ttl_hours=config.cache_ttl_hours
     )
     collection = LiveCollection(
-        releases,
+        fetched.published,
         source=source,
         release_cache=release_cache,
         duration_cache=DurationCache(duration_cache_path(cache_dir)),
         config=config,
-        cache_age_s=release_cache.age_s(),
+        cache_age_s=fetched.age_s,
         works=_work_learning(musicbrainz, cache_dir) if musicbrainz.enabled else None,
     )
     return collection, source
@@ -67,9 +67,10 @@ async def fetch_published(
     config: DiscogsConfig, cache_dir: Path, secrets: Secrets
 ) -> AsPublished:
     source, release_cache = _discogs(config, cache_dir, secrets)
-    return await load_or_fetch_collection(
+    fetched = await load_or_fetch_collection(
         source, release_cache, ttl_hours=config.cache_ttl_hours
     )
+    return fetched.published
 
 
 def _discogs(
