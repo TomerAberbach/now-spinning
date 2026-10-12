@@ -46,7 +46,7 @@ async def test_a_slow_start_is_not_the_loop_falling_behind(
 async def test_a_slow_first_step_is_not_the_loop_falling_behind(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The first step is where the capture opens and the first block
+    """The first step is where the audio source opens and the first block
     arrives, which takes seconds on a Pi."""
     block_s = Config().audio.block_ms / 1000.0
     process = a_process(SlowToStartSource(start_s=0.0))

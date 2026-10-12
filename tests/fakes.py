@@ -167,6 +167,7 @@ class FakeCollection(InMemoryCollection):
         self.readings: tuple[Reading, ...] = () if reading is None else (reading,)
         self._duration_cache = duration_cache
         self.requests = 0
+        self.full_fetches = 0
         self._accepts_requests = accepts_requests
         self._generation = 0
 
@@ -186,6 +187,9 @@ class FakeCollection(InMemoryCollection):
     def request_additions(self) -> int | None:
         self.requests += 1
         return self._generation if self._accepts_requests else None
+
+    def request_full_fetch(self) -> None:
+        self.full_fetches += 1
 
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int

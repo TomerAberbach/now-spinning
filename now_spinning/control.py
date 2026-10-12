@@ -22,7 +22,7 @@ from .audio.recorder import (
     RecordingSaved,
     RecordingStarted,
 )
-from .files import as_object
+from .files import as_array, as_object
 from .journal import JournalSnapshot, entries
 from .thread import to_thread
 
@@ -31,14 +31,14 @@ class ControlServer:
     def __init__(self, path: Path, recorder: Recorder):
         self._path = path
         self._recorder = recorder
-        self._server: asyncio.Server | None = None
+        self._listening: _Listening | None = None
 
     async def __aenter__(self) -> Self:
         try:
             if await _answers(self._path):
                 self._unavailable("another process is listening on it")
                 return self
-            self._server = await self._listen()
+            self._listening = await self._listen()
         except OSError as error:
             self._unavailable(str(error))
             return self
@@ -48,7 +48,7 @@ class ControlServer:
     def _unavailable(self, detail: str) -> None:
         journal.write(entries.ControlUnavailable(path=str(self._path), detail=detail))
 
-    async def _listen(self) -> asyncio.Server:
+    async def _listen(self) -> _Listening:
         """Binds under a name of its own and renames the socket into place once
         only this user may connect to it. The rename also replaces a socket a
         crashed process left behind."""
@@ -58,12 +58,14 @@ class ControlServer:
             staging.unlink(missing_ok=True)
             listening.bind(str(staging))
             os.chmod(staging, 0o600)
+            inode = staging.stat().st_ino
             os.replace(staging, self._path)
         except OSError:
             listening.close()
             staging.unlink(missing_ok=True)
             raise
-        return await asyncio.start_unix_server(self._serve, sock=listening)
+        server = await asyncio.start_unix_server(self._serve, sock=listening)
+        return _Listening(server, inode)
 
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -110,12 +112,26 @@ class ControlServer:
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        if self._server is None:
+        listening, self._listening = self._listening, None
+        if listening is None:
             return
-        self._server.close()
-        await self._server.wait_closed()
-        self._server = None
-        self._path.unlink(missing_ok=True)
+        listening.server.close()
+        await listening.server.wait_closed()
+        self._remove_own_socket(listening.inode)
+
+    def _remove_own_socket(self, inode: int) -> None:
+        """Leaves the path alone where a process that started alongside this
+        one has renamed its own socket over this one's since."""
+        with contextlib.suppress(FileNotFoundError):
+            if self._path.stat().st_ino == inode:
+                self._path.unlink()
+
+
+@dataclass(frozen=True)
+class _Listening:
+    server: asyncio.Server
+    inode: int
+    """The socket's, so exit removes only the socket this process put there."""
 
 
 async def _answers(path: Path) -> bool:
@@ -219,16 +235,22 @@ def _encode(reply: Reply) -> bytes:
 
 
 def _decode(raw: dict[str, Any]) -> Reply:
-    if "started" in raw:
-        return RecordingStarted(Path(raw["started"]), float(raw["record_s"]))
-    if "saved" in raw:
-        return RecordingSaved(Path(raw["saved"]))
-    if "failed" in raw:
-        return RecordingFailed(str(raw["failed"]))
-    if "snapshot" in raw:
-        return JournalSnapshot(
-            Path(raw["snapshot"]), tuple(str(line) for line in raw["lines"])
-        )
-    if "no_journal" in raw:
-        return NoJournal()
-    return RecordingRefused(str(raw.get("refused")), str(raw.get("detail")))
+    """Raises ValueError for a reply of no known kind, or missing a field its
+    kind requires."""
+    match raw:
+        case {"started": str(path), "record_s": int() | float() as record_s}:
+            return RecordingStarted(Path(path), float(record_s))
+        case {"saved": str(path)}:
+            return RecordingSaved(Path(path))
+        case {"failed": str(detail)}:
+            return RecordingFailed(detail)
+        case {"refused": str(reason), "detail": str(detail)}:
+            return RecordingRefused(reason, detail)
+        case {"snapshot": str(path), "lines": list()}:
+            return JournalSnapshot(
+                Path(path), tuple(str(line) for line in as_array(raw["lines"]))
+            )
+        case {"no_journal": True}:
+            return NoJournal()
+        case _:
+            raise ValueError(f"malformed reply: {raw}")

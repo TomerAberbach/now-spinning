@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     HttpUrl,
     ValidationInfo,
@@ -15,7 +16,14 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class AudioConfig(BaseModel):
+class _Strict(BaseModel):
+    """Refuses a key it does not define, so a misspelled one fails the load
+    rather than leaving the setting at its default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class AudioConfig(_Strict):
     device: str | None = Field(
         default=None,
         description="Input device name substring to match, or None for the default.",
@@ -35,8 +43,8 @@ class AudioConfig(BaseModel):
         return value
 
 
-class IdentifyConfig(BaseModel):
-    timeout_s: float = 10.0
+class IdentifyConfig(_Strict):
+    timeout_s: float = Field(default=10.0, gt=0)
     min_confidence: float = 50.0
     min_confidence_in_collection: float = 25.0
     """Live sessions show correct in-collection matches down to about 31."""
@@ -52,21 +60,21 @@ class IdentifyConfig(BaseModel):
         return value
 
 
-class DiscogsConfig(BaseModel):
+class DiscogsConfig(_Strict):
     usernames: list[str] = []
-    cache_ttl_hours: float = 24.0
+    cache_ttl_hours: float = Field(default=24.0, gt=0)
     timeout_s: float = Field(default=15.0, gt=0)
     min_additions_interval_s: float = Field(default=3600.0, ge=0)
-    min_match_ratio: float = 0.8
+    min_match_ratio: float = Field(default=0.8, ge=0, le=1)
 
 
-class MusicBrainzConfig(BaseModel):
+class MusicBrainzConfig(_Strict):
     enabled: bool = False
     timeout_s: float = Field(default=15.0, gt=0)
     cache_ttl_days: float = Field(default=30.0, gt=0)
 
 
-class WebhookConfig(BaseModel):
+class WebhookConfig(_Strict):
     enabled: bool = False
     url: HttpUrl | None = None
     timeout_s: float = Field(default=5.0, gt=0)
@@ -80,7 +88,7 @@ class WebhookConfig(BaseModel):
         return self
 
 
-class TurntableConfig(BaseModel):
+class TurntableConfig(_Strict):
     max_quiet_dbfs: float = -80.0
     min_music_dbfs: float = -44.0
     max_groove_noise_dbfs: float = -66.0
@@ -138,7 +146,7 @@ class TurntableConfig(BaseModel):
         return self
 
 
-class EinkConfig(BaseModel):
+class EinkConfig(_Strict):
     enabled: bool = False
     driver: str = "epd13in3k"
     rotate: Literal[0, 90, 180, 270] = 0
@@ -146,17 +154,17 @@ class EinkConfig(BaseModel):
     min_progress_refresh_s: float = Field(default=30.0, ge=0)
 
 
-class HistoryConfig(BaseModel):
+class HistoryConfig(_Strict):
     enabled: bool = False
     dir: Path = Path("history")
 
 
-class RecommendConfig(BaseModel):
+class RecommendConfig(_Strict):
     enabled: bool = False
     min_repeat_interval_days: float = Field(default=14.0, ge=0)
 
 
-class FactsConfig(BaseModel):
+class FactsConfig(_Strict):
     enabled: bool = False
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
@@ -174,7 +182,7 @@ class FactsConfig(BaseModel):
         return (self.latitude, self.longitude)
 
 
-class JournalConfig(BaseModel):
+class JournalConfig(_Strict):
     enabled: bool = False
     dir: Path = Path("journals")
     max_sessions: int = Field(default=50, ge=1)
@@ -197,12 +205,13 @@ class Secrets(BaseSettings):
         return Secrets(_env_file=env_file)  # pyright: ignore[reportCallIssue]
 
 
-class Config(BaseModel):
+class Config(_Strict):
     cache_dir: Path = Path("cache")
     """Where every cache is kept: the releases, the observed durations, the works and
     the places."""
     control_socket: Path = Path("control.sock")
-    """Where a running process takes `now-spinning record`'s requests."""
+    """Where a running process takes `now-spinning record`'s and `now-spinning
+    snapshot`'s requests."""
     audio: AudioConfig = AudioConfig()
     identify: IdentifyConfig = IdentifyConfig()
     discogs: DiscogsConfig = DiscogsConfig()

@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from now_spinning.config import (
     AudioConfig,
     Config,
+    DiscogsConfig,
     EinkConfig,
     HistoryConfig,
     IdentifyConfig,
@@ -74,6 +75,29 @@ def test_collection_confidence_bar_cannot_exceed_the_strict_bar() -> None:
 def test_a_max_clip_shorter_than_the_min_clip_is_rejected() -> None:
     with pytest.raises(ValidationError):
         AudioConfig(min_clip_s=12.0, max_clip_s=10.0)
+
+
+def test_a_misspelled_section_is_refused(tmp_path: Path) -> None:
+    path = install_at(tmp_path, "[jounal]\nenabled = true\n")
+
+    with pytest.raises(ValidationError):
+        load_config(path)
+
+
+def test_a_misspelled_key_is_refused(tmp_path: Path) -> None:
+    path = install_at(tmp_path, "[turntable]\nmin_music_db = -40\n")
+
+    with pytest.raises(ValidationError):
+        load_config(path)
+
+
+def test_settings_out_of_their_range_are_refused() -> None:
+    with pytest.raises(ValidationError):
+        IdentifyConfig(timeout_s=0)
+    with pytest.raises(ValidationError):
+        DiscogsConfig(cache_ttl_hours=0)
+    with pytest.raises(ValidationError):
+        DiscogsConfig(min_match_ratio=1.5)
 
 
 def test_a_relative_path_lands_beside_the_config(tmp_path: Path) -> None:

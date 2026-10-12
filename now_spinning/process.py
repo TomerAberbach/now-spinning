@@ -164,7 +164,7 @@ class Process:
                     # After the step, so a ping proves a block was measured.
                     heartbeat()
                 if self._audio_source.stalled:
-                    raise AudioStalledError("no audio from the capture device")
+                    raise AudioStalledError("no audio from the device")
                 if self._audio_source.finished:
                     journal.write(entries.SourceExhausted())
                     break
@@ -176,7 +176,7 @@ class Process:
 
 class _BlockPacer:
     """The cadence is taken from the end of the first step, because the
-    first step is where the capture opens and the first block arrives, which
+    first step is where the audio source opens and the first block arrives, which
     takes seconds on a Pi and is not the loop falling behind."""
 
     def __init__(self, period_s: float):

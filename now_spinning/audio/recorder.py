@@ -119,6 +119,16 @@ class Recorder:
 _MAX_RECORD_S = 3600.0
 
 
+class ReplayRecorder(Recorder):
+    """Refuses every request, because a replay has no device to record."""
+
+    def __init__(self) -> None:
+        super().__init__(sample_rate=0, channels=0)
+
+    def _started(self, record_s: float) -> RecordingInProgress | RecordingRefused:
+        return RecordingRefused("no_device", "a replay has no device")
+
+
 async def _first_of(*awaitables: Coroutine[Any, Any, Any], timeout_s: float) -> None:
     tasks = [asyncio.create_task(awaitable) for awaitable in awaitables]
     try:

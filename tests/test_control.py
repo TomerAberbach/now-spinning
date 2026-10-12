@@ -14,6 +14,7 @@ from now_spinning.audio.recorder import (
     RecordingRefused,
     RecordingSaved,
     RecordingStarted,
+    ReplayRecorder,
 )
 from now_spinning.control import (
     ControlServer,
@@ -140,6 +141,55 @@ async def test_exit_removes_the_socket(socket_path: Path) -> None:
         pass
 
     assert not socket_path.exists()
+
+
+@pytest.mark.usefixtures("journal_file")
+async def test_exit_leaves_a_socket_another_process_put_in_its_place(
+    socket_path: Path,
+) -> None:
+    async with a_server(socket_path):
+        socket_path.unlink()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as replacement:
+            replacement.bind(str(socket_path))
+
+    assert socket_path.exists()
+
+
+@pytest.mark.usefixtures("journal_file")
+async def test_a_recording_with_no_device_to_record_is_refused(
+    socket_path: Path,
+) -> None:
+    async with ControlServer(socket_path, ReplayRecorder()):
+        replies = await requested(socket_path, 0.05)
+
+    assert [type(reply) for reply in replies] == [RecordingRefused]
+
+
+async def test_a_snapshot_needs_no_device(
+    journal_file: Path, socket_path: Path
+) -> None:
+    async with ControlServer(socket_path, ReplayRecorder()):
+        reply = await to_thread(lambda: request_snapshot(socket_path))
+
+    assert isinstance(reply, JournalSnapshot)
+    assert reply.path == journal_file
+
+
+async def test_a_reply_missing_a_field_is_malformed(socket_path: Path) -> None:
+    async def reply_without_a_duration(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        await reader.readline()
+        writer.write(b'{"started": "side-a.wav"}\n')
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_unix_server(
+        reply_without_a_duration, path=str(socket_path)
+    )
+    async with server:
+        with pytest.raises(ValueError, match="malformed reply"):
+            await requested(socket_path, 60)
 
 
 def sent_raw(socket_path: Path, request: bytes) -> bytes:

@@ -1,6 +1,8 @@
+import asyncio
 import json
 import logging
 import os
+import signal
 import time
 import wave
 from datetime import UTC, datetime
@@ -13,12 +15,14 @@ from now_spinning import journal
 from now_spinning.__main__ import main
 from now_spinning.audio.recorder import Recorder
 from now_spinning.collection.cache import JsonReleaseCache
+from now_spinning.collection.discogs import DiscogsSource
 from now_spinning.collection.source import AsPublished
-from now_spinning.config import load_config
+from now_spinning.config import DiscogsConfig, load_config
 from now_spinning.control import ControlServer
 from now_spinning.process import Process
 from now_spinning.service import warn_if_clock_is_unset
 from now_spinning.thread import to_thread
+from tests.fakes import FakeCollection
 
 
 def test_a_clock_predating_the_config_is_reported(
@@ -108,6 +112,45 @@ def test_a_crash_is_journaled_as_one(
     stopped = stopped_reason(tmp_path)
     assert stopped["reason"] == "crashed"
     assert "RuntimeError" in stopped["error"]
+
+
+def test_a_crash_while_starting_is_journaled_as_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_path = an_install(tmp_path)
+
+    async def crash(*args: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("now_spinning.__main__.build_collection", crash)
+
+    with pytest.raises(RuntimeError):
+        main(["--replay", str(tmp_path / "side-a.wav"), "-c", str(config_path)])
+
+    stopped = stopped_reason(tmp_path)
+    assert stopped["reason"] == "crashed"
+    assert "RuntimeError" in stopped["error"]
+
+
+def test_a_full_fetch_asked_for_while_starting_reaches_the_collection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_path = an_install(tmp_path)
+    collection = FakeCollection(None)
+
+    async def build_after_a_sighup(
+        *args: object,
+    ) -> tuple[FakeCollection, DiscogsSource]:
+        os.kill(os.getpid(), signal.SIGHUP)
+        await asyncio.sleep(0.1)
+        return collection, DiscogsSource(DiscogsConfig(), "")
+
+    monkeypatch.setattr("now_spinning.__main__.build_collection", build_after_a_sighup)
+
+    status = main(["--replay", str(tmp_path / "side-a.wav"), "-c", str(config_path)])
+
+    assert status == 0
+    assert collection.full_fetches == 1
 
 
 def test_record_with_no_process_running_says_so(

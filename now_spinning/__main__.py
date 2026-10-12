@@ -17,6 +17,7 @@ from .audio.recorder import (
     RecordingRefused,
     RecordingSaved,
     RecordingStarted,
+    ReplayRecorder,
 )
 from .audio.source import AudioSource, AudioStalledError
 from .clock import utc_now
@@ -175,18 +176,37 @@ async def _main(run: Run) -> int:
     started_at = utc_now()
     config = load_config(run.config_path)
     _open_journal(config, started_at)
-    warn_if_clock_is_unset(run.config_path)
+    try:
+        await _start_and_run(run, config)
+    except AudioStalledError:
+        journal.stop("audio_stalled")
+        return 1
+    except Exception as error:
+        journal.stop("crashed", error=repr(error))
+        raise
+    except BaseException:
+        journal.stop("interrupted")
+        raise
+    journal.stop("stopped")
+    return 0
 
+
+async def _start_and_run(run: Run, config: Config) -> None:
+    warn_if_clock_is_unset(run.config_path)
     notifier = ServiceNotifier()
     stop_request = StopRequest()
     # Installed before the fetch, which can take minutes on a cold cache, so a
-    # stop during it is journaled and closes the journal like any other.
+    # stop during it is journaled and closes the journal like any other, and a
+    # SIGHUP during it does not end the process.
     _install_stop_handlers(notifier, stop_request)
+    fetch_request = _install_fetch_handler()
     # Before the fetch, so missing secrets fail the start in seconds.
     async with aclosing(
         build_identifier(config.identify, config.secrets)
     ) as identifier:
-        return await _fetch_and_run(run, config, notifier, stop_request, identifier)
+        await _fetch_and_run(
+            run, config, notifier, stop_request, fetch_request, identifier
+        )
 
 
 async def _fetch_and_run(
@@ -194,8 +214,9 @@ async def _fetch_and_run(
     config: Config,
     notifier: ServiceNotifier,
     stop_request: StopRequest,
+    fetch_request: _FullFetchRequest,
     identifier: Identifier,
-) -> int:
+) -> None:
     async with notifier.starting_slowly():
         built = await stop_request.unless_requested(
             build_collection(
@@ -203,10 +224,9 @@ async def _fetch_and_run(
             )
         )
     if built is None:
-        journal.stop("stopped")
-        return 0
+        return
     collection, contact_source = built
-    _install_fetch_handler(collection)
+    fetch_request.attach(collection)
 
     event_dispatcher = build_dispatcher(config, collection, contact_source)
     source, recorder = _audio_source(run.source, config)
@@ -221,7 +241,7 @@ async def _fetch_and_run(
         source, analysis_stack.album_session, block_ms=config.audio.block_ms
     )
     stop_request.attach(process)
-    return await _run_process(
+    await _run_process(
         process,
         notifier,
         collection,
@@ -270,20 +290,42 @@ def _install_stop_handlers(
         loop.add_signal_handler(signum, _handle_signal, signum)
 
 
-def _install_fetch_handler(collection: Collection) -> None:
+def _install_fetch_handler() -> _FullFetchRequest:
+    fetch_request = _FullFetchRequest()
+
     def _handle_fetch_signal(signum: int) -> None:
         journal.write(entries.CollectionFetchRequested(signum=signum))
-        collection.request_full_fetch()
+        fetch_request.request()
 
     loop = asyncio.get_running_loop()
     loop.add_signal_handler(signal.SIGHUP, _handle_fetch_signal, signal.SIGHUP)
+    return fetch_request
+
+
+class _FullFetchRequest:
+    """A full fetch asked for at any point in a process's life. One asked for
+    before the collection is built goes to it once it is."""
+
+    def __init__(self) -> None:
+        self._requested = False
+        self._collection: Collection | None = None
+
+    def request(self) -> None:
+        self._requested = True
+        if self._collection is not None:
+            self._collection.request_full_fetch()
+
+    def attach(self, collection: Collection) -> None:
+        self._collection = collection
+        if self._requested:
+            collection.request_full_fetch()
 
 
 def _audio_source(
     run_source: RunSource, config: Config
-) -> tuple[AudioSource, Recorder | None]:
+) -> tuple[AudioSource, Recorder]:
     if isinstance(run_source, ReplayRun):
-        return replay_source(run_source.path, loop=run_source.loop), None
+        return replay_source(run_source.path, loop=run_source.loop), ReplayRecorder()
     return live_source(config.audio)
 
 
@@ -292,45 +334,29 @@ async def _run_process(
     notifier: ServiceNotifier,
     collection: Collection,
     event_dispatcher: EventDispatcher,
-    recorder: Recorder | None,
+    recorder: Recorder,
     control_socket: Path,
-) -> int:
-    try:
-        async with AsyncExitStack() as exit_stack:
-            await exit_stack.enter_async_context(collection)
-            # Entered after the collection the sinks read and before the
-            # process, so what the process reports while stopping still
-            # reaches them.
-            await exit_stack.enter_async_context(event_dispatcher)
-            if recorder is not None:
-                # The recorder exits first, so a recording cut short is saved
-                # while its client is still connected to hear so.
-                await exit_stack.enter_async_context(
-                    ControlServer(control_socket, recorder)
-                )
-                await exit_stack.enter_async_context(recorder)
-            notifier.ready()
-            try:
-                await process.run(heartbeat=notifier.ping)
-            except AudioStalledError as error:
-                journal.write(entries.AudioStalled(detail=str(error)))
-                raise
-            finally:
-                # Before the teardown, because stopping the sinks can outlast
-                # the watchdog deadline, and the manager kills a process that
-                # goes quiet without saying it is shutting down.
-                notifier.stopping()
-    except AudioStalledError:
-        journal.stop("audio_stalled")
-        return 1
-    except Exception as error:
-        journal.stop("crashed", error=repr(error))
-        raise
-    except BaseException:
-        journal.stop("interrupted")
-        raise
-    journal.stop("stopped")
-    return 0
+) -> None:
+    async with AsyncExitStack() as exit_stack:
+        await exit_stack.enter_async_context(collection)
+        # Entered after the collection the sinks read and before the process,
+        # so what the process reports while stopping still reaches them.
+        await exit_stack.enter_async_context(event_dispatcher)
+        # The recorder exits first, so a recording cut short is saved while its
+        # client is still connected to hear so.
+        await exit_stack.enter_async_context(ControlServer(control_socket, recorder))
+        await exit_stack.enter_async_context(recorder)
+        notifier.ready()
+        try:
+            await process.run(heartbeat=notifier.ping)
+        except AudioStalledError as error:
+            journal.write(entries.AudioStalled(detail=str(error)))
+            raise
+        finally:
+            # Before the teardown, because stopping the sinks can outlast the
+            # watchdog deadline, and the manager kills a process that goes
+            # quiet without saying it is shutting down.
+            notifier.stopping()
 
 
 if __name__ == "__main__":

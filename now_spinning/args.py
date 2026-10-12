@@ -42,7 +42,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
     parser.add_argument(
         "--replay",
         metavar="PATH",
-        help="Replay a recorded WAV instead of capturing from the device",
+        help="Replay a recorded WAV instead of reading the device",
     )
     parser.add_argument(
         "--loop", action="store_true", help="Loop the replayed WAV (with --replay)"
@@ -163,6 +163,6 @@ def _run_source(
 ) -> RunSource:
     if namespace.replay is None:
         if namespace.loop:
-            parser.error("--loop only applies to --replay, not live capture")
+            parser.error("--loop only applies to --replay")
         return LiveRun()
     return ReplayRun(namespace.replay, loop=namespace.loop)

@@ -23,10 +23,15 @@ def open_client(
 
 
 def retry_after_s(response: httpx2.Response, now: datetime) -> float | None:
-    """The wait ``response``'s ``Retry-After`` asks for, in seconds or as a date
-    (https://www.rfc-editor.org/rfc/rfc9110#field.retry-after), or None where it
-    asks for none."""
-    header = response.headers.get("Retry-After", "").strip()
+    """The wait ``response``'s ``Retry-After`` asks for, at most
+    ``MAX_RETRY_AFTER_S``, or None where it asks for none."""
+    wait_s = _asked_wait_s(response.headers.get("Retry-After", "").strip(), now)
+    return None if wait_s is None else min(wait_s, MAX_RETRY_AFTER_S)
+
+
+def _asked_wait_s(header: str, now: datetime) -> float | None:
+    """``header`` read as seconds or as a date
+    (https://www.rfc-editor.org/rfc/rfc9110#field.retry-after)."""
     try:
         seconds = float(header)
     except ValueError:
@@ -38,6 +43,10 @@ def retry_after_s(response: httpx2.Response, now: datetime) -> float | None:
     except (TypeError, ValueError):
         return None
     return max(0.0, (utc(retry_at) - now).total_seconds())
+
+
+MAX_RETRY_AFTER_S = 24 * 3600.0
+"""A day, the longest a daily quota keeps a service refusing."""
 
 
 USER_AGENT = f"NowSpinning/{__version__} +https://github.com/TomerAberbach/now-spinning"
