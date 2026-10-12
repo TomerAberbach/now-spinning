@@ -12,9 +12,7 @@ from .screen import (
     Screen,
     StatusScreen,
     bar,
-    content_key,
     is_end_of_side,
-    signature,
 )
 
 S = TypeVar("S", bound=Screen)
@@ -196,7 +194,7 @@ class PanelState:
         if isinstance(screen, BlankScreen) and self._standing(now, policy):
             return SkippedRefresh(SkipReason.STANDING)
         painted = self.painted
-        if painted is not None and signature(screen, bar_px) == signature(
+        if painted is not None and _signature(screen, bar_px) == _signature(
             painted.screen, bar_px
         ):
             return SkippedRefresh(SkipReason.UNCHANGED)
@@ -205,7 +203,7 @@ class PanelState:
             # anyway. Asking for what it will do keeps the journal accurate.
             not self.asleep
             and painted is not None
-            and content_key(screen) == content_key(painted.screen)
+            and _content_key(screen) == _content_key(painted.screen)
             and _bar_grew(screen, painted.screen)
             and self.partials < policy.max_partials
         ):
@@ -335,6 +333,20 @@ class PanelState:
 
 _BAR_DONE_FRACTION = 0.95
 """The playhead's own bar for counting a track over once music resumes."""
+
+
+def _signature(screen: Screen, bar_px: int) -> tuple[Screen, int | None]:
+    """Equal for two screens that draw the same frame across a bar ``bar_px``
+    wide."""
+    progress = bar(screen)
+    return (_content_key(screen), progress.filled(bar_px) if progress else None)
+
+
+def _content_key(screen: Screen) -> Screen:
+    progress = bar(screen)
+    if progress is None:
+        return screen
+    return replace(screen, progress=replace(progress, elapsed_ms=0))
 
 
 def _bar_grew(screen: Drawable, shown_screen: Drawable) -> bool:

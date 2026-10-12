@@ -91,20 +91,20 @@ def screen_for(event: PlaybackEvent, last_track_line: LastTrackLine | None) -> S
             return BlankScreen()
         case PlaybackEnded(ending=SideEnded(fact=fact)):
             return StatusScreen(
-                StatusKind.END_OF_SIDE, last_track_line, None, _text(fact)
+                StatusKind.END_OF_SIDE, last_track_line, fact=_text(fact)
             )
         case PlaybackEnded(ending=RecordEnded(fact=fact, suggestion=suggestion)):
             return StatusScreen(
                 StatusKind.END_OF_SIDE,
                 last_track_line,
-                (
+                suggestion_line=(
                     None
                     if suggestion is None
                     else SuggestionLine(
                         artist=suggestion.release.artist, title=suggestion.release.title
                     )
                 ),
-                _text(fact),
+                fact=_text(fact),
             )
         case _:
             raise ValueError(f"no screen for {event.type}")
@@ -133,20 +133,6 @@ class SuggestionLine:
     def text(self) -> str:
         # Record first: that is what to look for on the shelf.
         return f"{self.title}   ·   {self.artist}" if self.artist else self.title
-
-
-def signature(screen: Screen, bar_px: int) -> tuple[Screen, int | None]:
-    """Equal for two screens that draw the same frame across a bar ``bar_px``
-    wide."""
-    progress = bar(screen)
-    return (content_key(screen), progress.filled(bar_px) if progress else None)
-
-
-def content_key(screen: Screen) -> Screen:
-    progress = bar(screen)
-    if progress is None:
-        return screen
-    return replace(screen, progress=replace(progress, elapsed_ms=0))
 
 
 @dataclass(frozen=True)

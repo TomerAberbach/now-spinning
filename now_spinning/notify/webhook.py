@@ -115,14 +115,17 @@ def build_payload(
 
 def _event_object(event: PlaybackEvent) -> dict[str, Any]:
     body: dict[str, Any] = {"type": event.type}
-    if isinstance(event, TrackIdentified):
-        body |= _now_playing_object(event.now_playing)
-        if event.corrects:
-            body["corrects"] = True
-    if isinstance(event, TrackEnded) and event.side_ended:
-        body["side_ended"] = True
-    if isinstance(event, PlaybackEnded):
-        body |= _ending_object(event.ending)
+    match event:
+        case TrackIdentified():
+            body |= _now_playing_object(event.now_playing)
+            if event.corrects:
+                body["corrects"] = True
+        case TrackEnded(side_ended=True):
+            body["side_ended"] = True
+        case PlaybackEnded():
+            body |= _ending_object(event.ending)
+        case _:
+            pass
     return body
 
 
