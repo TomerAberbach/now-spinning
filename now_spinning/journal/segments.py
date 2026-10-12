@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from ..clock import utc_now
+from ..playback import SAME_PLAY
 from . import entries
 from .entries import Elapsed
 from .writer import JournalFile
@@ -115,7 +116,7 @@ class JournalSegmenter:
                 if (
                     isinstance(placement, _Continue)
                     and held.idle_before_s is not None
-                    and held.idle_before_s > _SAME_PLAY_S
+                    and held.idle_before_s > SAME_PLAY.total_seconds()
                 ):
                     return _Split("another_play")
                 return placement
@@ -274,11 +275,6 @@ class Recording:
         if path != self._path:
             self._path.rename(path)
             self._path = path
-
-
-_SAME_PLAY_S = 3600.0
-"""History's ``SAME_PLAY``: a side of the same record going on after this long idle
-begins another of its plays, and goes to a file of its own."""
 
 
 @dataclass(frozen=True)

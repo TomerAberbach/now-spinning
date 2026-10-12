@@ -202,8 +202,8 @@ end up anywhere in the file. Skip it, and everything around it is intact.
 - `now_spinning/history/`: the line writers (`listens.py`, `playbacks.py`,
   `suggestions.py`, `facts.py`), the durable append and the line replacement
   (`files.py`), every line parsed as written (`lines.py`), and the reader that
-  counts plays from heard tracks (`reader.py`, `SAME_PLAY`, `HEARD_SHARE`,
-  `HEARD_AFTER_AT_MOST`, `HEARD_SHORTEST`).
+  counts plays from heard tracks (`reader.py`, `playback.SAME_PLAY`,
+  `HEARD_SHARE`, `HEARD_AFTER_AT_MOST`, `HEARD_SHORTEST`).
 - `now_spinning/notify/history.py`: the sink, and the bookkeeping that turns
   events into lines (`HistoryLedger`).
 - `now_spinning/notify/recommender.py` and `notify/fact_finder.py` write the

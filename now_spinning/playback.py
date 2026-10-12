@@ -5,6 +5,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import ClassVar
 
+SAME_PLAY = timedelta(hours=1)
+"""Sides of one record going on within this of each other are one play. A flip takes a
+minute. The same record put on again after dinner is a second play."""
+
 
 def clock_text(ms: int) -> str:
     """A length the way a sleeve prints one: ``4:12``, or ``1:02:30`` past an

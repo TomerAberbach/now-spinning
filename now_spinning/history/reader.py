@@ -7,12 +7,10 @@ from datetime import datetime, timedelta
 from itertools import accumulate
 from pathlib import Path
 
+from ..playback import SAME_PLAY
 from . import lines
 from .files import month_files
 from .lines import FactLine, Lines, ListenLine, PlaybackLine, SuggestionLine
-
-SAME_PLAY = timedelta(hours=1)
-"""A flip takes a minute. The same record put on again after dinner is a second play."""
 
 HEARD_SHARE = 0.5
 """The share of a track that must play for it to count as heard, as Last.fm
