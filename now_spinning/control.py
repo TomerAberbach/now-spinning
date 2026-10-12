@@ -72,12 +72,14 @@ class ControlServer:
     ) -> None:
         try:
             request = await asyncio.wait_for(reader.readline(), _REQUEST_GRACE_S)
+            if not request:
+                return
             async for reply in self._replies(request):
                 writer.write(_encode(reply))
                 await writer.drain()
         except (OSError, TimeoutError, ValueError):
-            # The client hung up, went quiet, or sent a line past the reader's
-            # limit, and there is no one left to answer.
+            # The client went quiet or sent a line past the reader's limit, and
+            # there is no one left to answer.
             pass
         except Exception as error:
             journal.write(entries.WorkFailed.of(error, work="control"))

@@ -77,6 +77,16 @@ async def test_a_request_past_the_line_limit_is_dropped_unlogged(
     assert caplog.messages == []
 
 
+async def test_a_connection_that_hangs_up_unasked_is_closed_unjournaled(
+    journal_file: Path, socket_path: Path
+) -> None:
+    async with a_server(socket_path):
+        reply = await to_thread(lambda: hung_up(socket_path))
+
+    assert reply == b""
+    assert "recording.refused" not in journal_file.read_text()
+
+
 async def test_a_snapshot_request_is_answered_with_the_held_entries_too(
     journal_file: Path, socket_path: Path
 ) -> None:
@@ -203,6 +213,15 @@ def sent_raw(socket_path: Path, request: bytes) -> bytes:
             return connection.recv(1024)
         except ConnectionResetError:
             return b""
+
+
+def hung_up(socket_path: Path) -> bytes:
+    """What the server replies to a connection that sends nothing before
+    hanging up."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.connect(str(socket_path))
+        connection.shutdown(socket.SHUT_WR)
+        return connection.recv(1024)
 
 
 def a_server(socket_path: Path) -> ControlServer:
