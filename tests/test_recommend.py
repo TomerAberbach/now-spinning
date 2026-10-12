@@ -49,6 +49,18 @@ def test_the_record_just_played_is_not_suggested() -> None:
     assert order(suggestions) == [2]
 
 
+def test_another_pressing_of_the_record_just_played_is_not_suggested() -> None:
+    just_played_release = release(1, master_id=7)
+
+    suggestions = rank(
+        [just_played_release, release(2, master_id=7), release(3)],
+        history(),
+        just_played_release=just_played_release,
+    )
+
+    assert order(suggestions) == [3]
+
+
 def test_a_rare_shared_style_beats_a_common_one() -> None:
     playing_release = release(1, styles=("Neo Soul", "Pop Rock"))
     releases = [
@@ -293,6 +305,7 @@ def release(
     styles: tuple[str, ...] = (),
     added: str | None = None,
     rating: int | None = None,
+    master_id: int | None = None,
 ) -> Release:
     return Release(
         discogs_id=discogs_id,
@@ -302,6 +315,7 @@ def release(
         styles=styles,
         date_added=added,
         rating=rating,
+        master_id=master_id,
     )
 
 

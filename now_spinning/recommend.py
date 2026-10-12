@@ -69,8 +69,7 @@ def rank(
             release, history, just_played_tags, weights, stale_at, hour_shares, zone
         )
         for release in releases
-        if just_played_release is None
-        or release.discogs_id != just_played_release.discogs_id
+        if just_played_release is None or not release.same_album(just_played_release)
     ]
     return sorted(suggestions, key=lambda suggestion: _order(suggestion, seed))
 
