@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from now_spinning import journal
+from now_spinning.journal.reader import of_kind
 from now_spinning.service import ServiceNotifier
 
 
@@ -90,13 +92,18 @@ def test_running_outside_a_service_manager_is_a_no_op() -> None:
 
 
 def test_a_manager_that_stopped_listening_does_not_take_the_process_down(
-    short_tmp_path: Path,
+    short_tmp_path: Path, journal_file: Path
 ) -> None:
     notifier = ServiceNotifier(
         {"NOTIFY_SOCKET": str(short_tmp_path / "nobody-is-here")}
     )
 
     notifier.ready()
+
+    journal.close()
+    [failed] = of_kind(journal_file, "service.notify_failed")
+    assert "FileNotFoundError" in failed["error"]
+    assert "Traceback" in failed["traceback"]
 
 
 def test_pings_are_left_to_the_process_the_deadline_names(

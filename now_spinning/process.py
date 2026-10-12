@@ -151,14 +151,15 @@ class Process:
     ) -> None:
         await self._exit_stack.__aexit__(exc_type, exc_value, traceback)
 
-    async def run(self, *, heartbeat: Callable[[], None] | None = None) -> None:
+    async def run(self, *, heartbeat: Callable[[float], None] | None = None) -> None:
         async with self:
             block_pacer = _BlockPacer(self._block_ms / 1000.0)
             while not self._stop_request.requested:
-                await self.step(time.monotonic())
+                now = time.monotonic()
+                await self.step(now)
                 if heartbeat is not None:
                     # After the step, so a ping proves a block was measured.
-                    heartbeat()
+                    heartbeat(now)
                 if self._audio_source.stalled:
                     raise AudioStalledError("no audio from the device")
                 if self._audio_source.finished:

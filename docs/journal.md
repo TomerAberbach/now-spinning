@@ -170,7 +170,7 @@ entry.
 | `audio.stalled`         | error   | `detail`                                                |
 | `audio.dropped_blocks`  | warning | `total`, `since_last`                                   |
 | `loop.behind`           | warning | `behind_s`                                              |
-| `service.notify_failed` | debug   | `error`                                                 |
+| `service.notify_failed` | debug   | `error`, `traceback`                                    |
 
 `process.stopped`'s `reason` records how the process exited:
 

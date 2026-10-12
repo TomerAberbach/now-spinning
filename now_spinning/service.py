@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
-import time
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -62,10 +61,9 @@ class ServiceNotifier:
         self._stopping = True
         self._send("STOPPING=1")
 
-    def ping(self, now: float | None = None) -> None:
+    def ping(self, now: float) -> None:
         if self._interval_s is None:
             return
-        now = time.monotonic() if now is None else now
         if now - self._last_ping < self._interval_s:
             return
         self._last_ping = now
@@ -85,7 +83,7 @@ class ServiceNotifier:
                 sock.connect(address)
                 sock.sendall(message.encode("utf-8"))
         except OSError as error:
-            journal.write(entries.ServiceNotifyFailed(error=repr(error)))
+            journal.write(entries.ServiceNotifyFailed.of(error))
 
 
 def _notify_address(env: Mapping[str, str]) -> str | None:

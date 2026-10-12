@@ -1489,11 +1489,10 @@ class EinkCsUnparkable(Entry):
         return "Cannot park the e-ink chip select; the panel may gray when idle"
 
 
-@dataclass(frozen=True)
-class ServiceNotifyFailed(Entry):
+@dataclass(frozen=True, kw_only=True)
+class ServiceNotifyFailed(Failure):
     kind = "service.notify_failed"
     log_level = logging.DEBUG
-    error: str
 
     def message(self) -> str:
         return "Could not notify the service manager" + detail(error=self.error)

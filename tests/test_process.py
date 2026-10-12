@@ -53,7 +53,7 @@ async def test_a_slow_first_step_is_not_the_loop_falling_behind(
     process = a_process(SlowToStartSource(start_s=0.0))
     steps = 0
 
-    def slow_first_step() -> None:
+    def slow_first_step(now: float) -> None:
         nonlocal steps
         steps += 1
         if steps == 1:
