@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import InitVar, dataclass, field
 from datetime import datetime, tzinfo
 from enum import StrEnum
 from functools import cached_property
 
 from ..collection.places import Geography
 from ..collection.release import Company, Release, Track
-from ..history import ReleasePlays
+from ..history import History, ReleasePlays
 from ..playback import Fact
 
 MIN_COLLECTION = 20
@@ -27,20 +27,32 @@ class FactContext:
     release: Release
     side: str
     """The side that just played."""
-    releases: Sequence[Release] = ()
+    collection: InitVar[Iterable[Release]]
+    """Every release the user owns, this one among them."""
+    history: History
+    now: datetime
+    side_started_at: datetime
+    """When the side that just played went on."""
     geography: Geography | None = None
     """None where no location is configured."""
-    plays: Mapping[int, ReleasePlays] = field(default_factory=lambda: {})
-    began_at: datetime | None = None
-    now: datetime | None = None
-    """None where the history is read as it stands."""
-    side_started_at: datetime | None = None
-    """When the side that just played went on. None where ``now`` stands in for
-    it."""
     zone: tzinfo | None = None
     """The listener's zone. None reads each moment by the machine's rules for that
     moment, so a moment either side of a daylight-saving change keeps its own
     offset."""
+    others: tuple[Release, ...] = field(init=False)
+    """The releases of every other album, leaving out every pressing of this one."""
+
+    def __post_init__(self, collection: Iterable[Release]) -> None:
+        others = tuple(
+            release for release in collection if not release.same_album(self.release)
+        )
+        object.__setattr__(self, "others", others)
+
+    @property
+    def albums(self) -> int:
+        """How many albums the collection holds, this one counted once however many
+        pressings of it there are."""
+        return len(self.others) + 1
 
     def local(self, at: datetime) -> datetime:
         return at.astimezone(self.zone)
@@ -49,15 +61,15 @@ class FactContext:
         return f"{self.local(at):%B %Y}"
 
     def watched(self) -> ReleasePlays | None:
-        release_plays = self.plays.get(self.release.discogs_id)
-        if release_plays is None or self.now is None:
-            return release_plays
+        release_plays = self.history.plays.get(self.release.discogs_id)
+        if release_plays is None:
+            return None
         # The sides already played tonight are in the history by now, and a
         # count taken over them tells the listener what they just heard.
-        return release_plays.before(self.side_started_at or self.now)
+        return release_plays.before(self.side_started_at)
 
     def watched_elsewhere(self) -> Iterator[ReleasePlays]:
-        for release_id, release_plays in self.plays.items():
+        for release_id, release_plays in self.history.plays.items():
             if release_id != self.release.discogs_id:
                 yield release_plays
 
@@ -65,18 +77,18 @@ class FactContext:
     def sides_watched(self) -> int:
         return sum(
             len(moments)
-            for release_plays in self.plays.values()
+            for release_plays in self.history.plays.values()
             for moments in release_plays.sides.values()
         )
 
     @property
     def window(self) -> Window | None:
-        began = self.began_at
+        began = self.history.began_at
         if began is None:
             return None
         # A month name reads as the whole month, which would claim weeks
         # nobody was watching.
-        if self.now is not None and (self.now - began).days < DAYS_PER_MONTH:
+        if (self.now - began).days < DAYS_PER_MONTH:
             local = self.local(began)
             return Window(began, f"{local.day} {local:%B}")
         return Window(began, self.month(began))
@@ -105,13 +117,6 @@ class FactContext:
     def later(self) -> list[Track]:
         after = set(self._sides_after)
         return [track for track in self.release.tracks if track.side in after]
-
-    @cached_property
-    def others(self) -> list[Release]:
-        """The releases of every other album, leaving out every pressing of this one."""
-        return [
-            release for release in self.releases if not release.same_album(self.release)
-        ]
 
     @cached_property
     def _sides_after(self) -> tuple[str, ...]:

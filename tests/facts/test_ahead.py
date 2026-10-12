@@ -10,7 +10,8 @@ from now_spinning.facts.ahead import (
     side_imbalance,
     side_shape_ahead,
 )
-from now_spinning.history import ReleasePlays
+from now_spinning.history import History, ReleasePlays
+from tests.facts.contexts import fact_context
 from tests.facts.releases import filler, release
 
 
@@ -19,7 +20,7 @@ def test_a_song_returning_on_a_later_side_names_that_side() -> None:
         tracks=[("A1", "Family Business", 300), ("C1", "Family Business", 200)]
     )
 
-    text = reprise_ahead(FactContext(this_release, "A"))
+    text = reprise_ahead(fact_context(this_release, "A"))
 
     assert text == '"Family Business" comes back on side C'
 
@@ -27,13 +28,13 @@ def test_a_song_returning_on_a_later_side_names_that_side() -> None:
 def test_a_song_repeated_on_the_side_just_played_is_not_still_to_come() -> None:
     this_release = release(tracks=[("A1", "Overture", 300), ("A2", "Overture", 200)])
 
-    assert reprise_ahead(FactContext(this_release, "A")) is None
+    assert reprise_ahead(fact_context(this_release, "A")) is None
 
 
 def test_a_title_naming_a_track_s_job_is_not_a_song_coming_back() -> None:
     this_release = release(tracks=[("A1", "Intro", 30), ("B1", "Intro", 30)])
 
-    assert reprise_ahead(FactContext(this_release, "A")) is None
+    assert reprise_ahead(fact_context(this_release, "A")) is None
 
 
 def test_a_guest_credited_only_on_a_later_side_is_named() -> None:
@@ -42,7 +43,7 @@ def test_a_guest_credited_only_on_a_later_side_is_named() -> None:
         guests={"B1": ["Nina Simone"]},
     )
 
-    text = guest_ahead(FactContext(this_release, "A"))
+    text = guest_ahead(fact_context(this_release, "A"))
 
     assert text == "Nina Simone turns up on side B"
 
@@ -53,7 +54,7 @@ def test_a_guest_already_heard_is_not_someone_who_turns_up() -> None:
         guests={"A1": ["Nina Simone"], "B1": ["Nina Simone"]},
     )
 
-    assert guest_ahead(FactContext(this_release, "A")) is None
+    assert guest_ahead(fact_context(this_release, "A")) is None
 
 
 def test_a_long_track_still_to_come_is_named_with_its_side_and_length() -> None:
@@ -61,7 +62,7 @@ def test_a_long_track_still_to_come_is_named_with_its_side_and_length() -> None:
         tracks=[("A1", "Opener", 300), ("B1", "Sister Ray", 17 * 60 + 29)]
     )
 
-    text = long_track_ahead(FactContext(this_release, "A"))
+    text = long_track_ahead(fact_context(this_release, "A"))
 
     assert text == "Side B holds the longest track on the album, at 17:29"
 
@@ -69,19 +70,19 @@ def test_a_long_track_still_to_come_is_named_with_its_side_and_length() -> None:
 def test_a_longest_track_under_the_bar_is_not_worth_its_length() -> None:
     this_release = release(tracks=[("A1", "Opener", 120), ("B1", "Closer", 200)])
 
-    assert long_track_ahead(FactContext(this_release, "A")) is None
+    assert long_track_ahead(fact_context(this_release, "A")) is None
 
 
 def test_two_tracks_tied_for_longest_leave_neither_the_longest() -> None:
     this_release = release(tracks=[("A1", "Opener", 400), ("B1", "Closer", 400)])
 
-    assert long_track_ahead(FactContext(this_release, "A")) is None
+    assert long_track_ahead(fact_context(this_release, "A")) is None
 
 
 def test_a_longer_side_ahead_is_named_with_the_difference() -> None:
     this_release = release(tracks=[("A1", "Short one", 600), ("B1", "Long one", 852)])
 
-    text = side_shape_ahead(FactContext(this_release, "A"))
+    text = side_shape_ahead(fact_context(this_release, "A"))
 
     assert text == "Side B runs 4:12 longer than side A"
 
@@ -89,7 +90,7 @@ def test_a_longer_side_ahead_is_named_with_the_difference() -> None:
 def test_a_shorter_side_ahead_is_named_as_shorter() -> None:
     this_release = release(tracks=[("A1", "Long one", 852), ("B1", "Short one", 600)])
 
-    text = side_shape_ahead(FactContext(this_release, "A"))
+    text = side_shape_ahead(fact_context(this_release, "A"))
 
     assert text == "Side B runs 4:12 shorter than side A"
 
@@ -97,13 +98,13 @@ def test_a_shorter_side_ahead_is_named_as_shorter() -> None:
 def test_two_sides_of_much_the_same_length_say_nothing() -> None:
     this_release = release(tracks=[("A1", "One", 600), ("B1", "Another", 630)])
 
-    assert side_shape_ahead(FactContext(this_release, "A")) is None
+    assert side_shape_ahead(fact_context(this_release, "A")) is None
 
 
 def test_the_last_side_has_no_side_ahead_of_it() -> None:
     this_release = release(tracks=[("A1", "One", 600), ("B1", "Another", 900)])
 
-    assert side_shape_ahead(FactContext(this_release, "B")) is None
+    assert side_shape_ahead(fact_context(this_release, "B")) is None
 
 
 def test_a_song_still_to_come_that_is_on_another_record_names_both() -> None:
@@ -115,7 +116,7 @@ def test_a_song_still_to_come_that_is_on_another_record_names_both() -> None:
     )
 
     text = shared_title_ahead(
-        FactContext(this_release, "A", [this_release, other_release])
+        fact_context(this_release, "A", [this_release, other_release])
     )
 
     assert text == '"Caravan Nights" is on side B and on Ellington\'s "Record 2"'
@@ -127,7 +128,7 @@ def test_a_song_still_to_come_on_no_other_record_says_nothing() -> None:
     )
 
     assert (
-        shared_title_ahead(FactContext(this_release, "A", [this_release, *filler(12)]))
+        shared_title_ahead(fact_context(this_release, "A", [this_release, *filler(12)]))
         is None
     )
 
@@ -179,15 +180,19 @@ def watched(
     *, now: datetime | None = None, **sides: tuple[datetime, ...]
 ) -> FactContext:
     every = tuple(sorted(at for moments in sides.values() for at in moments))
-    return FactContext(
+    return fact_context(
         release(1, tracks=TWO_SIDES),
         "A",
-        plays={1: ReleasePlays(at=every, sides=dict(sides), last_ended_at=every[-1])},
-        began_at=BEGAN,
-        now=now,
-        zone=UTC,
+        history=History(
+            began_at=BEGAN,
+            plays={
+                1: ReleasePlays(at=every, sides=dict(sides), last_ended_at=every[-1])
+            },
+        ),
+        now=LONG_AFTER if now is None else now,
     )
 
 
 TWO_SIDES = [("A1", "One", 300), ("B1", "Two", 300)]
 BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
+LONG_AFTER = BEGAN + timedelta(days=1000)

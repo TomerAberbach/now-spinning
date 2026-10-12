@@ -31,9 +31,11 @@ class HistoryRecommender(Recommender):
     async def suggest(
         self, after_release_id: int, at: datetime, *, history: History
     ) -> SuggestedRelease | None:
-        just_played_release = by_id(self._collection.releases, after_release_id)
+        # One read of the collection, so the record that just played is
+        # looked up in the same releases the ranking runs over.
+        releases = list(self._collection.releases)
         suggestion = await thread.to_thread(
-            self._rank, just_played_release, at, history
+            self._rank, releases, by_id(releases, after_release_id), at, history
         )
         if suggestion is None:
             journal.write(entries.RecommendNothing())
@@ -58,17 +60,17 @@ class HistoryRecommender(Recommender):
         )
 
     def _rank(
-        self, just_played_release: Release | None, at: datetime, history: History
+        self,
+        releases: list[Release],
+        just_played_release: Release | None,
+        at: datetime,
+        history: History,
     ) -> recommend.Suggestion | None:
-        # The day on the listener's clock seeds the shuffle, so an evening of
-        # sides is answered the same way and tomorrow afresh. In UTC the day
-        # would turn mid-evening west of Greenwich.
         suggestions = recommend.rank(
-            self._collection.releases,
+            releases,
             history,
             just_played_release=just_played_release,
-            seed=at.astimezone().date().isoformat(),
-            now=at,
+            at=at,
             repeat_after=timedelta(days=self._config.min_repeat_interval_days),
         )
         return suggestions[0] if suggestions else None

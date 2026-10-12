@@ -1,5 +1,5 @@
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -64,6 +64,26 @@ async def test_a_record_the_collection_no_longer_holds_is_answered_by_the_histor
 
     assert suggested_release is not None
     assert suggested_release.shared == ()
+
+
+async def test_one_suggestion_reads_the_collection_once(tmp_path: Path) -> None:
+    collection = CountingCollection([JAZZ, MORE_JAZZ])
+    recommender = HistoryRecommender(RecommendConfig(enabled=True), collection)
+
+    await recommender.suggest(JAZZ.discogs_id, AT, history=read(tmp_path))
+
+    assert collection.reads == 1
+
+
+class CountingCollection(InMemoryCollection):
+    def __init__(self, releases: Sequence[Release]) -> None:
+        super().__init__(releases)
+        self.reads = 0
+
+    @property
+    def releases(self) -> Sequence[Release]:
+        self.reads += 1
+        return super().releases
 
 
 async def test_a_record_suggested_and_declined_is_not_suggested_again(

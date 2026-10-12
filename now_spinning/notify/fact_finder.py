@@ -150,14 +150,12 @@ class CollectionFactFinder(FactFinder):
             facts.FactContext(
                 release=release,
                 side=side,
-                releases=releases,
-                geography=geography,
-                plays=history.plays,
-                began_at=history.began_at,
+                collection=releases,
+                history=history,
                 now=at,
                 side_started_at=side_started_at,
+                geography=geography,
             ),
-            told_facts=history.told_facts,
         )
         if not ranked_facts:
             journal.write(

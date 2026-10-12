@@ -50,23 +50,27 @@ def rank(
     releases: Sequence[Release],
     history: History,
     *,
-    just_played_release: Release | None = None,
-    seed: str = "",
-    now: datetime | None = None,
-    repeat_after: timedelta = timedelta(0),
+    just_played_release: Release | None,
+    at: datetime,
+    repeat_after: timedelta,
+    seed: str | None = None,
     zone: tzinfo | None = None,
 ) -> list[Suggestion]:
-    """``seed`` orders the records nothing else separates. ``repeat_after``
-    holds back a record suggested more recently than that. ``zone`` is the
+    """``at`` is the moment asked about. ``repeat_after`` holds back a record
+    suggested more recently than that. ``seed`` orders the records nothing
+    else separates, and defaults to the listener's date, so an evening of
+    sides is answered the same way and the next day afresh. ``zone`` is the
     listener's, which hours and days are read in. None reads each moment by
     the machine's rules for that moment, so a play either side of a
     daylight-saving change keeps its own offset."""
+    if seed is None:
+        seed = at.astimezone(zone).date().isoformat()
     weights = _weights(releases)
-    hour_shares = _this_hour(releases, history, now, zone)
+    hour_shares = _this_hour(releases, history, at, zone)
     just_played_tags: frozenset[str] = (
         _tags(just_played_release) if just_played_release is not None else frozenset()
     )
-    stale_at = None if now is None else now - repeat_after
+    stale_at = at - repeat_after
     suggestions = [
         _suggestion(
             release, history, just_played_tags, weights, stale_at, hour_shares, zone
@@ -86,19 +90,14 @@ def _weights(releases: Sequence[Release]) -> dict[str, float]:
 
 
 def _this_hour(
-    releases: Sequence[Release],
-    history: History,
-    now: datetime | None,
-    zone: tzinfo | None,
+    releases: Sequence[Release], history: History, at: datetime, zone: tzinfo | None
 ) -> dict[str, float]:
-    if now is None:
-        return {}
-    hour = now.astimezone(zone).hour
+    hour = at.astimezone(zone).hour
     tags_by_release_id = {release.discogs_id: _tags(release) for release in releases}
     counted: Counter[str] = Counter()
     plays = 0
-    for release_id, at in history.each_play():
-        if not _near(at.astimezone(zone).hour, hour):
+    for release_id, played_at in history.each_play():
+        if not _near(played_at.astimezone(zone).hour, hour):
             continue
         plays += 1
         counted.update(tags_by_release_id.get(release_id, frozenset()))
@@ -121,7 +120,7 @@ def _suggestion(
     history: History,
     just_played_tags: frozenset[str],
     weights: dict[str, float],
-    stale_at: datetime | None,
+    stale_at: datetime,
     hour_shares: Mapping[str, float],
     zone: tzinfo | None,
 ) -> Suggestion:
@@ -133,9 +132,7 @@ def _suggestion(
         last_played=_last_played(release, history, zone),
         affinity=sum(weights[tag] for tag in shared),
         shared=shared,
-        held_back=stale_at is not None
-        and suggested_at is not None
-        and suggested_at > stale_at,
+        held_back=suggested_at is not None and suggested_at > stale_at,
         fits_hour=max((hour_shares.get(tag, 0.0) for tag in tags), default=0.0),
     )
 

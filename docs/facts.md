@@ -62,10 +62,11 @@ shape belongs to one **group**, by what it is about. The ranking rotates over
 the groups.
 
 The shapes that compare the record to the rest of the collection apply only once
-the collection holds at least 20 records, because "the longest side in the
-collection" means little among five. Another pressing of the same album is the
-same record, so no shape compares the record with it. A compilation is named by
-its title alone, because Discogs credits it to "Various".
+the collection holds at least 20 albums, because "the longest side in the
+collection" means little among five. Pressings of one album count once. Another
+pressing of the same album is the same record, so no shape compares the record
+with it. A compilation is named by its title alone, because Discogs credits it
+to "Various".
 
 ### `played`: the side that just played
 
@@ -232,10 +233,11 @@ uv run python scripts/facts.py --rates            # how often each shape applies
 ```
 
 Each side prints its top three facts with the shape that made each. `--top`
-changes how many. `--rates` reports, for every shape, how many side endings it
-applies to, and what rarity that suggests beside the rarity the shape declares.
-`--config`, `--collection` and `--history` point the script at another install,
-another collection cache, or another history directory.
+changes how many. Each side is asked as if it ended now, having gone on then, so
+the history shapes are measured too. `--rates` reports, for every shape, how
+many side endings it applies to, and what rarity that suggests beside the rarity
+the shape declares. `--config`, `--collection` and `--history` point the script
+at another install, another collection cache, or another history directory.
 
 ## Appendix: in the code
 

@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from install_args import add_install_arguments, read_install
 
+from now_spinning.clock import utc_now
 from now_spinning.collection.release import by_id
 from now_spinning.recommend import Seen, Suggestion, Undated, Unseen, rank
 
@@ -28,7 +29,8 @@ def main() -> int:
     )
     parser.add_argument("--top", type=int, default=10)
     parser.add_argument(
-        "--seed", default="", help="what decides the order nothing else does"
+        "--seed",
+        help="what decides the order nothing else does; today's date by default",
     )
     args = parser.parse_args()
 
@@ -53,8 +55,8 @@ def main() -> int:
         releases,
         history,
         just_played_release=just_played_release,
+        at=utc_now(),
         seed=args.seed,
-        now=datetime.now().astimezone(),
         repeat_after=timedelta(days=config.recommend.min_repeat_interval_days),
     )
     _print(

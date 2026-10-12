@@ -16,16 +16,15 @@ from .titles import repeats_within, same, shared_with_collection
 
 def side_gone_cold(context: FactContext) -> str | None:
     after = context.next_side
-    release_plays = context.plays.get(context.release.discogs_id)
-    now = context.now
-    if after is None or release_plays is None or now is None:
+    release_plays = context.history.plays.get(context.release.discogs_id)
+    if after is None or release_plays is None:
         return None
     # Read uncut, so a side already played tonight, out of order, counts as
     # come round.
     ahead = release_plays.on_side(after)
     if not ahead:
         return None
-    months = (now - ahead[-1]).days / DAYS_PER_MONTH
+    months = (context.now - ahead[-1]).days / DAYS_PER_MONTH
     if months < _COLD_MONTHS:
         return None
     return f"Side {after} has not come round since {context.month(ahead[-1])}"

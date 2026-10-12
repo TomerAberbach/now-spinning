@@ -14,9 +14,11 @@ from __future__ import annotations
 import argparse
 import sys
 from collections import Counter
+from datetime import datetime
 
 from install_args import add_install_arguments, read_install
 
+from now_spinning.clock import utc_now
 from now_spinning.collection.release import Release, by_id
 from now_spinning.facts import CATALOG, FactContext, rank
 from now_spinning.history import History
@@ -40,9 +42,10 @@ def main() -> int:
     if install is None:
         return 1
     _, cache_path, releases, history = install
+    now = utc_now()
 
     if args.rates:
-        _rates(releases, history)
+        _rates(releases, history, now)
         return 0
 
     if args.release is not None:
@@ -50,22 +53,22 @@ def main() -> int:
         if release is None:
             print(f"No release {args.release} in {cache_path}", file=sys.stderr)
             return 1
-        _print_release(release, releases, history, args.top)
+        _print_release(release, releases, history, now, args.top)
         return 0
 
     for release in releases if args.all else releases[:5]:
-        _print_release(release, releases, history, args.top)
+        _print_release(release, releases, history, now, args.top)
     return 0
 
 
-def _rates(releases: list[Release], history: History) -> None:
+def _rates(releases: list[Release], history: History, now: datetime) -> None:
     fired_counts: Counter[str] = Counter()
     endings = 0
     covered = 0
     for release in releases:
         for side in release.sides:
             endings += 1
-            ranked_facts = _ranked(release, side, releases, history)
+            ranked_facts = _ranked(release, side, releases, history, now)
             covered += bool(ranked_facts)
             for fact in ranked_facts:
                 fired_counts[fact.shape] += 1
@@ -84,11 +87,15 @@ def _rates(releases: list[Release], history: History) -> None:
 
 
 def _print_release(
-    release: Release, releases: list[Release], history: History, top: int
+    release: Release,
+    releases: list[Release],
+    history: History,
+    now: datetime,
+    top: int,
 ) -> None:
     print(f"{release.artist} — {release.title}")
     for side in release.sides:
-        facts = _ranked(release, side, releases, history)
+        facts = _ranked(release, side, releases, history, now)
         label = f"  side {side or '-'}"
         if not facts:
             print(f"{label}: -")
@@ -101,16 +108,23 @@ def _print_release(
 
 
 def _ranked(
-    release: Release, side: str, releases: list[Release], history: History
+    release: Release,
+    side: str,
+    releases: list[Release],
+    history: History,
+    now: datetime,
 ) -> list[Fact]:
+    """The facts the side would end with were it to end ``now``, having gone
+    on then too."""
     context = FactContext(
         release=release,
         side=side,
-        releases=releases,
-        plays=history.plays,
-        began_at=history.began_at,
+        collection=releases,
+        history=history,
+        now=now,
+        side_started_at=now,
     )
-    return rank(context, told_facts=history.told_facts)
+    return rank(context)
 
 
 if __name__ == "__main__":

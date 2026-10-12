@@ -18,12 +18,9 @@ CATALOG: tuple[FactShape, ...] = (
 
 
 def rank(
-    context: FactContext,
-    *,
-    told_facts: ToldFacts | None = None,
-    catalog: tuple[FactShape, ...] = CATALOG,
+    context: FactContext, *, catalog: tuple[FactShape, ...] = CATALOG
 ) -> list[Fact]:
-    told_facts = told_facts or ToldFacts({}, {})
+    told_facts = context.history.told_facts
     rarity = {shape.id: shape.rarity for shape in catalog}
     facts = [fact for shape in catalog if (fact := shape(context)) is not None]
     return sorted(
@@ -44,7 +41,7 @@ def _order(
 
 def _told_before(fact: Fact, context: FactContext, told_facts: ToldFacts) -> bool:
     told_at = told_facts.shape_told(context.release.discogs_id, fact.shape)
-    if told_at is None or context.now is None:
+    if told_at is None:
         return False
     return context.now - told_at < REPEAT_AFTER
 

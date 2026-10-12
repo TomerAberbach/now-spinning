@@ -103,7 +103,7 @@ install, with no record ending to wait for:
 uv run python scripts/recommend.py --after 2825456          # after this release
 uv run python scripts/recommend.py --after 2825456 --top 5
 uv run python scripts/recommend.py                          # by the history alone
-uv run python scripts/recommend.py --seed 2026-08-10        # a given evening's shuffle
+uv run python scripts/recommend.py --seed 2026-08-10        # another evening's shuffle
 ```
 
 Each row shows the record, the day it last played, how alike it is to the one

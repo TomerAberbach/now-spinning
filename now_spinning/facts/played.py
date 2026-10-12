@@ -18,7 +18,7 @@ from .titles import shared_with_collection
 
 
 def longest_side(context: FactContext) -> str | None:
-    if len(context.releases) < MIN_COLLECTION:
+    if context.albums < MIN_COLLECTION:
         return None
     played = length(context.played)
     if played is None:
@@ -32,7 +32,7 @@ def longest_side(context: FactContext) -> str | None:
 
 
 def longest_track(context: FactContext) -> str | None:
-    if len(context.releases) < MIN_COLLECTION:
+    if context.albums < MIN_COLLECTION:
         return None
     timed = [
         (track, track.duration_ms)

@@ -19,7 +19,7 @@ def return_after_a_gap(context: FactContext) -> str | None:
     just closed runs from the last play watched to ``now``."""
     release_plays = context.watched()
     now = context.now
-    if release_plays is None or now is None or release_plays.plays == 0:
+    if release_plays is None or release_plays.plays == 0:
         return None
     last = release_plays.last_at
     if (now - last).days < _MIN_GAP_DAYS:
@@ -32,16 +32,13 @@ def return_after_a_gap(context: FactContext) -> str | None:
 def longest_gap(context: FactContext) -> str | None:
     release_plays = context.watched()
     window = context.window
-    now = context.now
-    if release_plays is None or window is None or now is None:
-        return None
-    if release_plays.plays < 2:
+    if release_plays is None or window is None or release_plays.plays < 2:
         return None
     earlier_gaps = [
         (later - earlier).days
         for earlier, later in zip(release_plays.at, release_plays.at[1:], strict=False)
     ]
-    just_closed = (now - release_plays.last_at).days
+    just_closed = (context.now - release_plays.last_at).days
     if just_closed <= max(earlier_gaps) or just_closed < _MIN_GAP_DAYS:
         return None
     return f"Its longest wait between plays since {window}"

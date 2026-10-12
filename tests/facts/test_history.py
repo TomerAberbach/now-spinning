@@ -13,6 +13,7 @@ from now_spinning.facts.history import (
     time_of_day,
 )
 from now_spinning.history import History, ReleasePlays
+from tests.facts.contexts import fact_context
 from tests.facts.releases import release
 
 
@@ -291,6 +292,7 @@ def test_a_record_the_archive_first_saw_tonight_has_no_count() -> None:
 
 
 BEGAN = datetime(2024, 3, 1, tzinfo=UTC)
+LONG_AFTER = BEGAN + timedelta(days=1000)
 WEST_OF_UTC = timezone(timedelta(hours=-5))
 
 
@@ -319,12 +321,11 @@ def seen(
     side_started_at: datetime | None = None,
     zone: tzinfo = UTC,
 ) -> FactContext:
-    return FactContext(
+    return fact_context(
         this_release,
         side,
-        plays=history.plays,
-        began_at=history.began_at,
-        now=now,
+        history=history,
+        now=LONG_AFTER if now is None else now,
         side_started_at=side_started_at,
         zone=zone,
     )
