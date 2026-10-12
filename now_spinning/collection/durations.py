@@ -7,7 +7,7 @@ append.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import median
 
@@ -28,9 +28,8 @@ class DurationCache:
 
     def record(self, release_id: int, position: str, observed_ms: int) -> None:
         positions = self._observations_by_release.setdefault(str(release_id), {})
-        observation = _Observation(observed_ms=observed_ms)
         # A new list stored once, because the median may be reading the old one.
-        positions[position] = [*positions.get(position, []), observation][
+        positions[position] = [*positions.get(position, []), observed_ms][
             -_MAX_OBSERVATIONS:
         ]
         self._save()
@@ -38,7 +37,7 @@ class DurationCache:
     def _save(self) -> None:
         serialized = {
             release_id: {
-                position: [asdict(observation) for observation in observations]
+                position: [{"observed_ms": observed_ms} for observed_ms in observations]
                 for position, observations in positions.items()
             }
             for release_id, positions in self._observations_by_release.items()
@@ -79,14 +78,14 @@ class DurationCache:
     def observed_ms(self, release_id: int, position: str) -> int | None:
         return _median_ms(self._observations(release_id, position))
 
-    def _observations(self, release_id: int, position: str) -> list[_Observation]:
+    def _observations(self, release_id: int, position: str) -> list[int]:
         return self._observations_by_release.get(str(release_id), {}).get(position, [])
 
 
-def _median_ms(observations: list[_Observation]) -> int | None:
+def _median_ms(observations: list[int]) -> int | None:
     if not observations:
         return None
-    return int(median(observation.observed_ms for observation in observations))
+    return int(median(observations))
 
 
 _MIN_OBSERVATIONS_TO_CONTRADICT = 3
@@ -98,21 +97,15 @@ _CONTRADICTION_FRACTION = 0.05
 offset and a detected gap, each a second or two off."""
 
 
-@dataclass(frozen=True)
-class _Observation:
-    observed_ms: int
-
-
-def _parse(raw: object) -> dict[str, dict[str, list[_Observation]]]:
-    observations_by_release: dict[str, dict[str, list[_Observation]]] = {}
+def _parse(raw: object) -> dict[str, dict[str, list[int]]]:
+    observations_by_release: dict[str, dict[str, list[int]]] = {}
     for release_id, positions in as_object(raw).items():
         for position, raw_observations in as_object(positions).items():
-            observations: list[_Observation] = []
+            observations: list[int] = []
             for entry in as_array(raw_observations):
-                fields = as_object(entry)
-                if not isinstance(fields.get("observed_ms"), int):
-                    continue
-                observations.append(_Observation(observed_ms=fields["observed_ms"]))
+                observed_ms = as_object(entry).get("observed_ms")
+                if isinstance(observed_ms, int):
+                    observations.append(observed_ms)
             if observations:
                 observations_by_release.setdefault(release_id, {})[position] = (
                     observations[-_MAX_OBSERVATIONS:]

@@ -278,3 +278,8 @@ _QUOTES = "\"'“”‘’«»"
 @functools.lru_cache(maxsize=8192)
 def parsed_title(raw: str) -> Title:
     return Title.parse(raw)
+
+
+def base_title(title: str) -> str:
+    """``title`` without a trailing parenthetical, as written."""
+    return _TRAILING_PARENTHETICAL_RE.sub("", title).strip() or title

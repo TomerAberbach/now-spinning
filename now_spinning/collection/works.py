@@ -9,12 +9,11 @@ keep every update here to one attribute store.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .. import journal
 from ..files import CacheFile, as_object, moment
@@ -22,7 +21,7 @@ from ..journal import entries
 from ..thread import to_thread
 from .release import Release, Track
 from .source import WorkSearch, WorkSource, WorkSourceUnavailable
-from .titles import normalize, similar_titles
+from .titles import base_title, normalize, similar_titles
 from .work import FiledTrack, Work, WorkFacts, WorkName
 
 
@@ -33,12 +32,11 @@ def work_cache_path(cache_dir: Path) -> Path:
 class WorkCache:
     def __init__(self, path: Path):
         self._file = CacheFile(path)
-        raw = self._file.read()
-        self._learned = _parse(raw)
-        payload = as_object(raw)
-        self._lengths = (
-            _parse_lengths(payload) if payload.get("version") == _CACHE_VERSION else {}
-        )
+        payload = as_object(self._file.read())
+        if payload.get("version") != _CACHE_VERSION:
+            payload = {}
+        self._learned = _parse(payload)
+        self._lengths = _parse_lengths(payload)
 
     def record(
         self, credit: str, title: str, facts: WorkFacts | None, *, at: datetime
@@ -167,10 +165,7 @@ class _Learned:
     """ISO 8601, when it was learned."""
 
 
-def _parse(raw: object) -> dict[str, _Learned]:
-    payload = as_object(raw)
-    if payload.get("version") != _CACHE_VERSION:
-        return {}
+def _parse(payload: dict[str, Any]) -> dict[str, _Learned]:
     learned: dict[str, _Learned] = {}
     for key, fields in as_object(payload.get("works")).items():
         entry = as_object(fields)
@@ -458,7 +453,11 @@ class LentLengths:
     formats: tuple[str, ...]
 
 
-async def lengths_of(release: Release, source: WorkSource) -> LentLengths | str:
+Unlent = Literal["no_release", "tracklist_differs"]
+"""Why no pressing lends its lengths."""
+
+
+async def lengths_of(release: Release, source: WorkSource) -> LentLengths | Unlent:
     """The track lengths of a pressing of ``release`` filed elsewhere, or the
     reason none lends them. A pressing lends its lengths only where it lists
     as many tracks as ours and every title agrees in order, vinyl first
@@ -466,7 +465,7 @@ async def lengths_of(release: Release, source: WorkSource) -> LentLengths | str:
     title's base and the first credit, because a subtitle and a second
     credit are spelled differently on every service."""
     listings = await source.releases_titled(
-        _base_title(release.title), credit_parts(release.artist)[0]
+        base_title(release.title), credit_parts(release.artist)[0]
     )
     candidates = [
         listing for listing in listings if listing.track_count == len(release.tracks)
@@ -498,12 +497,6 @@ def credit_parts(credit: str) -> tuple[str, ...]:
         credit,
     )
 
-
-def _base_title(title: str) -> str:
-    return _TRAILING_PARENTHETICAL_RE.sub("", title).strip() or title
-
-
-_TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\([^)]*\)\s*$")
 
 _MAX_PRESSINGS_FETCHED = 3
 """Pressings of one album are fetched vinyl first until one lists the same tracks, and

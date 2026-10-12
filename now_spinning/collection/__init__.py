@@ -8,13 +8,17 @@ from pathlib import Path
 
 from ..clock import utc_now
 from ..config import DiscogsConfig, MusicBrainzConfig, Secrets
-from .cache import JsonReleaseCache, load_or_fetch_collection, release_cache_path
+from .cache import (
+    Fetched,
+    JsonReleaseCache,
+    load_or_fetch_collection,
+    release_cache_path,
+)
 from .collection import Collection
 from .discogs import DiscogsSource
 from .durations import DurationCache, build_report, duration_cache_path, format_report
 from .live import LiveCollection
 from .musicbrainz import MusicBrainzSource
-from .source import AsPublished
 from .works import WorkCache, WorkLearning, work_cache_path
 
 
@@ -28,10 +32,7 @@ async def build_collection(
     every request under the one token, so anything else fetched from Discogs
     goes through it. The works behind the tracklists are learned only where
     ``[musicbrainz]`` is on."""
-    source, release_cache = _discogs(config, cache_dir, secrets)
-    fetched = await load_or_fetch_collection(
-        source, release_cache, ttl_hours=config.cache_ttl_hours
-    )
+    source, release_cache, fetched = await _load_or_fetch(config, cache_dir, secrets)
     collection = LiveCollection(
         fetched.published,
         source=source,
@@ -58,25 +59,17 @@ async def durations_report(
 ) -> str:
     """The observed durations that disagree with the published ones, as a
     report to act on."""
-    published = await fetch_published(config, cache_dir, secrets)
+    _, _, fetched = await _load_or_fetch(config, cache_dir, secrets)
     duration_cache = DurationCache(duration_cache_path(cache_dir))
-    return format_report(build_report(published, duration_cache))
+    return format_report(build_report(fetched.published, duration_cache))
 
 
-async def fetch_published(
+async def _load_or_fetch(
     config: DiscogsConfig, cache_dir: Path, secrets: Secrets
-) -> AsPublished:
-    source, release_cache = _discogs(config, cache_dir, secrets)
+) -> tuple[DiscogsSource, JsonReleaseCache, Fetched]:
+    source = DiscogsSource(config, secrets.discogs_token)
+    release_cache = JsonReleaseCache(release_cache_path(cache_dir), config.usernames)
     fetched = await load_or_fetch_collection(
         source, release_cache, ttl_hours=config.cache_ttl_hours
     )
-    return fetched.published
-
-
-def _discogs(
-    config: DiscogsConfig, cache_dir: Path, secrets: Secrets
-) -> tuple[DiscogsSource, JsonReleaseCache]:
-    return (
-        DiscogsSource(config, secrets.discogs_token),
-        JsonReleaseCache(release_cache_path(cache_dir), config.usernames),
-    )
+    return source, release_cache, fetched
