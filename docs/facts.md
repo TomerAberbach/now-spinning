@@ -252,8 +252,8 @@ at another install, another collection cache, or another history directory.
   than built and filtered, and its sentence must fit two wrapped lines on the
   panel with at most one number in it.
 - `now_spinning/notify/fact_finder.py`: `CollectionFactFinder` builds the
-  context from the collection and the history and runs the ranking on a thread.
-  `PlaceLocator` looks companies up and keeps `PlaceCache`.
+  context from the collection and the history and ranks the facts, both on a
+  thread. `PlaceLocator` looks companies up and keeps `PlaceCache`.
 - `now_spinning/notify/endings.py`: `EndingEnricher` attaches the fact to a
   settled `SideEnded` or `RecordEnded`, swallows a finder that raised, and
   journals the fact told once every answer for the ending is in.

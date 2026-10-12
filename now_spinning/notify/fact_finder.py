@@ -138,31 +138,52 @@ class CollectionFactFinder(FactFinder):
         if release is None:
             journal.write(entries.FactsNothing(reason="not_in_collection"))
             return []
-        # The lookups are HTTP coroutines and yield while they wait. The
-        # ranking compares titles across the whole collection, so that goes to
-        # a thread.
+        # The lookups are HTTP coroutines and yield while they wait. Building
+        # the context scans the whole collection and the ranking compares
+        # titles across it, so both go to a thread.
         geography = (
             None
             if self._locator is None
             else await self._locator.geography(_companies(release))
         )
         ranked_facts = await thread.to_thread(
-            facts.rank,
-            facts.FactContext(
-                release=release,
-                side=side,
-                collection=releases,
-                history=history,
-                now=at,
-                side_started_at=side_started_at,
-                geography=geography,
-            ),
+            _rank,
+            release=release,
+            side=side,
+            collection=releases,
+            history=history,
+            now=at,
+            side_started_at=side_started_at,
+            geography=geography,
         )
         if not ranked_facts:
             journal.write(
                 entries.FactsNothing(reason="no_shape_fired", shapes=len(facts.CATALOG))
             )
         return ranked_facts
+
+
+def _rank(
+    *,
+    release: Release,
+    side: str,
+    collection: list[Release],
+    history: History,
+    now: datetime,
+    side_started_at: datetime,
+    geography: Geography | None,
+) -> list[Fact]:
+    return facts.rank(
+        facts.FactContext(
+            release=release,
+            side=side,
+            collection=collection,
+            history=history,
+            now=now,
+            side_started_at=side_started_at,
+            geography=geography,
+        )
+    )
 
 
 def _companies(release: Release) -> list[Company]:
