@@ -8,7 +8,7 @@ import contextlib
 import json
 import os
 import socket
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -172,8 +172,6 @@ sends nothing cannot hold the server open at exit."""
 
 
 def request_recording(path: Path, record_s: float) -> Iterator[RecordingReply]:
-    """Raises OSError when nothing is listening at ``path``. Reading the
-    replies raises OSError or ValueError when the connection breaks."""
     return (_recording_reply(reply) for reply in _request(path, {"record_s": record_s}))
 
 
@@ -183,20 +181,16 @@ def _recording_reply(reply: Reply) -> RecordingReply:
     return reply
 
 
-def request_snapshot(path: Path) -> Callable[[], JournalSnapshot | NoJournal]:
-    """Raises OSError when nothing is listening at ``path``. The function
-    returned reads the reply, and raises OSError or ValueError when the
-    connection breaks before it."""
-    replies = _request(path, {"snapshot": True})
-    return lambda: _snapshot_reply(replies)
-
-
-def _snapshot_reply(replies: Iterator[Reply]) -> JournalSnapshot | NoJournal:
-    for reply in replies:
+def request_snapshot(path: Path) -> JournalSnapshot | NoJournal:
+    for reply in _request(path, {"snapshot": True}):
         if isinstance(reply, JournalSnapshot | NoJournal):
             return reply
         raise ValueError(f"not a snapshot: {reply}")
     raise ValueError("the process closed the connection without a reply")
+
+
+class NotListening(OSError):
+    """Nothing took the request at the socket's path."""
 
 
 def _request(path: Path, request: dict[str, Any]) -> Iterator[Reply]:
@@ -204,9 +198,9 @@ def _request(path: Path, request: dict[str, Any]) -> Iterator[Reply]:
     try:
         connection.connect(str(path))
         connection.sendall(json.dumps(request).encode() + b"\n")
-    except OSError:
+    except OSError as error:
         connection.close()
-        raise
+        raise NotListening(*error.args) from error
     return _replies_on(connection)
 
 

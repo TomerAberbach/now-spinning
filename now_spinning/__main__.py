@@ -36,6 +36,7 @@ from .config import Config, load_config
 from .control import (
     ControlServer,
     NoJournal,
+    NotListening,
     RecordingReply,
     request_recording,
     request_snapshot,
@@ -108,13 +109,11 @@ def _durations_report(report: DurationsReport) -> int:
 def _record(args: Record) -> int:
     control_socket = load_config(args.config_path).control_socket
     try:
-        replies = request_recording(control_socket, args.record_s)
-    except OSError as error:
-        return _unanswered(control_socket, error)
-    try:
-        for reply in replies:
+        for reply in request_recording(control_socket, args.record_s):
             if (status := _report(reply)) is not None:
                 return status
+    except NotListening as error:
+        return _unanswered(control_socket, error)
     except (OSError, ValueError) as error:
         print(f"The connection to the process broke ({error})", file=sys.stderr)
         return 1
@@ -146,7 +145,7 @@ def _report(reply: RecordingReply) -> int | None:
             return 1
 
 
-def _unanswered(control_socket: Path, error: OSError) -> int:
+def _unanswered(control_socket: Path, error: NotListening) -> int:
     print(
         f"Nothing is taking requests at {control_socket} ({error}). "
         "Is the service running?",
@@ -158,11 +157,9 @@ def _unanswered(control_socket: Path, error: OSError) -> int:
 def _snapshot(args: Snapshot) -> int:
     control_socket = load_config(args.config_path).control_socket
     try:
-        read_reply = request_snapshot(control_socket)
-    except OSError as error:
+        reply = request_snapshot(control_socket)
+    except NotListening as error:
         return _unanswered(control_socket, error)
-    try:
-        reply = read_reply()
     except (OSError, ValueError) as error:
         print(f"The connection to the process broke ({error})", file=sys.stderr)
         return 1
