@@ -1,14 +1,20 @@
 import asyncio
+import time
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
+from now_spinning import journal, recommend
 from now_spinning.collection.collection import InMemoryCollection
-from now_spinning.config import HistoryConfig
+from now_spinning.config import HistoryConfig, RecommendConfig
 from now_spinning.history import History, HistoryReader
+from now_spinning.journal.reader import of_kind
 from now_spinning.notify.endings import EndingEnricher
 from now_spinning.notify.fact_finder import CollectionFactFinder, FactFinder
 from now_spinning.notify.history import HistorySink
-from now_spinning.notify.recommender import Recommender
+from now_spinning.notify.recommender import HistoryRecommender, Recommender
 from now_spinning.notify.sinks import EventDispatcher
 from now_spinning.playback import (
     Ending,
@@ -28,7 +34,7 @@ from tests.facts.releases import release
 async def test_a_finished_record_is_reported_with_what_to_play_next(
     tmp_path: Path,
 ) -> None:
-    recommender = ScriptedRecommender(SUGGESTED_RELEASE)
+    recommender = ScriptedRecommender(SUGGESTION)
 
     ending = await ending_with(
         tmp_path, RecordEnded(release=RELEASE, side="B"), recommender=recommender
@@ -41,7 +47,7 @@ async def test_a_finished_record_is_reported_with_what_to_play_next(
 
 
 async def test_a_side_ending_asks_for_no_suggestion(tmp_path: Path) -> None:
-    recommender = ScriptedRecommender(SUGGESTED_RELEASE)
+    recommender = ScriptedRecommender(SUGGESTION)
 
     ending = await ending_with(
         tmp_path, SideEnded(release=RELEASE, side="A"), recommender=recommender
@@ -72,7 +78,7 @@ async def test_a_finished_record_is_worth_a_fact_too(tmp_path: Path) -> None:
         tmp_path,
         RecordEnded(release=RELEASE, side="B"),
         ScriptedFactFinder(SIDE_FACT),
-        ScriptedRecommender(SUGGESTED_RELEASE),
+        ScriptedRecommender(SUGGESTION),
     )
 
     assert ending == RecordEnded(
@@ -84,7 +90,7 @@ async def test_a_side_of_a_record_in_doubt_is_asked_about_nothing(
     tmp_path: Path,
 ) -> None:
     fact_finder = ScriptedFactFinder(SIDE_FACT)
-    recommender = ScriptedRecommender(SUGGESTED_RELEASE)
+    recommender = ScriptedRecommender(SUGGESTION)
 
     ending = await ending_with(
         tmp_path,
@@ -101,7 +107,7 @@ async def test_a_record_in_doubt_ends_with_neither_a_fact_nor_a_suggestion(
     tmp_path: Path,
 ) -> None:
     fact_finder = ScriptedFactFinder(SIDE_FACT)
-    recommender = ScriptedRecommender(SUGGESTED_RELEASE)
+    recommender = ScriptedRecommender(SUGGESTION)
 
     ending = await ending_with(
         tmp_path,
@@ -117,7 +123,7 @@ async def test_a_record_in_doubt_ends_with_neither_a_fact_nor_a_suggestion(
 
 async def test_a_lift_asks_for_nothing(tmp_path: Path) -> None:
     fact_finder = ScriptedFactFinder(SIDE_FACT)
-    recommender = ScriptedRecommender(SUGGESTED_RELEASE)
+    recommender = ScriptedRecommender(SUGGESTION)
 
     ending = await ending_with(tmp_path, Lifted(), fact_finder, recommender)
 
@@ -152,10 +158,10 @@ class ScriptedFactFinder(FactFinder):
         *,
         history: History,
         side_started_at: datetime,
-    ) -> Fact | None:
+    ) -> list[Fact]:
         self.asked.append((release_id, side))
         self.sides_started_at.append(side_started_at)
-        return self.answer
+        return [] if self.answer is None else [self.answer]
 
 
 async def test_the_fact_finder_is_told_when_the_side_went_on(tmp_path: Path) -> None:
@@ -220,12 +226,16 @@ async def test_closing_the_dispatcher_lets_the_ending_out_first(tmp_path: Path) 
 
 AT = datetime(2026, 1, 1, tzinfo=UTC)
 
-SUGGESTED_RELEASE = SuggestedRelease(
-    release=ReleaseInfo(
-        discogs_id=2, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
-    ),
+CHET_BAKER_SINGS = release(2, artist="Chet Baker", title="Chet Baker Sings")
+SUGGESTION = recommend.Suggestion(
+    release=CHET_BAKER_SINGS,
+    last_played=recommend.Undated(),
+    affinity=1.0,
     shared=("Jazz",),
+    fits_hour=1.0,
+    held_back=False,
 )
+SUGGESTED_RELEASE = SuggestedRelease(release=CHET_BAKER_SINGS.info(), shared=("Jazz",))
 
 SIDE_FACT = Fact(
     text="Side B holds the longest track on the album, at 17:29",
@@ -247,16 +257,16 @@ class SlowFactFinder(FactFinder):
         *,
         history: History,
         side_started_at: datetime,
-    ) -> Fact | None:
+    ) -> list[Fact]:
         await self.let.wait()
-        return self.answer
+        return [self.answer]
 
 
 async def test_a_lookup_that_fails_costs_the_ending_its_fact_and_nothing_else(
     tmp_path: Path,
 ) -> None:
     event_dispatcher, sink = dispatching_through(
-        tmp_path, BrokenFactFinder(), ScriptedRecommender(SUGGESTED_RELEASE)
+        tmp_path, BrokenFactFinder(), ScriptedRecommender(SUGGESTION)
     )
 
     record_ended = RecordEnded(release=RELEASE, side="B")
@@ -301,19 +311,19 @@ ELLINGTON = release(2, artist="Ellington", tracks=[("A1", "Caravan Nights", 320)
 class HangingRecommender(Recommender):
     async def suggest(
         self, after_release_id: int, at: datetime, *, history: History
-    ) -> SuggestedRelease | None:
+    ) -> recommend.Suggestion | None:
         await asyncio.Event().wait()
         return None
 
 
 class ScriptedRecommender(Recommender):
-    def __init__(self, answer: SuggestedRelease | None = None) -> None:
+    def __init__(self, answer: recommend.Suggestion | None = None) -> None:
         self.answer = answer
         self.asked: list[int] = []
 
     async def suggest(
         self, after_release_id: int, at: datetime, *, history: History
-    ) -> SuggestedRelease | None:
+    ) -> recommend.Suggestion | None:
         self.asked.append(after_release_id)
         return self.answer
 
@@ -343,7 +353,7 @@ class BrokenFactFinder(FactFinder):
         *,
         history: History,
         side_started_at: datetime,
-    ) -> Fact | None:
+    ) -> list[Fact]:
         raise RuntimeError("the archive is unreadable")
 
 
@@ -385,9 +395,9 @@ class HistoryNotingFactFinder(FactFinder):
         *,
         history: History,
         side_started_at: datetime,
-    ) -> Fact | None:
+    ) -> list[Fact]:
         self.histories.append(history)
-        return None
+        return []
 
 
 class HistoryNotingRecommender(Recommender):
@@ -396,7 +406,7 @@ class HistoryNotingRecommender(Recommender):
 
     async def suggest(
         self, after_release_id: int, at: datetime, *, history: History
-    ) -> SuggestedRelease | None:
+    ) -> recommend.Suggestion | None:
         self.histories.append(history)
         return None
 
@@ -422,3 +432,103 @@ async def test_an_ending_whose_history_cannot_be_read_goes_out_as_it_was(
     assert fact_finder.histories == []
     assert recommender.histories == []
     assert ended(sink) == record_ended
+
+
+async def test_the_journal_says_what_the_fact_that_was_told_beat(
+    tmp_path: Path, journal_file: Path
+) -> None:
+    fact_finder = CollectionFactFinder(InMemoryCollection([LONG_SIDE_B, ELLINGTON]))
+    event_dispatcher, _ = dispatching_through(tmp_path / "history", fact_finder)
+
+    await event_dispatcher.dispatch(
+        fakes.ended_playback(AT, SideEnded(release=LONG_SIDE_B.info(), side="A"))
+    )
+    await event_dispatcher.drain()
+
+    journal.close()
+    (told_entry,) = of_kind(journal_file, "facts.told")
+    assert told_entry["shape"] == "long_track_ahead"
+    assert told_entry["passed_over"] and all(
+        set(shape) == {"shape", "group"} and shape["shape"] != told_entry["shape"]
+        for shape in told_entry["passed_over"]
+    )
+
+
+async def test_a_fact_the_deadline_kept_from_a_record_ending_is_not_journaled(
+    tmp_path: Path, journal_file: Path
+) -> None:
+    event_dispatcher = deadlined_dispatcher(
+        tmp_path, ScriptedFactFinder(SIDE_FACT), HangingRecommender()
+    )
+
+    async with event_dispatcher:
+        await event_dispatcher.dispatch(
+            fakes.ended_playback(AT, RecordEnded(release=RELEASE, side="B"))
+        )
+
+    journal.close()
+    assert of_kind(journal_file, "facts.told") == []
+
+
+async def test_a_suggestion_the_deadline_kept_from_a_record_ending_is_not_journaled(
+    tmp_path: Path, journal_file: Path
+) -> None:
+    event_dispatcher = deadlined_dispatcher(
+        tmp_path, SlowFactFinder(SIDE_FACT), ScriptedRecommender(SUGGESTION)
+    )
+
+    async with event_dispatcher:
+        await event_dispatcher.dispatch(
+            fakes.ended_playback(AT, RecordEnded(release=RELEASE, side="B"))
+        )
+
+    journal.close()
+    assert of_kind(journal_file, "recommend.suggested") == []
+
+
+def deadlined_dispatcher(
+    tmp_path: Path, fact_finder: FactFinder, recommender: Recommender
+) -> EventDispatcher:
+    return EventDispatcher(
+        [fakes.FakeSink()],
+        enricher=EndingEnricher(
+            HistoryReader(tmp_path / "history"),
+            fact_finder=fact_finder,
+            recommender=recommender,
+        ),
+        enrich_deadline_s=0.05,
+    )
+
+
+async def test_the_journal_names_the_day_last_played_on_the_listeners_clock(
+    tmp_path: Path, journal_file: Path, los_angeles: None
+) -> None:
+    late_summer = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
+    came_home_late = release(2, added="2026-08-08T03:00:00Z")
+    recommender = HistoryRecommender(
+        RecommendConfig(enabled=True),
+        InMemoryCollection([LONG_SIDE_B, came_home_late]),
+    )
+    event_dispatcher, _ = dispatching_through(
+        tmp_path / "history", recommender=recommender
+    )
+
+    await event_dispatcher.dispatch(
+        fakes.ended_playback(
+            late_summer, RecordEnded(release=LONG_SIDE_B.info(), side="B")
+        )
+    )
+    await event_dispatcher.drain()
+
+    journal.close()
+    (suggested,) = of_kind(journal_file, "recommend.suggested")
+    assert suggested["last_played"] == "2026-08-07"
+
+
+@pytest.fixture
+def los_angeles(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()

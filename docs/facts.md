@@ -252,11 +252,11 @@ at another install, another collection cache, or another history directory.
   than built and filtered, and its sentence must fit two wrapped lines on the
   panel with at most one number in it.
 - `now_spinning/notify/fact_finder.py`: `CollectionFactFinder` builds the
-  context from the collection and the history, runs the ranking on a thread, and
-  journals what it chose once the thread returns. `PlaceLocator` looks companies
-  up and keeps `PlaceCache`.
+  context from the collection and the history and runs the ranking on a thread.
+  `PlaceLocator` looks companies up and keeps `PlaceCache`.
 - `now_spinning/notify/endings.py`: `EndingEnricher` attaches the fact to a
-  settled `SideEnded` or `RecordEnded`, and swallows a finder that raised.
+  settled `SideEnded` or `RecordEnded`, swallows a finder that raised, and
+  journals the fact told once every answer for the ending is in.
 - `now_spinning/collection/places.py` and `geocode.py`: `Place`, `Geography`,
   the haversine distance, the place cache (`places.json` in the cache directory)
   and `NominatimGeocoder`.
@@ -268,4 +268,5 @@ at another install, another collection cache, or another history directory.
   `[facts]` without `[history]`.
 - Journal entry kinds: `facts.told`, `facts.nothing`, `facts.place_unresolved`,
   `facts.place_lookup_failed`, and `work.timed_out` with `work` set to `places`.
-- Tests: `tests/facts/`, `tests/notify/test_fact_finder.py`.
+- Tests: `tests/facts/`, `tests/notify/test_fact_finder.py`,
+  `tests/notify/test_endings.py`.

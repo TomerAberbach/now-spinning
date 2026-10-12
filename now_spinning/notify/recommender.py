@@ -9,18 +9,17 @@ from ..collection.release import Release, by_id
 from ..config import RecommendConfig
 from ..history import History
 from ..journal import entries
-from ..playback import SuggestedRelease
-from ..recommend import LastPlayed, Seen, Undated, Unseen
 
 
 class Recommender(ABC):
     @abstractmethod
     async def suggest(
         self, after_release_id: int, at: datetime, *, history: History
-    ) -> SuggestedRelease | None:
+    ) -> recommend.Suggestion | None:
         """``after_release_id`` is the release that just finished, and
         ``history`` the listening history as already read by the caller. None
-        where there is nothing to say."""
+        where there is nothing to say. ``recommend.suggested`` is left to the
+        caller, which journals it once the suggestion goes out."""
 
 
 class HistoryRecommender(Recommender):
@@ -30,7 +29,7 @@ class HistoryRecommender(Recommender):
 
     async def suggest(
         self, after_release_id: int, at: datetime, *, history: History
-    ) -> SuggestedRelease | None:
+    ) -> recommend.Suggestion | None:
         # One read of the collection, so the record that just played is
         # looked up in the same releases the ranking runs over.
         releases = list(self._collection.releases)
@@ -39,25 +38,7 @@ class HistoryRecommender(Recommender):
         )
         if suggestion is None:
             journal.write(entries.RecommendNothing())
-            return None
-        release = suggestion.release
-        day, observed = _last_played(suggestion.last_played)
-        journal.write(
-            entries.RecommendSuggested(
-                artist=release.artist,
-                title=release.title,
-                release_id=release.discogs_id,
-                affinity=round(suggestion.affinity, 2),
-                shared=suggestion.shared,
-                last_played=day,
-                observed=observed,
-                held_back=suggestion.held_back,
-            )
-        )
-        return SuggestedRelease(
-            release=release.info(),
-            shared=suggestion.shared,
-        )
+        return suggestion
 
     def _rank(
         self,
@@ -74,13 +55,3 @@ class HistoryRecommender(Recommender):
             repeat_after=timedelta(days=self._config.min_repeat_interval_days),
         )
         return suggestions[0] if suggestions else None
-
-
-def _last_played(last_played: LastPlayed) -> tuple[str | None, bool]:
-    match last_played:
-        case Seen(at=at):
-            return at.date().isoformat(), True
-        case Unseen(since=since):
-            return since.date().isoformat(), False
-        case Undated():
-            return None, False

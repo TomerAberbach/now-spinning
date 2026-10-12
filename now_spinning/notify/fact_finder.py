@@ -25,10 +25,12 @@ class FactFinder(ABC):
         *,
         history: History,
         side_started_at: datetime,
-    ) -> Fact | None:
-        """``at`` is when the side ended, ``side_started_at`` when it went on,
-        and ``history`` the listening history as already read by the caller.
-        None where nothing is worth saying."""
+    ) -> list[Fact]:
+        """The facts that fired, likeliest first, and empty where nothing is
+        worth saying. ``at`` is when the side ended, ``side_started_at`` when
+        it went on, and ``history`` the listening history as already read by
+        the caller. ``facts.told`` is left to the caller, which journals it
+        once the fact goes out."""
 
 
 PLACES_DEADLINE_S = 20.0
@@ -130,16 +132,15 @@ class CollectionFactFinder(FactFinder):
         *,
         history: History,
         side_started_at: datetime,
-    ) -> Fact | None:
+    ) -> list[Fact]:
         releases = list(self._collection.releases)
         release = by_id(releases, release_id)
         if release is None:
             journal.write(entries.FactsNothing(reason="not_in_collection"))
-            return None
+            return []
         # The lookups are HTTP coroutines and yield while they wait. The
         # ranking compares titles across the whole collection, so that goes to
-        # a thread. What it chose is journaled back on the loop, so a ranking
-        # cancelled by the deadline journals nothing.
+        # a thread.
         geography = (
             None
             if self._locator is None
@@ -161,20 +162,7 @@ class CollectionFactFinder(FactFinder):
             journal.write(
                 entries.FactsNothing(reason="no_shape_fired", shapes=len(facts.CATALOG))
             )
-            return None
-        fact, *passed_over = ranked_facts
-        journal.write(
-            entries.FactsTold(
-                text=fact.text,
-                shape=fact.shape,
-                group=fact.group,
-                passed_over=[
-                    {"shape": passed.shape, "group": passed.group}
-                    for passed in passed_over
-                ],
-            )
-        )
-        return fact
+        return ranked_facts
 
 
 def _companies(release: Release) -> list[Company]:

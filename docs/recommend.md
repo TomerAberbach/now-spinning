@@ -122,10 +122,10 @@ another collection cache, or another history directory.
   `Unseen` and `Undated` are the ways a record's last play is known. Tag weights
   are inverse document frequency, `log(1 + total / count)`.
 - `now_spinning/notify/recommender.py`: `HistoryRecommender` runs the ranking on
-  a thread, reads the shuffle's day on the listener's clock, and journals the
-  result with what decided it.
+  a thread and reads the shuffle's day on the listener's clock.
 - `now_spinning/notify/endings.py`: `EndingEnricher` attaches the suggestion to
-  a settled `RecordEnded`, and swallows a recommender that raised.
+  a settled `RecordEnded`, swallows a recommender that raised, and journals the
+  suggestion with what decided it once every answer for the ending is in.
 - `now_spinning/notify/history.py`: `HistorySink` writes the `suggestion` line
   from the ending it receives.
 - `now_spinning/history/lines.py` and `reader.py`: the `suggestion` line and
@@ -134,4 +134,5 @@ another collection cache, or another history directory.
   `[recommend]` without `[history]`.
 - `now_spinning/playback.py`: `SuggestedRelease`, what a sink receives.
 - Journal entry kinds: `recommend.suggested`, `recommend.nothing`.
-- Tests: `tests/test_recommend.py`, `tests/notify/test_recommender.py`.
+- Tests: `tests/test_recommend.py`, `tests/notify/test_recommender.py`,
+  `tests/notify/test_endings.py`.

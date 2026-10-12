@@ -6,10 +6,11 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from .. import journal, thread
+from .. import journal, recommend, thread
 from ..history import History, HistoryReader
 from ..journal import entries
 from ..playback import Fact, PlaybackEnded, RecordEnded, SideEnded, SuggestedRelease
+from ..recommend import LastPlayed, Seen, Undated, Unseen
 from .fact_finder import FactFinder
 from .recommender import Recommender
 from .sinks import Enricher
@@ -17,7 +18,9 @@ from .sinks import Enricher
 
 class EndingEnricher(Enricher):
     """Reads the listening history once per ending and hands it to the finder
-    and the recommender."""
+    and the recommender. What the ending goes out with is journaled after
+    every answer is in, so an ending the deadline cancels journals no fact
+    or suggestion."""
 
     def __init__(
         self,
@@ -37,9 +40,7 @@ class EndingEnricher(Enricher):
         match event.ending:
             case SideEnded(settled=True) as ending if self._fact_finder is not None:
                 return self._side_ended(event, ending)
-            case RecordEnded(settled=True) as ending if (
-                self._fact_finder is not None or self._recommender is not None
-            ):
+            case RecordEnded(settled=True) as ending:
                 return self._record_ended(event, ending)
             case _:
                 return None
@@ -48,18 +49,25 @@ class EndingEnricher(Enricher):
         self, event: PlaybackEnded, ending: SideEnded
     ) -> PlaybackEnded:
         history = await self._history()
-        fact = await self._fact(event, ending, history)
-        return replace(event, ending=replace(ending, fact=fact))
+        ranked_facts = await self._facts(event, ending, history)
+        return replace(event, ending=replace(ending, fact=_told_fact(ranked_facts)))
 
     async def _record_ended(
         self, event: PlaybackEnded, ending: RecordEnded
     ) -> PlaybackEnded:
         history = await self._history()
-        fact, suggestion = await asyncio.gather(
-            self._fact(event, ending, history),
+        ranked_facts, suggestion = await asyncio.gather(
+            self._facts(event, ending, history),
             self._suggestion(ending.release.discogs_id, event.occurred_at, history),
         )
-        return replace(event, ending=replace(ending, fact=fact, suggestion=suggestion))
+        return replace(
+            event,
+            ending=replace(
+                ending,
+                fact=_told_fact(ranked_facts),
+                suggestion=_suggested_release(suggestion),
+            ),
+        )
 
     async def _history(self) -> History:
         """Raises where the history cannot be read, and the ending goes out
@@ -67,11 +75,11 @@ class EndingEnricher(Enricher):
         repeat interval and a fact would miss the plays the history holds."""
         return await thread.to_thread(self._history_reader.read)
 
-    async def _fact(
+    async def _facts(
         self, event: PlaybackEnded, ending: SideEnded | RecordEnded, history: History
-    ) -> Fact | None:
+    ) -> list[Fact]:
         if self._fact_finder is None:
-            return None
+            return []
         try:
             return await self._fact_finder.find(
                 ending.release.discogs_id,
@@ -82,11 +90,11 @@ class EndingEnricher(Enricher):
             )
         except Exception as error:
             journal.write(entries.WorkFailed.of(error, work="fact"))
-            return None
+            return []
 
     async def _suggestion(
         self, release_id: int, at: datetime, history: History
-    ) -> SuggestedRelease | None:
+    ) -> recommend.Suggestion | None:
         if self._recommender is None:
             return None
         try:
@@ -94,3 +102,54 @@ class EndingEnricher(Enricher):
         except Exception as error:
             journal.write(entries.WorkFailed.of(error, work="suggestion"))
             return None
+
+
+def _told_fact(ranked_facts: list[Fact]) -> Fact | None:
+    """Journals the likeliest fact as told, with the ones it beat."""
+    if not ranked_facts:
+        return None
+    fact, *passed_over = ranked_facts
+    journal.write(
+        entries.FactsTold(
+            text=fact.text,
+            shape=fact.shape,
+            group=fact.group,
+            passed_over=[
+                {"shape": passed.shape, "group": passed.group} for passed in passed_over
+            ],
+        )
+    )
+    return fact
+
+
+def _suggested_release(
+    suggestion: recommend.Suggestion | None,
+) -> SuggestedRelease | None:
+    """Journals the suggestion with what decided it."""
+    if suggestion is None:
+        return None
+    release = suggestion.release
+    day, observed = _last_played(suggestion.last_played)
+    journal.write(
+        entries.RecommendSuggested(
+            artist=release.artist,
+            title=release.title,
+            release_id=release.discogs_id,
+            affinity=round(suggestion.affinity, 2),
+            shared=suggestion.shared,
+            last_played=day,
+            observed=observed,
+            held_back=suggestion.held_back,
+        )
+    )
+    return SuggestedRelease(release=release.info(), shared=suggestion.shared)
+
+
+def _last_played(last_played: LastPlayed) -> tuple[str | None, bool]:
+    match last_played:
+        case Seen(at=at):
+            return at.date().isoformat(), True
+        case Unseen(since=since):
+            return since.date().isoformat(), False
+        case Undated():
+            return None, False
