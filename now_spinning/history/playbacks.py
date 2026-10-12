@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .files import SCHEMA, append, stamp
+from ..files import stamp
+from .files import SCHEMA, append
 from .listens import Identity, release_document
 
 

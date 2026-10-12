@@ -8,7 +8,7 @@ import httpx2
 
 from .. import journal
 from ..config import WebhookConfig
-from ..history.files import stamp
+from ..files import stamp
 from ..http import open_client
 from ..journal import entries
 from ..playback import (

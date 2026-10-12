@@ -4,7 +4,6 @@ from pathlib import Path
 
 from now_spinning.history import read
 from now_spinning.history.facts import write
-from now_spinning.history.files import stamp
 from tests.facts.releases import release
 
 
@@ -14,16 +13,6 @@ def test_a_line_appended_after_a_torn_one_starts_its_own(tmp_path: Path) -> None
     write(tmp_path, release(1), text="a sentence", shape="s", group="g", at=AT)
 
     assert read(tmp_path).told_facts.group_told("g") == AT
-
-
-def test_a_moment_is_stamped_in_utc() -> None:
-    at = datetime(2026, 8, 8, 22, 30, tzinfo=timezone(timedelta(hours=2)))
-
-    assert stamp(at) == "2026-08-08T20:30:00Z"
-
-
-def test_a_moment_with_no_offset_is_stamped_as_utc() -> None:
-    assert stamp(datetime(2026, 8, 8, 20, 30)) == "2026-08-08T20:30:00Z"
 
 
 def test_a_line_is_stamped_in_utc(tmp_path: Path) -> None:

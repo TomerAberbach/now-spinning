@@ -5,7 +5,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .files import SCHEMA, append, path_for, release_field, replace_line, stamp
+from ..files import stamp
+from .files import SCHEMA, append, path_for, release_field, replace_line
 
 
 @dataclass(frozen=True)

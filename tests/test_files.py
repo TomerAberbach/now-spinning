@@ -1,11 +1,11 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from now_spinning.files import integer, moment, write_json
+from now_spinning.files import integer, moment, stamp, write_json
 
 
 def test_written_payload_reads_back(tmp_path: Path) -> None:
@@ -51,3 +51,13 @@ def test_an_integer_is_never_a_boolean() -> None:
     assert integer(3) == 3
     assert integer(True) is None
     assert integer(3.0) is None
+
+
+def test_a_moment_is_stamped_in_utc() -> None:
+    at = datetime(2026, 8, 8, 22, 30, tzinfo=timezone(timedelta(hours=2)))
+
+    assert stamp(at) == "2026-08-08T20:30:00Z"
+
+
+def test_a_moment_with_no_offset_is_stamped_as_utc() -> None:
+    assert stamp(datetime(2026, 8, 8, 20, 30)) == "2026-08-08T20:30:00Z"

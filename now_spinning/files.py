@@ -43,6 +43,10 @@ def moment(value: Any) -> datetime | None:
         return None
 
 
+def stamp(at: datetime) -> str:
+    return utc(at).isoformat().replace("+00:00", "Z")
+
+
 def utc(at: datetime) -> datetime:
     """``at`` in UTC, read as UTC where it states no offset."""
     return at.astimezone(UTC) if at.tzinfo is not None else at.replace(tzinfo=UTC)

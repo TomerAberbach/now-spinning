@@ -4,7 +4,8 @@ from datetime import datetime
 from pathlib import Path
 
 from ..collection.release import Release
-from .files import SCHEMA, append, named_release, stamp
+from ..files import stamp
+from .files import SCHEMA, append, named_release
 
 
 def write(

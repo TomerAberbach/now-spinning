@@ -8,13 +8,9 @@ from pathlib import Path
 from typing import Any, BinaryIO, cast
 
 from ..collection.release import Release
-from ..files import fsync_directory, integer, replace_durably, utc
+from ..files import fsync_directory, integer, replace_durably
 
 SCHEMA = 1
-
-
-def stamp(at: datetime) -> str:
-    return utc(at).isoformat().replace("+00:00", "Z")
 
 
 def release_field(discogs_id: int, artist: str, title: str) -> dict[str, Any]:

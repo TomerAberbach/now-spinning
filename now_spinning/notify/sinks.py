@@ -9,7 +9,7 @@ from types import TracebackType
 from typing import Any, Generic, Self, TypeVar
 
 from .. import journal
-from ..history.files import stamp
+from ..files import stamp
 from ..journal import entries
 from ..playback import (
     Ending,
