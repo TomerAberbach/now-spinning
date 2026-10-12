@@ -38,13 +38,6 @@ class Entry:
     def message(self) -> str:
         raise NotImplementedError
 
-    @classmethod
-    def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
-        """Override to read a line an earlier version wrote under a renamed
-        key, so the rename is applied where the line is parsed and nowhere
-        else."""
-        return raw
-
 
 @dataclass(frozen=True)
 class Unknown:
@@ -57,7 +50,7 @@ def parse(raw: dict[str, Any]) -> Entry | Unknown:
     entry_type = _type_of(kind) if isinstance(kind, str) else None
     if entry_type is None:
         return Unknown(kind=str(kind), raw=raw)
-    return entry_type(**_values(entry_type, entry_type.upgrade(raw)))
+    return entry_type(**_values(entry_type, raw))
 
 
 def _type_of(kind: str) -> type[Entry] | None:
@@ -78,13 +71,13 @@ def _every_entry(base: type[Entry]) -> list[type[Entry]]:
     return found
 
 
-def _values(entry_type: type[Entry], upgraded: dict[str, Any]) -> dict[str, Any]:
+def _values(entry_type: type[Entry], raw: dict[str, Any]) -> dict[str, Any]:
     """The constructor's arguments, read from the line."""
     hints = _hints(entry_type)
     values: dict[str, Any] = {}
     for declared in fields(entry_type):
-        if declared.name in upgraded:
-            value = upgraded[declared.name]
+        if declared.name in raw:
+            value = raw[declared.name]
             if get_origin(hints.get(declared.name)) is tuple and isinstance(
                 value, list
             ):
@@ -659,15 +652,6 @@ class IdentifyBelowMinConfidence(Entry):
     title_form: str = "as_given"
     """The form of the title that found the reading: as_given, unqualified or qualifier.
     A form derived from the title must clear the full bar."""
-
-    @classmethod
-    def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
-        if "dropped_qualifier" not in raw:
-            return raw
-        upgraded = dict(raw)
-        dropped_qualifier = upgraded.pop("dropped_qualifier")
-        upgraded["title_form"] = "unqualified" if dropped_qualifier else "as_given"
-        return upgraded
 
     def message(self) -> str:
         return (

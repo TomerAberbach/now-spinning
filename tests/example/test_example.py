@@ -130,26 +130,6 @@ def test_a_levels_entry_is_laid_out_from_its_own_t(tmp_path: Path) -> None:
     assert example.load(path).levels == [-80.0, -80.0, -80.0, -80.0, -50.0, -50.0]
 
 
-def test_an_identification_written_with_a_score_reads_as_a_confidence(
-    tmp_path: Path,
-) -> None:
-    path = a_file(
-        tmp_path / "data.jsonl",
-        RELEASE_LINE,
-        {
-            "seq": 2,
-            "t": 3.0,
-            "kind": "truth.identification",
-            "position": "A1",
-            "score": 42,
-        },
-    )
-
-    assert example.load(path).identifications == [
-        (3.0, TruthIdentification(position="A1", confidence=42))
-    ]
-
-
 def a_file(path: Path, *raw_lines: dict[str, Any]) -> Path:
     path.write_text("\n".join(json.dumps(raw_line) for raw_line in raw_lines) + "\n")
     return path

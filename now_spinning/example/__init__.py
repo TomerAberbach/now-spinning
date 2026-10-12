@@ -49,12 +49,6 @@ class TruthIdentification(Entry):
     confidence: float | None = None
     matched: bool = True
 
-    @classmethod
-    def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
-        if "confidence" in raw or "score" not in raw:
-            return raw
-        return {**raw, "confidence": raw["score"]}
-
     def message(self) -> str:
         if not self.matched:
             return f"Truth: nothing is identified during {self.position}"
