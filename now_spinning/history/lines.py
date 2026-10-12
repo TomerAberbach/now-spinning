@@ -41,35 +41,33 @@ def correct_listen(
 
 def _listen_document(listen: Listen) -> dict[str, Any]:
     identity = listen.identity
-    return {
-        "v": SCHEMA,
-        "kind": LISTEN,
-        "started_at": stamp(listen.started_at),
-        "ended_at": stamp(listen.ended_at),
-        "release": _identified_release(identity),
-        "track": identity and asdict(identity.track),
-        "anchored_by": identity
+    return _document(
+        LISTEN,
+        listen.started_at,
+        _identified_release(identity),
+        ended_at=listen.ended_at,
+        track=identity and asdict(identity.track),
+        anchored_by=identity
         and ("fingerprint" if identity.fingerprint else "tracklist"),
-        "match_similarity": identity and identity.match_similarity,
-        "corrected": listen.corrected,
-        "ended_side": listen.ended_side,
-    }
+        match_similarity=identity and identity.match_similarity,
+        corrected=listen.corrected,
+        ended_side=listen.ended_side,
+    )
 
 
 def write_playback(directory: Path, playback: Playback) -> Path:
     identity = playback.identity
     return append(
         directory,
-        {
-            "v": SCHEMA,
-            "kind": PLAYBACK,
-            "started_at": stamp(playback.started_at),
-            "ended_at": stamp(playback.ended_at),
-            "release": _identified_release(identity),
-            "side": identity and identity.track.side,
-            "listens": playback.listens,
-            "ended_side": playback.ended_side,
-        },
+        _document(
+            PLAYBACK,
+            playback.started_at,
+            _identified_release(identity),
+            ended_at=playback.ended_at,
+            side=identity and identity.track.side,
+            listens=playback.listens,
+            ended_side=playback.ended_side,
+        ),
         at=playback.started_at,
     )
 
@@ -81,13 +79,12 @@ def _identified_release(identity: Identity | None) -> dict[str, Any] | None:
 def write_fact(directory: Path, release: ReleaseInfo, fact: Fact, at: datetime) -> Path:
     return append(
         directory,
-        {
-            "v": SCHEMA,
-            "kind": FACT,
-            "started_at": stamp(at),
-            "release": _release(release),
-            "fact": {"text": fact.text, "shape": fact.shape, "group": fact.group},
-        },
+        _document(
+            FACT,
+            at,
+            _release(release),
+            fact={"text": fact.text, "shape": fact.shape, "group": fact.group},
+        ),
         at=at,
     )
 
@@ -101,15 +98,31 @@ def write_suggestion(
 ) -> Path:
     return append(
         directory,
-        {
-            "v": SCHEMA,
-            "kind": SUGGESTION,
-            "started_at": stamp(at),
-            "release": _release(suggested_release),
-            "after": _release(after_release),
-        },
+        _document(
+            SUGGESTION, at, _release(suggested_release), after=_release(after_release)
+        ),
         at=at,
     )
+
+
+def _document(
+    kind: str,
+    started_at: datetime,
+    release: dict[str, Any] | None,
+    *,
+    ended_at: datetime | None = None,
+    **fields: Any,
+) -> dict[str, Any]:
+    """The fields every kind shares, then ``fields``, in the order every line
+    has been written in."""
+    return {
+        "v": SCHEMA,
+        "kind": kind,
+        "started_at": stamp(started_at),
+        **({} if ended_at is None else {"ended_at": stamp(ended_at)}),
+        "release": release,
+        **fields,
+    }
 
 
 def _release(release: ReleaseInfo) -> dict[str, Any]:

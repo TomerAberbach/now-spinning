@@ -4,8 +4,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from now_spinning.history import ToldFacts, read
-from now_spinning.history.lines import correct_listen, write_fact, write_listen
-from now_spinning.history.listens import Identity, Listen
+from now_spinning.history.lines import (
+    correct_listen,
+    write_fact,
+    write_listen,
+    write_playback,
+    write_suggestion,
+)
+from now_spinning.history.listens import Identity, Listen, Playback
 from now_spinning.playback import Fact, ReleaseInfo, TrackInfo
 
 
@@ -126,3 +132,60 @@ def _lines(directory: Path) -> list[str]:
         for path in sorted(directory.glob("*.jsonl"))
         for text in path.read_text(encoding="utf-8").splitlines()
     ]
+
+
+def test_each_kind_of_line_is_written_as_it_always_has_been(tmp_path: Path) -> None:
+    listened = replace(LISTEN, identity=identity("Exit"))
+    write_listen(tmp_path, listened)
+    write_playback(
+        tmp_path,
+        Playback(
+            started_at=LISTEN_AT,
+            ended_at=LISTEN_AT + timedelta(minutes=20),
+            identity=listened.identity,
+            listens=5,
+            ended_side=True,
+        ),
+    )
+    a_fact(tmp_path)
+    write_suggestion(
+        tmp_path,
+        ReleaseInfo(discogs_id=2, artist="Other", title="Next", cover_image=None),
+        after_release=ReleaseInfo(
+            discogs_id=1, artist="Artist", title="Record 1", cover_image=None
+        ),
+        at=AT,
+    )
+
+    assert _lines(tmp_path) == [
+        WRITTEN_LISTEN,
+        WRITTEN_PLAYBACK,
+        WRITTEN_FACT,
+        WRITTEN_SUGGESTION,
+    ]
+
+
+WRITTEN_LISTEN = (
+    '{"v": 1, "kind": "listen", "started_at": "2026-08-08T20:14:00Z", '
+    '"ended_at": "2026-08-08T20:18:00Z", '
+    '"release": {"discogs_id": 12345, "artist": "Artist", "title": "Record"}, '
+    '"track": {"side": "A", "position": "A1", "index": 0, "title": "Exit", '
+    '"duration_ms": 240000}, "anchored_by": "fingerprint", '
+    '"match_similarity": null, "corrected": false, "ended_side": false}'
+)
+WRITTEN_PLAYBACK = (
+    '{"v": 1, "kind": "playback", "started_at": "2026-08-08T20:14:00Z", '
+    '"ended_at": "2026-08-08T20:34:00Z", '
+    '"release": {"discogs_id": 12345, "artist": "Artist", "title": "Record"}, '
+    '"side": "A", "listens": 5, "ended_side": true}'
+)
+WRITTEN_FACT = (
+    '{"v": 1, "kind": "fact", "started_at": "2026-08-08T21:30:00Z", '
+    '"release": {"discogs_id": 1, "artist": "Artist", "title": "Record 1"}, '
+    '"fact": {"text": "a sentence", "shape": "reprise_ahead", "group": "ahead"}}'
+)
+WRITTEN_SUGGESTION = (
+    '{"v": 1, "kind": "suggestion", "started_at": "2026-08-08T21:30:00Z", '
+    '"release": {"discogs_id": 2, "artist": "Other", "title": "Next"}, '
+    '"after": {"discogs_id": 1, "artist": "Artist", "title": "Record 1"}}'
+)
