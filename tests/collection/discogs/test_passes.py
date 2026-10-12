@@ -5,6 +5,7 @@ import httpx2
 import pytest
 
 from now_spinning.collection.discogs import DiscogsSource, UnexpectedPayload
+from now_spinning.collection.pacing import Pacer
 from now_spinning.config import DiscogsConfig
 from now_spinning.journal.reader import of_kind
 from tests.collection.discogs.fakes import (
@@ -156,7 +157,7 @@ def _source(transport: httpx2.MockTransport) -> DiscogsSource:
         DiscogsConfig(usernames=["tomer"]),
         "token",
         transport=transport,
-        rate_limit=NO_THROTTLE,
+        pacer=Pacer(NO_THROTTLE),
     )
 
 

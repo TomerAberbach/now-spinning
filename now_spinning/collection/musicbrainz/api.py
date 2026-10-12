@@ -4,7 +4,6 @@ from typing import Any
 
 import httpx2
 
-from ... import __version__
 from ...clock import utc_now
 from ...config import MusicBrainzConfig
 from ...files import as_object
@@ -19,9 +18,9 @@ class MusicBrainzApi:
         config: MusicBrainzConfig,
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
-        pacer: Pacer | None = None,
+        pacer: Pacer,
     ):
-        self._pacer = pacer or Pacer(RATE_LIMIT)
+        self._pacer = pacer
         self._client = open_client(timeout_s=config.timeout_s, transport=transport)
 
     async def aclose(self) -> None:
@@ -51,7 +50,7 @@ class MusicBrainzApi:
                 lambda: self._client.get(
                     f"{_BASE_URL}{path}",
                     params={**(params or {}), "fmt": "json"},
-                    headers={"User-Agent": _USER_AGENT, "Accept": "application/json"},
+                    headers={"Accept": "application/json"},
                 ),
                 refused=_SERVICE_UNAVAILABLE,
                 retry_after_s=self._retry_after_s,
@@ -92,11 +91,5 @@ RELEASE_PAGE_SIZE = 25
 """Enough releases to hold every pressing of one album."""
 
 _BASE_URL = "https://musicbrainz.org/ws/2"
-
-_USER_AGENT = (
-    f"NowSpinning/{__version__} ( https://github.com/TomerAberbach/now-spinning )"
-)
-"""MusicBrainz names the caller in the User-Agent in this form, and throttles an agent
-it cannot contact (the rate limiting page, linked above)."""
 
 _SERVICE_UNAVAILABLE = 503

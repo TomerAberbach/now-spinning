@@ -49,6 +49,9 @@ MAX_RETRY_AFTER_S = 24 * 3600.0
 """A day, the longest a daily quota keeps a service refusing."""
 
 
-USER_AGENT = f"NowSpinning/{__version__} +https://github.com/TomerAberbach/now-spinning"
-"""Discogs answers a generic user agent with a 403, and Nominatim requires one that
-names the caller."""
+USER_AGENT = (
+    f"NowSpinning/{__version__} ( https://github.com/TomerAberbach/now-spinning )"
+)
+"""In the form MusicBrainz asks for, which throttles an agent it cannot contact
+(https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting). Discogs answers a generic
+user agent with a 403, and Nominatim requires one that names the caller."""

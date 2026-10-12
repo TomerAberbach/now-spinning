@@ -6,7 +6,7 @@ from __future__ import annotations
 import httpx2
 
 from ...config import MusicBrainzConfig
-from ..pacing import Pacer, RateLimit
+from ..pacing import Pacer
 from ..source import WorkSearch, WorkSource
 from ..work import FiledTrack, ReleaseListing
 from .api import PAGE_SIZE, RATE_LIMIT, MusicBrainzApi
@@ -20,7 +20,7 @@ from .documents import (
     works_query,
 )
 
-__all__ = ["MusicBrainzSource", "Pacer", "RateLimit"]
+__all__ = ["MusicBrainzSource"]
 
 
 class MusicBrainzSource(WorkSource):
@@ -33,10 +33,10 @@ class MusicBrainzSource(WorkSource):
         config: MusicBrainzConfig,
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
-        rate_limit: RateLimit | None = None,
+        pacer: Pacer | None = None,
     ):
         self._api = MusicBrainzApi(
-            config, transport=transport, pacer=Pacer(rate_limit or RATE_LIMIT)
+            config, transport=transport, pacer=pacer or Pacer(RATE_LIMIT)
         )
 
     async def works_named(self, title: str) -> WorkSearch:

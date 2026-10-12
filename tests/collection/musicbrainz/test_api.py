@@ -3,7 +3,8 @@ import time
 import httpx2
 import pytest
 
-from now_spinning.collection.musicbrainz import MusicBrainzSource, RateLimit
+from now_spinning.collection.musicbrainz import MusicBrainzSource
+from now_spinning.collection.pacing import Pacer, RateLimit
 from now_spinning.collection.source import WorkSourceUnavailable
 from now_spinning.config import MusicBrainzConfig
 from tests.collection.fakes import NO_THROTTLE
@@ -152,5 +153,5 @@ def _source(
     transport: httpx2.MockTransport, rate_limit: RateLimit = NO_THROTTLE
 ) -> MusicBrainzSource:
     return MusicBrainzSource(
-        MusicBrainzConfig(), transport=transport, rate_limit=rate_limit
+        MusicBrainzConfig(), transport=transport, pacer=Pacer(rate_limit)
     )

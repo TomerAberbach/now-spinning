@@ -10,7 +10,7 @@ from ...files import as_object
 from ...http import open_client, retry_after_s
 from ..pacing import Pacer, RateLimit
 
-__all__ = ["DiscogsApi", "Gone", "Pacer", "RateLimit"]
+__all__ = ["DiscogsApi", "Gone"]
 
 
 class DiscogsApi:
@@ -20,9 +20,9 @@ class DiscogsApi:
         token: str,
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
-        pacer: Pacer | None = None,
+        pacer: Pacer,
     ):
-        self._pacer = pacer or Pacer(RATE_LIMIT)
+        self._pacer = pacer
         # A header rather than the query string Discogs also accepts, so nothing
         # that logs a URL logs the token.
         self._headers = {"Authorization": f"Discogs token={token}"}

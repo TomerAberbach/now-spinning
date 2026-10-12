@@ -10,9 +10,10 @@ from ... import journal
 from ...config import DiscogsConfig
 from ...files import as_object
 from ...journal import entries
+from ..pacing import Pacer
 from ..release import Release
 from ..source import AsPublished, ContactSource, ReleaseSource
-from .api import RATE_LIMIT, DiscogsApi, Gone, Pacer, RateLimit
+from .api import RATE_LIMIT, DiscogsApi, Gone
 from .documents import (
     UnexpectedPayload,
     formats_are_vinyl,
@@ -21,7 +22,7 @@ from .documents import (
     required_listing,
 )
 
-__all__ = ["DiscogsSource", "Pacer", "RateLimit", "UnexpectedPayload"]
+__all__ = ["DiscogsSource", "UnexpectedPayload"]
 
 
 class DiscogsSource(ReleaseSource, ContactSource):
@@ -34,13 +35,12 @@ class DiscogsSource(ReleaseSource, ContactSource):
         token: str,
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
-        rate_limit: RateLimit | None = None,
         pacer: Pacer | None = None,
     ):
         self._config = config
         self._token = token
         self._transport = transport
-        self._pacer = pacer or Pacer(rate_limit or RATE_LIMIT)
+        self._pacer = pacer or Pacer(RATE_LIMIT)
         # Kept for the process, so a listing that still names a gone release
         # costs one request per full fetch rather than one per additions fetch.
         self._unavailable_ids: set[int] = set()

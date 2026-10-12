@@ -5,6 +5,7 @@ from typing import Any
 import httpx2
 
 from now_spinning.collection.discogs import DiscogsSource
+from now_spinning.collection.pacing import Pacer
 from now_spinning.collection.release import Release
 from now_spinning.config import DiscogsConfig
 from tests.collection.fakes import NO_THROTTLE
@@ -107,5 +108,5 @@ def source_over(
         config or DiscogsConfig(usernames=["tomer"]),
         "token",
         transport=discogs.transport(),
-        rate_limit=NO_THROTTLE,
+        pacer=Pacer(NO_THROTTLE),
     )
