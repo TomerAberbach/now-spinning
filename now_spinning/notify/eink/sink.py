@@ -49,9 +49,8 @@ class EinkSink(EventSink):
         clock: Callable[[], float] = time.monotonic,
     ):
         self._config = config
-        self._policy = replace(
-            policy or RefreshPolicy(),
-            min_progress_refresh_s=config.min_progress_refresh_s,
+        self._policy = policy or RefreshPolicy(
+            min_progress_refresh_s=config.min_progress_refresh_s
         )
         self._clock = clock
         self._panel = panel

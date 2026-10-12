@@ -413,9 +413,9 @@ def test_a_bar_switched_off_never_ticks() -> None:
 @pytest.mark.parametrize(
     "showing,policy,advancing",
     [
-        (card_screen(), RefreshPolicy(), True),
-        (BlankScreen(), RefreshPolicy(), False),
-        (card_screen(duration_ms=None), RefreshPolicy(), False),
+        (card_screen(), POLICY, True),
+        (BlankScreen(), POLICY, False),
+        (card_screen(duration_ms=None), POLICY, False),
         (card_screen(), RefreshPolicy(min_progress_refresh_s=0), False),
     ],
     ids=["a bar", "no bar", "no running time", "disabled"],

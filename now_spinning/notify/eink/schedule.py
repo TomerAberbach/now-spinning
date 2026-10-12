@@ -24,7 +24,7 @@ class Timed(Generic[S]):
     at: float
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class RefreshPolicy:
     max_partials: int = 20
     """The manual forbids partial refreshes without end."""
@@ -39,7 +39,7 @@ class RefreshPolicy:
     """Longer than the end of side: acting on it means finding the record."""
     anti_burn_in_s: float = 12 * 3600
     """The manual asks for a refresh at least every 24 h against burn-in."""
-    min_progress_refresh_s: float = 30
+    min_progress_refresh_s: float
     """The shortest interval between bar advances. Zero stops the bar advancing."""
     retry_after_failure_s: float = 60
     """How long a draw that failed waits before the panel is tried again. A timer that
