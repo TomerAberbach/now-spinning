@@ -211,7 +211,7 @@ async def drive(
         return levels[_index()]
 
     event_dispatcher = EventDispatcher([sink])
-    analysis_stack = build_album_session(
+    album_session = build_album_session(
         config,
         build_turntable(
             config,
@@ -224,9 +224,7 @@ async def drive(
         event_dispatcher,
         wall_clock=clock.wall,
     )
-    process = Process(
-        source, analysis_stack.album_session, block_ms=config.audio.block_ms
-    )
+    process = Process(source, album_session, block_ms=config.audio.block_ms)
 
     with thread.on_the_calling_thread():
         async with collection, event_dispatcher, process:
@@ -239,7 +237,7 @@ async def drive(
                 if source.finished:
                     break
 
-    return sink, identifier, analysis_stack.album_session.turntable_state
+    return sink, identifier, album_session.turntable_state
 
 
 async def _settle() -> None:

@@ -11,9 +11,12 @@ import httpx2
 import numpy as np
 
 from now_spinning.analyze.album_session import AlbumSession
+from now_spinning.analyze.duration_observer import DurationObserver
 from now_spinning.analyze.held_identification import HeldIdentification
 from now_spinning.analyze.identify_scheduler import IdentifyScheduler
+from now_spinning.analyze.playback_reporter import PlaybackReporter
 from now_spinning.analyze.playhead import Playhead
+from now_spinning.analyze.resolve import resolver_over
 from now_spinning.analyze.turntable import (
     SideExpectation,
     Turntable,
@@ -23,6 +26,7 @@ from now_spinning.analyze.turntable import (
 from now_spinning.audio import Pcm
 from now_spinning.audio.clips import Clip, ClipMeasurement, build_clip
 from now_spinning.audio.source import AudioSource
+from now_spinning.clock import utc_now
 from now_spinning.collection.collection import (
     InMemoryCollection,
     Query,
@@ -49,7 +53,6 @@ from now_spinning.playback import (
     PlaybackEvent,
     TrackIdentified,
 )
-from now_spinning.process import build_album_session
 
 
 def snapshot_with(snapshot: NowPlayingSnapshot, **overrides: Any) -> NowPlayingSnapshot:
@@ -283,21 +286,39 @@ def album_session(
     identifier = identifier or FakeIdentifier(identification)
     audio_source = audio_source or FakeSource()
     turntable = ScriptedTurntable(source=audio_source)
-    analysis_stack = build_album_session(
-        config,
-        turntable,
-        collection,
+    session_generation = SessionGeneration()
+    playhead = Playhead()
+    resolve = resolver_over(collection, config.discogs.min_match_ratio)
+    identify_scheduler = IdentifyScheduler(
+        config.audio,
+        config.identify,
         identifier,
-        event_dispatcher,
-        **({} if wall_clock is None else {"wall_clock": wall_clock}),
+        make_clip=turntable.clip,
+        resolve=resolve,
+        session_generation=session_generation,
+    )
+    held_identification = HeldIdentification(
+        collection, resolve=resolve, session_generation=session_generation
+    )
+    playback_reporter = PlaybackReporter(
+        event_dispatcher, playhead, wall_clock=wall_clock or utc_now
     )
     return AlbumSessionUnderTest(
-        album_session=analysis_stack.album_session,
+        album_session=AlbumSession(
+            config.identify,
+            turntable,
+            playhead,
+            identify_scheduler,
+            held_identification,
+            DurationObserver(collection),
+            playback_reporter,
+            session_generation,
+        ),
         turntable=turntable,
-        playhead=analysis_stack.playhead,
-        identify_scheduler=analysis_stack.identify_scheduler,
-        held_identification=analysis_stack.held_identification,
-        session_generation=analysis_stack.session_generation,
+        playhead=playhead,
+        identify_scheduler=identify_scheduler,
+        held_identification=held_identification,
+        session_generation=session_generation,
         collection=collection,
         identifier=identifier,
         sink=sink,

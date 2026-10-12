@@ -239,7 +239,7 @@ async def _fetch_and_run(
 
     event_dispatcher = build_dispatcher(config, collection, contact_source)
     source, recorder = _audio_source(run.source, config)
-    analysis_stack = build_album_session(
+    album_session = build_album_session(
         config,
         build_turntable(config, source),
         collection,
@@ -248,7 +248,7 @@ async def _fetch_and_run(
     )
     process = Process(
         source,
-        analysis_stack.album_session,
+        album_session,
         block_ms=config.audio.block_ms,
         stop_request=stop_request,
     )

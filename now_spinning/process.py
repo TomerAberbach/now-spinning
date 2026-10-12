@@ -4,7 +4,6 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
 from datetime import datetime
 from types import TracebackType
 from typing import Self, TypeVar
@@ -68,15 +67,6 @@ def build_signal(
     )
 
 
-@dataclass(frozen=True)
-class AnalysisStack:
-    album_session: AlbumSession
-    playhead: Playhead
-    identify_scheduler: IdentifyScheduler
-    held_identification: HeldIdentification
-    session_generation: SessionGeneration
-
-
 def build_album_session(
     config: Config,
     turntable: Turntable,
@@ -85,7 +75,7 @@ def build_album_session(
     event_outlet: EventOutlet,
     *,
     wall_clock: Callable[[], datetime] = utc_now,
-) -> AnalysisStack:
+) -> AlbumSession:
     session_generation = SessionGeneration()
     playhead = Playhead()
     resolve = resolver_over(collection, config.discogs.min_match_ratio)
@@ -102,7 +92,7 @@ def build_album_session(
     )
     duration_observer = DurationObserver(collection)
     playback_reporter = PlaybackReporter(event_outlet, playhead, wall_clock=wall_clock)
-    album_session = AlbumSession(
+    return AlbumSession(
         config.identify,
         turntable,
         playhead,
@@ -111,13 +101,6 @@ def build_album_session(
         duration_observer,
         playback_reporter,
         session_generation,
-    )
-    return AnalysisStack(
-        album_session=album_session,
-        playhead=playhead,
-        identify_scheduler=identify_scheduler,
-        held_identification=held_identification,
-        session_generation=session_generation,
     )
 
 
