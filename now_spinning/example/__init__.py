@@ -58,7 +58,7 @@ class TruthIdentification(Entry):
         )
 
 
-@dataclass
+@dataclass(frozen=True)
 class Example:
     release: Release
     block_ms: int

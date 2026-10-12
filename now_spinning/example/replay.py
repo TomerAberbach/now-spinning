@@ -130,42 +130,35 @@ class TruthIdentifier(Identifier):
         if track is None:
             raise ValueError(f"the truth starts {position}, which the release lacks")
         truth_identification = self._answer(position)
-        if truth_identification is not None and not truth_identification.matched:
+        if not truth_identification.matched:
             return None
-        confidence = (
-            truth_identification.confidence
-            if truth_identification is not None
-            and truth_identification.confidence is not None
-            else self._UNRECORDED_CONFIDENCE
-        )
         return Identification(
-            title=(
-                truth_identification.title
-                if truth_identification and truth_identification.title
-                else track.title
-            ),
+            title=truth_identification.title or track.title,
             artist=example.release.artist,
-            album=(
-                truth_identification.album
-                if truth_identification and truth_identification.album
-                else example.release.title
-            ),
+            album=truth_identification.album or example.release.title,
             fingerprint_id=f"sim-{position}",
             duration_ms=(
-                truth_identification.duration_ms
-                if truth_identification and truth_identification.duration_ms is not None
-                else track.duration_ms
+                track.duration_ms
+                if truth_identification.duration_ms is None
+                else truth_identification.duration_ms
             ),
             play_offset_ms=int((captured_at - start_t) * 1000),
-            confidence=self._scripted.confidences.get(self.calls, confidence),
+            confidence=self._scripted.confidences.get(
+                self.calls,
+                self._UNRECORDED_CONFIDENCE
+                if truth_identification.confidence is None
+                else truth_identification.confidence,
+            ),
         )
 
-    def _answer(self, position: str) -> TruthIdentification | None:
+    def _answer(self, position: str) -> TruthIdentification:
+        """The answer recorded for ``position``'s next ask, or one that
+        records nothing where the truth holds none."""
         truth_identifications = self._example.truth_identifications_for(position)
         asked = self._asked.get(position, 0)
         self._asked[position] = asked + 1
         if not truth_identifications:
-            return None
+            return TruthIdentification(position)
         return truth_identifications[min(asked, len(truth_identifications) - 1)]
 
 

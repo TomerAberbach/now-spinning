@@ -132,10 +132,10 @@ def derive(
         block_ms=journal_contents.block_ms,
         levels=journal_contents.levels,
         track_starts=track_starts,
+        identifications=identifications(
+            paired_answers, journal_contents.release, track_starts
+        ),
         noise_floor_dbfs=noise_floor(journal_contents.lines),
-    )
-    example.identifications = identifications(
-        paired_answers, journal_contents.release, track_starts
     )
     placed = {track_start.position for track_start in track_starts}
     unplaced = tuple(
