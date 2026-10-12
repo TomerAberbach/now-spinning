@@ -168,7 +168,7 @@ class JournalSegmenter:
             first_entry=self._header(at, previous=previous_path.name),
         )
         self._opened_at = self._monotonic()
-        self._contents = _Unidentified() if named_release is None else _NothingYet()
+        self._contents = _Unidentified()
         self._move_open_recordings()
 
     def open_recording(self) -> Recording:
@@ -251,7 +251,6 @@ class Recording:
         self.first_block_t: Elapsed | None = None
         self._path = path
         self._journal = journal
-        self._closed = False
 
     @property
     def path(self) -> Path:
@@ -259,11 +258,10 @@ class Recording:
 
     @property
     def closed(self) -> bool:
-        return self._closed
+        return self.file.closed
 
     def close(self) -> None:
         self.file.close()
-        self._closed = True
 
     def first_block(self) -> None:
         """Writes ``wav.first_block``, and keeps its ``t`` for any file a split
@@ -390,10 +388,8 @@ def _recordings_by_stem(paths: list[Path]) -> dict[str, list[Path]]:
 
 
 def named(path: Path) -> bool:
-    return len(path.stem) > len(_STAMP_EXAMPLE)
+    return len(path.stem) > _STAMP_LENGTH
 
-
-_STAMP_EXAMPLE = "20260728-211558"
-"""Must be as long as what _STAMP formats to."""
 
 _STAMP = "%Y%m%d-%H%M%S"
+_STAMP_LENGTH = len(datetime(2000, 1, 1).strftime(_STAMP))

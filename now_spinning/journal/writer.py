@@ -112,8 +112,8 @@ class JournalFile:
         self,
         path: Path,
         *,
+        first_entry: Entry,
         last_entry: Entry | None = None,
-        first_entry: Entry | None = None,
     ) -> None:
         with self._lock:
             # last_entry and first_entry go past the hold, so they bracket the
@@ -124,8 +124,7 @@ class JournalFile:
             self._seq = 0
             self._once_keys.clear()
             self._open(path)
-            if first_entry is not None:
-                self._record(first_entry)
+            self._record(first_entry)
             self._write_held()
             self._sync()
 

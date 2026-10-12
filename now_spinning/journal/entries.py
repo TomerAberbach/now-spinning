@@ -467,11 +467,11 @@ class TurntableTransitioned(Entry):
     to_state: str
     level_dbfs: float
     floor: float | None
-    rule: str = ""
+    rule: str
 
     def message(self) -> str:
         return f"State {self.from_state} -> {self.to_state}" + detail(
-            rule=self.rule or None,
+            rule=self.rule,
             level=_dbfs(self.level_dbfs),
             floor=_dbfs(self.floor),
         )
