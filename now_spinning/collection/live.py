@@ -33,8 +33,8 @@ class LiveCollection(Collection):
         self,
         releases: Sequence[Release],
         *,
-        source: ReleaseSource | None,
-        release_cache: JsonReleaseCache | None,
+        source: ReleaseSource,
+        release_cache: JsonReleaseCache,
         duration_cache: DurationCache,
         config: DiscogsConfig,
         cache_age_s: float = 0.0,
@@ -127,8 +127,7 @@ class LiveCollection(Collection):
         self._wake.set()
 
     async def __aenter__(self) -> Self:
-        if self._source is not None:
-            self._worker = asyncio.create_task(self._run(), name="collection-fetch")
+        self._worker = asyncio.create_task(self._run(), name="collection-fetch")
         if self._works is not None:
             self._learn_wake.set()
             self._learner = asyncio.create_task(self._learn(), name="works-learn")
@@ -166,27 +165,21 @@ class LiveCollection(Collection):
     async def fetch_full(self) -> bool:
         """Never run beside another pass: two would swap their collections in
         whichever order they finished."""
-        source = self._source
-        if source is None:
-            return False
         try:
-            published = await source.fetch_all()
+            published = await self._source.fetch_all()
         except Exception as error:
             journal.write(entries.CollectionFetchFailed.of(error))
             return False
-        await self._save(published)
+        await to_thread(self._release_cache.save, published)
         self._swap(published)
         journal.write(entries.CollectionFetched(releases=len(published)))
         return True
 
     async def fetch_additions(self) -> bool:
         """Never run beside another pass, like :meth:`fetch_full`."""
-        source = self._source
-        if source is None:
-            return False
         published = self._published
         try:
-            added_releases = await source.fetch_added(
+            added_releases = await self._source.fetch_added(
                 {release.discogs_id for release in published}
             )
         except Exception as error:
@@ -196,7 +189,7 @@ class LiveCollection(Collection):
             journal.write(entries.CollectionNoAdditions())
             return False
         all_published = AsPublished((*published, *added_releases))
-        await self._save(all_published)
+        await to_thread(self._release_cache.save, all_published)
         self._swap(all_published)
         journal.write(
             entries.CollectionAdditions(
@@ -208,10 +201,6 @@ class LiveCollection(Collection):
             )
         )
         return True
-
-    async def _save(self, published: AsPublished) -> None:
-        if self._release_cache is not None:
-            await to_thread(self._release_cache.save, published)
 
     def _swap(self, published: AsPublished) -> None:
         self._published = published

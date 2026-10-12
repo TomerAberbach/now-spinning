@@ -14,7 +14,6 @@ from ..audio import Pcm
 from ..audio.source import AudioSource
 from ..collection.collection import InMemoryCollection
 from ..collection.durations import DurationCache
-from ..collection.live import LiveCollection
 from ..config import Config
 from ..identify.identification import (
     Identification,
@@ -213,17 +212,7 @@ async def drive(
 
     source = _LevelSource()
     config = Config()
-    collection = (
-        InMemoryCollection([example.release])
-        if duration_cache is None
-        else LiveCollection(
-            [example.release],
-            source=None,
-            release_cache=None,
-            duration_cache=duration_cache,
-            config=config.discogs,
-        )
-    )
+    collection = InMemoryCollection([example.release], duration_cache)
 
     def traced_level(block: Pcm, rate: int) -> float:
         return levels[_index()]

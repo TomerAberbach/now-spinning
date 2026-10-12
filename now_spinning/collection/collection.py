@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING, Self
 
+from .durations import DurationCache
 from .matching import Query, Reading, Readings, find
 from .release import Release, TrackRef
 
@@ -70,8 +71,18 @@ class Collection(AbstractAsyncContextManager["Collection"], ABC):
 
 
 class InMemoryCollection(Collection):
-    def __init__(self, releases: Sequence[Release]):
-        self._releases: tuple[Release, ...] = tuple(releases)
+    def __init__(
+        self,
+        releases: Sequence[Release],
+        duration_cache: DurationCache | None = None,
+    ):
+        """The observed durations in ``duration_cache`` are laid over
+        ``releases`` once, here. An observation is recorded into it on the
+        calling thread and reaches no tracklist."""
+        self._duration_cache = duration_cache
+        self._releases: tuple[Release, ...] = tuple(
+            releases if duration_cache is None else duration_cache.overlay(releases)
+        )
 
     @property
     def releases(self) -> Sequence[Release]:
@@ -90,7 +101,8 @@ class InMemoryCollection(Collection):
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
     ) -> None:
-        pass
+        if self._duration_cache is not None:
+            self._duration_cache.record(release_id, position, observed_ms)
 
     def find(
         self,

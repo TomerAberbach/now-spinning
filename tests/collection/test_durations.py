@@ -6,7 +6,7 @@ import pytest
 
 from now_spinning import example
 from now_spinning.collection.cache import JsonReleaseCache
-from now_spinning.collection.collection import Query
+from now_spinning.collection.collection import InMemoryCollection, Query
 from now_spinning.collection.durations import (
     DurationCache,
     build_report,
@@ -195,9 +195,25 @@ def test_a_blank_duration_is_filled_from_what_was_observed(tmp_path: Path) -> No
     duration_cache = DurationCache(tmp_path / "durations.json")
     duration_cache.record(BLANK.discogs_id, "A1", 190_000)
 
-    collection = collection_timed_by(duration_cache, BLANK)
+    collection = collection_timed_by(tmp_path, duration_cache, BLANK)
 
     assert collection.releases[0].tracks[0].duration_ms == 190_000
+
+
+def test_a_collection_in_memory_is_timed_by_what_was_observed_before_it(
+    tmp_path: Path,
+) -> None:
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    duration_cache.record(BLANK.discogs_id, "A1", 190_000)
+    collection = InMemoryCollection([BLANK, OTHER], duration_cache)
+
+    collection.observe_duration(OTHER.discogs_id, "A1", 210_000)
+
+    assert [release.tracks[0].duration_ms for release in collection.releases] == [
+        190_000,
+        200_000,
+    ]
+    assert duration_cache.observed_ms(OTHER.discogs_id, "A1") == 210_000
 
 
 def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
@@ -214,7 +230,7 @@ def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
     duration_cache.record(two_takes_release.discogs_id, "A2", 190_000)
 
     # Both tracks match the title, so only the filled duration can pick A2.
-    readings = collection_timed_by(duration_cache, two_takes_release).find(
+    readings = collection_timed_by(tmp_path, duration_cache, two_takes_release).find(
         QUERY, threshold=0.7
     )
 
@@ -245,7 +261,7 @@ async def test_an_observation_reaches_the_tracklist_only_once_the_collection_swa
     collection = LiveCollection(
         [BLANK],
         source=FakeReleaseSource(additions=[OTHER]),
-        release_cache=None,
+        release_cache=JsonReleaseCache(tmp_path / "discogs.json", []),
         duration_cache=duration_cache,
         config=DiscogsConfig(),
     )
@@ -261,7 +277,7 @@ async def test_an_observation_reaches_the_tracklist_only_once_the_collection_swa
 
 async def test_an_observed_duration_is_written_off_the_loop(tmp_path: Path) -> None:
     duration_cache = DurationCache(tmp_path / "durations.json")
-    collection = collection_timed_by(duration_cache, BLANK)
+    collection = collection_timed_by(tmp_path, duration_cache, BLANK)
 
     async with collection:
         collection.observe_duration(BLANK.discogs_id, "A1", 190_000)
@@ -271,12 +287,12 @@ async def test_an_observed_duration_is_written_off_the_loop(tmp_path: Path) -> N
 
 
 def collection_timed_by(
-    duration_cache: DurationCache, *releases: Release
+    tmp_path: Path, duration_cache: DurationCache, *releases: Release
 ) -> LiveCollection:
     return LiveCollection(
         releases,
-        source=None,
-        release_cache=None,
+        source=FakeReleaseSource(),
+        release_cache=JsonReleaseCache(tmp_path / "discogs.json", []),
         duration_cache=duration_cache,
         config=DiscogsConfig(),
     )

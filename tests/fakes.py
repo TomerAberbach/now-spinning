@@ -163,9 +163,8 @@ class FakeCollection(InMemoryCollection):
         *,
         accepts_requests: bool = True,
     ):
-        super().__init__([])
+        super().__init__([], duration_cache)
         self.readings: tuple[Reading, ...] = () if reading is None else (reading,)
-        self._duration_cache = duration_cache
         self.requests = 0
         self.full_fetches = 0
         self._accepts_requests = accepts_requests
@@ -190,12 +189,6 @@ class FakeCollection(InMemoryCollection):
 
     def request_full_fetch(self) -> None:
         self.full_fetches += 1
-
-    def observe_duration(
-        self, release_id: int, position: str, observed_ms: int
-    ) -> None:
-        if self._duration_cache is not None:
-            self._duration_cache.record(release_id, position, observed_ms)
 
 
 class FakeIdentifier(Identifier):

@@ -209,7 +209,7 @@ def test_the_first_pass_falls_due_on_the_ttl_from_the_cached_fetch(
     collection = LiveCollection(
         [OWNED],
         source=FakeReleaseSource(all_releases=[]),
-        release_cache=None,
+        release_cache=JsonReleaseCache(config.cache_dir / "discogs.json", []),
         duration_cache=DurationCache(config.cache_dir / "durations.json"),
         config=config,
         cache_age_s=20 * 3600.0,
@@ -223,7 +223,7 @@ def test_a_cache_past_the_ttl_is_fetched_at_once(config: DiscogsConfigAt) -> Non
     collection = LiveCollection(
         [OWNED],
         source=FakeReleaseSource(all_releases=[]),
-        release_cache=None,
+        release_cache=JsonReleaseCache(config.cache_dir / "discogs.json", []),
         duration_cache=DurationCache(config.cache_dir / "durations.json"),
         config=config,
         cache_age_s=30 * 3600.0,
