@@ -1,17 +1,123 @@
-"""The history's lines as written, every one of them, with no judgment on what
-they mean."""
+"""The history's lines: how each kind is written and read. A line is read as
+written, with no judgment on what it means."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from ..files import as_object, integer, moment
-from . import facts, listens, playbacks, suggestions
-from .files import documents, release_id_of
+from ..files import as_object, integer, moment, stamp
+from ..playback import Fact, ReleaseInfo
+from .files import append, documents, path_for, replace_line
+from .listens import Identity, Listen, Playback
+
+
+def write_listen(directory: Path, listen: Listen) -> Path:
+    return append(directory, _listen_document(listen), at=listen.started_at)
+
+
+def correct_listen(
+    directory: Path, old_listen: Listen, new_listen: Listen
+) -> tuple[Path, bool]:
+    path = path_for(directory, old_listen.started_at)
+    # Find the line by when it ran. Its text differs from ``old_listen``'s
+    # where an earlier correction failed to write.
+    started_at = stamp(old_listen.started_at)
+    ended_at = stamp(old_listen.ended_at)
+    found = replace_line(
+        path,
+        lambda line: (
+            line.get("kind") == LISTEN
+            and line.get("started_at") == started_at
+            and line.get("ended_at") == ended_at
+        ),
+        _listen_document(new_listen),
+    )
+    return path, found
+
+
+def _listen_document(listen: Listen) -> dict[str, Any]:
+    identity = listen.identity
+    return {
+        "v": SCHEMA,
+        "kind": LISTEN,
+        "started_at": stamp(listen.started_at),
+        "ended_at": stamp(listen.ended_at),
+        "release": _identified_release(identity),
+        "track": identity and asdict(identity.track),
+        "anchored_by": identity
+        and ("fingerprint" if identity.fingerprint else "tracklist"),
+        "match_similarity": identity and identity.match_similarity,
+        "corrected": listen.corrected,
+        "ended_side": listen.ended_side,
+    }
+
+
+def write_playback(directory: Path, playback: Playback) -> Path:
+    identity = playback.identity
+    return append(
+        directory,
+        {
+            "v": SCHEMA,
+            "kind": PLAYBACK,
+            "started_at": stamp(playback.started_at),
+            "ended_at": stamp(playback.ended_at),
+            "release": _identified_release(identity),
+            "side": identity and identity.track.side,
+            "listens": playback.listens,
+            "ended_side": playback.ended_side,
+        },
+        at=playback.started_at,
+    )
+
+
+def _identified_release(identity: Identity | None) -> dict[str, Any] | None:
+    return None if identity is None else _release(identity.release)
+
+
+def write_fact(directory: Path, release: ReleaseInfo, fact: Fact, at: datetime) -> Path:
+    return append(
+        directory,
+        {
+            "v": SCHEMA,
+            "kind": FACT,
+            "started_at": stamp(at),
+            "release": _release(release),
+            "fact": {"text": fact.text, "shape": fact.shape, "group": fact.group},
+        },
+        at=at,
+    )
+
+
+def write_suggestion(
+    directory: Path,
+    suggested_release: ReleaseInfo,
+    *,
+    after_release: ReleaseInfo | None,
+    at: datetime,
+) -> Path:
+    return append(
+        directory,
+        {
+            "v": SCHEMA,
+            "kind": SUGGESTION,
+            "started_at": stamp(at),
+            "release": _release(suggested_release),
+            "after": None if after_release is None else _release(after_release),
+        },
+        at=at,
+    )
+
+
+def _release(release: ReleaseInfo) -> dict[str, Any]:
+    return {
+        "discogs_id": release.discogs_id,
+        "artist": release.artist,
+        "title": release.title,
+    }
 
 
 @dataclass(frozen=True)
@@ -103,10 +209,10 @@ _Line = ListenLine | PlaybackLine | SuggestionLine | FactLine
 def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
     """The line ``document`` holds, or None where its kind is unknown or it
     names no release a suggestion or a fact must name."""
-    release_id = release_id_of(document)
+    release_id = _release_id(document)
     ended_at = moment(document.get("ended_at"))
     kind = document.get("kind")
-    if kind == listens.KIND:
+    if kind == LISTEN:
         return ListenLine(
             started_at,
             ended_at,
@@ -114,13 +220,13 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
             _duration_ms(document),
             document.get("ended_side") is True,
         )
-    if kind == playbacks.KIND:
+    if kind == PLAYBACK:
         return PlaybackLine(started_at, ended_at, release_id, _text(document, "side"))
     if release_id is None:
         return None
-    if kind == suggestions.KIND:
+    if kind == SUGGESTION:
         return SuggestionLine(started_at, release_id)
-    if kind == facts.KIND:
+    if kind == FACT:
         fact_document = as_object(document.get("fact"))
         return FactLine(
             started_at,
@@ -131,6 +237,13 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
     return None
 
 
+def _release_id(document: dict[str, Any]) -> int | None:
+    release = document.get("release")
+    if not isinstance(release, dict):
+        return None
+    return integer(cast("dict[str, Any]", release).get("discogs_id"))
+
+
 def _duration_ms(line: dict[str, Any]) -> int | None:
     duration_ms = integer(as_object(line.get("track")).get("duration_ms"))
     return duration_ms if duration_ms is not None and duration_ms > 0 else None
@@ -139,3 +252,10 @@ def _duration_ms(line: dict[str, Any]) -> int | None:
 def _text(document: dict[str, Any], key: str) -> str | None:
     value = document.get(key)
     return value if isinstance(value, str) and value else None
+
+
+SCHEMA = 1
+LISTEN = "listen"
+PLAYBACK = "playback"
+FACT = "fact"
+SUGGESTION = "suggestion"

@@ -1,10 +1,58 @@
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from now_spinning.history import ToldFacts, read
-from now_spinning.history.facts import write
-from tests.facts.releases import release
+from now_spinning.history.lines import correct_listen, write_fact, write_listen
+from now_spinning.history.listens import Identity, Listen
+from now_spinning.playback import Fact, ReleaseInfo, TrackInfo
+
+
+def test_a_correction_finds_a_line_an_earlier_one_failed_to_rewrite(
+    tmp_path: Path,
+) -> None:
+    write_listen(tmp_path, LISTEN)
+    unwritten = replace(LISTEN, identity=identity("Exit"), corrected=True)
+
+    path, found = correct_listen(
+        tmp_path, unwritten, replace(LISTEN, identity=identity("Eden"), corrected=True)
+    )
+
+    (text,) = path.read_text(encoding="utf-8").splitlines()
+    assert found is True
+    assert json.loads(text)["track"]["title"] == "Eden"
+
+
+def test_a_correction_with_no_line_to_rewrite_finds_none(tmp_path: Path) -> None:
+    _, found = correct_listen(
+        tmp_path, LISTEN, replace(LISTEN, identity=identity("Eden"))
+    )
+
+    assert found is False
+
+
+def identity(title: str) -> Identity:
+    return Identity(
+        release=ReleaseInfo(
+            discogs_id=12345, artist="Artist", title="Record", cover_image=None
+        ),
+        track=TrackInfo(
+            side="A", position="A1", index=0, title=title, duration_ms=240_000
+        ),
+        fingerprint=True,
+        match_similarity=None,
+    )
+
+
+LISTEN_AT = datetime(2026, 8, 8, 20, 14, tzinfo=UTC)
+LISTEN = Listen(
+    started_at=LISTEN_AT,
+    ended_at=LISTEN_AT + timedelta(minutes=4),
+    identity=None,
+    corrected=False,
+    ended_side=False,
+)
 
 
 def test_a_shape_told_about_a_record_is_read_back_against_that_record(
@@ -59,13 +107,16 @@ def a_fact(
     group: str = "ahead",
     at: datetime = AT,
 ) -> None:
-    write(
+    write_fact(
         directory,
-        release(release_id),
-        text="a sentence",
-        shape=shape,
-        group=group,
-        at=at,
+        ReleaseInfo(
+            discogs_id=release_id,
+            artist="Artist",
+            title=f"Record {release_id}",
+            cover_image=None,
+        ),
+        Fact(text="a sentence", shape=shape, group=group),
+        at,
     )
 
 

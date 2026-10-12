@@ -124,8 +124,8 @@ another collection cache, or another history directory.
   with what decided it.
 - `now_spinning/notify/endings.py`: `EndingEnricher` attaches the suggestion to
   a settled `RecordEnded`, and swallows a recommender that raised.
-- `now_spinning/history/suggestions.py` and `reader.py`: the `suggestion` line
-  and `History.last_suggested`, which the repeat window reads.
+- `now_spinning/history/lines.py` and `reader.py`: the `suggestion` line and
+  `History.last_suggested`, which the repeat window reads.
 - `now_spinning/config.py`: `RecommendConfig`, and the validator that refuses
   `[recommend]` without `[history]`.
 - `now_spinning/playback.py`: `SuggestedRelease`, what a sink receives.

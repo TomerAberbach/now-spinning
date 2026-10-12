@@ -258,7 +258,7 @@ another collection cache, or another history directory.
 - `now_spinning/collection/places.py` and `geocode.py`: `Place`, `Geography`,
   the haversine distance, the place cache (`places.json` in the cache directory)
   and `NominatimGeocoder`.
-- `now_spinning/history/facts.py` and `reader.py`: the `fact` history line and
+- `now_spinning/history/lines.py` and `reader.py`: the `fact` history line and
   `ToldFacts`, what the ranking reads back.
 - `now_spinning/config.py`: `FactsConfig`.
 - Journal entry kinds: `facts.told`, `facts.nothing`, `facts.place_unresolved`,

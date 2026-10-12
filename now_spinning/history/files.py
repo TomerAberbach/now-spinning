@@ -7,27 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
-from ..collection.release import Release
-from ..files import fsync_directory, integer, replace_durably
-
-SCHEMA = 1
-
-
-def release_field(discogs_id: int, artist: str, title: str) -> dict[str, Any]:
-    return {"discogs_id": discogs_id, "artist": artist, "title": title}
-
-
-def named_release(release: Release | None) -> dict[str, Any] | None:
-    if release is None:
-        return None
-    return release_field(release.discogs_id, release.artist, release.title)
-
-
-def release_id_of(line: dict[str, Any]) -> int | None:
-    release = line.get("release")
-    if not isinstance(release, dict):
-        return None
-    return integer(cast("dict[str, Any]", release).get("discogs_id"))
+from ..files import fsync_directory, replace_durably
 
 
 def append(directory: Path, line: dict[str, Any], *, at: datetime) -> Path:

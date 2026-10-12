@@ -9,7 +9,7 @@ from ..collection.collection import Collection
 from ..collection.release import Release, by_id
 from ..config import RecommendConfig
 from ..history import History
-from ..history import suggestions as suggestion_lines
+from ..history.lines import write_suggestion
 from ..journal import entries
 from ..playback import SuggestedRelease
 from ..recommend import LastPlayed, Seen, Undated, Unseen
@@ -86,8 +86,13 @@ class HistoryRecommender(Recommender):
         if not suggestions:
             return None
         suggestion = suggestions[0]
-        suggestion_lines.write(
-            self._dir, suggestion.release, after_release=just_played_release, at=at
+        write_suggestion(
+            self._dir,
+            suggestion.release.info(),
+            after_release=None
+            if just_played_release is None
+            else just_played_release.info(),
+            at=at,
         )
         return suggestion
 

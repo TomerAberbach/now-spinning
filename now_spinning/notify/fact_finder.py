@@ -12,7 +12,7 @@ from ..collection.places import Geography, Place, PlaceCache
 from ..collection.release import Company, Release, by_id
 from ..collection.source import ContactSource
 from ..history import History
-from ..history.facts import write as write_told_fact
+from ..history.lines import write_fact
 from ..journal import entries
 from ..playback import Fact
 
@@ -210,14 +210,7 @@ class CollectionFactFinder(FactFinder):
             )
         )
         if self._dir is not None:
-            write_told_fact(
-                self._dir,
-                release,
-                text=fact.text,
-                shape=fact.shape,
-                group=fact.group,
-                at=at,
-            )
+            write_fact(self._dir, release.info(), fact, at)
 
 
 def _companies(release: Release) -> list[Company]:

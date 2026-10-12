@@ -7,9 +7,8 @@ from datetime import datetime
 from .. import journal, thread
 from ..clock import utc_now
 from ..config import HistoryConfig
-from ..history import listens, playbacks
-from ..history.listens import Identity, Listen
-from ..history.playbacks import Playback
+from ..history.lines import correct_listen, write_listen, write_playback
+from ..history.listens import Identity, Listen, Playback
 from ..journal import entries
 from ..playback import (
     Lifted,
@@ -61,7 +60,7 @@ class HistorySink(QueuedSink[Write]):
             case AppendListen(listen=listen):
                 await self._append(listen)
             case AppendPlayback(playback=playback):
-                await thread.to_thread(playbacks.write, self._dir, playback)
+                await thread.to_thread(write_playback, self._dir, playback)
             case Replace(old_listen=old_listen, new_listen=new_listen):
                 await self._replace(old_listen, new_listen)
 
@@ -69,7 +68,7 @@ class HistorySink(QueuedSink[Write]):
         journal.write(entries.HistoryWriteFailed.of(error, write=type(item).__name__))
 
     async def _append(self, listen: Listen) -> None:
-        path = await thread.to_thread(listens.write, self._dir, listen)
+        path = await thread.to_thread(write_listen, self._dir, listen)
         journal.write(
             entries.HistoryListenRecorded(
                 path=path.name, seconds=listen.seconds, **_named(listen.identity)
@@ -78,7 +77,7 @@ class HistorySink(QueuedSink[Write]):
 
     async def _replace(self, old_listen: Listen, new_listen: Listen) -> None:
         path, found = await thread.to_thread(
-            listens.correct, self._dir, old_listen, new_listen
+            correct_listen, self._dir, old_listen, new_listen
         )
         journal.write(
             entries.HistoryListenCorrected(
