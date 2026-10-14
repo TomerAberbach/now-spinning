@@ -180,7 +180,9 @@ Every shape is asked, and the ones that apply are ranked. The first wins.
 
 1. **A shape already told about this record goes behind everything else** for
    180 days. The same sentence twice about the same record reads as a panel that
-   has run out of things to say.
+   has run out of things to say. A shape told after an earlier side of the same
+   play is left out, and the side ends with no fact rather than repeat one
+   within the play.
 2. **The group used least recently comes first.** Groups are ordered by when
    each was last used rather than by how often, so a group that fired twice a
    year ago is not buried under one that fired last night. A group never used

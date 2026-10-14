@@ -157,12 +157,12 @@
       "corrects": true
     },
     {
-      "t": 2905.1,
+      "t": 2908.9,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 2905.1,
+      "t": 2912.9,
       "event": "playback_ended",
       "record_ended": true
     }

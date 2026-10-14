@@ -28,6 +28,17 @@ class LevelRange(Enum):
     """At or over min_music_dbfs."""
 
 
+class FloorLearning(Enum):
+    """What the noise floor may adopt from a quiet block."""
+
+    NONE = auto()
+    """Music may follow, so the quiet may be a gap's groove noise."""
+    QUIETER = auto()
+    """Only a block quieter than the floor. A needle may be resting in a lead-in
+    groove, whose noise is as quiet as a lifted needle's by level alone."""
+    ANY = auto()
+
+
 @dataclass(frozen=True)
 class Floor:
     dbfs: float
@@ -75,9 +86,9 @@ class Classification:
 
 class AudioSignal(ABC):
     @abstractmethod
-    def classify(self, now: float, *, learning: bool) -> Classification:
-        """Measure and classify one block. ``learning`` is whether the noise
-        floor may adopt it."""
+    def classify(self, now: float, *, learning: FloorLearning) -> Classification:
+        """Measure and classify one block. ``learning`` is what the noise
+        floor may adopt from it."""
         ...
 
     @abstractmethod
@@ -182,7 +193,7 @@ class AudioSourceSignal(AudioSignal):
             else noise_floor_dbfs,
         )
 
-    def classify(self, now: float, *, learning: bool) -> Classification:
+    def classify(self, now: float, *, learning: FloorLearning) -> Classification:
         self._report_dropped_blocks(now)
         block = self._audio_source.read_latest(
             frames_for(
@@ -190,8 +201,13 @@ class AudioSourceSignal(AudioSignal):
             )
         )
         level = self._measure(block, self._audio_source.sample_rate)
-        if learning:
-            self._noise_floor_tracker.update(level)
+        match learning:
+            case FloorLearning.ANY:
+                self._noise_floor_tracker.update(level)
+            case FloorLearning.QUIETER:
+                self._noise_floor_tracker.lower(level)
+            case FloorLearning.NONE:
+                pass
         classification = classify(level, self._floor_dbfs, self._turntable_config)
         self._level_trace.note(classification, now)
         return classification

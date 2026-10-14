@@ -76,13 +76,7 @@ class NoiseFloorTracker:
         return self.floor_dbfs > LOWEST_LEVEL_DBFS
 
     def update(self, level_dbfs: float) -> float:
-        if level_dbfs > self.max_quiet_dbfs:
-            return self.floor_dbfs
-
-        # Digital zeros come from a source not yet delivering, or one that
-        # failed for a moment, and measure no noise. Adopting them would leave
-        # the real floor to be approached at the decay rate.
-        if level_dbfs <= LOWEST_LEVEL_DBFS:
+        if not self._adoptable(level_dbfs):
             return self.floor_dbfs
         if not self.learned:
             self.floor_dbfs = level_dbfs
@@ -91,3 +85,18 @@ class NoiseFloorTracker:
         else:
             self.floor_dbfs += self.decay * (level_dbfs - self.floor_dbfs)
         return self.floor_dbfs
+
+    def lower(self, level_dbfs: float) -> float:
+        """Like ``update``, but never rises: a quieter block proves the floor is
+        at most that loud whatever is on the platter. An unlearned floor still
+        adopts its first block, because no floor at all reads every quiet block
+        as at the floor."""
+        if self.learned and level_dbfs >= self.floor_dbfs:
+            return self.floor_dbfs
+        return self.update(level_dbfs)
+
+    def _adoptable(self, level_dbfs: float) -> bool:
+        # Digital zeros come from a source not yet delivering, or one that
+        # failed for a moment, and measure no noise. Adopting them would leave
+        # the real floor to be approached at the decay rate.
+        return LOWEST_LEVEL_DBFS < level_dbfs <= self.max_quiet_dbfs

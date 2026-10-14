@@ -80,12 +80,12 @@
       "title": "Ponyo On The Cliff By The Sea"
     },
     {
-      "t": 2661.5,
+      "t": 2660.4,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 2661.5,
+      "t": 2660.4,
       "event": "playback_ended"
     },
     {
@@ -168,12 +168,12 @@
       "title": "My Neighbor Totoro"
     },
     {
-      "t": 5026.0,
+      "t": 5030.0,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 5026.0,
+      "t": 5034.0,
       "event": "playback_ended",
       "record_ended": true
     }

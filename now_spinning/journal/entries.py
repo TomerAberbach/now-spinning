@@ -478,6 +478,35 @@ class TurntableTransitioned(Entry):
 
 
 @dataclass(frozen=True)
+class TurntableWindowClosed(Entry):
+    """A whole window of silence the turntable judged, whether or not a rule
+    concluded on it."""
+
+    kind = "turntable.window_closed"
+    log_level = logging.DEBUG
+    off_the_floor: float
+    """The fraction of the window's blocks off the floor."""
+    level_dbfs: float
+    """The block the window closed on."""
+
+    def message(self) -> str:
+        return "Silence window closed" + detail(
+            off_the_floor=round(self.off_the_floor, 2), level=_dbfs(self.level_dbfs)
+        )
+
+
+@dataclass(frozen=True)
+class FloorLearningChanged(Entry):
+    kind = "floor.learning"
+    log_level = logging.DEBUG
+    learning: str
+    """none, quieter or any: what the noise floor may adopt from a quiet block."""
+
+    def message(self) -> str:
+        return "Noise floor learning changed" + detail(learning=self.learning)
+
+
+@dataclass(frozen=True)
 class GapHeld(Entry):
     kind = "gap.held"
     log_level = logging.DEBUG
@@ -1299,6 +1328,32 @@ class HistoryListenRecorded(Entry):
 
 
 @dataclass(frozen=True)
+class HistoryFactRecorded(Entry):
+    kind = "history.fact_recorded"
+    log_level = logging.DEBUG
+    path: str
+    shape: str
+
+    def message(self) -> str:
+        return "Recorded the fact told in the history" + detail(
+            shape=self.shape, file=self.path
+        )
+
+
+@dataclass(frozen=True)
+class HistorySuggestionRecorded(Entry):
+    kind = "history.suggestion_recorded"
+    log_level = logging.DEBUG
+    path: str
+    release_id: int
+
+    def message(self) -> str:
+        return "Recorded the suggestion in the history" + detail(
+            release_id=self.release_id, file=self.path
+        )
+
+
+@dataclass(frozen=True)
 class HistoryListenCorrected(Entry):
     kind = "history.listen_corrected"
     log_level = logging.INFO
@@ -1380,12 +1435,15 @@ class FactsTold(Entry):
     shape: str
     group: str
     passed_over: list[dict[str, str]] = field(default_factory=list)
+    last_told: str | None = None
+    """When the shape was last told about this record, where it was."""
 
     def message(self) -> str:
         return f"Side ends with {self.text}" + detail(
             shape=self.shape,
             group=self.group,
             considered=len(self.passed_over) + 1,
+            last_told=self.last_told,
         )
 
 

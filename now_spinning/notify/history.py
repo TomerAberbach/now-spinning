@@ -89,10 +89,18 @@ class HistorySink(QueuedSink[Write]):
             case AppendPlayback(playback=playback):
                 await thread.to_thread(write_playback, self._dir, playback)
             case AppendFact(release=release, fact=fact, at=at):
-                await thread.to_thread(write_fact, self._dir, release, fact, at)
+                path = await thread.to_thread(write_fact, self._dir, release, fact, at)
+                journal.write(
+                    entries.HistoryFactRecorded(path=path.name, shape=fact.shape)
+                )
             case AppendSuggestion(release=release, after=after, at=at):
-                await thread.to_thread(
+                path = await thread.to_thread(
                     write_suggestion, self._dir, release, after_release=after, at=at
+                )
+                journal.write(
+                    entries.HistorySuggestionRecorded(
+                        path=path.name, release_id=release.discogs_id
+                    )
                 )
             case Replace(old_listen=old_listen, new_listen=new_listen):
                 await self._replace(old_listen, new_listen)

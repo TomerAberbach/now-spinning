@@ -5,8 +5,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from now_spinning import journal
 from now_spinning.config import HistoryConfig
 from now_spinning.files import stamp
+from now_spinning.journal.reader import of_kind
 from now_spinning.notify.history import (
     AppendListen,
     AppendPlayback,
@@ -236,6 +238,30 @@ async def test_the_fact_and_suggestion_an_ending_went_out_with_follow_its_side(
     assert (
         fact_line["started_at"] == suggestion_line["started_at"] == stamp(moment(210))
     )
+
+
+async def test_the_fact_and_suggestion_lines_are_journaled(
+    tmp_path: Path, journal_file: Path
+) -> None:
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        await sink.handle(
+            fakes.ended_playback(
+                moment(210),
+                SideEnded(
+                    release=snapshot().release,
+                    side="A",
+                    fact=Fact(text="a sentence", shape="s", group="g"),
+                    suggestion=SuggestedRelease(release=SUGGESTED, shared=()),
+                ),
+            )
+        )
+
+    journal.close()
+    (fact_entry,) = of_kind(journal_file, "history.fact_recorded")
+    (suggestion_entry,) = of_kind(journal_file, "history.suggestion_recorded")
+    assert fact_entry["shape"] == "s"
+    assert suggestion_entry["release_id"] == SUGGESTED.discogs_id
 
 
 SUGGESTED = ReleaseInfo(

@@ -164,12 +164,12 @@
       "title": "Hymn To Freedom"
     },
     {
-      "t": 2803.3,
+      "t": 2807.3,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 2803.3,
+      "t": 2811.3,
       "event": "playback_ended",
       "record_ended": true
     }

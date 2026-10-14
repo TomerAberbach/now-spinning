@@ -242,23 +242,30 @@ was dropped for it.
 
 ### Levels and the turntable
 
-| Kind                     | Level | Fields                                                  |
-| ------------------------ | ----- | ------------------------------------------------------- |
-| `levels`                 | debug | `block_ms`, `dbfs[]`, `floor`                           |
-| `turntable.transitioned` | debug | `from_state`, `to_state`, `level_dbfs`, `floor`, `rule` |
-| `gap.held`               | debug |                                                         |
-| `gap.continued`          | debug |                                                         |
-| `gap.arbitrating`        | debug |                                                         |
-| `gap.dropped`            | debug | `held`                                                  |
-| `gap.flushed`            | debug | `with_resume`                                           |
-| `run_out.held`           | debug |                                                         |
-| `run_out.dropped`        | debug |                                                         |
-| `run_out.confirmed`      | debug |                                                         |
+| Kind                      | Level | Fields                                                  |
+| ------------------------- | ----- | ------------------------------------------------------- |
+| `levels`                  | debug | `block_ms`, `dbfs[]`, `floor`                           |
+| `turntable.transitioned`  | debug | `from_state`, `to_state`, `level_dbfs`, `floor`, `rule` |
+| `turntable.window_closed` | debug | `off_the_floor`, `level_dbfs`                           |
+| `floor.learning`          | debug | `learning`                                              |
+| `gap.held`                | debug |                                                         |
+| `gap.continued`           | debug |                                                         |
+| `gap.arbitrating`         | debug |                                                         |
+| `gap.dropped`             | debug | `held`                                                  |
+| `gap.flushed`             | debug | `with_resume`                                           |
+| `run_out.held`            | debug |                                                         |
+| `run_out.dropped`         | debug |                                                         |
+| `run_out.confirmed`       | debug |                                                         |
 
 `turntable.transitioned` contains the two states and the rule that concluded the
-transition. The `gap.*` and `run_out.*` entries record a silence held back until
-what followed it settled whether it was a gap between tracks, the end of a side,
-or the needle being lifted.
+transition. `turntable.window_closed` records each whole window of silence the
+silence and run-out rules judge, whether or not one concluded on it.
+`floor.learning` records each change in what the noise floor may adopt:
+`quieter` is the stretch in `idle` or `stopped` after any block louder than
+quiet, the side's music included, when the floor only falls. The `gap.*` and
+`run_out.*` entries record a silence held back until what followed it settled
+whether it was a gap between tracks, the end of a side, or the needle being
+lifted.
 
 ### Identification
 
@@ -447,11 +454,13 @@ lookup that could not be answered is `work.failed` with `work` set to `cover`.
 
 ### History
 
-| Kind                       | Level | Fields                                           |
-| -------------------------- | ----- | ------------------------------------------------ |
-| `history.listen_recorded`  | debug | `path`, `seconds`, `artist`, `title`, `position` |
-| `history.listen_corrected` | info  | `path`, `found`, `artist`, `title`, `position`   |
-| `history.write_failed`     | error | `write`, `error`, `traceback`                    |
+| Kind                          | Level | Fields                                           |
+| ----------------------------- | ----- | ------------------------------------------------ |
+| `history.listen_recorded`     | debug | `path`, `seconds`, `artist`, `title`, `position` |
+| `history.listen_corrected`    | info  | `path`, `found`, `artist`, `title`, `position`   |
+| `history.fact_recorded`       | debug | `path`, `shape`                                  |
+| `history.suggestion_recorded` | debug | `path`, `release_id`                             |
+| `history.write_failed`        | error | `write`, `error`, `traceback`                    |
 
 ### Suggestions and facts
 
@@ -459,14 +468,16 @@ lookup that could not be answered is `work.failed` with `work` set to `cover`.
 | --------------------------- | ------- | --------------------------------------------------------------------------------------------- |
 | `recommend.suggested`       | info    | `release_id`, `artist`, `title`, `affinity`, `shared`, `last_played`, `observed`, `held_back` |
 | `recommend.nothing`         | debug   |                                                                                               |
-| `facts.told`                | info    | `text`, `shape`, `group`, `passed_over`                                                       |
+| `facts.told`                | info    | `text`, `shape`, `group`, `passed_over`, `last_told`                                          |
 | `facts.nothing`             | debug   | `reason`, `shapes`                                                                            |
 | `facts.place_unresolved`    | debug   | `company`                                                                                     |
 | `facts.place_lookup_failed` | warning | `company`, `error`, `traceback`                                                               |
 
 `facts.told`'s `passed_over` is every other shape that fired, with its group, in
 the order the ranking put them, so it records whether another group had a fact
-ready when one group was told twice in a row.
+ready when one group was told twice in a row. `last_told` is when the shape was
+last told about the record, and is absent for a shape told about it for the
+first time.
 
 ## Secrets
 

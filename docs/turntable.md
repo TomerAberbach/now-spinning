@@ -127,7 +127,7 @@ silence, at the floor.
 | Rule                            | Condition                                                                                                                                                   |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `run_out_after_last_track`      | At the side's end, no music for `min_run_out_silence_s` (6 s), the current block above the floor, and at most 20% audible over the last `max_gap_silence_s` |
-| `true_silence_after_last_track` | At the side's end, no music for `min_idle_silence_s` (8 s), the current block at the floor, and the same audible guard                                      |
+| `true_silence_after_last_track` | At the side's end, no music for `min_idle_silence_s` (8 s), the last 1 s at the floor, and the same audible guard                                           |
 
 The audible guard matters here too, because a long decrescendo stays between the
 quiet bound and the music bound for its whole length, and without the guard one
@@ -156,14 +156,18 @@ because silence shorter than that is a gap. After that:
 | Rule                         | Condition                                                                                                                |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `run_out_after_gap`          | At the side's end, silence for `min_run_out_silence_s` (6 s), and at least half the blocks of the last 6 s off the floor |
-| `true_silence_after_gap`     | A whole `min_idle_silence_s` (8 s) window of blocks with fewer than half off the floor                                   |
+| `true_silence_after_gap`     | A whole `min_idle_silence_s` (8 s) window of blocks with fewer than half off the floor, and the last 1 s at the floor    |
 | `run_out_after_long_silence` | Silence for `max_silence_s` (60 s), and the last whole window at least half off the floor                                |
 
 A block is off the floor when it is surface noise or above the quiet bound. The
 first rule is judged over the stretch it waits for, so a click after a needle
 lifted earlier in the silence is no run-out. The second rule is judged a whole
 window at a time, so a needle lifted after a stretch off the floor is still seen
-at the next window.
+at the next window. "At the floor" for the last second allows one click in it,
+and a window that closes without it stays open, so a faint intro arriving as the
+window closes is never a lift, and a click as it closes delays the lift by a
+block. A window still open at twice its length is judged on its fraction alone,
+because an intro fills half of it by then.
 
 The third rule is for a run-out the playhead did not expect: nothing identified
 the side, or its last track is published longer than it plays. Because the floor
@@ -239,5 +243,6 @@ quiet.
 - `now_spinning/analyze/playhead.py`: where the side expectation is decided
 - `now_spinning/config.py`: `TurntableConfig` and its validators
 - Journal entries: `turntable.transitioned`, with `from_state`, `to_state`,
-  `rule`, the level and the floor at that block
+  `rule`, the level and the floor at that block; `turntable.window_closed`, with
+  the fraction of a window off the floor and the block it closed on
 - Tests: `tests/analyze/test_turntable.py`

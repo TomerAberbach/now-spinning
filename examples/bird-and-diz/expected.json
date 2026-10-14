@@ -134,12 +134,12 @@
       "title": "Visa"
     },
     {
-      "t": 1793.4,
+      "t": 1797.3,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 1793.4,
+      "t": 1801.3,
       "event": "playback_ended",
       "record_ended": true
     }

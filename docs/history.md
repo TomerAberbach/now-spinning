@@ -211,6 +211,7 @@ end up anywhere in the file. Skip it, and everything around it is intact.
 - Config: `HistoryConfig` in `now_spinning/config.py`, `[history]` in
   `now_spinning/templates/config.toml`.
 - Journal entry kinds: `history.listen_recorded`, `history.listen_corrected`,
+  `history.fact_recorded`, `history.suggestion_recorded`,
   `history.write_failed`.
 - Tests: `tests/notify/test_history.py`, `tests/history/test_reader.py`,
   `tests/history/test_lines.py`.

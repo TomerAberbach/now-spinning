@@ -102,6 +102,17 @@ A gap's groove noise never moves the floor, because music follows it. A needle
 left in the run-out does, and once the floor has risen to that noise, the
 run-out reads as at the floor, the same as a lifted needle.
 
+A needle lowered onto a record lands with a sound, then plays the lead-in
+groove's noise, which can be as quiet by level as a lifted needle's. So in
+`idle` and `stopped`, the floor only falls until `[turntable] max_needle_down_s`
+has passed since the last block louder than quiet, whatever state that block
+came in: the side's music counts as much as a needle landing. Without this, a
+lead-in groove becomes the floor, and every gap on the side reads as a lifted
+needle. A quieter block still lowers the floor, because it proves the floor is
+at most that loud, and an unlearned floor still adopts the first quiet block.
+The run-out learns from every quiet block regardless, because its groove noise
+must become the floor for it to settle.
+
 The floor falls fast toward a quieter block and rises slowly toward a louder
 one, so it follows the quietest level while still rising when the setup gets
 noisier, such as a turntable switched on after the process started. The first
@@ -155,5 +166,6 @@ restarts it. The journal counts the blocks the device drops.
 - `now_spinning/config.py`: `AudioConfig`, `TurntableConfig` and their
   validators
 - Journal entries: `levels`, `audio.dropped_blocks`, `audio.stalled`,
-  `source.exhausted`
+  `source.exhausted`, and `floor.learning`, with what the floor may adopt
+  (`none`, `quieter` or `any`) at each change
 - Tests: `tests/audio/`, `tests/analyze/test_audio_signal.py`

@@ -4,7 +4,7 @@ import pytest
 
 from now_spinning.facts import CATALOG, FactContext, rank
 from now_spinning.facts.fact import FactGroup, FactShape
-from now_spinning.history import History, ToldFacts
+from now_spinning.history import History, ReleasePlays, ToldFacts
 from now_spinning.playback import Fact
 from tests.facts.contexts import NOW, fact_context
 from tests.facts.releases import release
@@ -166,6 +166,38 @@ def test_a_group_never_used_comes_before_every_group_that_has_been() -> None:
 
     assert fact is not None
     assert fact.text == "never used"
+
+
+def test_a_shape_told_after_an_earlier_side_of_this_play_is_not_told_again() -> None:
+    side_a_began, side_a_ended = (
+        NOW - timedelta(minutes=50),
+        NOW - timedelta(minutes=27),
+    )
+    history = History(
+        plays={1: ReleasePlays(at=(side_a_began,), last_ended_at=side_a_ended)},
+        told_facts=ToldFacts({(1, "only"): side_a_ended}, {}),
+    )
+    context = fact_context(
+        release(1),
+        "B",
+        history=history,
+        side_started_at=NOW - timedelta(minutes=23),
+    )
+
+    assert (
+        rank(context, catalog=(always("said at side A", rarity=0.5, id="only"),)) == []
+    )
+
+
+def test_a_shape_told_in_an_earlier_play_may_close_this_one() -> None:
+    context = fact_context(
+        release(1), "A", history=told(shapes={(1, "only"): NOW - timedelta(days=1)})
+    )
+
+    fact = _best(context, catalog=(always("said yesterday", rarity=0.5, id="only"),))
+
+    assert fact is not None
+    assert fact.text == "said yesterday"
 
 
 def told(

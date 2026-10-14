@@ -7,12 +7,13 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum, auto
+from typing import Literal
 
 from .. import journal
 from ..audio.clips import Clip
 from ..config import TurntableConfig
 from ..journal import entries
-from .audio_signal import AudioSignal, Classification
+from .audio_signal import AudioSignal, Classification, FloorLearning
 
 
 class TurntableState(StrEnum):
@@ -128,6 +129,8 @@ class SignalTurntable(Turntable):
         self._music_clock = _MusicClock(turntable_config)
         self._rejected: _Rejected | None = None
         self._in_state: _InState | None = None
+        self._sound_at: float | None = None
+        self._learning_journaled: FloorLearning | None = None
 
     def step(
         self,
@@ -136,14 +139,16 @@ class SignalTurntable(Turntable):
         side_expectation: SideExpectation,
         before_journaled: Callable[[TurntableTransition], None],
     ) -> TurntableTransition | None:
-        classification = self._audio_signal.classify(
-            now, learning=self.state in _FLOOR_LEARN_STATES
-        )
         # Every rule runs on signal time, so no signal neither ends a state nor
         # counts toward one.
+        classification = self._audio_signal.classify(
+            now, learning=self._learning(self._signal_time.peek(now))
+        )
         signal_now = self._signal_time.at(now, signal=not classification.no_signal)
         if signal_now is None:
             return None
+        if not classification.quiet:
+            self._sound_at = signal_now
         in_state = self._in_state
         if in_state is None:
             # The initial state is entered at the first step, as ``_to``
@@ -165,6 +170,33 @@ class SignalTurntable(Turntable):
             )
         )
         return concluded.transition
+
+    def _learning(self, now: float) -> FloorLearning:
+        """Journals each change, which the level trace's floor cannot show."""
+        learning = self._learning_in_state(now)
+        if learning is not self._learning_journaled:
+            self._learning_journaled = learning
+            journal.write(entries.FloorLearningChanged(learning=learning.name.lower()))
+        return learning
+
+    def _learning_in_state(self, now: float) -> FloorLearning:
+        match self.state:
+            case TurntableState.RUN_OUT:
+                # A lifted needle's residual noise must become the floor, or
+                # the run-out never reads as silence and never settles to idle.
+                return FloorLearning.ANY
+            case TurntableState.IDLE | TurntableState.STOPPED:
+                # A needle lowered into a lead-in groove lands with a sound,
+                # then plays groove noise as quiet as a lifted needle's, for as
+                # long as needle_down waits for music.
+                if (
+                    self._sound_at is not None
+                    and now - self._sound_at < self._turntable_config.max_needle_down_s
+                ):
+                    return FloorLearning.QUIETER
+                return FloorLearning.ANY
+            case _:
+                return FloorLearning.NONE
 
     def _advance(
         self,
@@ -268,6 +300,7 @@ class SignalTurntable(Turntable):
                 rejected=_Rejected.MUSIC,
             )
         in_state.audible_density.count(classification.audible, now)
+        in_state.floor_tail.count(classification.off_the_floor, now)
         if self._collapsed_near_track_end(
             in_state,
             classification,
@@ -302,7 +335,7 @@ class SignalTurntable(Turntable):
                 )
             if (
                 quiet_elapsed >= turntable_config.min_idle_silence_s
-                and not classification.above_floor
+                and _tail_at_the_floor(in_state.floor_tail, now)
                 and in_state.audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
             ):
                 return self._to(
@@ -364,6 +397,7 @@ class SignalTurntable(Turntable):
         turntable_config = self._turntable_config
         in_state.audible_clock.update(classification, now)
         in_state.measure_time_at_the_floor(classification, now)
+        in_state.floor_tail.count(classification.off_the_floor, now)
         onset_at = self._music_clock.update(classification, now)
         if onset_at is not None:
             return self._into_playing(
@@ -391,12 +425,26 @@ class SignalTurntable(Turntable):
         # A whole window at a time, and the window restarts: a needle lifted
         # after a stretch off the floor is still seen, while one block at the floor
         # right after a restart is a fraction of nothing.
-        off_the_floor = in_state.gap_meter.window_closed(
+        off_the_floor = in_state.gap_meter.fraction(
             now, turntable_config.min_idle_silence_s
         )
         if off_the_floor is None:
             return None
-        if off_the_floor < _SURFACE_NOISE_MIN_FRACTION:
+        lifted = off_the_floor < _SURFACE_NOISE_MIN_FRACTION
+        # A window mostly at the floor whose tail is not is the next track's
+        # faint intro arriving, or a click, so the window stays open and each
+        # block after it is judged again. An intro fills half the window by the
+        # time it has run twice its length, so past that what keeps the tail
+        # off the floor is noise, and the window is judged on its fraction
+        # alone.
+        if (
+            lifted
+            and not _tail_at_the_floor(in_state.floor_tail, now)
+            and in_state.gap_meter.ran(now) < 2 * turntable_config.min_idle_silence_s
+        ):
+            return None
+        _close_window(in_state, classification, now, off_the_floor)
+        if lifted:
             return self._to(
                 in_state,
                 TurntableState.STOPPED,
@@ -425,10 +473,13 @@ class SignalTurntable(Turntable):
                 in_state, onset_at, now, TransitionRule.MUSIC_RESUMED
             )
         in_state.gap_meter.count(classification.off_the_floor)
-        off_the_floor = in_state.gap_meter.window_closed(
+        off_the_floor = in_state.gap_meter.fraction(
             now, self._turntable_config.min_idle_silence_s
         )
-        if off_the_floor is not None and off_the_floor <= _TRUE_SILENCE_MAX_FRACTION:
+        if off_the_floor is None:
+            return None
+        _close_window(in_state, classification, now, off_the_floor)
+        if off_the_floor <= _TRUE_SILENCE_MAX_FRACTION:
             return self._to(
                 in_state, TurntableState.IDLE, now, TransitionRule.RUN_OUT_SETTLED
             )
@@ -460,7 +511,7 @@ class SignalTurntable(Turntable):
     def _to(
         self,
         in_state: _InState,
-        to_state: TurntableState,
+        to_state: _NotPlaying,
         now: float,
         rule: TransitionRule,
         *,
@@ -536,13 +587,37 @@ class SignalTurntable(Turntable):
         self._audio_signal.flush()
 
 
-_FLOOR_LEARN_STATES = {
+def _close_window(
+    in_state: _InState, classification: Classification, now: float, off_the_floor: float
+) -> None:
+    journal.write(
+        entries.TurntableWindowClosed(
+            off_the_floor=off_the_floor, level_dbfs=classification.level_dbfs
+        )
+    )
+    in_state.gap_meter.restart(now)
+
+
+_NotPlaying = Literal[
     TurntableState.IDLE,
-    TurntableState.STOPPED,
+    TurntableState.NEEDLE_DOWN,
+    TurntableState.SILENCE,
     TurntableState.RUN_OUT,
-}
-"""run_out learns too: a lifted needle's residual noise must become the floor, or the
-run-out never reads as silence and never settles to idle."""
+    TurntableState.STOPPED,
+]
+"""``playing`` is entered through ``_into_playing``, with the onset of its music."""
+
+
+def _tail_at_the_floor(floor_tail: _RollingDensity, now: float) -> bool:
+    """The last ``_FLOOR_TAIL_S`` at the floor but for a click. A needle lifted
+    reads at the floor, so a tail with sound in it is a faint intro or a groove,
+    whatever came before it."""
+    return floor_tail.full(now) and floor_tail.fraction() <= _TRUE_SILENCE_MAX_FRACTION
+
+
+_FLOOR_TAIL_S = 1.0
+"""Long enough that one click leaves the tail at the floor, and short enough that a
+faint intro fills it within a second of arriving."""
 
 
 class _SignalTime:
@@ -564,7 +639,7 @@ class _SignalTime:
         if self._stops_the_clock(now, signal=signal):
             self._cut_s += elapsed
             return None
-        signal_now = now - self._cut_s
+        signal_now = self.peek(now)
         if self._cuts[-1][1] != self._cut_s:
             self._cuts.append((signal_now, self._cut_s))
         return signal_now
@@ -576,6 +651,11 @@ class _SignalTime:
         if self._no_signal_since is None:
             self._no_signal_since = now
         return now - self._no_signal_since < _MAX_NO_SIGNAL_S
+
+    def peek(self, now: float) -> float:
+        """The signal time of the block at ``now``, should it have signal. A run
+        with none holds it still."""
+        return now - self._cut_s
 
     def on_time_base(self, signal_t: float) -> float:
         """For a moment that had signal, so it falls between runs with none."""
@@ -607,6 +687,7 @@ class _InState:
         # before the collapse.
         self.end_audible_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
         self.audible_density = _RollingDensity(turntable_config.max_gap_silence_s)
+        self.floor_tail = _RollingDensity(_FLOOR_TAIL_S)
 
     def elapsed(self, now: float) -> float:
         return now - self.since
@@ -738,14 +819,15 @@ class _DensityMeter:
         if hit:
             self._hits += 1
 
-    def window_closed(self, now: float, window_s: float) -> float | None:
-        """None until the window has run ``window_s``, then its fraction, and
-        the next window starts. Only a whole window has a fraction."""
-        if now - self._window_start < window_s:
+    def fraction(self, now: float, window_s: float) -> float | None:
+        """None until the window has run ``window_s``, then its fraction. Only
+        a whole window has a fraction, and it runs on until ``restart``."""
+        if self.ran(now) < window_s:
             return None
-        fraction = self._hits / self._blocks if self._blocks else 0.0
-        self.restart(now)
-        return fraction
+        return self._hits / self._blocks if self._blocks else 0.0
+
+    def ran(self, now: float) -> float:
+        return now - self._window_start
 
     def restart(self, now: float) -> None:
         self._blocks = 0

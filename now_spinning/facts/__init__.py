@@ -22,28 +22,50 @@ def rank(
 ) -> list[Fact]:
     told_facts = context.history.told_facts
     rarity = {shape.id: shape.rarity for shape in catalog}
-    facts = [fact for shape in catalog if (fact := shape(context)) is not None]
+    play_began_at = context.history.current_play(
+        context.release.discogs_id, context.side_started_at
+    ).began_at
+    facts = fired(context, catalog=catalog)
+    told_at = {
+        fact.shape: told_facts.shape_told(context.release.discogs_id, fact.shape)
+        for fact in facts
+    }
+    # Told after an earlier side of the same play, a fact would be the same
+    # sentence twice in one sitting.
+    untold = [
+        fact
+        for fact in facts
+        if (at := told_at[fact.shape]) is None or at < play_began_at
+    ]
     return sorted(
-        facts, key=lambda fact: _order(fact, context, told_facts, rarity[fact.shape])
+        untold,
+        key=lambda fact: _order(
+            fact, told_at[fact.shape], context, told_facts, rarity[fact.shape]
+        ),
     )
 
 
+def fired(
+    context: FactContext, *, catalog: tuple[FactShape, ...] = CATALOG
+) -> list[Fact]:
+    """Every fact a shape in ``catalog`` writes for ``context``, in catalog
+    order."""
+    return [fact for shape in catalog if (fact := shape(context)) is not None]
+
+
 def _order(
-    fact: Fact, context: FactContext, told_facts: ToldFacts, rarity: float
+    fact: Fact,
+    told_at: datetime | None,
+    context: FactContext,
+    told_facts: ToldFacts,
+    rarity: float,
 ) -> tuple[object, ...]:
     return (
-        _told_before(fact, context, told_facts),
+        told_at is not None and context.now - told_at < REPEAT_AFTER,
         _group_used(fact, told_facts),
         -rarity,
         fact.shape,
     )
-
-
-def _told_before(fact: Fact, context: FactContext, told_facts: ToldFacts) -> bool:
-    told_at = told_facts.shape_told(context.release.discogs_id, fact.shape)
-    if told_at is None:
-        return False
-    return context.now - told_at < REPEAT_AFTER
 
 
 REPEAT_AFTER = timedelta(days=180)
@@ -62,5 +84,6 @@ __all__ = [
     "Fact",
     "FactGroup",
     "FactShape",
+    "fired",
     "rank",
 ]

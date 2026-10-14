@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 from .. import journal, recommend, thread
-from ..history import History, HistoryReader
+from ..history import History, HistoryReader, ToldFacts
 from ..journal import entries
 from ..playback import Fact, PlaybackEnded, RecordEnded, SideEnded, SuggestedRelease
 from ..recommend import LastPlayed, Seen, Undated, Unseen
@@ -54,7 +54,9 @@ class EndingEnricher(Enricher):
             event,
             ending=replace(
                 ending,
-                fact=_told_fact(ranked_facts),
+                fact=_told_fact(
+                    ranked_facts, history.told_facts, ending.release.discogs_id
+                ),
                 suggestion=_suggested_release(suggestion),
             ),
         )
@@ -99,16 +101,21 @@ class EndingEnricher(Enricher):
             return None
 
 
-def _told_fact(ranked_facts: list[Fact]) -> Fact | None:
-    """Journals the likeliest fact as told, with the ones it beat."""
+def _told_fact(
+    ranked_facts: list[Fact], told_facts: ToldFacts, release_id: int
+) -> Fact | None:
+    """Journals the likeliest fact as told, with the ones it beat and when it
+    was last told about the record."""
     if not ranked_facts:
         return None
     fact, *passed_over = ranked_facts
+    last_told = told_facts.shape_told(release_id, fact.shape)
     journal.write(
         entries.FactsTold(
             text=fact.text,
             shape=fact.shape,
             group=fact.group,
+            last_told=None if last_told is None else last_told.isoformat(),
             passed_over=[
                 {"shape": passed.shape, "group": passed.group} for passed in passed_over
             ],

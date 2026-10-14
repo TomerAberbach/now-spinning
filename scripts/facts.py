@@ -20,9 +20,8 @@ from install_args import add_install_arguments, read_install
 
 from now_spinning.clock import utc_now
 from now_spinning.collection.release import Release, by_id
-from now_spinning.facts import CATALOG, FactContext, rank
+from now_spinning.facts import CATALOG, FactContext, fired, rank
 from now_spinning.history import History
-from now_spinning.playback import Fact
 
 
 def main() -> int:
@@ -68,9 +67,10 @@ def _rates(releases: list[Release], history: History, now: datetime) -> None:
     for release in releases:
         for side in release.sides:
             endings += 1
-            ranked_facts = _ranked(release, side, releases, history, now)
-            covered += bool(ranked_facts)
-            for fact in ranked_facts:
+            # Every shape that fires, whether or not ranking would tell it.
+            fired_facts = fired(_context(release, side, releases, history, now))
+            covered += bool(fired_facts)
+            for fact in fired_facts:
                 fired_counts[fact.shape] += 1
     print(f"{endings} side endings across {len(releases)} records")
     if not endings:
@@ -95,7 +95,7 @@ def _print_release(
 ) -> None:
     print(f"{release.artist} — {release.title}")
     for side in release.sides:
-        facts = _ranked(release, side, releases, history, now)
+        facts = rank(_context(release, side, releases, history, now))
         label = f"  side {side or '-'}"
         if not facts:
             print(f"{label}: -")
@@ -107,16 +107,15 @@ def _print_release(
     print()
 
 
-def _ranked(
+def _context(
     release: Release,
     side: str,
     releases: list[Release],
     history: History,
     now: datetime,
-) -> list[Fact]:
-    """The facts the side would end with were it to end ``now``, having gone
-    on then too."""
-    context = FactContext(
+) -> FactContext:
+    """The side ending ``now``, having gone on then too."""
+    return FactContext(
         release=release,
         side=side,
         collection=releases,
@@ -124,7 +123,6 @@ def _ranked(
         now=now,
         side_started_at=now,
     )
-    return rank(context)
 
 
 if __name__ == "__main__":

@@ -196,12 +196,12 @@
       "title": "Cold"
     },
     {
-      "t": 3163.0,
+      "t": 3162.8,
       "event": "track_ended",
       "side_ended": true
     },
     {
-      "t": 3163.0,
+      "t": 3162.8,
       "event": "playback_ended",
       "record_ended": true
     }

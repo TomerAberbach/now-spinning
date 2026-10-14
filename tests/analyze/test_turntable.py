@@ -5,7 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from now_spinning.analyze.audio_signal import AudioSignal, Classification, classify
+from now_spinning.analyze.audio_signal import (
+    AudioSignal,
+    Classification,
+    FloorLearning,
+    classify,
+)
 from now_spinning.analyze.turntable import (
     IntoPlaying,
     SideExpectation,
@@ -515,6 +520,110 @@ def test_a_lifted_needle_is_judged_over_a_whole_window() -> None:
     assert rig.state is TurntableState.SILENCE
 
 
+def test_a_window_mostly_at_the_floor_closing_on_a_faint_intro_is_not_a_lift(
+    journal_file: Path,
+) -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+
+    # The intro starts 1.6 s before the min_idle_silence_s window closes:
+    # 16 of its 80 blocks are off the floor. The window stays open until the
+    # intro fills half of it.
+    order = drive(
+        rig, [(SILENCE, 6.4, False), (FAINT_MUSIC, 10.0, False), (MUSIC, 2.0, False)]
+    )
+
+    assert order == [TurntableState.PLAYING]
+    first_window = of_kind(journal_file, "turntable.window_closed")[0]
+    assert first_window["off_the_floor"] == pytest.approx(0.5, abs=0.02)
+
+
+def test_a_faint_intro_arriving_as_the_window_closes_fills_half_of_it_in_time() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+
+    # The intro starts 0.3 s before the min_idle_silence_s window closes.
+    order = drive(
+        rig, [(SILENCE, 7.7, False), (FAINT_MUSIC, 10.0, False), (MUSIC, 2.0, False)]
+    )
+
+    assert order == [TurntableState.PLAYING]
+
+
+def test_noise_that_keeps_every_tail_off_the_floor_is_a_lift_by_twice_the_window() -> (
+    None
+):
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+
+    # Three clicks in every second, so each tail and each window is 30% off the
+    # floor, for a second past twice the min_idle_silence_s window.
+    order = drive(rig, [(SURFACE, 0.3, False), (SILENCE, 0.7, False)] * 17)
+
+    assert order == [TurntableState.STOPPED]
+
+
+def test_no_signal_after_a_needle_landing_is_no_time_toward_learning_any_floor() -> (
+    None
+):
+    turntable_config = TurntableConfig()
+    rig = TurntableRig(turntable_config)
+
+    drive(
+        rig,
+        [
+            (SILENCE, 1.0, False),
+            (LEAD_IN, 0.2, False),
+            (NO_SIGNAL, 4.0, False),
+            (SURFACE, turntable_config.max_needle_down_s - 1.0, False),
+        ],
+    )
+
+    assert rig.audio_signal.learning[-1] is FloorLearning.QUIETER
+
+
+def test_a_click_as_a_lifted_needles_window_closes_is_still_a_lift() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.SILENCE)
+
+    # The min_idle_silence_s window closes on the click, its 82nd block.
+    order = drive(rig, [(SILENCE, 8.1, False), (SURFACE, 0.1, False)])
+
+    assert order == [TurntableState.STOPPED]
+
+
+def test_the_floor_only_falls_while_a_needle_may_rest_in_a_lead_in(
+    journal_file: Path,
+) -> None:
+    turntable_config = TurntableConfig()
+    rig = TurntableRig(turntable_config)
+
+    # A needle landing, then groove noise as quiet as a lifted needle's.
+    drive(
+        rig,
+        [
+            (SILENCE, 1.0, False),
+            (LEAD_IN, 0.2, False),
+            (SURFACE, turntable_config.max_needle_down_s + 1.0, False),
+        ],
+    )
+
+    assert rig.state is TurntableState.IDLE
+    assert rig.audio_signal.learning[0] is FloorLearning.ANY
+    assert rig.audio_signal.learning[20] is FloorLearning.QUIETER
+    assert rig.audio_signal.learning[-1] is FloorLearning.ANY
+    assert [raw["learning"] for raw in of_kind(journal_file, "floor.learning")] == [
+        "any",
+        "quieter",
+        "any",
+    ]
+
+
+def test_a_run_out_learns_its_groove_noise_however_recent_the_music() -> None:
+    rig = TurntableRig(TurntableConfig(), initial_state=TurntableState.PLAYING)
+
+    drive(rig, [(MUSIC, 2.0, True), (SURFACE, 7.0, True)])
+
+    assert rig.state is TurntableState.RUN_OUT
+    assert rig.audio_signal.learning[-1] is FloorLearning.ANY
+
+
 def test_music_over_a_rejected_signal_is_debounced_once() -> None:
     rig = TurntableRig(TurntableConfig())
 
@@ -595,11 +704,10 @@ class _ScriptedSignal(AudioSignal):
         self._turntable_config = turntable_config
         self.level = SILENCE
         self.floor: float | None = FLOOR
-        self.learned = 0
+        self.learning: list[FloorLearning] = []
 
-    def classify(self, now: float, *, learning: bool) -> Classification:
-        if learning:
-            self.learned += 1
+    def classify(self, now: float, *, learning: FloorLearning) -> Classification:
+        self.learning.append(learning)
         return classify(self.level, self.floor, self._turntable_config)
 
     def clip(self, seconds: float) -> Clip:

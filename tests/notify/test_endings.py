@@ -10,6 +10,7 @@ from now_spinning import journal, recommend
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.config import HistoryConfig, RecommendConfig
 from now_spinning.history import History, HistoryReader
+from now_spinning.history.lines import write_fact
 from now_spinning.journal.reader import of_kind
 from now_spinning.notify.endings import EndingEnricher
 from now_spinning.notify.fact_finder import CollectionFactFinder, FactFinder
@@ -469,6 +470,25 @@ async def test_the_journal_says_what_the_fact_that_was_told_beat(
         set(shape) == {"shape", "group"} and shape["shape"] != told_entry["shape"]
         for shape in told_entry["passed_over"]
     )
+
+
+async def test_the_journal_says_when_the_fact_told_was_last_told_about_the_record(
+    tmp_path: Path, journal_file: Path
+) -> None:
+    told_at = AT - timedelta(days=200)
+    write_fact(tmp_path / "history", RELEASE, SIDE_FACT, told_at)
+    event_dispatcher, _ = dispatching_through(
+        tmp_path / "history", ScriptedFactFinder(SIDE_FACT)
+    )
+
+    await event_dispatcher.dispatch(
+        fakes.ended_playback(AT, SideEnded(release=RELEASE, side="A"))
+    )
+    await event_dispatcher.drain()
+
+    journal.close()
+    (told_entry,) = of_kind(journal_file, "facts.told")
+    assert told_entry["last_told"] == told_at.isoformat()
 
 
 async def test_a_fact_the_deadline_kept_from_a_record_ending_is_not_journaled(
