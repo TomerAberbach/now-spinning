@@ -11,7 +11,13 @@ from enum import StrEnum
 from ...clock import utc_now
 from ...collection.collection import Collection
 from ...collection.places import Place, PlaceLocator
-from ...collection.release import PRESSED_BY, Company, Release, VinylFormat
+from ...collection.release import (
+    PRESSED_BY,
+    RECORDED_AT,
+    Company,
+    Release,
+    VinylFormat,
+)
 from ...history import History, HistoryReader
 from ...history.lines import ListenLine, PlaybackLine
 from ...thread import to_thread
@@ -144,30 +150,30 @@ class IdleScreens:
         """The most recently played record with a place known for a stage of
         its making. Every company the recent records name is looked up in the
         meantime."""
-        if self._locator is None:
+        locator = self._locator
+        if locator is None:
             return None
         recent = await to_thread(
             recently_played, history, releases, count=_RECENT_RECORDS
         )
         self._look_up(
-            company for release in recent for company in making_companies(release)
+            locator,
+            (company for release in recent for company in making_companies(release)),
         )
         for release in recent:
-            known = self._locator.known(making_companies(release))
+            known = locator.known(making_companies(release))
             if (screen := origins_screen(release, known, self._home)) is not None:
                 return screen
         return None
 
-    def _look_up(self, companies: Iterable[Company]) -> None:
+    def _look_up(self, locator: PlaceLocator, companies: Iterable[Company]) -> None:
         """Once at a time, and for as long as the lookups take, because
         nothing waits on them. The locator skips a company already asked
         about."""
-        if self._locator is None or (
-            self._lookups is not None and not self._lookups.done()
-        ):
+        if self._lookups is not None and not self._lookups.done():
             return
         self._lookups = asyncio.create_task(
-            self._locator.places(list(companies), bounded=False), name="idle-places"
+            locator.places(list(companies), bounded=False), name="idle-places"
         )
 
     async def aclose(self) -> None:
@@ -218,9 +224,10 @@ def recently_played(
 ) -> list[Release]:
     """The records played most recently, the latest first, as the collection
     has them."""
-    latest: dict[int, datetime] = {}
-    for release_id, played_at in history.each_play():
-        latest[release_id] = max(played_at, latest.get(release_id, played_at))
+    latest = {
+        release_id: release_plays.last_at
+        for release_id, release_plays in history.plays.items()
+    }
     by_id = {release.discogs_id: release for release in releases}
     newest_first = sorted(
         latest, key=lambda release_id: latest[release_id], reverse=True
@@ -235,7 +242,7 @@ def making_companies(release: Release) -> list[Company]:
 
 
 STAGE_ROLES = {
-    "Recorded At": Stage.RECORDED,
+    RECORDED_AT: Stage.RECORDED,
     "Overdubbed At": Stage.RECORDED,
     "Mixed At": Stage.MIXED,
     "Edited At": Stage.MIXED,
@@ -255,29 +262,24 @@ def origins_screen(
 ) -> OriginsScreen | None:
     """One origin a company, with every stage the record credits it with.
     None where no company the record credits with a stage is placed."""
-    stages: dict[int, list[Stage]] = {}
-    names: dict[int, str] = {}
+    made: dict[int, tuple[str, set[Stage]]] = {}
     for company in making_companies(release):
-        if company.discogs_id not in places:
-            continue
-        stage = STAGE_ROLES[company.role]
-        company_stages = stages.setdefault(company.discogs_id, [])
-        if stage not in company_stages:
-            company_stages.append(stage)
-        names[company.discogs_id] = company.name
-    if not stages:
+        if company.discogs_id in places:
+            _, stages = made.setdefault(company.discogs_id, (company.name, set()))
+            stages.add(STAGE_ROLES[company.role])
+    if not made:
         return None
-    order = list(Stage)
+    rank = {stage: at for at, stage in enumerate(Stage)}
     origins = sorted(
         (
             Origin(
-                company=names[company_id],
-                stages=tuple(sorted(company_stages, key=order.index)),
+                company=name,
+                stages=tuple(sorted(stages, key=rank.__getitem__)),
                 place=places[company_id],
             )
-            for company_id, company_stages in stages.items()
+            for company_id, (name, stages) in made.items()
         ),
-        key=lambda origin: order.index(origin.stages[0]),
+        key=lambda origin: rank[origin.stages[0]],
     )
     return OriginsScreen(
         title=release.title, artist=release.artist, origins=tuple(origins), home=home

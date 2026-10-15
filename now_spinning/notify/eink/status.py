@@ -99,6 +99,8 @@ NEEDLE_DOWN_VERBS = (
 
 HEADLINE_SIZE = 0.13
 TEXT_SIZE = 0.05
+HEADING_SIZE = 0.075
+"""An idle screen's heading."""
 
 
 class _Tag(NamedTuple):

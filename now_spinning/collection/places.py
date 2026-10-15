@@ -137,7 +137,7 @@ class PlaceLocator:
             journal.write(
                 entries.WorkTimedOut(work="places", waited_s=self._deadline_s)
             )
-        return self._place_cache.placed(company.discogs_id for company in companies)
+        return self.known(companies)
 
     async def _look_up(self, companies: list[Company]) -> None:
         """Remembers each lookup as it finishes, so a deadline, a

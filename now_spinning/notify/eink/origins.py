@@ -8,9 +8,9 @@ import math
 from typing import TYPE_CHECKING, NamedTuple
 
 from .dither import ordered
-from .land import land
+from .land import Line, land
 from .screen import OriginsScreen, origin_text, stage_label
-from .status import TEXT_SIZE, draw_centered
+from .status import HEADING_SIZE, TEXT_SIZE, draw_centered
 from .typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
 
 if TYPE_CHECKING:
@@ -37,7 +37,6 @@ def draw_origins(
     title_font = typesetter.font(SERIF_DISPLAY, HEADING_SIZE)
     artist_font = typesetter.font(SERIF_TEXT, TEXT_SIZE)
     caption_font = typesetter.font(SERIF_TEXT, CAPTION_SIZE)
-    label_font = typesetter.font(SERIF_TEXT, LABEL_SIZE)
     room = typesetter.inner_w
     title = typesetter.wrap(draw, origins_screen.title, title_font, room)
     artist = typesetter.wrap(draw, origins_screen.artist, artist_font, room)
@@ -58,7 +57,9 @@ def draw_origins(
     bottom = typesetter.height - typesetter.sp(4) - caption_h - typesetter.sp(3)
     frame = _Frame(typesetter.margin, y, room, bottom - y)
     if frame.h >= typesetter.height * MIN_MAP_HEIGHT:
-        _draw_map(image, draw, frame, origins_screen, label_font, typesetter, grayscale)
+        _draw_map(
+            image, draw, frame, origins_screen, caption_font, typesetter, grayscale
+        )
     draw_centered(
         typesetter, draw, caption, caption_font, cx, bottom + typesetter.sp(3)
     )
@@ -88,9 +89,8 @@ def _caption_lines(
 
 _SEPARATOR = " · "
 
-HEADING_SIZE = 0.075
 CAPTION_SIZE = 0.036
-LABEL_SIZE = 0.036
+"""Of the caption, and of the labels on the map."""
 DOT_R = 0.012
 """A fraction of the panel's height."""
 
@@ -128,23 +128,21 @@ def _draw_map(
     )
     dot = max(3, round(typesetter.height * DOT_R))
     marks = [
-        (frame.at(projection.xy(origin.place)), stage_label(origin), False)
+        (frame.at(projection.xy(origin.place)), stage_label(origin), dot)
         for origin in origins_screen.origins
     ]
     if home is not None:
-        marks.append((frame.at(projection.xy(home)), HOME_LABEL, True))
-    house = round(dot * HOUSE_SCALE)
-    taken = [_box_around(xy, house if is_home else dot) for xy, _, is_home in marks]
-    # Home first, so a stage done near home shows on the house.
-    for xy, _, is_home in sorted(marks, key=lambda mark: not mark[2]):
-        if is_home:
-            _draw_house(draw, xy, house)
-        else:
-            _draw_dot(draw, xy, dot)
+        house = round(dot * HOUSE_SCALE)
+        # Drawn before the dots, so a stage done near home shows on the house.
+        xy = frame.at(projection.xy(home))
+        _draw_house(draw, xy, house)
+        marks.append((xy, HOME_LABEL, house))
+    for xy, _, r in marks[: len(origins_screen.origins)]:
+        _draw_dot(draw, xy, r)
+    taken = [_box_around(xy, r) for xy, _, r in marks]
     gap = typesetter.sp(1)
-    for xy, label, is_home in marks:
-        clearance = (house if is_home else dot) + gap
-        box = _label_box(draw, label, label_font, xy, clearance, frame, taken)
+    for xy, label, r in marks:
+        box = _label_box(draw, label, label_font, xy, r + gap, frame, taken)
         if box is not None:
             _draw_label(draw, label, label_font, box)
             taken.append(box)
@@ -245,15 +243,15 @@ class _Projection(NamedTuple):
         meridian = _middle_longitude([place.longitude for place in places])
         south = min(place.latitude for place in places)
         north = max(place.latitude for place in places)
-        middle = (south + north) / 2
-        squeeze = math.cos(math.radians(middle))
+        center_y = (south + north) / 2
+        squeeze = math.cos(math.radians(center_y))
         longitudes = [_near(place.longitude, meridian) for place in places]
         west = min(longitudes) * squeeze
         east = max(longitudes) * squeeze
         span_x = max(east - west, MIN_SPAN) * (1 + 2 * MARGIN)
         span_y = max(north - south, MIN_SPAN * h / w) * (1 + 2 * MARGIN)
         px_per_degree = min(w / span_x, h / span_y)
-        center_x, center_y = (west + east) / 2, (south + north) / 2
+        center_x = (west + east) / 2
         return cls(
             meridian=meridian,
             west=center_x - w / px_per_degree / 2,
@@ -265,17 +263,17 @@ class _Projection(NamedTuple):
     def xy(self, place: Place) -> tuple[float, float]:
         return self.lonlat((_near(place.longitude, self.meridian), place.latitude))
 
-    def line(
-        self, points: tuple[tuple[float, float], ...]
-    ) -> list[tuple[float, float]]:
-        """Moved whole by the turn that brings its middle nearest the
-        meridian, so an outline stays in one piece."""
-        longitudes = [longitude for longitude, _ in points]
-        middle = (min(longitudes) + max(longitudes)) / 2
-        turn = _near(middle, self.meridian) - middle
+    def line(self, line: Line, turn: float) -> list[tuple[float, float]]:
         return [
-            self.lonlat((longitude + turn, latitude)) for longitude, latitude in points
+            self.lonlat((longitude + turn, latitude))
+            for longitude, latitude in line.points
         ]
+
+    def bounds(self, frame: _Frame) -> tuple[float, float, float, float]:
+        """West, east, south and north of the frame, in degrees."""
+        west = self.west / self.squeeze
+        east = (self.west + frame.w / self.px_per_degree) / self.squeeze
+        return west, east, self.north - frame.h / self.px_per_degree, self.north
 
     def lonlat(self, point: tuple[float, float]) -> tuple[float, float]:
         longitude, latitude = point
@@ -328,18 +326,21 @@ def _land_image(projection: _Projection, frame: _Frame) -> Image:
 
 
 def _within(
-    projection: _Projection,
-    frame: _Frame,
-    lines: Iterable[tuple[tuple[float, float], ...]],
+    projection: _Projection, frame: _Frame, lines: Iterable[Line]
 ) -> Iterable[list[tuple[float, float]]]:
-    """Each line projected, passing over those wholly off the frame."""
+    """Each line projected wherever it falls in the frame, a turn either way
+    included, so a line as wide as the world is drawn whole wherever the
+    map is centered."""
+    west, east, south, north = projection.bounds(frame)
     for line in lines:
-        points = projection.line(line)
-        xs = [x for x, _ in points]
-        ys = [y for _, y in points]
-        if max(xs) < 0 or min(xs) > frame.w or max(ys) < 0 or min(ys) > frame.h:
+        if line.north < south or line.south > north:
             continue
-        yield points
+        for turn in _TURNS:
+            if line.east + turn >= west and line.west + turn <= east:
+                yield projection.line(line, turn)
+
+
+_TURNS = (-360.0, 0.0, 360.0)
 
 
 def _draw_dot(draw: ImageDraw, xy: tuple[float, float], r: int) -> None:

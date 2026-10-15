@@ -11,12 +11,12 @@ class Units(StrEnum):
 
     def text(self, km: float) -> str:
         """To a tenth while under ten: "0.8 miles", "412 kilometers"."""
-        length = km / KM_PER_MILE if self is Units.IMPERIAL else km
+        noun, km_in_one = _UNITS[self]
+        length = km / km_in_one
         rounded = round(length, 1) if length < 10 else round(length)
-        noun = "mile" if self is Units.IMPERIAL else "kilometer"
-        return (
-            f"{f'{rounded:,}'.removesuffix('.0')} {noun}{'' if rounded == 1 else 's'}"
-        )
+        number = f"{rounded:,}".removesuffix(".0")
+        return f"{number} {noun}" if rounded == 1 else f"{number} {noun}s"
 
 
-KM_PER_MILE = 1.609344
+_UNITS = {Units.IMPERIAL: ("mile", 1.609344), Units.METRIC: ("kilometer", 1.0)}
+"""Each unit's noun, and the kilometers in one."""

@@ -3,7 +3,11 @@ from itertools import pairwise
 import httpx2
 import pytest
 
-from now_spinning.collection.geocode import NominatimGeocoder, address_queries
+from now_spinning.collection.geocode import (
+    NominatimGeocoder,
+    address_queries,
+    postcode_agrees,
+)
 from now_spinning.collection.pacing import Pacer
 from now_spinning.collection.places import Place
 from now_spinning.http import USER_AGENT, open_client
@@ -125,6 +129,11 @@ async def test_a_five_digit_house_number_is_not_taken_for_a_postcode() -> None:
     )
 
     assert place == Place(latitude=34.06, longitude=-118.43)
+
+
+def test_a_postcode_after_the_street_is_still_checked() -> None:
+    assert not postcode_agrees("Musterstrasse 5, 10115 Berlin", "80331")
+    assert postcode_agrees("Musterstrasse 5, 10115 Berlin", "10115")
 
 
 async def test_an_address_nominatim_finds_nothing_for_is_unplaced() -> None:

@@ -116,21 +116,21 @@ def postcode_agrees(address: str, postcode: object) -> bool:
     """Whether a place Nominatim found lies in the area of a five-digit
     postcode the address names, by its first three digits. Nominatim can
     match a street of the same name elsewhere in the state and ignore the
-    postcode. A place with no postcode, or an address with none, agrees. A
-    number that opens a part of the address and has words after it is a
-    house number, as "10880 Wilshire Blvd", and names no postcode."""
-    named = [code for part in address.split(",") for code in _postcodes(part.split())]
+    postcode. A place with no postcode, or an address with none, agrees.
+    The number that opens the street, as "10880 Wilshire Blvd", is a house
+    number, so the first word of the address names no postcode where the
+    rest of its part follows it."""
+    street, _, rest = address.partition(",")
+    words = street.split()
+    unnumbered = words[1:] if len(words) > 1 else words
+    named = [
+        word
+        for word in [*unnumbered, *rest.replace(",", " ").split()]
+        if _POSTCODE_RE.fullmatch(word)
+    ]
     if not named or not isinstance(postcode, str):
         return True
     return any(postcode.startswith(code[:3]) for code in named)
-
-
-def _postcodes(words: list[str]) -> list[str]:
-    return [
-        word
-        for at, word in enumerate(words)
-        if _POSTCODE_RE.fullmatch(word) and not (at == 0 and len(words) > 1)
-    ]
 
 
 _POSTCODE_RE = re.compile(r"\d{5}")

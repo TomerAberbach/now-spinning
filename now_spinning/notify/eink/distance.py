@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from .icons import ICON_RECORD, paste_icon
 from .screen import DistanceScreen
-from .status import ICON_R, TEXT_SIZE, draw_centered
+from .status import HEADING_SIZE, ICON_R, TEXT_SIZE, draw_centered
 from .typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
 
 if TYPE_CHECKING:
@@ -51,6 +51,3 @@ def _texts(
         (typesetter.wrap(draw, text, font, typesetter.inner_w), font)
         for text, font in texts
     ]
-
-
-HEADING_SIZE = 0.075

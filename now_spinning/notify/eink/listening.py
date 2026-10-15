@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from .dither import ordered
 from .idle import WEEKS
 from .screen import ListeningScreen
-from .status import draw_centered
+from .status import HEADING_SIZE, draw_centered
 from .typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
 
 if TYPE_CHECKING:
@@ -59,7 +59,6 @@ def _texts(
     ]
 
 
-HEADING_SIZE = 0.075
 SUBHEADING_SIZE = 0.042
 LABEL_SIZE = 0.026
 

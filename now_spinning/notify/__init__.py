@@ -26,11 +26,8 @@ if TYPE_CHECKING:
 
 def build_locator(config: Config, contact_source: ContactSource) -> PlaceLocator | None:
     """One for the process, because each keeps the place cache whole in memory
-    and writes it whole. None where neither a fact's distance nor the panel
-    places a company."""
-    if not (
-        config.eink.enabled or (config.facts.enabled and _home(config) is not None)
-    ):
+    and writes it whole. None where neither facts nor the panel are on."""
+    if not (config.eink.enabled or config.facts.enabled):
         return None
     return PlaceLocator(
         PlaceCache(place_cache_path(config.cache_dir)),

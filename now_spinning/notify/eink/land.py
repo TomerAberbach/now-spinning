@@ -15,10 +15,20 @@ STEPS_PER_DEGREE = 10
 
 
 @dataclass(frozen=True)
+class Line:
+    points: tuple[tuple[float, float], ...]
+    """Longitude and latitude in degrees."""
+    west: float
+    east: float
+    south: float
+    north: float
+
+
+@dataclass(frozen=True)
 class Land:
-    outlines: tuple[tuple[tuple[float, float], ...], ...]
-    """Each landmass's coast, as longitude and latitude in degrees."""
-    borders: tuple[tuple[tuple[float, float], ...], ...]
+    outlines: tuple[Line, ...]
+    """Each landmass's coast."""
+    borders: tuple[Line, ...]
     """Each border between countries over land."""
 
 
@@ -26,13 +36,22 @@ class Land:
 def land() -> Land:
     listed = json.loads(LAND_PATH.read_text(encoding="utf-8"))
     return Land(
-        outlines=tuple(_points(line) for line in listed["land"]),
-        borders=tuple(_points(line) for line in listed["borders"]),
+        outlines=tuple(_line(line) for line in listed["land"]),
+        borders=tuple(_line(line) for line in listed["borders"]),
     )
 
 
-def _points(line: list[int]) -> tuple[tuple[float, float], ...]:
-    return tuple(
-        (line[at] / STEPS_PER_DEGREE, line[at + 1] / STEPS_PER_DEGREE)
-        for at in range(0, len(line), 2)
+def _line(steps: list[int]) -> Line:
+    points = tuple(
+        (steps[at] / STEPS_PER_DEGREE, steps[at + 1] / STEPS_PER_DEGREE)
+        for at in range(0, len(steps), 2)
+    )
+    longitudes = [longitude for longitude, _ in points]
+    latitudes = [latitude for _, latitude in points]
+    return Line(
+        points,
+        west=min(longitudes),
+        east=max(longitudes),
+        south=min(latitudes),
+        north=max(latitudes),
     )

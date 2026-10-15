@@ -106,7 +106,10 @@ class Origin:
 
 def origin_text(origin: Origin) -> str:
     """Its stages and the company: "Recorded and mixed at A&R Studios"."""
-    phrases = [_STAGE_PHRASES[stage] for stage in origin.stages]
+    phrases = [
+        "sleeve printed" if stage is Stage.PRINTED else stage.value
+        for stage in origin.stages
+    ]
     done = (
         phrases[0]
         if len(phrases) == 1
@@ -118,17 +121,6 @@ def origin_text(origin: Origin) -> str:
 def stage_label(origin: Origin) -> str:
     """Its stages, short, for beside its point on a map."""
     return " · ".join(stage.value.capitalize() for stage in origin.stages)
-
-
-_STAGE_PHRASES = {
-    Stage.RECORDED: "recorded",
-    Stage.MIXED: "mixed",
-    Stage.MASTERED: "mastered",
-    Stage.CUT: "cut",
-    Stage.PLATED: "plated",
-    Stage.PRESSED: "pressed",
-    Stage.PRINTED: "sleeve printed",
-}
 
 
 @dataclass(frozen=True)
