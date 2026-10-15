@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from ..collection.release import Company, Release
+from ..collection.release import PRESSED_BY, RECORDED_AT, Company, Release
 from .fact import FactContext, FactGroup, FactShape, named
 
-PRESSED_BY = "Pressed By"
-RECORDED_AT = "Recorded At"
 PLACED_ROLES = (PRESSED_BY, RECORDED_AT)
 
 

@@ -272,10 +272,9 @@ async def _fetch_and_run(
     collection, contact_source = built
     fetch_request.attach(collection)
 
-    panel = build_panel(config, collection)
-    event_dispatcher = build_dispatcher(
-        config, collection, build_locator(config, contact_source), panel=panel
-    )
+    locator = build_locator(config, contact_source)
+    panel = build_panel(config, collection, locator)
+    event_dispatcher = build_dispatcher(config, collection, locator, panel=panel)
     source, recorder = _audio_source(run.source, config)
     album_session = build_album_session(
         config,

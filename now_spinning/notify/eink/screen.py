@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
 
+from ...collection.places import Place
 from ...playback import (
     Fact,
     Lifted,
@@ -81,6 +82,64 @@ class DistanceScreen:
     subheading: str | None
 
 
+class Stage(StrEnum):
+    """A step in making a record that happens somewhere, in the order a record
+    goes through them."""
+
+    RECORDED = "recorded"
+    MIXED = "mixed"
+    MASTERED = "mastered"
+    CUT = "cut"
+    PLATED = "plated"
+    PRESSED = "pressed"
+    PRINTED = "printed"
+
+
+@dataclass(frozen=True)
+class Origin:
+    """A company a record credits with stages of its making, and where it is."""
+
+    company: str
+    stages: tuple[Stage, ...]
+    place: Place
+
+
+def origin_text(origin: Origin) -> str:
+    """Its stages and the company: "Recorded and mixed at A&R Studios"."""
+    phrases = [_STAGE_PHRASES[stage] for stage in origin.stages]
+    done = (
+        phrases[0]
+        if len(phrases) == 1
+        else f"{', '.join(phrases[:-1])} and {phrases[-1]}"
+    )
+    return f"{done[0].upper()}{done[1:]} at {origin.company}"
+
+
+def stage_label(origin: Origin) -> str:
+    """Its stages, short, for beside its point on a map."""
+    return " · ".join(stage.value.capitalize() for stage in origin.stages)
+
+
+_STAGE_PHRASES = {
+    Stage.RECORDED: "recorded",
+    Stage.MIXED: "mixed",
+    Stage.MASTERED: "mastered",
+    Stage.CUT: "cut",
+    Stage.PLATED: "plated",
+    Stage.PRESSED: "pressed",
+    Stage.PRINTED: "sleeve printed",
+}
+
+
+@dataclass(frozen=True)
+class OriginsScreen:
+    title: str
+    artist: str
+    origins: tuple[Origin, ...]
+    """In the order of their first stage."""
+    home: Place | None
+
+
 @dataclass(frozen=True)
 class CardScreen:
     title: str
@@ -94,7 +153,14 @@ class CardScreen:
     """None: the side ends with this track."""
 
 
-Drawable = CardScreen | StatusScreen | BlankScreen | ListeningScreen | DistanceScreen
+Drawable = (
+    CardScreen
+    | StatusScreen
+    | BlankScreen
+    | ListeningScreen
+    | DistanceScreen
+    | OriginsScreen
+)
 Screen = Drawable | HeldScreen | IdleScreen
 
 
@@ -154,7 +220,7 @@ def is_end_of_record(screen: Screen | None) -> bool:
 
 
 def is_idle(screen: Screen | None) -> bool:
-    return isinstance(screen, ListeningScreen | DistanceScreen)
+    return isinstance(screen, ListeningScreen | DistanceScreen | OriginsScreen)
 
 
 class StatusKind(StrEnum):

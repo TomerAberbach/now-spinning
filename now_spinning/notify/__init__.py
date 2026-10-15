@@ -59,7 +59,9 @@ def _sinks(config: Config, panel: EinkSink | None) -> list[EventSink]:
     return sinks
 
 
-def build_panel(config: Config, collection: Collection) -> EinkSink | None:
+def build_panel(
+    config: Config, collection: Collection, locator: PlaceLocator
+) -> EinkSink | None:
     """The e-ink panel's sink, where ``[eink]`` is on."""
     if not config.eink.enabled:
         return None
@@ -71,6 +73,7 @@ def build_panel(config: Config, collection: Collection) -> EinkSink | None:
             HistoryReader(config.history.dir) if config.history.enabled else None
         ),
         collection=collection,
+        locator=locator,
         home=_home(config),
     )
     return EinkSink(config.eink, idle_screens=idle_screens)

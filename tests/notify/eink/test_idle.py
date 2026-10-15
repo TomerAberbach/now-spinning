@@ -1,18 +1,36 @@
+import asyncio
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from now_spinning.collection.places import Place
-from now_spinning.collection.release import Release, Track, VinylFormat
-from now_spinning.history import History
-from now_spinning.history.lines import ListenLine, PlaybackLine
+from now_spinning.collection.collection import InMemoryCollection
+from now_spinning.collection.places import Place, PlaceCache, PlaceLocator
+from now_spinning.collection.release import (
+    PRESSED_BY,
+    Company,
+    Release,
+    Track,
+    VinylFormat,
+)
+from now_spinning.history import History, HistoryReader, ReleasePlays
+from now_spinning.history.lines import (
+    ListenLine,
+    PlaybackLine,
+    write_listen,
+    write_playback,
+)
 from now_spinning.notify.eink.idle import (
     ROTATION,
+    IdleScreens,
     IdleSlot,
     distance_screen,
     listening_screen,
     night_left,
+    origins_screen,
+    recently_played,
     slots_after,
 )
 from now_spinning.notify.eink.screen import (
@@ -20,7 +38,10 @@ from now_spinning.notify.eink.screen import (
     DistanceScreen,
     Drawable,
     ListeningScreen,
+    Origin,
+    OriginsScreen,
     RecordLine,
+    Stage,
     StatusKind,
     StatusScreen,
 )
@@ -29,13 +50,20 @@ from tests import fakes
 RECORD_LINE = RecordLine(artist="Talk Talk", title="Spirit of Eden")
 LISTENING_SCREEN = ListeningScreen("1 hour", None, date(2026, 1, 1), (60,))
 DISTANCE_SCREEN = DistanceScreen("1 mile of groove since January 1", None)
+ORIGINS_SCREEN = OriginsScreen(
+    "Moanin'",
+    "Art Blakey",
+    (Origin("RTI", (Stage.PRESSED,), Place(34.2, -119.0)),),
+    None,
+)
 
 
 @pytest.mark.parametrize(
     "showing,slots",
     [
-        (LISTENING_SCREEN, (IdleSlot.DISTANCE, IdleSlot.LISTENING)),
-        (DISTANCE_SCREEN, (IdleSlot.LISTENING, IdleSlot.DISTANCE)),
+        (LISTENING_SCREEN, (IdleSlot.DISTANCE, IdleSlot.ORIGINS, IdleSlot.LISTENING)),
+        (DISTANCE_SCREEN, (IdleSlot.ORIGINS, IdleSlot.LISTENING, IdleSlot.DISTANCE)),
+        (ORIGINS_SCREEN, (IdleSlot.LISTENING, IdleSlot.DISTANCE, IdleSlot.ORIGINS)),
         (StatusScreen(StatusKind.END_OF_SIDE), ROTATION),
         (
             StatusScreen(StatusKind.END_OF_SIDE, suggestion_line=RECORD_LINE),
@@ -43,7 +71,7 @@ DISTANCE_SCREEN = DistanceScreen("1 mile of groove since January 1", None)
         ),
         (None, ROTATION),
     ],
-    ids=["listening", "distance", "end of side", "end of record", "nothing"],
+    ids=["listening", "distance", "origins", "end of side", "end of record", "nothing"],
 )
 def test_the_rotation_runs_in_a_fixed_cycle(
     showing: Drawable | None, slots: tuple[IdleSlot, ...]
@@ -234,3 +262,105 @@ def _distance_screen(
     screen = distance_screen(history, [AN_LP], home, NOW, UTC)
     assert screen is not None
     return screen
+
+
+NASHVILLE = Place(latitude=36.1425, longitude=-86.7714)
+HACKENSACK = Place(latitude=40.8845, longitude=-74.0578)
+NEW_YORK = Place(latitude=40.7128, longitude=-74.006)
+URP = Company(discogs_id=21, name="United Record Pressing", role=PRESSED_BY)
+VAN_GELDER = Company(discogs_id=22, name="Van Gelder Studio", role="Recorded At")
+VAN_GELDER_CUT = replace(VAN_GELDER, role="Lacquer Cut At")
+A_AND_R = Company(discogs_id=23, name="A&R Studios (2)", role="Mixed At")
+PUBLISHER = Company(discogs_id=24, name="Blue Note Records Inc.", role="Published By")
+
+
+def test_each_company_is_one_origin_with_its_stages_in_making_order() -> None:
+    record = _record(1, URP, VAN_GELDER_CUT, VAN_GELDER, A_AND_R, PUBLISHER)
+    places = {21: NASHVILLE, 22: HACKENSACK, 23: NEW_YORK, 24: NEW_YORK}
+
+    screen = origins_screen(record, places, HOME)
+
+    assert screen == OriginsScreen(
+        title="Record 1",
+        artist="Artist",
+        origins=(
+            Origin("Van Gelder Studio", (Stage.RECORDED, Stage.CUT), HACKENSACK),
+            Origin("A&R Studios", (Stage.MIXED,), NEW_YORK),
+            Origin("United Record Pressing", (Stage.PRESSED,), NASHVILLE),
+        ),
+        home=HOME,
+    )
+
+
+def test_a_company_not_placed_is_left_off() -> None:
+    screen = origins_screen(_record(1, URP, VAN_GELDER), {21: NASHVILLE}, None)
+
+    assert screen is not None
+    assert [origin.company for origin in screen.origins] == ["United Record Pressing"]
+
+
+def test_a_record_with_nothing_placed_has_no_origins_screen() -> None:
+    assert origins_screen(_record(1, URP, PUBLISHER), {24: NEW_YORK}, None) is None
+
+
+def test_the_records_played_are_the_latest_first() -> None:
+    history = History(
+        began_at=NOW - timedelta(days=30),
+        plays={
+            1: ReleasePlays(at=(NOW - timedelta(days=20), NOW - timedelta(days=1))),
+            2: ReleasePlays(at=(NOW - timedelta(days=3),)),
+            3: ReleasePlays(at=(NOW - timedelta(days=2),)),
+        },
+    )
+
+    played = recently_played(history, [_record(1), _record(2), _record(3)], count=2)
+
+    assert [release.discogs_id for release in played] == [1, 3]
+
+
+async def test_the_origins_come_from_the_places_known_and_the_rest_are_looked_up(
+    tmp_path: Path,
+) -> None:
+    side = (fakes.ENDED_RELEASE, NOW - timedelta(hours=2), NOW - timedelta(hours=1))
+    write_playback(tmp_path, fakes.history_playback(*side))
+    write_listen(tmp_path, fakes.history_listen(*side))
+    PlaceCache(tmp_path / "places.json").remember({URP.discogs_id: NASHVILLE})
+    contacts = fakes.ScriptedContacts({VAN_GELDER.discogs_id: "Hackensack"})
+    idle_screens = IdleScreens(
+        history_reader=HistoryReader(tmp_path),
+        collection=InMemoryCollection(
+            [_record(fakes.ENDED_RELEASE.discogs_id, URP, VAN_GELDER)]
+        ),
+        locator=PlaceLocator(
+            PlaceCache(tmp_path / "places.json"),
+            contact_source=contacts,
+            geocoder=fakes.ScriptedGeocoder({"Hackensack": HACKENSACK}),
+        ),
+        wall_clock=lambda: NOW,
+        zone=UTC,
+    )
+
+    first = await idle_screens.next_screen(DISTANCE_SCREEN)
+    later = first
+    try:
+        async with asyncio.timeout(2):
+            while later == first:
+                await asyncio.sleep(0.01)
+                later = await idle_screens.next_screen(DISTANCE_SCREEN)
+    finally:
+        await idle_screens.aclose()
+
+    assert isinstance(first, OriginsScreen)
+    assert [origin.place for origin in first.origins] == [NASHVILLE]
+    assert isinstance(later, OriginsScreen)
+    assert [origin.place for origin in later.origins] == [HACKENSACK, NASHVILLE]
+
+
+def _record(discogs_id: int, *companies: Company) -> Release:
+    return Release(
+        discogs_id=discogs_id,
+        title=f"Record {discogs_id}",
+        artist="Artist",
+        tracks=(Track(position="A1", title="One"),),
+        companies=companies,
+    )

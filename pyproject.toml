@@ -120,12 +120,14 @@ version = { attr = "now_spinning.__version__" }
 # init` and `service-unit` write out. They ship in the wheel because an install
 # from an index has no checkout to copy them from.
 "now_spinning" = ["templates/*"]
-# GeoNames's cities, which scripts/cities.py refreshes.
+# GeoNames's cities and Natural Earth's land, which scripts/cities.py and
+# scripts/land.py refresh.
 "now_spinning.notify.eink" = [
   "fonts/*.ttf",
   "fonts/*.txt",
   "images/*.png",
   "cities.json",
+  "land.json",
 ]
 # Discogs's credits list, which scripts/credit_roles.py refreshes.
 "now_spinning.facts" = ["roles.json"]

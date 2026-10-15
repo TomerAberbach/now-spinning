@@ -38,6 +38,7 @@ from .screen import (
     IdleScreen,
     LastTrackLine,
     ListeningScreen,
+    OriginsScreen,
     Screen,
     StatusScreen,
     is_idle,
@@ -356,6 +357,7 @@ class EinkSink(EventSink, ScreenControl):
             if not request.done():
                 request.set_result(ScreenRefused("the panel is stopping"))
         self._screen_requests = []
+        await self._idle_screens.aclose()
         if self._panel is not None:
             if self.showing is not None and not isinstance(self.showing, BlankScreen):
                 await self._paint(BlankScreen(), cause="stop", force=True)
@@ -406,3 +408,5 @@ def _screen_name(screen: Drawable) -> str:
             return "listening"
         case DistanceScreen():
             return "distance"
+        case OriginsScreen():
+            return "origins"

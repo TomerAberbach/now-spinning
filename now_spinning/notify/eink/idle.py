@@ -3,14 +3,16 @@ listening history."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+import asyncio
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 
 from ...clock import utc_now
 from ...collection.collection import Collection
-from ...collection.places import Place
-from ...collection.release import Release, VinylFormat
+from ...collection.places import Place, PlaceLocator
+from ...collection.release import PRESSED_BY, Company, Release, VinylFormat
 from ...history import History, HistoryReader
 from ...history.lines import ListenLine, PlaybackLine
 from ...thread import to_thread
@@ -21,6 +23,9 @@ from .screen import (
     DistanceScreen,
     Drawable,
     ListeningScreen,
+    Origin,
+    OriginsScreen,
+    Stage,
     is_end_of_record,
     is_idle,
 )
@@ -29,9 +34,10 @@ from .screen import (
 class IdleSlot(StrEnum):
     LISTENING = "listening"
     DISTANCE = "distance"
+    ORIGINS = "origins"
 
 
-ROTATION = (IdleSlot.LISTENING, IdleSlot.DISTANCE)
+ROTATION = (IdleSlot.LISTENING, IdleSlot.DISTANCE, IdleSlot.ORIGINS)
 
 
 def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
@@ -43,6 +49,8 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
             slot = IdleSlot.LISTENING
         case DistanceScreen():
             slot = IdleSlot.DISTANCE
+        case OriginsScreen():
+            slot = IdleSlot.ORIGINS
         case _:
             return ROTATION
     at = ROTATION.index(slot)
@@ -50,23 +58,30 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
 
 
 class IdleScreens:
-    """Builds the rotation's screens, on a thread, because building one reads
-    the disk."""
+    """Builds the rotation's screens. The history is read and the screens are
+    built on a thread, and the collection is read on the loop. A company not
+    yet placed is looked up on a task of its own, so a screen is built from
+    the places already known and the lookups show at the next move."""
 
     def __init__(
         self,
         *,
         history_reader: HistoryReader | None = None,
         collection: Collection | None = None,
+        locator: PlaceLocator | None = None,
         home: Place | None = None,
         wall_clock: Callable[[], datetime] = utc_now,
         zone: tzinfo | None = None,
     ):
-        """``collection`` gives each side its size and speed, and ``home``
-        what the distance is compared with."""
+        """``collection`` gives each side its size and speed and each record
+        the companies that made it, ``locator`` places the companies, and
+        ``home`` is what the distance is compared with and is marked on the
+        map of where a record was made."""
         self._history_reader = history_reader
         self._collection = collection
+        self._locator = locator
         self._home = home
+        self._lookups: asyncio.Task[object] | None = None
         self._wall_clock = wall_clock
         self._zone = zone
 
@@ -78,17 +93,15 @@ class IdleScreens:
     async def next_screen(self, showing: Drawable | None) -> Drawable:
         """Where no slot has anything to show, an end of record is drawn again
         and anything else gives way to a blank. The collection is read on the
-        loop, because it builds the view it answers with as it is read, and
-        the rest on a thread."""
-        releases = () if self._collection is None else self._collection.releases
-        return await to_thread(self._next_screen, showing, releases)
-
-    def _next_screen(
-        self, showing: Drawable | None, releases: Sequence[Release]
-    ) -> Drawable:
-        for slot in slots_after(showing):
-            if (screen := self._screen(slot, releases)) is not None:
-                return screen
+        loop, because it builds the view it answers with as it is read."""
+        if self._history_reader is not None:
+            releases = () if self._collection is None else self._collection.releases
+            history = await to_thread(self._history_reader.read)
+            now = self._wall_clock()
+            for slot in slots_after(showing):
+                screen = await self._screen(slot, history, releases, now)
+                if screen is not None:
+                    return screen
         if showing is not None and (is_end_of_record(showing) or is_idle(showing)):
             return showing
         return BlankScreen()
@@ -100,30 +113,57 @@ class IdleScreens:
             self._wall_clock(), self._zone, start_hour=start_hour, end_hour=end_hour
         )
 
-    def _screen(self, slot: IdleSlot, releases: Sequence[Release]) -> Drawable | None:
+    async def _screen(
+        self,
+        slot: IdleSlot,
+        history: History,
+        releases: Sequence[Release],
+        now: datetime,
+    ) -> Drawable | None:
         match slot:
             case IdleSlot.LISTENING:
-                return self._listening()
+                return await to_thread(listening_screen, history, now, self._zone)
             case IdleSlot.DISTANCE:
-                return self._distance(releases)
+                return await to_thread(
+                    distance_screen, history, releases, self._home, now, self._zone
+                )
+            case IdleSlot.ORIGINS:
+                return self._origins(history, releases)
 
-    def _listening(self) -> ListeningScreen | None:
-        if self._history_reader is None:
+    def _origins(
+        self, history: History, releases: Sequence[Release]
+    ) -> OriginsScreen | None:
+        """The most recently played record with a place known for a stage of
+        its making. Every company the recent records name is looked up in the
+        meantime."""
+        if self._locator is None:
             return None
-        return listening_screen(
-            self._history_reader.read(), self._wall_clock(), self._zone
+        recent = recently_played(history, releases, count=_RECENT_RECORDS)
+        self._look_up(
+            company for release in recent for company in making_companies(release)
+        )
+        for release in recent:
+            known = self._locator.known(making_companies(release))
+            if (screen := origins_screen(release, known, self._home)) is not None:
+                return screen
+        return None
+
+    def _look_up(self, companies: Iterable[Company]) -> None:
+        """Once at a time, and for as long as the lookups take, because
+        nothing waits on them. The locator skips a company already asked
+        about."""
+        if self._locator is None or (
+            self._lookups is not None and not self._lookups.done()
+        ):
+            return
+        self._lookups = asyncio.create_task(
+            self._locator.places(list(companies), bounded=False), name="idle-places"
         )
 
-    def _distance(self, releases: Sequence[Release]) -> DistanceScreen | None:
-        if self._history_reader is None:
-            return None
-        return distance_screen(
-            self._history_reader.read(),
-            releases,
-            self._home,
-            self._wall_clock(),
-            self._zone,
-        )
+    async def aclose(self) -> None:
+        if (lookups := self._lookups) is not None:
+            lookups.cancel()
+            await asyncio.gather(lookups, return_exceptions=True)
 
 
 _WEEK_DAYS = 7
@@ -157,6 +197,89 @@ def listening_screen(
 
 WEEKS = 52
 """Before the current week, as a year of contributions is drawn."""
+
+
+_RECENT_RECORDS = 10
+"""How far back to look for a record with a place known, the most recent first."""
+
+
+def recently_played(
+    history: History, releases: Iterable[Release], *, count: int
+) -> list[Release]:
+    """The records played most recently, the latest first, as the collection
+    has them."""
+    latest: dict[int, datetime] = {}
+    for release_id, played_at in history.each_play():
+        latest[release_id] = max(played_at, latest.get(release_id, played_at))
+    by_id = {release.discogs_id: release for release in releases}
+    newest_first = sorted(
+        latest, key=lambda release_id: latest[release_id], reverse=True
+    )
+    return [by_id[release_id] for release_id in newest_first if release_id in by_id][
+        :count
+    ]
+
+
+def making_companies(release: Release) -> list[Company]:
+    return [company for company in release.companies if company.role in STAGE_ROLES]
+
+
+STAGE_ROLES = {
+    "Recorded At": Stage.RECORDED,
+    "Overdubbed At": Stage.RECORDED,
+    "Mixed At": Stage.MIXED,
+    "Edited At": Stage.MIXED,
+    "Mastered At": Stage.MASTERED,
+    "Remastered At": Stage.MASTERED,
+    "Lacquer Cut At": Stage.CUT,
+    "Plated At": Stage.PLATED,
+    PRESSED_BY: Stage.PRESSED,
+    "Printed By": Stage.PRINTED,
+}
+"""The roles Discogs credits a company with that name where a stage happened. The
+rest, a copyright or a distributor, name an office."""
+
+
+def origins_screen(
+    release: Release, places: Mapping[int, Place], home: Place | None
+) -> OriginsScreen | None:
+    """One origin a company, with every stage the record credits it with.
+    None where no company the record credits with a stage is placed."""
+    stages: dict[int, list[Stage]] = {}
+    names: dict[int, str] = {}
+    for company in making_companies(release):
+        if company.discogs_id not in places:
+            continue
+        stage = STAGE_ROLES[company.role]
+        company_stages = stages.setdefault(company.discogs_id, [])
+        if stage not in company_stages:
+            company_stages.append(stage)
+        names[company.discogs_id] = _without_disambiguation(company.name)
+    if not stages:
+        return None
+    order = list(Stage)
+    origins = sorted(
+        (
+            Origin(
+                company=names[company_id],
+                stages=tuple(sorted(company_stages, key=order.index)),
+                place=places[company_id],
+            )
+            for company_id, company_stages in stages.items()
+        ),
+        key=lambda origin: order.index(origin.stages[0]),
+    )
+    return OriginsScreen(
+        title=release.title, artist=release.artist, origins=tuple(origins), home=home
+    )
+
+
+def _without_disambiguation(name: str) -> str:
+    """Discogs numbers a second company of one name: "Sound City (2)"."""
+    return _DISAMBIGUATION_RE.sub("", name)
+
+
+_DISAMBIGUATION_RE = re.compile(r" \(\d+\)$")
 
 
 def distance_screen(

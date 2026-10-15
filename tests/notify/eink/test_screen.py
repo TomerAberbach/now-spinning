@@ -1,0 +1,31 @@
+import pytest
+
+from now_spinning.collection.places import Place
+from now_spinning.notify.eink.screen import Origin, Stage, origin_text, stage_label
+
+HACKENSACK = Place(latitude=40.8845, longitude=-74.0578)
+
+
+@pytest.mark.parametrize(
+    "stages,text",
+    [
+        ((Stage.RECORDED,), "Recorded at Van Gelder Studio"),
+        ((Stage.RECORDED, Stage.CUT), "Recorded and cut at Van Gelder Studio"),
+        (
+            (Stage.MIXED, Stage.MASTERED, Stage.CUT),
+            "Mixed, mastered and cut at Van Gelder Studio",
+        ),
+        ((Stage.PRINTED,), "Sleeve printed at Van Gelder Studio"),
+    ],
+    ids=["one stage", "two stages", "three stages", "the sleeve"],
+)
+def test_an_origin_names_its_stages_and_its_company(
+    stages: tuple[Stage, ...], text: str
+) -> None:
+    assert origin_text(Origin("Van Gelder Studio", stages, HACKENSACK)) == text
+
+
+def test_an_origin_is_labelled_with_its_stages() -> None:
+    origin = Origin("Van Gelder Studio", (Stage.RECORDED, Stage.CUT), HACKENSACK)
+
+    assert stage_label(origin) == "Recorded · Cut"

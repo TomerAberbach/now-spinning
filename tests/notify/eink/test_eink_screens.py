@@ -12,6 +12,7 @@ pytest.importorskip("PIL")
 
 from PIL.Image import Image
 
+from now_spinning.collection.places import Place
 from now_spinning.config import EinkConfig
 from now_spinning.history import History
 from now_spinning.notify.eink.idle import listening_screen
@@ -23,6 +24,9 @@ from now_spinning.notify.eink.screen import (
     HeldScreen,
     IdleScreen,
     ListeningScreen,
+    Origin,
+    OriginsScreen,
+    Stage,
     last_played_after,
     screen_for,
 )
@@ -451,7 +455,113 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
             "32b__distance__nothing_spun",
             DistanceScreen("Nothing spun since August 9", None),
         ),
+        (
+            "33__origins",
+            OriginsScreen(
+                "Kind of Blue",
+                "Miles Davis",
+                (
+                    Origin(
+                        "Columbia 30th Street Studio", (Stage.RECORDED,), _MANHATTAN
+                    ),
+                    Origin("Cohearent Audio", (Stage.CUT,), _LOS_ANGELES),
+                    Origin(
+                        "Record Technology Incorporated", (Stage.PLATED,), _CAMARILLO
+                    ),
+                ),
+                _NEW_YORK,
+            ),
+        ),
+        (
+            "33a__origins__crowded",
+            OriginsScreen(
+                "Band on the Run",
+                "Paul McCartney & Wings",
+                (
+                    Origin("EMI Studios Lagos", (Stage.RECORDED,), Place(6.443, 3.376)),
+                    Origin("Record Plant", (Stage.MIXED,), Place(34.09, -118.343)),
+                    Origin(
+                        "Capitol Mastering",
+                        (Stage.MASTERED, Stage.CUT),
+                        Place(34.098, -118.33),
+                    ),
+                    Origin(
+                        "Capitol Records Pressing Plant, Los Angeles",
+                        (Stage.PRESSED,),
+                        Place(34.095, -118.231),
+                    ),
+                ),
+                None,
+            ),
+        ),
+        (
+            "33b__origins__every_stage",
+            OriginsScreen(
+                "Welcome Interstate Managers",
+                "Fountains of Wayne",
+                (
+                    Origin("Sawmills Studio", (Stage.RECORDED,), Place(50.417, -4.75)),
+                    Origin("A&R Studios", (Stage.MIXED,), _MANHATTAN),
+                    Origin(
+                        "Metropolis Mastering", (Stage.MASTERED,), Place(51.493, -0.25)
+                    ),
+                    Origin("Well Made Music", (Stage.CUT,), Place(36.596, -82.189)),
+                    Origin("Customatrix", (Stage.PLATED,), Place(34.25, -118.6)),
+                    Origin("United Record Pressing", (Stage.PRESSED,), _NASHVILLE),
+                    Origin(
+                        "Stoughton Printing Co.",
+                        (Stage.PRINTED,),
+                        Place(34.03, -117.93),
+                    ),
+                ),
+                _NEW_YORK,
+            ),
+        ),
+        (
+            "33c__origins__across_the_pacific",
+            OriginsScreen(
+                "Kind of Blue",
+                "Miles Davis",
+                (
+                    Origin("Cohearent Audio", (Stage.CUT,), _LOS_ANGELES),
+                    Origin("Toyo Kasei", (Stage.PRESSED,), Place(35.36, 139.39)),
+                ),
+                Place(-33.87, 151.21),
+            ),
+        ),
+        (
+            "33d__origins__no_room_for_the_map",
+            OriginsScreen(
+                'Symphony No. 9 in D Minor, Op. 125 "Choral": IV. Presto, '
+                "Allegro assai, Allegro molto, Andante maestoso, Adagio ma non "
+                "troppo, ma divoto, Allegro energico, sempre ben marcato",
+                "Wiener Philharmoniker, Hans Schmidt-Isserstedt, Joan Sutherland",
+                tuple(
+                    Origin(name, (stage,), _NASHVILLE)
+                    for name, stage in (
+                        ("Sofiensaal of the Vienna Philharmonic", Stage.RECORDED),
+                        ("Decca Studios West Hampstead London", Stage.MIXED),
+                        ("The Mastering Lab of Hollywood California", Stage.MASTERED),
+                        ("Abbey Road Studios Lacquer Room Number Two", Stage.CUT),
+                        ("Europadisc Plating Facility of Long Island", Stage.PLATED),
+                        ("Record Technology Incorporated of Camarillo", Stage.PRESSED),
+                        (
+                            "Stoughton Printing Company of the City of Industry",
+                            Stage.PRINTED,
+                        ),
+                    )
+                ),
+                _NEW_YORK,
+            ),
+        ),
     ]
+
+
+_NEW_YORK = Place(40.7128, -74.006)
+_NASHVILLE = Place(36.1425, -86.7714)
+_CAMARILLO = Place(34.2078, -119.0361)
+_MANHATTAN = Place(40.7615, -73.9877)
+_LOS_ANGELES = Place(34.246, -118.486)
 
 
 _AT = datetime(2026, 10, 10, 22, 41, tzinfo=UTC)

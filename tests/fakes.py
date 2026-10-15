@@ -33,7 +33,10 @@ from now_spinning.collection.collection import (
     Reading,
 )
 from now_spinning.collection.durations import DurationCache
+from now_spinning.collection.geocode import Geocoder
+from now_spinning.collection.places import Place
 from now_spinning.collection.release import TrackRef
+from now_spinning.collection.source import ContactSource
 from now_spinning.config import Config, IdentifyConfig
 from now_spinning.generation import SessionGeneration
 from now_spinning.history.lines import ListenLine, PlaybackLine
@@ -461,3 +464,21 @@ class Clock:
 
     def advance(self, seconds: float) -> None:
         self.now += seconds
+
+
+class ScriptedContacts(ContactSource):
+    def __init__(self, contacts_by_company_id: dict[int, str]) -> None:
+        self.contacts_by_company_id = contacts_by_company_id
+        self.asked: list[int] = []
+
+    async def contact(self, company_id: int) -> str | None:
+        self.asked.append(company_id)
+        return self.contacts_by_company_id.get(company_id)
+
+
+class ScriptedGeocoder(Geocoder):
+    def __init__(self, places_by_contact: dict[str, Place]) -> None:
+        self.places_by_contact = places_by_contact
+
+    async def geocode(self, contact: str) -> Place | None:
+        return self.places_by_contact.get(contact)

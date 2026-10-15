@@ -57,6 +57,10 @@ class Company:
     """Discogs's entity_type_name: "Pressed By", "Recorded At", "Mastered At"."""
 
 
+PRESSED_BY = "Pressed By"
+RECORDED_AT = "Recorded At"
+
+
 @dataclass(frozen=True)
 class VinylFormat:
     """One entry of a release's vinyl as Discogs lists it: a number of

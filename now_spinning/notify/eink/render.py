@@ -7,6 +7,7 @@ from ...config import EinkConfig
 from .card import draw_card
 from .distance import draw_distance
 from .listening import draw_listening
+from .origins import draw_origins
 from .panel import GRAY_LEVELS, MID_GRAY, Strip
 from .screen import (
     BlankScreen,
@@ -14,6 +15,7 @@ from .screen import (
     DistanceScreen,
     Drawable,
     ListeningScreen,
+    OriginsScreen,
     StatusScreen,
 )
 from .status import draw_status
@@ -64,6 +66,8 @@ class FrameRenderer:
                 draw_listening(self._typesetter, image, draw, screen, grayscale=gray)
             case DistanceScreen():
                 draw_distance(self._typesetter, image, draw, screen)
+            case OriginsScreen():
+                draw_origins(self._typesetter, image, draw, screen, grayscale=gray)
             case BlankScreen():
                 pass
         if gray:

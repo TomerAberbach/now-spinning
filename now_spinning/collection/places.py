@@ -110,30 +110,43 @@ class PlaceLocator:
         self._geocoder = geocoder
         self._deadline_s = deadline_s
 
-    async def places(self, companies: Iterable[Company]) -> dict[int, Place]:
-        """Where the companies are, by company ID, looking up those not yet in
-        the cache for ``deadline_s`` at most. A lookup that failed is left
-        out, so it is asked again next time rather than remembered as
-        unplaceable, and so is a company the deadline left unasked."""
-        companies = list(companies)
-        looked_up = await self._looked_up_by_deadline(companies)
-        if looked_up:
-            await thread.to_thread(self._place_cache.remember, looked_up)
+    def known(self, companies: Iterable[Company]) -> dict[int, Place]:
+        """Where the companies already placed are, looking nothing up."""
         return self._place_cache.placed(company.discogs_id for company in companies)
 
-    async def _looked_up_by_deadline(
-        self, companies: list[Company]
-    ) -> dict[int, Place | None]:
+    async def places(
+        self, companies: Iterable[Company], *, bounded: bool = True
+    ) -> dict[int, Place]:
+        """Where the companies are, by company ID, looking up those not yet in
+        the cache, for ``deadline_s`` at most where ``bounded``. A lookup that
+        failed is left out, so it is asked again next time rather than
+        remembered as unplaceable, and so is a company the deadline left
+        unasked. What was looked up is kept even where the call is cancelled."""
+        companies = list(companies)
         looked_up: dict[int, Place | None] = {}
         try:
+            await self._look_up_by_deadline(companies, looked_up, bounded=bounded)
+        finally:
+            if looked_up:
+                await thread.to_thread(self._place_cache.remember, looked_up)
+        return self._place_cache.placed(company.discogs_id for company in companies)
+
+    async def _look_up_by_deadline(
+        self,
+        companies: list[Company],
+        looked_up: dict[int, Place | None],
+        *,
+        bounded: bool,
+    ) -> None:
+        try:
             await asyncio.wait_for(
-                self._look_up(companies, looked_up), self._deadline_s
+                self._look_up(companies, looked_up),
+                self._deadline_s if bounded else None,
             )
         except TimeoutError:
             journal.write(
                 entries.WorkTimedOut(work="places", waited_s=self._deadline_s)
             )
-        return looked_up
 
     async def _look_up(
         self, companies: list[Company], looked_up: dict[int, Place | None]

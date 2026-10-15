@@ -101,6 +101,8 @@ now-spinning
 │           ├── distance.py   # The groove traced, under the record icon
 │           ├── groove.py     # How far the needle has traced, from each playback
 │           ├── cities.py     # A city as far from home, from cities.json (GeoNames)
+│           ├── origins.py    # Where the record played last was made, on a map
+│           ├── land.py       # The world's land and borders, from land.json (Natural Earth)
 │           ├── dither.py     # Grays the panel cannot drive, made of the ones it can
 │           ├── render.py     # Screen to frame
 │           ├── typeset.py    # Shaped type through Raqm; pins fribidi
@@ -136,6 +138,7 @@ now-spinning
 │   ├── facts.py              # What each side would end with, and how often
 │   ├── credit_roles.py       # Copy Discogs's credits list into facts/roles.json
 │   ├── cities.py             # Copy GeoNames's cities into notify/eink/cities.json
+│   ├── land.py               # Copy Natural Earth's land into notify/eink/land.json
 │   ├── install_args.py       # The install arguments the offline scripts share
 │   ├── discogs               # What the API serves for a release
 │   ├── pi-env                # Where the Pi is

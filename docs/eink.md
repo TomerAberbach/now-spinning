@@ -5,10 +5,11 @@ record you are, what comes next, and how far into the track the playhead is, the
 position tracked within the side. When a side ends it shows how the side ended,
 what to put on next, and one thing about the record that the sleeve could not
 have told you. Between records it changes screen every three hours, between a
-year of listening and how much groove the needle has traced. Turn it on with
-`[eink] enabled`. How to pick and wire one is in [hardware](hardware.md). The
-events that select what it shows are described in [the webhook](webhook.md), and
-the suggestion and the fact in [recommend](recommend.md) and [facts](facts.md).
+year of listening, how much groove the needle has traced, and where the last
+record played was made. Turn it on with `[eink] enabled`. How to pick and wire
+one is in [hardware](hardware.md). The events that select what it shows are
+described in [the webhook](webhook.md), and the suggestion and the fact in
+[recommend](recommend.md) and [facts](facts.md).
 
 ## The screens
 
@@ -99,6 +100,27 @@ record whose size Discogs leaves out is taken for a 12". An hour of an LP is
 2,000 turns and about 0.8 miles. The cities are those of 100,000 people or more,
 from [GeoNames](https://www.geonames.org) under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+- **Origins**: where the record played last was made, as points on a map of the
+  land around them, with home marked by a house where `[home]` is set. Each
+  point is a company the record credits with a stage of its making, labelled
+  with its stages, and the companies are named under the map: "Recorded at Van
+  Gelder Studio · Pressed at United Record Pressing". A stage is a role Discogs
+  credits a company with: recorded or overdubbed at, mixed or edited at,
+  mastered or remastered at, lacquer cut at, plated at, pressed by, and a sleeve
+  printed by. A role such as a copyright or a distributor names an office, and
+  is left out. Only the stages the record credits and that could be placed are
+  shown, so the screen claims nothing about the rest. The map fits the points
+  and home, spanning at least 25 degrees and across the Pacific where that is
+  narrower. A label that has no room beside its point is left to the caption,
+  and where a long title and caption leave too little room, the map is left out.
+
+  A company is placed as a fact's plant is (see [facts](facts.md)), and kept in
+  the cache. The screen is built from the places already known: the most
+  recently played record with one is shown, and the companies the recent records
+  name that are not yet placed are looked up meanwhile, so they appear at the
+  next move. It needs `[history] enabled`. The land and the borders are
+  [Natural Earth](https://www.naturalearthdata.com)'s, in the public domain.
 
 A screen with nothing to show is passed over, as listening is with no history.
 Where every screen is passed over, an end of record is drawn again and anything
@@ -217,14 +239,19 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - `now_spinning/notify/eink/sink.py`: the event sink, its worker task and the
   turn that picks the next screen or the due timer.
 - `now_spinning/notify/eink/screen.py`: the screen types and which event selects
-  which. `card.py`, `status.py`, `listening.py` and `distance.py` draw them, and
-  `dither.py` makes the grays the panel lacks. `render.py` turns a screen into a
-  frame and its strip.
+  which. `card.py`, `status.py`, `listening.py`, `distance.py` and `origins.py`
+  draw them, and `dither.py` makes the grays the panel lacks. `render.py` turns
+  a screen into a frame and its strip.
 - `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, the listening
   tally, the distance screen's text and the night.
 - `now_spinning/notify/eink/groove.py`: the groove traced, worked back from each
   playback. `cities.py` names a city as far, from `cities.json`, which
   `scripts/cities.py` copies from GeoNames.
+- `now_spinning/notify/eink/origins.py`: the origins screen's map, its
+  projection and its labels. `land.py` reads `land.json`, which
+  `scripts/land.py` copies from Natural Earth. The stages and the roles they
+  come from are in `idle.py`, and the companies are placed by
+  `collection/places.py`'s `PlaceLocator`, which the facts share.
 - `now_spinning/notify/eink/schedule.py`: the refresh decision, the timers
   (grace, idle rotation, bar tick, sleep, anti-burn-in, retry) and their timings
   (`RefreshPolicy`).

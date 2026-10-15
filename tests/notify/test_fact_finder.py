@@ -4,13 +4,13 @@ from pathlib import Path
 
 from now_spinning import facts, journal
 from now_spinning.collection.collection import InMemoryCollection
-from now_spinning.collection.geocode import Geocoder
 from now_spinning.collection.places import Place, PlaceCache, PlaceLocator
 from now_spinning.collection.release import Company
 from now_spinning.collection.source import ContactSource
 from now_spinning.history import History
 from now_spinning.journal.reader import of_kind
 from now_spinning.notify.fact_finder import CollectionFactFinder
+from tests import fakes
 from tests.facts.releases import release
 
 
@@ -91,7 +91,7 @@ async def test_a_plant_is_looked_up_once_and_the_distance_named(
     tmp_path: Path,
 ) -> None:
     pressed_release = release(1, companies=[RECORD_INDUSTRY])
-    contact_source = ScriptedContacts({11: "Haarlem"})
+    contact_source = fakes.ScriptedContacts({11: "Haarlem"})
     fact_finder = CollectionFactFinder(
         InMemoryCollection([pressed_release]),
         locator=a_locator(tmp_path, contact_source),
@@ -114,7 +114,7 @@ async def test_without_home_a_plant_is_named_without_a_distance(
     tmp_path: Path,
 ) -> None:
     pressed_release = release(1, companies=[RECORD_INDUSTRY])
-    contact_source = ScriptedContacts({11: "Haarlem"})
+    contact_source = fakes.ScriptedContacts({11: "Haarlem"})
     fact_finder = CollectionFactFinder(
         InMemoryCollection([pressed_release]),
         locator=a_locator(tmp_path, contact_source),
@@ -132,7 +132,7 @@ async def test_a_plant_nothing_could_place_is_remembered_as_unplaceable(
     tmp_path: Path,
 ) -> None:
     pressed_release = release(1, companies=[RECORD_INDUSTRY])
-    contact_source = ScriptedContacts({})
+    contact_source = fakes.ScriptedContacts({})
     fact_finder = CollectionFactFinder(
         InMemoryCollection([pressed_release]),
         locator=a_locator(tmp_path, contact_source),
@@ -211,7 +211,7 @@ async def test_a_company_credited_under_two_roles_is_looked_up_once(
             Company(discogs_id=11, name="Record Industry", role="Recorded At"),
         ],
     )
-    contact_source = ScriptedContacts({11: "Haarlem"})
+    contact_source = fakes.ScriptedContacts({11: "Haarlem"})
     fact_finder = CollectionFactFinder(
         InMemoryCollection([both_roles]),
         locator=a_locator(tmp_path, contact_source),
@@ -241,7 +241,7 @@ async def test_the_places_looked_up_before_the_deadline_are_kept(
         locator=PlaceLocator(
             PlaceCache(place_cache_path),
             contact_source=HangingContacts({11: "Haarlem"}),
-            geocoder=ScriptedGeocoder({"Haarlem": HAARLEM}),
+            geocoder=fakes.ScriptedGeocoder({"Haarlem": HAARLEM}),
             deadline_s=0.01,
         ),
         home=AMSTERDAM,
@@ -274,27 +274,9 @@ AMSTERDAM = Place(latitude=52.3676, longitude=4.9041)
 RECORD_INDUSTRY = Company(discogs_id=11, name="Record Industry", role="Pressed By")
 
 
-class ScriptedContacts(ContactSource):
-    def __init__(self, contacts_by_company_id: dict[int, str]) -> None:
-        self.contacts_by_company_id = contacts_by_company_id
-        self.asked: list[int] = []
-
-    async def contact(self, company_id: int) -> str | None:
-        self.asked.append(company_id)
-        return self.contacts_by_company_id.get(company_id)
-
-
 def a_locator(tmp_path: Path, contact_source: ContactSource) -> PlaceLocator:
     return PlaceLocator(
         PlaceCache(tmp_path / "places.json"),
         contact_source=contact_source,
-        geocoder=ScriptedGeocoder({"Haarlem": HAARLEM}),
+        geocoder=fakes.ScriptedGeocoder({"Haarlem": HAARLEM}),
     )
-
-
-class ScriptedGeocoder(Geocoder):
-    def __init__(self, places_by_contact: dict[str, Place]) -> None:
-        self.places_by_contact = places_by_contact
-
-    async def geocode(self, contact: str) -> Place | None:
-        return self.places_by_contact.get(contact)
