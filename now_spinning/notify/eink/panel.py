@@ -223,11 +223,33 @@ class WavesharePanel(Panel):
         if holding_lut is not None:
             # init_Part loads the stock table, so this must follow it.
             self._epd.Lut(holding_lut)
+            self._deepen_ink(levels)
         flattened = _pack_mono(levels)
         for command in (0x24, 0x26):
             self._address_strip(0, self.height)
             self._epd.send_command(command)
             self._epd.send_data2(flattened)
+
+    def _deepen_ink(self, levels: Levels) -> None:
+        """Drive the black pixels to black again through the partial waveform.
+
+        Where much of the frame is a midtone, the 4-gray waveform shows black
+        while it runs and leaves it gray at its end. The old bank holds paper
+        under the black pixels alone, so only they move, from paper to ink.
+        Every other pixel agrees across the banks, and the holding waveform
+        leaves it as the 4-gray one set it.
+        """
+        import numpy as np
+
+        dark_gray = 1
+        for command, bits in (
+            (0x24, levels >= _PAPER_LEVEL),  # new-image RAM: the frame flattened
+            (0x26, levels != dark_gray),  # old-image RAM
+        ):
+            self._address_strip(0, self.height)
+            self._epd.send_command(command)
+            self._epd.send_data2(np.packbits(bits, axis=1).tobytes())
+        self._epd.TurnOnDisplay_Part()
 
     def _arm_partials(self) -> None:
         self._epd.init_Part()

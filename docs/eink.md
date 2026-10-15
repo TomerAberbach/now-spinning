@@ -153,7 +153,9 @@ rows without the flash. Each screen arriving gets one of the following.
 
 A strip is full-width and black and white only. With `grayscale` on, text is
 [antialiased](https://en.wikipedia.org/wiki/Spatial_anti-aliasing) into the
-panel's four gray levels and a full refresh uses the slower 4-gray waveform. The
+panel's four gray levels and a full refresh uses the slower 4-gray waveform.
+Where much of a frame is gray, that waveform leaves black looking gray, so a
+partial refresh follows it and drives the black pixels alone to black again. The
 bar's strip is flattened to black and white so its partial refreshes stay
 flash-free.
 

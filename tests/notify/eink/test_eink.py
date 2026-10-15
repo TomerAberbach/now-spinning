@@ -1243,7 +1243,8 @@ def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel() -> None:
     image = panel_image(epd, gray=True)
 
     panel.render_full(image)
-    after = epd.calls[[c[0] for c in epd.calls].index("init_Part") :]
+    names = [c[0] for c in epd.calls]
+    after = epd.calls[len(names) - names[::-1].index("TurnOnDisplay_Part") :]
     names = [c[0] for c in after]
 
     assert names.count("send_data2") == 2
@@ -1258,6 +1259,29 @@ def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel() -> None:
     midtone_rows = flattened[: 8 * row_bytes]
     white_rows = flattened[8 * row_bytes : 16 * row_bytes]
     assert set(midtone_rows) == set(white_rows) == {0xFF}
+
+
+def test_a_gray_refresh_drives_only_the_black_pixels_again() -> None:
+    epd = FakeEpd()
+    image = panel_image(epd, gray=True)
+    for top, level in ((8, 0), (16, 85)):
+        image.paste(level, (0, top, epd.width, top + 8))
+
+    waveshare(epd).render_full(image)
+    names = [c[0] for c in epd.calls]
+    deepen = epd.calls[names.index("Lut") : names.index("TurnOnDisplay_Part")]
+    new, old = (
+        bytes(deepen[i + 1][1][0])
+        for i, c in enumerate(deepen)
+        if c in (("send_command", (0x24,)), ("send_command", (0x26,)))
+    )
+
+    row_bytes = epd.width // 8
+    bands = [slice(i * 8 * row_bytes, (i + 1) * 8 * row_bytes) for i in range(4)]
+    light_gray, black, dark_gray, white = bands
+    for band in (light_gray, dark_gray, white):
+        assert new[band] == old[band]
+    assert set(new[black]) == {0x00} and set(old[black]) == {0xFF}
 
 
 def test_a_gray_refresh_stops_the_partial_waveform_driving_held_pixels() -> None:
