@@ -22,7 +22,7 @@ def draw_status(
 ) -> None:
     W, H = typesetter.width, typesetter.height
     cx = W // 2
-    r = round(H * _STATUS_ICON_R)
+    r = round(H * ICON_R)
     label = headline(status_screen.kind, rng)
     label_font = typesetter.font(SERIF_DISPLAY, HEADLINE_SIZE)
     text_font = typesetter.font(SERIF_TEXT, TEXT_SIZE)
@@ -69,7 +69,7 @@ def draw_status(
         draw_centered(typesetter, draw, fact_lines, fact_font, cx, y)
 
 
-_STATUS_ICON_R = 0.17
+ICON_R = 0.17
 """A fraction of the panel's height."""
 
 

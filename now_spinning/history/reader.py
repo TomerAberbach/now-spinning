@@ -116,6 +116,8 @@ class History:
     told_facts: ToldFacts = field(default_factory=lambda: ToldFacts({}, {}))
     listens: tuple[ListenLine, ...] = ()
     """Every track played, identified or not, in the order written."""
+    playbacks: tuple[PlaybackLine, ...] = ()
+    """Every side played, identified or not, in the order written."""
     suggestions: tuple[SuggestionLine, ...] = ()
 
     def last_played(self, release_id: int) -> datetime | None:
@@ -195,6 +197,7 @@ def _history(written: Lines) -> History:
         suggestions=written.suggestions,
         told_facts=_told_facts(written.facts),
         listens=written.listens,
+        playbacks=written.playbacks,
     )
 
 

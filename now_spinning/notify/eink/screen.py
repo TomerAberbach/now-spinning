@@ -76,6 +76,12 @@ class ListeningScreen:
 
 
 @dataclass(frozen=True)
+class DistanceScreen:
+    heading: str
+    subheading: str | None
+
+
+@dataclass(frozen=True)
 class CardScreen:
     title: str
     artist: str | None
@@ -88,7 +94,7 @@ class CardScreen:
     """None: the side ends with this track."""
 
 
-Drawable = CardScreen | StatusScreen | BlankScreen | ListeningScreen
+Drawable = CardScreen | StatusScreen | BlankScreen | ListeningScreen | DistanceScreen
 Screen = Drawable | HeldScreen | IdleScreen
 
 
@@ -148,7 +154,7 @@ def is_end_of_record(screen: Screen | None) -> bool:
 
 
 def is_idle(screen: Screen | None) -> bool:
-    return isinstance(screen, ListeningScreen)
+    return isinstance(screen, ListeningScreen | DistanceScreen)
 
 
 class StatusKind(StrEnum):

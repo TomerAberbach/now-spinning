@@ -3,15 +3,22 @@ listening history."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 
 from ...clock import utc_now
+from ...collection.collection import Collection
+from ...collection.places import Place
+from ...collection.release import Release, VinylFormat
 from ...history import History, HistoryReader
-from ...history.lines import ListenLine
+from ...history.lines import ListenLine, PlaybackLine
+from ...thread import to_thread
+from .cities import city_as_far
+from .groove import groove_traced
 from .screen import (
     BlankScreen,
+    DistanceScreen,
     Drawable,
     ListeningScreen,
     is_end_of_record,
@@ -21,9 +28,10 @@ from .screen import (
 
 class IdleSlot(StrEnum):
     LISTENING = "listening"
+    DISTANCE = "distance"
 
 
-ROTATION = (IdleSlot.LISTENING,)
+ROTATION = (IdleSlot.LISTENING, IdleSlot.DISTANCE)
 
 
 def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
@@ -33,6 +41,8 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
     match showing:
         case ListeningScreen():
             slot = IdleSlot.LISTENING
+        case DistanceScreen():
+            slot = IdleSlot.DISTANCE
         case _:
             return ROTATION
     at = ROTATION.index(slot)
@@ -40,17 +50,23 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
 
 
 class IdleScreens:
-    """Builds the rotation's screens. Reads the disk and the wall clock, so
-    it runs off the loop."""
+    """Builds the rotation's screens, on a thread, because building one reads
+    the disk."""
 
     def __init__(
         self,
         *,
         history_reader: HistoryReader | None = None,
+        collection: Collection | None = None,
+        home: Place | None = None,
         wall_clock: Callable[[], datetime] = utc_now,
         zone: tzinfo | None = None,
     ):
+        """``collection`` gives each side its size and speed, and ``home``
+        what the distance is compared with."""
         self._history_reader = history_reader
+        self._collection = collection
+        self._home = home
         self._wall_clock = wall_clock
         self._zone = zone
 
@@ -59,11 +75,19 @@ class IdleScreens:
         """Whether there is a history to build the rotation from."""
         return self._history_reader is not None
 
-    def next_screen(self, showing: Drawable | None) -> Drawable:
+    async def next_screen(self, showing: Drawable | None) -> Drawable:
         """Where no slot has anything to show, an end of record is drawn again
-        and anything else gives way to a blank."""
+        and anything else gives way to a blank. The collection is read on the
+        loop, because it builds the view it answers with as it is read, and
+        the rest on a thread."""
+        releases = () if self._collection is None else self._collection.releases
+        return await to_thread(self._next_screen, showing, releases)
+
+    def _next_screen(
+        self, showing: Drawable | None, releases: Sequence[Release]
+    ) -> Drawable:
         for slot in slots_after(showing):
-            if (screen := self._screen(slot)) is not None:
+            if (screen := self._screen(slot, releases)) is not None:
                 return screen
         if showing is not None and (is_end_of_record(showing) or is_idle(showing)):
             return showing
@@ -76,16 +100,29 @@ class IdleScreens:
             self._wall_clock(), self._zone, start_hour=start_hour, end_hour=end_hour
         )
 
-    def _screen(self, slot: IdleSlot) -> Drawable | None:
+    def _screen(self, slot: IdleSlot, releases: Sequence[Release]) -> Drawable | None:
         match slot:
             case IdleSlot.LISTENING:
                 return self._listening()
+            case IdleSlot.DISTANCE:
+                return self._distance(releases)
 
     def _listening(self) -> ListeningScreen | None:
         if self._history_reader is None:
             return None
         return listening_screen(
             self._history_reader.read(), self._wall_clock(), self._zone
+        )
+
+    def _distance(self, releases: Sequence[Release]) -> DistanceScreen | None:
+        if self._history_reader is None:
+            return None
+        return distance_screen(
+            self._history_reader.read(),
+            releases,
+            self._home,
+            self._wall_clock(),
+            self._zone,
         )
 
 
@@ -120,6 +157,51 @@ def listening_screen(
 
 WEEKS = 52
 """Before the current week, as a year of contributions is drawn."""
+
+
+def distance_screen(
+    history: History,
+    releases: Iterable[Release],
+    home: Place | None,
+    now: datetime,
+    zone: tzinfo | None,
+) -> DistanceScreen | None:
+    """The groove traced since the history began, with a city as far from
+    ``home`` where one is. None for a history with nothing in it."""
+    if history.began_at is None:
+        return None
+    by_id = {release.discogs_id: release for release in releases}
+    groove = groove_traced(
+        history.playbacks, lambda playback: _format_of(playback, by_id)
+    )
+    began = history.began_at.astimezone(zone).date()
+    window = f"since {_day(began, today=now.astimezone(zone).date())}"
+    if not groove.turns:
+        return DistanceScreen(heading=f"Nothing spun {window}", subheading=None)
+    city = None if home is None else city_as_far(groove.miles, home)
+    turns = f"{groove.turns:,} {_plural(groove.turns, 'turn')} of the platter"
+    return DistanceScreen(
+        heading=f"{_miles_text(groove.miles)} of groove {window}",
+        subheading=(
+            f"{turns}."
+            if city is None
+            else f"{turns}, far enough to reach {city.name}!"
+        ),
+    )
+
+
+def _format_of(playback: PlaybackLine, by_id: dict[int, Release]) -> VinylFormat | None:
+    release = by_id.get(playback.release_id) if playback.release_id else None
+    if release is None or playback.side is None:
+        return None
+    return release.format_of(playback.side)
+
+
+def _miles_text(miles: float) -> str:
+    """A tenth of a mile while there are few."""
+    rounded = round(miles, 1) if miles < 10 else round(miles)
+    noun = "mile" if rounded == 1 else "miles"
+    return f"{f'{rounded:,}'.removesuffix('.0')} {noun}"
 
 
 def _daily_minutes(
@@ -159,13 +241,20 @@ def _length_text(minutes: int) -> str:
     return f"{hours} h {rest} min" if rest else f"{hours} h"
 
 
-def _day(day: date) -> str:
-    """Month first, as a US date is written: October 14."""
+def _day(day: date, *, today: date | None = None) -> str:
+    """Month first, as a US date is written: October 14. A day in a year
+    other than ``today``'s names its year."""
+    if today is not None and day.year != today.year:
+        return f"{day:%B} {day.day}, {day.year}"
     return f"{day:%B} {day.day}"
 
 
 def _counted(count: int, noun: str) -> str:
-    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+    return f"{count} {_plural(count, noun)}"
+
+
+def _plural(count: int, noun: str) -> str:
+    return noun if count == 1 else f"{noun}s"
 
 
 def night_left(

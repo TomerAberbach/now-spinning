@@ -33,11 +33,11 @@ def miles_between(place: Place, home: Place) -> int:
         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
     )
     km = 2 * _EARTH_RADIUS_KM * math.asin(math.sqrt(haversine))
-    return round(km / _KM_PER_MILE)
+    return round(km / KM_PER_MILE)
 
 
 _EARTH_RADIUS_KM = 6371.0088
-_KM_PER_MILE = 1.609344
+KM_PER_MILE = 1.609344
 
 
 def place_cache_path(cache_dir: Path) -> Path:

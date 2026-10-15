@@ -23,12 +23,12 @@ def build_dispatcher(
     config: Config, collection: Collection, contact_source: ContactSource
 ) -> EventDispatcher:
     return EventDispatcher(
-        _sinks(config),
+        _sinks(config, collection),
         enricher=_enricher(config, collection, contact_source),
     )
 
 
-def _sinks(config: Config) -> list[EventSink]:
+def _sinks(config: Config, collection: Collection) -> list[EventSink]:
     sinks: list[EventSink] = []
     if config.webhook.enabled:
         sinks.append(WebhookSink(config.webhook))
@@ -41,7 +41,9 @@ def _sinks(config: Config) -> list[EventSink]:
         idle_screens = IdleScreens(
             history_reader=(
                 HistoryReader(config.history.dir) if config.history.enabled else None
-            )
+            ),
+            collection=collection,
+            home=_home(config),
         )
         sinks.append(EinkSink(config.eink, idle_screens=idle_screens))
     return sinks
@@ -65,12 +67,12 @@ def _fact_finder(
 ) -> FactFinder | None:
     if not config.facts.enabled:
         return None
-    location = config.home.location
+    home = _home(config)
     locator = (
         None
-        if location is None
+        if home is None
         else PlaceLocator(
-            Place(*location),
+            home,
             PlaceCache(place_cache_path(config.cache_dir)),
             contact_source=contact_source,
             geocoder=NominatimGeocoder(),
@@ -83,3 +85,8 @@ def _recommender(config: Config, collection: Collection) -> Recommender | None:
     if not config.recommend.enabled:
         return None
     return HistoryRecommender(config.recommend, collection)
+
+
+def _home(config: Config) -> Place | None:
+    location = config.home.location
+    return None if location is None else Place(*location)

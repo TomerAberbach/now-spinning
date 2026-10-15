@@ -4,11 +4,11 @@ The panel shows what is playing: the track, the record, the artist, where on the
 record you are, what comes next, and how far into the track the playhead is, the
 position tracked within the side. When a side ends it shows how the side ended,
 what to put on next, and one thing about the record that the sleeve could not
-have told you. Between records it shows a year of listening, redrawn every three
-hours. Turn it on with `[eink] enabled`. How to pick and wire one is in
-[hardware](hardware.md). The events that select what it shows are described in
-[the webhook](webhook.md), and the suggestion and the fact in
-[recommend](recommend.md) and [facts](facts.md).
+have told you. Between records it changes screen every three hours, between a
+year of listening and how much groove the needle has traced. Turn it on with
+`[eink] enabled`. How to pick and wire one is in [hardware](hardware.md). The
+events that select what it shows are described in [the webhook](webhook.md), and
+the suggestion and the fact in [recommend](recommend.md) and [facts](facts.md).
 
 ## The screens
 
@@ -75,7 +75,7 @@ stateDiagram-v2
 ## The idle rotation
 
 Between records the panel moves to the next idle screen every 3 hours, taking
-turns. The listening screen is the only one so far.
+turns.
 
 - **Listening**: a year of days as a grid of cells, a column a week, each shaded
   by the minutes listened that day: none, under 45, under 90, under 180, and
@@ -84,6 +84,21 @@ turns. The listening screen is the only one so far.
   light gray. Above the grid are the hours spun, the days with a record on and
   the busiest of them. A history younger than a year is drawn from the day it
   began. It needs `[history] enabled`.
+- **Distance**: the record icon above how many miles of groove the needle has
+  traced since the history began and how many turns the platter made. Where
+  `[home]` is set, a city about as far from home is named with it: the most
+  populous city within a tenth of the distance, passing over the one home is in.
+  It needs `[history] enabled`.
+
+The distance is worked back from how long each side played, from the needle drop
+to idle, so the gaps and the run-out count. A side turns at the speed Discogs
+lists for its record, and otherwise at 45 rpm for a 7" and 33⅓ for the rest. The
+needle averages the middle of the grooved area, taking every side to fill its
+record from the lead-in to the innermost groove the standard allows, and a
+record whose size Discogs leaves out is taken for a 12". An hour of an LP is
+2,000 turns and about 0.8 miles. The cities are those of 100,000 people or more,
+from [GeoNames](https://www.geonames.org) under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 A screen with nothing to show is passed over, as listening is with no history.
 Where every screen is passed over, an end of record is drawn again and anything
@@ -200,11 +215,14 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - `now_spinning/notify/eink/sink.py`: the event sink, its worker task and the
   turn that picks the next screen or the due timer.
 - `now_spinning/notify/eink/screen.py`: the screen types and which event selects
-  which. `card.py`, `status.py` and `listening.py` draw them, and `dither.py`
-  makes the grays the panel lacks. `render.py` turns a screen into a frame and
-  its strip.
+  which. `card.py`, `status.py`, `listening.py` and `distance.py` draw them, and
+  `dither.py` makes the grays the panel lacks. `render.py` turns a screen into a
+  frame and its strip.
 - `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, the listening
-  tally and the night.
+  tally, the distance screen's text and the night.
+- `now_spinning/notify/eink/groove.py`: the groove traced, worked back from each
+  playback. `cities.py` names a city as far, from `cities.json`, which
+  `scripts/cities.py` copies from GeoNames.
 - `now_spinning/notify/eink/schedule.py`: the refresh decision, the timers
   (grace, idle rotation, bar tick, sleep, anti-burn-in, retry) and their timings
   (`RefreshPolicy`).

@@ -36,7 +36,7 @@ from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config, IdentifyConfig
 from now_spinning.generation import SessionGeneration
-from now_spinning.history.lines import ListenLine
+from now_spinning.history.lines import ListenLine, PlaybackLine
 from now_spinning.history.listens import Identity, Listen, Playback
 from now_spinning.identify.acrcloud import AcrCloudIdentifier
 from now_spinning.identify.identification import (
@@ -157,6 +157,18 @@ def _heard_identity(release: ReleaseInfo) -> Identity:
         ),
         fingerprint=True,
         match_similarity=None,
+    )
+
+
+def playback_line(
+    started_at: datetime, *, hours: float, release_id: int = 1, side: str = "A"
+) -> PlaybackLine:
+    """A side of hours as the history reads it back."""
+    return PlaybackLine(
+        started_at=started_at,
+        ended_at=started_at + timedelta(hours=hours),
+        release_id=release_id,
+        side=side,
     )
 
 

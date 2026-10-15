@@ -18,6 +18,7 @@ from now_spinning.notify.eink.idle import listening_screen
 from now_spinning.notify.eink.render import FrameRenderer
 from now_spinning.notify.eink.screen import (
     BlankScreen,
+    DistanceScreen,
     Drawable,
     HeldScreen,
     IdleScreen,
@@ -431,6 +432,25 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
         ("30__listening", _listening(began_days_ago=900)),
         ("30a__listening__since_history_began", _listening(began_days_ago=75)),
         ("30b__listening__nothing_played", _listening(began_days_ago=900, played=())),
+        (
+            "32__distance",
+            DistanceScreen(
+                "17 miles of groove since August 9",
+                "41,167 turns of the platter, far enough to reach Torrance!",
+            ),
+        ),
+        (
+            "32a__distance__wraps",
+            DistanceScreen(
+                "12,450 miles of groove since August 9, 2026",
+                "30,286,754 turns of the platter, far enough to reach Santa Cruz de "
+                "la Sierra, Bolivia!",
+            ),
+        ),
+        (
+            "32b__distance__nothing_spun",
+            DistanceScreen("Nothing spun since August 9", None),
+        ),
     ]
 
 

@@ -30,6 +30,7 @@ from .schedule import (
 from .screen import (
     BlankScreen,
     CardScreen,
+    DistanceScreen,
     Drawable,
     HeldScreen,
     IdleScreen,
@@ -185,7 +186,7 @@ class EinkSink(EventSink):
     async def _paint_idle(self, *, cause: str) -> None:
         showing = self.showing
         try:
-            screen = await to_thread(self._idle_screens.next_screen, showing)
+            screen = await self._idle_screens.next_screen(showing)
         except Exception as error:
             self._failed(error)
             return
@@ -337,3 +338,5 @@ def _screen_name(screen: Drawable) -> str:
             return "blank"
         case ListeningScreen():
             return "listening"
+        case DistanceScreen():
+            return "distance"

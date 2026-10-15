@@ -22,8 +22,9 @@ control_socket = "control.sock"
 
 [home]
 # Where the turntable is, which distances are measured from: "412 miles from
-# here" in a fact about the pressing plant. Leave both out and nothing is
-# measured from home; nothing else changes.
+# here" in a fact about the pressing plant, and the city the panel names as far
+# as the groove traced. Leave both out and nothing is measured from home;
+# nothing else changes.
 #
 # To find them, right-click your home in Google Maps on a computer: the first
 # item in the menu is the latitude and the longitude, which a click copies.

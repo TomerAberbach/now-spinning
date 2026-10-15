@@ -44,6 +44,7 @@ from now_spinning.notify.eink.schedule import RefreshPolicy, bar_interval_s
 from now_spinning.notify.eink.screen import (
     BlankScreen,
     CardScreen,
+    DistanceScreen,
     Drawable,
     HeldScreen,
     IdleScreen,
@@ -1806,6 +1807,25 @@ async def test_a_lift_hands_the_panel_to_the_rotation_at_once(tmp_path: Path) ->
     await show(sink, playing_event(), lifted())
 
     assert isinstance(painted_screen(sink), ListeningScreen)
+
+
+async def test_the_rotation_moves_from_listening_to_the_distance(
+    tmp_path: Path,
+) -> None:
+    clock = fakes.Clock()
+    sink = sink_with(
+        FakePanel(),
+        policy=replace(POLICY, idle_interval_s=300),
+        clock=clock,
+        idle_screens=idle_screens_over_a_history(tmp_path),
+    )
+    await show(sink, playing_event(), lifted())
+    assert isinstance(painted_screen(sink), ListeningScreen)
+
+    clock.advance(300)
+    await sink.step()
+
+    assert isinstance(painted_screen(sink), DistanceScreen)
 
 
 async def test_a_lift_with_nothing_to_rotate_through_blanks_the_panel() -> None:

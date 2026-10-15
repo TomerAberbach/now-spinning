@@ -3,17 +3,21 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from now_spinning.collection.places import Place
+from now_spinning.collection.release import Release, Track, VinylFormat
 from now_spinning.history import History
-from now_spinning.history.lines import ListenLine
+from now_spinning.history.lines import ListenLine, PlaybackLine
 from now_spinning.notify.eink.idle import (
     ROTATION,
     IdleSlot,
+    distance_screen,
     listening_screen,
     night_left,
     slots_after,
 )
 from now_spinning.notify.eink.screen import (
     CardScreen,
+    DistanceScreen,
     Drawable,
     ListeningScreen,
     RecordLine,
@@ -24,20 +28,22 @@ from tests import fakes
 
 RECORD_LINE = RecordLine(artist="Talk Talk", title="Spirit of Eden")
 LISTENING_SCREEN = ListeningScreen("1 hour", None, date(2026, 1, 1), (60,))
+DISTANCE_SCREEN = DistanceScreen("1 mile of groove since January 1", None)
 
 
 @pytest.mark.parametrize(
     "showing,slots",
     [
-        (LISTENING_SCREEN, (IdleSlot.LISTENING,)),
-        (StatusScreen(StatusKind.END_OF_SIDE), (IdleSlot.LISTENING,)),
+        (LISTENING_SCREEN, (IdleSlot.DISTANCE, IdleSlot.LISTENING)),
+        (DISTANCE_SCREEN, (IdleSlot.LISTENING, IdleSlot.DISTANCE)),
+        (StatusScreen(StatusKind.END_OF_SIDE), ROTATION),
         (
             StatusScreen(StatusKind.END_OF_SIDE, suggestion_line=RECORD_LINE),
-            (IdleSlot.LISTENING,),
+            ROTATION,
         ),
-        (None, (IdleSlot.LISTENING,)),
+        (None, ROTATION),
     ],
-    ids=["listening", "end of side", "end of record", "nothing"],
+    ids=["listening", "distance", "end of side", "end of record", "nothing"],
 )
 def test_the_rotation_runs_in_a_fixed_cycle(
     showing: Drawable | None, slots: tuple[IdleSlot, ...]
@@ -156,3 +162,75 @@ def test_a_clock_change_inside_the_night_moves_its_end_by_the_change(
     zone = ZoneInfo("America/New_York")
 
     assert night_left(at, zone, start_hour=0, end_hour=7) == left
+
+
+HOME = Place(latitude=34.0522, longitude=-118.2437)
+"""Los Angeles, which an hour and a half of LPs is about as far from as
+Inglewood."""
+
+YESTERDAY = NOW - timedelta(days=1)
+
+AN_LP = Release(
+    discogs_id=1,
+    title="Spirit of Eden",
+    artist="Talk Talk",
+    tracks=(Track(position="A1", title="The Rainbow"),),
+    formats=(VinylFormat(sides=2),),
+)
+
+
+def test_the_distance_names_its_window_and_the_turns() -> None:
+    screen = _distance_screen([fakes.playback_line(YESTERDAY, hours=21)], home=None)
+
+    assert screen == DistanceScreen(
+        heading="17 miles of groove since October 1",
+        subheading="42,000 turns of the platter.",
+    )
+
+
+def test_a_city_about_as_far_from_home_is_named() -> None:
+    screen = _distance_screen([fakes.playback_line(YESTERDAY, hours=11)], home=HOME)
+
+    assert screen.subheading is not None
+    assert screen.subheading.startswith(
+        "22,000 turns of the platter, far enough to reach "
+    )
+    assert screen.subheading.endswith("!")
+
+
+def test_a_short_distance_is_given_to_a_tenth_of_a_mile() -> None:
+    screen = _distance_screen([fakes.playback_line(YESTERDAY, hours=1)], home=None)
+
+    assert screen.heading == "0.8 miles of groove since October 1"
+
+
+def test_a_history_begun_in_another_year_names_the_year() -> None:
+    screen = _distance_screen(
+        [fakes.playback_line(YESTERDAY, hours=1)],
+        home=None,
+        began_at=datetime(2025, 12, 30, tzinfo=UTC),
+    )
+
+    assert screen.heading.endswith("since December 30, 2025")
+
+
+def test_a_history_with_no_side_played_has_nothing_spun() -> None:
+    screen = _distance_screen([], home=None)
+
+    assert screen == DistanceScreen("Nothing spun since October 1", None)
+
+
+def test_an_empty_history_has_no_distance_screen() -> None:
+    assert distance_screen(History(), [AN_LP], None, NOW, UTC) is None
+
+
+def _distance_screen(
+    playbacks: list[PlaybackLine],
+    *,
+    home: Place | None,
+    began_at: datetime = datetime(2026, 10, 1, tzinfo=UTC),
+) -> DistanceScreen:
+    history = History(began_at=began_at, playbacks=tuple(playbacks))
+    screen = distance_screen(history, [AN_LP], home, NOW, UTC)
+    assert screen is not None
+    return screen
