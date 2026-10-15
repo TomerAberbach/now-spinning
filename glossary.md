@@ -83,6 +83,7 @@ the "Avoid" column is banned for that concept everywhere.
 | **Collection**                    | The releases the user owns                                                               | Shelf, library, catalog     |
 | **Release**                       | One pressing's catalogue entry: artist, title, tracklist. What code holds                | Record (in code), album     |
 | **Track**                         | One tracklist entry, with a position (A1) and maybe a duration                           | Song                        |
+| **Format**                        | One entry of a release's vinyl as Discogs lists it: its sides, size and speed            | Disc, media                 |
 | **Track ref**                     | A release id and track index: the handle passed above the collection                     | Context, prefer, key, ref   |
 | **Query**                         | What the collection is asked: artist, title, duration                                    | —                           |
 | **Reading**                       | One release and track an identification could be                                         | Match, candidate, contender |

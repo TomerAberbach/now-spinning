@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 
 from now_spinning.collection.discogs.documents import normalize_release
-from now_spinning.collection.release import Release
+from now_spinning.collection.release import Release, VinylFormat
 from tests.collection.discogs.fakes import (
     FakeDiscogs,
     fetch_all,
@@ -114,6 +114,27 @@ async def test_the_year_a_pressing_was_made_comes_back_with_it() -> None:
     (release,) = await fetch_all(discogs)
 
     assert release.year == 1978
+
+
+def test_each_vinyl_format_counts_its_sides_and_keeps_what_it_lists() -> None:
+    document = release_document(1, "Breakfast") | {
+        "formats": [
+            {"name": "Vinyl", "qty": "1", "descriptions": ["LP", "Stereo"]},
+            {"name": "Vinyl", "qty": "2", "descriptions": ['7"', "45 RPM"]},
+            {"name": "Vinyl", "qty": "1", "descriptions": ['10"', "33 ⅓ RPM"]},
+            {"name": "Vinyl", "qty": "1", "descriptions": ["LP", "Single Sided"]},
+            {"name": "All Media", "qty": "1", "descriptions": ["Album"]},
+        ]
+    }
+
+    release = normalize_release(document, {}, None)
+
+    assert release.formats == (
+        VinylFormat(sides=2),
+        VinylFormat(sides=4, diameter_in=7, rpm=45),
+        VinylFormat(sides=2, diameter_in=10, rpm=100 / 3),
+        VinylFormat(sides=1),
+    )
 
 
 async def test_a_reissue_carries_the_year_the_recording_came_out() -> None:

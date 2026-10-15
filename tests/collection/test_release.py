@@ -2,11 +2,14 @@ import json
 from dataclasses import asdict, fields, replace
 from typing import Any
 
+import pytest
+
 from now_spinning.collection.release import (
     Company,
     Credit,
     Release,
     Track,
+    VinylFormat,
     as_cached,
     as_entry,
     from_cached,
@@ -101,6 +104,43 @@ def test_a_journal_s_releases_are_in_the_order_each_was_last_listed() -> None:
     assert list(releases.values()) == [other, first]
 
 
+LP = VinylFormat(sides=2)
+SEVEN_INCH = VinylFormat(sides=2, diameter_in=7)
+
+
+@pytest.mark.parametrize(
+    "formats,side,pressed_in",
+    [
+        ((LP, SEVEN_INCH), "B", LP),
+        ((LP, SEVEN_INCH), "C", SEVEN_INCH),
+        ((VinylFormat(sides=1), SEVEN_INCH), "B", SEVEN_INCH),
+        ((LP,), "D", LP),
+        ((), "A", None),
+        ((LP,), "E", None),
+    ],
+    ids=[
+        "on the first format",
+        "on the next format",
+        "after a single-sided record",
+        "past the sides the formats count",
+        "no format listed",
+        "no such side",
+    ],
+)
+def test_a_side_is_pressed_in_the_format_that_counts_it(
+    formats: tuple[VinylFormat, ...], side: str, pressed_in: VinylFormat | None
+) -> None:
+    release = Release(
+        discogs_id=1,
+        title="Breakfast",
+        artist="Lawrence",
+        tracks=tuple(Track(position=f"{s}1", title=s) for s in "ABCD"),
+        formats=formats,
+    )
+
+    assert release.format_of(side) == pressed_in
+
+
 def test_the_cache_codec_round_trips_every_field() -> None:
     release = _release_with_every_field()
     cached = as_cached(release)
@@ -118,6 +158,7 @@ def test_a_cache_entry_from_before_a_field_existed_still_reads() -> None:
         "original_year",
         "companies",
         "master_id",
+        "formats",
     ):
         del cached[field]
 
@@ -188,6 +229,7 @@ CACHED: dict[str, Any] = {
     "original_year": 1973,
     "companies": [{"discogs_id": 7, "name": "EMI", "role": "Pressed By"}],
     "master_id": 10362,
+    "formats": [{"sides": 2, "diameter_in": 12, "rpm": 33.333333333333336}],
 }
 """Both documents as they were first written, key order included, so a cache or a
 journal already on disk still reads and re-serializes the same."""
@@ -305,4 +347,5 @@ def _release_with_every_field() -> Release:
         original_year=1973,
         companies=(Company(discogs_id=7, name="EMI", role="Pressed By"),),
         master_id=10362,
+        formats=(VinylFormat(sides=2, diameter_in=12, rpm=100 / 3),),
     )

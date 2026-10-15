@@ -17,6 +17,12 @@ title and its tracklist. A track is one tracklist entry, with a position such as
 (a composition of several movements) are flattened into their movements, and a
 heading with no position is dropped.
 
+A release also keeps its formats: each entry of its vinyl as Discogs lists it,
+with how many sides it holds, and its size and speed where Discogs lists them. A
+side is pressed in the format that counts it, taking the sides in tracklist
+order across the formats in turn, so the C and D sides of an LP sold with a 7"
+are the 7"'s. Most LPs list neither size nor speed.
+
 Only releases in a vinyl format are fetched, because a CD or a download never
 plays on the turntable and each release fetched costs a request against
 Discogs's rate limit. A release Discogs no longer serves, because it was merged
@@ -217,7 +223,7 @@ produces no reading and you suspect the tracklist rather than the identifier.
 - `now_spinning/collection/discogs/`: the Discogs API alone. `api.py` holds the
   rate limit and the two waits on a refusal, `documents.py` the parsing, the
   master lookup for the original year, the master id that groups an album's
-  pressings, and `formats_are_vinyl`.
+  pressings, the vinyl formats, and `formats_are_vinyl`.
 - `now_spinning/collection/musicbrainz/`: the MusicBrainz API alone, with its
   rate limit of one request a second per address, its backoff and query syntax.
 - `now_spinning/collection/pacing.py`, `Pacer`: the spacing of requests under

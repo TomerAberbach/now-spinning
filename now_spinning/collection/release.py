@@ -58,6 +58,18 @@ class Company:
 
 
 @dataclass(frozen=True)
+class VinylFormat:
+    """One entry of a release's vinyl as Discogs lists it: a number of
+    records of one size and speed."""
+
+    sides: int
+    diameter_in: int | None = None
+    """None where Discogs lists no size, as it does for most LPs."""
+    rpm: float | None = None
+    """None where Discogs lists no speed."""
+
+
+@dataclass(frozen=True)
 class TrackRef:
     release_id: int
     track_index: int
@@ -88,6 +100,8 @@ class Release:
     master_id: int | None = None
     """The master Discogs groups the album's pressings under, and None for a
     release it groups under none."""
+    formats: tuple[VinylFormat, ...] = ()
+    """In the order Discogs lists them, which is the order of the sides."""
 
     @property
     def added_at(self) -> datetime | None:
@@ -159,6 +173,21 @@ class Release:
     def track_ref(self, track: Track) -> TrackRef:
         return TrackRef(release_id=self.discogs_id, track_index=track.index)
 
+    def format_of(self, side: str) -> VinylFormat | None:
+        """The format ``side`` is pressed in, counting the sides in tracklist
+        order across the formats in turn. A side past the sides the formats
+        count is the last format's, and None where the release lists no
+        format or no such side."""
+        sides = self.sides
+        if not self.formats or side not in sides:
+            return None
+        at = sides.index(side)
+        for vinyl_format in self.formats:
+            if at < vinyl_format.sides:
+                return vinyl_format
+            at -= vinyl_format.sides
+        return self.formats[-1]
+
 
 def releases_in(lines: Iterable[Line]) -> dict[int, Release]:
     """Every release a journal's lines list, by ID, each as its latest entry
@@ -204,6 +233,14 @@ def from_cached(cached: dict[str, Any]) -> Release:
             for cached_company in as_array(cached.get("companies"))
         ),
         master_id=cached.get("master_id"),
+        formats=tuple(
+            VinylFormat(
+                sides=cached_format["sides"],
+                diameter_in=cached_format.get("diameter_in"),
+                rpm=cached_format.get("rpm"),
+            )
+            for cached_format in as_array(cached.get("formats"))
+        ),
     )
 
 
@@ -288,6 +325,7 @@ def as_cached(release: Release) -> dict[str, Any]:
         "original_year": release.original_year,
         "companies": [asdict(company) for company in release.companies],
         "master_id": release.master_id,
+        "formats": [asdict(vinyl_format) for vinyl_format in release.formats],
     }
 
 

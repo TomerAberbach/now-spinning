@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from ...files import as_array, as_object
-from ..release import Company, Credit, Release, Track
+from ..release import Company, Credit, Release, Track, VinylFormat
 
 
 def required_listing(value: Any, field: str) -> list[Any]:
@@ -46,6 +46,7 @@ def normalize_release(
         original_year=_original_year(release_document, master_document, pressed),
         companies=_companies(release_document.get("companies")),
         master_id=master_id(release_document),
+        formats=_vinyl_formats(release_document.get("formats")),
     )
 
 
@@ -175,6 +176,67 @@ def _cover_image(release_document: dict[str, Any]) -> str | None:
         if uri:
             return cast("str", uri)
     return None
+
+
+def _vinyl_formats(formats: Any) -> tuple[VinylFormat, ...]:
+    """A side a record is pressed on one face of is listed as Single Sided."""
+    vinyl_formats: list[VinylFormat] = []
+    for format_document in as_array(formats):
+        fields = as_object(format_document)
+        if fields.get("name") != "Vinyl":
+            continue
+        descriptions = _names(fields.get("descriptions"))
+        records = _quantity(fields.get("qty"))
+        faces = 1 if "Single Sided" in descriptions else 2
+        vinyl_formats.append(
+            VinylFormat(
+                sides=records * faces,
+                diameter_in=_diameter_in(descriptions),
+                rpm=_rpm(descriptions),
+            )
+        )
+    return tuple(vinyl_formats)
+
+
+def _quantity(qty: Any) -> int:
+    """Discogs lists the quantity as a string."""
+    try:
+        records = int(qty)
+    except (TypeError, ValueError):
+        return 1
+    return max(records, 1)
+
+
+def _diameter_in(descriptions: tuple[str, ...]) -> int | None:
+    found = _first_match(_DIAMETER_RE, descriptions)
+    return None if found is None else int(found.group(1))
+
+
+_DIAMETER_RE = re.compile(r'(\d+)"')
+
+
+def _rpm(descriptions: tuple[str, ...]) -> float | None:
+    found = _first_match(_RPM_RE, descriptions)
+    if found is None:
+        return None
+    return int(found.group(1)) + _THIRDS.get(found.group(2) or "", 0)
+
+
+def _first_match(
+    pattern: re.Pattern[str], descriptions: tuple[str, ...]
+) -> re.Match[str] | None:
+    return next(
+        (
+            found
+            for description in descriptions
+            if (found := pattern.fullmatch(description)) is not None
+        ),
+        None,
+    )
+
+
+_RPM_RE = re.compile(r"(\d+)(?: ([⅓⅔]))? RPM")
+_THIRDS = {"⅓": 1 / 3, "⅔": 2 / 3}
 
 
 def _names(value: Any) -> tuple[str, ...]:
