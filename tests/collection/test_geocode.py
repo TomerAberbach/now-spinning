@@ -43,6 +43,28 @@ def test_several_lines_naming_the_company_are_not_where_it_is() -> None:
     assert address_queries(contact)[0] == "Zum Panrepel 44, 28307 Bremen, Germany"
 
 
+def test_only_the_first_address_in_a_contact_is_asked() -> None:
+    contact = (
+        "Client Center:\r\n136 Geary Avenue, Unit 217\r\nToronto, ON\r\nCanada"
+        "\r\n\r\nWarehouse & Pickup:\r\n3260 South Service Road West,\r\n"
+        "Oakville, ON L6L 0B1\r\nCanada\r\n\r\n(289) 635-1811"
+    )
+
+    assert address_queries(contact) == [
+        "136 Geary Avenue, Unit 217, Toronto, ON, Canada",
+        "Toronto, ON, Canada",
+        "Canada",
+    ]
+
+
+def test_a_web_address_is_not_part_of_an_address() -> None:
+    contact = (
+        "GZ Media, a.s.\nTovární 340\n267 12 Loděnice\nCzech Republic\nwww.gzmedia.com"
+    )
+
+    assert address_queries(contact)[-1] == "Czech Republic"
+
+
 def test_a_contact_block_with_no_address_in_it_is_asked_nothing() -> None:
     assert address_queries("(defunct)\ninfo@example.com") == []
 

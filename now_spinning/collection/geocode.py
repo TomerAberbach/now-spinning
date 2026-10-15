@@ -57,22 +57,30 @@ block of audio."""
 def address_queries(contact: str) -> list[str]:
     """Most precise first: the lines from the first one with a digit, since a
     street address has a number and the company name above it does not, then
-    the same with the street dropped, and so on."""
-    lines = [
-        line
-        for raw in contact.splitlines()
-        if (line := raw.strip())
-        and not _NOTE_RE.match(line)
-        and not _CONTACT_RE.search(line)
-    ]
-    while lines and not any(character.isdigit() for character in lines[0]):
-        lines.pop(0)
-    lines = lines[:_ADDRESS_LINES]
-    return [", ".join(lines[start:]) for start in range(len(lines)) if lines[start:]]
+    the same with the street dropped, and so on. Only the first block of lines
+    with an address in it is read, because a block a blank line divides off is
+    another address, such as a warehouse's."""
+    for block in re.split(r"\n\s*\n", contact.replace("\r", "")):
+        lines = [
+            line
+            for raw in block.splitlines()
+            if (line := raw.strip())
+            and not _NOTE_RE.match(line)
+            and not _CONTACT_RE.search(line)
+            and not line.endswith(":")
+        ]
+        while lines and not any(character.isdigit() for character in lines[0]):
+            lines.pop(0)
+        if lines:
+            lines = lines[:_ADDRESS_LINES]
+            return [", ".join(lines[start:]) for start in range(len(lines))]
+    return []
 
 
 _NOTE_RE = re.compile(r"^[\[(].*[\])]$")
-_CONTACT_RE = re.compile(r"@|\btel\b|\bfax\b|\bphone\b|^\+?[\d\s().-]{7,}$", re.I)
+_CONTACT_RE = re.compile(
+    r"@|\btel\b|\bfax\b|\bphone\b|^\+?[\d\s().-]{7,}$|^(https?://|www\.)", re.I
+)
 
 _ADDRESS_LINES = 5
 """Past this a contact block is phone numbers, opening hours and notes."""
