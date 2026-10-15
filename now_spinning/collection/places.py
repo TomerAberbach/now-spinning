@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from .. import journal, thread
 from ..files import CacheFile, as_object
 from ..journal import entries
+from ..units import Units
 
 if TYPE_CHECKING:
     from .geocode import Geocoder
@@ -27,26 +28,27 @@ class Place:
 class Geography:
     places: Mapping[int, Place]
     home: Place
+    units: Units = Units.IMPERIAL
 
-    def miles_to(self, company_id: int) -> int | None:
+    def distance_to(self, company_id: int) -> str | None:
+        """How far the company is from home, written in ``units``."""
         place = self.places.get(company_id)
-        return None if place is None else miles_between(place, self.home)
+        return None if place is None else self.units.text(km_between(place, self.home))
 
 
-def miles_between(place: Place, home: Place) -> int:
+def km_between(place: Place, other: Place) -> float:
     lat1, lon1, lat2, lon2 = map(
-        math.radians, (home.latitude, home.longitude, place.latitude, place.longitude)
+        math.radians,
+        (other.latitude, other.longitude, place.latitude, place.longitude),
     )
     haversine = (
         math.sin((lat2 - lat1) / 2) ** 2
         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
     )
-    km = 2 * _EARTH_RADIUS_KM * math.asin(math.sqrt(haversine))
-    return round(km / KM_PER_MILE)
+    return 2 * _EARTH_RADIUS_KM * math.asin(math.sqrt(haversine))
 
 
 _EARTH_RADIUS_KM = 6371.0088
-KM_PER_MILE = 1.609344
 
 
 def place_cache_path(cache_dir: Path) -> Path:

@@ -15,7 +15,7 @@ def test_an_hour_of_an_lp_is_two_thousand_turns_and_most_of_a_mile() -> None:
     )
 
     assert groove.turns == 2000
-    assert groove.miles == pytest.approx(0.807, abs=0.001)
+    assert groove.km == pytest.approx(1.299, abs=0.001)
 
 
 @pytest.mark.parametrize(
@@ -45,7 +45,7 @@ def test_a_smaller_record_traces_less_groove_a_turn() -> None:
         lambda _: VinylFormat(sides=2, diameter_in=10),
     )
 
-    assert ten_inch.miles < lp.miles
+    assert ten_inch.km < lp.km
 
 
 def test_each_playback_counts_once() -> None:

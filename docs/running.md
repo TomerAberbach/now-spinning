@@ -41,6 +41,7 @@ is read from:
 | Section         | What it controls                                                                                                                                 | Document                               |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
 | `cache_dir`     | Where every cache is kept                                                                                                                        | [collection.md](collection.md)         |
+| `units`         | How every distance is written: `imperial` for miles or `metric` for kilometers                                                                   | [facts.md](facts.md)                   |
 | `[home]`        | Where the turntable is, which distances are measured from (optional)                                                                             | [facts.md](facts.md)                   |
 | `[audio]`       | The input device, [sample rate](<https://en.wikipedia.org/wiki/Sampling_(signal_processing)>), block length, and the clip sent to the identifier | [audio-signal.md](audio-signal.md)     |
 | `[turntable]`   | The level bounds and the durations that conclude each state                                                                                      | [turntable.md](turntable.md)           |

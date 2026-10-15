@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-from ...collection.places import Place, miles_between
+from ...collection.places import Place, km_between
 
 CITIES_PATH = Path(__file__).parent / "cities.json"
 
@@ -23,31 +23,33 @@ class City:
 
 
 def city_as_far(
-    miles: float, home: Place, cities: Sequence[City] | None = None
+    km: float, home: Place, cities: Sequence[City] | None = None
 ) -> City | None:
-    """The most populous of ``cities``, the listed ones by default, within a
-    tenth of ``miles`` of home, so the name is the likeliest to be known. The
-    city nearest home is the one home is in, and is never the answer. None
-    where no city is that far."""
+    """A city ``km`` would reach from home: the most populous of ``cities``,
+    the listed ones by default, at least half as far and no farther, so the
+    name is the likeliest to be known. Short of one, the farthest within
+    ``km``. The city nearest home is the one home is in, and is never the
+    answer. None where no other city is within ``km``."""
     if cities is None:
         cities = listed_cities()
     if not cities:
         return None
-    away = [(city, miles_between(city.place, home)) for city in cities]
+    away = [(city, km_between(city.place, home)) for city in cities]
     nearest, _ = min(away, key=lambda city_away: city_away[1])
-    tolerance = miles * _TOLERANCE
-    return max(
-        (
-            city
-            for city, city_miles in away
-            if city != nearest and abs(city_miles - miles) <= tolerance
-        ),
-        key=lambda city: city.population,
-        default=None,
-    )
+    reached = [
+        (city, city_km) for city, city_km in away if city != nearest and city_km <= km
+    ]
+    if not reached:
+        return None
+    far = [city for city, city_km in reached if city_km >= km * _AT_LEAST]
+    if far:
+        return max(far, key=lambda city: city.population)
+    city, _ = max(reached, key=lambda city_away: city_away[1])
+    return city
 
 
-_TOLERANCE = 0.1
+_AT_LEAST = 0.5
+"""Of the distance."""
 
 
 @cache

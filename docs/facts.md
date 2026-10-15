@@ -122,14 +122,15 @@ may be on the other record.
 | ----------------------- | --------------------------------------------------------- |
 | `released_then_pressed` | First released in 1959, pressed in 2021                   |
 | `plant_distance`        | Pressed at Pallas, 412 miles from here                    |
-| `studio_distance`       | Recorded at Van Gelder Studio, 3451 miles from here       |
+| `studio_distance`       | Recorded at Van Gelder Studio, 3,451 miles from here      |
 | `plant`                 | Pressed at Pallas                                         |
 | `studio`                | Recorded at Van Gelder Studio                             |
 | `same_plant`            | Pressed at the same plant as Nina Simone's "Pastel Blues" |
 | `same_studio`           | Recorded where John Coltrane's "Blue Train" was           |
 
 A plant or studio is named only when the release credits exactly one. The
-distance shapes need `[home] latitude` and `longitude`.
+distance shapes need `[home] latitude` and `longitude`, and write the distance
+in the `units` the config sets.
 
 ### `collection`: this record against the rest
 
@@ -212,7 +213,7 @@ the next ending.
 ```mermaid
 flowchart TD
     C[A plant or studio the release credits] --> K{In the place cache?}
-    K -- placed --> M[Distance in miles]
+    K -- placed --> M[Distance in the config's units]
     K -- unplaceable --> P[The sentence without a distance]
     K -- not yet asked --> L[Fetch the address, geocode it]
     L -- a point --> M

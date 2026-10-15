@@ -93,10 +93,10 @@ class FactContext:
             return Window(began, f"{local.day} {local:%B}")
         return Window(began, self.month(began))
 
-    def miles_to(self, company: Company) -> int | None:
+    def distance_to(self, company: Company) -> str | None:
         if self.geography is None:
             return None
-        return self.geography.miles_to(company.discogs_id)
+        return self.geography.distance_to(company.discogs_id)
 
     @cached_property
     def played(self) -> list[Track]:

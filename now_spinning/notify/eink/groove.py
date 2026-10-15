@@ -7,14 +7,13 @@ import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from ...collection.places import KM_PER_MILE
 from ...collection.release import VinylFormat
 from ...history.lines import PlaybackLine
 
 
 @dataclass(frozen=True)
 class Groove:
-    miles: float
+    km: float
     turns: int
 
 
@@ -32,7 +31,7 @@ def groove_traced(
         turns = seconds * speed.rpm / 60
         total_turns += turns
         meters += turns * 2 * math.pi * speed.mean_radius_m
-    return Groove(miles=meters / 1000 / KM_PER_MILE, turns=round(total_turns))
+    return Groove(km=meters / 1000, turns=round(total_turns))
 
 
 @dataclass(frozen=True)

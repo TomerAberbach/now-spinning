@@ -85,11 +85,12 @@ turns.
   light gray. Above the grid are the hours spun, the days with a record on and
   the busiest of them. A history younger than a year is drawn from the day it
   began. It needs `[history] enabled`.
-- **Distance**: the record icon above how many miles of groove the needle has
-  traced since the history began and how many turns the platter made. Where
-  `[home]` is set, a city about as far from home is named with it: the most
-  populous city within a tenth of the distance, passing over the one home is in.
-  It needs `[history] enabled`.
+- **Distance**: the record icon above how much groove the needle has traced
+  since the history began, in the `units` the config sets, and how many turns
+  the platter made. Where `[home]` is set, a city the distance would reach from
+  home is named with it: the most populous city at least half as far and no
+  farther, or short of one the farthest city within the distance, passing over
+  the one home is in. It needs `[history] enabled`.
 
 The distance is worked back from how long each side played, from the needle drop
 to idle, so the gaps and the run-out count. A side turns at the speed Discogs

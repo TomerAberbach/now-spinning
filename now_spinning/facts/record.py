@@ -59,10 +59,10 @@ def _distance(context: FactContext, role: str, phrase: str) -> str | None:
     company = _one(context.release, role)
     if company is None:
         return None
-    miles = context.miles_to(company)
-    if miles is None:
+    distance = context.distance_to(company)
+    if distance is None:
         return None
-    return f"{phrase} {company.name}, {miles} miles from here"
+    return f"{phrase} {company.name}, {distance} from here"
 
 
 def _made_at(context: FactContext, role: str, phrase: str) -> str | None:

@@ -45,6 +45,7 @@ from now_spinning.notify.eink.screen import (
     StatusKind,
     StatusScreen,
 )
+from now_spinning.units import Units
 from tests import fakes
 
 RECORD_LINE = RecordLine(artist="Talk Talk", title="Spirit of Eden")
@@ -216,7 +217,7 @@ def test_the_distance_names_its_window_and_the_turns() -> None:
     )
 
 
-def test_a_city_about_as_far_from_home_is_named() -> None:
+def test_a_city_the_groove_would_reach_from_home_is_named() -> None:
     screen = _distance_screen([fakes.playback_line(YESTERDAY, hours=11)], home=HOME)
 
     assert screen.subheading is not None
@@ -224,6 +225,14 @@ def test_a_city_about_as_far_from_home_is_named() -> None:
         "22,000 turns of the platter, far enough to reach "
     )
     assert screen.subheading.endswith("!")
+
+
+def test_the_distance_is_written_in_the_units_asked_for() -> None:
+    screen = _distance_screen(
+        [fakes.playback_line(YESTERDAY, hours=21)], home=None, units=Units.METRIC
+    )
+
+    assert screen.heading == "27 kilometers of groove since October 1"
 
 
 def test_a_short_distance_is_given_to_a_tenth_of_a_mile() -> None:
@@ -257,9 +266,10 @@ def _distance_screen(
     *,
     home: Place | None,
     began_at: datetime = datetime(2026, 10, 1, tzinfo=UTC),
+    units: Units = Units.IMPERIAL,
 ) -> DistanceScreen:
     history = History(began_at=began_at, playbacks=tuple(playbacks))
-    screen = distance_screen(history, [AN_LP], home, NOW, UTC)
+    screen = distance_screen(history, [AN_LP], home, NOW, UTC, units=units)
     assert screen is not None
     return screen
 

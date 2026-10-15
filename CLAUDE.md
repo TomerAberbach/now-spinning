@@ -14,6 +14,7 @@ now-spinning
 │   ├── process.py            # The loop and composition root: build_signal, build_turntable,
 │   │                         # build_album_session
 │   ├── clock.py              # utc_now: the wall clock, read here alone
+│   ├── units.py              # How a distance is written: miles or kilometers
 │   ├── thread.py             # to_thread: blocking work on daemon threads; on_the_calling_thread
 │   │                         # is the one override, for an example replay
 │   ├── config.py             # pydantic-settings over config.toml + the .env beside it

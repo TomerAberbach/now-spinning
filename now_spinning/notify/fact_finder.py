@@ -10,6 +10,7 @@ from ..collection.release import Company, Release, by_id
 from ..history import History
 from ..journal import entries
 from ..playback import Fact
+from ..units import Units
 
 
 class FactFinder(ABC):
@@ -37,11 +38,14 @@ class CollectionFactFinder(FactFinder):
         *,
         locator: PlaceLocator | None = None,
         home: Place | None = None,
+        units: Units = Units.IMPERIAL,
     ):
-        """A distance is told only with both ``locator`` and ``home``."""
+        """A distance is told only with both ``locator`` and ``home``, and
+        written in ``units``."""
         self._collection = collection
         self._locator = locator
         self._home = home
+        self._units = units
 
     async def find(
         self,
@@ -63,7 +67,9 @@ class CollectionFactFinder(FactFinder):
         geography = (
             None
             if self._locator is None or self._home is None
-            else Geography(await self._locator.places(_companies(release)), self._home)
+            else Geography(
+                await self._locator.places(_companies(release)), self._home, self._units
+            )
         )
         ranked_facts = await thread.to_thread(
             _rank,

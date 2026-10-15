@@ -75,6 +75,7 @@ def build_panel(
         collection=collection,
         locator=locator,
         home=_home(config),
+        units=config.units,
     )
     return EinkSink(config.eink, idle_screens=idle_screens)
 
@@ -97,7 +98,9 @@ def _fact_finder(
 ) -> FactFinder | None:
     if not config.facts.enabled:
         return None
-    return CollectionFactFinder(collection, locator=locator, home=_home(config))
+    return CollectionFactFinder(
+        collection, locator=locator, home=_home(config), units=config.units
+    )
 
 
 def _recommender(config: Config, collection: Collection) -> Recommender | None:

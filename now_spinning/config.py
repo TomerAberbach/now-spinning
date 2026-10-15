@@ -15,6 +15,8 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .units import Units
+
 
 class _Strict(BaseModel):
     """Refuses a key it does not define, so a misspelled one fails the load
@@ -219,6 +221,8 @@ class Config(_Strict):
     control_socket: Path = Path("control.sock")
     """Where a running process takes `now-spinning record`'s and `now-spinning
     snapshot`'s requests."""
+    units: Units = Units.IMPERIAL
+    """How every distance is written."""
     home: HomeConfig = HomeConfig()
     audio: AudioConfig = AudioConfig()
     identify: IdentifyConfig = IdentifyConfig()

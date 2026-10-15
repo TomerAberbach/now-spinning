@@ -16,6 +16,7 @@ from ...collection.release import PRESSED_BY, Company, Release, VinylFormat
 from ...history import History, HistoryReader
 from ...history.lines import ListenLine, PlaybackLine
 from ...thread import to_thread
+from ...units import Units
 from .cities import city_as_far
 from .groove import groove_traced
 from .screen import (
@@ -70,17 +71,19 @@ class IdleScreens:
         collection: Collection | None = None,
         locator: PlaceLocator | None = None,
         home: Place | None = None,
+        units: Units = Units.IMPERIAL,
         wall_clock: Callable[[], datetime] = utc_now,
         zone: tzinfo | None = None,
     ):
         """``collection`` gives each side its size and speed and each record
         the companies that made it, ``locator`` places the companies, and
         ``home`` is what the distance is compared with and is marked on the
-        map of where a record was made."""
+        map of where a record was made. ``units`` writes the distance."""
         self._history_reader = history_reader
         self._collection = collection
         self._locator = locator
         self._home = home
+        self._units = units
         self._lookups: asyncio.Task[object] | None = None
         self._wall_clock = wall_clock
         self._zone = zone
@@ -125,7 +128,13 @@ class IdleScreens:
                 return await to_thread(listening_screen, history, now, self._zone)
             case IdleSlot.DISTANCE:
                 return await to_thread(
-                    distance_screen, history, releases, self._home, now, self._zone
+                    distance_screen,
+                    history,
+                    releases,
+                    self._home,
+                    now,
+                    self._zone,
+                    units=self._units,
                 )
             case IdleSlot.ORIGINS:
                 return self._origins(history, releases)
@@ -288,6 +297,8 @@ def distance_screen(
     home: Place | None,
     now: datetime,
     zone: tzinfo | None,
+    *,
+    units: Units = Units.IMPERIAL,
 ) -> DistanceScreen | None:
     """The groove traced since the history began, with a city as far from
     ``home`` where one is. None for a history with nothing in it."""
@@ -301,10 +312,10 @@ def distance_screen(
     window = f"since {_day(began, today=now.astimezone(zone).date())}"
     if not groove.turns:
         return DistanceScreen(heading=f"Nothing spun {window}", subheading=None)
-    city = None if home is None else city_as_far(groove.miles, home)
+    city = None if home is None else city_as_far(groove.km, home)
     turns = f"{groove.turns:,} {_plural(groove.turns, 'turn')} of the platter"
     return DistanceScreen(
-        heading=f"{_miles_text(groove.miles)} of groove {window}",
+        heading=f"{units.text(groove.km)} of groove {window}",
         subheading=(
             f"{turns}."
             if city is None
@@ -318,13 +329,6 @@ def _format_of(playback: PlaybackLine, by_id: dict[int, Release]) -> VinylFormat
     if release is None or playback.side is None:
         return None
     return release.format_of(playback.side)
-
-
-def _miles_text(miles: float) -> str:
-    """A tenth of a mile while there are few."""
-    rounded = round(miles, 1) if miles < 10 else round(miles)
-    noun = "mile" if rounded == 1 else "miles"
-    return f"{f'{rounded:,}'.removesuffix('.0')} {noun}"
 
 
 def _daily_minutes(
