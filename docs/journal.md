@@ -440,12 +440,12 @@ boundary of its own.
 for: a panel woken from sleep, for instance, draws the frame in full. `woke`
 records that the panel was asleep before this frame, so the screen blanked to
 white before it drew. `cause` records what asked for the draw: `event` for an
-event the sinks received, `stop` for the blank painted on shutdown, or one of
-the sink's own timers (`grace`, `idle`, `tick`, `anti_burn_in`,
-`bar_completed`), which run on the panel's schedule. `eink.standing` follows a
-screen meant to be read, such as the end of a side, and records the hold after
-which the idle rotation takes over. `eink.night` records a rotation held for the
-night, and how long until it moves.
+event the sinks received, `stop` for the blank painted on shutdown, `request`
+for `now-spinning next-screen`, or one of the sink's own timers (`grace`,
+`idle`, `tick`, `anti_burn_in`, `bar_completed`), which run on the panel's
+schedule. `eink.standing` follows a screen meant to be read, such as the end of
+a side, and records the hold after which the idle rotation takes over.
+`eink.night` records a rotation held for the night, and how long until it moves.
 
 ### History
 

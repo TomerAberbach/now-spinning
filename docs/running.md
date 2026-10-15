@@ -63,6 +63,7 @@ webhook enabled without a URL it refuses to start rather than misbehaving.
 now-spinning [-c PATH] [-v] [--replay PATH [--loop]]
 now-spinning [-c PATH] record SECONDS
 now-spinning [-c PATH] snapshot [JOURNAL]
+now-spinning [-c PATH] next-screen
 now-spinning [-c PATH] init
 now-spinning [-c PATH] service-unit
 now-spinning [-c PATH] [-v] durations-report
@@ -79,6 +80,7 @@ subcommands do one thing and exit.
 | `--loop`              | Repeat the replayed WAV. Only with `--replay`                                                                                                                                      |
 | `record SECONDS`      | Ask the running process to record its audio to a 16-bit WAV beside its journal, wait until it is saved, then print its path. See [debugging.md](debugging.md)                      |
 | `snapshot [JOURNAL]`  | Print the running process's open journal, with the entries it holds until what is playing is settled. With `JOURNAL`, print nothing and fail unless the open journal has that name |
+| `next-screen`         | Ask the running process to show the panel's next idle screen now, even at night, and print which it showed. Refused while a record is playing. See [eink.md](eink.md)              |
 | `init`                | Write a starting `config.toml` and `.env` beside it, then print the command that runs the install                                                                                  |
 | `service-unit`        | Print a [systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install, filled in from where it is run. Fails when the config is missing                                    |
 | `durations-report`    | Print the observed track durations that are missing from or contradict Discogs. See [durations.md](durations.md)                                                                   |
@@ -158,8 +160,8 @@ output with `journalctl -u now-spinning -f`. Every line it shows is a
 - `now_spinning/__main__.py`: the entry point, the signal handlers, and the
   order things are built and torn down in
 - `now_spinning/args.py`: the command line
-- `now_spinning/control.py`: the socket `record` and `snapshot` reach the
-  running process through
+- `now_spinning/control.py`: the socket `record`, `snapshot` and `next-screen`
+  reach the running process through
 - `now_spinning/config.py`: the sections, their defaults and validators, and the
   rooting of relative paths at the config directory
 - `now_spinning/install.py`: `init` and `service-unit`

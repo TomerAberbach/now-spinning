@@ -20,6 +20,11 @@ from now_spinning.control import (
     ControlServer,
     NoJournal,
     Reply,
+    ScreenControl,
+    ScreenRefused,
+    ScreenReply,
+    ScreenShown,
+    request_next_screen,
     request_recording,
     request_snapshot,
 )
@@ -183,6 +188,37 @@ async def test_a_snapshot_needs_no_device(
 
     assert isinstance(reply, JournalSnapshot)
     assert reply.path == journal_file
+
+
+async def test_a_next_screen_request_is_answered_with_the_screen_shown(
+    socket_path: Path,
+) -> None:
+    screens = FakeScreens(ScreenShown("distance"))
+
+    async with ControlServer(socket_path, Recorder(None), screens=screens):
+        reply = await to_thread(lambda: request_next_screen(socket_path))
+
+    assert reply == ScreenShown("distance")
+    assert screens.asked == 1
+
+
+async def test_a_next_screen_request_with_no_panel_is_refused(
+    socket_path: Path,
+) -> None:
+    async with ControlServer(socket_path, Recorder(None)):
+        reply = await to_thread(lambda: request_next_screen(socket_path))
+
+    assert isinstance(reply, ScreenRefused)
+
+
+class FakeScreens(ScreenControl):
+    def __init__(self, reply: ScreenReply):
+        self._reply = reply
+        self.asked = 0
+
+    async def next_screen(self) -> ScreenReply:
+        self.asked += 1
+        return self._reply
 
 
 async def test_a_reply_missing_a_field_is_malformed(socket_path: Path) -> None:

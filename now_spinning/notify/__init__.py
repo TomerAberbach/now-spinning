@@ -5,6 +5,8 @@ present and silent, so nothing downstream holds an ``if disabled`` branch."""
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ..collection.collection import Collection
 from ..collection.geocode import NominatimGeocoder
 from ..collection.places import Place, PlaceCache, place_cache_path
@@ -18,35 +20,50 @@ from .recommender import HistoryRecommender, Recommender
 from .sinks import EventDispatcher, EventSink
 from .webhook import WebhookSink
 
+if TYPE_CHECKING:
+    from .eink import EinkSink
+
 
 def build_dispatcher(
-    config: Config, collection: Collection, contact_source: ContactSource
+    config: Config,
+    collection: Collection,
+    contact_source: ContactSource,
+    *,
+    panel: EinkSink | None = None,
 ) -> EventDispatcher:
+    """``panel`` joins the sinks the config turns on."""
     return EventDispatcher(
-        _sinks(config, collection),
+        _sinks(config, panel),
         enricher=_enricher(config, collection, contact_source),
     )
 
 
-def _sinks(config: Config, collection: Collection) -> list[EventSink]:
+def _sinks(config: Config, panel: EinkSink | None) -> list[EventSink]:
     sinks: list[EventSink] = []
     if config.webhook.enabled:
         sinks.append(WebhookSink(config.webhook))
     if config.history.enabled:
         sinks.append(HistorySink(config.history))
-    if config.eink.enabled:
-        from .eink import EinkSink
-        from .eink.idle import IdleScreens
-
-        idle_screens = IdleScreens(
-            history_reader=(
-                HistoryReader(config.history.dir) if config.history.enabled else None
-            ),
-            collection=collection,
-            home=_home(config),
-        )
-        sinks.append(EinkSink(config.eink, idle_screens=idle_screens))
+    if panel is not None:
+        sinks.append(panel)
     return sinks
+
+
+def build_panel(config: Config, collection: Collection) -> EinkSink | None:
+    """The e-ink panel's sink, where ``[eink]`` is on."""
+    if not config.eink.enabled:
+        return None
+    from .eink import EinkSink
+    from .eink.idle import IdleScreens
+
+    idle_screens = IdleScreens(
+        history_reader=(
+            HistoryReader(config.history.dir) if config.history.enabled else None
+        ),
+        collection=collection,
+        home=_home(config),
+    )
+    return EinkSink(config.eink, idle_screens=idle_screens)
 
 
 def _enricher(

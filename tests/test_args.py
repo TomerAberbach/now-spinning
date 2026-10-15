@@ -4,6 +4,7 @@ from now_spinning.args import (
     DurationsReport,
     Init,
     LiveRun,
+    NextScreen,
     Record,
     ReplayRun,
     Run,
@@ -97,13 +98,21 @@ def test_the_durations_report_is_a_subcommand() -> None:
     assert args == DurationsReport(config_path="other/config.toml")
 
 
+def test_next_screen_takes_a_config() -> None:
+    args = parse_args(["next-screen", "-c", "other/config.toml"])
+
+    assert args == NextScreen(config_path="other/config.toml")
+
+
 def test_verbose_is_taken_after_the_durations_report_too() -> None:
     args = parse_args(["durations-report", "-v"])
 
     assert args == DurationsReport(verbose=True)
 
 
-@pytest.mark.parametrize("subcommand", ["init", "service-unit", "record", "snapshot"])
+@pytest.mark.parametrize(
+    "subcommand", ["init", "service-unit", "record", "snapshot", "next-screen"]
+)
 @pytest.mark.parametrize("position", ["before", "after"])
 def test_verbose_is_refused_where_nothing_logs(subcommand: str, position: str) -> None:
     arguments = [subcommand, "60"] if subcommand == "record" else [subcommand]

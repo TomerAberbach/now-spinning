@@ -4,15 +4,17 @@ import asyncio
 import logging
 import signal
 import sys
+from collections.abc import Callable
 from contextlib import AsyncExitStack, aclosing
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from . import __version__, journal
 from .args import (
     DurationsReport,
     Init,
+    NextScreen,
     Record,
     ReplayRun,
     Run,
@@ -38,14 +40,19 @@ from .control import (
     NoJournal,
     NotListening,
     RecordingReply,
+    ScreenControl,
+    ScreenRefused,
+    ScreenReply,
+    ScreenShown,
+    request_next_screen,
     request_recording,
     request_snapshot,
 )
 from .identify import build_identifier
 from .identify.identification import Identifier
 from .install import NoInstall, how_to_run, service_unit, write_starting_files
-from .journal import entries
-from .notify import build_dispatcher
+from .journal import JournalSnapshot, entries
+from .notify import build_dispatcher, build_panel
 from .notify.sinks import EventDispatcher
 from .process import Process, StopRequest, build_album_session, build_turntable
 from .service import ServiceNotifier, warn_if_clock_is_unset
@@ -66,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
             return _record(record)
         case Snapshot() as snapshot:
             return _snapshot(snapshot)
+        case NextScreen(config_path=config_path):
+            return _next_screen(config_path)
         case Run() as run:
             return asyncio.run(_main(run))
 
@@ -155,14 +164,9 @@ def _unanswered(control_socket: Path, error: NotListening) -> int:
 
 
 def _snapshot(args: Snapshot) -> int:
-    control_socket = load_config(args.config_path).control_socket
-    try:
-        reply = request_snapshot(control_socket)
-    except NotListening as error:
-        return _unanswered(control_socket, error)
-    except (OSError, ValueError) as error:
-        print(f"The connection to the process broke ({error})", file=sys.stderr)
-        return 1
+    reply = _asked(args.config_path, request_snapshot)
+    if isinstance(reply, int):
+        return reply
     if isinstance(reply, NoJournal):
         print("The process writes no journal files", file=sys.stderr)
         return 1
@@ -175,6 +179,35 @@ def _snapshot(args: Snapshot) -> int:
     for line in reply.lines:
         print(line)
     return 0
+
+
+def _next_screen(config_path: str) -> int:
+    reply = _asked(config_path, request_next_screen)
+    if isinstance(reply, int):
+        return reply
+    match reply:
+        case ScreenShown(screen=screen):
+            print(f"Showing the {screen} screen")
+            return 0
+        case ScreenRefused(detail=detail):
+            print(f"No screen shown: {detail}", file=sys.stderr)
+            return 1
+
+
+_Reply = TypeVar("_Reply", JournalSnapshot | NoJournal, ScreenReply)
+
+
+def _asked(config_path: str, request: Callable[[Path], _Reply]) -> _Reply | int:
+    """The running process's one reply to ``request``, or the exit status of
+    a request it never answered."""
+    control_socket = load_config(config_path).control_socket
+    try:
+        return request(control_socket)
+    except NotListening as error:
+        return _unanswered(control_socket, error)
+    except (OSError, ValueError) as error:
+        print(f"The connection to the process broke ({error})", file=sys.stderr)
+        return 1
 
 
 async def _main(run: Run) -> int:
@@ -239,7 +272,8 @@ async def _fetch_and_run(
     collection, contact_source = built
     fetch_request.attach(collection)
 
-    event_dispatcher = build_dispatcher(config, collection, contact_source)
+    panel = build_panel(config, collection)
+    event_dispatcher = build_dispatcher(config, collection, contact_source, panel=panel)
     source, recorder = _audio_source(run.source, config)
     album_session = build_album_session(
         config,
@@ -261,6 +295,7 @@ async def _fetch_and_run(
         event_dispatcher,
         recorder,
         config.control_socket,
+        panel,
     )
 
 
@@ -349,6 +384,7 @@ async def _run_process(
     event_dispatcher: EventDispatcher,
     recorder: Recorder,
     control_socket: Path,
+    screens: ScreenControl | None,
 ) -> None:
     async with AsyncExitStack() as exit_stack:
         await exit_stack.enter_async_context(collection)
@@ -357,7 +393,9 @@ async def _run_process(
         await exit_stack.enter_async_context(event_dispatcher)
         # The recorder exits first, so a recording cut short is saved while its
         # client is still connected to hear so.
-        await exit_stack.enter_async_context(ControlServer(control_socket, recorder))
+        await exit_stack.enter_async_context(
+            ControlServer(control_socket, recorder, screens=screens)
+        )
         await exit_stack.enter_async_context(recorder)
         notifier.ready()
         try:

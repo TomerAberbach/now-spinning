@@ -18,6 +18,7 @@ from PIL.ImageDraw import ImageDraw
 
 from now_spinning import journal
 from now_spinning.config import EinkConfig
+from now_spinning.control import ScreenRefused, ScreenReply, ScreenShown
 from now_spinning.history import HistoryReader
 from now_spinning.history.lines import write_playback
 from now_spinning.journal.reader import read
@@ -1826,6 +1827,99 @@ async def test_the_rotation_moves_from_listening_to_the_distance(
     await sink.step()
 
     assert isinstance(painted_screen(sink), DistanceScreen)
+
+
+async def test_a_screen_request_shows_the_next_idle_screen(tmp_path: Path) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, playing_event(), lifted())
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenShown("distance")
+    assert isinstance(painted_screen(sink), DistanceScreen)
+
+
+async def test_a_screen_request_is_refused_while_a_record_plays(
+    tmp_path: Path,
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, playing_event())
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenRefused("a record is playing")
+    assert isinstance(painted_screen(sink), CardScreen)
+
+
+async def test_a_screen_request_is_drawn_at_night(tmp_path: Path) -> None:
+    clock = fakes.Clock()
+    wall_clock = WallClock(clock, datetime(2026, 10, 12, 4, 0, tzinfo=UTC))
+    sink = sink_with(
+        FakePanel(),
+        clock=clock,
+        wall_clock=wall_clock,
+        idle_screens=idle_screens_over_a_history(tmp_path, wall_clock),
+    )
+    await show(sink, playing_event(), lifted())
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenShown("distance")
+
+
+async def test_a_screen_request_with_nothing_to_show_says_so() -> None:
+    sink = sink_with(FakePanel())
+    await show(sink, playing_event(), lifted())
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenRefused("the idle rotation has nothing to show")
+
+
+async def test_a_screen_request_made_as_an_event_arrives_is_answered(
+    tmp_path: Path,
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await sink.start()
+    try:
+        await sink.handle(lifted())
+        reply = await asyncio.wait_for(sink.next_screen(), timeout=2)
+    finally:
+        await sink.stop()
+
+    assert isinstance(reply, ScreenShown)
+
+
+async def test_a_draw_that_failed_before_a_screen_request_is_not_its_answer() -> None:
+    panel = FakePanel()
+    sink = sink_with(panel)
+    render_full = panel.render_full
+    panel.render_full = _raising(OSError(5, "Input/output error"))
+    await show(sink, playing_event())
+    panel.render_full = render_full
+    await show(sink, lifted())
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenRefused("the idle rotation has nothing to show")
+
+
+async def test_a_stop_answers_a_screen_request_still_waiting() -> None:
+    sink = sink_with(FakePanel())
+    request = asyncio.create_task(sink.next_screen())
+    await asyncio.sleep(0)
+
+    await sink.stop()
+
+    assert await request == ScreenRefused("the panel is stopping")
+
+
+async def requested_screen(sink: EinkSink) -> ScreenReply:
+    """The request, answered by the turn the worker would take."""
+    request = asyncio.create_task(sink.next_screen())
+    await asyncio.sleep(0)
+    await sink.step()
+    return await request
 
 
 async def test_a_lift_with_nothing_to_rotate_through_blanks_the_panel() -> None:

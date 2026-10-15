@@ -105,7 +105,9 @@ Where every screen is passed over, an end of record is drawn again and anything
 else gives way to a blank.
 
 A lift starts the rotation at once, and so does a process that starts with the
-history on. A history with nothing in it leaves the panel as it was.
+history on. `now-spinning next-screen` moves it on at once, even at night, and
+is refused while a record is playing. A history with nothing in it leaves the
+panel as it was.
 
 ### The night
 

@@ -21,7 +21,8 @@ now-spinning
 │   ├── service.py            # sd_notify readiness, watchdog, start-deadline extension
 │   ├── files.py              # write_json/read_json/CacheFile: the crash-safe JSON write
 │   ├── http.py               # open_client: the one HTTP client every service is reached through
-│   ├── control.py            # The Unix socket a running process takes `record` and `snapshot` on
+│   ├── control.py            # The Unix socket a running process takes `record`, `snapshot` and
+│   │                         # `next-screen` on
 │   ├── generation.py         # SessionGeneration: what the session believes is playing, as a number
 │   ├── offload.py            # Offloaded: one task stamped with the generation it left under
 │   ├── recommend.py          # What to put on next, ranked; pure, so scripts/recommend.py runs it
@@ -180,6 +181,7 @@ uv run now-spinning                            # Live capture
 uv run now-spinning --replay side-a.wav -v     # Offline WAV replay (--loop to repeat)
 uv run now-spinning record 600                 # Ask the running process for a recording
 uv run now-spinning snapshot [<journal>]       # Its open journal, held entries included
+uv run now-spinning next-screen                # Show the panel's next idle screen now
 uv run now-spinning -c other/config.toml       # An install in another directory
 uv run now-spinning durations-report           # Observed vs Discogs durations
 

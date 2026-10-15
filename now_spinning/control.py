@@ -8,6 +8,7 @@ import contextlib
 import json
 import os
 import socket
+from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,10 +28,34 @@ from .journal import JournalSnapshot, entries
 from .thread import to_thread
 
 
+class ScreenControl(ABC):
+    @abstractmethod
+    async def next_screen(self) -> ScreenReply:
+        """Show the idle rotation's next screen now, night or not."""
+        ...
+
+
+@dataclass(frozen=True)
+class ScreenShown:
+    screen: str
+
+
+@dataclass(frozen=True)
+class ScreenRefused:
+    detail: str
+
+
+ScreenReply = ScreenShown | ScreenRefused
+
+
 class ControlServer:
-    def __init__(self, path: Path, recorder: Recorder):
+    def __init__(
+        self, path: Path, recorder: Recorder, *, screens: ScreenControl | None = None
+    ):
+        """``screens`` is the panel's, and None where there is no panel."""
         self._path = path
         self._recorder = recorder
+        self._screens = screens
         self._listening: _Listening | None = None
 
     async def __aenter__(self) -> Self:
@@ -91,11 +116,18 @@ class ControlServer:
             case None:
                 yield RecordingRefused(
                     "malformed",
-                    'send one line of {"record_s": <seconds>} or {"snapshot": true}',
+                    'send one line of {"record_s": <seconds>}, {"snapshot": true} '
+                    'or {"next_screen": true}',
                 ).journaled()
             case _SnapshotRequest():
                 snapshot = await to_thread(journal.snapshot)
                 yield NoJournal() if snapshot is None else snapshot
+            case _NextScreenRequest():
+                yield (
+                    ScreenRefused("the e-ink panel is off")
+                    if self._screens is None
+                    else await self._screens.next_screen()
+                )
             case record_s:
                 async for reply in self._recording(record_s):
                     yield reply
@@ -151,15 +183,21 @@ async def _answers(path: Path) -> bool:
 class _SnapshotRequest: ...
 
 
-def _parsed(request: bytes) -> float | _SnapshotRequest | None:
-    """The seconds a recording is asked for, a snapshot request, or None for
-    anything else."""
+@dataclass(frozen=True)
+class _NextScreenRequest: ...
+
+
+def _parsed(request: bytes) -> float | _SnapshotRequest | _NextScreenRequest | None:
+    """The seconds a recording is asked for, a snapshot or next screen request,
+    or None for anything else."""
     try:
         raw = as_object(json.loads(request))
     except ValueError:
         return None
     if raw.get("snapshot") is True:
         return _SnapshotRequest()
+    if raw.get("next_screen") is True:
+        return _NextScreenRequest()
     record_s = raw.get("record_s")
     if isinstance(record_s, bool) or not isinstance(record_s, int | float):
         return None
@@ -176,16 +214,30 @@ def request_recording(path: Path, record_s: float) -> Iterator[RecordingReply]:
 
 
 def _recording_reply(reply: Reply) -> RecordingReply:
-    if isinstance(reply, JournalSnapshot | NoJournal):
+    if not isinstance(
+        reply, RecordingStarted | RecordingSaved | RecordingFailed | RecordingRefused
+    ):
         raise ValueError(f"not a recording reply: {reply}")
     return reply
 
 
 def request_snapshot(path: Path) -> JournalSnapshot | NoJournal:
-    for reply in _request(path, {"snapshot": True}):
-        if isinstance(reply, JournalSnapshot | NoJournal):
-            return reply
+    reply = _single_reply(path, {"snapshot": True})
+    if not isinstance(reply, JournalSnapshot | NoJournal):
         raise ValueError(f"not a snapshot: {reply}")
+    return reply
+
+
+def request_next_screen(path: Path) -> ScreenReply:
+    reply = _single_reply(path, {"next_screen": True})
+    if not isinstance(reply, ScreenShown | ScreenRefused):
+        raise ValueError(f"not a screen reply: {reply}")
+    return reply
+
+
+def _single_reply(path: Path, request: dict[str, Any]) -> Reply:
+    for reply in _request(path, request):
+        return reply
     raise ValueError("the process closed the connection without a reply")
 
 
@@ -216,7 +268,7 @@ class NoJournal:
 
 
 RecordingReply = RecordingStarted | RecordingSaved | RecordingFailed | RecordingRefused
-Reply = RecordingReply | JournalSnapshot | NoJournal
+Reply = RecordingReply | JournalSnapshot | NoJournal | ScreenReply
 
 
 def _encode(reply: Reply) -> bytes:
@@ -233,6 +285,10 @@ def _encode(reply: Reply) -> bytes:
             raw = {"snapshot": str(path), "lines": list(lines)}
         case NoJournal():
             raw = {"no_journal": True}
+        case ScreenShown(screen=screen):
+            raw = {"shown": screen}
+        case ScreenRefused(detail=detail):
+            raw = {"screen_refused": detail}
     return json.dumps(raw).encode() + b"\n"
 
 
@@ -254,5 +310,9 @@ def _decode(raw: dict[str, Any]) -> Reply:
             )
         case {"no_journal": True}:
             return NoJournal()
+        case {"shown": str(screen)}:
+            return ScreenShown(screen)
+        case {"screen_refused": str(detail)}:
+            return ScreenRefused(detail)
         case _:
             raise ValueError(f"malformed reply: {raw}")

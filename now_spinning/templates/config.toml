@@ -16,8 +16,8 @@
 # MusicBrainz filed about the works, and the pressing plants' places.
 cache_dir = "cache"
 
-# Where a running process takes the requests of `now-spinning record` and
-# `now-spinning snapshot`.
+# Where a running process takes the requests of `now-spinning record`,
+# `now-spinning snapshot` and `now-spinning next-screen`.
 control_socket = "control.sock"
 
 [home]

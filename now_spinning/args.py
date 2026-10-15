@@ -42,7 +42,12 @@ class Snapshot:
     config_path: str = DEFAULT_CONFIG_NAME
 
 
-Args = Run | Init | ServiceUnit | DurationsReport | Record | Snapshot
+@dataclass(frozen=True)
+class NextScreen:
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+Args = Run | Init | ServiceUnit | DurationsReport | Record | Snapshot | NextScreen
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -107,6 +112,15 @@ def _parser() -> argparse.ArgumentParser:
         help="Print nothing and fail unless the open journal has this name",
     )
     _add_config_argument(snapshot, subcommand=True)
+
+    _add_config_argument(
+        subparsers.add_parser(
+            "next-screen",
+            help="Ask the running process to show the panel's next idle screen "
+            "now, then print which it showed",
+        ),
+        subcommand=True,
+    )
     return parser
 
 
@@ -132,6 +146,8 @@ def _args_of(parser: argparse.ArgumentParser, namespace: argparse.Namespace) -> 
             return ServiceUnit(config_path)
         case "record":
             return Record(namespace.seconds, config_path=config_path)
+        case "next-screen":
+            return NextScreen(config_path)
         case _:
             return Snapshot(namespace.journal, config_path=config_path)
 
