@@ -129,7 +129,7 @@ may be on the other record.
 | `same_studio`           | Recorded where John Coltrane's "Blue Train" was           |
 
 A plant or studio is named only when the release credits exactly one. The
-distance shapes need `latitude` and `longitude`.
+distance shapes need `[home] latitude` and `longitude`.
 
 ### `collection`: this record against the rest
 
@@ -266,8 +266,8 @@ at another install, another collection cache, or another history directory.
   the ending it receives.
 - `now_spinning/history/lines.py` and `reader.py`: the `fact` history line and
   `ToldFacts`, what the ranking reads back.
-- `now_spinning/config.py`: `FactsConfig`, and the validator that refuses
-  `[facts]` without `[history]`.
+- `now_spinning/config.py`: `FactsConfig`, the validator that refuses `[facts]`
+  without `[history]`, and `HomeConfig`.
 - Journal entry kinds: `facts.told`, `facts.nothing`, `facts.place_unresolved`,
   `facts.place_lookup_failed`, and `work.timed_out` with `work` set to `places`.
 - Tests: `tests/facts/`, `tests/notify/test_fact_finder.py`,

@@ -41,6 +41,7 @@ is read from:
 | Section         | What it controls                                                                                                                                 | Document                               |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
 | `cache_dir`     | Where every cache is kept                                                                                                                        | [collection.md](collection.md)         |
+| `[home]`        | Where the turntable is, which distances are measured from (optional)                                                                             | [facts.md](facts.md)                   |
 | `[audio]`       | The input device, [sample rate](<https://en.wikipedia.org/wiki/Sampling_(signal_processing)>), block length, and the clip sent to the identifier | [audio-signal.md](audio-signal.md)     |
 | `[turntable]`   | The level bounds and the durations that conclude each state                                                                                      | [turntable.md](turntable.md)           |
 | `[identify]`    | The confidence bars, attempts and overrun that decide when to identify                                                                           | [identification.md](identification.md) |
@@ -50,7 +51,7 @@ is read from:
 | `[eink]`        | The panel, its driver, rotation and refresh rate (optional)                                                                                      | [eink.md](eink.md)                     |
 | `[history]`     | The listening history, a line per track played (optional)                                                                                        | [history.md](history.md)               |
 | `[recommend]`   | Suggesting the next record when a record ends (optional, needs the history)                                                                      | [recommend.md](recommend.md)           |
-| `[facts]`       | A fact about the record when a side ends, and where the turntable is (optional)                                                                  | [facts.md](facts.md)                   |
+| `[facts]`       | A fact about the record when a side ends (optional)                                                                                              | [facts.md](facts.md)                   |
 | `[journal]`     | The journal files, how many to keep, and the level trace                                                                                         | [journal.md](journal.md)               |
 
 The process validates the config on load, so on a contradiction such as a

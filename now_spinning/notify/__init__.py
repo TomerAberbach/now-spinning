@@ -65,7 +65,7 @@ def _fact_finder(
 ) -> FactFinder | None:
     if not config.facts.enabled:
         return None
-    location = config.facts.location
+    location = config.home.location
     locator = (
         None
         if location is None

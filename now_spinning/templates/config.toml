@@ -20,6 +20,17 @@ cache_dir = "cache"
 # `now-spinning snapshot`.
 control_socket = "control.sock"
 
+[home]
+# Where the turntable is, which distances are measured from: "412 miles from
+# here" in a fact about the pressing plant. Leave both out and nothing is
+# measured from home; nothing else changes.
+#
+# To find them, right-click your home in Google Maps on a computer: the first
+# item in the menu is the latitude and the longitude, which a click copies.
+# Keep a minus sign: it is south of the equator or west of Greenwich.
+# latitude = 52.3676
+# longitude = 4.9041
+
 [audio]
 # Substring matched against input device names. Omit this line to use the system
 # default input. Find names with `python -m sounddevice`.
@@ -157,12 +168,9 @@ min_repeat_interval_days = 14
 # ranks against the collection and the history, so it needs `[history]
 # enabled`. See docs/facts.md.
 enabled = true
-# Where the turntable is, which is what "12 miles from here" is measured to.
-# Leave both out and a fact names the pressing plant without the distance;
-# nothing else changes. The plant's address comes from Discogs and is turned
-# into a point once per plant, then kept in the cache directory forever.
-# latitude = 52.3676
-# longitude = 4.9041
+# A plant's distance needs `[home]`. The plant's address comes from Discogs and
+# is turned into a point once per plant, then kept in the cache directory
+# forever.
 
 [journal]
 # The session journal: one JSONL entry per thing that happens, on the audio's

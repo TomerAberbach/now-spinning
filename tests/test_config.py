@@ -9,6 +9,7 @@ from now_spinning.config import (
     DiscogsConfig,
     FactsConfig,
     HistoryConfig,
+    HomeConfig,
     IdentifyConfig,
     RecommendConfig,
     TurntableConfig,
@@ -171,3 +172,8 @@ def install_at(directory: Path, config: str = "", env: str = "") -> Path:
 def test_a_missing_config_says_how_to_write_one(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="init"):
         load_config(tmp_path / "absent.toml")
+
+
+def test_home_needs_both_coordinates() -> None:
+    with pytest.raises(ValidationError):
+        HomeConfig(latitude=52.3676)

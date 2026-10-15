@@ -170,11 +170,14 @@ class RecommendConfig(_Strict):
 
 class FactsConfig(_Strict):
     enabled: bool = False
+
+
+class HomeConfig(_Strict):
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
 
     @model_validator(mode="after")
-    def location_is_both_coordinates_or_neither(self) -> FactsConfig:
+    def location_is_both_coordinates_or_neither(self) -> HomeConfig:
         if (self.latitude is None) != (self.longitude is None):
             raise ValueError("latitude and longitude must be set together")
         return self
@@ -216,6 +219,7 @@ class Config(_Strict):
     control_socket: Path = Path("control.sock")
     """Where a running process takes `now-spinning record`'s and `now-spinning
     snapshot`'s requests."""
+    home: HomeConfig = HomeConfig()
     audio: AudioConfig = AudioConfig()
     identify: IdentifyConfig = IdentifyConfig()
     discogs: DiscogsConfig = DiscogsConfig()
