@@ -1029,6 +1029,7 @@ async def test_a_held_blank_is_not_dropped_by_the_worker() -> None:
         EinkConfig(),
         panel=panel,
         policy=replace(POLICY, end_of_side_hold_s=0.2, side_ending_grace_s=0.1),
+        idle_screens=IdleScreens(wall_clock=at_noon),
     )
 
     await sink.start()
