@@ -5,12 +5,12 @@ from pathlib import Path
 from now_spinning import facts, journal
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.geocode import Geocoder
-from now_spinning.collection.places import Place, PlaceCache
+from now_spinning.collection.places import Place, PlaceCache, PlaceLocator
 from now_spinning.collection.release import Company
 from now_spinning.collection.source import ContactSource
 from now_spinning.history import History
 from now_spinning.journal.reader import of_kind
-from now_spinning.notify.fact_finder import CollectionFactFinder, PlaceLocator
+from now_spinning.notify.fact_finder import CollectionFactFinder
 from tests.facts.releases import release
 
 
@@ -95,6 +95,7 @@ async def test_a_plant_is_looked_up_once_and_the_distance_named(
     fact_finder = CollectionFactFinder(
         InMemoryCollection([pressed_release]),
         locator=a_locator(tmp_path, contact_source),
+        home=AMSTERDAM,
     )
 
     first_fact, *_ = await fact_finder.find(
@@ -109,6 +110,24 @@ async def test_a_plant_is_looked_up_once_and_the_distance_named(
     assert PlaceCache(tmp_path / "places.json").placed([11]) == {11: HAARLEM}
 
 
+async def test_without_home_a_plant_is_named_without_a_distance(
+    tmp_path: Path,
+) -> None:
+    pressed_release = release(1, companies=[RECORD_INDUSTRY])
+    contact_source = ScriptedContacts({11: "Haarlem"})
+    fact_finder = CollectionFactFinder(
+        InMemoryCollection([pressed_release]),
+        locator=a_locator(tmp_path, contact_source),
+    )
+
+    first_fact, *_ = await fact_finder.find(
+        pressed_release.discogs_id, "A", AT, history=History(), side_started_at=AT
+    )
+
+    assert first_fact.text == "Pressed at Record Industry"
+    assert contact_source.asked == []
+
+
 async def test_a_plant_nothing_could_place_is_remembered_as_unplaceable(
     tmp_path: Path,
 ) -> None:
@@ -117,6 +136,7 @@ async def test_a_plant_nothing_could_place_is_remembered_as_unplaceable(
     fact_finder = CollectionFactFinder(
         InMemoryCollection([pressed_release]),
         locator=a_locator(tmp_path, contact_source),
+        home=AMSTERDAM,
     )
 
     await fact_finder.find(
@@ -140,6 +160,7 @@ async def test_a_plant_lookup_that_fails_still_leaves_the_plant_named(
     fact_finder = CollectionFactFinder(
         InMemoryCollection([pressed_release]),
         locator=a_locator(tmp_path, contact_source),
+        home=AMSTERDAM,
     )
 
     fact, *_ = await fact_finder.find(
@@ -157,6 +178,7 @@ async def test_a_plant_whose_lookup_failed_is_asked_about_again(
     fact_finder = CollectionFactFinder(
         InMemoryCollection([pressed_release]),
         locator=a_locator(tmp_path, contact_source),
+        home=AMSTERDAM,
     )
 
     await fact_finder.find(
@@ -191,7 +213,9 @@ async def test_a_company_credited_under_two_roles_is_looked_up_once(
     )
     contact_source = ScriptedContacts({11: "Haarlem"})
     fact_finder = CollectionFactFinder(
-        InMemoryCollection([both_roles]), locator=a_locator(tmp_path, contact_source)
+        InMemoryCollection([both_roles]),
+        locator=a_locator(tmp_path, contact_source),
+        home=AMSTERDAM,
     )
 
     await fact_finder.find(
@@ -215,12 +239,12 @@ async def test_the_places_looked_up_before_the_deadline_are_kept(
     fact_finder = CollectionFactFinder(
         InMemoryCollection([two_plant_release]),
         locator=PlaceLocator(
-            AMSTERDAM,
             PlaceCache(place_cache_path),
             contact_source=HangingContacts({11: "Haarlem"}),
             geocoder=ScriptedGeocoder({"Haarlem": HAARLEM}),
             deadline_s=0.01,
         ),
+        home=AMSTERDAM,
     )
 
     await fact_finder.find(
@@ -262,7 +286,6 @@ class ScriptedContacts(ContactSource):
 
 def a_locator(tmp_path: Path, contact_source: ContactSource) -> PlaceLocator:
     return PlaceLocator(
-        AMSTERDAM,
         PlaceCache(tmp_path / "places.json"),
         contact_source=contact_source,
         geocoder=ScriptedGeocoder({"Haarlem": HAARLEM}),

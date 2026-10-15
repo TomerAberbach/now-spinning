@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING
 
 from ..collection.collection import Collection
 from ..collection.geocode import NominatimGeocoder
-from ..collection.places import Place, PlaceCache, place_cache_path
+from ..collection.places import Place, PlaceCache, PlaceLocator, place_cache_path
 from ..collection.source import ContactSource
 from ..config import Config
 from ..history import HistoryReader
 from .endings import EndingEnricher
-from .fact_finder import CollectionFactFinder, FactFinder, PlaceLocator
+from .fact_finder import CollectionFactFinder, FactFinder
 from .history import HistorySink
 from .recommender import HistoryRecommender, Recommender
 from .sinks import EventDispatcher, EventSink
@@ -24,17 +24,27 @@ if TYPE_CHECKING:
     from .eink import EinkSink
 
 
+def build_locator(config: Config, contact_source: ContactSource) -> PlaceLocator:
+    """One for the process, because each keeps the place cache whole in memory
+    and writes it whole."""
+    return PlaceLocator(
+        PlaceCache(place_cache_path(config.cache_dir)),
+        contact_source=contact_source,
+        geocoder=NominatimGeocoder(),
+    )
+
+
 def build_dispatcher(
     config: Config,
     collection: Collection,
-    contact_source: ContactSource,
+    locator: PlaceLocator,
     *,
     panel: EinkSink | None = None,
 ) -> EventDispatcher:
     """``panel`` joins the sinks the config turns on."""
     return EventDispatcher(
         _sinks(config, panel),
-        enricher=_enricher(config, collection, contact_source),
+        enricher=_enricher(config, collection, locator),
     )
 
 
@@ -67,35 +77,24 @@ def build_panel(config: Config, collection: Collection) -> EinkSink | None:
 
 
 def _enricher(
-    config: Config, collection: Collection, contact_source: ContactSource
+    config: Config, collection: Collection, locator: PlaceLocator
 ) -> EndingEnricher | None:
     # Config refuses facts or recommend without the history, which both rank on.
     if not (config.facts.enabled or config.recommend.enabled):
         return None
     return EndingEnricher(
         HistoryReader(config.history.dir),
-        fact_finder=_fact_finder(config, collection, contact_source),
+        fact_finder=_fact_finder(config, collection, locator),
         recommender=_recommender(config, collection),
     )
 
 
 def _fact_finder(
-    config: Config, collection: Collection, contact_source: ContactSource
+    config: Config, collection: Collection, locator: PlaceLocator
 ) -> FactFinder | None:
     if not config.facts.enabled:
         return None
-    home = _home(config)
-    locator = (
-        None
-        if home is None
-        else PlaceLocator(
-            home,
-            PlaceCache(place_cache_path(config.cache_dir)),
-            contact_source=contact_source,
-            geocoder=NominatimGeocoder(),
-        )
-    )
-    return CollectionFactFinder(collection, locator=locator)
+    return CollectionFactFinder(collection, locator=locator, home=_home(config))
 
 
 def _recommender(config: Config, collection: Collection) -> Recommender | None:

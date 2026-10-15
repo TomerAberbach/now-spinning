@@ -459,14 +459,14 @@ a side, and records the hold after which the idle rotation takes over.
 
 ### Suggestions and facts
 
-| Kind                        | Level   | Fields                                                                                        |
-| --------------------------- | ------- | --------------------------------------------------------------------------------------------- |
-| `recommend.suggested`       | info    | `release_id`, `artist`, `title`, `affinity`, `shared`, `last_played`, `observed`, `held_back` |
-| `recommend.nothing`         | debug   |                                                                                               |
-| `facts.told`                | info    | `text`, `shape`, `group`, `passed_over`, `last_told`                                          |
-| `facts.nothing`             | debug   | `reason`, `shapes`                                                                            |
-| `facts.place_unresolved`    | debug   | `company`                                                                                     |
-| `facts.place_lookup_failed` | warning | `company`, `error`, `traceback`                                                               |
+| Kind                   | Level   | Fields                                                                                        |
+| ---------------------- | ------- | --------------------------------------------------------------------------------------------- |
+| `recommend.suggested`  | info    | `release_id`, `artist`, `title`, `affinity`, `shared`, `last_played`, `observed`, `held_back` |
+| `recommend.nothing`    | debug   |                                                                                               |
+| `facts.told`           | info    | `text`, `shape`, `group`, `passed_over`, `last_told`                                          |
+| `facts.nothing`        | debug   | `reason`, `shapes`                                                                            |
+| `places.unresolved`    | debug   | `company`                                                                                     |
+| `places.lookup_failed` | warning | `company`, `error`, `traceback`                                                               |
 
 `facts.told`'s `passed_over` is every other shape that fired, with its group, in
 the order the ranking put them, so it records whether another group had a fact

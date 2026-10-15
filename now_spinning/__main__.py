@@ -52,7 +52,7 @@ from .identify import build_identifier
 from .identify.identification import Identifier
 from .install import NoInstall, how_to_run, service_unit, write_starting_files
 from .journal import JournalSnapshot, entries
-from .notify import build_dispatcher, build_panel
+from .notify import build_dispatcher, build_locator, build_panel
 from .notify.sinks import EventDispatcher
 from .process import Process, StopRequest, build_album_session, build_turntable
 from .service import ServiceNotifier, warn_if_clock_is_unset
@@ -273,7 +273,9 @@ async def _fetch_and_run(
     fetch_request.attach(collection)
 
     panel = build_panel(config, collection)
-    event_dispatcher = build_dispatcher(config, collection, contact_source, panel=panel)
+    event_dispatcher = build_dispatcher(
+        config, collection, build_locator(config, contact_source), panel=panel
+    )
     source, recorder = _audio_source(run.source, config)
     album_session = build_album_session(
         config,

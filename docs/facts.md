@@ -259,20 +259,21 @@ at another install, another collection cache, or another history directory.
   panel with at most one number in it.
 - `now_spinning/notify/fact_finder.py`: `CollectionFactFinder` builds the
   context from the collection and the history and ranks the facts, both on a
-  thread. `PlaceLocator` looks companies up and keeps `PlaceCache`.
+  thread.
 - `now_spinning/notify/endings.py`: `EndingEnricher` attaches the fact to a
   settled `SideEnded` or `RecordEnded`, swallows a finder that raised, and
   journals the fact told once every answer for the ending is in.
 - `now_spinning/collection/places.py` and `geocode.py`: `Place`, `Geography`,
-  the haversine distance, the place cache (`places.json` in the cache directory)
-  and `NominatimGeocoder`.
+  the haversine distance, the place cache (`places.json` in the cache
+  directory), `PlaceLocator`, which looks companies up and keeps the cache, and
+  `NominatimGeocoder`.
 - `now_spinning/notify/history.py`: `HistorySink` writes the `fact` line from
   the ending it receives.
 - `now_spinning/history/lines.py` and `reader.py`: the `fact` history line and
   `ToldFacts`, what the ranking reads back.
 - `now_spinning/config.py`: `FactsConfig`, the validator that refuses `[facts]`
   without `[history]`, and `HomeConfig`.
-- Journal entry kinds: `facts.told`, `facts.nothing`, `facts.place_unresolved`,
-  `facts.place_lookup_failed`, and `work.timed_out` with `work` set to `places`.
+- Journal entry kinds: `facts.told`, `facts.nothing`, `places.unresolved`,
+  `places.lookup_failed`, and `work.timed_out` with `work` set to `places`.
 - Tests: `tests/facts/`, `tests/notify/test_fact_finder.py`,
   `tests/notify/test_endings.py`.

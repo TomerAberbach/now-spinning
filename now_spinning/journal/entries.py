@@ -1397,8 +1397,8 @@ class RecommendNothing(Entry):
 
 
 @dataclass(frozen=True)
-class FactsPlaceUnresolved(Entry):
-    kind = "facts.place_unresolved"
+class PlaceUnresolved(Entry):
+    kind = "places.unresolved"
     log_level = logging.DEBUG
     company: str
 
@@ -1581,8 +1581,8 @@ class CollectionReleaseUnavailable(Entry):
 
 
 @dataclass(frozen=True, kw_only=True)
-class FactsPlaceLookupFailed(Failure):
-    kind = "facts.place_lookup_failed"
+class PlaceLookupFailed(Failure):
+    kind = "places.lookup_failed"
     log_level = logging.WARNING
     company: str
 
