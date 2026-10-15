@@ -239,9 +239,7 @@ async def _fetch_and_run(
     collection, contact_source = built
     fetch_request.attach(collection)
 
-    event_dispatcher = build_dispatcher(
-        config, collection, contact_source, musicbrainz_pacer=musicbrainz_pacer
-    )
+    event_dispatcher = build_dispatcher(config, collection, contact_source)
     source, recorder = _audio_source(run.source, config)
     album_session = build_album_session(
         config,

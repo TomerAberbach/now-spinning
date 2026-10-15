@@ -4,11 +4,11 @@ The panel shows what is playing: the track, the record, the artist, where on the
 record you are, what comes next, and how far into the track the playhead is, the
 position tracked within the side. When a side ends it shows how the side ended,
 what to put on next, and one thing about the record that the sleeve could not
-have told you. Between records it changes screen every three hours, between a
-year of listening and the suggested record's cover. Turn it on with
-`[eink] enabled`. How to pick and wire one is in [hardware](hardware.md). The
-events that select what it shows are described in [the webhook](webhook.md), and
-the suggestion and the fact in [recommend](recommend.md) and [facts](facts.md).
+have told you. Between records it shows a year of listening, redrawn every three
+hours. Turn it on with `[eink] enabled`. How to pick and wire one is in
+[hardware](hardware.md). The events that select what it shows are described in
+[the webhook](webhook.md), and the suggestion and the fact in
+[recommend](recommend.md) and [facts](facts.md).
 
 ## The screens
 
@@ -75,7 +75,7 @@ stateDiagram-v2
 ## The idle rotation
 
 Between records the panel moves to the next idle screen every 3 hours, taking
-turns.
+turns. The listening screen is the only one so far.
 
 - **Listening**: a year of days as a grid of cells, a column a week, each shaded
   by the minutes listened that day: none, under 45, under 90, under 180, and
@@ -84,25 +84,13 @@ turns.
   light gray. Above the grid are the hours spun, the days with a record on and
   the busiest of them. A history younger than a year is drawn from the day it
   began. It needs `[history] enabled`.
-- **Cover**: the suggested record's front cover, dithered into black and white,
-  beside its title and artist. It needs `[recommend] enabled` and
-  `[musicbrainz] enabled`.
 
-The rotation starts at the cover, while what to put on next is still the
-question, and after an end of record at listening, because the end of record
-already names the suggestion. A screen with nothing to show is passed over: the
-cover with no suggestion or no cover found, listening with no history. Where
-every screen is passed over, an end of record is drawn again and anything else
-gives way to a blank.
+A screen with nothing to show is passed over, as listening is with no history.
+Where every screen is passed over, an end of record is drawn again and anything
+else gives way to a blank.
 
-A lift starts the rotation at once. The suggestion stands where it was made
-after the record lifted, and is dropped otherwise.
-
-A process that starts with the history on starts the rotation from the history,
-with the suggestion written after the last side a record is named for. Its first
-screen waits up to 30 seconds for that suggestion's cover to be fetched, so the
-panel opens on the cover rather than redrawing for it moments later. A history
-with nothing in it leaves the panel as it was.
+A lift starts the rotation at once, and so does a process that starts with the
+history on. A history with nothing in it leaves the panel as it was.
 
 ### The night
 
@@ -110,26 +98,6 @@ A rotation due from `night_start_hour` to `night_end_hour` (local time, 00:00 to
 07:00 by default) waits until the end hour, so the panel is not woken for
 nobody. An event at night is still drawn. Set both hours the same to rotate
 around the clock.
-
-### Covers
-
-A cover is looked up when a suggestion is made, so it is ready by the time the
-rotation reaches it, and kept under the cache directory. The pressing's own
-cover is asked for first, then its album's, which may be another edition's:
-
-1. The release [MusicBrainz](https://musicbrainz.org) links to the pressing's
-   Discogs page, on the [Cover Art Archive](https://coverartarchive.org).
-2. The release MusicBrainz files under the pressing's barcode.
-3. The album MusicBrainz links to the Discogs master.
-4. The album an exact search for the title and artist names.
-
-Discogs's own images are left out: they are photographs of a copy as often as
-scans.
-
-A cover kept while the rotation shows something else between records is shown at
-once. A record with no cover anywhere is looked up again after
-`[musicbrainz] cache_ttl_days`. A lookup that fails, because MusicBrainz or the
-archive could not answer, is tried again at the rotation's next move.
 
 ## Refreshes
 
@@ -232,13 +200,11 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - `now_spinning/notify/eink/sink.py`: the event sink, its worker task and the
   turn that picks the next screen or the due timer.
 - `now_spinning/notify/eink/screen.py`: the screen types and which event selects
-  which. `card.py`, `status.py`, `listening.py` and `cover.py` draw them, and
-  `dither.py` makes the grays the panel lacks. `render.py` turns a screen into a
-  frame and its strip.
-- `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, what it keeps
-  of the playbacks before, the listening tally and the night.
-- `now_spinning/collection/covers.py`: the cover cache and the order its sources
-  are asked in. `collection/musicbrainz/` is the source.
+  which. `card.py`, `status.py` and `listening.py` draw them, and `dither.py`
+  makes the grays the panel lacks. `render.py` turns a screen into a frame and
+  its strip.
+- `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, the listening
+  tally and the night.
 - `now_spinning/notify/eink/schedule.py`: the refresh decision, the timers
   (grace, idle rotation, bar tick, sleep, anti-burn-in, retry) and their timings
   (`RefreshPolicy`).
@@ -248,9 +214,8 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - Config: `EinkConfig` in `now_spinning/config.py`, `[eink]` in
   `now_spinning/templates/config.toml`.
 - Journal entry kinds: `eink.painted`, `eink.standing`, `eink.night`,
-  `eink.slept`, `cover.found`, `cover.missing`, `eink.unavailable`,
-  `eink.unshaped_text`, `eink.render_failed`, `eink.panel_failed`,
-  `eink.close_skipped`, `eink.cs_unparkable`.
+  `eink.slept`, `eink.unavailable`, `eink.unshaped_text`, `eink.render_failed`,
+  `eink.panel_failed`, `eink.close_skipped`, `eink.cs_unparkable`.
 - Tests: `tests/notify/eink/test_eink.py`, `test_schedule.py`, `test_idle.py`,
   `test_eink_screens.py` and `test_eink_snapshots.py`, the last two against the
   goldens under `examples/*/eink/` and `examples/screens/`.

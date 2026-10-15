@@ -5,13 +5,8 @@ present and silent, so nothing downstream holds an ``if disabled`` branch."""
 
 from __future__ import annotations
 
-from datetime import timedelta
-
 from ..collection.collection import Collection
-from ..collection.covers import CoverCache, Covers, cover_dir
 from ..collection.geocode import NominatimGeocoder
-from ..collection.musicbrainz import MusicBrainzCovers
-from ..collection.pacing import Pacer
 from ..collection.places import Place, PlaceCache, place_cache_path
 from ..collection.source import ContactSource
 from ..config import Config
@@ -25,21 +20,15 @@ from .webhook import WebhookSink
 
 
 def build_dispatcher(
-    config: Config,
-    collection: Collection,
-    contact_source: ContactSource,
-    *,
-    musicbrainz_pacer: Pacer,
+    config: Config, collection: Collection, contact_source: ContactSource
 ) -> EventDispatcher:
     return EventDispatcher(
-        _sinks(config, collection, musicbrainz_pacer),
+        _sinks(config),
         enricher=_enricher(config, collection, contact_source),
     )
 
 
-def _sinks(
-    config: Config, collection: Collection, musicbrainz_pacer: Pacer
-) -> list[EventSink]:
+def _sinks(config: Config) -> list[EventSink]:
     sinks: list[EventSink] = []
     if config.webhook.enabled:
         sinks.append(WebhookSink(config.webhook))
@@ -52,26 +41,10 @@ def _sinks(
         idle_screens = IdleScreens(
             history_reader=(
                 HistoryReader(config.history.dir) if config.history.enabled else None
-            ),
-            covers=_covers(config, collection, musicbrainz_pacer),
+            )
         )
         sinks.append(EinkSink(config.eink, idle_screens=idle_screens))
     return sinks
-
-
-def _covers(
-    config: Config, collection: Collection, musicbrainz_pacer: Pacer
-) -> Covers | None:
-    """The covers are the suggested records', looked up on MusicBrainz, so
-    they need both."""
-    if not (config.recommend.enabled and config.musicbrainz.enabled):
-        return None
-    return CoverCache(
-        cover_dir(config.cache_dir),
-        collection,
-        MusicBrainzCovers(config.musicbrainz, pacer=musicbrainz_pacer),
-        ttl=timedelta(days=config.musicbrainz.cache_ttl_days),
-    )
 
 
 def _enricher(

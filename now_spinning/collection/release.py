@@ -88,8 +88,6 @@ class Release:
     master_id: int | None = None
     """The master Discogs groups the album's pressings under, and None for a
     release it groups under none."""
-    barcodes: tuple[str, ...] = ()
-    """The pressing's barcodes, digits only, as Discogs lists them."""
 
     @property
     def added_at(self) -> datetime | None:
@@ -206,7 +204,6 @@ def from_cached(cached: dict[str, Any]) -> Release:
             for cached_company in as_array(cached.get("companies"))
         ),
         master_id=cached.get("master_id"),
-        barcodes=tuple(cached.get("barcodes") or ()),
     )
 
 
@@ -291,7 +288,6 @@ def as_cached(release: Release) -> dict[str, Any]:
         "original_year": release.original_year,
         "companies": [asdict(company) for company in release.companies],
         "master_id": release.master_id,
-        "barcodes": list(release.barcodes),
     }
 
 

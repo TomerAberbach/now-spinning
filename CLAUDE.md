@@ -67,12 +67,10 @@ now-spinning
 │   │   ├── work.py           # What a collection holds about works
 │   │   ├── works.py          # The work cache, learned from MusicBrainz
 │   │   ├── places.py         # Latitude and longitude of a company or of home
-│   │   ├── covers.py         # The front-cover cache, and the order its sources are asked in
 │   │   ├── geocode.py        # Resolving a company address to a place
 │   │   ├── pacing.py         # The spacing of requests to a service that counts them
 │   │   ├── discogs/          # The Discogs API alone, knowing nothing about matching
-│   │   └── musicbrainz/      # The MusicBrainz API and its Cover Art Archive, knowing
-│   │                         # nothing about matching
+│   │   └── musicbrainz/      # The MusicBrainz API alone, knowing nothing about matching
 │   │
 │   ├── journal/              # See docs/journal.md
 │   │   ├── entries.py        # One dataclass per entry kind
@@ -95,11 +93,10 @@ now-spinning
 │       └── eink/             # The Waveshare panel sink
 │           ├── sink.py       # EinkSink: the event sink, its task and its schedule
 │           ├── screen.py     # What should be shown: card, status, blank, held, idle
-│           ├── idle.py       # The idle rotation: its cycle, its memory, the night
+│           ├── idle.py       # The idle rotation: its cycle and the night
 │           ├── card.py       # The now-playing screen
 │           ├── status.py     # The status screen
 │           ├── listening.py  # A year of listening as a grid of cells
-│           ├── cover.py      # The suggested record's front cover
 │           ├── dither.py     # Grays the panel cannot drive, made of the ones it can
 │           ├── render.py     # Screen to frame
 │           ├── typeset.py    # Shaped type through Raqm; pins fribidi
@@ -118,7 +115,7 @@ now-spinning
 │   └── test_examples.py      # Replays every example and checks its expected.json
 │
 ├── examples/                 # Real album sessions as journals + truth (see examples/readme.md)
-│   ├── <name>/               # data.jsonl, expected.json, cover.jpg and eink/ goldens
+│   ├── <name>/               # data.jsonl, expected.json and eink/ goldens
 │   └── screens/              # Edge-case screens no session produces
 │
 ├── scripts/
@@ -134,7 +131,6 @@ now-spinning
 │   ├── recommend.py          # What to put on next, offline
 │   ├── facts.py              # What each side would end with, and how often
 │   ├── credit_roles.py       # Copy Discogs's credits list into facts/roles.json
-│   ├── example_covers.py     # Keep each example's front cover beside it
 │   ├── install_args.py       # The install arguments the offline scripts share
 │   ├── discogs               # What the API serves for a release
 │   ├── pi-env                # Where the Pi is

@@ -118,7 +118,6 @@ def test_a_cache_entry_from_before_a_field_existed_still_reads() -> None:
         "original_year",
         "companies",
         "master_id",
-        "barcodes",
     ):
         del cached[field]
 
@@ -189,7 +188,6 @@ CACHED: dict[str, Any] = {
     "original_year": 1973,
     "companies": [{"discogs_id": 7, "name": "EMI", "role": "Pressed By"}],
     "master_id": 10362,
-    "barcodes": ["5099902987613"],
 }
 """Both documents as they were first written, key order included, so a cache or a
 journal already on disk still reads and re-serializes the same."""
@@ -307,5 +305,4 @@ def _release_with_every_field() -> Release:
         original_year=1973,
         companies=(Company(discogs_id=7, name="EMI", role="Pressed By"),),
         master_id=10362,
-        barcodes=("5099902987613",),
     )

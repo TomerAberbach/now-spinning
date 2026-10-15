@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
-from pathlib import Path
 
 from ...playback import (
     Fact,
@@ -77,13 +76,6 @@ class ListeningScreen:
 
 
 @dataclass(frozen=True)
-class CoverScreen:
-    cover: Path
-    """An image the renderer can open, checked before the screen is built."""
-    suggestion_line: RecordLine
-
-
-@dataclass(frozen=True)
 class CardScreen:
     title: str
     artist: str | None
@@ -96,7 +88,7 @@ class CardScreen:
     """None: the side ends with this track."""
 
 
-Drawable = CardScreen | StatusScreen | BlankScreen | ListeningScreen | CoverScreen
+Drawable = CardScreen | StatusScreen | BlankScreen | ListeningScreen
 Screen = Drawable | HeldScreen | IdleScreen
 
 
@@ -156,7 +148,7 @@ def is_end_of_record(screen: Screen | None) -> bool:
 
 
 def is_idle(screen: Screen | None) -> bool:
-    return isinstance(screen, ListeningScreen | CoverScreen)
+    return isinstance(screen, ListeningScreen)
 
 
 class StatusKind(StrEnum):

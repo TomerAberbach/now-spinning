@@ -15,24 +15,6 @@ class ContactSource(ABC):
         ...
 
 
-@dataclass(frozen=True)
-class FoundCover:
-    image: bytes
-    via: str
-    """How the release led to the image, for the journal."""
-
-
-class CoverSource(ABC):
-    @abstractmethod
-    async def front_cover(self, release: Release) -> FoundCover | None:
-        """None where the source has no front cover for the release. Raises
-        where the source could not answer."""
-        ...
-
-    async def aclose(self) -> None:  # noqa: B027
-        """Release whatever the source holds open. Holds nothing by default."""
-
-
 class AsPublished(tuple[Release, ...]):
     """Releases as the source published them. Built only by a fetch or a cache
     of one, never from an overlaid view."""

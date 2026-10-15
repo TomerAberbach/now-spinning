@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from random import Random
 from typing import Any, cast
 
@@ -19,12 +18,10 @@ from now_spinning.notify.eink.idle import listening_screen
 from now_spinning.notify.eink.render import FrameRenderer
 from now_spinning.notify.eink.screen import (
     BlankScreen,
-    CoverScreen,
     Drawable,
     HeldScreen,
     IdleScreen,
     ListeningScreen,
-    RecordLine,
     last_played_after,
     screen_for,
 )
@@ -47,8 +44,8 @@ from tests import fakes, goldens
 from tests.paths import EXAMPLES
 
 
-def test_screen_catalog_snapshots(tmp_path: Path) -> None:
-    stale = goldens.compare(_OUT_DIR, _rendered(_idle_screens(tmp_path)))
+def test_screen_catalog_snapshots() -> None:
+    stale = goldens.compare(_OUT_DIR, _rendered(_idle_screens()))
 
     assert not stale, (
         "screen goldens out of date — if intended, rerun with "
@@ -91,9 +88,9 @@ class _LongestVerb:
         return max(options, key=len)
 
 
-def test_labels_are_unique(tmp_path: Path) -> None:
+def test_labels_are_unique() -> None:
     labels = [label for label, _, _ in _SCREENS]
-    labels += [label for label, _ in _idle_screens(tmp_path)]
+    labels += [label for label, _ in _idle_screens()]
 
     assert len(set(labels)) == len(labels)
 
@@ -427,32 +424,18 @@ def test_a_track_two_pressings_could_be_is_drawn_as_the_likeliest() -> None:
     assert last_played_after(in_doubt, None) == last_played_after(settled, None)
 
 
-def _idle_screens(directory: Path) -> list[tuple[str, Drawable]]:
+def _idle_screens() -> list[tuple[str, Drawable]]:
     """Screens no event selects, built as the idle rotation builds them."""
     return [
         ("01__blank", BlankScreen()),
         ("30__listening", _listening(began_days_ago=900)),
         ("30a__listening__since_history_began", _listening(began_days_ago=75)),
         ("30b__listening__nothing_played", _listening(began_days_ago=900, played=())),
-        ("31__cover", CoverScreen(_sleeve(directory, (600, 600)), _CHET_BAKER_SINGS)),
-        (
-            "31a__cover__wraps",
-            CoverScreen(
-                _sleeve(directory, (600, 600)),
-                RecordLine(artist=_CRIMSON, title=_COURT_LP),
-            ),
-        ),
-        (
-            "31b__cover__not_square",
-            CoverScreen(_sleeve(directory, (800, 500)), _CHET_BAKER_SINGS),
-        ),
     ]
 
 
 _AT = datetime(2026, 10, 10, 22, 41, tzinfo=UTC)
 """A Saturday night."""
-
-_CHET_BAKER_SINGS = RecordLine(artist="Chet Baker", title="Chet Baker Sings")
 
 
 def _listening(
@@ -470,29 +453,3 @@ def _listening(
     screen = listening_screen(history, _AT, UTC)
     assert screen is not None
     return screen
-
-
-def _sleeve(directory: Path, size: tuple[int, int]) -> Path:
-    """A stand-in for a front cover: a gradient behind a disc, so dithering
-    shows across every gray."""
-    from PIL import Image, ImageDraw
-
-    width, height = size
-    sleeve_image = Image.linear_gradient("L").resize(size).rotate(45, fillcolor=128)
-    draw = ImageDraw.Draw(sleeve_image)
-    r = min(size) // 3
-    draw.ellipse(
-        (width // 2 - r, height // 2 - r, width // 2 + r, height // 2 + r), fill=20
-    )
-    draw.ellipse(
-        (
-            width // 2 - r // 4,
-            height // 2 - r // 4,
-            width // 2 + r // 4,
-            height // 2 + r // 4,
-        ),
-        fill=230,
-    )
-    path = directory / f"sleeve-{width}x{height}.png"
-    sleeve_image.convert("RGB").save(path)
-    return path

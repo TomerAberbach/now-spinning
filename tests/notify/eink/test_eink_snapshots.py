@@ -3,7 +3,6 @@ from __future__ import annotations
 import random
 from collections.abc import Iterator
 from dataclasses import replace
-from itertools import chain
 from pathlib import Path
 
 import pytest
@@ -12,7 +11,6 @@ pytest.importorskip("PIL")
 
 from PIL.Image import Image
 
-from now_spinning.collection.release import Release
 from now_spinning.config import EinkConfig
 from now_spinning.example import Example
 from now_spinning.example import load as load_example
@@ -20,10 +18,8 @@ from now_spinning.example.replay import Clock, drive
 from now_spinning.notify.eink.render import FrameRenderer
 from now_spinning.notify.eink.screen import (
     CardScreen,
-    CoverScreen,
     HeldScreen,
     IdleScreen,
-    RecordLine,
     bar,
     last_played_after,
     screen_for,
@@ -41,7 +37,7 @@ async def test_transition_snapshots(example: Path) -> None:
 
     stale = goldens.compare(
         example / "eink",
-        chain(_screens(captured), _cover(example / COVER_NAME, loaded_example.release)),
+        _screens(captured),
     )
 
     assert not stale, (
@@ -108,21 +104,6 @@ def _screens(captured: Captured) -> Iterator[tuple[str, Image]]:
 
 
 _W, _H = 960, 680
-
-
-def _cover(path: Path, release: Release) -> Iterator[tuple[str, Image]]:
-    """The cover screen with the example's own record, where its front cover
-    is kept beside the example."""
-    if not path.exists():
-        return
-    renderer = FrameRenderer(_W, _H, config=EinkConfig())
-    cover_screen = CoverScreen(
-        path, RecordLine(artist=release.artist, title=release.title)
-    )
-    yield "cover", renderer.frame(cover_screen).image
-
-
-COVER_NAME = "cover.jpg"
 
 
 def _desc(event: PlaybackEvent, previous_event: PlaybackEvent | None) -> str:

@@ -110,12 +110,6 @@ class CurrentPlay:
 
 
 @dataclass(frozen=True)
-class LastSide:
-    release_id: int
-    started_at: datetime
-
-
-@dataclass(frozen=True)
 class History:
     began_at: datetime | None = None
     plays: Mapping[int, ReleasePlays] = field(default_factory=lambda: {})
@@ -123,8 +117,6 @@ class History:
     listens: tuple[ListenLine, ...] = ()
     """Every track played, identified or not, in the order written."""
     suggestions: tuple[SuggestionLine, ...] = ()
-    last_side: LastSide | None = None
-    """The side that ended last among those a release is named for."""
 
     def last_played(self, release_id: int) -> datetime | None:
         release_plays = self.plays.get(release_id)
@@ -203,18 +195,7 @@ def _history(written: Lines) -> History:
         suggestions=written.suggestions,
         told_facts=_told_facts(written.facts),
         listens=written.listens,
-        last_side=_last_side(written.playbacks),
     )
-
-
-def _last_side(playbacks: Iterable[PlaybackLine]) -> LastSide | None:
-    named = (
-        (playback.ends_at, LastSide(playback.release_id, playback.started_at))
-        for playback in playbacks
-        if playback.release_id is not None
-    )
-    last = max(named, key=lambda ended: ended[0], default=None)
-    return None if last is None else last[1]
 
 
 def _plays(written: Lines) -> dict[int, ReleasePlays]:

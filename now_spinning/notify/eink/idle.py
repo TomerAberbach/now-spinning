@@ -1,103 +1,42 @@
 """The idle rotation: what the panel shows between records, built from the
-listening history and the suggested record's cover."""
+listening history."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
-from pathlib import Path
 
 from ...clock import utc_now
-from ...collection.covers import Covers
-from ...history import CurrentPlay, History, HistoryReader, LastSide
-from ...history.lines import ListenLine, SuggestionLine
-from ...playback import (
-    PlaybackEnded,
-    PlaybackEvent,
-    RecordEnded,
-    SideEnded,
-    SuggestedRelease,
-    TrackIdentified,
-)
+from ...history import History, HistoryReader
+from ...history.lines import ListenLine
 from .screen import (
     BlankScreen,
-    CoverScreen,
     Drawable,
     ListeningScreen,
     is_end_of_record,
     is_idle,
-    suggested_line,
 )
 
 
 class IdleSlot(StrEnum):
     LISTENING = "listening"
-    COVER = "cover"
 
 
-ROTATION = (IdleSlot.COVER, IdleSlot.LISTENING)
-"""The suggestion's cover first, while what to put on next is still the question."""
+ROTATION = (IdleSlot.LISTENING,)
 
 
 def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
     """The slots to try for the screen after ``showing``, in order. An idle
     screen's own slot comes last, so a rotation with nothing else to show
-    draws it afresh. An end of record already names the suggestion, so its
-    cover waits a turn."""
-    if is_end_of_record(showing):
-        return (IdleSlot.LISTENING, IdleSlot.COVER)
+    draws it afresh."""
     match showing:
         case ListeningScreen():
             slot = IdleSlot.LISTENING
-        case CoverScreen():
-            slot = IdleSlot.COVER
         case _:
             return ROTATION
     at = ROTATION.index(slot)
     return ROTATION[at + 1 :] + ROTATION[: at + 1]
-
-
-@dataclass(frozen=True)
-class LastRecord:
-    release_id: int
-    suggestion: SuggestedRelease | None = None
-
-
-@dataclass(frozen=True)
-class IdleMemory:
-    """What the rotation keeps of the playbacks before."""
-
-    playing_id: int | None = None
-    """The release a settled identification named in the playback under way."""
-    last_record: LastRecord | None = None
-
-    def after(self, event: PlaybackEvent) -> IdleMemory:
-        match event:
-            case TrackIdentified(now_playing=now_playing) if now_playing.settled:
-                return replace(self, playing_id=now_playing.release.discogs_id)
-            case PlaybackEnded(
-                ending=SideEnded(release=release, suggestion=suggestion)
-                | RecordEnded(release=release, suggestion=suggestion)
-            ):
-                return IdleMemory(
-                    last_record=LastRecord(release.discogs_id, suggestion)
-                )
-            case PlaybackEnded():
-                return IdleMemory(last_record=self._lifted())
-            case _:
-                return self
-
-    def _lifted(self) -> LastRecord | None:
-        """A suggestion follows the record it was made after, so it stands
-        only where that record is the one lifted."""
-        previous = self.last_record
-        if self.playing_id is None or (
-            previous is not None and previous.release_id == self.playing_id
-        ):
-            return previous
-        return LastRecord(self.playing_id)
 
 
 class IdleScreens:
@@ -108,39 +47,27 @@ class IdleScreens:
         self,
         *,
         history_reader: HistoryReader | None = None,
-        covers: Covers | None = None,
         wall_clock: Callable[[], datetime] = utc_now,
         zone: tzinfo | None = None,
     ):
         self._history_reader = history_reader
-        self._covers = covers
         self._wall_clock = wall_clock
         self._zone = zone
 
-    def next_screen(
-        self, showing: Drawable | None, last_record: LastRecord | None
-    ) -> Drawable:
+    @property
+    def rotates(self) -> bool:
+        """Whether there is a history to build the rotation from."""
+        return self._history_reader is not None
+
+    def next_screen(self, showing: Drawable | None) -> Drawable:
         """Where no slot has anything to show, an end of record is drawn again
         and anything else gives way to a blank."""
         for slot in slots_after(showing):
-            if (screen := self._screen(slot, last_record)) is not None:
+            if (screen := self._screen(slot)) is not None:
                 return screen
         if showing is not None and (is_end_of_record(showing) or is_idle(showing)):
             return showing
         return BlankScreen()
-
-    def recalled(self) -> IdleMemory | None:
-        """The last record the history holds, with the suggestion made after
-        it, for a process that has seen no playback yet. None without a
-        history to rotate through."""
-        if self._history_reader is None:
-            return None
-        history = self._history_reader.read()
-        last_side = history.last_side
-        if last_side is None:
-            return IdleMemory()
-        suggestion = _suggested_after(history.suggestions, last_side)
-        return IdleMemory(last_record=LastRecord(last_side.release_id, suggestion))
 
     def night_left(self, *, start_hour: int, end_hour: int) -> timedelta | None:
         """How long the night now falls in has left to run, on the rotation's
@@ -149,25 +76,10 @@ class IdleScreens:
             self._wall_clock(), self._zone, start_hour=start_hour, end_hour=end_hour
         )
 
-    async def fetch_cover(self, suggestion: SuggestedRelease) -> bool:
-        """Keep the suggested record's cover for the cover screen. True where
-        this call kept it. Raises where the cover's source could not answer."""
-        if self._covers is None:
-            return False
-        return await self._covers.fetch(suggestion.release.discogs_id)
-
-    async def aclose(self) -> None:
-        if self._covers is not None:
-            await self._covers.aclose()
-
-    def _screen(
-        self, slot: IdleSlot, last_record: LastRecord | None
-    ) -> Drawable | None:
+    def _screen(self, slot: IdleSlot) -> Drawable | None:
         match slot:
             case IdleSlot.LISTENING:
                 return self._listening()
-            case IdleSlot.COVER:
-                return self._cover(last_record)
 
     def _listening(self) -> ListeningScreen | None:
         if self._history_reader is None:
@@ -175,48 +87,6 @@ class IdleScreens:
         return listening_screen(
             self._history_reader.read(), self._wall_clock(), self._zone
         )
-
-    def _cover(self, last_record: LastRecord | None) -> CoverScreen | None:
-        suggestion = None if last_record is None else last_record.suggestion
-        if self._covers is None or suggestion is None:
-            return None
-        path = self._covers.kept(suggestion.release.discogs_id)
-        if path is None or not _opens(path):
-            return None
-        return CoverScreen(cover=path, suggestion_line=suggested_line(suggestion))
-
-
-def _suggested_after(
-    suggestion_lines: Iterable[SuggestionLine], last_side: LastSide
-) -> SuggestedRelease | None:
-    """The last suggestion made after the side, where its line names the
-    release in full."""
-    side = CurrentPlay(last_side.release_id, last_side.started_at)
-    suggestion_line = max(
-        (
-            suggestion_line
-            for suggestion_line in suggestion_lines
-            if side.suggested(suggestion_line)
-        ),
-        key=lambda suggestion_line: suggestion_line.started_at,
-        default=None,
-    )
-    if suggestion_line is None or suggestion_line.release is None:
-        return None
-    return SuggestedRelease(release=suggestion_line.release, shared=())
-
-
-def _opens(path: Path) -> bool:
-    """Decoded in full: a file cut short passes a check of its header, then
-    fails the render every time the rotation reaches it."""
-    from PIL import Image
-
-    try:
-        with Image.open(path) as image:
-            image.load()
-    except (OSError, ValueError):
-        return False
-    return True
 
 
 _WEEK_DAYS = 7

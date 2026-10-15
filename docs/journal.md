@@ -429,8 +429,6 @@ boundary of its own.
 | `eink.painted`       | debug   | `screen`, `refresh`, `woke`, `cause` |
 | `eink.standing`      | debug   | `screen`, `hold_s`                   |
 | `eink.night`         | debug   | `resumes_in_s`                       |
-| `cover.found`        | debug   | `release_id`, `via`                  |
-| `cover.missing`      | debug   | `release_id`                         |
 | `eink.slept`         | debug   |                                      |
 | `eink.render_failed` | error   | `error`, `traceback`                 |
 | `eink.panel_failed`  | error   | `action`, `error`, `traceback`       |
@@ -447,10 +445,7 @@ the sink's own timers (`grace`, `idle`, `tick`, `anti_burn_in`,
 `bar_completed`), which run on the panel's schedule. `eink.standing` follows a
 screen meant to be read, such as the end of a side, and records the hold after
 which the idle rotation takes over. `eink.night` records a rotation held for the
-night, and how long until it moves. `cover.found` records a front cover kept for
-a suggested record, and `via` how the pressing led to it: `release`, `barcode`,
-`master` or `search`. `cover.missing` records a record with no cover anywhere. A
-lookup that could not be answered is `work.failed` with `work` set to `cover`.
+night, and how long until it moves.
 
 ### History
 

@@ -5,13 +5,11 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from ...config import EinkConfig
 from .card import draw_card
-from .cover import draw_cover
 from .listening import draw_listening
 from .panel import GRAY_LEVELS, MID_GRAY, Strip
 from .screen import (
     BlankScreen,
     CardScreen,
-    CoverScreen,
     Drawable,
     ListeningScreen,
     StatusScreen,
@@ -62,8 +60,6 @@ class FrameRenderer:
                 draw_status(self._typesetter, image, draw, screen, self._rng)
             case ListeningScreen():
                 draw_listening(self._typesetter, image, draw, screen, grayscale=gray)
-            case CoverScreen():
-                draw_cover(self._typesetter, image, draw, screen)
             case BlankScreen():
                 pass
         if gray:

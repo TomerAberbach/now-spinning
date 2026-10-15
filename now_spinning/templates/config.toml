@@ -87,9 +87,8 @@ min_match_ratio = 0.8   # difflib ratio floor for a query title against a track 
 # title in Japanese finds the track listed in English. A tracklist that
 # lists no durations on Discogs borrows them from a pressing filed there
 # with the same tracks. Learned once per title and release in the
-# background, one request a second, and kept in the cache. It also supplies
-# the e-ink panel the suggested record's front cover, from its Cover Art
-# Archive. Non-commercial use of the service is free.
+# background, one request a second, and kept in the cache. Non-commercial
+# use of the service is free.
 enabled = true
 timeout_s = 15.0
 cache_ttl_days = 30.0   # how long what was learned about a title stands

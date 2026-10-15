@@ -1089,28 +1089,6 @@ class DurationUnlearned(Entry):
 
 
 @dataclass(frozen=True)
-class CoverFound(Entry):
-    kind = "cover.found"
-    log_level = logging.DEBUG
-    release_id: int
-    via: str
-    """release | master | search: how the release led to its album's cover."""
-
-    def message(self) -> str:
-        return "Kept a front cover" + detail(release_id=self.release_id, via=self.via)
-
-
-@dataclass(frozen=True)
-class CoverMissing(Entry):
-    kind = "cover.missing"
-    log_level = logging.DEBUG
-    release_id: int
-
-    def message(self) -> str:
-        return "Found no front cover" + detail(release_id=self.release_id)
-
-
-@dataclass(frozen=True)
 class WorkPass(Entry):
     kind = "work.pass"
     tracks: int

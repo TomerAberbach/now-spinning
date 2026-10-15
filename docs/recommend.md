@@ -93,7 +93,7 @@ before it left tied, and the first record wins.
 
 | Where           | What                                                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| The e-ink panel | The record under `NEXT?`, beneath the `LAST` line naming the track that just finished, and its cover between records.   |
+| The e-ink panel | The record under `NEXT?`, beneath the `LAST` line naming the track that just finished.                                  |
 | The webhook     | A `suggestion` object in the playback-ended payload, with the record and the tags it shares with the one that finished. |
 | The history     | A `suggestion` line beside the listens, with the record suggested and the record it followed.                           |
 

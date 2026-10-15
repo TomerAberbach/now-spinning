@@ -1,191 +1,48 @@
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from now_spinning.history import History, HistoryReader
-from now_spinning.history.lines import ListenLine, write_playback, write_suggestion
+from now_spinning.history import History
+from now_spinning.history.lines import ListenLine
 from now_spinning.notify.eink.idle import (
     ROTATION,
-    IdleMemory,
-    IdleScreens,
     IdleSlot,
-    LastRecord,
     listening_screen,
     night_left,
     slots_after,
 )
 from now_spinning.notify.eink.screen import (
     CardScreen,
-    CoverScreen,
     Drawable,
     ListeningScreen,
     RecordLine,
     StatusKind,
     StatusScreen,
 )
-from now_spinning.playback import (
-    NowPlayingSnapshot,
-    RecordEnded,
-    ReleaseInfo,
-    SideEnded,
-    SuggestedRelease,
-    TrackIdentified,
-    TrackInfo,
-)
 from tests import fakes
 
 RECORD_LINE = RecordLine(artist="Talk Talk", title="Spirit of Eden")
 LISTENING_SCREEN = ListeningScreen("1 hour", None, date(2026, 1, 1), (60,))
-COVER_SCREEN = CoverScreen(Path("cover.png"), RECORD_LINE)
 
 
 @pytest.mark.parametrize(
     "showing,slots",
     [
-        (LISTENING_SCREEN, (IdleSlot.COVER, IdleSlot.LISTENING)),
-        (COVER_SCREEN, (IdleSlot.LISTENING, IdleSlot.COVER)),
-        (
-            StatusScreen(StatusKind.END_OF_SIDE),
-            (IdleSlot.COVER, IdleSlot.LISTENING),
-        ),
+        (LISTENING_SCREEN, (IdleSlot.LISTENING,)),
+        (StatusScreen(StatusKind.END_OF_SIDE), (IdleSlot.LISTENING,)),
         (
             StatusScreen(StatusKind.END_OF_SIDE, suggestion_line=RECORD_LINE),
-            (IdleSlot.LISTENING, IdleSlot.COVER),
+            (IdleSlot.LISTENING,),
         ),
-        (None, (IdleSlot.COVER, IdleSlot.LISTENING)),
+        (None, (IdleSlot.LISTENING,)),
     ],
-    ids=["listening", "cover", "end of side", "end of record", "nothing"],
+    ids=["listening", "end of side", "end of record", "nothing"],
 )
 def test_the_rotation_runs_in_a_fixed_cycle(
     showing: Drawable | None, slots: tuple[IdleSlot, ...]
 ) -> None:
     assert slots_after(showing) == slots
-
-
-RELEASE = ReleaseInfo(
-    discogs_id=1, artist="Talk Talk", title="Spirit of Eden", cover_image=None
-)
-OTHER_RELEASE = ReleaseInfo(
-    discogs_id=2, artist="Bill Evans", title="Explorations", cover_image=None
-)
-SUGGESTION = SuggestedRelease(
-    release=ReleaseInfo(
-        discogs_id=3, artist="Chet Baker", title="Chet Baker Sings", cover_image=None
-    ),
-    shared=(),
-)
-AT = datetime(2026, 10, 10, 22, 41, tzinfo=UTC)
-
-
-@pytest.mark.parametrize(
-    "ending",
-    [
-        SideEnded(RELEASE, "A", suggestion=SUGGESTION),
-        RecordEnded(RELEASE, "B", suggestion=SUGGESTION),
-    ],
-    ids=["a side", "a record"],
-)
-def test_an_ending_is_the_last_record_with_its_suggestion(
-    ending: SideEnded | RecordEnded,
-) -> None:
-    memory = IdleMemory().after(fakes.ended_playback(AT, ending))
-
-    assert memory.last_record == LastRecord(RELEASE.discogs_id, SUGGESTION)
-
-
-def test_a_lift_keeps_the_suggestion_made_after_the_record_lifted() -> None:
-    memory = (
-        IdleMemory()
-        .after(fakes.ended_playback(AT, SideEnded(RELEASE, "A", suggestion=SUGGESTION)))
-        .after(_identified(RELEASE))
-        .after(fakes.ended_playback(AT + timedelta(minutes=5)))
-    )
-
-    assert memory.last_record == LastRecord(RELEASE.discogs_id, SUGGESTION)
-
-
-def test_a_lift_drops_the_suggestion_made_after_another_record() -> None:
-    memory = (
-        IdleMemory()
-        .after(fakes.ended_playback(AT, SideEnded(RELEASE, "A", suggestion=SUGGESTION)))
-        .after(_identified(OTHER_RELEASE))
-        .after(fakes.ended_playback(AT + timedelta(minutes=5)))
-    )
-
-    assert memory.last_record == LastRecord(OTHER_RELEASE.discogs_id)
-
-
-def test_a_lift_with_nothing_identified_leaves_the_last_record() -> None:
-    ended_memory = IdleMemory().after(fakes.ended_playback(AT, SideEnded(RELEASE, "A")))
-
-    lifted_memory = ended_memory.after(fakes.ended_playback(AT + timedelta(hours=1)))
-
-    assert lifted_memory.last_record == ended_memory.last_record
-
-
-def test_an_unsettled_identification_names_no_record() -> None:
-    memory = IdleMemory().after(_identified(RELEASE, settled=False))
-
-    assert memory.playing_id is None
-
-
-def _identified(release: ReleaseInfo, *, settled: bool = True) -> TrackIdentified:
-    return TrackIdentified(
-        occurred_at=AT,
-        now_playing=NowPlayingSnapshot(
-            release=release,
-            track=TrackInfo(
-                side="A", position="A1", index=1, title="The Rainbow", duration_ms=None
-            ),
-            play_offset_ms=0,
-            fingerprint_id=None,
-            match_similarity=None,
-            next_track=None,
-            settled=settled,
-        ),
-    )
-
-
-def test_the_history_recalls_the_last_record_with_the_suggestion_after_it(
-    tmp_path: Path,
-) -> None:
-    write_playback(
-        tmp_path, fakes.history_playback(RELEASE, AT - timedelta(minutes=20), AT)
-    )
-    write_suggestion(tmp_path, SUGGESTION.release, after_release=RELEASE, at=AT)
-
-    memory = IdleScreens(history_reader=HistoryReader(tmp_path)).recalled()
-
-    assert memory == IdleMemory(
-        last_record=LastRecord(
-            RELEASE.discogs_id, SuggestedRelease(release=SUGGESTION.release, shared=())
-        )
-    )
-
-
-def test_a_suggestion_after_an_earlier_record_is_not_recalled(
-    tmp_path: Path,
-) -> None:
-    write_suggestion(tmp_path, SUGGESTION.release, after_release=OTHER_RELEASE, at=AT)
-    write_playback(
-        tmp_path, fakes.history_playback(RELEASE, AT, AT + timedelta(hours=1))
-    )
-
-    memory = IdleScreens(history_reader=HistoryReader(tmp_path)).recalled()
-
-    assert memory == IdleMemory(last_record=LastRecord(RELEASE.discogs_id))
-
-
-def test_an_empty_history_recalls_no_record(tmp_path: Path) -> None:
-    memory = IdleScreens(history_reader=HistoryReader(tmp_path)).recalled()
-
-    assert memory == IdleMemory()
-
-
-def test_nothing_is_recalled_without_a_history() -> None:
-    assert IdleScreens().recalled() is None
 
 
 NOW = datetime(2026, 10, 14, 12, 0, tzinfo=UTC)
