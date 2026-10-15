@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 
 import httpx2
 
-from ..files import as_array
+from ..files import as_array, as_object
 from ..http import open_client
 from .pacing import Pacer, RateLimit
 from .places import Place
@@ -57,12 +57,14 @@ block of audio."""
 def address_queries(contact: str) -> list[str]:
     """Most precise first: the lines from the first one with a digit, since a
     street address has a number and the company name above it does not, then
-    the same with the street dropped, and so on. Only the first block of lines
-    with an address in it is read, because a block a blank line divides off is
-    another address, such as a warehouse's."""
+    the same with the street dropped, and so on while a query still has a
+    comma or a digit in it, because a country or a word alone matches places
+    anywhere. Only the first block of lines with an address in it is read, because a
+    block a blank line divides off is another address, such as a
+    warehouse's."""
     for block in re.split(r"\n\s*\n", contact.replace("\r", "")):
         lines = [
-            line
+            _USA_RE.sub("USA", " ".join(line.split()))
             for raw in block.splitlines()
             if (line := raw.strip())
             and not _NOTE_RE.match(line)
@@ -73,14 +75,20 @@ def address_queries(contact: str) -> list[str]:
             lines.pop(0)
         if lines:
             lines = lines[:_ADDRESS_LINES]
-            return [", ".join(lines[start:]) for start in range(len(lines))]
+            queries = (", ".join(lines[start:]) for start in range(len(lines)))
+            return [query for query in queries if _PLACE_LIKE_RE.search(query)]
     return []
 
 
 _NOTE_RE = re.compile(r"^[\[(].*[\])]$")
 _CONTACT_RE = re.compile(
-    r"@|\btel\b|\bfax\b|\bphone\b|^\+?[\d\s().-]{7,}$|^(https?://|www\.)", re.I
+    r"@|\btel\b|\bfax\b|\bphone\b|^\+?[\d\s().-]{7,}$|^(https?://|www\.)"
+    # A number from before all-digit dialling, as "IV 5-5066".
+    r"|^[A-Z]{2} ?\d-\d{4}$",
+    re.I,
 )
+_USA_RE = re.compile(r"\bU\.S\.A\.?(?!\w)")
+_PLACE_LIKE_RE = re.compile(r"[,\d]")
 
 _ADDRESS_LINES = 5
 """Past this a contact block is phone numbers, opening hours and notes."""
@@ -89,17 +97,43 @@ _ADDRESS_LINES = 5
 async def _geocode(client: httpx2.AsyncClient, address: str) -> Place | None:
     response = await client.get(
         _NOMINATIM,
-        params={"q": address, "format": "jsonv2", "limit": 1},
+        params={"q": address, "format": "jsonv2", "limit": 1, "addressdetails": 1},
     )
     response.raise_for_status()
     found = as_array(response.json())
     if not found:
         return None
+    first = as_object(found[0])
+    if not postcode_agrees(address, as_object(first.get("address")).get("postcode")):
+        return None
     try:
-        first = dict(found[0])
         return Place(latitude=float(first["lat"]), longitude=float(first["lon"]))
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def postcode_agrees(address: str, postcode: object) -> bool:
+    """Whether a place Nominatim found lies in the area of a five-digit
+    postcode the address names, by its first three digits. Nominatim can
+    match a street of the same name elsewhere in the state and ignore the
+    postcode. A place with no postcode, or an address with none, agrees. A
+    number that opens a part of the address and has words after it is a
+    house number, as "10880 Wilshire Blvd", and names no postcode."""
+    named = [code for part in address.split(",") for code in _postcodes(part.split())]
+    if not named or not isinstance(postcode, str):
+        return True
+    return any(postcode.startswith(code[:3]) for code in named)
+
+
+def _postcodes(words: list[str]) -> list[str]:
+    return [
+        word
+        for at, word in enumerate(words)
+        if _POSTCODE_RE.fullmatch(word) and not (at == 0 and len(words) > 1)
+    ]
+
+
+_POSTCODE_RE = re.compile(r"\d{5}")
 
 
 _NOMINATIM = "https://nominatim.openstreetmap.org/search"

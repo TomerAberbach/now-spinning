@@ -27,7 +27,6 @@ def test_a_broader_query_follows_the_precise_one() -> None:
     assert address_queries(URP) == [
         "453 Allied Drive, Nashville, TN 37211, USA",
         "Nashville, TN 37211, USA",
-        "USA",
     ]
 
 
@@ -53,7 +52,6 @@ def test_only_the_first_address_in_a_contact_is_asked() -> None:
     assert address_queries(contact) == [
         "136 Geary Avenue, Unit 217, Toronto, ON, Canada",
         "Toronto, ON, Canada",
-        "Canada",
     ]
 
 
@@ -62,7 +60,25 @@ def test_a_web_address_is_not_part_of_an_address() -> None:
         "GZ Media, a.s.\nTovární 340\n267 12 Loděnice\nCzech Republic\nwww.gzmedia.com"
     )
 
-    assert address_queries(contact)[-1] == "Czech Republic"
+    assert address_queries(contact)[-1] == "267 12 Loděnice, Czech Republic"
+
+
+def test_a_country_alone_is_never_asked() -> None:
+    contact = "Van Gelder Studio\n25 Prospect Ave.\nHackensack, NJ 07601\nU.S.A."
+
+    assert address_queries(contact) == [
+        "25 Prospect Ave., Hackensack, NJ 07601, USA",
+        "Hackensack, NJ 07601, USA",
+    ]
+
+
+def test_a_number_from_before_all_digit_dialling_is_not_part_of_an_address() -> None:
+    contact = "[obsolete]\n149 North Franklin Street\nHempstead, New York\nIV 5-5066"
+
+    assert address_queries(contact) == [
+        "149 North Franklin Street, Hempstead, New York",
+        "Hempstead, New York",
+    ]
 
 
 def test_a_contact_block_with_no_address_in_it_is_asked_nothing() -> None:
@@ -83,6 +99,32 @@ async def test_an_address_nominatim_finds_is_placed() -> None:
     place = await _geocoder(transport).geocode(HAARLEM_CONTACT)
 
     assert place == Place(latitude=52.38, longitude=4.64)
+
+
+async def test_a_place_outside_the_postcode_named_is_passed_over() -> None:
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if "Seventh" in request.url.params["q"]:
+            pelham = {"lat": "40.91", "lon": "-73.81", "address": {"postcode": "10803"}}
+            return httpx2.Response(200, json=[pelham])
+        return httpx2.Response(200, json=[{"lat": "40.71", "lon": "-74.01"}])
+
+    place = await _geocoder(httpx2.MockTransport(answer)).geocode(
+        "799 Seventh Avenue\nNew York, NY 10019"
+    )
+
+    assert place == Place(latitude=40.71, longitude=-74.01)
+
+
+async def test_a_five_digit_house_number_is_not_taken_for_a_postcode() -> None:
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        westwood = {"lat": "34.06", "lon": "-118.43", "address": {"postcode": "90024"}}
+        return httpx2.Response(200, json=[westwood])
+
+    place = await _geocoder(httpx2.MockTransport(answer)).geocode(
+        "10880 Wilshire Blvd\nLos Angeles, CA"
+    )
+
+    assert place == Place(latitude=34.06, longitude=-118.43)
 
 
 async def test_an_address_nominatim_finds_nothing_for_is_unplaced() -> None:
