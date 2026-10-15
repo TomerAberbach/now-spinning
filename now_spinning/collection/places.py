@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -59,6 +60,7 @@ class PlaceCache:
     def __init__(self, path: Path):
         self._file = CacheFile(path)
         self._places = _parse(self._file.read())
+        self._writing = threading.Lock()
 
     def asked(self, company_id: int) -> bool:
         """Whether the company was looked up, placed or not."""
@@ -72,14 +74,16 @@ class PlaceCache:
         }
 
     def remember(self, places: Mapping[int, Place | None]) -> None:
-        """Add every place given, writing the file once."""
-        self._places.update(places)
-        self._file.write(
-            {
-                str(key): None if value is None else asdict(value)
-                for key, value in self._places.items()
-            }
-        )
+        """Add every place given, writing the file once. One write at a time,
+        because lookups run on threads of their own."""
+        with self._writing:
+            self._places.update(places)
+            self._file.write(
+                {
+                    str(key): None if value is None else asdict(value)
+                    for key, value in self._places.items()
+                }
+            )
 
 
 def _parse(payload: object) -> dict[int, Place | None]:
@@ -123,43 +127,30 @@ class PlaceLocator:
         the cache, for ``deadline_s`` at most where ``bounded``. A lookup that
         failed is left out, so it is asked again next time rather than
         remembered as unplaceable, and so is a company the deadline left
-        unasked. What was looked up is kept even where the call is cancelled."""
+        unasked."""
         companies = list(companies)
-        looked_up: dict[int, Place | None] = {}
-        try:
-            await self._look_up_by_deadline(companies, looked_up, bounded=bounded)
-        finally:
-            if looked_up:
-                await thread.to_thread(self._place_cache.remember, looked_up)
-        return self._place_cache.placed(company.discogs_id for company in companies)
-
-    async def _look_up_by_deadline(
-        self,
-        companies: list[Company],
-        looked_up: dict[int, Place | None],
-        *,
-        bounded: bool,
-    ) -> None:
         try:
             await asyncio.wait_for(
-                self._look_up(companies, looked_up),
-                self._deadline_s if bounded else None,
+                self._look_up(companies), self._deadline_s if bounded else None
             )
         except TimeoutError:
             journal.write(
                 entries.WorkTimedOut(work="places", waited_s=self._deadline_s)
             )
+        return self._place_cache.placed(company.discogs_id for company in companies)
 
-    async def _look_up(
-        self, companies: list[Company], looked_up: dict[int, Place | None]
-    ) -> None:
-        """Fills ``looked_up`` as each lookup finishes, so a deadline keeps
-        those that did."""
+    async def _look_up(self, companies: list[Company]) -> None:
+        """Remembers each lookup as it finishes, so a deadline, a
+        cancellation or another caller asking meanwhile finds those that
+        did."""
         for company in _each_once(companies):
             if self._place_cache.asked(company.discogs_id):
                 continue
             try:
-                looked_up[company.discogs_id] = await self._locate(company)
+                place = await self._locate(company)
+                await thread.to_thread(
+                    self._place_cache.remember, {company.discogs_id: place}
+                )
             except Exception as error:
                 journal.write(entries.PlaceLookupFailed.of(error, company=company.name))
 

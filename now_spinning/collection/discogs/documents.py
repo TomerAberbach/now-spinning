@@ -269,7 +269,8 @@ def _companies(value: Any) -> tuple[Company, ...]:
     for item in as_array(value):
         company_document = as_object(item)
         company_id = company_document.get("id")
-        name = (company_document.get("name") or "").strip()
+        # Discogs numbers a second company of one name: "Sound City (2)".
+        name = _DISAMBIGUATION_RE.sub("", (company_document.get("name") or "").strip())
         role = (company_document.get("entity_type_name") or "").strip()
         if isinstance(company_id, int) and name and role:
             found.append(Company(discogs_id=company_id, name=name, role=role))

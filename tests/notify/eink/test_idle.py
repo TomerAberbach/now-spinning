@@ -280,7 +280,7 @@ NEW_YORK = Place(latitude=40.7128, longitude=-74.006)
 URP = Company(discogs_id=21, name="United Record Pressing", role=PRESSED_BY)
 VAN_GELDER = Company(discogs_id=22, name="Van Gelder Studio", role="Recorded At")
 VAN_GELDER_CUT = replace(VAN_GELDER, role="Lacquer Cut At")
-A_AND_R = Company(discogs_id=23, name="A&R Studios (2)", role="Mixed At")
+A_AND_R = Company(discogs_id=23, name="A&R Studios", role="Mixed At")
 PUBLISHER = Company(discogs_id=24, name="Blue Note Records Inc.", role="Published By")
 
 

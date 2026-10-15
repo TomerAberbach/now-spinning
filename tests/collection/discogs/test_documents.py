@@ -212,6 +212,25 @@ async def test_the_plant_and_the_studio_come_back_with_the_record() -> None:
     ]
 
 
+async def test_a_company_comes_back_without_the_number_discogs_tells_it_apart_by() -> (
+    None
+):
+    document = release_document(1, "AlbumSession") | {
+        "companies": [
+            {"id": 9, "name": "Sound City (2)", "entity_type_name": "Recorded At"}
+        ]
+    }
+    discogs = FakeDiscogs(
+        collections={"tomer": [listing_entry(1)]}, releases={1: document}
+    )
+
+    (release,) = await fetch_all(discogs)
+
+    assert [company.name for company in release.made_by("Recorded At")] == [
+        "Sound City"
+    ]
+
+
 def test_someone_credited_for_several_things_is_credited_once_each() -> None:
     release = release_with_credits([{"name": "Paul McCartney", "role": "Bass, Vocals"}])
 

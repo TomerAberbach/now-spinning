@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 
@@ -7,10 +8,14 @@ from now_spinning.collection.places import (
     Geography,
     Place,
     PlaceCache,
+    PlaceLocator,
     km_between,
 )
+from now_spinning.collection.release import Company
+from now_spinning.collection.source import ContactSource
 from now_spinning.journal.reader import of_kind
 from now_spinning.units import Units
+from tests import fakes
 
 
 def test_a_place_down_the_road_is_a_few_kilometers_off() -> None:
@@ -110,3 +115,42 @@ def test_an_unwritable_book_is_journaled_and_kept_in_memory(
     assert place_cache.placed([7]) == {7: HAARLEM}
     (unwritable,) = of_kind(journal_file, "cache.unwritable")
     assert unwritable["path"] == str(path)
+
+
+async def test_each_place_is_written_down_as_soon_as_it_is_looked_up(
+    tmp_path: Path,
+) -> None:
+    locator = PlaceLocator(
+        PlaceCache(tmp_path / "places.json"),
+        contact_source=_FirstThenHangs("Haarlem"),
+        geocoder=fakes.ScriptedGeocoder({"Haarlem": HAARLEM}),
+    )
+    lookups = asyncio.create_task(
+        locator.places(
+            [
+                Company(discogs_id=7, name="Haarlem Plant", role="Pressed By"),
+                Company(discogs_id=8, name="Slow Plant", role="Pressed By"),
+            ],
+            bounded=False,
+        )
+    )
+    try:
+        async with asyncio.timeout(2):
+            while not PlaceCache(tmp_path / "places.json").asked(7):
+                await asyncio.sleep(0.01)
+    finally:
+        lookups.cancel()
+        await asyncio.gather(lookups, return_exceptions=True)
+
+    assert PlaceCache(tmp_path / "places.json").placed([7, 8]) == {7: HAARLEM}
+
+
+class _FirstThenHangs(ContactSource):
+    def __init__(self, contact: str) -> None:
+        self._contact: str | None = contact
+
+    async def contact(self, company_id: int) -> str | None:
+        contact, self._contact = self._contact, None
+        if contact is None:
+            await asyncio.Event().wait()
+        return contact

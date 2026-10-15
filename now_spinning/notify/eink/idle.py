@@ -4,7 +4,6 @@ listening history."""
 from __future__ import annotations
 
 import asyncio
-import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
@@ -137,9 +136,9 @@ class IdleScreens:
                     units=self._units,
                 )
             case IdleSlot.ORIGINS:
-                return self._origins(history, releases)
+                return await self._origins(history, releases)
 
-    def _origins(
+    async def _origins(
         self, history: History, releases: Sequence[Release]
     ) -> OriginsScreen | None:
         """The most recently played record with a place known for a stage of
@@ -147,7 +146,9 @@ class IdleScreens:
         meantime."""
         if self._locator is None:
             return None
-        recent = recently_played(history, releases, count=_RECENT_RECORDS)
+        recent = await to_thread(
+            recently_played, history, releases, count=_RECENT_RECORDS
+        )
         self._look_up(
             company for release in recent for company in making_companies(release)
         )
@@ -263,7 +264,7 @@ def origins_screen(
         company_stages = stages.setdefault(company.discogs_id, [])
         if stage not in company_stages:
             company_stages.append(stage)
-        names[company.discogs_id] = _without_disambiguation(company.name)
+        names[company.discogs_id] = company.name
     if not stages:
         return None
     order = list(Stage)
@@ -281,14 +282,6 @@ def origins_screen(
     return OriginsScreen(
         title=release.title, artist=release.artist, origins=tuple(origins), home=home
     )
-
-
-def _without_disambiguation(name: str) -> str:
-    """Discogs numbers a second company of one name: "Sound City (2)"."""
-    return _DISAMBIGUATION_RE.sub("", name)
-
-
-_DISAMBIGUATION_RE = re.compile(r" \(\d+\)$")
 
 
 def distance_screen(

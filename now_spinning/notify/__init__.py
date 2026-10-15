@@ -24,9 +24,14 @@ if TYPE_CHECKING:
     from .eink import EinkSink
 
 
-def build_locator(config: Config, contact_source: ContactSource) -> PlaceLocator:
+def build_locator(config: Config, contact_source: ContactSource) -> PlaceLocator | None:
     """One for the process, because each keeps the place cache whole in memory
-    and writes it whole."""
+    and writes it whole. None where neither a fact's distance nor the panel
+    places a company."""
+    if not (
+        config.eink.enabled or (config.facts.enabled and _home(config) is not None)
+    ):
+        return None
     return PlaceLocator(
         PlaceCache(place_cache_path(config.cache_dir)),
         contact_source=contact_source,
@@ -37,7 +42,7 @@ def build_locator(config: Config, contact_source: ContactSource) -> PlaceLocator
 def build_dispatcher(
     config: Config,
     collection: Collection,
-    locator: PlaceLocator,
+    locator: PlaceLocator | None,
     *,
     panel: EinkSink | None = None,
 ) -> EventDispatcher:
@@ -60,7 +65,7 @@ def _sinks(config: Config, panel: EinkSink | None) -> list[EventSink]:
 
 
 def build_panel(
-    config: Config, collection: Collection, locator: PlaceLocator
+    config: Config, collection: Collection, locator: PlaceLocator | None
 ) -> EinkSink | None:
     """The e-ink panel's sink, where ``[eink]`` is on."""
     if not config.eink.enabled:
@@ -81,7 +86,7 @@ def build_panel(
 
 
 def _enricher(
-    config: Config, collection: Collection, locator: PlaceLocator
+    config: Config, collection: Collection, locator: PlaceLocator | None
 ) -> EndingEnricher | None:
     # Config refuses facts or recommend without the history, which both rank on.
     if not (config.facts.enabled or config.recommend.enabled):
@@ -94,7 +99,7 @@ def _enricher(
 
 
 def _fact_finder(
-    config: Config, collection: Collection, locator: PlaceLocator
+    config: Config, collection: Collection, locator: PlaceLocator | None
 ) -> FactFinder | None:
     if not config.facts.enabled:
         return None
