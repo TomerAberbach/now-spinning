@@ -132,6 +132,16 @@ from [GeoNames](https://www.geonames.org) under
   subheading the year. A record Discogs leaves undated is left out, and the
   screen is skipped while no listen in the year is of a dated record.
 
+- **Connections**: the records along a line, by the year each first came out,
+  and an arc from each record a name is credited on to the next one along the
+  line it is credited on, after Martin Wattenberg's *The Shape of Song*, whose
+  arcs join each passage of a piece to the next place it repeats. A name is a
+  person in a track's credits or a company that did a stage of the record's
+  making. An arc is thicker for more names shared, and the arcs of the name
+  credited on the most records are black. A credit carries no Discogs ID, so two
+  people of one name are taken for one. The screen is skipped where no two
+  records share a name.
+
 - **Collection**: every record in the collection as a cell, shaded by how many
   times it was played over the listening screen's year: none, once, twice, three
   or four times, and more. The most played come first, so the grid runs from
@@ -287,13 +297,13 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
   turn that picks the next screen or the due timer.
 - `now_spinning/notify/eink/screen.py`: the screen types and which event selects
   which. `card.py`, `status.py`, `listening.py`, `distance.py`, `trace.py`,
-  `clock.py`, `decades.py`, `collection.py`, `most_played.py` and `origins.py`
-  draw them, `cells.py` holds the cells the grids share, and `dither.py` makes
-  the grays the panel lacks. `render.py` turns a screen into a frame and its
-  strip.
+  `clock.py`, `decades.py`, `connections.py`, `collection.py`, `most_played.py`
+  and `origins.py` draw them, `cells.py` holds the cells the grids share, and
+  `dither.py` makes the grays the panel lacks. `render.py` turns a screen into a
+  frame and its strip.
 - `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, the listening
-  tally, the distance, trace, clock, decades, collection and most played
-  screens' text and the night.
+  tally, the distance, trace, clock, decades, connections, collection and most
+  played screens' text and the night.
 - `now_spinning/notify/eink/groove.py`: the groove traced, worked back from each
   playback. `cities.py` names a city as far, from `cities.json`, which
   `scripts/cities.py` copies from GeoNames.

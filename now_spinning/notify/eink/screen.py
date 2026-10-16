@@ -121,6 +121,28 @@ class ClockScreen:
 
 
 @dataclass(frozen=True)
+class Arc:
+    start: int
+    end: int
+    """Records by their place along the line, ``start`` the earlier."""
+    shared: int
+    """How many names the two records share."""
+    marked: bool
+    """Drawn in black: the name credited on the most records links them."""
+
+
+@dataclass(frozen=True)
+class ConnectionsScreen:
+    heading: str
+    subheading: str | None
+    records: int
+    arcs: tuple[Arc, ...]
+    decades: tuple[tuple[int, str], ...]
+    """The place of the first record of each decade along the line, and its
+    label."""
+
+
+@dataclass(frozen=True)
 class CollectionScreen:
     heading: str
     subheading: str | None
@@ -229,6 +251,7 @@ Drawable = (
     | TraceScreen
     | ClockScreen
     | DecadesScreen
+    | ConnectionsScreen
     | CollectionScreen
     | MostPlayedScreen
     | OriginsScreen
@@ -299,6 +322,7 @@ def is_idle(screen: Screen | None) -> bool:
         | TraceScreen
         | ClockScreen
         | DecadesScreen
+        | ConnectionsScreen
         | CollectionScreen
         | MostPlayedScreen
         | OriginsScreen,

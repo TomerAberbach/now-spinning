@@ -12,6 +12,7 @@ from now_spinning.collection.places import Place, PlaceCache, PlaceLocator
 from now_spinning.collection.release import (
     PRESSED_BY,
     Company,
+    Credit,
     Release,
     Track,
     VinylFormat,
@@ -30,6 +31,7 @@ from now_spinning.notify.eink.idle import (
     IdleSlot,
     clock_screen,
     collection_screen,
+    connections_screen,
     decades_screen,
     distance_screen,
     listening_screen,
@@ -41,9 +43,11 @@ from now_spinning.notify.eink.idle import (
     trace_screen,
 )
 from now_spinning.notify.eink.screen import (
+    Arc,
     CardScreen,
     ClockScreen,
     CollectionScreen,
+    ConnectionsScreen,
     DecadeBar,
     DecadesScreen,
     DistanceScreen,
@@ -69,6 +73,13 @@ TRACE_SCREEN = TraceScreen("Moanin'", None, ((0.0, 1.0),) * 3)
 CLOCK_SCREEN = ClockScreen(
     "Mostly at night since January 1", None, (60,) + (0,) * 23, 30
 )
+CONNECTIONS_SCREEN = ConnectionsScreen(
+    "2 of 2 records share a credit with another",
+    None,
+    2,
+    (Arc(0, 1, shared=1, marked=True),),
+    (),
+)
 COLLECTION_SCREEN = CollectionScreen("1 of 1 record played since January 1", None, (1,))
 MOST_PLAYED_SCREEN = MostPlayedScreen(
     "Most played in January", None, (MostPlayedRow("A", "B", 1),)
@@ -92,8 +103,9 @@ ORIGINS_SCREEN = OriginsScreen(
         (TRACE_SCREEN, (*ROTATION[3:], *ROTATION[:3])),
         (CLOCK_SCREEN, (*ROTATION[4:], *ROTATION[:4])),
         (DECADES_SCREEN, (*ROTATION[5:], *ROTATION[:5])),
-        (COLLECTION_SCREEN, (*ROTATION[6:], *ROTATION[:6])),
-        (MOST_PLAYED_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:7])),
+        (CONNECTIONS_SCREEN, (*ROTATION[6:], *ROTATION[:6])),
+        (COLLECTION_SCREEN, (*ROTATION[7:], *ROTATION[:7])),
+        (MOST_PLAYED_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:8])),
         (ORIGINS_SCREEN, ROTATION),
         (StatusScreen(StatusKind.END_OF_SIDE), ROTATION),
         (
@@ -108,6 +120,7 @@ ORIGINS_SCREEN = OriginsScreen(
         "trace",
         "clock",
         "decades",
+        "connections",
         "collection",
         "most played",
         "origins",
@@ -613,6 +626,60 @@ def test_a_month_with_nothing_played_has_no_most_played_screen() -> None:
     )
 
     assert most_played_screen(history, [_record(1)], NOW, UTC) is None
+
+
+def test_each_record_a_name_is_credited_on_joins_the_next_one_it_is_on() -> None:
+    blue = _credited(1959, "Kind of Blue", "Bill Evans", "Paul Chambers")
+    giant = _credited(1960, "Giant Steps", "Paul Chambers")
+    waltz = _credited(1961, "Waltz for Debby", "Bill Evans")
+    alone = _credited(1975, "Alone")
+
+    screen = connections_screen([waltz, alone, giant, blue])
+
+    assert screen == ConnectionsScreen(
+        heading="3 of 4 records share a credit with another",
+        subheading="Paul Chambers is credited on 2, drawn in black.",
+        records=4,
+        arcs=(
+            Arc(0, 1, shared=1, marked=True),
+            Arc(0, 2, shared=1, marked=False),
+        ),
+        decades=((0, "1950s"), (1, "1960s"), (3, "1970s")),
+    )
+
+
+def test_a_studio_links_records_by_its_discogs_id() -> None:
+    studio = Company(discogs_id=7, name="Van Gelder Studio", role="Recorded At")
+    first = replace(_credited(1958, "Moanin'"), companies=(studio,))
+    second = replace(_credited(1959, "Blue Train"), companies=(studio,))
+
+    screen = connections_screen([first, second])
+
+    assert screen is not None
+    assert screen.subheading == "Van Gelder Studio is credited on 2, drawn in black."
+
+
+def test_records_that_share_no_credit_have_no_connections_screen() -> None:
+    assert (
+        connections_screen([_credited(1959, "A", "X"), _credited(1960, "B", "Y")])
+        is None
+    )
+
+
+def _credited(year: int, title: str, *names: str) -> Release:
+    return Release(
+        discogs_id=year,
+        title=title,
+        artist="Artist",
+        tracks=(
+            Track(
+                position="A1",
+                title="One",
+                credits=tuple(Credit(name=name, role="Piano") for name in names),
+            ),
+        ),
+        original_year=year,
+    )
 
 
 def test_the_collection_is_each_record_by_its_plays_the_most_played_first() -> None:

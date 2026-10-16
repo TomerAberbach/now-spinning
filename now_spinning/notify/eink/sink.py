@@ -34,6 +34,7 @@ from .screen import (
     CardScreen,
     ClockScreen,
     CollectionScreen,
+    ConnectionsScreen,
     DecadesScreen,
     DistanceScreen,
     Drawable,
@@ -419,6 +420,8 @@ def _screen_name(screen: Drawable) -> str:
             return "clock"
         case DecadesScreen():
             return "decades"
+        case ConnectionsScreen():
+            return "connections"
         case CollectionScreen():
             return "collection"
         case MostPlayedScreen():

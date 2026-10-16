@@ -29,9 +29,11 @@ from ...units import Units
 from .cities import city_as_far
 from .groove import groove_traced
 from .screen import (
+    Arc,
     BlankScreen,
     ClockScreen,
     CollectionScreen,
+    ConnectionsScreen,
     DecadeBar,
     DecadesScreen,
     DistanceScreen,
@@ -54,6 +56,7 @@ class IdleSlot(StrEnum):
     TRACE = "trace"
     CLOCK = "clock"
     DECADES = "decades"
+    CONNECTIONS = "connections"
     COLLECTION = "collection"
     MOST_PLAYED = "most_played"
     ORIGINS = "origins"
@@ -65,6 +68,7 @@ ROTATION = (
     IdleSlot.TRACE,
     IdleSlot.CLOCK,
     IdleSlot.DECADES,
+    IdleSlot.CONNECTIONS,
     IdleSlot.COLLECTION,
     IdleSlot.MOST_PLAYED,
     IdleSlot.ORIGINS,
@@ -86,6 +90,8 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
             slot = IdleSlot.CLOCK
         case DecadesScreen():
             slot = IdleSlot.DECADES
+        case ConnectionsScreen():
+            slot = IdleSlot.CONNECTIONS
         case CollectionScreen():
             slot = IdleSlot.COLLECTION
         case MostPlayedScreen():
@@ -190,6 +196,8 @@ class IdleScreens:
                 return await to_thread(
                     decades_screen, history, releases, now, self._zone
                 )
+            case IdleSlot.CONNECTIONS:
+                return await to_thread(connections_screen, releases)
             case IdleSlot.COLLECTION:
                 return await to_thread(
                     collection_screen, history, releases, now, self._zone
@@ -547,6 +555,81 @@ def _clock_hour(hour: int) -> str:
     if hour == 12:
         return "noon"
     return f"{hour % 12} {'am' if hour < 12 else 'pm'}"
+
+
+def connections_screen(releases: Sequence[Release]) -> ConnectionsScreen | None:
+    """The records along a line by the year each first came out, and an arc
+    from each record a name is credited on to the next one along the line it
+    is credited on, as The Shape of Song joins each repeat to the next. A name
+    is a person in a track's credits or a company that did a stage of the
+    record's making. None where no two records share one."""
+    ordered = sorted(
+        releases,
+        key=lambda release: (
+            release.original_year is None,
+            release.original_year or 0,
+            release.title,
+        ),
+    )
+    credited: dict[tuple[str, str], list[int]] = {}
+    names: dict[tuple[str, str], str] = {}
+    for at, release in enumerate(ordered):
+        for key, name in _credited_names(release).items():
+            credited.setdefault(key, []).append(at)
+            names[key] = name
+    shared = {key: places for key, places in credited.items() if len(places) > 1}
+    if not shared:
+        return None
+    top_key = max(shared, key=lambda key: (len(shared[key]), names[key]))
+    weights: dict[tuple[int, int], int] = {}
+    marked: set[tuple[int, int]] = set()
+    for key, places in shared.items():
+        for pair in zip(places, places[1:], strict=False):
+            weights[pair] = weights.get(pair, 0) + 1
+            if key == top_key:
+                marked.add(pair)
+    linked = {place for places in shared.values() for place in places}
+    return ConnectionsScreen(
+        heading=(
+            f"{len(linked)} of {_counted(len(ordered), 'record')} share a credit "
+            "with another"
+        ),
+        subheading=(
+            f"{names[top_key]} is credited on {len(shared[top_key])}, drawn in black."
+        ),
+        records=len(ordered),
+        arcs=tuple(
+            Arc(start, end, shared=weight, marked=(start, end) in marked)
+            for (start, end), weight in sorted(weights.items())
+        ),
+        decades=_decade_marks(ordered),
+    )
+
+
+def _credited_names(release: Release) -> dict[tuple[str, str], str]:
+    """Each name the record credits, keyed a person by the name, since a
+    credit carries no ID, and a company by its Discogs ID."""
+    people = {
+        ("person", credit.name): credit.name
+        for track in release.tracks
+        for credit in track.credits
+    }
+    companies = {
+        ("company", f"{company.discogs_id}"): company.name
+        for company in making_companies(release)
+    }
+    return people | companies
+
+
+def _decade_marks(ordered: list[Release]) -> tuple[tuple[int, str], ...]:
+    marks: list[tuple[int, str]] = []
+    for at, release in enumerate(ordered):
+        if release.original_year is None:
+            break
+        decade = f"{release.original_year // 10 * 10}s"
+        if not marks or marks[-1][1] != decade:
+            marks.append((at, decade))
+    return tuple(marks)
 
 
 def collection_screen(

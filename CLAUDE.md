@@ -105,6 +105,7 @@ now-spinning
 │           ├── trace.py      # The last record's tracks as stacked level lines
 │           ├── clock.py      # A clock face of the hours listened in
 │           ├── decades.py    # The time listened, by the decade the music came out
+│           ├── connections.py # The credits records share, as arcs
 │           ├── collection.py # Every record in the collection, shaded by its plays
 │           ├── cells.py      # The shaded cells and legend the grid screens share
 │           ├── most_played.py # The records played most this month, ranked

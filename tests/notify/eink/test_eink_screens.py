@@ -18,9 +18,11 @@ from now_spinning.history import History
 from now_spinning.notify.eink.idle import listening_screen
 from now_spinning.notify.eink.render import FrameRenderer
 from now_spinning.notify.eink.screen import (
+    Arc,
     BlankScreen,
     ClockScreen,
     CollectionScreen,
+    ConnectionsScreen,
     DecadeBar,
     DecadesScreen,
     DistanceScreen,
@@ -498,6 +500,46 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
                     for seed, seconds in enumerate(
                         (575, 420, 380, 300, 560, 410, 330, 450)
                     )
+                ),
+            ),
+        ),
+        (
+            "39__connections",
+            ConnectionsScreen(
+                "33 of 53 records share a credit with another",
+                "Sterling Sound is credited on 10, drawn in black.",
+                53,
+                tuple(
+                    Arc(start, end, shared=(start * 7 + end) % 3 + 1, marked=marked)
+                    for start, end, marked in (
+                        (0, 2, False),
+                        (1, 5, False),
+                        (2, 9, False),
+                        (3, 4, False),
+                        (5, 14, False),
+                        (6, 8, False),
+                        (9, 30, False),
+                        (10, 12, False),
+                        (14, 21, True),
+                        (21, 24, True),
+                        (24, 31, True),
+                        (31, 33, True),
+                        (33, 36, True),
+                        (36, 40, True),
+                        (15, 44, False),
+                        (18, 26, False),
+                        (27, 29, False),
+                        (41, 47, False),
+                        (44, 46, False),
+                    )
+                ),
+                (
+                    (0, "1950s"),
+                    (5, "1960s"),
+                    (14, "1970s"),
+                    (21, "2000s"),
+                    (30, "2010s"),
+                    (40, "2020s"),
                 ),
             ),
         ),

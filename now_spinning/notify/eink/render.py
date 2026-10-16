@@ -7,6 +7,7 @@ from ...config import EinkConfig
 from .card import draw_card
 from .clock import draw_clock
 from .collection import draw_collection
+from .connections import draw_connections
 from .decades import draw_decades
 from .distance import draw_distance
 from .listening import draw_listening
@@ -18,6 +19,7 @@ from .screen import (
     CardScreen,
     ClockScreen,
     CollectionScreen,
+    ConnectionsScreen,
     DecadesScreen,
     DistanceScreen,
     Drawable,
@@ -82,6 +84,8 @@ class FrameRenderer:
                 draw_clock(self._typesetter, image, draw, screen, grayscale=gray)
             case MostPlayedScreen():
                 draw_most_played(self._typesetter, image, draw, screen, grayscale=gray)
+            case ConnectionsScreen():
+                draw_connections(self._typesetter, image, draw, screen, grayscale=gray)
             case CollectionScreen():
                 draw_collection(self._typesetter, image, draw, screen, grayscale=gray)
             case DecadesScreen():
