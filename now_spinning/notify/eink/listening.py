@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
+from .cells import LESS, MORE, SHADES, draw_beside, draw_cell, level_of
 from .dither import ordered
 from .idle import WEEKS
 from .screen import ListeningScreen
@@ -151,7 +152,7 @@ def _draw_day_labels(
 ) -> None:
     for n, day_label in enumerate(_DAY_LABELS):
         row_middle = cells_y + 2 * n * grid.pitch + grid.cell / 2
-        _draw_beside(
+        draw_beside(
             typesetter, draw, typesetter.margin, row_middle, day_label, label_font
         )
 
@@ -170,9 +171,9 @@ def _cells_image(
         day = listening_screen.first_day + timedelta(days=offset)
         column = _COLUMNS - 1 - (last_monday - _monday(day)).days // 7
         x, row_y = column * grid.pitch, day.weekday() * grid.pitch
-        _draw_cell(cells_draw, x, row_y, grid.cell, shade(minutes))
+        draw_cell(cells_draw, x, row_y, grid.cell, shade(minutes))
     for level in range(len(SHADES)):
-        _draw_cell(
+        draw_cell(
             cells_draw, legend_x + level * grid.pitch, grid.legend_y, grid.cell, level
         )
     return cells_image
@@ -183,7 +184,7 @@ def _legend_x(
 ) -> int:
     """Where the legend's first cell is on the cells' sheet, leaving room for
     the label after the last."""
-    more_w = draw.textlength(_MORE, font=label_font)
+    more_w = draw.textlength(MORE, font=label_font)
     return int(grid.w - more_w) - typesetter.sp(1) - len(SHADES) * grid.pitch
 
 
@@ -197,11 +198,11 @@ def _draw_legend_labels(
 ) -> None:
     legend_middle = cells_y + grid.legend_y + grid.cell / 2
     less_x = (
-        grid.x + legend_x - typesetter.sp(1) - draw.textlength(_LESS, font=label_font)
+        grid.x + legend_x - typesetter.sp(1) - draw.textlength(LESS, font=label_font)
     )
-    more_x = grid.x + grid.w - draw.textlength(_MORE, font=label_font)
-    _draw_beside(typesetter, draw, less_x, legend_middle, _LESS, label_font)
-    _draw_beside(typesetter, draw, more_x, legend_middle, _MORE, label_font)
+    more_x = grid.x + grid.w - draw.textlength(MORE, font=label_font)
+    draw_beside(typesetter, draw, less_x, legend_middle, LESS, label_font)
+    draw_beside(typesetter, draw, more_x, legend_middle, MORE, label_font)
 
 
 _COLUMNS = WEEKS + 1
@@ -216,42 +217,15 @@ _DAY_LABELS = ("MON", "WED", "FRI", "SUN")
 other screens' small labels are, so their ink is the cap height alone and centres on
 a cell."""
 
-_LESS = "LESS"
-_MORE = "MORE"
-
 
 def shade(minutes: int) -> int:
     """0 for a day with nothing played, and up to ``len(SHADES) - 1`` past the
     longest bound."""
-    return sum(1 for bound in SHADE_MINUTES if minutes >= bound)
+    return level_of(minutes, SHADE_MINUTES)
 
 
 SHADE_MINUTES = (1, 45, 90, 180)
 """A side runs about 20 minutes, so the bounds are a side or two, a record, and two."""
-
-SHADES = (255, 212, 170, 85, 0)
-"""The gray each shade is drawn in before dithering. 212 is between the panel's levels,
-so it is made of white and light gray."""
-
-
-def _draw_beside(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    x: float,
-    middle: float,
-    text: str,
-    font: FreeTypeFont,
-) -> None:
-    """``text``'s capitals centred on ``middle``, level with a cell."""
-    draw.text((x, middle - typesetter.band_center(font, "H")), text, font=font, fill=0)
-
-
-def _draw_cell(draw: ImageDraw, x: int, y: int, size: int, level: int) -> None:
-    box = (x, y, x + size - 1, y + size - 1)
-    if level == 0:
-        draw.rectangle(box, outline=SHADES[2], width=1)
-        return
-    draw.rectangle(box, fill=SHADES[level])
 
 
 def _monday(day: date) -> date:

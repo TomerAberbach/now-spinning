@@ -229,6 +229,25 @@ def _draw_tagged(
 TAG_TRACKING = 4
 
 
+def draw_headings(
+    typesetter: Typesetter,
+    draw: ImageDraw,
+    heading: str,
+    subheading: str | None,
+) -> int:
+    """An idle screen's heading and subheading, centered from the top.
+    Answers where they end."""
+    texts = [(heading, typesetter.font(SERIF_DISPLAY, HEADING_SIZE))]
+    if subheading is not None:
+        texts.append((subheading, typesetter.font(SERIF_TEXT, TEXT_SIZE)))
+    y = typesetter.sp(4)
+    for text, font in texts:
+        lines = typesetter.wrap(draw, text, font, typesetter.inner_w)
+        draw_centered(typesetter, draw, lines, font, typesetter.width // 2, y)
+        y += typesetter.block_h(lines, font) + typesetter.sp(1)
+    return y
+
+
 def draw_centered(
     typesetter: Typesetter,
     draw: ImageDraw,

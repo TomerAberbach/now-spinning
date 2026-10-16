@@ -101,6 +101,14 @@ class DecadesScreen:
     the last."""
 
 
+@dataclass(frozen=True)
+class CollectionScreen:
+    heading: str
+    subheading: str | None
+    plays: tuple[int, ...]
+    """One a release in the collection, the most played first."""
+
+
 class Stage(StrEnum):
     """A step in making a record that happens somewhere, in the order a record
     goes through them."""
@@ -185,6 +193,7 @@ Drawable = (
     | ListeningScreen
     | DistanceScreen
     | DecadesScreen
+    | CollectionScreen
     | OriginsScreen
 )
 Screen = Drawable | HeldScreen | IdleScreen
@@ -247,7 +256,12 @@ def is_end_of_record(screen: Screen | None) -> bool:
 
 def is_idle(screen: Screen | None) -> bool:
     return isinstance(
-        screen, ListeningScreen | DistanceScreen | DecadesScreen | OriginsScreen
+        screen,
+        ListeningScreen
+        | DistanceScreen
+        | DecadesScreen
+        | CollectionScreen
+        | OriginsScreen,
     )
 
 

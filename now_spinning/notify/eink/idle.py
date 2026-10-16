@@ -28,6 +28,7 @@ from .cities import city_as_far
 from .groove import groove_traced
 from .screen import (
     BlankScreen,
+    CollectionScreen,
     DecadeBar,
     DecadesScreen,
     DistanceScreen,
@@ -45,6 +46,7 @@ class IdleSlot(StrEnum):
     LISTENING = "listening"
     DISTANCE = "distance"
     DECADES = "decades"
+    COLLECTION = "collection"
     ORIGINS = "origins"
 
 
@@ -52,6 +54,7 @@ ROTATION = (
     IdleSlot.LISTENING,
     IdleSlot.DISTANCE,
     IdleSlot.DECADES,
+    IdleSlot.COLLECTION,
     IdleSlot.ORIGINS,
 )
 
@@ -67,6 +70,8 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
             slot = IdleSlot.DISTANCE
         case DecadesScreen():
             slot = IdleSlot.DECADES
+        case CollectionScreen():
+            slot = IdleSlot.COLLECTION
         case OriginsScreen():
             slot = IdleSlot.ORIGINS
         case _:
@@ -156,6 +161,10 @@ class IdleScreens:
             case IdleSlot.DECADES:
                 return await to_thread(
                     decades_screen, history, releases, now, self._zone
+                )
+            case IdleSlot.COLLECTION:
+                return await to_thread(
+                    collection_screen, history, releases, now, self._zone
                 )
             case IdleSlot.ORIGINS:
                 return await self._origins(history, releases)
@@ -288,6 +297,54 @@ def decades_screen(
             for decade in range(min(by_decade), max(by_decade) + 1, 10)
         ),
     )
+
+
+def collection_screen(
+    history: History, releases: Sequence[Release], now: datetime, zone: tzinfo | None
+) -> CollectionScreen | None:
+    """How often each release in the collection was played over the
+    listening screen's year, the most played first, so the grid reads as how
+    much of the collection is played. None for an empty collection or
+    history."""
+    window = _year_window(history, now, zone)
+    if window is None or not releases:
+        return None
+    counted = [
+        (release, _plays_since(history, release.discogs_id, window.first_day, zone))
+        for release in releases
+    ]
+    plays = tuple(sorted((count for _, count in counted), reverse=True))
+    played = sum(1 for count in plays if count)
+    return CollectionScreen(
+        heading=(
+            f"{played} of {_counted(len(plays), 'record')} played {window.text}"
+            if played
+            else f"None of {_counted(len(plays), 'record')} played {window.text}"
+        ),
+        subheading=_most_played_text(counted),
+        plays=plays,
+    )
+
+
+def _plays_since(
+    history: History, release_id: int, first_day: date, zone: tzinfo | None
+) -> int:
+    release_plays = history.plays.get(release_id)
+    if release_plays is None:
+        return 0
+    return sum(1 for at in release_plays.at if at.astimezone(zone).date() >= first_day)
+
+
+def _most_played_text(counted: list[tuple[Release, int]]) -> str | None:
+    """The record played most, or how many share the most. None where none
+    was played more than once."""
+    most = max(count for _, count in counted)
+    if most < 2:
+        return None
+    top = [release for release, count in counted if count == most]
+    if len(top) > 1:
+        return f"{len(top)} records were played most, {most} times each."
+    return f"{top[0].title} was played most, {most} times."
 
 
 def _local_day(listen: ListenLine, zone: tzinfo | None) -> date:

@@ -32,6 +32,7 @@ from .schedule import (
 from .screen import (
     BlankScreen,
     CardScreen,
+    CollectionScreen,
     DecadesScreen,
     DistanceScreen,
     Drawable,
@@ -411,5 +412,7 @@ def _screen_name(screen: Drawable) -> str:
             return "distance"
         case DecadesScreen():
             return "decades"
+        case CollectionScreen():
+            return "collection"
         case OriginsScreen():
             return "origins"

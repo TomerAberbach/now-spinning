@@ -26,6 +26,7 @@ from now_spinning.notify.eink.idle import (
     ROTATION,
     IdleScreens,
     IdleSlot,
+    collection_screen,
     decades_screen,
     distance_screen,
     listening_screen,
@@ -36,6 +37,7 @@ from now_spinning.notify.eink.idle import (
 )
 from now_spinning.notify.eink.screen import (
     CardScreen,
+    CollectionScreen,
     DecadeBar,
     DecadesScreen,
     DistanceScreen,
@@ -54,6 +56,7 @@ from tests import fakes
 RECORD_LINE = RecordLine(artist="Talk Talk", title="Spirit of Eden")
 LISTENING_SCREEN = ListeningScreen("1 hour", None, date(2026, 1, 1), (60,))
 DISTANCE_SCREEN = DistanceScreen("1 mile of groove since January 1", None)
+COLLECTION_SCREEN = CollectionScreen("1 of 1 record played since January 1", None, (1,))
 DECADES_SCREEN = DecadesScreen(
     "All the 1950s since January 1", None, (DecadeBar("1950s", 60, "1 h"),)
 )
@@ -70,7 +73,8 @@ ORIGINS_SCREEN = OriginsScreen(
     [
         (LISTENING_SCREEN, (*ROTATION[1:], IdleSlot.LISTENING)),
         (DISTANCE_SCREEN, (*ROTATION[2:], *ROTATION[:2])),
-        (DECADES_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:3])),
+        (DECADES_SCREEN, (*ROTATION[3:], *ROTATION[:3])),
+        (COLLECTION_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:4])),
         (ORIGINS_SCREEN, ROTATION),
         (StatusScreen(StatusKind.END_OF_SIDE), ROTATION),
         (
@@ -83,6 +87,7 @@ ORIGINS_SCREEN = OriginsScreen(
         "listening",
         "distance",
         "decades",
+        "collection",
         "origins",
         "end of side",
         "end of record",
@@ -338,6 +343,60 @@ def test_nothing_from_a_dated_record_has_no_decades_screen() -> None:
     assert decades_screen(History(), DATED_RELEASES, NOW, UTC) is None
 
 
+def test_the_collection_is_each_record_by_its_plays_the_most_played_first() -> None:
+    history = History(
+        began_at=datetime(2026, 10, 1, tzinfo=UTC),
+        plays={
+            1: ReleasePlays(at=(YESTERDAY,)),
+            2: ReleasePlays(at=(YESTERDAY - timedelta(days=2), YESTERDAY)),
+        },
+    )
+
+    screen = collection_screen(history, ADDED, NOW, UTC)
+
+    assert screen == CollectionScreen(
+        heading="2 of 3 records played since October 1",
+        subheading="Record 2 was played most, 2 times.",
+        plays=(2, 1, 0),
+    )
+
+
+def test_a_play_before_the_year_is_not_counted() -> None:
+    history = History(
+        began_at=datetime(2024, 1, 1, tzinfo=UTC),
+        plays={2: ReleasePlays(at=(datetime(2024, 6, 1, tzinfo=UTC),))},
+    )
+
+    screen = collection_screen(history, ADDED, NOW, UTC)
+
+    assert screen is not None
+    assert screen.heading == "None of 3 records played in the past year"
+    assert screen.subheading is None
+    assert screen.plays == (0, 0, 0)
+
+
+def test_records_played_most_alike_are_counted_rather_than_named() -> None:
+    history = History(
+        began_at=datetime(2026, 10, 1, tzinfo=UTC),
+        plays={
+            1: ReleasePlays(at=(YESTERDAY, YESTERDAY)),
+            2: ReleasePlays(at=(YESTERDAY, YESTERDAY)),
+        },
+    )
+
+    screen = collection_screen(history, ADDED, NOW, UTC)
+
+    assert screen is not None
+    assert screen.subheading == "2 records were played most, 2 times each."
+
+
+def test_an_empty_collection_has_no_collection_screen() -> None:
+    history = History(began_at=YESTERDAY)
+
+    assert collection_screen(history, [], NOW, UTC) is None
+    assert collection_screen(History(), ADDED, NOW, UTC) is None
+
+
 def _decades_screen(*listens: ListenLine) -> DecadesScreen:
     history = History(began_at=datetime(2026, 10, 1, tzinfo=UTC), listens=listens)
     screen = decades_screen(history, DATED_RELEASES, NOW, UTC)
@@ -450,13 +509,13 @@ async def test_the_origins_come_from_the_places_known_and_the_rest_are_looked_up
         zone=UTC,
     )
 
-    first = await idle_screens.next_screen(DISTANCE_SCREEN)
+    first = await idle_screens.next_screen(COLLECTION_SCREEN)
     later = first
     try:
         async with asyncio.timeout(2):
             while later == first:
                 await asyncio.sleep(0.01)
-                later = await idle_screens.next_screen(DISTANCE_SCREEN)
+                later = await idle_screens.next_screen(COLLECTION_SCREEN)
     finally:
         await idle_screens.aclose()
 
@@ -474,3 +533,6 @@ def _record(discogs_id: int, *companies: Company) -> Release:
         tracks=(Track(position="A1", title="One"),),
         companies=companies,
     )
+
+
+ADDED = [_record(1), _record(3), _record(2)]

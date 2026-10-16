@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from .dither import ordered
 from .screen import DecadesScreen
-from .status import HEADING_SIZE, TEXT_SIZE, draw_centered
-from .typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from .status import draw_headings
+from .typeset import SERIF_TEXT, Typesetter
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -27,7 +27,9 @@ def draw_decades(
     """The heading and the subheading above, and the bars filling what they
     leave, each with its amount above it and its decade below."""
     label_font = typesetter.font(SERIF_TEXT, LABEL_SIZE)
-    y = _draw_texts(typesetter, draw, decades_screen)
+    y = draw_headings(
+        typesetter, draw, decades_screen.heading, decades_screen.subheading
+    )
     label_h = typesetter.line_height(label_font)
     top = y + typesetter.sp(4) + label_h + typesetter.sp(1)
     baseline = typesetter.height - typesetter.sp(4) - label_h - typesetter.sp(1)
@@ -43,25 +45,6 @@ def draw_decades(
     for bar, (middle, bar_top) in zip(decades_screen.bars, bars, strict=True):
         _draw_label(draw, bar.amount, label_font, middle, bar_top - gap - label_h)
         _draw_label(draw, bar.decade, label_font, middle, baseline + gap)
-
-
-def _draw_texts(
-    typesetter: Typesetter, draw: ImageDraw, decades_screen: DecadesScreen
-) -> int:
-    """The heading and the subheading, centered from the top. Answers where
-    they end."""
-    heading_font = typesetter.font(SERIF_DISPLAY, HEADING_SIZE)
-    texts = [(decades_screen.heading, heading_font)]
-    if decades_screen.subheading is not None:
-        texts.append(
-            (decades_screen.subheading, typesetter.font(SERIF_TEXT, TEXT_SIZE))
-        )
-    y = typesetter.sp(4)
-    for text, font in texts:
-        lines = typesetter.wrap(draw, text, font, typesetter.inner_w)
-        draw_centered(typesetter, draw, lines, font, typesetter.width // 2, y)
-        y += typesetter.block_h(lines, font) + typesetter.sp(1)
-    return y
 
 
 LABEL_SIZE = 0.036

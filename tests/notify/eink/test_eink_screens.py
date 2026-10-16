@@ -19,6 +19,7 @@ from now_spinning.notify.eink.idle import listening_screen
 from now_spinning.notify.eink.render import FrameRenderer
 from now_spinning.notify.eink.screen import (
     BlankScreen,
+    CollectionScreen,
     DecadeBar,
     DecadesScreen,
     DistanceScreen,
@@ -480,6 +481,24 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
                 "All the 1970s since October 1",
                 "Music from 1975 was heard most, for 40 min.",
                 (DecadeBar("1970s", 40, "40 min"),),
+            ),
+        ),
+        (
+            "35__collection",
+            CollectionScreen(
+                "18 of 53 records played since August 9",
+                "Kind of Blue was played most, 6 times.",
+                (6, 5, 4, 4, 3, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1) + (0,) * 35,
+            ),
+        ),
+        (
+            "35a__collection__large",
+            CollectionScreen(
+                "212 of 480 records played in the past year",
+                "4 records were played most, 9 times each.",
+                tuple(
+                    sorted(((at * 7919) % 11 % 6 for at in range(480)), reverse=True)
+                ),
             ),
         ),
         (
