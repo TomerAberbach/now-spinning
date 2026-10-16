@@ -33,6 +33,7 @@ from now_spinning.notify.eink.screen import (
     Origin,
     OriginsScreen,
     Stage,
+    TraceScreen,
     last_played_after,
     screen_for,
 )
@@ -487,6 +488,20 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
             ),
         ),
         (
+            "38__trace",
+            TraceScreen(
+                "Moanin'",
+                "Art Blakey & The Jazz Messengers. A line a track, rising with its "
+                "level.",
+                tuple(
+                    _track_levels(seconds, seed)
+                    for seed, seconds in enumerate(
+                        (575, 420, 380, 300, 560, 410, 330, 450)
+                    )
+                ),
+            ),
+        ),
+        (
             "36__clock",
             ClockScreen(
                 "Records go on mostly in the evening",
@@ -670,3 +685,20 @@ def _listening(
     screen = listening_screen(history, _AT, UTC)
     assert screen is not None
     return screen
+
+
+def _track_levels(seconds: int, seed: int) -> tuple[float, ...]:
+    """A track's level wandering about its middle, smoothed over a few
+    seconds, the same on every run."""
+    rng = Random(seed)
+    level, levels = 0.7, list[float]()
+    for _ in range(seconds):
+        level = min(1.0, max(0.35, level + rng.uniform(-0.06, 0.06)))
+        levels.append(level)
+    return tuple(
+        round(
+            sum(levels[max(0, at - 3) : at + 4]) / len(levels[max(0, at - 3) : at + 4]),
+            3,
+        )
+        for at in range(seconds)
+    )

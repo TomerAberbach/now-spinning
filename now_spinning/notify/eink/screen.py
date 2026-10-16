@@ -102,6 +102,15 @@ class DecadesScreen:
 
 
 @dataclass(frozen=True)
+class TraceScreen:
+    heading: str
+    subheading: str | None
+    lines: tuple[tuple[float, ...], ...]
+    """A track each, in the order played: its level a second at a time, from 0
+    at the record's quietest to 1 at its loudest."""
+
+
+@dataclass(frozen=True)
 class ClockScreen:
     heading: str
     subheading: str | None
@@ -217,6 +226,7 @@ Drawable = (
     | BlankScreen
     | ListeningScreen
     | DistanceScreen
+    | TraceScreen
     | ClockScreen
     | DecadesScreen
     | CollectionScreen
@@ -286,6 +296,7 @@ def is_idle(screen: Screen | None) -> bool:
         screen,
         ListeningScreen
         | DistanceScreen
+        | TraceScreen
         | ClockScreen
         | DecadesScreen
         | CollectionScreen

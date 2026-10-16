@@ -25,8 +25,10 @@ from .screen import (
     MostPlayedScreen,
     OriginsScreen,
     StatusScreen,
+    TraceScreen,
 )
 from .status import draw_status
+from .trace import draw_trace
 from .typeset import Typesetter
 
 if TYPE_CHECKING:
@@ -74,6 +76,8 @@ class FrameRenderer:
                 draw_listening(self._typesetter, image, draw, screen, grayscale=gray)
             case DistanceScreen():
                 draw_distance(self._typesetter, image, draw, screen)
+            case TraceScreen():
+                draw_trace(self._typesetter, image, draw, screen, grayscale=gray)
             case ClockScreen():
                 draw_clock(self._typesetter, image, draw, screen, grayscale=gray)
             case MostPlayedScreen():

@@ -8,6 +8,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
+from pathlib import Path
 from typing import NamedTuple
 
 from ...clock import utc_now
@@ -22,6 +23,7 @@ from ...collection.release import (
 )
 from ...history import History, HistoryReader
 from ...history.lines import ListenLine, PlaybackLine
+from ...journal.reader import Span, read, trace
 from ...thread import to_thread
 from ...units import Units
 from .cities import city_as_far
@@ -40,6 +42,7 @@ from .screen import (
     Origin,
     OriginsScreen,
     Stage,
+    TraceScreen,
     is_end_of_record,
     is_idle,
 )
@@ -48,6 +51,7 @@ from .screen import (
 class IdleSlot(StrEnum):
     LISTENING = "listening"
     DISTANCE = "distance"
+    TRACE = "trace"
     CLOCK = "clock"
     DECADES = "decades"
     COLLECTION = "collection"
@@ -58,6 +62,7 @@ class IdleSlot(StrEnum):
 ROTATION = (
     IdleSlot.LISTENING,
     IdleSlot.DISTANCE,
+    IdleSlot.TRACE,
     IdleSlot.CLOCK,
     IdleSlot.DECADES,
     IdleSlot.COLLECTION,
@@ -75,6 +80,8 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
             slot = IdleSlot.LISTENING
         case DistanceScreen():
             slot = IdleSlot.DISTANCE
+        case TraceScreen():
+            slot = IdleSlot.TRACE
         case ClockScreen():
             slot = IdleSlot.CLOCK
         case DecadesScreen():
@@ -105,18 +112,22 @@ class IdleScreens:
         locator: PlaceLocator | None = None,
         home: Place | None = None,
         units: Units = Units.IMPERIAL,
+        journal_dir: Path | None = None,
         wall_clock: Callable[[], datetime] = utc_now,
         zone: tzinfo | None = None,
     ):
         """``collection`` gives each side its size and speed and each record
         the companies that made it, ``locator`` places the companies, and
         ``home`` is what the distance is compared with and is marked on the
-        map of where a record was made. ``units`` writes the distance."""
+        map of where a record was made. ``units`` writes the distance.
+        ``journal_dir`` holds the journals whose level trace the last record's
+        tracks are drawn from."""
         self._history_reader = history_reader
         self._collection = collection
         self._locator = locator
         self._home = home
         self._units = units
+        self._journal_dir = journal_dir
         self._lookups: asyncio.Task[object] | None = None
         self._wall_clock = wall_clock
         self._zone = zone
@@ -169,6 +180,10 @@ class IdleScreens:
                     self._zone,
                     units=self._units,
                 )
+            case IdleSlot.TRACE:
+                if self._journal_dir is None:
+                    return None
+                return await to_thread(trace_screen, self._journal_dir)
             case IdleSlot.CLOCK:
                 return await to_thread(clock_screen, history, now, self._zone)
             case IdleSlot.DECADES:
@@ -314,6 +329,122 @@ def decades_screen(
             for decade in range(min(by_decade), max(by_decade) + 1, 10)
         ),
     )
+
+
+def trace_screen(journal_dir: Path) -> TraceScreen | None:
+    """The tracks of the newest journal that holds a record's playing, each
+    as its level a second at a time. None where none of the last few
+    journals holds enough of them."""
+    journals = sorted(journal_dir.glob("*.jsonl"), reverse=True)
+    for path in journals[:_JOURNALS_SEARCHED]:
+        if (screen := _traced(path)) is not None:
+            return screen
+    return None
+
+
+_JOURNALS_SEARCHED = 10
+"""Back past the journals of the idle stretches and the restarts since the last
+record."""
+
+MIN_TRACKS = 3
+
+MIN_TRACK_S = 30.0
+"""Shorter stretches of music are a needle settling or a run-out's click."""
+
+
+def _traced(path: Path) -> TraceScreen | None:
+    """A track is a stretch the turntable held as playing, from a resume to
+    the silence after it, so two tracks run together read as one."""
+    spans: list[Span] = []
+    stretches: list[tuple[float, float]] = []
+    playing_since: float | None = None
+    named: tuple[str, str] | None = None
+    try:
+        for raw in read(path):
+            match raw.get("kind"):
+                case "levels":
+                    spans.append(
+                        Span.ending_at(
+                            float(raw["t"]), int(raw["block_ms"]), tuple(raw["dbfs"])
+                        )
+                    )
+                case "turntable.transitioned" if raw.get("to_state") == "playing":
+                    playing_since = float(raw["t"])
+                case "turntable.transitioned" if playing_since is not None:
+                    stretches.append((playing_since, float(raw["t"])))
+                    playing_since = None
+                case "collection.release" if named is None:
+                    named = (str(raw["title"]), str(raw["artist"]))
+                case _:
+                    pass
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    tracks = [(start, end) for start, end in stretches if end - start >= MIN_TRACK_S]
+    if named is None or len(tracks) < MIN_TRACKS:
+        return None
+    block_ms, levels = trace(spans)
+    per_second = max(1, round(1000 / block_ms))
+    lines = [
+        _seconds(
+            levels[round(start * per_second) : round(end * per_second)], per_second
+        )
+        for start, end in tracks
+    ]
+    lines = [line for line in lines if line]
+    if len(lines) < MIN_TRACKS:
+        return None
+    title, artist = named
+    return TraceScreen(
+        heading=title,
+        subheading=f"{artist}. A line a track, rising with its level."
+        if artist
+        else None,
+        lines=_scaled(lines),
+    )
+
+
+def _seconds(levels: list[float], per_second: int) -> list[float]:
+    """The level of each second, the mean of the seconds around it, so the
+    line follows the music's rise and fall rather than each beat."""
+    seconds = [
+        sum(levels[at : at + per_second]) / per_second
+        for at in range(0, len(levels) - per_second + 1, per_second)
+    ]
+    reach = _SMOOTHING_S // 2
+    return [
+        sum(seconds[max(0, at - reach) : at + reach + 1])
+        / len(seconds[max(0, at - reach) : at + reach + 1])
+        for at in range(len(seconds))
+    ]
+
+
+_SMOOTHING_S = 7
+
+
+def _scaled(lines: list[list[float]]) -> tuple[tuple[float, ...], ...]:
+    """From 0 at the quietest twentieth of the record's seconds to 1 at its
+    loudest, so a quiet record rises as far as a loud one, each line without
+    the quiet at either end of it. The turntable holds a track as playing a
+    few seconds into the silence after it, and a line that fell to nothing
+    there would end in a cliff."""
+    ordered_levels = sorted(level for line in lines for level in line)
+    low = ordered_levels[len(ordered_levels) // 20]
+    high = ordered_levels[-1]
+    span = max(high - low, 1.0)
+    scaled = [
+        [round(min(1.0, max(0.0, (level - low) / span)), 3) for level in line]
+        for line in lines
+    ]
+    return tuple(tuple(_without_quiet_ends(line)) for line in scaled)
+
+
+def _without_quiet_ends(line: list[float]) -> list[float]:
+    loud = [at for at, level in enumerate(line) if level >= QUIET]
+    return line[loud[0] : loud[-1] + 1] if loud else line
+
+
+QUIET = 0.15
+"""Of the record's range, below which a second at a line's end is silence."""
 
 
 def clock_screen(

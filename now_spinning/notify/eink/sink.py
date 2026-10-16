@@ -45,6 +45,7 @@ from .screen import (
     OriginsScreen,
     Screen,
     StatusScreen,
+    TraceScreen,
     is_idle,
     last_played_after,
     screen_for,
@@ -412,6 +413,8 @@ def _screen_name(screen: Drawable) -> str:
             return "listening"
         case DistanceScreen():
             return "distance"
+        case TraceScreen():
+            return "trace"
         case ClockScreen():
             return "clock"
         case DecadesScreen():

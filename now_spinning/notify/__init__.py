@@ -78,6 +78,11 @@ def build_panel(
         locator=locator,
         home=_home(config),
         units=config.units,
+        journal_dir=(
+            config.journal.dir
+            if config.journal.enabled and config.journal.levels
+            else None
+        ),
     )
     return EinkSink(config.eink, idle_screens=idle_screens)
 

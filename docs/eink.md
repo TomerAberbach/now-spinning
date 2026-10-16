@@ -102,6 +102,18 @@ record whose size Discogs leaves out is taken for a 12". An hour of an LP is
 from [GeoNames](https://www.geonames.org) under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+- **Trace**: the last record's tracks as lines stacked down the panel, each
+  rising with its level and hiding the lines above it, after Harold D. Craft
+  Jr.'s plot of the pulsar CP 1919 that became the cover of Joy Division's
+  *Unknown Pleasures*. A track is a stretch the turntable held as playing, so
+  two tracks played without a gap read as one, and each is drawn from the
+  journal's level trace, a second at a time and smoothed over seven. The levels
+  are scaled to the record's own, so a quiet record rises as far as a loud one,
+  and the silence at either end of a track is left off. Each track spans the
+  width whatever its length, so the lines stack as a block. It needs
+  `[journal] enabled` with its level trace, and is skipped where none of the
+  last ten journals holds three tracks of a record.
+
 - **Clock**: a clock face whose hours are shaded by the minutes listened in them
   over the listening screen's year, the morning hours on the inner ring and the
   afternoon and evening hours on the outer. A listen that runs past the hour
@@ -274,13 +286,14 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - `now_spinning/notify/eink/sink.py`: the event sink, its worker task and the
   turn that picks the next screen or the due timer.
 - `now_spinning/notify/eink/screen.py`: the screen types and which event selects
-  which. `card.py`, `status.py`, `listening.py`, `distance.py`, `clock.py`,
-  `decades.py`, `collection.py`, `most_played.py` and `origins.py` draw them,
-  `cells.py` holds the cells the grids share, and `dither.py` makes the grays
-  the panel lacks. `render.py` turns a screen into a frame and its strip.
+  which. `card.py`, `status.py`, `listening.py`, `distance.py`, `trace.py`,
+  `clock.py`, `decades.py`, `collection.py`, `most_played.py` and `origins.py`
+  draw them, `cells.py` holds the cells the grids share, and `dither.py` makes
+  the grays the panel lacks. `render.py` turns a screen into a frame and its
+  strip.
 - `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, the listening
-  tally, the distance, clock, decades, collection and most played screens' text
-  and the night.
+  tally, the distance, trace, clock, decades, collection and most played
+  screens' text and the night.
 - `now_spinning/notify/eink/groove.py`: the groove traced, worked back from each
   playback. `cities.py` names a city as far, from `cities.json`, which
   `scripts/cities.py` copies from GeoNames.

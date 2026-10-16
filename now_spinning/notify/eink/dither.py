@@ -29,6 +29,18 @@ def ordered(image: Image, *, grayscale: bool) -> Image:
     return Image.fromarray(out.astype(np.uint8), mode="L")
 
 
+def nearest(image: Image, *, grayscale: bool) -> Image:
+    """``image`` in the levels the frame holds, each pixel the nearest. A
+    line's soft edge stays a line, where a pattern would scatter it into
+    stray dots."""
+    from PIL import Image
+
+    levels = np.array(_levels(grayscale), dtype=np.float64)
+    pixels = np.asarray(image.convert("L"), dtype=np.float64)
+    out = levels[np.abs(pixels[..., None] - levels).argmin(axis=-1)]
+    return Image.fromarray(out.astype(np.uint8), mode="L")
+
+
 _BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
 
 

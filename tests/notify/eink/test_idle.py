@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -23,6 +24,7 @@ from now_spinning.history.lines import (
     write_playback,
 )
 from now_spinning.notify.eink.idle import (
+    QUIET,
     ROTATION,
     IdleScreens,
     IdleSlot,
@@ -36,6 +38,7 @@ from now_spinning.notify.eink.idle import (
     origins_screen,
     recently_played,
     slots_after,
+    trace_screen,
 )
 from now_spinning.notify.eink.screen import (
     CardScreen,
@@ -54,6 +57,7 @@ from now_spinning.notify.eink.screen import (
     Stage,
     StatusKind,
     StatusScreen,
+    TraceScreen,
 )
 from now_spinning.units import Units
 from tests import fakes
@@ -61,6 +65,7 @@ from tests import fakes
 RECORD_LINE = RecordLine(artist="Talk Talk", title="Spirit of Eden")
 LISTENING_SCREEN = ListeningScreen("1 hour", None, date(2026, 1, 1), (60,))
 DISTANCE_SCREEN = DistanceScreen("1 mile of groove since January 1", None)
+TRACE_SCREEN = TraceScreen("Moanin'", None, ((0.0, 1.0),) * 3)
 CLOCK_SCREEN = ClockScreen(
     "Mostly at night since January 1", None, (60,) + (0,) * 23, 30
 )
@@ -84,10 +89,11 @@ ORIGINS_SCREEN = OriginsScreen(
     [
         (LISTENING_SCREEN, (*ROTATION[1:], IdleSlot.LISTENING)),
         (DISTANCE_SCREEN, (*ROTATION[2:], *ROTATION[:2])),
-        (CLOCK_SCREEN, (*ROTATION[3:], *ROTATION[:3])),
-        (DECADES_SCREEN, (*ROTATION[4:], *ROTATION[:4])),
-        (COLLECTION_SCREEN, (*ROTATION[5:], *ROTATION[:5])),
-        (MOST_PLAYED_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:6])),
+        (TRACE_SCREEN, (*ROTATION[3:], *ROTATION[:3])),
+        (CLOCK_SCREEN, (*ROTATION[4:], *ROTATION[:4])),
+        (DECADES_SCREEN, (*ROTATION[5:], *ROTATION[:5])),
+        (COLLECTION_SCREEN, (*ROTATION[6:], *ROTATION[:6])),
+        (MOST_PLAYED_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:7])),
         (ORIGINS_SCREEN, ROTATION),
         (StatusScreen(StatusKind.END_OF_SIDE), ROTATION),
         (
@@ -99,6 +105,7 @@ ORIGINS_SCREEN = OriginsScreen(
     ids=[
         "listening",
         "distance",
+        "trace",
         "clock",
         "decades",
         "collection",
@@ -356,6 +363,115 @@ def test_nothing_from_a_dated_record_has_no_decades_screen() -> None:
 
     assert decades_screen(history, DATED_RELEASES, NOW, UTC) is None
     assert decades_screen(History(), DATED_RELEASES, NOW, UTC) is None
+
+
+def test_the_trace_is_each_track_of_the_last_record_a_second_at_a_time(
+    tmp_path: Path,
+) -> None:
+    _write_journal(tmp_path / "20261013-200000-art-blakey-moanin.jsonl", [60, 45, 90])
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert screen.heading == "Moanin'"
+    assert screen.subheading == "Art Blakey. A line a track, rising with its level."
+    assert len(screen.lines) == 3
+    assert max(level for line in screen.lines for level in line) == 1.0
+
+
+def test_the_newest_journal_holding_a_record_is_traced(tmp_path: Path) -> None:
+    _write_journal(tmp_path / "20261013-200000-older.jsonl", [60] * 3, title="Old")
+    _write_journal(tmp_path / "20261014-200000-newer.jsonl", [40] * 3, title="New")
+    _write_journal(tmp_path / "20261015-200000.jsonl", [40, 40], release=False)
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert screen.heading == "New"
+
+
+def test_the_quiet_at_either_end_of_a_track_is_left_off_its_line(
+    tmp_path: Path,
+) -> None:
+    _write_journal(tmp_path / "20261013-200000.jsonl", [70] * 3, quiet_ends_s=10)
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    for line in screen.lines:
+        assert len(line) < 70
+        assert line[0] >= QUIET and line[-1] >= QUIET
+
+
+def test_a_journal_of_too_few_tracks_has_no_trace(tmp_path: Path) -> None:
+    _write_journal(tmp_path / "20261013-200000.jsonl", [60, 20, 60])
+
+    assert trace_screen(tmp_path) is None
+
+
+def _write_journal(
+    path: Path,
+    tracks_s: list[int],
+    *,
+    release: bool = True,
+    title: str = "Moanin'",
+    quiet_ends_s: int = 0,
+) -> None:
+    """A record's journal as the process writes one: a levels entry a second
+    after each second of 100 ms blocks, and the turntable playing through each
+    track with 5 seconds of silence between, the first and last
+    ``quiet_ends_s`` of each track at the noise floor."""
+    entries: list[dict[str, object]] = []
+    if release:
+        entries.append(
+            {
+                "kind": "collection.release",
+                "t": 0.0,
+                "discogs_id": 1,
+                "artist": "Art Blakey",
+                "title": title,
+                "tracklist": [],
+            }
+        )
+    t = 10
+    for track_s in tracks_s:
+        entries.append(_transition(t, "silence", "playing"))
+        for second in range(track_s):
+            quiet = second < quiet_ends_s or second >= track_s - quiet_ends_s
+            level = -80.0 if quiet else -30.0 + (second % 10)
+            entries.append(
+                {
+                    "kind": "levels",
+                    "t": t + second + 1.0,
+                    "block_ms": 100,
+                    "dbfs": [level] * 10,
+                }
+            )
+        t += track_s
+        entries.append(_transition(t, "playing", "silence"))
+        for second in range(5):
+            entries.append(
+                {
+                    "kind": "levels",
+                    "t": t + second + 1.0,
+                    "block_ms": 100,
+                    "dbfs": [-80.0] * 10,
+                }
+            )
+        t += 5
+    path.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+
+
+def _transition(t: float, from_state: str, to_state: str) -> dict[str, object]:
+    return {
+        "kind": "turntable.transitioned",
+        "t": float(t),
+        "from_state": from_state,
+        "to_state": to_state,
+        "level_dbfs": -30.0,
+        "floor": -90.0,
+        "rule": "test",
+    }
 
 
 def test_the_clock_is_the_minutes_in_each_hour_a_listen_split_across_them() -> None:
