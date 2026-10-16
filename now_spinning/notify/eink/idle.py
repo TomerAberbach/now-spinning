@@ -35,6 +35,8 @@ from .screen import (
     DistanceScreen,
     Drawable,
     ListeningScreen,
+    MostPlayedRow,
+    MostPlayedScreen,
     Origin,
     OriginsScreen,
     Stage,
@@ -49,6 +51,7 @@ class IdleSlot(StrEnum):
     CLOCK = "clock"
     DECADES = "decades"
     COLLECTION = "collection"
+    MOST_PLAYED = "most_played"
     ORIGINS = "origins"
 
 
@@ -58,6 +61,7 @@ ROTATION = (
     IdleSlot.CLOCK,
     IdleSlot.DECADES,
     IdleSlot.COLLECTION,
+    IdleSlot.MOST_PLAYED,
     IdleSlot.ORIGINS,
 )
 
@@ -77,6 +81,8 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
             slot = IdleSlot.DECADES
         case CollectionScreen():
             slot = IdleSlot.COLLECTION
+        case MostPlayedScreen():
+            slot = IdleSlot.MOST_PLAYED
         case OriginsScreen():
             slot = IdleSlot.ORIGINS
         case _:
@@ -172,6 +178,10 @@ class IdleScreens:
             case IdleSlot.COLLECTION:
                 return await to_thread(
                     collection_screen, history, releases, now, self._zone
+                )
+            case IdleSlot.MOST_PLAYED:
+                return await to_thread(
+                    most_played_screen, history, releases, now, self._zone
                 )
             case IdleSlot.ORIGINS:
                 return await self._origins(history, releases)
@@ -433,6 +443,41 @@ def collection_screen(
         subheading=_most_played_text(counted),
         plays=plays,
     )
+
+
+def most_played_screen(
+    history: History, releases: Iterable[Release], now: datetime, zone: tzinfo | None
+) -> MostPlayedScreen | None:
+    """The records played most in the current month, ties to the one
+    played last. None before a record in the collection is played in it."""
+    today = now.astimezone(zone).date()
+    by_id = {release.discogs_id: release for release in releases}
+    counted: list[tuple[int, datetime, Release]] = []
+    for release_id, release_plays in history.plays.items():
+        release = by_id.get(release_id)
+        this_month = [
+            at
+            for at in release_plays.at
+            if (day := at.astimezone(zone).date()).year == today.year
+            and day.month == today.month
+        ]
+        if release is not None and this_month:
+            counted.append((len(this_month), max(this_month), release))
+    if not counted:
+        return None
+    counted.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+    plays = sum(count for count, _, _ in counted)
+    return MostPlayedScreen(
+        heading=f"Most played in {today:%B}",
+        subheading=(f"{_counted(len(counted), 'record')}, {_counted(plays, 'play')}"),
+        rows=tuple(
+            MostPlayedRow(title=release.title, artist=release.artist, plays=count)
+            for count, _, release in counted[:MOST_PLAYED_ROWS]
+        ),
+    )
+
+
+MOST_PLAYED_ROWS = 5
 
 
 def _plays_since(

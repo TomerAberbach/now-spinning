@@ -41,6 +41,7 @@ from .screen import (
     IdleScreen,
     LastTrackLine,
     ListeningScreen,
+    MostPlayedScreen,
     OriginsScreen,
     Screen,
     StatusScreen,
@@ -417,5 +418,7 @@ def _screen_name(screen: Drawable) -> str:
             return "decades"
         case CollectionScreen():
             return "collection"
+        case MostPlayedScreen():
+            return "most_played"
         case OriginsScreen():
             return "origins"

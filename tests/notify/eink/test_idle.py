@@ -31,6 +31,7 @@ from now_spinning.notify.eink.idle import (
     decades_screen,
     distance_screen,
     listening_screen,
+    most_played_screen,
     night_left,
     origins_screen,
     recently_played,
@@ -45,6 +46,8 @@ from now_spinning.notify.eink.screen import (
     DistanceScreen,
     Drawable,
     ListeningScreen,
+    MostPlayedRow,
+    MostPlayedScreen,
     Origin,
     OriginsScreen,
     RecordLine,
@@ -62,6 +65,9 @@ CLOCK_SCREEN = ClockScreen(
     "Mostly at night since January 1", None, (60,) + (0,) * 23, 30
 )
 COLLECTION_SCREEN = CollectionScreen("1 of 1 record played since January 1", None, (1,))
+MOST_PLAYED_SCREEN = MostPlayedScreen(
+    "Most played in January", None, (MostPlayedRow("A", "B", 1),)
+)
 DECADES_SCREEN = DecadesScreen(
     "All the 1950s since January 1", None, (DecadeBar("1950s", 60, "1 h"),)
 )
@@ -80,7 +86,8 @@ ORIGINS_SCREEN = OriginsScreen(
         (DISTANCE_SCREEN, (*ROTATION[2:], *ROTATION[:2])),
         (CLOCK_SCREEN, (*ROTATION[3:], *ROTATION[:3])),
         (DECADES_SCREEN, (*ROTATION[4:], *ROTATION[:4])),
-        (COLLECTION_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:5])),
+        (COLLECTION_SCREEN, (*ROTATION[5:], *ROTATION[:5])),
+        (MOST_PLAYED_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:6])),
         (ORIGINS_SCREEN, ROTATION),
         (StatusScreen(StatusKind.END_OF_SIDE), ROTATION),
         (
@@ -95,6 +102,7 @@ ORIGINS_SCREEN = OriginsScreen(
         "clock",
         "decades",
         "collection",
+        "most played",
         "origins",
         "end of side",
         "end of record",
@@ -438,6 +446,59 @@ def _clock_screen(*listens: ListenLine) -> ClockScreen:
     return screen
 
 
+def test_the_records_played_most_this_month_are_ranked_ties_to_the_last_played() -> (
+    None
+):
+    october = datetime(2026, 10, 2, tzinfo=UTC)
+    history = History(
+        began_at=datetime(2026, 9, 1, tzinfo=UTC),
+        plays={
+            1: ReleasePlays(at=(october, october + timedelta(days=1))),
+            2: ReleasePlays(
+                at=(datetime(2026, 9, 30, tzinfo=UTC), october + timedelta(days=2))
+            ),
+            3: ReleasePlays(at=(october + timedelta(days=5),)),
+            99: ReleasePlays(at=(october,)),
+        },
+    )
+
+    screen = most_played_screen(history, [_record(1), _record(2), _record(3)], NOW, UTC)
+
+    assert screen == MostPlayedScreen(
+        heading="Most played in October",
+        subheading="3 records, 4 plays",
+        rows=(
+            MostPlayedRow("Record 1", "Artist", 2),
+            MostPlayedRow("Record 3", "Artist", 1),
+            MostPlayedRow("Record 2", "Artist", 1),
+        ),
+    )
+
+
+def test_no_more_than_five_records_are_ranked() -> None:
+    history = History(
+        began_at=YESTERDAY,
+        plays={release_id: ReleasePlays(at=(YESTERDAY,)) for release_id in range(7)},
+    )
+
+    screen = most_played_screen(
+        history, [_record(release_id) for release_id in range(7)], NOW, UTC
+    )
+
+    assert screen is not None
+    assert len(screen.rows) == 5
+    assert screen.subheading == "7 records, 7 plays"
+
+
+def test_a_month_with_nothing_played_has_no_most_played_screen() -> None:
+    history = History(
+        began_at=datetime(2026, 9, 1, tzinfo=UTC),
+        plays={1: ReleasePlays(at=(datetime(2026, 9, 30, tzinfo=UTC),))},
+    )
+
+    assert most_played_screen(history, [_record(1)], NOW, UTC) is None
+
+
 def test_the_collection_is_each_record_by_its_plays_the_most_played_first() -> None:
     history = History(
         began_at=datetime(2026, 10, 1, tzinfo=UTC),
@@ -604,13 +665,13 @@ async def test_the_origins_come_from_the_places_known_and_the_rest_are_looked_up
         zone=UTC,
     )
 
-    first = await idle_screens.next_screen(COLLECTION_SCREEN)
+    first = await idle_screens.next_screen(MOST_PLAYED_SCREEN)
     later = first
     try:
         async with asyncio.timeout(2):
             while later == first:
                 await asyncio.sleep(0.01)
-                later = await idle_screens.next_screen(COLLECTION_SCREEN)
+                later = await idle_screens.next_screen(MOST_PLAYED_SCREEN)
     finally:
         await idle_screens.aclose()
 

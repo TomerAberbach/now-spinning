@@ -28,6 +28,8 @@ from now_spinning.notify.eink.screen import (
     HeldScreen,
     IdleScreen,
     ListeningScreen,
+    MostPlayedRow,
+    MostPlayedScreen,
     Origin,
     OriginsScreen,
     Stage,
@@ -494,6 +496,32 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
                     + (55, 20, 0, 35, 90, 140, 260, 330, 380, 240, 120, 45)
                 ),
                 20 * 60 + 17,
+            ),
+        ),
+        (
+            "37__most_played",
+            MostPlayedScreen(
+                "Most played in October",
+                "13 records, 27 plays",
+                (
+                    MostPlayedRow("Kind of Blue", "Miles Davis", 5),
+                    MostPlayedRow("Chet Baker Sings", "Chet Baker", 4),
+                    MostPlayedRow("Moanin'", "Art Blakey & The Jazz Messengers", 3),
+                    MostPlayedRow(
+                        'Symphony No. 9 in D Minor, Op. 125 "Choral"',
+                        "Wiener Philharmoniker, Hans Schmidt-Isserstedt",
+                        2,
+                    ),
+                    MostPlayedRow("Texas Soul", "Micah Edwards", 1),
+                ),
+            ),
+        ),
+        (
+            "37a__most_played__one",
+            MostPlayedScreen(
+                "Most played in November",
+                "1 record, 1 play",
+                (MostPlayedRow("Kind of Blue", "Miles Davis", 1),),
             ),
         ),
         (

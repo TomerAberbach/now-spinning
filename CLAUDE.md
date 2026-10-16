@@ -106,6 +106,7 @@ now-spinning
 │           ├── decades.py    # The time listened, by the decade the music came out
 │           ├── collection.py # Every record in the collection, shaded by its plays
 │           ├── cells.py      # The shaded cells and legend the grid screens share
+│           ├── most_played.py # The records played most this month, ranked
 │           ├── origins.py    # Where the record played last was made, on a map
 │           ├── land.py       # The world's land and borders, from land.json (Natural Earth)
 │           ├── dither.py     # Grays the panel cannot drive, made of the ones it can

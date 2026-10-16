@@ -10,6 +10,7 @@ from .collection import draw_collection
 from .decades import draw_decades
 from .distance import draw_distance
 from .listening import draw_listening
+from .most_played import draw_most_played
 from .origins import draw_origins
 from .panel import GRAY_LEVELS, MID_GRAY, Strip
 from .screen import (
@@ -21,6 +22,7 @@ from .screen import (
     DistanceScreen,
     Drawable,
     ListeningScreen,
+    MostPlayedScreen,
     OriginsScreen,
     StatusScreen,
 )
@@ -74,6 +76,8 @@ class FrameRenderer:
                 draw_distance(self._typesetter, image, draw, screen)
             case ClockScreen():
                 draw_clock(self._typesetter, image, draw, screen, grayscale=gray)
+            case MostPlayedScreen():
+                draw_most_played(self._typesetter, image, draw, screen, grayscale=gray)
             case CollectionScreen():
                 draw_collection(self._typesetter, image, draw, screen, grayscale=gray)
             case DecadesScreen():

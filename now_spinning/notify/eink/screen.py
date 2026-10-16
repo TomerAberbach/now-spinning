@@ -119,6 +119,21 @@ class CollectionScreen:
     """One a release in the collection, the most played first."""
 
 
+@dataclass(frozen=True)
+class MostPlayedRow:
+    title: str
+    artist: str
+    plays: int
+
+
+@dataclass(frozen=True)
+class MostPlayedScreen:
+    heading: str
+    subheading: str | None
+    rows: tuple[MostPlayedRow, ...]
+    """The most played first."""
+
+
 class Stage(StrEnum):
     """A step in making a record that happens somewhere, in the order a record
     goes through them."""
@@ -205,6 +220,7 @@ Drawable = (
     | ClockScreen
     | DecadesScreen
     | CollectionScreen
+    | MostPlayedScreen
     | OriginsScreen
 )
 Screen = Drawable | HeldScreen | IdleScreen
@@ -273,6 +289,7 @@ def is_idle(screen: Screen | None) -> bool:
         | ClockScreen
         | DecadesScreen
         | CollectionScreen
+        | MostPlayedScreen
         | OriginsScreen,
     )
 
