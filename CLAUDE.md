@@ -108,6 +108,7 @@ now-spinning
 │           ├── connections.py # The credits records share, as arcs
 │           ├── collection.py # Every record in the collection, shaded by its plays
 │           ├── cells.py      # The shaded cells and legend the grid screens share
+│           ├── genres.py     # The genres listened to week by week, as a streamgraph
 │           ├── most_played.py # The records played most this month, ranked
 │           ├── origins.py    # Where the record played last was made, on a map
 │           ├── land.py       # The world's land and borders, from land.json (Natural Earth)

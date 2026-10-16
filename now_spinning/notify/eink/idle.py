@@ -38,6 +38,8 @@ from .screen import (
     DecadesScreen,
     DistanceScreen,
     Drawable,
+    GenreBand,
+    GenresScreen,
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,
@@ -58,6 +60,7 @@ class IdleSlot(StrEnum):
     DECADES = "decades"
     CONNECTIONS = "connections"
     COLLECTION = "collection"
+    GENRES = "genres"
     MOST_PLAYED = "most_played"
     ORIGINS = "origins"
 
@@ -70,6 +73,7 @@ ROTATION = (
     IdleSlot.DECADES,
     IdleSlot.CONNECTIONS,
     IdleSlot.COLLECTION,
+    IdleSlot.GENRES,
     IdleSlot.MOST_PLAYED,
     IdleSlot.ORIGINS,
 )
@@ -94,6 +98,8 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
             slot = IdleSlot.CONNECTIONS
         case CollectionScreen():
             slot = IdleSlot.COLLECTION
+        case GenresScreen():
+            slot = IdleSlot.GENRES
         case MostPlayedScreen():
             slot = IdleSlot.MOST_PLAYED
         case OriginsScreen():
@@ -201,6 +207,10 @@ class IdleScreens:
             case IdleSlot.COLLECTION:
                 return await to_thread(
                     collection_screen, history, releases, now, self._zone
+                )
+            case IdleSlot.GENRES:
+                return await to_thread(
+                    genres_screen, history, releases, now, self._zone
                 )
             case IdleSlot.MOST_PLAYED:
                 return await to_thread(
@@ -657,6 +667,88 @@ def collection_screen(
         subheading=_most_played_text(counted),
         plays=plays,
     )
+
+
+def genres_screen(
+    history: History, releases: Iterable[Release], now: datetime, zone: tzinfo | None
+) -> GenresScreen | None:
+    """Minutes listened to each genre a week over the listening screen's
+    year, the most listened to apart and the rest as one. A record of
+    several genres is shared among them. None for fewer than three weeks, or
+    where nothing in them is of a record Discogs gives a genre."""
+    window = _year_window(history, now, zone)
+    if window is None:
+        return None
+    weeks = (window.today - window.first_day).days // _WEEK_DAYS + 1
+    if weeks < MIN_GENRE_WEEKS:
+        return None
+    genres_of = {
+        release.discogs_id: release.genres for release in releases if release.genres
+    }
+    seconds: dict[str, list[float]] = {}
+    for listen in history.listens:
+        genres = genres_of.get(listen.release_id) if listen.release_id else None
+        day = _local_day(listen, zone)
+        if not genres or day < window.first_day:
+            continue
+        week = (day - window.first_day).days // _WEEK_DAYS
+        share = (listen.ends_at - listen.started_at).total_seconds() / len(genres)
+        for genre in genres:
+            seconds.setdefault(genre, [0.0] * weeks)[week] += share
+    if not seconds:
+        return None
+    ranked = sorted(seconds, key=lambda genre: sum(seconds[genre]), reverse=True)
+    kept = {genre: seconds[genre] for genre in ranked[:GENRE_BANDS]}
+    rest = [
+        float(sum(week))
+        for week in zip(
+            *(seconds[genre] for genre in ranked[GENRE_BANDS:]), strict=True
+        )
+    ]
+    if any(rest):
+        kept[OTHER_GENRES] = rest
+    total = sum(sum(week) for week in kept.values())
+    return GenresScreen(
+        heading=_led_text(kept, ranked[0], window.text),
+        subheading=", ".join(
+            f"{genre} {round(100 * sum(kept[genre]) / total)}%"
+            for genre in ranked[:3]
+            if genre in kept
+        )
+        + " of the time listened.",
+        first_day=window.first_day,
+        bands=tuple(
+            GenreBand(genre, tuple(round(week / 60) for week in kept[genre]))
+            for genre in _inside_out(list(kept))
+        ),
+    )
+
+
+MIN_GENRE_WEEKS = 3
+GENRE_BANDS = 5
+OTHER_GENRES = "Other"
+
+
+def _led_text(weekly: dict[str, list[float]], top: str, window: str) -> str:
+    """How many of the weeks with a record on the genre listened to most
+    led."""
+    weeks = list(zip(*weekly.values(), strict=True))
+    genres = list(weekly)
+    played = [week for week in weeks if any(week)]
+    led = sum(1 for week in played if genres[week.index(max(week))] == top)
+    return f"{top} led {led} of {_counted(len(played), 'week')} {window}"
+
+
+def _inside_out(ranked: list[str]) -> list[str]:
+    """The first in the middle, the rest alternately above and below it, as
+    Byron placed the heaviest layers inside."""
+    order: list[str] = []
+    for at, genre in enumerate(ranked):
+        if at % 2:
+            order.insert(0, genre)
+        else:
+            order.append(genre)
+    return order
 
 
 def most_played_screen(

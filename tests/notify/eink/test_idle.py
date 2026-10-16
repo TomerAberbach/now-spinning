@@ -34,6 +34,7 @@ from now_spinning.notify.eink.idle import (
     connections_screen,
     decades_screen,
     distance_screen,
+    genres_screen,
     listening_screen,
     most_played_screen,
     night_left,
@@ -52,6 +53,8 @@ from now_spinning.notify.eink.screen import (
     DecadesScreen,
     DistanceScreen,
     Drawable,
+    GenreBand,
+    GenresScreen,
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,
@@ -81,6 +84,12 @@ CONNECTIONS_SCREEN = ConnectionsScreen(
     (),
 )
 COLLECTION_SCREEN = CollectionScreen("1 of 1 record played since January 1", None, (1,))
+GENRES_SCREEN = GenresScreen(
+    "Jazz led 1 of 1 week since January 1",
+    None,
+    date(2026, 1, 1),
+    (GenreBand("Jazz", (60, 0, 0)),),
+)
 MOST_PLAYED_SCREEN = MostPlayedScreen(
     "Most played in January", None, (MostPlayedRow("A", "B", 1),)
 )
@@ -105,7 +114,8 @@ ORIGINS_SCREEN = OriginsScreen(
         (DECADES_SCREEN, (*ROTATION[5:], *ROTATION[:5])),
         (CONNECTIONS_SCREEN, (*ROTATION[6:], *ROTATION[:6])),
         (COLLECTION_SCREEN, (*ROTATION[7:], *ROTATION[:7])),
-        (MOST_PLAYED_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:8])),
+        (GENRES_SCREEN, (*ROTATION[8:], *ROTATION[:8])),
+        (MOST_PLAYED_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:9])),
         (ORIGINS_SCREEN, ROTATION),
         (StatusScreen(StatusKind.END_OF_SIDE), ROTATION),
         (
@@ -122,6 +132,7 @@ ORIGINS_SCREEN = OriginsScreen(
         "decades",
         "connections",
         "collection",
+        "genres",
         "most played",
         "origins",
         "end of side",
@@ -682,6 +693,61 @@ def _credited(year: int, title: str, *names: str) -> Release:
     )
 
 
+def test_the_genres_are_the_minutes_a_week_the_most_listened_in_the_middle() -> None:
+    first = datetime(2026, 9, 28, 20, tzinfo=UTC)
+    screen = _genres_screen(
+        fakes.listen_line(first, minutes=60, release_id=1),
+        fakes.listen_line(first + timedelta(days=7), minutes=30, release_id=1),
+        fakes.listen_line(first + timedelta(days=7), minutes=40, release_id=2),
+        fakes.listen_line(first + timedelta(days=14), minutes=20, release_id=3),
+    )
+
+    assert screen.heading == "Jazz led 2 of 3 weeks since September 28"
+    assert screen.subheading == (
+        "Jazz 73%, Funk / Soul 20%, Pop 7% of the time listened."
+    )
+    assert [band.genre for band in screen.bands] == ["Funk / Soul", "Jazz", "Pop"]
+    jazz = screen.bands[1]
+    assert jazz.minutes == (60, 50, 0)
+    assert screen.bands[0].minutes == (0, 20, 10)
+
+
+def test_beyond_five_genres_the_rest_are_one_band() -> None:
+    first = datetime(2026, 9, 28, 20, tzinfo=UTC)
+    screen = _genres_screen(
+        *(
+            fakes.listen_line(first, minutes=60 - genre, release_id=10 + genre)
+            for genre in range(7)
+        ),
+        releases=[
+            replace(_record(10 + genre), genres=(f"Genre {genre}",))
+            for genre in range(7)
+        ],
+    )
+
+    assert sorted(band.genre for band in screen.bands) == sorted(
+        [*(f"Genre {genre}" for genre in range(5)), "Other"]
+    )
+
+
+def test_fewer_than_three_weeks_have_no_genres_screen() -> None:
+    history = History(
+        began_at=NOW - timedelta(days=10),
+        listens=(fakes.listen_line(YESTERDAY, minutes=60),),
+    )
+
+    assert genres_screen(history, GENRED, NOW, UTC) is None
+
+
+def _genres_screen(
+    *listens: ListenLine, releases: list[Release] | None = None
+) -> GenresScreen:
+    history = History(began_at=datetime(2026, 9, 28, tzinfo=UTC), listens=listens)
+    screen = genres_screen(history, GENRED if releases is None else releases, NOW, UTC)
+    assert screen is not None
+    return screen
+
+
 def test_the_collection_is_each_record_by_its_plays_the_most_played_first() -> None:
     history = History(
         began_at=datetime(2026, 10, 1, tzinfo=UTC),
@@ -875,3 +941,11 @@ def _record(discogs_id: int, *companies: Company) -> Release:
 
 
 ADDED = [_record(1), _record(3), _record(2)]
+
+
+GENRED = [
+    replace(_record(1), genres=("Jazz",)),
+    replace(_record(2), genres=("Jazz", "Funk / Soul")),
+    replace(_record(3), genres=("Funk / Soul", "Pop")),
+]
+"""Record 2 is shared between two genres, and record 3 too."""

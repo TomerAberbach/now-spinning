@@ -38,6 +38,7 @@ from .screen import (
     DecadesScreen,
     DistanceScreen,
     Drawable,
+    GenresScreen,
     HeldScreen,
     IdleScreen,
     LastTrackLine,
@@ -424,6 +425,8 @@ def _screen_name(screen: Drawable) -> str:
             return "connections"
         case CollectionScreen():
             return "collection"
+        case GenresScreen():
+            return "genres"
         case MostPlayedScreen():
             return "most_played"
         case OriginsScreen():

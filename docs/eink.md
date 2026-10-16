@@ -150,6 +150,15 @@ from [GeoNames](https://www.geonames.org) under
   one was played more than once. The cells grow to fill the panel, so a small
   collection is drawn as large cells and a large one as small ones.
 
+- **Genres**: the time listened to each genre week by week over the listening
+  screen's year, as bands stacked about a middle line that swell where a genre
+  was listened to more, after Lee Byron's streamgraph of his own Last.fm
+  listening and the centered baseline of ThemeRiver. The five genres listened to
+  most are bands of their own, the most in the middle, and the rest one band. A
+  record Discogs files under several genres is shared among them. Each band is
+  named at its widest where the name fits, and the heading counts the weeks the
+  genre listened to most led. The screen needs three weeks of history.
+
 - **Most played**: the records played most in the current month, up to five,
   each with its rank, title, artist and plays as a bar. A record played as often
   as another ranks ahead of it where it was played more recently. The subheading
@@ -297,13 +306,13 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
   turn that picks the next screen or the due timer.
 - `now_spinning/notify/eink/screen.py`: the screen types and which event selects
   which. `card.py`, `status.py`, `listening.py`, `distance.py`, `trace.py`,
-  `clock.py`, `decades.py`, `connections.py`, `collection.py`, `most_played.py`
-  and `origins.py` draw them, `cells.py` holds the cells the grids share, and
-  `dither.py` makes the grays the panel lacks. `render.py` turns a screen into a
-  frame and its strip.
+  `clock.py`, `decades.py`, `connections.py`, `collection.py`, `genres.py`,
+  `most_played.py` and `origins.py` draw them, `cells.py` holds the cells the
+  grids share, and `dither.py` makes the grays the panel lacks. `render.py`
+  turns a screen into a frame and its strip.
 - `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, the listening
-  tally, the distance, trace, clock, decades, connections, collection and most
-  played screens' text and the night.
+  tally, the distance, trace, clock, decades, connections, collection, genres
+  and most played screens' text and the night.
 - `now_spinning/notify/eink/groove.py`: the groove traced, worked back from each
   playback. `cities.py` names a city as far, from `cities.json`, which
   `scripts/cities.py` copies from GeoNames.

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from random import Random
 from typing import Any, cast
 
@@ -27,6 +27,8 @@ from now_spinning.notify.eink.screen import (
     DecadesScreen,
     DistanceScreen,
     Drawable,
+    GenreBand,
+    GenresScreen,
     HeldScreen,
     IdleScreen,
     ListeningScreen,
@@ -540,6 +542,22 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
                     (21, "2000s"),
                     (30, "2010s"),
                     (40, "2020s"),
+                ),
+            ),
+        ),
+        (
+            "40__genres",
+            GenresScreen(
+                "Jazz led 3 of 8 weeks since August 9",
+                "Jazz 35%, Stage & Screen 19%, Funk / Soul 13% of the time listened.",
+                date(2026, 8, 9),
+                (
+                    GenreBand("Other", (0, 20, 0, 39, 0, 35, 0, 0, 42, 0)),
+                    GenreBand("Pop", (4, 0, 0, 30, 59, 0, 0, 27, 25, 0)),
+                    GenreBand("Stage & Screen", (42, 20, 0, 0, 0, 178, 0, 0, 0, 0)),
+                    GenreBand("Jazz", (41, 0, 0, 44, 90, 0, 0, 118, 69, 75)),
+                    GenreBand("Funk / Soul", (4, 0, 0, 17, 100, 0, 0, 17, 25, 0)),
+                    GenreBand("Hip Hop", (0, 0, 0, 0, 0, 0, 0, 0, 0, 139)),
                 ),
             ),
         ),

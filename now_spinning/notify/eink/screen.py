@@ -151,6 +151,23 @@ class CollectionScreen:
 
 
 @dataclass(frozen=True)
+class GenreBand:
+    genre: str
+    minutes: tuple[int, ...]
+    """Minutes listened a week, from the first."""
+
+
+@dataclass(frozen=True)
+class GenresScreen:
+    heading: str
+    subheading: str | None
+    first_day: date
+    """The day the first week begins on."""
+    bands: tuple[GenreBand, ...]
+    """Top to bottom, the most listened to in the middle."""
+
+
+@dataclass(frozen=True)
 class MostPlayedRow:
     title: str
     artist: str
@@ -253,6 +270,7 @@ Drawable = (
     | DecadesScreen
     | ConnectionsScreen
     | CollectionScreen
+    | GenresScreen
     | MostPlayedScreen
     | OriginsScreen
 )
@@ -324,6 +342,7 @@ def is_idle(screen: Screen | None) -> bool:
         | DecadesScreen
         | ConnectionsScreen
         | CollectionScreen
+        | GenresScreen
         | MostPlayedScreen
         | OriginsScreen,
     )

@@ -10,6 +10,7 @@ from .collection import draw_collection
 from .connections import draw_connections
 from .decades import draw_decades
 from .distance import draw_distance
+from .genres import draw_genres
 from .listening import draw_listening
 from .most_played import draw_most_played
 from .origins import draw_origins
@@ -23,6 +24,7 @@ from .screen import (
     DecadesScreen,
     DistanceScreen,
     Drawable,
+    GenresScreen,
     ListeningScreen,
     MostPlayedScreen,
     OriginsScreen,
@@ -82,6 +84,8 @@ class FrameRenderer:
                 draw_trace(self._typesetter, image, draw, screen, grayscale=gray)
             case ClockScreen():
                 draw_clock(self._typesetter, image, draw, screen, grayscale=gray)
+            case GenresScreen():
+                draw_genres(self._typesetter, image, draw, screen, grayscale=gray)
             case MostPlayedScreen():
                 draw_most_played(self._typesetter, image, draw, screen, grayscale=gray)
             case ConnectionsScreen():
