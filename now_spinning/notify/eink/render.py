@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from ...config import EinkConfig
 from .card import draw_card
+from .decades import draw_decades
 from .distance import draw_distance
 from .listening import draw_listening
 from .origins import draw_origins
@@ -12,6 +13,7 @@ from .panel import GRAY_LEVELS, MID_GRAY, Strip
 from .screen import (
     BlankScreen,
     CardScreen,
+    DecadesScreen,
     DistanceScreen,
     Drawable,
     ListeningScreen,
@@ -66,6 +68,8 @@ class FrameRenderer:
                 draw_listening(self._typesetter, image, draw, screen, grayscale=gray)
             case DistanceScreen():
                 draw_distance(self._typesetter, image, draw, screen)
+            case DecadesScreen():
+                draw_decades(self._typesetter, image, draw, screen, grayscale=gray)
             case OriginsScreen():
                 draw_origins(self._typesetter, image, draw, screen, grayscale=gray)
             case BlankScreen():

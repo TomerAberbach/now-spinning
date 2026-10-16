@@ -102,6 +102,7 @@ now-spinning
 │           ├── distance.py   # The groove traced, under the record icon
 │           ├── groove.py     # How far the needle has traced, from each playback
 │           ├── cities.py     # A city as far from home, from cities.json (GeoNames)
+│           ├── decades.py    # The time listened, by the decade the music came out
 │           ├── origins.py    # Where the record played last was made, on a map
 │           ├── land.py       # The world's land and borders, from land.json (Natural Earth)
 │           ├── dither.py     # Grays the panel cannot drive, made of the ones it can

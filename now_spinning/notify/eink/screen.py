@@ -82,6 +82,24 @@ class DistanceScreen:
     subheading: str | None
 
 
+@dataclass(frozen=True)
+class DecadeBar:
+    decade: str
+    """As "1950s"."""
+    minutes: int
+    amount: str
+    """The minutes, written short: "41 h". Empty for none."""
+
+
+@dataclass(frozen=True)
+class DecadesScreen:
+    heading: str
+    subheading: str | None
+    bars: tuple[DecadeBar, ...]
+    """One a decade, oldest first, from the first decade listened to through
+    the last."""
+
+
 class Stage(StrEnum):
     """A step in making a record that happens somewhere, in the order a record
     goes through them."""
@@ -151,6 +169,7 @@ Drawable = (
     | BlankScreen
     | ListeningScreen
     | DistanceScreen
+    | DecadesScreen
     | OriginsScreen
 )
 Screen = Drawable | HeldScreen | IdleScreen
@@ -212,7 +231,9 @@ def is_end_of_record(screen: Screen | None) -> bool:
 
 
 def is_idle(screen: Screen | None) -> bool:
-    return isinstance(screen, ListeningScreen | DistanceScreen | OriginsScreen)
+    return isinstance(
+        screen, ListeningScreen | DistanceScreen | DecadesScreen | OriginsScreen
+    )
 
 
 class StatusKind(StrEnum):

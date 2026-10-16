@@ -19,6 +19,8 @@ from now_spinning.notify.eink.idle import listening_screen
 from now_spinning.notify.eink.render import FrameRenderer
 from now_spinning.notify.eink.screen import (
     BlankScreen,
+    DecadeBar,
+    DecadesScreen,
     DistanceScreen,
     Drawable,
     HeldScreen,
@@ -454,6 +456,31 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
         (
             "32b__distance__nothing_spun",
             DistanceScreen("Nothing spun since August 9", None),
+        ),
+        (
+            "34__decades",
+            DecadesScreen(
+                "Mostly the 1950s in the past year",
+                "Music from 1959 was heard most, for 14 h 20 min.",
+                (
+                    DecadeBar("1950s", 2460, "41 h"),
+                    DecadeBar("1960s", 1080, "18 h"),
+                    DecadeBar("1970s", 420, "7 h"),
+                    DecadeBar("1980s", 0, ""),
+                    DecadeBar("1990s", 35, "35 min"),
+                    DecadeBar("2000s", 0, ""),
+                    DecadeBar("2010s", 300, "5 h"),
+                    DecadeBar("2020s", 780, "13 h"),
+                ),
+            ),
+        ),
+        (
+            "34a__decades__one",
+            DecadesScreen(
+                "All the 1970s since October 1",
+                "Music from 1975 was heard most, for 40 min.",
+                (DecadeBar("1970s", 40, "40 min"),),
+            ),
         ),
         (
             "33__origins",

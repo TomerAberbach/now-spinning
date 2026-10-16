@@ -175,12 +175,14 @@ def playback_line(
     )
 
 
-def listen_line(started_at: datetime, *, minutes: int) -> ListenLine:
+def listen_line(
+    started_at: datetime, *, minutes: float, release_id: int = 1
+) -> ListenLine:
     """A track of minutes as the history reads it back."""
     return ListenLine(
         started_at=started_at,
         ended_at=started_at + timedelta(minutes=minutes),
-        release_id=1,
+        release_id=release_id,
         duration_ms=None,
         ended_side=False,
     )

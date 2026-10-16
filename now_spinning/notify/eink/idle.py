@@ -4,9 +4,11 @@ listening history."""
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
+from typing import NamedTuple
 
 from ...clock import utc_now
 from ...collection.collection import Collection
@@ -26,6 +28,8 @@ from .cities import city_as_far
 from .groove import groove_traced
 from .screen import (
     BlankScreen,
+    DecadeBar,
+    DecadesScreen,
     DistanceScreen,
     Drawable,
     ListeningScreen,
@@ -40,10 +44,16 @@ from .screen import (
 class IdleSlot(StrEnum):
     LISTENING = "listening"
     DISTANCE = "distance"
+    DECADES = "decades"
     ORIGINS = "origins"
 
 
-ROTATION = (IdleSlot.LISTENING, IdleSlot.DISTANCE, IdleSlot.ORIGINS)
+ROTATION = (
+    IdleSlot.LISTENING,
+    IdleSlot.DISTANCE,
+    IdleSlot.DECADES,
+    IdleSlot.ORIGINS,
+)
 
 
 def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
@@ -55,6 +65,8 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
             slot = IdleSlot.LISTENING
         case DistanceScreen():
             slot = IdleSlot.DISTANCE
+        case DecadesScreen():
+            slot = IdleSlot.DECADES
         case OriginsScreen():
             slot = IdleSlot.ORIGINS
         case _:
@@ -141,6 +153,10 @@ class IdleScreens:
                     self._zone,
                     units=self._units,
                 )
+            case IdleSlot.DECADES:
+                return await to_thread(
+                    decades_screen, history, releases, now, self._zone
+                )
             case IdleSlot.ORIGINS:
                 return await self._origins(history, releases)
 
@@ -191,19 +207,16 @@ def listening_screen(
     """A year of weeks ending in the current one, or the weeks since the
     history began. A listen counts toward the day it began on. None for a
     history with nothing in it."""
-    if history.began_at is None:
+    window = _year_window(history, now, zone)
+    if window is None:
         return None
-    today = now.astimezone(zone).date()
-    year_ago = today - timedelta(days=WEEKS * _WEEK_DAYS + today.weekday())
-    began = history.began_at.astimezone(zone).date()
-    first_day = max(year_ago, began)
-    minutes = _daily_minutes(history.listens, first_day, today, zone)
-    window = "in the past year" if first_day == year_ago else f"since {_day(began)}"
+    first_day = window.first_day
+    minutes = _daily_minutes(history.listens, first_day, window.today, zone)
     return ListeningScreen(
         heading=(
-            f"{_hours_text(sum(minutes))} of spinning {window}"
+            f"{_hours_text(sum(minutes))} of spinning {window.text}"
             if any(minutes)
-            else f"Nothing spun {window}"
+            else f"Nothing spun {window.text}"
         ),
         subheading=_busiest_text(first_day, minutes),
         first_day=first_day,
@@ -213,6 +226,90 @@ def listening_screen(
 
 WEEKS = 52
 """Before the current week, as a year of contributions is drawn."""
+
+
+class _Window(NamedTuple):
+    first_day: date
+    today: date
+    text: str
+    """As a heading ends: "in the past year"."""
+
+
+def _year_window(
+    history: History, now: datetime, zone: tzinfo | None
+) -> _Window | None:
+    """A year of weeks ending in the current one, or the days since the
+    history began. None for a history with nothing in it."""
+    if history.began_at is None:
+        return None
+    today = now.astimezone(zone).date()
+    year_ago = today - timedelta(days=WEEKS * _WEEK_DAYS + today.weekday())
+    began = history.began_at.astimezone(zone).date()
+    if began <= year_ago:
+        return _Window(year_ago, today, "in the past year")
+    return _Window(began, today, f"since {_day(began)}")
+
+
+def decades_screen(
+    history: History, releases: Iterable[Release], now: datetime, zone: tzinfo | None
+) -> DecadesScreen | None:
+    """Minutes listened by the decade each record first came out, over the
+    listening screen's year. A listen counts toward the day it began on.
+    None where no listen in that year is of a record with a year."""
+    window = _year_window(history, now, zone)
+    if window is None:
+        return None
+    years = {
+        release.discogs_id: release.original_year
+        for release in releases
+        if release.original_year is not None
+    }
+    seconds: defaultdict[int, float] = defaultdict(float)
+    for listen in history.listens:
+        year = years.get(listen.release_id) if listen.release_id else None
+        if year is not None and _local_day(listen, zone) >= window.first_day:
+            seconds[year] += (listen.ends_at - listen.started_at).total_seconds()
+    if not seconds:
+        return None
+    by_decade: defaultdict[int, float] = defaultdict(float)
+    for year, year_seconds in seconds.items():
+        by_decade[year // 10 * 10] += year_seconds
+    top_decade = max(by_decade, key=by_decade.__getitem__)
+    top_year = max(seconds, key=seconds.__getitem__)
+    share = by_decade[top_decade] / sum(by_decade.values())
+    return DecadesScreen(
+        heading=f"{_share_text(share, top_decade)} {window.text}",
+        subheading=(
+            f"Music from {top_year} was heard most, for "
+            f"{_length_text(round(seconds[top_year] / 60))}."
+        ),
+        bars=tuple(
+            _decade_bar(decade, round(by_decade.get(decade, 0) / 60))
+            for decade in range(min(by_decade), max(by_decade) + 1, 10)
+        ),
+    )
+
+
+def _local_day(listen: ListenLine, zone: tzinfo | None) -> date:
+    return listen.started_at.astimezone(zone).date()
+
+
+def _share_text(share: float, decade: int) -> str:
+    if share == 1:
+        return f"All the {decade}s"
+    if share > 1 / 2:
+        return f"Mostly the {decade}s"
+    return f"More of the {decade}s than any other decade"
+
+
+def _decade_bar(decade: int, minutes: int) -> DecadeBar:
+    if not minutes:
+        amount = ""
+    elif minutes < 60:
+        amount = f"{minutes} min"
+    else:
+        amount = f"{round(minutes / 60)} h"
+    return DecadeBar(decade=f"{decade}s", minutes=minutes, amount=amount)
 
 
 _RECENT_RECORDS = 10

@@ -26,6 +26,7 @@ from now_spinning.notify.eink.idle import (
     ROTATION,
     IdleScreens,
     IdleSlot,
+    decades_screen,
     distance_screen,
     listening_screen,
     night_left,
@@ -35,6 +36,8 @@ from now_spinning.notify.eink.idle import (
 )
 from now_spinning.notify.eink.screen import (
     CardScreen,
+    DecadeBar,
+    DecadesScreen,
     DistanceScreen,
     Drawable,
     ListeningScreen,
@@ -51,6 +54,9 @@ from tests import fakes
 RECORD_LINE = RecordLine(artist="Talk Talk", title="Spirit of Eden")
 LISTENING_SCREEN = ListeningScreen("1 hour", None, date(2026, 1, 1), (60,))
 DISTANCE_SCREEN = DistanceScreen("1 mile of groove since January 1", None)
+DECADES_SCREEN = DecadesScreen(
+    "All the 1950s since January 1", None, (DecadeBar("1950s", 60, "1 h"),)
+)
 ORIGINS_SCREEN = OriginsScreen(
     "Moanin'",
     "Art Blakey",
@@ -62,9 +68,10 @@ ORIGINS_SCREEN = OriginsScreen(
 @pytest.mark.parametrize(
     "showing,slots",
     [
-        (LISTENING_SCREEN, (IdleSlot.DISTANCE, IdleSlot.ORIGINS, IdleSlot.LISTENING)),
-        (DISTANCE_SCREEN, (IdleSlot.ORIGINS, IdleSlot.LISTENING, IdleSlot.DISTANCE)),
-        (ORIGINS_SCREEN, (IdleSlot.LISTENING, IdleSlot.DISTANCE, IdleSlot.ORIGINS)),
+        (LISTENING_SCREEN, (*ROTATION[1:], IdleSlot.LISTENING)),
+        (DISTANCE_SCREEN, (*ROTATION[2:], *ROTATION[:2])),
+        (DECADES_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:3])),
+        (ORIGINS_SCREEN, ROTATION),
         (StatusScreen(StatusKind.END_OF_SIDE), ROTATION),
         (
             StatusScreen(StatusKind.END_OF_SIDE, suggestion_line=RECORD_LINE),
@@ -72,7 +79,15 @@ ORIGINS_SCREEN = OriginsScreen(
         ),
         (None, ROTATION),
     ],
-    ids=["listening", "distance", "origins", "end of side", "end of record", "nothing"],
+    ids=[
+        "listening",
+        "distance",
+        "decades",
+        "origins",
+        "end of side",
+        "end of record",
+        "nothing",
+    ],
 )
 def test_the_rotation_runs_in_a_fixed_cycle(
     showing: Drawable | None, slots: tuple[IdleSlot, ...]
@@ -259,6 +274,91 @@ def test_a_history_with_no_side_played_has_nothing_spun() -> None:
 
 def test_an_empty_history_has_no_distance_screen() -> None:
     assert distance_screen(History(), [AN_LP], None, NOW, UTC) is None
+
+
+def test_the_decades_are_the_minutes_by_the_year_each_record_came_out() -> None:
+    screen = _decades_screen(
+        fakes.listen_line(YESTERDAY, minutes=150, release_id=1959),
+        fakes.listen_line(YESTERDAY, minutes=30, release_id=1957),
+        fakes.listen_line(YESTERDAY, minutes=40, release_id=1975),
+    )
+
+    assert screen == DecadesScreen(
+        heading="Mostly the 1950s since October 1",
+        subheading="Music from 1959 was heard most, for 2 h 30 min.",
+        bars=(
+            DecadeBar("1950s", 180, "3 h"),
+            DecadeBar("1960s", 0, ""),
+            DecadeBar("1970s", 40, "40 min"),
+        ),
+    )
+
+
+def test_one_decade_listened_to_is_all_of_it() -> None:
+    screen = _decades_screen(fakes.listen_line(YESTERDAY, minutes=40, release_id=1975))
+
+    assert screen.heading == "All the 1970s since October 1"
+
+
+def test_a_decade_short_of_half_is_more_than_any_other() -> None:
+    screen = _decades_screen(
+        fakes.listen_line(YESTERDAY, minutes=40, release_id=1959),
+        fakes.listen_line(YESTERDAY, minutes=30, release_id=1975),
+        fakes.listen_line(YESTERDAY, minutes=30, release_id=1985),
+    )
+
+    assert screen.heading == ("More of the 1950s than any other decade since October 1")
+
+
+def test_a_listen_before_the_year_or_of_a_record_with_no_year_is_left_out() -> None:
+    long_ago = datetime(2024, 1, 1, tzinfo=UTC)
+    history = History(
+        began_at=long_ago,
+        listens=(
+            fakes.listen_line(long_ago, minutes=60, release_id=1959),
+            fakes.listen_line(YESTERDAY, minutes=60, release_id=1),
+            fakes.listen_line(YESTERDAY, minutes=40, release_id=1975),
+        ),
+    )
+
+    screen = decades_screen(history, DATED_RELEASES, NOW, UTC)
+
+    assert screen is not None
+    assert screen.bars == (DecadeBar("1970s", 40, "40 min"),)
+    assert screen.heading == "All the 1970s in the past year"
+
+
+def test_nothing_from_a_dated_record_has_no_decades_screen() -> None:
+    history = History(
+        began_at=YESTERDAY,
+        listens=(fakes.listen_line(YESTERDAY, minutes=60, release_id=1),),
+    )
+
+    assert decades_screen(history, DATED_RELEASES, NOW, UTC) is None
+    assert decades_screen(History(), DATED_RELEASES, NOW, UTC) is None
+
+
+def _decades_screen(*listens: ListenLine) -> DecadesScreen:
+    history = History(began_at=datetime(2026, 10, 1, tzinfo=UTC), listens=listens)
+    screen = decades_screen(history, DATED_RELEASES, NOW, UTC)
+    assert screen is not None
+    return screen
+
+
+DATED_RELEASES = [
+    AN_LP,
+    *(
+        Release(
+            discogs_id=year,
+            title=f"From {year}",
+            artist="Artist",
+            tracks=(Track(position="A1", title="One"),),
+            original_year=year,
+        )
+        for year in (1957, 1959, 1975, 1985)
+    ),
+]
+"""Each but ``AN_LP`` numbered by the year it came out."""
 
 
 def _distance_screen(

@@ -102,6 +102,13 @@ record whose size Discogs leaves out is taken for a 12". An hour of an LP is
 from [GeoNames](https://www.geonames.org) under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+- **Decades**: a bar for each decade, its height the time listened to records
+  that first came out in it, over the listening screen's year. The year is the
+  album's first release that Discogs lists, so a reissue counts toward the
+  decade the music came from. The heading names the decade heard most and the
+  subheading the year. A record Discogs leaves undated is left out, and the
+  screen is skipped while no listen in the year is of a dated record.
+
 - **Origins**: where the record played last was made, as points on a map of the
   land around them, with home marked by a house where `[home]` is set. Each
   point is a company the record credits with a stage of its making, labelled
@@ -242,11 +249,11 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - `now_spinning/notify/eink/sink.py`: the event sink, its worker task and the
   turn that picks the next screen or the due timer.
 - `now_spinning/notify/eink/screen.py`: the screen types and which event selects
-  which. `card.py`, `status.py`, `listening.py`, `distance.py` and `origins.py`
-  draw them, and `dither.py` makes the grays the panel lacks. `render.py` turns
-  a screen into a frame and its strip.
+  which. `card.py`, `status.py`, `listening.py`, `distance.py`, `decades.py` and
+  `origins.py` draw them, and `dither.py` makes the grays the panel lacks.
+  `render.py` turns a screen into a frame and its strip.
 - `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, the listening
-  tally, the distance screen's text and the night.
+  tally, the distance and decades screens' text and the night.
 - `now_spinning/notify/eink/groove.py`: the groove traced, worked back from each
   playback. `cities.py` names a city as far, from `cities.json`, which
   `scripts/cities.py` copies from GeoNames.
