@@ -119,7 +119,7 @@ def test_normalization_is_the_same_answer_each_time() -> None:
         ),
     ],
 )
-def test_a_match_between_a_medley_and_its_part_is_flagged(
+def test_a_medley_scored_against_one_of_its_parts_is_flagged(
     query: str, listed: str, expected: int | None
 ) -> None:
     search, listed_title = Title.parse(query).searches()[0], Title.parse(listed)

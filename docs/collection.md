@@ -1,13 +1,13 @@
 # The collection
 
 The collection is the releases you own, fetched from your Discogs collection.
-Every [identification](identification.md) is looked up against it, so a track
+Every [identification](identification.md) is searched for in it, so a track
 resolves to the pressing on the platter, its side and its position, rather than
 to whatever the identifier named. [The playhead](playhead.md) holds the readings
-a lookup finds. The collection is cached beside the config, refreshed on a
-schedule, and topped up while a record plays when the collection lacks that
-record. [Durations](durations.md) measured on the platter are laid over its
-tracklists, and each pressing plant's place feeds [facts](facts.md).
+a find answers. The collection is cached beside the config, fetched again on a
+schedule, and fetched for additions while a record plays when the collection
+lacks that record. [Durations](durations.md) measured on the platter are laid
+over its tracklists, and each pressing plant's place feeds [facts](facts.md).
 
 ## What is fetched
 
@@ -66,9 +66,9 @@ flowchart TD
 While the process runs, a full fetch repeats every `cache_ttl_hours`, counted
 from when the loaded cache was written rather than from the start of the
 process, so a process restarted more often than the
-[TTL](https://en.wikipedia.org/wiki/Time_to_live) still refreshes on time. A
-full fetch that fails keeps the current collection, journals the failure, and
-retries after fifteen minutes, or after the TTL where that is shorter.
+[TTL](https://en.wikipedia.org/wiki/Time_to_live) still fetches on time. A full
+fetch that fails keeps the current collection, journals the failure, and retries
+after fifteen minutes, or after the TTL where that is shorter.
 
 `SIGHUP` forces a full fetch. Send one after editing a release on Discogs, for
 example after correcting durations from the durations report:
@@ -77,9 +77,9 @@ example after correcting durations from the durations report:
 sudo systemctl kill -s HUP now-spinning
 ```
 
-An identification that matches nothing in the collection triggers an additions
-fetch, so a record bought this afternoon is recognized this afternoon. The
-identification is held until the fetch completes and then looked up again.
+An identification the collection has no reading for triggers an additions fetch,
+so a record bought this afternoon is recognized this afternoon. The
+identification is held until the fetch completes and then searched for again.
 Additions fetches are spaced at least `min_additions_interval_s` apart.
 
 ## The caches
@@ -105,20 +105,20 @@ second from the last, and a refusal is waited out before the fetch fails. A
 request that exceeds `timeout_s` fails the fetch, which retries after fifteen
 minutes, or after the TTL where that is shorter.
 
-## Matching
+## Finding
 
 A query is what the collection is asked: the artist and title of the
-identification, and its length where the identifier measured one. The search of
-the collection for a query is a find, and it answers readings: one release and
-track the identification could be, likeliest first, with at most one reading per
-release. Two pressings of the same album produce one reading each. The playhead,
-the tracked position within the side, holds them all until a track only one of
-them has settles which is on the platter.
+identification, and its duration where the identifier measured one. The search
+of the collection for a query is a find, and it answers readings: one release
+and track the identification could be, likeliest first, with at most one reading
+per release. Two pressings under the same master produce one reading each. The
+playhead, the tracked position within the side, holds them all until a track
+only one of them has settles which is on the platter.
 
 ```mermaid
 flowchart TD
     query([Artist, title, duration]) --> admit[Score every track's title<br/>against the query title]
-    admit --> bar{Best score at least<br/>min_match_ratio?}
+    admit --> bar{Best score at least<br/>min_title_similarity?}
     bar -- no --> none([No readings])
     bar -- yes --> tie[Keep the tracks tied<br/>with the best score]
     tie --> artist[Keep those whose credit<br/>agrees best with the artist]
@@ -149,9 +149,10 @@ searched in several forms, and the form scoring highest answers:
   lists the piece's own name that way:
   `Main Theme - Nausicaä Of The Valley Of The Wind`.
 
-A medley and one of its parts match, and the reading records which part. The
-medley is a longer recording than the track, so its length is never adopted as
-the track's, and a part after the first is anchored an unknown distance into it.
+A medley's title finds a track that is one of its parts, and the reading records
+which part. The medley is a longer performance than the track, so its duration
+is never adopted as the track's, and a part after the first is anchored an
+unknown distance into it.
 
 ### Artists
 
@@ -164,19 +165,19 @@ used, because the identifier may name either. Discogs's same-name suffix, as in
 
 ### Durations
 
-A pressing and a master of one recording differ by a few seconds, and a
+A pressing and a master of one performance differ by a few seconds, and a
 different edit differs by far more, so a track whose published duration is
-within twenty seconds of the identification's length outranks one that is not.
+within twenty seconds of the identification's duration outranks one that is not.
 Duration ranks readings only where every reading has a published duration,
 because a blank one is unmeasured rather than distant. A learned duration is
 another pressing's and ranks nothing here.
 
 ## Works
 
-A work is the composition a track is a recording of, as MusicBrainz files it.
+A work is the composition a track is a performance of, as MusicBrainz files it.
 With `[musicbrainz] enabled`, the process learns what MusicBrainz files under
 each track's title, one title at a time in the background, and lays it over the
-tracklist. Learning fixes these failures of title matching:
+tracklist. Learning fixes these failures to find a track by its title:
 
 - A cover of an orchestral piece is identified as the pianist's take, and the
   sleeve credits the composer. Where every work filed under the title is the
@@ -191,7 +192,7 @@ name is the credited artist's. A name shared with other works, such as
 `Prelude`, is a common word and would admit them.
 
 Learning runs as a pass over every title nothing was learned about within
-`cache_ttl_days`. What a pass learns reaches matching when the pass ends, and a
+`cache_ttl_days`. What a pass learns reaches the find when the pass ends, and a
 pass runs again after each fetch, so a record bought this afternoon is found by
 its works this afternoon. The same pass learns durations for a release whose
 tracklist lists none.
@@ -222,7 +223,7 @@ produces no reading and you suspect the tracklist rather than the identifier.
   list.
 - `now_spinning/collection/discogs/`: the Discogs API alone. `api.py` holds the
   rate limit and the two waits on a refusal, `documents.py` the parsing, the
-  master lookup for the original year, the master id that groups an album's
+  master lookup for the original year, the master id that groups a release's
   pressings, the vinyl formats, and `formats_are_vinyl`.
 - `now_spinning/collection/musicbrainz/`: the MusicBrainz API alone, with its
   rate limit of one request a second per address, its backoff and query syntax.

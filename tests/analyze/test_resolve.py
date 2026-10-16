@@ -10,7 +10,7 @@ from now_spinning.identify.identification import Identification
 async def test_a_lower_ranked_identification_wins_when_it_is_the_release_owned() -> (
     None
 ):
-    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
+    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_TITLE_SIMILARITY)
 
     resolution = await resolve(
         (
@@ -25,8 +25,8 @@ async def test_a_lower_ranked_identification_wins_when_it_is_the_release_owned()
     assert resolution.identification.confidence == 49
 
 
-async def test_identifications_matching_alike_are_separated_by_confidence() -> None:
-    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
+async def test_identifications_found_alike_are_separated_by_confidence() -> None:
+    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_TITLE_SIMILARITY)
 
     resolution = await resolve(
         (
@@ -54,7 +54,8 @@ async def test_identifications_of_different_releases_are_separated_by_credit() -
         tracks=(Track("D2", "Caravan", None),),
     )
     resolve = resolver_over(
-        InMemoryCollection([ellington_release, night_train_release]), MIN_MATCH_RATIO
+        InMemoryCollection([ellington_release, night_train_release]),
+        MIN_TITLE_SIMILARITY,
     )
 
     resolution = await resolve(
@@ -70,7 +71,7 @@ async def test_identifications_of_different_releases_are_separated_by_credit() -
     assert resolution.identification.title == "Band Call"
 
 
-MIN_MATCH_RATIO = Config().discogs.min_match_ratio
+MIN_TITLE_SIMILARITY = Config().discogs.min_title_similarity
 
 _LA_LA_LAND = Release(
     discogs_id=9713132,
@@ -87,7 +88,7 @@ _LA_LA_LAND = Release(
 async def test_the_track_named_whole_outranks_a_medley_naming_it(
     medley_first: bool,
 ) -> None:
-    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_MATCH_RATIO)
+    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_TITLE_SIMILARITY)
     medley = _identification(
         "City Of Stars / May Finally Come True", "Justin Hurwitz", 100
     )
@@ -105,7 +106,7 @@ def _identification(title: str, artist: str, confidence: float) -> Identificatio
     return Identification(
         title=title,
         artist=artist,
-        album=None,
+        release_title=None,
         fingerprint_id="x",
         duration_ms=None,
         play_offset_ms=0,

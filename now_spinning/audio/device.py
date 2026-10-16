@@ -94,7 +94,7 @@ class DeviceAudioSource(AudioSource):
             await asyncio.wait_for(to_thread(self._close), _CLOSE_GRACE_S)
         except TimeoutError:
             journal.write(
-                entries.WorkTimedOut(work="audio.close", waited_s=_CLOSE_GRACE_S)
+                entries.OffloadTimedOut(task="audio.close", waited_s=_CLOSE_GRACE_S)
             )
 
     def _close(self) -> None:

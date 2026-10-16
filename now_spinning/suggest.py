@@ -16,12 +16,12 @@ from .history import CurrentPlay, History
 
 
 @dataclass(frozen=True)
-class Unseen:
-    """Not seen playing since ``since``."""
+class UnplayedInWindow:
+    """No play in the window since ``since``."""
 
     since: datetime
-    """The later of the history's start and the day the record came home, the most
-    recent moment it could still have played unwatched."""
+    """The later of the history's start and the day the record came home, the latest
+    moment a play of it could have gone unrecorded."""
 
 
 @dataclass(frozen=True)
@@ -29,11 +29,11 @@ class Undated: ...
 
 
 @dataclass(frozen=True)
-class Seen:
+class PlayedInWindow:
     at: datetime
 
 
-LastPlayed = Seen | Unseen | Undated
+LastPlayed = PlayedInWindow | UnplayedInWindow | Undated
 
 
 @dataclass(frozen=True)
@@ -86,7 +86,7 @@ def rank(
             suggested_at.get(release.discogs_id),
         )
         for release in releases
-        if just_played_release is None or not release.same_album(just_played_release)
+        if just_played_release is None or not release.same_master(just_played_release)
     ]
     return sorted(suggestions, key=lambda suggestion: _order(suggestion, seed))
 
@@ -152,17 +152,17 @@ def _tags(release: Release) -> frozenset[str]:
 
 
 def _last_played(release: Release, history: History, zone: tzinfo | None) -> LastPlayed:
-    seen_at = history.last_played(release.discogs_id)
-    if seen_at is None:
-        return _unwatched(release, history, zone)
-    return Seen(seen_at.astimezone(zone))
+    played_at = history.last_played(release.discogs_id)
+    if played_at is None:
+        return _unplayed_in_window(release, history, zone)
+    return PlayedInWindow(played_at.astimezone(zone))
 
 
-def _unwatched(
+def _unplayed_in_window(
     release: Release, history: History, zone: tzinfo | None
-) -> Unseen | Undated:
+) -> UnplayedInWindow | Undated:
     known_ats = [at for at in (history.began_at, release.added_at) if at]
-    return Unseen(max(known_ats).astimezone(zone)) if known_ats else Undated()
+    return UnplayedInWindow(max(known_ats).astimezone(zone)) if known_ats else Undated()
 
 
 def _order(suggestion: Suggestion, seed: str) -> tuple[object, ...]:
@@ -184,7 +184,7 @@ def _waited(last_played: LastPlayed) -> tuple[bool, date]:
     match last_played:
         case Undated():
             return (False, date.min)
-        case Seen(at=at) | Unseen(since=at):
+        case PlayedInWindow(at=at) | UnplayedInWindow(since=at):
             return (True, at.date())
 
 

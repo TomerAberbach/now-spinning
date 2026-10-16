@@ -50,10 +50,10 @@ class WavAudioSource(AudioSource):
 
     @property
     def finished(self) -> bool:
-        return self._playhead() >= self._total and not self._loop
+        return self._frames_played() >= self._total and not self._loop
 
     def read_latest(self, frames: int) -> Pcm:
-        played = self._playhead()
+        played = self._frames_played()
         if not self._loop or self._total == 0:
             played = min(played, self._total)
         latest = np.zeros((max(0, frames), self.channels), dtype=np.int16)
@@ -68,7 +68,7 @@ class WavAudioSource(AudioSource):
             played -= taken
         return latest
 
-    def _playhead(self) -> int:
+    def _frames_played(self) -> int:
         if self._start_time is None:
             return 0
         elapsed = self._clock() - self._start_time

@@ -6,7 +6,7 @@ import pytest
 
 from now_spinning.collection.release import (
     Company,
-    Credit,
+    Personnel,
     Release,
     Track,
     VinylFormat,
@@ -206,7 +206,7 @@ CACHED: dict[str, Any] = {
             "title": "Speak to Me",
             "duration_ms": 67000,
             "artists": ["Nick Mason"],
-            "credits": [{"name": "Nick Mason", "role": "Tape", "uncredited": True}],
+            "personnel": [{"name": "Nick Mason", "role": "Tape", "uncredited": True}],
             "index": 1,
             "side": "A",
         },
@@ -215,7 +215,7 @@ CACHED: dict[str, Any] = {
             "title": "Money",
             "duration_ms": 382000,
             "artists": [],
-            "credits": [],
+            "personnel": [],
             "index": 2,
             "side": "B",
         },
@@ -285,7 +285,7 @@ def test_a_release_read_from_a_journal_has_only_what_the_journal_holds() -> None
 
     read = from_entry(as_entry(release))
 
-    assert read.tracks[0].credits == ()
+    assert read.tracks[0].personnel == ()
     assert (read.year, read.companies) == (None, ())
     assert read.added_at == release.added_at
 
@@ -334,7 +334,7 @@ def _release_with_every_field() -> Release:
                 title="Speak to Me",
                 duration_ms=67000,
                 artists=("Nick Mason",),
-                credits=(Credit(name="Nick Mason", role="Tape", uncredited=True),),
+                personnel=(Personnel(name="Nick Mason", role="Tape", uncredited=True),),
             ),
             Track(position="B1", title="Money", duration_ms=382000),
         ),

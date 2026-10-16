@@ -1,7 +1,7 @@
 """Print what would be suggested next, from a collection and a history.
 
 Usage:
-    uv run python scripts/recommend.py [--after <release-id>] [--top 10]
+    uv run python scripts/suggest.py [--after <release-id>] [--top 10]
                                        [--collection cache.json] [--history dir]
                                        [--seed 2026-08-10]
 
@@ -18,7 +18,13 @@ from install_args import add_install_arguments, read_install
 
 from now_spinning.clock import utc_now
 from now_spinning.collection.release import by_id
-from now_spinning.recommend import Seen, Suggestion, Undated, Unseen, rank
+from now_spinning.suggest import (
+    PlayedInWindow,
+    Suggestion,
+    Undated,
+    UnplayedInWindow,
+    rank,
+)
 
 
 def main() -> int:
@@ -57,7 +63,7 @@ def main() -> int:
         just_played_release=just_played_release,
         at=utc_now(),
         seed=args.seed,
-        repeat_after=timedelta(days=config.recommend.min_repeat_interval_days),
+        repeat_after=timedelta(days=config.suggest.min_repeat_interval_days),
     )
     _print(
         _rows(suggestions[: args.top]),
@@ -98,9 +104,9 @@ def _rows(suggestions: list[Suggestion]) -> list[list[str]]:
 
 def _last_played(suggestion: Suggestion) -> str:
     match suggestion.last_played:
-        case Seen(at=at):
+        case PlayedInWindow(at=at):
             return at.date().isoformat()
-        case Unseen(since=since):
+        case UnplayedInWindow(since=since):
             return f"< {since.date().isoformat()}"
         case Undated():
             return "unknown"

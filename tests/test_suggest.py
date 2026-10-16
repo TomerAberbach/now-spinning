@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from now_spinning.collection.release import Release
 from now_spinning.history import History, ReleasePlays
 from now_spinning.history.lines import SuggestionLine
-from now_spinning.recommend import Suggestion, rank
+from now_spinning.suggest import Suggestion, rank
 
 
 def test_the_record_longest_unplayed_comes_first() -> None:

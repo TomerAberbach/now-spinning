@@ -106,7 +106,7 @@ async def test_an_error_from_discogs_reaches_the_caller() -> None:
         ).fetch_all()
 
 
-async def test_a_company_page_during_a_pass_is_paced_with_the_pass() -> None:
+async def test_a_company_page_during_a_fetch_is_paced_with_the_fetch() -> None:
     virtual_time = VirtualTime()
     discogs = FakeDiscogs(
         collections={"tomer": [listing_entry(1), listing_entry(2)]},

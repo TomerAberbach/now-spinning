@@ -96,9 +96,9 @@ if ! id -nG "$USER" | grep -qw audio; then
   sudo usermod -aG audio "$USER"
 fi
 
-# Raspberry Pi OS keeps the systemd journal in RAM by default; the service's
-# logs would vanish on reboot. Persisting them to disk makes past sessions
-# debuggable (journalctl caps disk usage on its own).
+# Raspberry Pi OS keeps the systemd journal in RAM by default, so the service's
+# logs would vanish on reboot. Persisting them to disk keeps the logs of past
+# processes for debugging (journalctl caps disk usage on its own).
 if [ ! -d /var/log/journal ]; then
   echo "==> Enabling persistent journald logs"
   sudo mkdir -p /var/log/journal

@@ -31,7 +31,7 @@ from tests.paths import EXAMPLE_DIRS
 
 
 @pytest.mark.parametrize("example", EXAMPLE_DIRS, ids=[e.name for e in EXAMPLE_DIRS])
-async def test_transition_snapshots(example: Path) -> None:
+async def test_playback_event_snapshots(example: Path) -> None:
     loaded_example = load_example(example / "data.jsonl")
     captured = await _capture(loaded_example)
 

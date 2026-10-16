@@ -46,7 +46,7 @@ def test_a_geography_writes_the_distance_in_its_units() -> None:
 AMSTERDAM = Place(latitude=52.3676, longitude=4.9041)
 
 
-def test_a_place_looked_up_once_is_read_back_by_the_next_session(
+def test_a_place_looked_up_once_is_read_back_by_the_next_process(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "places.json"
@@ -70,7 +70,7 @@ def test_a_company_nobody_has_looked_up_is_unasked(tmp_path: Path) -> None:
     assert not PlaceCache(tmp_path / "places.json").asked(7)
 
 
-def test_the_book_answers_the_places_of_the_companies_that_have_one(
+def test_the_cache_answers_the_places_of_the_companies_that_have_one(
     tmp_path: Path,
 ) -> None:
     place_cache = PlaceCache(tmp_path / "places.json")
@@ -79,11 +79,11 @@ def test_the_book_answers_the_places_of_the_companies_that_have_one(
     assert place_cache.placed([7, 8, 9]) == {7: HAARLEM}
 
 
-def test_a_missing_book_is_an_empty_one_rather_than_an_error(tmp_path: Path) -> None:
+def test_a_missing_cache_is_an_empty_one_rather_than_an_error(tmp_path: Path) -> None:
     assert not PlaceCache(tmp_path / "nothing.json").asked(7)
 
 
-def test_an_unreadable_book_is_an_empty_one_rather_than_an_error(
+def test_an_unreadable_cache_is_an_empty_one_rather_than_an_error(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "places.json"
@@ -92,7 +92,7 @@ def test_an_unreadable_book_is_an_empty_one_rather_than_an_error(
     assert not PlaceCache(path).asked(7)
 
 
-def test_an_entry_the_book_cannot_read_is_skipped_and_the_rest_kept(
+def test_an_entry_the_cache_cannot_read_is_skipped_and_the_rest_kept(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "places.json"
@@ -103,7 +103,7 @@ def test_an_entry_the_book_cannot_read_is_skipped_and_the_rest_kept(
     assert place_cache.asked(8)
 
 
-def test_an_unwritable_book_is_journaled_and_kept_in_memory(
+def test_an_unwritable_cache_is_journaled_and_kept_in_memory(
     tmp_path: Path, journal_file: Path
 ) -> None:
     path = tmp_path / "places.json"

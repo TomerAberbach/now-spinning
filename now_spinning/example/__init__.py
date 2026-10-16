@@ -8,14 +8,14 @@ from typing import Any
 
 from ..collection.release import Release, Track, as_entry, releases_in
 from ..journal.entries import CollectionRelease, Entry, Levels, detail, track_label
-from ..journal.reader import Span, lines, trace
+from ..journal.reader import LevelRun, lines, trace
 from ..journal.writer import dumps, line
 
 
-class Anchor(StrEnum):
+class StartSource(StrEnum):
     FINGERPRINT = "fingerprint"
     """Time and identity measured."""
-    MISMATCH = "mismatch"
+    UNLISTED = "unlisted"
     """Time measured, but under a title the tracklist lacks."""
     BOUNDARY = "boundary"
     """The music onset after the gap before it."""
@@ -24,18 +24,18 @@ class Anchor(StrEnum):
     MANUAL = "manual"
     """Someone listened and corrected it."""
     LEGACY = "legacy"
-    """From an example written before anchors were recorded."""
+    """From an example written before start sources were recorded."""
 
     @property
     def reviewed(self) -> bool:
-        return self in (Anchor.MANUAL, Anchor.LEGACY)
+        return self in (StartSource.MANUAL, StartSource.LEGACY)
 
 
 @dataclass(frozen=True)
 class TrackStart:
     t: float
     position: str
-    anchor: Anchor = Anchor.MANUAL
+    source: StartSource = StartSource.MANUAL
 
 
 @dataclass(frozen=True)
@@ -44,17 +44,19 @@ class TruthIdentification(Entry):
     log_level = logging.DEBUG
     position: str
     title: str | None = None
-    album: str | None = None
+    release_title: str | None = None
     duration_ms: int | None = None
     confidence: float | None = None
-    matched: bool = True
+    recognized: bool = True
 
     def message(self) -> str:
-        if not self.matched:
+        if not self.recognized:
             return f"Truth: nothing is identified during {self.position}"
         reported = track_label(self.position, self.title or "")
         return f"Truth: identified as {reported}" + detail(
-            album=self.album, duration_ms=self.duration_ms, confidence=self.confidence
+            release_title=self.release_title,
+            duration_ms=self.duration_ms,
+            confidence=self.confidence,
         )
 
 
@@ -91,7 +93,7 @@ class Example:
 def load(path: str | Path) -> Example:
     parsed_lines = list(lines(path))
     release = next(reversed(releases_in(parsed_lines).values()), None)
-    spans: list[Span] = []
+    runs: list[LevelRun] = []
     track_starts: list[TrackStart] = []
     truth_identifications: list[tuple[float, TruthIdentification]] = []
     noise_floor_dbfs: float | None = None
@@ -99,9 +101,9 @@ def load(path: str | Path) -> Example:
     for parsed_line in parsed_lines:
         match parsed_line.entry:
             case Levels(block_ms=block_ms, dbfs=dbfs):
-                spans.append(Span(parsed_line.t, block_ms, dbfs))
-            case TruthTrackStart(position=position, anchor=anchor):
-                track_starts.append(TrackStart(parsed_line.t, position, anchor))
+                runs.append(LevelRun(parsed_line.t, block_ms, dbfs))
+            case TruthTrackStart(position=position, source=source):
+                track_starts.append(TrackStart(parsed_line.t, position, source))
             case TruthNoiseFloor(dbfs=dbfs):
                 noise_floor_dbfs = dbfs
             case TruthIdentification() as truth_identification:
@@ -111,7 +113,7 @@ def load(path: str | Path) -> Example:
 
     if release is None:
         raise ValueError(f"{path}: no collection.release entry")
-    block_ms, levels = trace(spans)
+    block_ms, levels = trace(runs)
     return Example(
         release=release,
         block_ms=block_ms,
@@ -162,7 +164,7 @@ def write(
     truth_entries: list[tuple[float, Entry]] = [
         (
             track_start.t,
-            TruthTrackStart(position=track_start.position, anchor=track_start.anchor),
+            TruthTrackStart(position=track_start.position, source=track_start.source),
         )
         for track_start in example.track_starts
     ]
@@ -200,11 +202,11 @@ class TruthTrackStart(Entry):
     kind = "truth.track_start"
     log_level = logging.DEBUG
     position: str
-    anchor: Anchor = Anchor.MANUAL
+    source: StartSource = StartSource.MANUAL
 
     def __post_init__(self) -> None:
         # A parsed line holds the value as a string.
-        object.__setattr__(self, "anchor", Anchor(self.anchor))
+        object.__setattr__(self, "source", StartSource(self.source))
 
     def message(self) -> str:
-        return f"Truth: {self.position} starts here" + detail(anchor=self.anchor)
+        return f"Truth: {self.position} starts here" + detail(source=self.source)

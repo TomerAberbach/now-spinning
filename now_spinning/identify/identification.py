@@ -43,14 +43,14 @@ IdentifyOutcome = Recognized | Unrecognized | ClipUnusable | Refused | Unreachab
 class Identification:
     title: str
     artist: str
-    album: str | None
+    release_title: str | None
     fingerprint_id: str | None
     duration_ms: int | None
     play_offset_ms: int | None
-    """How far into the identification the clip was, sample_end_ms into the clip, or at
-    the clip's end where sample_end_ms is None."""
+    """How far into the identification the clip was, clip_end_ms into the clip, or at
+    the clip's end where clip_end_ms is None."""
     confidence: float | None
-    sample_end_ms: int | None = None
+    clip_end_ms: int | None = None
 
     def measured_at(self, clip_end: float, clip_s: float) -> float:
         """When ``play_offset_ms`` was measured, on the clip's time base.
@@ -58,9 +58,9 @@ class Identification:
         The identifier matched a region of the clip, so the end of the clip
         differs from the end of what matched.
         """
-        if self.sample_end_ms is None:
+        if self.clip_end_ms is None:
             return clip_end
-        return clip_end - (clip_s - self.sample_end_ms / 1000)
+        return clip_end - (clip_s - self.clip_end_ms / 1000)
 
 
 class Identifier(ABC):

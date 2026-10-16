@@ -26,10 +26,10 @@ from now_spinning.playback import (
 from tests import fakes
 
 
-def test_playing_payload_spreads_context_into_event() -> None:
-    payload = build_payload(playing_event(), None)
+def test_an_identified_payload_spreads_the_snapshot_into_the_event() -> None:
+    payload = build_payload(identified_event(), None)
 
-    assert payload["event"] == {"type": "track_identified", **TRACK_CONTEXT_WIRE}
+    assert payload["event"] == {"type": "track_identified", **SNAPSHOT_WIRE}
     assert payload["previous_event"] is None
     assert payload["occurred_at"].endswith("Z")
 
@@ -47,13 +47,13 @@ def test_a_track_two_pressings_could_be_says_so() -> None:
     assert payload["event"]["discogs_release_id"] == 1
 
 
-def test_non_playing_payload_has_bare_event_and_chained_previous() -> None:
-    payload = build_payload(stopped_event(), playing_event())
+def test_a_payload_with_no_snapshot_has_a_bare_event_and_chained_previous() -> None:
+    payload = build_payload(ended_event(), identified_event())
 
     assert payload["event"] == {"type": "playback_ended"}
     assert payload["previous_event"] == {
         "type": "track_identified",
-        **TRACK_CONTEXT_WIRE,
+        **SNAPSHOT_WIRE,
     }
 
 
@@ -67,20 +67,20 @@ async def test_sink_posts_payloads_in_order() -> None:
     sink = WebhookSink(ENABLED, transport=httpx2.MockTransport(_accept))
 
     await sink.start()
-    await sink.handle(playing_event())
-    await sink.handle(stopped_event())
+    await sink.handle(identified_event())
+    await sink.handle(ended_event())
     await sink.stop()
 
     first, second = posted
     assert first["previous_event"] is None
     assert second["previous_event"] == {
         "type": "track_identified",
-        **TRACK_CONTEXT_WIRE,
+        **SNAPSHOT_WIRE,
     }
     assert second["event"] == {"type": "playback_ended"}
 
 
-TRACK_CONTEXT_WIRE: dict[str, Any] = {
+SNAPSHOT_WIRE: dict[str, Any] = {
     "artist": "Chet Baker",
     "release_title": "Chet Baker Sings",
     "discogs_release_id": 1,
@@ -91,7 +91,7 @@ TRACK_CONTEXT_WIRE: dict[str, Any] = {
     "play_offset_ms": 15_000,
     "duration_ms": 210_000,
     "fingerprint_id": "acr-1",
-    "match_similarity": 92.0,
+    "similarity": 92.0,
     "settled": True,
     "cover_image": None,
     "next_track": {
@@ -216,8 +216,8 @@ async def test_a_delivery_that_raises_costs_one_event_and_not_the_ones_after(
     sink = WebhookSink(ENABLED, transport=httpx2.MockTransport(_accept))
 
     await sink.start()
-    await sink.handle(playing_event())
-    await sink.handle(stopped_event())
+    await sink.handle(identified_event())
+    await sink.handle(ended_event())
     await sink.stop()
 
     assert posted == ["playback_ended"]
@@ -237,7 +237,7 @@ async def test_a_payload_the_receiver_refuses_is_posted_once(
     sink = WebhookSink(ENABLED, transport=httpx2.MockTransport(_refuse))
 
     await sink.start()
-    await sink.handle(playing_event())
+    await sink.handle(identified_event())
     await sink.stop()
 
     assert posted == ["track_identified"]
@@ -258,7 +258,7 @@ async def test_a_server_error_is_posted_again() -> None:
     )
 
     await sink.start()
-    await sink.handle(playing_event())
+    await sink.handle(identified_event())
     await sink.stop()
 
     assert posted == ["track_identified", "track_identified"]
@@ -274,15 +274,15 @@ async def test_deliveries_left_at_the_deadline_are_journaled(
     sink = WebhookSink(ENABLED, transport=httpx2.MockTransport(_hang))
 
     await sink.start()
-    await sink.handle(playing_event())
+    await sink.handle(identified_event())
     await sink.stop(deadline_s=0.01)
 
-    assert [entry["work"] for entry in of_kind(journal_file, "work.timed_out")] == [
+    assert [entry["task"] for entry in of_kind(journal_file, "offload.timed_out")] == [
         "webhook"
     ]
 
 
-def playing_event() -> TrackIdentified:
+def identified_event() -> TrackIdentified:
     return TrackIdentified(occurred_at=datetime.now(UTC), now_playing=NOW_PLAYING)
 
 
@@ -295,14 +295,14 @@ NOW_PLAYING = NowPlayingSnapshot(
     ),
     play_offset_ms=15_000,
     fingerprint_id="acr-1",
-    match_similarity=92.0,
+    similarity=92.0,
     next_track=TrackInfo(
         side="A", position="A5", index=5, title="Daybreak", duration_ms=None
     ),
 )
 
 
-def stopped_event() -> PlaybackEnded:
+def ended_event() -> PlaybackEnded:
     return fakes.ended_playback(datetime.now(UTC))
 
 

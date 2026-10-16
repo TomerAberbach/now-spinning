@@ -159,7 +159,7 @@ def _heard_identity(release: ReleaseInfo) -> Identity:
             side="A", position="A1", index=1, title="Opener", duration_ms=200_000
         ),
         fingerprint=True,
-        match_similarity=None,
+        similarity=None,
     )
 
 
@@ -200,7 +200,7 @@ def now_playing_of(sink: FakeSink, index: int) -> NowPlayingSnapshot:
     return now_playing
 
 
-class FakeAcrEndpoint:
+class FakeIdentifierEndpoint:
     """Answers every request with one status and payload, counting them."""
 
     def __init__(
@@ -220,10 +220,10 @@ class FakeAcrEndpoint:
         return httpx2.Response(self._status, json=self._payload, headers=self._headers)
 
 
-def acr_client_against(
+def identifier_against(
     payload: object, *, status: int = 200, headers: dict[str, str] | None = None
-) -> tuple[AcrCloudIdentifier, FakeAcrEndpoint]:
-    endpoint = FakeAcrEndpoint(payload, status=status, headers=headers)
+) -> tuple[AcrCloudIdentifier, FakeIdentifierEndpoint]:
+    endpoint = FakeIdentifierEndpoint(payload, status=status, headers=headers)
     identifier = AcrCloudIdentifier(
         IdentifyConfig(),
         "key",
@@ -348,7 +348,7 @@ def album_session(
     turntable = ScriptedTurntable(source=audio_source)
     session_generation = SessionGeneration()
     playhead = Playhead()
-    resolve = resolver_over(collection, config.discogs.min_match_ratio)
+    resolve = resolver_over(collection, config.discogs.min_title_similarity)
     identify_scheduler = IdentifyScheduler(
         config.audio,
         config.identify,

@@ -1,6 +1,6 @@
 """The parts of ``sounddevice`` this program uses.
 
-PortAudio's wrapper ships no types of its own, and what the capture path
+PortAudio's wrapper ships no types of its own, and what the device source
 touches is four calls wide. Typing them here keeps that boundary checked
 instead of ``Any``.
 """

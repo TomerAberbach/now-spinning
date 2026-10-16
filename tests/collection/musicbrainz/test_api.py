@@ -125,7 +125,7 @@ async def test_a_search_with_more_works_than_a_page_is_incomplete() -> None:
     assert [work.names for work in search.works] == [("Money",)]
 
 
-async def test_a_release_is_searched_for_by_title_and_a_credit_then_fetched() -> None:
+async def test_a_release_is_searched_for_by_title_and_a_credit_then_looked_up() -> None:
     musicbrainz = FakeMusicBrainz(
         releases=[
             release_document(
@@ -135,15 +135,17 @@ async def test_a_release_is_searched_for_by_title_and_a_credit_then_fetched() ->
     )
 
     source = _source(musicbrainz.transport())
-    [listing] = await source.releases_titled("A Symphonic Celebration", "Joe Hisaishi")
-    tracks = await source.release_tracks(listing.release_id)
+    [filed_release] = await source.releases_titled(
+        "A Symphonic Celebration", "Joe Hisaishi"
+    )
+    tracks = await source.release_tracks(filed_release.release_id)
 
     assert musicbrainz.queries == [
         'release:"A Symphonic Celebration" AND artist:"Joe Hisaishi"'
     ]
-    assert listing.track_count == 1
-    assert listing.on_vinyl
-    assert [(track.title, track.length_ms) for track in tracks] == [
+    assert filed_release.track_count == 1
+    assert filed_release.on_vinyl
+    assert [(track.title, track.duration_ms) for track in tracks] == [
         ("Nausicaä", 600_000)
     ]
     assert musicbrainz.paths == ["/ws/2/release", "/ws/2/release/r1"]

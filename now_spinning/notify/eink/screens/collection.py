@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, NamedTuple
 
-from ..draw.cells import Legend, cell_of, draw_cell, level_of
+from ..draw.cells import Legend, cell_of, draw_cell, shade_of
 from ..draw.sheets import FillSheet
 from ..draw.typeset import MONO, Typesetter
 from ..screen import CollectionScreen
@@ -103,6 +103,6 @@ def _cells(grid: _Grid, collection_screen: CollectionScreen) -> FillSheet:
             column * grid.pitch,
             row * grid.pitch,
             grid.cell,
-            level_of(plays, PLAY_BOUNDS),
+            shade_of(plays, PLAY_BOUNDS),
         )
     return sheet

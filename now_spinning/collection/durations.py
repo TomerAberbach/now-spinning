@@ -156,7 +156,7 @@ def build_report(
 
 _MISMATCH_TOLERANCE_MS = 10_000
 """An observed span ends at the detected gap, a few seconds after the music, and starts
-on a play offset with its own noise."""
+on a fingerprint offset with its own noise."""
 
 
 def format_report(report: list[tuple[Release, list[ReportRow]]]) -> str:

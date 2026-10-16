@@ -4,8 +4,8 @@ from pathlib import Path
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import WorkSearch, WorkSource, WorkSourceUnavailable
 from now_spinning.collection.work import (
+    FiledRelease,
     FiledTrack,
-    ReleaseListing,
     Work,
     WorkCredit,
     WorkFacts,
@@ -13,12 +13,12 @@ from now_spinning.collection.work import (
 )
 from now_spinning.collection.works import (
     Learned,
-    LentLengths,
+    LentDurations,
     Lookups,
     WorkCache,
     WorkLearning,
+    durations_of,
     facts_of,
-    lengths_of,
 )
 
 
@@ -191,7 +191,7 @@ def test_what_was_learned_is_asked_again_once_the_ttl_passes(tmp_path: Path) -> 
     ]
 
 
-def test_a_title_on_two_records_is_asked_about_once() -> None:
+def test_a_title_on_two_releases_is_asked_about_once() -> None:
     twice = Release(
         discogs_id=2,
         title="Again",
@@ -216,8 +216,8 @@ async def test_a_pass_learns_every_title_the_cache_lacks(tmp_path: Path) -> None
 
     assert learned.count == 3
     assert lookup.asked == [NAUSICAA, "風の谷のナウシカ", "Kiki’s Delivery Service"]
-    assert cache.lengths(GHIBLI.discogs_id) is None
-    assert cache.lengths_learned_at(GHIBLI.discogs_id) == NOW
+    assert cache.durations(GHIBLI.discogs_id) is None
+    assert cache.durations_learned_at(GHIBLI.discogs_id) == NOW
     assert cache.facts(GHIBLI.artist, NAUSICAA) == WorkFacts(
         unambiguous=True, names=(WorkName("風の谷のナウシカ", unambiguous=False),)
     )
@@ -252,7 +252,7 @@ async def test_a_title_that_fails_on_its_own_is_skipped_and_the_pass_goes_on(
         fail_on=NAUSICAA,
     )
     cache = WorkCache(tmp_path / "works.json")
-    cache.record_lengths(GHIBLI.discogs_id, None, at=NOW)
+    cache.record_durations(GHIBLI.discogs_id, None, at=NOW)
     learning = WorkLearning(
         cache, lookup, ttl=timedelta(days=30), wall_clock=lambda: NOW
     )
@@ -289,7 +289,7 @@ async def test_a_pass_with_nothing_to_learn_asks_nothing(tmp_path: Path) -> None
     cache = WorkCache(tmp_path / "works.json")
     cache.record(GHIBLI.artist, NAUSICAA, None, at=NOW)
     cache.record(GHIBLI.artist, "Kiki’s Delivery Service", None, at=NOW)
-    cache.record_lengths(GHIBLI.discogs_id, None, at=NOW)
+    cache.record_durations(GHIBLI.discogs_id, None, at=NOW)
     lookup = _lookup()
     learning = WorkLearning(
         cache, lookup, ttl=timedelta(days=30), wall_clock=lambda: NOW
@@ -299,29 +299,29 @@ async def test_a_pass_with_nothing_to_learn_asks_nothing(tmp_path: Path) -> None
     assert lookup.asked == []
 
 
-async def test_a_pressing_listing_the_same_tracks_lends_its_lengths() -> None:
+async def test_a_pressing_listing_the_same_tracks_lends_its_durations() -> None:
     lookup = _release_lookup(VINYL, v=SAME)
 
-    lent = await lengths_of(GHIBLI, lookup)
+    lent = await durations_of(GHIBLI, lookup)
 
-    assert lent == LentLengths(by_position={"A1": 600_000}, formats=('12" Vinyl',))
+    assert lent == LentDurations(by_position={"A1": 600_000}, formats=('12" Vinyl',))
     assert lookup.releases_asked == [("A Symphonic Celebration", "Joe Hisaishi")]
 
 
-async def test_vinyl_is_fetched_before_any_other_medium() -> None:
+async def test_vinyl_is_asked_for_before_any_other_medium() -> None:
     lookup = _release_lookup(CD, VINYL, c=SAME, v=SAME)
 
-    lent = await lengths_of(GHIBLI, lookup)
+    lent = await durations_of(GHIBLI, lookup)
 
-    assert isinstance(lent, LentLengths)
-    assert lookup.fetched == ["v"]
+    assert isinstance(lent, LentDurations)
+    assert lookup.tracks_asked == ["v"]
 
 
-async def test_a_pressing_with_another_track_count_is_never_fetched() -> None:
+async def test_a_pressing_with_another_track_count_is_never_asked_for() -> None:
     lookup = _release_lookup(DIGITAL)
 
-    assert await lengths_of(GHIBLI, lookup) == "no_release"
-    assert lookup.fetched == []
+    assert await durations_of(GHIBLI, lookup) == "no_release"
+    assert lookup.tracks_asked == []
 
 
 IMAGE_SONG = Work(names=("風の谷のナウシカ",), credits=(HOSONO,))
@@ -334,24 +334,24 @@ GHIBLI = Release(
     tracks=(Track("A1", NAUSICAA, None), Track("A2", "Kiki’s Delivery Service", None)),
 )
 
-VINYL = ReleaseListing("v", ('12" Vinyl',), track_count=2)
-CD = ReleaseListing("c", ("CD",), track_count=2)
-DIGITAL = ReleaseListing("d", ("Digital Media",), 29)
+VINYL = FiledRelease("v", ('12" Vinyl',), track_count=2)
+CD = FiledRelease("c", ("CD",), track_count=2)
+DIGITAL = FiledRelease("d", ("Digital Media",), 29)
 
 
 async def test_a_pressing_listing_other_tracks_lends_nothing() -> None:
     lookup = _release_lookup(CD, c=OTHER)
 
-    assert await lengths_of(GHIBLI, lookup) == "tracklist_differs"
+    assert await durations_of(GHIBLI, lookup) == "tracklist_differs"
 
 
-async def test_no_more_than_a_few_pressings_are_fetched() -> None:
-    listings = tuple(ReleaseListing(str(n), ("CD",), 2) for n in range(5))
-    lookup = _release_lookup(*listings, **{str(n): OTHER for n in range(5)})
+async def test_no_more_than_a_few_pressings_are_asked_for() -> None:
+    filed_releases = tuple(FiledRelease(str(n), ("CD",), 2) for n in range(5))
+    lookup = _release_lookup(*filed_releases, **{str(n): OTHER for n in range(5)})
 
-    await lengths_of(GHIBLI, lookup)
+    await durations_of(GHIBLI, lookup)
 
-    assert len(lookup.fetched) == 3
+    assert len(lookup.tracks_asked) == 3
 
 
 SAME = (
@@ -361,11 +361,11 @@ SAME = (
 OTHER = (FiledTrack("Princess Mononoke", 400_000), FiledTrack("Ponyo", 300_000))
 
 
-def test_learned_lengths_fill_blank_durations_and_never_a_listed_one(
+def test_learned_durations_fill_blank_durations_and_never_a_listed_one(
     tmp_path: Path,
 ) -> None:
     cache = WorkCache(tmp_path / "works.json")
-    cache.record_lengths(GHIBLI.discogs_id, {"A1": 600_000, "A2": 200_000}, at=NOW)
+    cache.record_durations(GHIBLI.discogs_id, {"A1": 600_000, "A2": 200_000}, at=NOW)
     listed = replace_track_duration(GHIBLI, "A2", 210_000)
 
     [overlaid] = cache.overlay([listed])
@@ -374,13 +374,13 @@ def test_learned_lengths_fill_blank_durations_and_never_a_listed_one(
     assert [track.duration_learned for track in overlaid.tracks] == [True, False]
 
 
-def test_only_a_release_with_a_blank_duration_has_lengths_to_learn(
+def test_only_a_release_with_a_blank_duration_has_durations_to_learn(
     tmp_path: Path,
 ) -> None:
     cache = WorkCache(tmp_path / "works.json")
     timed = replace_track_duration(replace_track_duration(GHIBLI, "A1", 1), "A2", 2)
 
-    assert cache.unlearned_lengths(
+    assert cache.unlearned_durations(
         [GHIBLI, timed], now=NOW, ttl=timedelta(days=30)
     ) == [GHIBLI]
 
@@ -401,16 +401,16 @@ def replace_track_duration(
     )
 
 
-def test_learned_lengths_are_kept_for_the_next_process(tmp_path: Path) -> None:
-    WorkCache(tmp_path / "works.json").record_lengths(1, {"A1": 5}, at=NOW)
+def test_learned_durations_are_kept_for_the_next_process(tmp_path: Path) -> None:
+    WorkCache(tmp_path / "works.json").record_durations(1, {"A1": 5}, at=NOW)
 
     reopened = WorkCache(tmp_path / "works.json")
 
-    assert reopened.lengths(1) == {"A1": 5}
-    assert reopened.lengths_learned_at(1) == NOW
+    assert reopened.durations(1) == {"A1": 5}
+    assert reopened.durations_learned_at(1) == NOW
 
 
-async def test_a_pass_learns_the_lengths_of_a_release_listing_none(
+async def test_a_pass_learns_the_durations_of_a_release_listing_none(
     tmp_path: Path,
 ) -> None:
     lookup = FakeWorkSource({}, {}, releases=(VINYL,), tracks={"v": SAME})
@@ -424,7 +424,7 @@ async def test_a_pass_learns_the_lengths_of_a_release_listing_none(
     learned = await learning.learn([GHIBLI])
 
     assert learned.count == 1
-    assert cache.lengths(GHIBLI.discogs_id) == {"A1": 600_000}
+    assert cache.durations(GHIBLI.discogs_id) == {"A1": 600_000}
     assert cache.overlay([GHIBLI])[0].tracks[0].duration_ms == 600_000
 
 
@@ -436,7 +436,7 @@ class FakeWorkSource(WorkSource):
         *,
         fail_on: str | None = None,
         failure: Exception | None = None,
-        releases: tuple[ReleaseListing, ...] = (),
+        releases: tuple[FiledRelease, ...] = (),
         tracks: dict[str, tuple[FiledTrack, ...]] | None = None,
     ):
         self._works = works
@@ -448,16 +448,16 @@ class FakeWorkSource(WorkSource):
         self.asked: list[str] = []
         self.artists_asked: list[str] = []
         self.releases_asked: list[tuple[str, str]] = []
-        self.fetched: list[str] = []
+        self.tracks_asked: list[str] = []
 
     async def releases_titled(
         self, title: str, artist: str
-    ) -> tuple[ReleaseListing, ...]:
+    ) -> tuple[FiledRelease, ...]:
         self.releases_asked.append((title, artist))
         return self._releases
 
     async def release_tracks(self, release_id: str) -> tuple[FiledTrack, ...]:
-        self.fetched.append(release_id)
+        self.tracks_asked.append(release_id)
         return self._tracks[release_id]
 
     async def works_named(self, title: str) -> WorkSearch:
@@ -483,20 +483,20 @@ def _lookup(**works: WorkSearch) -> FakeWorkSource:
     )
 
 
-async def test_a_sides_last_track_is_never_lent_a_length() -> None:
+async def test_a_sides_last_track_is_never_lent_a_duration() -> None:
     both = (
         FiledTrack("Nausicaä of the Valley of the Wind", 600_000),
         FiledTrack("Kiki's Delivery Service", 540_000),
     )
     lookup = _release_lookup(VINYL, v=both)
 
-    lent = await lengths_of(GHIBLI, lookup)
+    lent = await durations_of(GHIBLI, lookup)
 
-    assert isinstance(lent, LentLengths)
+    assert isinstance(lent, LentDurations)
     assert lent.by_position == {"A1": 600_000}
 
 
 def _release_lookup(
-    *listings: ReleaseListing, **tracks: tuple[FiledTrack, ...]
+    *filed_releases: FiledRelease, **tracks: tuple[FiledTrack, ...]
 ) -> FakeWorkSource:
-    return FakeWorkSource({}, {}, releases=listings, tracks=tracks)
+    return FakeWorkSource({}, {}, releases=filed_releases, tracks=tracks)

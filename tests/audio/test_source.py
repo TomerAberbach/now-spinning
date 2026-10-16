@@ -30,7 +30,9 @@ def test_ring_reads_only_what_has_been_written() -> None:
     assert ring_buffer.read_latest(5).ravel().tolist() == [1, 2]
 
 
-def test_capture_that_never_opened_a_stream_is_not_stalled(clock: fakes.Clock) -> None:
+def test_a_device_source_that_never_opened_a_stream_is_not_stalled(
+    clock: fakes.Clock,
+) -> None:
     source = DeviceAudioSource(AudioConfig())
 
     clock.now += 3600.0
@@ -38,7 +40,9 @@ def test_capture_that_never_opened_a_stream_is_not_stalled(clock: fakes.Clock) -
     assert not source.stalled
 
 
-async def test_capture_delivering_blocks_is_not_stalled(clock: fakes.Clock) -> None:
+async def test_a_device_source_delivering_blocks_is_not_stalled(
+    clock: fakes.Clock,
+) -> None:
     source = await started_source(clock)
 
     clock.now += 4.0
@@ -48,7 +52,7 @@ async def test_capture_delivering_blocks_is_not_stalled(clock: fakes.Clock) -> N
     assert not source.stalled
 
 
-async def test_capture_whose_blocks_stopped_arriving_is_stalled(
+async def test_a_device_source_whose_blocks_stopped_arriving_is_stalled(
     clock: fakes.Clock,
 ) -> None:
     source = await started_source(clock)
@@ -69,7 +73,7 @@ async def test_stream_that_never_delivered_its_first_block_is_stalled(
     assert source.stalled
 
 
-async def test_a_closed_capture_is_not_stalled(clock: fakes.Clock) -> None:
+async def test_a_closed_device_source_is_not_stalled(clock: fakes.Clock) -> None:
     source = await started_source(clock)
 
     await source.__aexit__(None, None, None)

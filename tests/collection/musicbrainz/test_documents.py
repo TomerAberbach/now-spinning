@@ -8,7 +8,7 @@ from now_spinning.collection.musicbrainz.documents import (
     phrase,
     works_query,
 )
-from now_spinning.collection.work import FiledTrack, ReleaseListing, Work, WorkCredit
+from now_spinning.collection.work import FiledRelease, FiledTrack, Work, WorkCredit
 from tests.collection.musicbrainz.fakes import (
     artist_document,
     release_document,
@@ -82,7 +82,7 @@ def test_an_artists_names_are_its_name_and_its_aliases_the_name_first() -> None:
     assert names == ("久石譲", "Joe Hisaishi", "Hisaishi Joe")
 
 
-def test_a_release_listing_counts_its_tracks_across_media() -> None:
+def test_a_filed_release_counts_its_tracks_across_media() -> None:
     document = {
         "id": "r1",
         "title": "Double",
@@ -92,12 +92,12 @@ def test_a_release_listing_counts_its_tracks_across_media() -> None:
         ],
     }
 
-    [listing] = parse_release_search({"releases": [document]})
+    [filed_release] = parse_release_search({"releases": [document]})
 
-    assert listing == ReleaseListing(
+    assert filed_release == FiledRelease(
         "r1", formats=('12" Vinyl', '12" Vinyl'), track_count=9
     )
-    assert listing.on_vinyl
+    assert filed_release.on_vinyl
 
 
 def test_a_releases_tracks_are_flattened_across_media_in_order() -> None:

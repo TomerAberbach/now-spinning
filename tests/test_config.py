@@ -11,7 +11,7 @@ from now_spinning.config import (
     HistoryConfig,
     HomeConfig,
     IdentifyConfig,
-    RecommendConfig,
+    SuggestConfig,
     TurntableConfig,
     WebhookConfig,
     load_config,
@@ -44,7 +44,7 @@ def test_an_enabled_webhook_must_say_where_to_post() -> None:
 def test_suggesting_what_to_play_next_needs_a_history_to_rank_on() -> None:
     with pytest.raises(ValidationError):
         Config(
-            recommend=RecommendConfig(enabled=True),
+            suggest=SuggestConfig(enabled=True),
             history=HistoryConfig(enabled=False),
         )
 
@@ -58,7 +58,7 @@ def test_a_history_without_suggestions_is_an_ordinary_config() -> None:
     Config(history=HistoryConfig(enabled=True))
 
 
-def test_music_threshold_must_be_louder_than_silence() -> None:
+def test_music_bound_must_be_louder_than_quiet() -> None:
     with pytest.raises(ValidationError):
         TurntableConfig(min_music_dbfs=-60.0, max_quiet_dbfs=-55.0)
 
@@ -105,7 +105,7 @@ def test_settings_out_of_their_range_are_refused() -> None:
     with pytest.raises(ValidationError):
         DiscogsConfig(cache_ttl_hours=0)
     with pytest.raises(ValidationError):
-        DiscogsConfig(min_match_ratio=1.5)
+        DiscogsConfig(min_title_similarity=1.5)
 
 
 def test_a_relative_path_lands_beside_the_config(tmp_path: Path) -> None:

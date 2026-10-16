@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
-from ..draw.cells import Legend, cell_of, draw_cell, level_of
+from ..draw.cells import Legend, cell_of, draw_cell, shade_of
 from ..draw.sheets import FillSheet
 from ..draw.text import draw_beside, draw_centered
 from ..draw.typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
@@ -192,7 +192,7 @@ a cell."""
 def shade(minutes: int) -> int:
     """0 for a day with nothing played, and up to ``len(SHADES) - 1`` past the
     longest bound."""
-    return level_of(minutes, SHADE_MINUTES)
+    return shade_of(minutes, SHADE_MINUTES)
 
 
 SHADE_MINUTES = (1, 45, 90, 180)

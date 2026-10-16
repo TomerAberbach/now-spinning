@@ -5,19 +5,19 @@ from collections.abc import Coroutine
 from dataclasses import replace
 from typing import Any
 
-from .. import journal, recommend, thread
+from .. import journal, suggest, thread
 from ..history import History, HistoryReader, ToldFacts
 from ..journal import entries
 from ..playback import Fact, PlaybackEnded, RecordEnded, SideEnded, SuggestedRelease
-from ..recommend import LastPlayed, Seen, Undated, Unseen
+from ..suggest import LastPlayed, PlayedInWindow, Undated, UnplayedInWindow
 from .fact_finder import FactFinder
-from .recommender import Recommender
 from .sinks import Enricher
+from .suggester import Suggester
 
 
 class EndingEnricher(Enricher):
     """Reads the listening history once per ending and hands it to the finder
-    and the recommender. What the ending goes out with is journaled after
+    and the suggester. What the ending goes out with is journaled after
     every answer is in, so an ending the deadline cancels journals no fact
     or suggestion."""
 
@@ -26,11 +26,11 @@ class EndingEnricher(Enricher):
         history_reader: HistoryReader,
         *,
         fact_finder: FactFinder | None = None,
-        recommender: Recommender | None = None,
+        suggester: Suggester | None = None,
     ):
         self._history_reader = history_reader
         self._fact_finder = fact_finder
-        self._recommender = recommender
+        self._suggester = suggester
 
     def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded] | None:
         # An ending whose record is in doubt names the likeliest of two
@@ -81,23 +81,23 @@ class EndingEnricher(Enricher):
                 side_started_at=event.started_at,
             )
         except Exception as error:
-            journal.write(entries.WorkFailed.of(error, work="fact"))
+            journal.write(entries.OffloadFailed.of(error, task="fact"))
             return []
 
     async def _suggestion(
         self, event: PlaybackEnded, ending: SideEnded | RecordEnded, history: History
-    ) -> recommend.Suggestion | None:
-        if self._recommender is None:
+    ) -> suggest.Suggestion | None:
+        if self._suggester is None:
             return None
         try:
-            return await self._recommender.suggest(
+            return await self._suggester.suggest(
                 ending.release.discogs_id,
                 event.occurred_at,
                 history=history,
                 side_started_at=event.started_at,
             )
         except Exception as error:
-            journal.write(entries.WorkFailed.of(error, work="suggestion"))
+            journal.write(entries.OffloadFailed.of(error, task="suggestion"))
             return None
 
 
@@ -125,7 +125,7 @@ def _told_fact(
 
 
 def _suggested_release(
-    suggestion: recommend.Suggestion | None,
+    suggestion: suggest.Suggestion | None,
 ) -> SuggestedRelease | None:
     """Journals the suggestion with what decided it."""
     if suggestion is None:
@@ -133,7 +133,7 @@ def _suggested_release(
     release = suggestion.release
     day, observed = _last_played(suggestion.last_played)
     journal.write(
-        entries.RecommendSuggested(
+        entries.SuggestSuggested(
             artist=release.artist,
             title=release.title,
             release_id=release.discogs_id,
@@ -149,9 +149,9 @@ def _suggested_release(
 
 def _last_played(last_played: LastPlayed) -> tuple[str | None, bool]:
     match last_played:
-        case Seen(at=at):
+        case PlayedInWindow(at=at):
             return at.date().isoformat(), True
-        case Unseen(since=since):
+        case UnplayedInWindow(since=since):
             return since.date().isoformat(), False
         case Undated():
             return None, False

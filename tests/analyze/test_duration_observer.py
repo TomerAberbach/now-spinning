@@ -55,7 +55,7 @@ def test_a_span_the_playhead_never_anchored_is_not_observed() -> None:
     assert collection.observations == []
 
 
-def test_a_dropped_span_is_not_observed() -> None:
+def test_a_discarded_span_is_not_observed() -> None:
     observer, collection = _observer()
     observer.start(_playing(started_at=10.0))
     observer.discard()
@@ -135,7 +135,7 @@ def test_beginning_with_nothing_playing_measures_nothing() -> None:
 def test_a_span_closed_by_a_track_further_on_is_not_observed() -> None:
     three_track_release = Release(
         discogs_id=1,
-        title="AlbumSession",
+        title="Title",
         artist="Artist",
         tracks=(*RELEASE.tracks, Track(position="A3", title="Three")),
     )
@@ -166,7 +166,7 @@ def test_a_span_closed_by_a_track_behind_it_is_not_observed() -> None:
 def test_a_side_s_last_track_is_not_observed_however_it_closes() -> None:
     two_sided = Release(
         discogs_id=1,
-        title="AlbumSession",
+        title="Title",
         artist="Artist",
         tracks=(*RELEASE.tracks, Track(position="B1", title="Three")),
     )
@@ -185,7 +185,7 @@ def test_a_side_s_last_track_is_not_observed_however_it_closes() -> None:
     assert collection.observations == []
 
 
-def test_a_side_s_last_track_dropped_at_a_stop_is_discarded_as_last_of_side(
+def test_a_side_s_last_track_ended_by_a_stop_is_discarded_as_last_of_side(
     journal_file: Path,
 ) -> None:
     observer, _ = _observer()
@@ -215,20 +215,20 @@ def test_an_observed_span_is_journaled_with_where_it_began_and_closed(
     )
 
 
-def test_a_span_closed_by_an_anchor_before_its_quiet_is_discarded() -> None:
+def test_a_span_closed_by_an_anchor_before_its_silence_is_discarded() -> None:
     # The next track's identification matched an edit with a longer intro,
     # so its offset places the start while this track was still playing.
     observer, collection = _observer()
     observer.start(_playing(started_at=10.0))
-    observer.finish_at(190.0, _at(2), quiet_at=210.0)
+    observer.finish_at(190.0, _at(2), silence_at=210.0)
 
     assert collection.observations == []
 
 
-def test_an_anchor_within_noise_of_the_quiet_still_closes_the_span() -> None:
+def test_an_anchor_within_noise_of_the_silence_still_closes_the_span() -> None:
     observer, collection = _observer()
     observer.start(_playing(started_at=10.0))
-    observer.finish_at(205.0, _at(2), quiet_at=210.0)
+    observer.finish_at(205.0, _at(2), silence_at=210.0)
 
     assert collection.observations == [_Observation(1, "A1", 195_000)]
 
@@ -237,24 +237,24 @@ def _at(index: int) -> TrackRef:
     return RELEASE.track_ref(RELEASE.tracks[index - 1])
 
 
-def test_a_span_anchored_before_the_quiet_before_it_is_not_observed() -> None:
+def test_a_span_anchored_before_the_silence_before_it_is_not_observed() -> None:
     observer, collection = _observer()
-    observer.start(_playing(index=2, started_at=190.0), quiet_before_at=210.0)
+    observer.start(_playing(index=2, started_at=190.0), silence_before_at=210.0)
     observer.finish_at(400.0, None)
 
     assert collection.observations == []
 
 
-def test_a_reseed_before_the_quiet_before_it_does_not_anchor_the_span() -> None:
+def test_a_reseed_before_the_silence_before_it_does_not_anchor_the_span() -> None:
     observer, collection = _observer()
-    observer.start(_playing(index=2, started_at=190.0), quiet_before_at=210.0)
+    observer.start(_playing(index=2, started_at=190.0), silence_before_at=210.0)
     observer.reanchor(_playing(index=2, started_at=192.0))
     observer.finish_at(400.0, None)
 
     assert collection.observations == []
 
 
-class _RecordingCollection(InMemoryCollection):
+class _ObservingCollection(InMemoryCollection):
     def __init__(self) -> None:
         super().__init__([RELEASE])
         self.observations: list[_Observation] = []
@@ -272,8 +272,8 @@ class _Observation:
     observed_ms: int
 
 
-def _observer() -> tuple[DurationObserver, _RecordingCollection]:
-    collection = _RecordingCollection()
+def _observer() -> tuple[DurationObserver, _ObservingCollection]:
+    collection = _ObservingCollection()
     return DurationObserver(collection), collection
 
 
@@ -299,7 +299,7 @@ def _playing(
 
 RELEASE = Release(
     discogs_id=1,
-    title="AlbumSession",
+    title="Title",
     artist="Artist",
     tracks=(
         Track(position="A1", title="One", duration_ms=200_000),

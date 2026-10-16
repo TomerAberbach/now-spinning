@@ -53,11 +53,11 @@ def test_band_level_averages_channels() -> None:
     assert abs(band_rms_dbfs(mono, RATE) - band_rms_dbfs(stereo, RATE)) < 1e-6
 
 
-def test_band_level_of_silence_returns_floor() -> None:
+def test_band_level_of_digital_zeros_is_the_lowest_level() -> None:
     assert band_rms_dbfs(np.zeros(1000, dtype=np.int16), RATE) == LOWEST_LEVEL_DBFS
 
 
-def test_band_level_of_empty_pcm_returns_floor() -> None:
+def test_band_level_of_empty_pcm_is_the_lowest_level() -> None:
     assert band_rms_dbfs(np.zeros(0, dtype=np.int16), RATE) == LOWEST_LEVEL_DBFS
 
 
@@ -84,29 +84,29 @@ def test_noise_floor_rises_only_slowly() -> None:
     assert tracker.floor_dbfs < -79.0
 
 
-def test_floor_unlearned_until_a_quiet_block_is_seen() -> None:
+def test_floor_unadopted_until_a_quiet_block_is_seen() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
-    assert not tracker.learned
+    assert not tracker.adopted
     tracker.update(-60.0)
-    assert tracker.learned
+    assert tracker.adopted
 
 
-def test_seeded_floor_is_learned_and_decays_from_where_it_was_seeded() -> None:
+def test_a_floor_given_at_construction_is_adopted_and_moves_from_there() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0, floor_dbfs=-95.0)
 
-    assert tracker.learned
+    assert tracker.adopted
     assert tracker.floor_dbfs == -95.0
     tracker.update(-99.0)
     assert -99.0 < tracker.floor_dbfs < -95.0
 
 
-def test_floor_stays_unlearned_on_digitally_dead_input() -> None:
+def test_floor_stays_unadopted_on_digitally_dead_input() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
     tracker.update(LOWEST_LEVEL_DBFS)
-    assert not tracker.learned
+    assert not tracker.adopted
 
 
-def test_a_learned_floor_ignores_digital_zeros() -> None:
+def test_an_adopted_floor_ignores_digital_zeros() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0, floor_dbfs=-95.0)
 
     for _ in range(100):
@@ -115,11 +115,11 @@ def test_a_learned_floor_ignores_digital_zeros() -> None:
     assert tracker.floor_dbfs == -95.0
 
 
-def test_floor_learns_once_real_noise_follows_digital_zeros() -> None:
+def test_floor_adopts_once_real_noise_follows_digital_zeros() -> None:
     tracker = NoiseFloorTracker(max_quiet_dbfs=-45.0)
     tracker.update(LOWEST_LEVEL_DBFS)
     tracker.update(-90.0)
-    assert tracker.learned
+    assert tracker.adopted
 
 
 def test_the_first_quiet_block_after_digital_zeros_is_adopted_as_the_floor() -> None:

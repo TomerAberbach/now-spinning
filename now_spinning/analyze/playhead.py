@@ -14,7 +14,7 @@ from ..playback import NowPlayingSnapshot, TrackInfo
 class DurationSource(StrEnum):
     """Where a track's length came from. A ``TRACKLIST`` length is one
     Discogs lists, or one observed on this pressing and overlaid on it. A
-    ``FINGERPRINT`` length is the identified recording's, adopted where the
+    ``FINGERPRINT`` length is the identification's, adopted where the
     tracklist lists none, and the identifier may have matched another edit,
     so a moment it places inside the track may be the boundary. A
     ``LEARNED`` length is one a pressing filed elsewhere lent the tracklist,
@@ -46,10 +46,10 @@ class NowPlaying:
     track: Track
     started_at: float
     """On the monotonic time base, never the wall clock."""
-    match_similarity: float | None = None
+    similarity: float | None = None
     fingerprint_id: str | None = None
     """The fingerprint that anchored started_at at the track's own start, and None where
-    a local advance placed it or where the recording identified was a medley the track
+    a local advance placed it or where the identification was a medley the track
     is a later part of, or a later part of a medley the track is."""
     seeded_duration_ms: int | None = None
 
@@ -66,7 +66,7 @@ class NowPlaying:
             track=_track_info(self.track, self.duration_ms),
             play_offset_ms=play_offset_ms,
             fingerprint_id=self.fingerprint_id,
-            match_similarity=self.match_similarity,
+            similarity=self.similarity,
             next_track=None
             if next_track is None
             else _track_info(next_track, next_track.duration_ms),
@@ -85,7 +85,7 @@ class NowPlaying:
 
 def _duration_of(track: Track, seeded_ms: int | None) -> TrackDuration | None:
     """The identifier's length displaces a learned one: it measured the
-    recording that fingerprinted on the platter, and a learned length is
+    performance that fingerprinted on the platter, and a learned length is
     another pressing's. Neither displaces a published one."""
     if seeded_ms is not None:
         return TrackDuration(seeded_ms, DurationSource.FINGERPRINT)
@@ -106,7 +106,7 @@ class SilenceWindow:
             return self.until - started_at
         return None
 
-    def before_quiet(self, started_at: float) -> float | None:
+    def before_silence(self, started_at: float) -> float | None:
         if started_at < self.since:
             return self.since - started_at
         return None
@@ -127,13 +127,13 @@ class Seeded:
 class _Reading:
     release: Release
     track: Track
-    match_similarity: float | None
+    similarity: float | None
     seeded_duration_ms: int | None
     medley_part: int | None = None
     """Set where the identification and the track are a medley and one of its parts:
     which part. The medley's length is not the track's, and the identifier measures its
-    play offset from the recording it named, so a part after the first is anchored some
-    unknown length of earlier parts away from the track's own start."""
+    play offset from the start of the medley it named, so a part after the first is
+    anchored some unknown length of earlier parts away from the track's own start."""
 
     @classmethod
     def of(cls, reading: Reading, identification: Identification) -> _Reading:
@@ -144,7 +144,7 @@ class _Reading:
         return cls(
             release=reading.release,
             track=track,
-            match_similarity=reading.similarity,
+            similarity=reading.similarity,
             seeded_duration_ms=identification.duration_ms or None if adopt else None,
             medley_part=reading.medley_part,
         )
@@ -211,7 +211,7 @@ class _Anchored:
     verified: bool = False
     """The identifier has confirmed the likeliest reading since this anchor was set.
     Against a published duration that is the one verify a track gets. Against a seeded
-    one it holds nothing, so every resume inside the band asks."""
+    one it proves nothing, so every resume inside the band asks."""
 
     @property
     def readings(self) -> tuple[_Reading, ...]:
@@ -225,7 +225,7 @@ class _Anchored:
             release=self.likeliest.release,
             track=self.likeliest.track,
             started_at=self.started_at,
-            match_similarity=self.likeliest.match_similarity,
+            similarity=self.likeliest.similarity,
             fingerprint_id=self.fingerprint_id,
             seeded_duration_ms=self.likeliest.seeded_duration_ms,
         )
@@ -330,7 +330,7 @@ class Playhead:
     ) -> Seeded:
         """``silence_window`` is measured against the anchor and never moves it.
 
-        A start the fingerprint places inside the quiet is the offset of
+        A start the fingerprint places inside the silence is the offset of
         another edit, and the window's own end lags a soft attack by as much
         as the error being measured.
         """
@@ -354,7 +354,7 @@ class Playhead:
                 for reading in kept_readings.alternatives
             ),
         )
-        # A seed that names the same records again narrows nothing, so the
+        # A seed onto the same releases again narrows nothing, so the
         # boundaries spent waiting for one to be ruled out still count.
         if self._release_ids() != previous_releases:
             self._boundaries = 0
@@ -389,10 +389,10 @@ class Playhead:
         self, anchored: _Anchored, silence_window: SilenceWindow | None
     ) -> None:
         reading = anchored.likeliest
-        before_music = before_quiet = None
+        before_music = before_silence = None
         if silence_window is not None:
             before_music = silence_window.before_music(anchored.started_at)
-            before_quiet = silence_window.before_quiet(anchored.started_at)
+            before_silence = silence_window.before_silence(anchored.started_at)
         journal.write(
             entries.PlayheadSeeded(
                 release_id=reading.release.discogs_id,
@@ -402,7 +402,7 @@ class Playhead:
                 duration_ms=reading.duration_ms,
                 duration_source=reading.duration_source,
                 before_music_ms=_ms(before_music),
-                before_quiet_ms=_ms(before_quiet),
+                before_silence_ms=_ms(before_silence),
             )
         )
         if not self.settled:
@@ -422,7 +422,7 @@ class Playhead:
         """``music_since`` is where the music that proved the resume began,
         which is where a local advance anchors the next track. ``now`` is the
         debounce later, and is what the verdict is judged at.
-        ``needle_lifted`` is a quiet that reached the noise floor: the needle
+        ``needle_lifted`` is a silence that reached the noise floor: the needle
         was lifted and put down again, maybe elsewhere, so a resume inside the
         track verifies it."""
         offset_ms = self.offset_ms(now=now)
@@ -490,7 +490,7 @@ class Playhead:
             likeliest=replace(
                 reading,
                 track=next_track,
-                match_similarity=None,
+                similarity=None,
                 seeded_duration_ms=None,
             ),
         )

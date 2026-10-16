@@ -2,8 +2,8 @@
 
 The history records what was listened to: a line per track played, appended to a
 file per month, and never pruned. It is the file your own analytics read, and
-what [recommending](recommend.md) and [facts](facts.md) rank against. Turn it on
-with `[history] enabled`.
+what [suggestions](suggestions.md) and [facts](facts.md) rank against. Turn it
+on with `[history] enabled`.
 
 ```
 history/2026-07.jsonl
@@ -47,22 +47,22 @@ One track played.
     "duration_ms": 380000
   },
   "anchored_by": "fingerprint",
-  "match_similarity": 0.94,
+  "similarity": 0.94,
   "corrected": false,
   "ended_side": false
 }
 ```
 
-| Field              | Meaning                                                                                                                                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `started_at`       | When the track began. Where a [fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) measured it, that measurement.                                                                         |
-| `ended_at`         | When it stopped: the gap, the run-out, the lift, or the instant the process was stopped at.                                                                                                            |
-| `release`          | The Discogs release, or null for a track nothing identified or nothing settled.                                                                                                                        |
-| `track`            | Its place in the tracklist and the track's duration, or null beside a null `release`.                                                                                                                  |
-| `anchored_by`      | `fingerprint` where the identifier, the service asked what is playing, confirmed the track. `tracklist` where the playhead, the tracked position within the side, advanced onto it from the tracklist. |
-| `match_similarity` | How closely the identified title agreed with the tracklist's, 0 to 1.                                                                                                                                  |
-| `corrected`        | The start came from a re-identification rather than a detected gap: a missed [segue](https://en.wikipedia.org/wiki/Segue), or a late arbitration.                                                      |
-| `ended_side`       | This was the side's last track, played out.                                                                                                                                                            |
+| Field         | Meaning                                                                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `started_at`  | When the track began. Where a [fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) measured it, that measurement.                                                                         |
+| `ended_at`    | When it stopped: the gap, the run-out, the lift, or the instant the process was stopped at.                                                                                                            |
+| `release`     | The Discogs release, or null for a track nothing identified or nothing settled.                                                                                                                        |
+| `track`       | Its place in the tracklist and the track's duration, or null beside a null `release`.                                                                                                                  |
+| `anchored_by` | `fingerprint` where the identifier, the service asked what is playing, confirmed the track. `tracklist` where the playhead, the tracked position within the side, advanced onto it from the tracklist. |
+| `similarity`  | How closely the identified title agreed with the tracklist's, 0 to 1.                                                                                                                                  |
+| `corrected`   | The start came from a re-identification rather than a detected gap: a missed [segue](https://en.wikipedia.org/wiki/Segue), or a late arbitration.                                                      |
+| `ended_side`  | This was the side's last track, played out.                                                                                                                                                            |
 
 ### `playback`
 
@@ -151,14 +151,14 @@ at the instant of the stop, or at the last event where that came later, with
 
 ## A record in doubt
 
-One recording pressed on two records in the collection leaves nothing to choose
-between them, so the playhead holds both readings, one per record it could be,
-until a track only one of them has settles it. A `listen` written while the two
-are in doubt contains neither: `release` and `track` are null, as for a track
-nothing identified, and a `playback` closed in doubt contains no release either.
-Once the readings settle, the settled identification reaches the history as a
-correction, and the track is named in place. A record that never settles is
-written as played and unnamed.
+One performance pressed on two records in the collection leaves nothing to
+choose between them, so the playhead holds both readings, one per record it
+could be, until a track only one of them has settles it. A `listen` written
+while the two are in doubt contains neither: `release` and `track` are null, as
+for a track nothing identified, and a `playback` closed in doubt contains no
+release either. Once the readings settle, the settled identification reaches the
+history as a correction, and the track is named in place. A record that never
+settles is written as played and unnamed.
 
 ## Corrections
 
@@ -177,14 +177,14 @@ often it went on. Two `playback` lines within an hour of each other are one
 play, because a flip takes a minute and a record played through is every side of
 it.
 
-**A record with no line may have been played where nothing was watching.** The
+**A record with no line may have been played before the history began.** The
 earliest `started_at` in the history is what such a record is measured against.
 
 **Decide what counts as a listen yourself.** A line records how long the track
 ran and the track's duration, and no more. A track cut short and one played out
 are both there, so filter on `ended_at - started_at` against `track.duration_ms`
 at whatever fraction you choose. A threshold applied at write time would be
-wrong for every session already written.
+wrong for every listen already written.
 
 **A `fingerprint` line is the confirmed one.** The identifier named that track.
 A `tracklist` line is the playhead advancing through the tracklist of a release

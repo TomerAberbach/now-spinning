@@ -7,7 +7,7 @@ history, or forward it to a streaming service. Turn it on with
 `[webhook] enabled`. With it off nothing is posted, though the events are still
 written to the [journal](journal.md), so the journal shows what a receiver would
 get. The durations, facts and suggestions an event carries are explained in
-[durations](durations.md), [facts](facts.md) and [recommend](recommend.md).
+[durations](durations.md), [facts](facts.md) and [suggestions](suggestions.md).
 
 ## The events
 
@@ -16,13 +16,13 @@ signal, the layer that measures the sound, classified on the way there. In an
 ordinary side each event follows the one before it, and `track_ended` is
 followed by the next track's `track_started`.
 
-| `type`             | What it means                                                                                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `playback_started` | The needle went down, or music followed a confirmed run-out. Nothing is known about the record yet.                                                          |
-| `track_started`    | Music began. It contains no track fields, because nothing has identified the track yet.                                                                      |
-| `track_identified` | What the track is. It contains the track fields below.                                                                                                       |
-| `track_ended`      | A confirmed gap, the silence between two tracks, or the run-out, the silence at the end of the side. It contains `"side_ended": true` when the side is over. |
-| `playback_ended`   | The needle lifted, or the side ran out and then the groove settled or music followed.                                                                        |
+| `type`             | What it means                                                                                                                                              |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `playback_started` | The needle went down, or music followed a settled run-out. Nothing is known about the record yet.                                                          |
+| `track_started`    | Music began. It contains no track fields, because nothing has identified the track yet.                                                                    |
+| `track_identified` | What the track is. It contains the track fields below.                                                                                                     |
+| `track_ended`      | A settled gap, the silence between two tracks, or the run-out, the silence at the end of the side. It contains `"side_ended": true` when the side is over. |
+| `playback_ended`   | The needle lifted, or the side ran out and then the groove settled or music followed.                                                                      |
 
 A clip, an excerpt of the music a few seconds in, is sent to the identifier, the
 service asked what is playing, so `track_started` arrives first and
@@ -51,7 +51,7 @@ is null when the tracklist supplied the track.
     "play_offset_ms": 45000,
     "duration_ms": 252000,
     "fingerprint_id": "…",
-    "match_similarity": 0.93,
+    "similarity": 0.93,
     "settled": true,
     "cover_image": "https://…",
     "next_track": {
@@ -84,8 +84,8 @@ are present only when true. A `track_identified` always contains `settled`.
 | `track_position`, `track_index`, `track_title`                 | The track's position as printed (`A2`), its index in the tracklist, and its title.                                                                       |
 | `duration_ms`                                                  | The track's length: published, observed, seeded or learned. Null where the track has none.                                                               |
 | `play_offset_ms`                                               | How far into the track the playhead is. It runs past `duration_ms` when the playhead has overrun a boundary it missed, so clamp it before drawing a bar. |
-| `fingerprint_id`                                               | The identifier's id for the identification, the recording it named, or null when the tracklist supplied the track.                                       |
-| `match_similarity`                                             | How closely the identified title agreed with the tracklist's, 0 to 1. Null with a null `fingerprint_id`.                                                 |
+| `fingerprint_id`                                               | The identifier's id for the identification, the track it named, or null when the tracklist supplied the track.                                           |
+| `similarity`                                                   | How closely the identified title agreed with the tracklist's, 0 to 1. Null with a null `fingerprint_id`.                                                 |
 | `settled`                                                      | False while another record in the collection could equally be the one playing.                                                                           |
 | `next_track`                                                   | The track the tracklist lists next, with the same track fields, or null when there is none. It may be on the other side, and `side` shows which.         |
 | `corrects`                                                     | This event replaces the track reported before it.                                                                                                        |
@@ -116,7 +116,7 @@ a history replaces the entry it has rather than appending another.
 ### A record in doubt
 
 `settled` is false while two pressings in the collection could equally be the
-one playing: the same recording on two records the identifier cannot
+one playing: the same performance on two records the identifier cannot
 distinguish. The track fields then contain the likelier one, and a later
 `track_identified` with `"corrects": true` contains what settled it, at the same
 track or another. A receiver keeping a history holds the entry back or marks it
@@ -128,17 +128,17 @@ until then, because the release id it has may be the other pressing's. A
 
 A `playback_ended` records how the playback ended.
 
-| How it ended                                 | Ending        | What the event contains                                                                          |
-| -------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------ |
-| The needle lifted mid-side                   | None          | Its `type` alone                                                                                 |
-| The side played out and another follows      | Side ending   | `fact` where `[facts]` is on, and `suggestion` where `[recommend]` is on                         |
-| The side that finished the record played out | Record ending | `"record_ended": true`, `fact` where `[facts]` is on, and `suggestion` where `[recommend]` is on |
+| How it ended                                 | Ending        | What the event contains                                                                        |
+| -------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
+| The needle lifted mid-side                   | Lifted        | Its `type` alone                                                                               |
+| The side played out and another follows      | Side ending   | `fact` where `[facts]` is on, and `suggestion` where `[suggest]` is on                         |
+| The side that finished the record played out | Record ending | `"record_ended": true`, `fact` where `[facts]` is on, and `suggestion` where `[suggest]` is on |
 
 Only the tracklist distinguishes a flipped side from a finished record, so a
 record nothing identified ends no record.
 
 On the way to the receiver an ending is enriched: a fact where `[facts]` is on,
-and a suggestion where `[recommend]` is on. Each is looked up when the ending
+and a suggestion where `[suggest]` is on. Each is looked up when the ending
 happens, and the events after the ending wait behind it, so the order holds. A
 lookup that fails costs the field alone. An ending whose history could not be
 read, or whose lookups are still running thirty seconds on, goes out with
@@ -183,12 +183,12 @@ and is empty for one suggested on the history alone.
 
 ## Held events
 
-A `track_ended` from a gap is held until what follows confirms the gap.
+A `track_ended` from a gap is held until what follows settles the gap.
 
 | What follows the gap                                         | What is sent                                                                                                       |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | Music resuming on the same track                             | Nothing. The silence was a rest inside the track, so neither the ending nor the `track_started` after it goes out. |
-| The next track beginning, the needle lifting, or the run-out | The gap is confirmed, and the held events go out a few seconds late with their original `occurred_at`.             |
+| The next track beginning, the needle lifting, or the run-out | The gap is settled, and the held events go out a few seconds late with their original `occurred_at`.               |
 
 A `track_ended` reached through the run-out is held about twelve seconds longer,
 because a last track's quiet fade can dip into the run-out and straight back
@@ -196,9 +196,9 @@ out.
 
 `side_ended` records that the side ran out rather than that playback stopped. It
 is true where the side's last track had reached its end when the silence began,
-and after a confirmed run-out regardless of the playhead, because the needle
+and after a settled run-out regardless of the playhead, because the needle
 reaches the run-out only by playing off the last track. A record nothing
-identified has no tracklist to place the needle in, so only a confirmed run-out
+identified has no tracklist to place the needle in, so only a settled run-out
 ends one of its sides, and its `playback_ended` is then its `type` alone.
 
 ## Delivery
@@ -207,16 +207,16 @@ Events queue in the order they happened, and a background task posts them one at
 a time, so a slow or failing receiver never stalls the analysis. For each event:
 
 1. The POST waits `timeout_s` for a response.
-2. A transport error, a 5xx, a 408 or a 429 is retried, up to `max_retries`
-   attempts in all. The wait between attempts starts at `backoff_base_s` and
-   doubles each time.
+2. After a transport error, a 5xx, a 408 or a 429, the POST is attempted again,
+   up to `max_attempts` in all. The wait between attempts starts at
+   `backoff_base_s` and doubles each time.
 3. Any other 4xx drops the event at once, because the receiver refused the
-   payload itself and a retry would send the same one.
+   payload itself and another attempt would send the same one.
 4. An event that fails every attempt is dropped, and the events after it go out.
 
 On shutdown the queue has what is left of a thirty-second budget shared with the
 dispatcher's own queue. Whatever is still queued past that is lost, and the
-journal records a `work.timed_out` for the webhook.
+journal records an `offload.timed_out` for the webhook.
 
 ## Appendix: in the code
 
@@ -224,7 +224,7 @@ journal records a `work.timed_out` for the webhook.
   analysis produces and the sinks consume.
 - `now_spinning/analyze/playback_reporter.py`: turns turntable transitions into
   events and stamps `occurred_at`. `now_spinning/analyze/holds.py` holds a gap
-  and a run-out until confirmed.
+  and a run-out until each settles.
 - `now_spinning/notify/sinks.py`: the dispatcher that queues events and hands
   each to every sink. `now_spinning/notify/endings.py`: the enrichment of an
   ending with a fact and a suggestion.
@@ -233,7 +233,7 @@ journal records a `work.timed_out` for the webhook.
   `now_spinning/templates/config.toml`.
 - Journal entry kinds: `event.dispatched`, `event.track_identified`,
   `event.track_ended`, `event.playback_ended`, `webhook.posted`,
-  `webhook.dropped`, `webhook.failed`, `sink.failed`, `work.timed_out`, `gap.*`,
-  `run_out.*`.
+  `webhook.dropped`, `webhook.failed`, `sink.failed`, `offload.timed_out`,
+  `gap.*`, `run_out.*`.
 - Tests: `tests/notify/test_webhook.py`, `tests/notify/test_sinks.py`,
   `tests/notify/test_endings.py`, `tests/analyze/test_playback_reporter.py`.

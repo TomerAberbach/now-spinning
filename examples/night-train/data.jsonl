@@ -1,8 +1,8 @@
-{"seq": 1, "t": 41.308, "kind": "process.started", "version": "0.1.0", "started_at": "2026-09-07T20:01:06.790573+00:00", "config": {"audio": {"device": "USB Audio", "sample_rate": 44100, "channels": 2, "block_ms": 100, "clip_s": 12.0, "ring_s": 20.0}, "identify": {"timeout_s": 10.0, "min_confidence": 50.0, "min_confidence_in_collection": 25.0, "max_attempts": 6, "max_overrun_s": 10.0}, "discogs": {"usernames": [], "username": null, "cache_path": "/home/pi/now-spinning/discogs_cache.json", "cache_ttl_hours": 24.0, "timeout_s": 15.0, "min_additions_interval_s": 3600.0, "durations_cache_path": "/home/pi/now-spinning/durations_cache.json", "min_match_ratio": 0.8}, "webhook": {"enabled": false, "url": "https://example.com/now-playing", "timeout_s": 5.0, "max_retries": 5, "backoff_base_s": 1.0}, "turntable": {"max_quiet_dbfs": -80.0, "min_music_dbfs": -44.0, "max_groove_noise_dbfs": -66.0, "noise_floor_margin_db": 6.0, "min_needle_down_signal_s": 0.5, "min_playing_music_s": 1.5, "max_music_gap_s": 2.0, "min_gap_silence_s": 0.5, "max_gap_silence_s": 4.0, "min_run_out_silence_s": 6.0, "min_idle_silence_s": 8.0, "max_needle_down_s": 30.0, "max_playing_s": 2700.0}, "eink": {"enabled": true, "driver": "epd13in3k", "rotate": 0, "grayscale": true, "font_path": null, "min_progress_refresh_s": 15.0}, "journal": {"enabled": true, "dir": "/home/pi/now-spinning/journals", "max_sessions": 50, "levels": true, "idle_level_period_s": 1.0}, "history": {"enabled": true, "dir": "/home/pi/now-spinning/history"}, "recommend": {"enabled": true, "min_repeat_interval_days": 14.0}, "facts": {"enabled": true, "latitude": null, "longitude": null, "places_cache": "/home/pi/now-spinning/places_cache.json"}}, "previous": "20260905-195239-muse-absolution.jsonl", "schema": 2}
+{"seq": 1, "t": 41.308, "kind": "process.started", "version": "0.1.0", "started_at": "2026-09-07T20:01:06.790573+00:00", "config": {"audio": {"device": "USB Audio", "sample_rate": 44100, "channels": 2, "block_ms": 100, "clip_s": 12.0, "ring_s": 20.0}, "identify": {"timeout_s": 10.0, "min_confidence": 50.0, "min_confidence_in_collection": 25.0, "max_attempts": 6, "max_overrun_s": 10.0}, "discogs": {"usernames": [], "username": null, "cache_path": "/home/pi/now-spinning/discogs_cache.json", "cache_ttl_hours": 24.0, "timeout_s": 15.0, "min_additions_interval_s": 3600.0, "durations_cache_path": "/home/pi/now-spinning/durations_cache.json", "min_title_similarity": 0.8}, "webhook": {"enabled": false, "url": "https://example.com/now-playing", "timeout_s": 5.0, "max_attempts": 5, "backoff_base_s": 1.0}, "turntable": {"max_quiet_dbfs": -80.0, "min_music_dbfs": -44.0, "max_groove_noise_dbfs": -66.0, "noise_floor_margin_db": 6.0, "min_needle_down_signal_s": 0.5, "min_playing_music_s": 1.5, "max_music_gap_s": 2.0, "min_gap_silence_s": 0.5, "max_gap_silence_s": 4.0, "min_run_out_silence_s": 6.0, "min_idle_silence_s": 8.0, "max_needle_down_s": 30.0, "max_playing_s": 2700.0}, "eink": {"enabled": true, "driver": "epd13in3k", "rotate": 0, "grayscale": true, "font_path": null, "min_progress_refresh_s": 15.0}, "journal": {"enabled": true, "dir": "/home/pi/now-spinning/journals", "max_sessions": 50, "levels": true, "idle_level_period_s": 1.0}, "history": {"enabled": true, "dir": "/home/pi/now-spinning/history"}, "suggest": {"enabled": true, "min_repeat_interval_days": 14.0}, "facts": {"enabled": true, "latitude": null, "longitude": null, "places_cache": "/home/pi/now-spinning/places_cache.json"}}, "previous": "20260905-195239-muse-absolution.jsonl", "schema": 2}
 {"seq": 2, "t": 0.0, "kind": "collection.release", "discogs_id": 5179490, "artist": "The Oscar Peterson Trio", "title": "Night Train", "cover_image": "https://i.discogs.com/kvo0nMMX7KfvmQa4lK5xcsatZymqhuo12q6FL3FjI-g/rs:fit/g:sm/q:90/h:600/w:600/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTUxNzk0/OTAtMTQ2MjU5Nzk4/NS04NDcwLmpwZWc.jpeg", "genres": ["Jazz"], "styles": ["Bop"], "date_added": "2026-09-07T19:50:19+00:00", "rating": null, "tracklist": [{"position": "A1", "side": "A", "index": 1, "title": "Night Train", "duration_ms": 290000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "A2", "side": "A", "index": 2, "title": "C-Jam Blues", "duration_ms": 204000, "artists": [], "duration_learned": true}, {"position": "A3", "side": "A", "index": 3, "title": "Georgia On My Mind", "duration_ms": 226000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "A4", "side": "A", "index": 4, "title": "Bags' Groove", "duration_ms": 341000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "A5", "side": "A", "index": 5, "title": "Moten Swing", "duration_ms": 175000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "A6", "side": "A", "index": 6, "title": "Easy Does It", "duration_ms": null, "artists": [], "work": {"unambiguous": false, "names": []}}, {"position": "B1", "side": "B", "index": 7, "title": "The Honey Dripper", "duration_ms": 144000, "artists": [], "duration_learned": true}, {"position": "B2", "side": "B", "index": 8, "title": "Things Ain't What They Used To Be", "duration_ms": 279000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "B3", "side": "B", "index": 9, "title": "I Got It Bad (And That Ain't Good)", "duration_ms": 307000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "B4", "side": "B", "index": 10, "title": "Band Call", "duration_ms": 234000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "B5", "side": "B", "index": 11, "title": "Hymn To Freedom", "duration_ms": null, "artists": [], "work": {"unambiguous": true, "names": []}}]}
 {"seq": 3, "t": 0.0, "kind": "truth.noise_floor", "dbfs": -89.9}
 {"seq": 4, "t": 0.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.9, -31.2, -24.8, -27.0, -29.0, -33.8, -37.3, -35.9, -36.4, -37.5]}
-{"seq": 5, "t": 0.3, "kind": "truth.track_start", "position": "A1", "anchor": "fingerprint"}
+{"seq": 5, "t": 0.3, "kind": "truth.track_start", "position": "A1", "source": "fingerprint"}
 {"seq": 6, "t": 1.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.6, -34.6, -34.6, -31.6, -31.6, -28.3, -29.4, -27.0, -28.5, -25.7]}
 {"seq": 7, "t": 2.0, "kind": "levels", "block_ms": 100, "dbfs": [-28.8, -24.3, -24.5, -28.1, -37.1, -25.4, -28.7, -30.0, -32.0, -34.1]}
 {"seq": 8, "t": 3.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.2, -40.6, -44.2, -44.7, -45.3, -41.3, -38.7, -33.6, -43.2, -40.6]}
@@ -17,7 +17,7 @@
 {"seq": 17, "t": 12.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.1, -36.2, -39.2, -41.1, -44.6, -43.1, -47.3, -46.4, -48.7, -45.4]}
 {"seq": 18, "t": 13.0, "kind": "levels", "block_ms": 100, "dbfs": [-43.2, -37.6, -43.5, -46.7, -45.4, -38.5, -45.0, -50.8, -56.7, -61.3]}
 {"seq": 19, "t": 14.0, "kind": "levels", "block_ms": 100, "dbfs": [-58.5, -30.6, -34.6, -40.2, -33.9, -35.4, -44.4, -29.9, -31.1, -40.3]}
-{"seq": 20, "t": 14.5, "kind": "truth.identification", "position": "A1", "duration_ms": 290133, "confidence": 49, "matched": true}
+{"seq": 20, "t": 14.5, "kind": "truth.identification", "position": "A1", "duration_ms": 290133, "confidence": 49, "recognized": true}
 {"seq": 21, "t": 15.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.7, -41.7, -44.7, -31.7, -35.3, -44.8, -37.7, -38.8, -42.5, -47.7]}
 {"seq": 22, "t": 16.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.9, -39.3, -40.4, -48.7, -39.1, -39.8, -40.8, -43.1, -43.8, -44.2]}
 {"seq": 23, "t": 17.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.9, -46.0, -55.4, -55.5, -57.0, -59.7, -64.1, -52.5, -55.6, -57.2]}
@@ -38,7 +38,7 @@
 {"seq": 38, "t": 32.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.4, -43.8, -36.0, -41.3, -57.5, -64.6, -33.6, -38.7, -36.8, -40.2]}
 {"seq": 39, "t": 33.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.7, -53.3, -32.5, -41.3, -51.6, -58.0, -64.0, -68.2, -71.7, -35.5]}
 {"seq": 40, "t": 34.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.5, -35.2, -50.2, -60.9, -68.4, -70.3, -60.6, -63.5, -66.4, -67.5]}
-{"seq": 41, "t": 34.5, "kind": "truth.identification", "position": "A1", "duration_ms": 290133, "confidence": 58, "matched": true}
+{"seq": 41, "t": 34.5, "kind": "truth.identification", "position": "A1", "duration_ms": 290133, "confidence": 58, "recognized": true}
 {"seq": 42, "t": 35.0, "kind": "levels", "block_ms": 100, "dbfs": [-47.0, -30.4, -41.4, -56.2, -57.4, -61.0, -50.0, -54.8, -60.7, -67.4]}
 {"seq": 43, "t": 36.0, "kind": "levels", "block_ms": 100, "dbfs": [-47.0, -30.7, -37.9, -52.0, -54.9, -59.0, -67.0, -68.1, -53.3, -56.1]}
 {"seq": 44, "t": 37.0, "kind": "levels", "block_ms": 100, "dbfs": [-59.9, -60.6, -33.6, -40.8, -35.3, -45.4, -56.6, -45.4, -34.1, -40.0]}
@@ -293,7 +293,7 @@
 {"seq": 293, "t": 286.0, "kind": "levels", "block_ms": 100, "dbfs": [-81.8, -82.3, -82.1, -82.6, -83.4, -84.4, -83.4, -84.1, -77.8, -83.4]}
 {"seq": 294, "t": 287.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.1, -80.2, -84.0, -83.7, -84.9, -84.9, -87.1, -87.6, -87.9, -84.4]}
 {"seq": 295, "t": 288.0, "kind": "levels", "block_ms": 100, "dbfs": [-86.5, -84.8, -80.6, -85.4, -85.9, -85.9, -82.3, -87.0, -85.3, -78.1]}
-{"seq": 296, "t": 288.5, "kind": "truth.track_start", "position": "A2", "anchor": "fingerprint"}
+{"seq": 296, "t": 288.5, "kind": "truth.track_start", "position": "A2", "source": "fingerprint"}
 {"seq": 297, "t": 289.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.1, -83.0, -87.1, -86.7, -85.8, -88.0, -86.8, -85.0, -87.0, -86.8]}
 {"seq": 298, "t": 290.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.5, -85.2, -83.5, -82.0, -81.9, -83.6, -81.3, -83.0, -86.1, -86.3]}
 {"seq": 299, "t": 291.0, "kind": "levels", "block_ms": 100, "dbfs": [-86.4, -86.1, -86.5, -84.7, -87.3, -80.2, -83.2, -84.6, -44.4, -47.0]}
@@ -318,7 +318,7 @@
 {"seq": 318, "t": 310.0, "kind": "levels", "block_ms": 100, "dbfs": [-54.5, -57.1, -43.0, -54.1, -54.3, -28.2, -29.4, -34.8, -39.9, -53.3]}
 {"seq": 319, "t": 311.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.7, -28.1, -30.7, -39.7, -46.1, -56.1, -29.1, -30.3, -37.6, -44.7]}
 {"seq": 320, "t": 312.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.3, -33.3, -43.2, -57.4, -49.8, -57.4, -50.8, -56.6, -59.3, -48.1]}
-{"seq": 321, "t": 312.807, "kind": "truth.identification", "position": "A2", "title": "C Jam Blues", "album": "The Will To Swing", "duration_ms": 201000, "confidence": 100, "matched": true}
+{"seq": 321, "t": 312.807, "kind": "truth.identification", "position": "A2", "title": "C Jam Blues", "release_title": "The Will To Swing", "duration_ms": 201000, "confidence": 100, "recognized": true}
 {"seq": 322, "t": 313.0, "kind": "levels", "block_ms": 100, "dbfs": [-61.7, -59.6, -54.4, -62.8, -46.5, -54.9, -53.5, -26.8, -27.6, -28.8]}
 {"seq": 323, "t": 314.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.2, -49.6, -50.0, -57.6, -59.5, -46.2, -58.0, -57.7, -28.2, -29.6]}
 {"seq": 324, "t": 315.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.6, -42.0, -51.3, -28.7, -29.6, -29.5, -36.0, -52.1, -38.6, -28.6]}
@@ -503,7 +503,7 @@
 {"seq": 503, "t": 494.0, "kind": "levels", "block_ms": 100, "dbfs": [-86.5, -87.2, -86.1, -85.5, -86.4, -86.6, -77.8, -86.8, -84.3, -81.9]}
 {"seq": 504, "t": 495.0, "kind": "levels", "block_ms": 100, "dbfs": [-84.6, -81.0, -82.6, -85.0, -84.3, -83.3, -84.7, -85.4, -85.2, -83.7]}
 {"seq": 505, "t": 496.0, "kind": "levels", "block_ms": 100, "dbfs": [-82.6, -83.7, -83.7, -85.8, -75.8, -85.3, -82.7, -79.0, -83.1, -83.6]}
-{"seq": 506, "t": 496.2, "kind": "truth.track_start", "position": "A3", "anchor": "fingerprint"}
+{"seq": 506, "t": 496.2, "kind": "truth.track_start", "position": "A3", "source": "fingerprint"}
 {"seq": 507, "t": 497.0, "kind": "levels", "block_ms": 100, "dbfs": [-84.0, -82.6, -62.2, -42.8, -55.9, -74.2, -72.2, -33.3, -41.6, -55.3]}
 {"seq": 508, "t": 498.0, "kind": "levels", "block_ms": 100, "dbfs": [-69.3, -33.0, -38.3, -43.0, -42.8, -38.6, -43.9, -48.7, -49.3, -49.5]}
 {"seq": 509, "t": 499.0, "kind": "levels", "block_ms": 100, "dbfs": [-46.5, -45.5, -49.7, -48.6, -50.8, -49.6, -46.4, -50.0, -48.2, -48.1]}
@@ -520,7 +520,7 @@
 {"seq": 520, "t": 510.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.1, -40.6, -45.6, -47.1, -46.9, -44.2, -33.3, -35.2, -40.6, -42.1]}
 {"seq": 521, "t": 511.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.5, -48.1, -33.4, -41.2, -53.8, -57.2, -50.1, -44.0, -55.5, -59.8]}
 {"seq": 522, "t": 512.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.1, -52.7, -59.0, -39.2, -45.4, -39.1, -47.9, -44.1, -43.6, -48.0]}
-{"seq": 523, "t": 512.206, "kind": "truth.identification", "position": "A3", "title": "Georgia on My Mind", "album": "Remastered Classics, Vol. 66, Oscar Peterson Trio", "duration_ms": 221900, "confidence": 100, "matched": true}
+{"seq": 523, "t": 512.206, "kind": "truth.identification", "position": "A3", "title": "Georgia on My Mind", "release_title": "Remastered Classics, Vol. 66, Oscar Peterson Trio", "duration_ms": 221900, "confidence": 100, "recognized": true}
 {"seq": 524, "t": 513.0, "kind": "levels", "block_ms": 100, "dbfs": [-39.7, -42.5, -45.3, -48.4, -51.2, -53.9, -56.3, -54.9, -52.7, -55.9]}
 {"seq": 525, "t": 514.0, "kind": "levels", "block_ms": 100, "dbfs": [-57.4, -41.8, -33.7, -36.9, -39.0, -34.5, -37.4, -37.9, -38.7, -35.2]}
 {"seq": 526, "t": 515.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.3, -38.1, -40.5, -38.5, -37.4, -40.5, -42.4, -44.9, -47.7, -50.4]}
@@ -730,7 +730,7 @@
 {"seq": 730, "t": 719.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.8, -83.2, -83.6, -84.7, -81.3, -84.7, -84.8, -83.8, -84.9, -85.2]}
 {"seq": 731, "t": 720.0, "kind": "levels", "block_ms": 100, "dbfs": [-86.2, -86.2, -86.1, -86.9, -86.3, -84.8, -86.3, -86.8, -86.0, -83.1]}
 {"seq": 732, "t": 721.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.2, -84.0, -81.5, -82.1, -81.6, -79.6, -82.9, -81.1, -85.0, -84.9]}
-{"seq": 733, "t": 721.5, "kind": "truth.track_start", "position": "A4", "anchor": "fingerprint"}
+{"seq": 733, "t": 721.5, "kind": "truth.track_start", "position": "A4", "source": "fingerprint"}
 {"seq": 734, "t": 722.0, "kind": "levels", "block_ms": 100, "dbfs": [-84.4, -85.6, -83.7, -86.5, -83.4, -84.8, -83.4, -82.7, -85.3, -83.1]}
 {"seq": 735, "t": 723.0, "kind": "levels", "block_ms": 100, "dbfs": [-82.8, -55.8, -34.5, -42.8, -51.8, -61.9, -70.7, -67.1, -35.8, -39.4]}
 {"seq": 736, "t": 724.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.3, -44.5, -46.3, -47.8, -48.8, -51.0, -52.6, -54.2, -56.1, -59.4]}
@@ -747,7 +747,7 @@
 {"seq": 747, "t": 735.0, "kind": "levels", "block_ms": 100, "dbfs": [-34.7, -42.2, -44.6, -47.9, -45.9, -36.4, -36.8, -39.1, -41.6, -49.2]}
 {"seq": 748, "t": 736.0, "kind": "levels", "block_ms": 100, "dbfs": [-59.8, -33.4, -37.5, -48.0, -46.9, -38.4, -47.2, -36.1, -38.9, -42.0]}
 {"seq": 749, "t": 737.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.4, -52.3, -53.0, -37.5, -46.1, -37.5, -47.8, -44.4, -43.8, -30.3]}
-{"seq": 750, "t": 737.707, "kind": "truth.identification", "position": "A4", "title": "Bag's Groove", "album": "Instrumental Jazz Mix", "duration_ms": 339000, "confidence": 100, "matched": true}
+{"seq": 750, "t": 737.707, "kind": "truth.identification", "position": "A4", "title": "Bag's Groove", "release_title": "Instrumental Jazz Mix", "duration_ms": 339000, "confidence": 100, "recognized": true}
 {"seq": 751, "t": 738.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.9, -35.4, -38.0, -40.8, -43.2, -44.9, -46.7, -52.2, -35.1, -35.0]}
 {"seq": 752, "t": 739.0, "kind": "levels", "block_ms": 100, "dbfs": [-43.8, -45.4, -47.9, -49.4, -46.2, -50.2, -48.4, -50.3, -54.2, -58.2]}
 {"seq": 753, "t": 740.0, "kind": "levels", "block_ms": 100, "dbfs": [-54.9, -58.1, -61.6, -57.9, -58.5, -58.2, -60.7, -50.5, -56.0, -60.4]}
@@ -1073,7 +1073,7 @@
 {"seq": 1073, "t": 1060.0, "kind": "levels", "block_ms": 100, "dbfs": [-63.4, -61.9, -61.4, -61.0, -60.4, -62.2, -72.0, -77.6, -81.2, -82.5]}
 {"seq": 1074, "t": 1061.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.3, -84.9, -84.9, -84.9, -85.0, -85.4, -86.9, -87.1, -87.2, -87.4]}
 {"seq": 1075, "t": 1062.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.7, -87.6, -85.6, -86.3, -85.0, -85.8, -86.1, -86.4, -87.3, -87.4]}
-{"seq": 1076, "t": 1062.9, "kind": "truth.track_start", "position": "A5", "anchor": "fingerprint"}
+{"seq": 1076, "t": 1062.9, "kind": "truth.track_start", "position": "A5", "source": "fingerprint"}
 {"seq": 1077, "t": 1063.0, "kind": "levels", "block_ms": 100, "dbfs": [-87.7, -86.4, -86.1, -84.9, -85.6, -86.4, -86.0, -86.2, -85.3, -85.3]}
 {"seq": 1078, "t": 1064.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.8, -85.1, -82.6, -83.7, -84.0, -84.9, -86.8, -84.0, -85.7, -84.2]}
 {"seq": 1079, "t": 1065.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.1, -26.4, -30.0, -35.2, -29.9, -33.2, -47.4, -55.0, -41.4, -36.8]}
@@ -1090,7 +1090,7 @@
 {"seq": 1090, "t": 1076.0, "kind": "levels", "block_ms": 100, "dbfs": [-52.2, -54.3, -60.1, -52.9, -29.0, -38.3, -54.9, -60.0, -47.9, -47.5]}
 {"seq": 1091, "t": 1077.0, "kind": "levels", "block_ms": 100, "dbfs": [-54.0, -59.5, -29.3, -30.7, -44.8, -49.6, -44.4, -50.2, -53.4, -59.9]}
 {"seq": 1092, "t": 1078.0, "kind": "levels", "block_ms": 100, "dbfs": [-62.3, -25.5, -31.3, -49.4, -57.8, -40.0, -46.8, -56.4, -58.6, -60.5]}
-{"seq": 1093, "t": 1078.706, "kind": "truth.identification", "position": "A5", "album": "The Oscar Peterson Trio - The Night Train", "duration_ms": 172000, "confidence": 100, "matched": true}
+{"seq": 1093, "t": 1078.706, "kind": "truth.identification", "position": "A5", "release_title": "The Oscar Peterson Trio - The Night Train", "duration_ms": 172000, "confidence": 100, "recognized": true}
 {"seq": 1094, "t": 1079.0, "kind": "levels", "block_ms": 100, "dbfs": [-52.0, -28.9, -31.8, -35.2, -28.5, -32.9, -44.8, -49.0, -33.2, -36.2]}
 {"seq": 1095, "t": 1080.0, "kind": "levels", "block_ms": 100, "dbfs": [-27.7, -38.7, -49.3, -57.7, -29.7, -33.2, -37.7, -22.4, -23.0, -25.8]}
 {"seq": 1096, "t": 1081.0, "kind": "levels", "block_ms": 100, "dbfs": [-28.6, -31.2, -32.9, -36.0, -38.4, -39.7, -45.4, -24.2, -26.7, -30.0]}
@@ -1251,7 +1251,7 @@
 {"seq": 1251, "t": 1236.0, "kind": "levels", "block_ms": 100, "dbfs": [-71.1, -77.2, -81.8, -83.5, -83.9, -85.1, -85.9, -85.9, -88.0, -87.2]}
 {"seq": 1252, "t": 1237.0, "kind": "levels", "block_ms": 100, "dbfs": [-87.2, -86.2, -86.8, -86.6, -86.8, -85.8, -86.2, -86.5, -86.1, -86.6]}
 {"seq": 1253, "t": 1238.0, "kind": "levels", "block_ms": 100, "dbfs": [-86.0, -84.3, -85.3, -86.9, -87.5, -85.6, -83.6, -84.6, -84.9, -86.3]}
-{"seq": 1254, "t": 1238.9, "kind": "truth.track_start", "position": "A6", "anchor": "fingerprint"}
+{"seq": 1254, "t": 1238.9, "kind": "truth.track_start", "position": "A6", "source": "fingerprint"}
 {"seq": 1255, "t": 1239.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.3, -85.6, -85.0, -85.2, -85.9, -86.0, -85.2, -85.0, -85.5, -58.7]}
 {"seq": 1256, "t": 1240.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.2, -42.5, -47.7, -52.2, -53.8, -55.4, -42.9, -47.1, -51.5, -59.5]}
 {"seq": 1257, "t": 1241.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.9, -44.5, -46.5, -50.3, -54.7, -59.9, -62.4, -56.4, -61.3, -62.5]}
@@ -1269,7 +1269,7 @@
 {"seq": 1269, "t": 1253.0, "kind": "levels", "block_ms": 100, "dbfs": [-59.4, -62.6, -41.9, -41.9, -54.8, -64.5, -67.3, -64.8, -44.9, -46.5]}
 {"seq": 1270, "t": 1254.0, "kind": "levels", "block_ms": 100, "dbfs": [-53.8, -57.7, -61.0, -62.0, -57.6, -36.6, -44.3, -59.6, -43.9, -53.7]}
 {"seq": 1271, "t": 1255.0, "kind": "levels", "block_ms": 100, "dbfs": [-39.9, -41.2, -44.6, -51.3, -37.5, -39.7, -53.2, -58.2, -60.2, -55.7]}
-{"seq": 1272, "t": 1255.006, "kind": "truth.identification", "position": "A6", "album": "Down", "duration_ms": 162000, "confidence": 100, "matched": true}
+{"seq": 1272, "t": 1255.006, "kind": "truth.identification", "position": "A6", "release_title": "Down", "duration_ms": 162000, "confidence": 100, "recognized": true}
 {"seq": 1273, "t": 1256.0, "kind": "levels", "block_ms": 100, "dbfs": [-58.1, -49.7, -61.2, -68.3, -70.3, -71.7, -57.5, -54.3, -59.1, -63.0]}
 {"seq": 1274, "t": 1257.0, "kind": "levels", "block_ms": 100, "dbfs": [-64.4, -59.2, -33.0, -34.9, -36.5, -42.1, -31.6, -35.2, -38.1, -41.6]}
 {"seq": 1275, "t": 1258.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.6, -44.2, -46.9, -45.5, -47.8, -51.7, -52.5, -52.9, -49.3, -41.2]}
@@ -1508,7 +1508,7 @@
 {"seq": 1508, "t": 1491.0, "kind": "levels", "block_ms": 100, "dbfs": [-95.6, -98.1, -95.0, -98.3, -97.2, -97.9, -79.9, -79.7, -89.2, -81.0]}
 {"seq": 1509, "t": 1492.0, "kind": "levels", "block_ms": 100, "dbfs": [-96.4, -76.1, -88.9, -89.2, -92.2, -91.9, -95.2, -94.6, -94.2, -81.4]}
 {"seq": 1510, "t": 1493.0, "kind": "levels", "block_ms": 100, "dbfs": [-67.4, -32.9, -70.5, -73.9, -78.7, -81.9, -83.7, -83.8, -82.9, -79.5]}
-{"seq": 1511, "t": 1494.0, "kind": "truth.track_start", "position": "B1", "anchor": "fingerprint"}
+{"seq": 1511, "t": 1494.0, "kind": "truth.track_start", "position": "B1", "source": "fingerprint"}
 {"seq": 1512, "t": 1494.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.5, -83.1, -81.3, -81.9, -76.4, -80.1, -59.2, -82.3, -82.4, -83.3]}
 {"seq": 1513, "t": 1495.0, "kind": "levels", "block_ms": 100, "dbfs": [-80.2, -83.6, -83.9, -84.9, -84.1, -78.2, -85.7, -80.2, -82.8, -83.1]}
 {"seq": 1514, "t": 1496.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.1, -84.4, -78.6, -81.4, -83.7, -68.5, -29.5, -34.0, -36.7, -37.4]}
@@ -1526,7 +1526,7 @@
 {"seq": 1526, "t": 1508.0, "kind": "levels", "block_ms": 100, "dbfs": [-34.0, -35.7, -32.8, -35.2, -32.3, -33.5, -35.3, -33.7, -36.9, -34.2]}
 {"seq": 1527, "t": 1509.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.4, -32.7, -32.4, -30.9, -33.9, -33.9, -37.5, -34.4, -34.3, -36.5]}
 {"seq": 1528, "t": 1510.0, "kind": "levels", "block_ms": 100, "dbfs": [-33.2, -34.9, -35.9, -34.6, -36.6, -33.7, -36.7, -42.4, -32.4, -32.4]}
-{"seq": 1529, "t": 1510.798, "kind": "truth.identification", "position": "B1", "title": "Honey Dripper", "album": "A Jazz Odyssey", "duration_ms": 143000, "confidence": 100, "matched": true}
+{"seq": 1529, "t": 1510.798, "kind": "truth.identification", "position": "B1", "title": "Honey Dripper", "release_title": "A Jazz Odyssey", "duration_ms": 143000, "confidence": 100, "recognized": true}
 {"seq": 1530, "t": 1511.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.3, -37.4, -37.9, -50.7, -55.1, -55.8, -59.0, -40.0, -38.2, -41.6]}
 {"seq": 1531, "t": 1512.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.5, -34.8, -43.6, -55.0, -59.9, -69.3, -59.3, -34.3, -38.4, -40.4]}
 {"seq": 1532, "t": 1513.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.5, -39.1, -51.0, -63.5, -58.8, -57.6, -45.1, -39.1, -43.3, -46.8]}
@@ -1655,7 +1655,7 @@
 {"seq": 1655, "t": 1636.0, "kind": "levels", "block_ms": 100, "dbfs": [-76.7, -78.2, -79.4, -80.7, -80.5, -82.5, -81.6, -83.5, -85.3, -83.8]}
 {"seq": 1656, "t": 1637.0, "kind": "levels", "block_ms": 100, "dbfs": [-84.2, -83.6, -84.2, -84.6, -85.1, -86.9, -84.9, -85.4, -81.4, -86.7]}
 {"seq": 1657, "t": 1638.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.7, -85.3, -87.1, -85.8, -84.0, -85.8, -86.4, -86.3, -86.5, -86.9]}
-{"seq": 1658, "t": 1638.6, "kind": "truth.track_start", "position": "B2", "anchor": "fingerprint"}
+{"seq": 1658, "t": 1638.6, "kind": "truth.track_start", "position": "B2", "source": "fingerprint"}
 {"seq": 1659, "t": 1639.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.5, -83.9, -83.6, -85.6, -84.9, -85.0, -85.3, -86.3, -85.5, -86.3]}
 {"seq": 1660, "t": 1640.0, "kind": "levels", "block_ms": 100, "dbfs": [-86.4, -82.8, -80.3, -84.5, -84.7, -84.3, -86.2, -85.3, -86.2, -85.3]}
 {"seq": 1661, "t": 1641.0, "kind": "levels", "block_ms": 100, "dbfs": [-55.5, -51.3, -53.4, -54.0, -55.7, -60.3, -65.9, -66.6, -52.5, -58.5]}
@@ -1673,7 +1673,7 @@
 {"seq": 1673, "t": 1653.0, "kind": "levels", "block_ms": 100, "dbfs": [-56.4, -58.0, -64.1, -57.2, -60.7, -60.3, -59.6, -54.2, -55.7, -62.3]}
 {"seq": 1674, "t": 1654.0, "kind": "levels", "block_ms": 100, "dbfs": [-50.4, -50.2, -47.9, -39.9, -41.8, -43.4, -42.9, -44.5, -41.4, -53.3]}
 {"seq": 1675, "t": 1655.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.9, -40.9, -46.3, -46.2, -48.7, -51.4, -54.8, -58.8, -61.7, -44.8]}
-{"seq": 1676, "t": 1655.997, "kind": "truth.identification", "position": "B2", "title": "Things Ain't  What They Used To Be", "duration_ms": 275000, "confidence": 100, "matched": true}
+{"seq": 1676, "t": 1655.997, "kind": "truth.identification", "position": "B2", "title": "Things Ain't  What They Used To Be", "duration_ms": 275000, "confidence": 100, "recognized": true}
 {"seq": 1677, "t": 1656.0, "kind": "levels", "block_ms": 100, "dbfs": [-43.0, -45.8, -49.0, -51.6, -52.1, -42.8, -42.6, -43.7, -46.0, -47.2]}
 {"seq": 1678, "t": 1657.0, "kind": "levels", "block_ms": 100, "dbfs": [-48.7, -50.4, -52.1, -53.8, -52.7, -56.0, -57.6, -58.6, -59.3, -42.0]}
 {"seq": 1679, "t": 1658.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.1, -51.2, -60.7, -63.9, -66.1, -68.7, -62.2, -32.9, -35.3, -40.2]}
@@ -1934,7 +1934,7 @@
 {"seq": 1934, "t": 1913.0, "kind": "levels", "block_ms": 100, "dbfs": [-50.6, -52.2, -53.1, -54.6, -54.4, -54.7, -54.9, -55.4, -55.9, -57.7]}
 {"seq": 1935, "t": 1914.0, "kind": "levels", "block_ms": 100, "dbfs": [-59.1, -60.2, -59.9, -61.2, -59.8, -61.2, -63.0, -64.4, -64.2, -64.2]}
 {"seq": 1936, "t": 1915.0, "kind": "levels", "block_ms": 100, "dbfs": [-69.9, -77.5, -81.3, -82.3, -83.2, -83.1, -83.8, -84.8, -84.9, -85.9]}
-{"seq": 1937, "t": 1915.8, "kind": "truth.track_start", "position": "B3", "anchor": "fingerprint"}
+{"seq": 1937, "t": 1915.8, "kind": "truth.track_start", "position": "B3", "source": "fingerprint"}
 {"seq": 1938, "t": 1916.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.1, -84.8, -85.8, -86.5, -86.5, -86.0, -86.8, -86.3, -86.9, -86.2]}
 {"seq": 1939, "t": 1917.0, "kind": "levels", "block_ms": 100, "dbfs": [-86.6, -84.9, -87.0, -83.9, -87.7, -87.0, -87.2, -86.7, -86.0, -85.1]}
 {"seq": 1940, "t": 1918.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.8, -85.2, -85.8, -85.3, -86.7, -86.0, -83.6, -86.5, -86.8, -85.8]}
@@ -1957,7 +1957,7 @@
 {"seq": 1957, "t": 1935.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.9, -34.1, -34.2, -34.7, -33.5, -32.8, -32.6, -32.9, -37.1, -38.7]}
 {"seq": 1958, "t": 1936.0, "kind": "levels", "block_ms": 100, "dbfs": [-41.7, -44.1, -47.8, -50.8, -53.4, -55.1, -57.2, -46.0, -48.5, -50.9]}
 {"seq": 1959, "t": 1937.0, "kind": "levels", "block_ms": 100, "dbfs": [-52.0, -52.9, -54.0, -48.8, -45.9, -46.4, -34.0, -26.1, -26.9, -32.3]}
-{"seq": 1960, "t": 1937.797, "kind": "truth.identification", "position": "B3", "title": "I Got It Bad And That Ain't Good", "album": "Jazz Night", "duration_ms": 306000, "confidence": 100, "matched": true}
+{"seq": 1960, "t": 1937.797, "kind": "truth.identification", "position": "B3", "title": "I Got It Bad And That Ain't Good", "release_title": "Jazz Night", "duration_ms": 306000, "confidence": 100, "recognized": true}
 {"seq": 1961, "t": 1938.0, "kind": "levels", "block_ms": 100, "dbfs": [-29.1, -30.4, -32.2, -30.3, -29.3, -30.3, -31.5, -32.5, -33.9, -35.4]}
 {"seq": 1962, "t": 1939.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.4, -33.7, -36.4, -39.7, -43.6, -47.2, -48.8, -49.3, -49.1, -49.4]}
 {"seq": 1963, "t": 1940.0, "kind": "levels", "block_ms": 100, "dbfs": [-49.8, -48.0, -36.8, -38.9, -41.4, -44.8, -48.4, -50.0, -51.1, -52.2]}
@@ -2246,7 +2246,7 @@
 {"seq": 2246, "t": 2223.0, "kind": "levels", "block_ms": 100, "dbfs": [-76.9, -76.8, -78.7, -78.5, -79.6, -81.6, -83.0, -83.4, -85.1, -85.7]}
 {"seq": 2247, "t": 2224.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.9, -84.8, -84.7, -86.5, -86.7, -86.7, -86.8, -84.6, -86.9, -84.7]}
 {"seq": 2248, "t": 2225.0, "kind": "levels", "block_ms": 100, "dbfs": [-86.1, -87.0, -85.2, -87.9, -86.7, -85.7, -86.9, -85.5, -85.8, -84.8]}
-{"seq": 2249, "t": 2225.9, "kind": "truth.track_start", "position": "B4", "anchor": "fingerprint"}
+{"seq": 2249, "t": 2225.9, "kind": "truth.track_start", "position": "B4", "source": "fingerprint"}
 {"seq": 2250, "t": 2226.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.3, -86.4, -84.0, -86.3, -84.5, -84.9, -84.5, -71.2, -84.7, -84.5]}
 {"seq": 2251, "t": 2227.0, "kind": "levels", "block_ms": 100, "dbfs": [-85.4, -86.5, -84.6, -83.6, -83.4, -83.2, -83.3, -33.7, -29.4, -32.8]}
 {"seq": 2252, "t": 2228.0, "kind": "levels", "block_ms": 100, "dbfs": [-34.3, -39.9, -32.7, -36.1, -53.7, -31.9, -42.7, -48.9, -55.1, -31.2]}
@@ -2263,7 +2263,7 @@
 {"seq": 2263, "t": 2239.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.5, -38.2, -43.7, -52.7, -44.3, -44.2, -42.4, -39.5, -37.9, -34.8]}
 {"seq": 2264, "t": 2240.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.3, -39.7, -24.5, -26.5, -29.5, -32.7, -37.9, -31.0, -35.7, -41.8]}
 {"seq": 2265, "t": 2241.0, "kind": "levels", "block_ms": 100, "dbfs": [-52.1, -27.8, -32.0, -46.2, -44.0, -51.7, -55.0, -27.6, -31.3, -35.6]}
-{"seq": 2266, "t": 2241.497, "kind": "truth.identification", "position": "B4", "duration_ms": 232000, "confidence": 100, "matched": true}
+{"seq": 2266, "t": 2241.497, "kind": "truth.identification", "position": "B4", "duration_ms": 232000, "confidence": 100, "recognized": true}
 {"seq": 2267, "t": 2242.0, "kind": "levels", "block_ms": 100, "dbfs": [-39.3, -41.0, -29.2, -29.3, -33.2, -27.2, -27.6, -38.2, -54.0, -48.0]}
 {"seq": 2268, "t": 2243.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.6, -54.8, -35.8, -25.1, -28.4, -32.1, -34.3, -40.9, -25.7, -29.6]}
 {"seq": 2269, "t": 2244.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.7, -34.5, -25.7, -30.9, -43.8, -39.5, -46.5, -48.9, -24.1, -26.1]}
@@ -2483,7 +2483,7 @@
 {"seq": 2483, "t": 2458.0, "kind": "levels", "block_ms": 100, "dbfs": [-69.6, -71.7, -73.1, -74.1, -76.3, -78.3, -78.4, -79.2, -81.3, -80.1]}
 {"seq": 2484, "t": 2459.0, "kind": "levels", "block_ms": 100, "dbfs": [-80.9, -74.4, -79.8, -83.3, -85.1, -86.3, -79.2, -85.3, -86.5, -79.8]}
 {"seq": 2485, "t": 2460.0, "kind": "levels", "block_ms": 100, "dbfs": [-86.0, -86.1, -87.0, -86.0, -85.8, -85.5, -85.9, -85.5, -84.7, -81.1]}
-{"seq": 2486, "t": 2460.7, "kind": "truth.track_start", "position": "B5", "anchor": "fingerprint"}
+{"seq": 2486, "t": 2460.7, "kind": "truth.track_start", "position": "B5", "source": "fingerprint"}
 {"seq": 2487, "t": 2461.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.1, -81.8, -85.3, -85.5, -83.3, -83.4, -81.7, -81.0, -81.8, -83.2]}
 {"seq": 2488, "t": 2462.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.3, -83.2, -84.7, -85.6, -85.7, -84.9, -63.0, -38.6, -39.8, -41.3]}
 {"seq": 2489, "t": 2463.0, "kind": "levels", "block_ms": 100, "dbfs": [-43.2, -43.7, -45.2, -46.5, -48.1, -50.1, -51.4, -54.4, -54.6, -56.7]}
@@ -2500,7 +2500,7 @@
 {"seq": 2500, "t": 2474.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.5, -34.8, -37.1, -39.5, -41.3, -33.8, -36.2, -36.3, -33.7, -40.4]}
 {"seq": 2501, "t": 2475.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.1, -46.0, -41.0, -36.8, -37.7, -38.7, -39.0, -41.2, -42.1, -44.9]}
 {"seq": 2502, "t": 2476.0, "kind": "levels", "block_ms": 100, "dbfs": [-47.0, -49.4, -32.7, -33.8, -35.6, -38.0, -38.6, -42.0, -43.0, -44.7]}
-{"seq": 2503, "t": 2476.498, "kind": "truth.identification", "position": "B5", "album": "Jazz Music", "duration_ms": 334000, "confidence": 100, "matched": true}
+{"seq": 2503, "t": 2476.498, "kind": "truth.identification", "position": "B5", "release_title": "Jazz Music", "duration_ms": 334000, "confidence": 100, "recognized": true}
 {"seq": 2504, "t": 2477.0, "kind": "levels", "block_ms": 100, "dbfs": [-45.3, -45.6, -46.9, -48.3, -41.4, -44.0, -44.5, -30.9, -33.1, -35.3]}
 {"seq": 2505, "t": 2478.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.4, -37.3, -29.9, -30.4, -31.2, -32.0, -33.0, -33.9, -35.4, -37.5]}
 {"seq": 2506, "t": 2479.0, "kind": "levels", "block_ms": 100, "dbfs": [-39.8, -37.3, -39.0, -43.2, -46.4, -48.4, -49.3, -49.8, -50.4, -50.9]}

@@ -49,7 +49,7 @@ def _listen_document(listen: Listen) -> dict[str, Any]:
         track=identity and asdict(identity.track),
         anchored_by=identity
         and ("fingerprint" if identity.fingerprint else "tracklist"),
-        match_similarity=identity and identity.match_similarity,
+        similarity=identity and identity.similarity,
         corrected=listen.corrected,
         ended_side=listen.ended_side,
     )

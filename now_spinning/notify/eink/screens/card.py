@@ -59,14 +59,14 @@ def _draw_header(
     W, H = typesetter.width, typesetter.height
     header_font = typesetter.font(MONO, 0.038)
     header_y = typesetter.sp(8)
-    disc_r = round(H * _MARK_R)
-    disc_cy = round(header_y + typesetter.band_center(header_font, "H"))
-    paste_icon(image, ICON_RECORD, W - margin - disc_r, disc_cy, disc_r * 2)
+    record_r = round(H * _MARK_R)
+    record_cy = round(header_y + typesetter.band_center(header_font, "H"))
+    paste_icon(image, ICON_RECORD, W - margin - record_r, record_cy, record_r * 2)
     typesetter.tracked(
         draw, (margin, header_y), header_text(card_screen), header_font, 4
     )
     rule_y = max(
-        header_y + typesetter.text_h(header_font), disc_cy + disc_r
+        header_y + typesetter.text_h(header_font), record_cy + record_r
     ) + typesetter.sp(2)
     draw.line([margin, rule_y, W - margin, rule_y], fill=0, width=2)
     return rule_y
@@ -169,13 +169,15 @@ def _draw_info_block(
     title_gap = typesetter.sp(3)
     pair_gap = typesetter.sp(1)
 
-    artist_fitted, album_fitted = _fit_pair(typesetter, draw, card_screen, max_w)
+    artist_fitted, release_title_fitted = _fit_pair(
+        typesetter, draw, card_screen, max_w
+    )
     below = 0
     if artist_fitted:
         below += title_gap + typesetter.block_h(artist_fitted.lines, artist_fitted.font)
-    if album_fitted:
+    if release_title_fitted:
         below += (pair_gap if artist_fitted else title_gap) + typesetter.block_h(
-            album_fitted.lines, album_fitted.font
+            release_title_fitted.lines, release_title_fitted.font
         )
 
     lines, title_font = typesetter.fit_title(
@@ -194,9 +196,9 @@ def _draw_info_block(
         y += title_gap
         _draw_block(typesetter, draw, artist_fitted, left, y)
         y += typesetter.block_h(artist_fitted.lines, artist_fitted.font)
-    if album_fitted:
+    if release_title_fitted:
         y += pair_gap if artist_fitted else title_gap
-        _draw_block(typesetter, draw, album_fitted, left, y)
+        _draw_block(typesetter, draw, release_title_fitted, left, y)
 
 
 class _Fitted(NamedTuple):
@@ -208,7 +210,7 @@ class _Fitted(NamedTuple):
 def _fit_pair(
     typesetter: Typesetter, draw: ImageDraw, card_screen: CardScreen, max_w: float
 ) -> tuple[_Fitted | None, _Fitted | None]:
-    artist_fitted = album_fitted = None
+    artist_fitted = release_title_fitted = None
     if card_screen.artist:
         artist_fitted = _Fitted(
             *typesetter.fit_line(
@@ -221,32 +223,33 @@ def _fit_pair(
                 PAIR_MAX_LINES,
             )
         )
-    if card_screen.album:
-        album_fitted = _Fitted(
+    if card_screen.release_title:
+        release_title_fitted = _Fitted(
             *typesetter.fit_line(
                 draw,
-                card_screen.album,
+                card_screen.release_title,
                 SERIF_TEXT,
-                ALBUM_SIZES,
+                RELEASE_TITLE_SIZES,
                 max_w,
                 max_lines=PAIR_MAX_LINES,
             )
         )
-    return artist_fitted, album_fitted
+    return artist_fitted, release_title_fitted
 
 
 ARTIST_SIZES = (0.045, 0.040, 0.035)
-"""Disjoint scales, title above album above artist, so fitting never reorders them."""
+"""Disjoint scales, the track title above the release title above the artist, so
+fitting never reorders them."""
 
 ARTIST_TRACKING = 0.1
 """A fraction of the font size."""
 
 PAIR_MAX_LINES = 2
-ALBUM_SIZES = (0.066, 0.058, 0.050)
+RELEASE_TITLE_SIZES = (0.066, 0.058, 0.050)
 
 TITLE_SIZES = (0.155, 0.140, 0.126, 0.113, 0.102, 0.092, 0.082)
-"""A tenth off at each step. The smallest stays above ALBUM_SIZES[0], so a title never
-sets smaller than its own album."""
+"""A tenth off at each step. The smallest stays above RELEASE_TITLE_SIZES[0], so a
+track title never sets smaller than its release title."""
 
 
 def _draw_block(

@@ -26,7 +26,7 @@ now-spinning
 │   │                         # `next-screen` on
 │   ├── generation.py         # SessionGeneration: what the session believes is playing, as a number
 │   ├── offload.py            # Offloaded: one task stamped with the generation it left under
-│   ├── recommend.py          # What to put on next, ranked; pure, so scripts/recommend.py runs it
+│   ├── suggest.py            # What to put on next, ranked; pure, so scripts/suggest.py runs it
 │   ├── playback.py           # PlaybackEvent, NowPlayingSnapshot, EventOutlet: the vocabulary
 │   │                         # analyze/ produces and notify/ consumes; imports nothing of ours
 │   ├── templates/            # Starting config.toml (documents every setting), .env stub, unit
@@ -41,7 +41,7 @@ now-spinning
 │   │
 │   ├── analyze/              # The three layers and their peers
 │   │   ├── audio_signal.py   # Layer 1: the source measured, floored and classified
-│   │   ├── turntable.py      # Layer 2: the state machine over the audio signal
+│   │   ├── turntable.py      # Layer 2: the states the audio signal moves through
 │   │   ├── album_session.py  # Layer 3: the playing of one record
 │   │   ├── identify_scheduler.py # When to ask the identifier; attempts, deferrals, cancellations
 │   │   ├── resolve.py        # Where identifications meet the collection
@@ -54,7 +54,7 @@ now-spinning
 │   │
 │   ├── identify/             # Identifier ABC + Identification
 │   │   ├── identification.py # The ABC and what one call names
-│   │   └── acrcloud.py       # The one implementation; ACRCloud is named nowhere else
+│   │   └── acrcloud.py       # The one implementation; no other code names ACRCloud
 │   │
 │   ├── collection/           # The releases the user owns, and everything asked of them
 │   │   ├── source.py         # The source ABCs and AsPublished, apart so discogs/ and
@@ -81,7 +81,7 @@ now-spinning
 │   │   └── reader.py         # Reading a journal back
 │   │
 │   ├── example/              # The example format, the replay over one, and the truth export
-│   ├── facts/                # What a side can end with, ranked; pure, like recommend.py
+│   ├── facts/                # What a side can end with, ranked; pure, like suggest.py
 │   ├── history/              # The listening history: a line per listen, a file per month;
 │   │                         # lines.py writes and reads every line kind
 │   │
@@ -91,7 +91,7 @@ now-spinning
 │       ├── history.py        # The history sink
 │       ├── endings.py        # Enrich an ending with a fact or a suggestion
 │       ├── fact_finder.py    # Picks the fact for a side ending
-│       ├── recommender.py    # Picks the suggestion for a record ending
+│       ├── suggester.py      # Picks the suggestion for a record ending
 │       └── eink/             # The Waveshare panel sink
 │           ├── sink.py       # EinkSink: the event sink, its task and its schedule
 │           ├── screen.py     # What should be shown: card, status, blank, held, idle
@@ -146,10 +146,10 @@ now-spinning
 │   ├── typecheck             # basedpyright strict; the CI gate
 │   ├── test                  # pytest, finding fribidi first; the CI gate
 │   ├── journal               # The newest journal on the Pi, as a timeline
-│   ├── read_journal.py       # Render a journal as a timeline
-│   ├── rematch.py            # Re-run matching over a journal's recorded answers
+│   ├── read_journal.py       # Print a journal as a timeline
+│   ├── refind.py             # Re-run the find over a journal's recorded answers
 │   ├── export_example.py     # Turn a journal into an example
-│   ├── recommend.py          # What to put on next, offline
+│   ├── suggest.py            # What to put on next, offline
 │   ├── facts.py              # What each side would end with, and how often
 │   ├── credit_roles.py       # Copy Discogs's credits list into facts/roles.json
 │   ├── cities.py             # Copy GeoNames's cities into notify/eink/cities.json
@@ -167,7 +167,7 @@ now-spinning
 ├── docs/                     # One document per feature, for a user: hardware, setup,
 │                             # running, audio-signal, turntable, identification, playhead,
 │                             # collection, durations, webhook, eink, history, facts,
-│                             # recommend, journal, debugging. Code names go in each
+│                             # suggestions, journal, debugging. Code names go in each
 │                             # document's appendix, never inline
 ├── .claude/
 │   ├── skills/               # audit-journal, export-example and audit-recording
@@ -181,41 +181,41 @@ now-spinning
 Everything runs through `uv`:
 
 ```sh
-uv sync                                        # Runtime + dev deps
+uv sync                                         # Runtime + dev deps
 
 # Everything CI runs. Run before handing work back
 scripts/check
 
 # The CI gates. CI runs these same scripts, so a local pass is the CI pass
-scripts/format [--check]                       # ruff + mdformat; takes --check alone
+scripts/format [--check]                        # ruff + mdformat; takes --check alone
 scripts/lint [--fix]
 scripts/typecheck
-scripts/test tests/analyze/test_turntable.py   # One test file (prefer this to the suite)
+scripts/test tests/analyze/test_turntable.py    # One test file (prefer this to the suite)
 UPDATE_SNAPSHOTS=1 scripts/test tests/notify/eink/test_eink_snapshots.py tests/notify/eink/test_eink_screens.py
 
 # Run the service
-uv run now-spinning init                       # Write config.toml and .env here
-uv run now-spinning                            # Live capture
-uv run now-spinning --replay side-a.wav -v     # Offline WAV replay (--loop to repeat)
-uv run now-spinning record 600                 # Ask the running process for a recording
-uv run now-spinning snapshot [<journal>]       # Its open journal, held entries included
-uv run now-spinning next-screen                # Show the panel's next idle screen now
-uv run now-spinning -c other/config.toml       # An install in another directory
-uv run now-spinning durations-report           # Observed vs Discogs durations
+uv run now-spinning init                        # Write config.toml and .env here
+uv run now-spinning                             # Run over the audio device
+uv run now-spinning --replay side-a.wav -v      # WAV replay (--loop to repeat)
+uv run now-spinning record 600                  # Ask the running process for a recording
+uv run now-spinning snapshot [<journal>]        # Its open journal, held entries included
+uv run now-spinning next-screen                 # Show the panel's next idle screen now
+uv run now-spinning -c other/config.toml        # An install in another directory
+uv run now-spinning durations-report            # Observed vs Discogs durations
 
 # Read what happened
-scripts/journal [--list]                       # The newest journal on the Pi, as a timeline
-uv run python scripts/rematch.py <journal.jsonl> # Re-run matching over its recorded answers
-scripts/discogs <release-id>                   # What the API serves for a release
+scripts/journal [--list]                        # The newest journal on the Pi, as a timeline
+uv run python scripts/refind.py <journal.jsonl> # Re-run the find over its recorded answers
+scripts/discogs <release-id>                    # What the API serves for a release
 
 # Offline analyses
-uv run python scripts/recommend.py --after <release-id>
-uv run python scripts/facts.py --rates         # What each side would end with, and how often
+uv run python scripts/suggest.py --after <release-id>
+uv run python scripts/facts.py --rates          # What each side would end with, and how often
 
 # The Pi
-scripts/deploy-to-pi                           # Sync + restart + verify (refuses mid-record)
-scripts/record-on-pi 600                       # Record, then copy the WAV and journal here
-scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real identify calls
+scripts/deploy-to-pi                            # Sync + restart + verify (refuses mid-record)
+scripts/record-on-pi 600                        # Record, then copy the WAV and journal here
+scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real identify calls
 ```
 
 `basedpyright` runs strict over `now_spinning`, `tests` and `scripts`, so
@@ -284,8 +284,8 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
 
 ### The Pi
 
-- Read a journal with `scripts/journal`, check a matching change with
-  `scripts/rematch.py`, and put a change on the Pi with `scripts/deploy-to-pi`.
+- Read a journal with `scripts/journal`, check a change to the find with
+  `scripts/refind.py`, and put a change on the Pi with `scripts/deploy-to-pi`.
   The service runs from a `uv tool` install that picks a sync up only while it
   is editable, which deploy verifies, and it refuses while a record plays
   because a restart cuts the journal short
@@ -314,7 +314,7 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
   one changes meaning
 - Only `HistorySink` (`notify/history.py`) writes the history directory, on its
   one worker. It writes the fact and suggestion lines from the enriched ending.
-  `FactFinder` and `Recommender` read the history they are handed and write
+  `FactFinder` and `Suggester` read the history they are handed and write
   nothing
 
 ### Concurrency and time
@@ -330,13 +330,13 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
   a virtual clock injected at `Process.step`, so a `time.monotonic()` inside a
   layer produces plausible, wrong example output rather than failing. The wall
   clock enters the playback events at `analyze/playback_reporter.py` alone,
-  where sink vocabulary begins, and `FactFinder` and `Recommender` take the
+  where sink vocabulary begins, and `FactFinder` and `Suggester` take the
   instant rather than reading one. `HistorySink` reads the wall clock to stamp
   the shutdown, which no event carries, and `EinkSink` reads it for the idle
   rotation's night and screens. Outside the layers, `LiveCollection`'s fetch
   schedule reads `time.monotonic()`, and `Pacer`'s clock defaults to it. An
   example replay builds neither
-- Facts and recommend read an instant's local time through a `zone`, by the
+- Facts and suggestions read an instant's local time through a `zone`, by the
   offset in force at that instant, where `None` means the system's rules. Never
   capture one offset and apply it to every instant. Tests pass a `zone`, so none
   depends on the system's
@@ -344,9 +344,9 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
   it runs: the coroutine closes over copies, anything compared against previous
   state is read at apply, anything anchored in time uses `captured_at` rather
   than the return moment, and the session generation is re-checked at apply
-  (`offload.py` journals `work.stale`). The seed is anchored to `captured_at` in
-  particular: anchoring to the reply slides every track start by the round trip
-  and corrupts every observed duration silently
+  (`offload.py` journals `offload.stale`). The seed is anchored to `captured_at`
+  in particular: anchoring to the reply slides every track start by the round
+  trip and corrupts every observed duration silently
 - A scoped lifetime is entered, not started (`__aenter__`/`__aexit__` on
   `__main__`'s `AsyncExitStack`), so construction stays loop-free and a test can
   build one with no loop running. `request_additions()` answers the generation
@@ -376,9 +376,9 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
   never the lower object. `clip()` is the only forward that passes data, and
   adding a second is a design decision. The audio source is a scoped lifetime
   that `Process` enters, so no layer opens or closes it. What the layer below
-  cannot determine (`SideExpectation`, whether the floor may learn from this
-  block) is passed down as a parameter, never returned up. The composition root
-  builds the layers so a test can hand any piece in already made
+  cannot determine (`SideExpectation`, what the floor may adopt from this block)
+  is passed down as a parameter, never returned up. The composition root builds
+  the layers so a test can hand any piece in already made
   (`tests.fakes.ScriptedTurntable`). `AudioSignal.classify` stays one call
   because the floor must take the level before that level is classified
 - `docs/audio-signal.md`, `docs/turntable.md`, `docs/identification.md` and
@@ -400,11 +400,11 @@ scripts/replay-on-pi recordings/<name>.wav     # Replay it on the Pi with real i
 - Weak acceptance is accepted only onto the tracked track or the next one
   (`analyze/acceptance.py`). Owning the record confirms the release, not the
   track. Keep the constraint on weak acceptance only
-- A match is every reading it could be, one per release, and the playhead
-  narrows them. Above the playhead nothing learns a record was in doubt except
-  `at_end_of_side` and `at_end_of_record`, which answer only where every reading
-  agrees. `settled` says whether anything may be written down against the
-  reading
+- A find answers every reading an identification could be, one per release, and
+  the playhead narrows them. Above the playhead nothing learns a record was in
+  doubt except `at_end_of_side` and `at_end_of_record`, which answer only where
+  every reading agrees. `settled` says whether anything may be written down
+  against the reading
 - A seeded or learned duration arms the timing model and proves nothing
   (`playhead.DurationSource`): it never advances the playhead locally, and a
   medley is never seeded (`Reading.medley_part`)

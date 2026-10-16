@@ -13,14 +13,15 @@ class Reading:
     release: Release
     track: Track
     similarity: float
-    """The titles' agreement, which admits a match."""
+    """The titles' agreement, which admits a reading."""
     artist_similarity: float = 0.0
-    """The credits' agreement, which ranks a match."""
+    """The credits' agreement, which ranks a reading."""
     title_form: TitleForm = TitleForm.AS_GIVEN
     """The form of the identification's title that found the track."""
     medley_part: int | None = None
-    """Set where one side is a medley and the other one of its parts, which are
-    different recordings: which part, counted from the medley's start."""
+    """Set where the identification's title or the track's is a medley and the other
+    one of its parts, which are different performances: which part, counted from the
+    medley's start."""
     matched_whole: bool = False
     """Whether what was searched by equals found_as whole, rather than a variant of
     it."""
@@ -50,7 +51,7 @@ class Query:
     artist: str
     title: str
     duration_ms: int | None = None
-    """The identified recording's length, where measured, which ranks tracks that tie on
+    """The identification's duration, where measured, which ranks tracks that tie on
     title."""
 
 
@@ -184,7 +185,7 @@ def _break_tie(
     preferred_track_ref: TrackRef | None,
 ) -> tuple[Reading, ...]:
     """Artist and duration rule readings out, being evidence about the
-    recording. ``preferred_track_ref`` and position only order what is left,
+    performance. ``preferred_track_ref`` and position only order what is left,
     because a prior that is wrong this once must not remove the answer the next
     identification can settle on."""
     best_artist = max(reading.artist_similarity for reading in readings)
@@ -260,5 +261,5 @@ def _by_duration(
 
 
 _DURATION_AGREEMENT_MS = 20_000
-"""Pressings and masters of one recording differ by a few seconds. A different edit
+"""Pressings and masters of one performance differ by a few seconds. A different edit
 differs by far more."""

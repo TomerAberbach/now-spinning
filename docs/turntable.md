@@ -31,24 +31,23 @@ Several transitions wait for sustained music rather than a single loud block, so
 a needle-drop thump or a lone crackle never reads as playback.
 
 - **Sustained**: music blocks have held for `min_playing_music_s` (1.5 s).
-- **Part of the same music**: a dip without music shorter than
-  `max_music_dropout_s` (2 s), so a drum break or a quiet bar does not restart
-  the wait.
-- **Restarts the wait**: a quiet block, or no music for `max_music_dropout_s`.
+- **Part of the same music**: a dip without music shorter than `max_music_dip_s`
+  (2 s), so a drum break or a quiet bar does not restart the wait.
+- **Restarts the wait**: a quiet block, or no music for `max_music_dip_s`.
 
 A transition into `playing` is stamped with the onset, the moment the music that
 proved it began. The onset is earlier than the transition by the wait, and it is
 the moment the playhead treats as the track's start. Out of a gap, a track often
 opens below the music bound: a faint intro that rises into the music. Where an
 unbroken run of audible blocks, dips into groove noise shorter than
-`max_music_dropout_s` allowed, began after the gap went quiet and ran into the
+`max_music_dip_s` allowed, began after the gap went quiet and ran into the
 music, the onset is where that run began, at most 20 s before the music. A quiet
 block ends the run, so the tail of the track before never joins it.
 
 A transition out of a gap also records whether the quiet reached the noise
 floor, within 2.5 dB of it, for a second. There the needle was lifted, not
 resting in a groove. The bound is tighter than the surface-noise margin, because
-a floor learned in a run-out sits near groove noise.
+a floor adopted in a run-out sits near groove noise.
 
 ## The side expectation
 
@@ -171,19 +170,19 @@ because an intro fills half of it by then.
 
 The third rule is for a run-out the playhead did not expect: nothing identified
 the side, or its last track is published longer than it plays. Because the floor
-learns nothing in `silence`, without the rule the state would last until the
+adopts nothing in `silence`, without the rule the state would last until the
 needle lifts. Surface noise for a minute is longer than any gap, so it is judged
 the run-out wherever the playhead believes it is.
 
 ## Leaving `run_out`
 
-| Rule              | Condition                                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `run_out_settled` | The noise settles: a `min_idle_silence_s` (8 s) window with at most 20% of its blocks off the floor, back to `idle` |
-| `music_resumed`   | Sustained music, unexpected in the run-out: back to `playing` for the playhead to re-evaluate                       |
+| Rule            | Condition                                                                                                             |
+| --------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `run_out_ended` | The noise dies down: a `min_idle_silence_s` (8 s) window with at most 20% of its blocks off the floor, back to `idle` |
+| `music_resumed` | Sustained music, unexpected in the run-out: back to `playing` for the playhead to re-evaluate                         |
 
-The floor learns during the run-out, so a needle nobody lifts settles on its own
-as the floor rises to meet the groove noise.
+The floor adopts the run-out's groove noise, so a run-out nobody lifts the
+needle from ends on its own as the floor rises to meet that noise.
 
 ## Leaving `stopped`
 
@@ -197,7 +196,7 @@ was lifted mid-track.
 
 ```mermaid
 stateDiagram-v2
-    run_out --> idle: run_out_settled
+    run_out --> idle: run_out_ended
     run_out --> playing: music_resumed
     stopped --> idle: quiet_after_stop
     stopped --> needle_down: sustained_signal

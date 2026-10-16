@@ -1,8 +1,8 @@
 """Three threads reach this: the loop reads ``releases`` and ``generation``, the
-identify task matches on a thread of its own, and an observation is written on
-a worker. There is no lock, so every update here is one attribute store: a
-rebuilt overlay is a new tuple assigned once, never an edit of the one a match
-is scanning.
+identify task runs a find on a thread of its own, and an observation is written
+on a worker. There is no lock, so every update here is one attribute store: a
+rebuilt overlay is a new tuple assigned once, never an edit of the one a find is
+scanning.
 """
 
 from __future__ import annotations
@@ -212,7 +212,7 @@ class LiveCollection(Collection):
     async def _learn(self, works: WorkLearning) -> None:
         """What a pass learns reaches the tracklists when the pass ends, as
         what an additions fetch finds does, so a record bought this afternoon
-        is matched by its works this afternoon. A pass the source stopped
+        is found by its works this afternoon. A pass the source stopped
         runs again after the same interval a failed fetch waits."""
         retry_s: float | None = None
         while True:
@@ -254,7 +254,7 @@ def overlaid(
     duration_cache: DurationCache,
     work_cache: WorkCache | None,
 ) -> tuple[Release, ...]:
-    """The releases as matching ranks them. Observed durations go first, so what
+    """The releases as a find ranks them. Observed durations go first, so what
     was measured on this pressing outranks anything learned about it."""
     releases = duration_cache.overlay(published)
     if work_cache is not None:

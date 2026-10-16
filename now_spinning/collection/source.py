@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 from .release import Release
-from .work import FiledTrack, ReleaseListing, Work
+from .work import FiledRelease, FiledTrack, Work
 
 
 class ContactSource(ABC):
@@ -58,7 +58,7 @@ class WorkSource(ABC):
     @abstractmethod
     async def releases_titled(
         self, title: str, artist: str
-    ) -> tuple[ReleaseListing, ...]:
+    ) -> tuple[FiledRelease, ...]:
         """The releases filed under ``title`` credited to ``artist``."""
         ...
 

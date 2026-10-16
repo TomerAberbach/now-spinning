@@ -1,6 +1,6 @@
 """The dispatcher a process hands its events to, built from its config: the
 sinks whose sections are on, and the enricher over the fact finder and the
-recommender the config asks for. A disabled feature is absent rather than
+suggester the config asks for. A disabled feature is absent rather than
 present and silent, so nothing downstream holds an ``if disabled`` branch."""
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ from ..history import HistoryReader
 from .endings import EndingEnricher
 from .fact_finder import CollectionFactFinder, FactFinder
 from .history import HistorySink
-from .recommender import HistoryRecommender, Recommender
 from .sinks import EventDispatcher, EventSink
+from .suggester import HistorySuggester, Suggester
 from .webhook import WebhookSink
 
 if TYPE_CHECKING:
@@ -41,27 +41,27 @@ def build_dispatcher(
     collection: Collection,
     locator: PlaceLocator | None,
     *,
-    panel: EinkSink | None = None,
+    eink_sink: EinkSink | None = None,
 ) -> EventDispatcher:
-    """``panel`` joins the sinks the config turns on."""
+    """``eink_sink`` joins the sinks the config turns on."""
     return EventDispatcher(
-        _sinks(config, panel),
+        _sinks(config, eink_sink),
         enricher=_enricher(config, collection, locator),
     )
 
 
-def _sinks(config: Config, panel: EinkSink | None) -> list[EventSink]:
+def _sinks(config: Config, eink_sink: EinkSink | None) -> list[EventSink]:
     sinks: list[EventSink] = []
     if config.webhook.enabled:
         sinks.append(WebhookSink(config.webhook))
     if config.history.enabled:
         sinks.append(HistorySink(config.history))
-    if panel is not None:
-        sinks.append(panel)
+    if eink_sink is not None:
+        sinks.append(eink_sink)
     return sinks
 
 
-def build_panel(
+def build_eink_sink(
     config: Config, collection: Collection, locator: PlaceLocator | None
 ) -> EinkSink | None:
     """The e-ink panel's sink, where ``[eink]`` is on."""
@@ -90,13 +90,13 @@ def build_panel(
 def _enricher(
     config: Config, collection: Collection, locator: PlaceLocator | None
 ) -> EndingEnricher | None:
-    # Config refuses facts or recommend without the history, which both rank on.
-    if not (config.facts.enabled or config.recommend.enabled):
+    # Config refuses facts or suggestions without the history, which both rank on.
+    if not (config.facts.enabled or config.suggest.enabled):
         return None
     return EndingEnricher(
         HistoryReader(config.history.dir),
         fact_finder=_fact_finder(config, collection, locator),
-        recommender=_recommender(config, collection),
+        suggester=_suggester(config, collection),
     )
 
 
@@ -110,10 +110,10 @@ def _fact_finder(
     )
 
 
-def _recommender(config: Config, collection: Collection) -> Recommender | None:
-    if not config.recommend.enabled:
+def _suggester(config: Config, collection: Collection) -> Suggester | None:
+    if not config.suggest.enabled:
         return None
-    return HistoryRecommender(config.recommend, collection)
+    return HistorySuggester(config.suggest, collection)
 
 
 def _home(config: Config) -> Place | None:

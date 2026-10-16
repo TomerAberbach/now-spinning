@@ -93,8 +93,8 @@ Rejection = NextAttempt | GaveUp
 
 _TASK_BACKSTOP_S = 120.0
 """Not the request's deadline: the identifier bounds its own call. This bounds the whole
-task, so it catches the fuzzy match behind the call, which runs on a thread and
-cannot be interrupted, and nothing else would ever clear the flight."""
+task, so it catches the find in the collection behind the call, which runs on a thread
+and cannot be interrupted, and nothing else would ever clear the flight."""
 
 
 class IdentifyScheduler:
@@ -131,7 +131,8 @@ class IdentifyScheduler:
 
     @property
     def submissions(self) -> int:
-        """How many calls went out, ever. A caller compares two readings."""
+        """How many calls went out, ever. A caller compares the count at two
+        moments."""
         return self._submissions
 
     def schedule(
@@ -193,7 +194,7 @@ class IdentifyScheduler:
             return
         self._in_flight = None
         in_flight.offloaded.cancel()
-        journal.write(entries.WorkStale(work="identify", reason=reason))
+        journal.write(entries.OffloadStale(task="identify", reason=reason))
         self._count_attempt(in_flight)
 
     def resume(
@@ -381,9 +382,9 @@ side. A clip with some quiet in it can still fail."""
 
 def _unreachable(error: BaseException, waited_s: float) -> Unreachable:
     if isinstance(error, TimeoutError):
-        journal.write(entries.WorkTimedOut(work="identify", waited_s=waited_s))
+        journal.write(entries.OffloadTimedOut(task="identify", waited_s=waited_s))
     else:
-        journal.write(entries.WorkFailed.of(error, work="identify"))
+        journal.write(entries.OffloadFailed.of(error, task="identify"))
     return Unreachable()
 
 
@@ -405,6 +406,6 @@ def _answer(
 
 # Each attempt waits this much longer than the last, as a fraction of min_clip_s,
 # so later clips drift past an intro that failed to fingerprint. The cap
-# keeps a long run of attempts sampling the track regularly.
+# keeps a long run of attempts clipping the track at a steady spacing.
 _ATTEMPT_SPACING_GROWTH = 0.5
 _MAX_ATTEMPT_SPACING_S = 45.0

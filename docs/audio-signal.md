@@ -92,11 +92,11 @@ A quiet block is one of these:
 
 The difference is a few dB of groove noise. That level depends on the turntable,
 the interface and the pressing, so no fixed bound separates the two. The
-[noise floor](https://en.wikipedia.org/wiki/Noise_floor) is instead learned from
+[noise floor](https://en.wikipedia.org/wiki/Noise_floor) is instead adopted from
 the audio: the level of quiet when nothing is left to play. A quiet block more
 than `[turntable] noise_floor_margin_db` above the floor is surface noise.
 
-The floor learns only from quiet blocks when nothing is left to play: the needle
+The floor adopts only from quiet blocks when nothing is left to play: the needle
 lifted, the platter still, or the needle circling the run-out after a side ends.
 A gap's groove noise never moves the floor, because music follows it. A needle
 left in the run-out does, and once the floor has risen to that noise, the
@@ -109,9 +109,9 @@ has passed since the last block louder than quiet, whatever state that block
 came in: the side's music counts as much as a needle landing. Without this, a
 lead-in groove becomes the floor, and every gap on the side reads as a lifted
 needle. A quieter block still lowers the floor, because it proves the floor is
-at most that loud, and an unlearned floor still adopts the first quiet block.
-The run-out learns from every quiet block regardless, because its groove noise
-must become the floor for it to settle.
+at most that loud, and with no floor adopted the first quiet block becomes the
+floor. The run-out adopts from every quiet block regardless, because its groove
+noise must become the floor for it to end.
 
 The floor falls fast toward a quieter block and rises slowly toward a louder
 one, so it follows the quietest level while still rising when the setup gets
@@ -166,6 +166,6 @@ restarts it. The journal counts the blocks the device drops.
 - `now_spinning/config.py`: `AudioConfig`, `TurntableConfig` and their
   validators
 - Journal entries: `levels`, `audio.dropped_blocks`, `audio.stalled`,
-  `source.exhausted`, and `floor.learning`, with what the floor may adopt
+  `source.exhausted`, and `floor.adoption`, with what the floor may adopt
   (`none`, `quieter` or `any`) at each change
 - Tests: `tests/audio/`, `tests/analyze/test_audio_signal.py`

@@ -24,7 +24,7 @@ from ...collection.release import (
 from ...history import History, HistoryReader
 from ...history.lines import ListenLine, PlaybackLine
 from ...journal.entries import CollectionRelease, Levels, TurntableTransitioned
-from ...journal.reader import Span, trace
+from ...journal.reader import LevelRun, trace
 from ...journal.reader import lines as journal_lines
 from ...thread import to_thread
 from ...units import Units
@@ -75,7 +75,7 @@ ROTATION = tuple(IdleSlot)
 def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
     """The slots to try for the screen after ``showing``, in order. An idle
     screen's own slot comes last, so a rotation with nothing else to show
-    draws it afresh."""
+    paints it afresh."""
     if not isinstance(showing, IdleDrawable):
         return ROTATION
     at = ROTATION.index(slot_of(showing))
@@ -140,7 +140,7 @@ class IdleScreens:
         return self._history_reader is not None
 
     async def next_screen(self, showing: Drawable | None) -> Drawable:
-        """Where no slot has anything to show, an end of record is drawn again
+        """Where no slot has anything to show, an end of record is painted again
         and anything else gives way to a blank. The collection is read on the
         loop, because it builds the view it answers with as it is read."""
         if self._history_reader is not None:
@@ -369,9 +369,9 @@ MIN_TRACK_S = 30.0
 
 
 def _traced(path: Path) -> TraceScreen | None:
-    """A track is a stretch the turntable held as playing, from a resume to
+    """A track is a stretch the turntable spent in playing, from a resume to
     the silence after it, so two tracks run together read as one."""
-    spans: list[Span] = []
+    runs: list[LevelRun] = []
     stretches: list[tuple[float, float]] = []
     playing_since: float | None = None
     named: tuple[str, str] | None = None
@@ -379,7 +379,7 @@ def _traced(path: Path) -> TraceScreen | None:
         for line in journal_lines(path):
             match line.entry:
                 case Levels(block_ms=block_ms, dbfs=dbfs):
-                    spans.append(Span.ending_at(line.t, block_ms, dbfs))
+                    runs.append(LevelRun.ending_at(line.t, block_ms, dbfs))
                 case TurntableTransitioned(to_state="playing"):
                     playing_since = line.t
                 case TurntableTransitioned() if playing_since is not None:
@@ -396,9 +396,9 @@ def _traced(path: Path) -> TraceScreen | None:
         return None
     # The time base counts from the process's start, so the trace is laid
     # from the journal's first block rather than from there.
-    began = min((span.start_t for span in spans), default=0.0)
+    began = min((run.start_t for run in runs), default=0.0)
     block_ms, levels = trace(
-        Span(span.start_t - began, span.block_ms, span.dbfs) for span in spans
+        LevelRun(run.start_t - began, run.block_ms, run.dbfs) for run in runs
     )
     slots_a_second = 1000 / block_ms
     per_second = max(1, round(slots_a_second))
@@ -446,8 +446,8 @@ _SMOOTHING_S = 7
 def _scaled(lines: list[list[float]]) -> tuple[tuple[float, ...], ...]:
     """From 0 at the quietest twentieth of the record's seconds to 1 at its
     loudest, so a quiet record rises as far as a loud one, each line without
-    the quiet at either end of it. The turntable holds a track as playing a
-    few seconds into the silence after it, and a line that fell to nothing
+    the quiet at either end of it. The turntable stays in playing a few
+    seconds into the silence after a track, and a line that fell to nothing
     there would end in a cliff."""
     ordered_levels = sorted(level for line in lines for level in line)
     low = ordered_levels[len(ordered_levels) // 20]
@@ -466,7 +466,7 @@ def _without_quiet_ends(line: list[float]) -> list[float]:
 
 
 QUIET = 0.15
-"""Of the record's range, below which a second at a line's end is silence."""
+"""Of the record's range, below which a second at a line's end is trimmed."""
 
 
 def clock_screen(
@@ -576,7 +576,7 @@ def connections_screen(releases: Sequence[Release]) -> ConnectionsScreen | None:
     """The records along a line by the year each first came out, and an arc
     from each record a name is credited on to the next one along the line it
     is credited on, as The Shape of Song joins each repeat to the next. A name
-    is a person in a track's credits or a company that did a stage of the
+    is a person in a track's personnel or a company that did a stage of the
     record's making. None where no two records share one."""
     ordered = sorted(
         releases,
@@ -622,12 +622,12 @@ def connections_screen(releases: Sequence[Release]) -> ConnectionsScreen | None:
 
 
 def _credited_names(release: Release) -> dict[tuple[str, str], str]:
-    """Each name the record credits, keyed a person by the name, since a
-    credit carries no ID, and a company by its Discogs ID."""
+    """Each name the record credits, keyed a person by the name, since
+    Discogs gives personnel no ID, and a company by its Discogs ID."""
     people = {
-        ("person", credit.name): credit.name
+        ("person", person.name): person.name
         for track in release.tracks
-        for credit in track.credits
+        for person in track.personnel
     }
     companies = {
         ("company", f"{company.discogs_id}"): company.name

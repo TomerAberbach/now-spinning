@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from now_spinning.journal import entries
-from now_spinning.journal.reader import Line, Span, lines, trace
+from now_spinning.journal.reader import LevelRun, Line, lines, trace
 
 
 def test_lines_are_parsed_with_their_coordinates(tmp_path: Path) -> None:
@@ -35,26 +35,26 @@ def test_an_empty_trace_is_at_the_default_resolution() -> None:
 def test_a_coarse_span_holds_its_level_for_the_blocks_it_stands_in_for() -> None:
     laid = trace(
         [
-            Span(0.0, 1000, (-83.0,)),
-            Span(1.0, 100, (-52.0, -51.0)),
+            LevelRun(0.0, 1000, (-83.0,)),
+            LevelRun(1.0, 100, (-52.0, -51.0)),
         ]
     )
     assert laid == (100, [-83.0] * 10 + [-52.0, -51.0])
 
 
 def test_a_hole_in_the_trace_holds_the_level_before_it() -> None:
-    laid = trace([Span(0.0, 100, (-50.0, -49.0)), Span(0.5, 100, (-80.0,))])
+    laid = trace([LevelRun(0.0, 100, (-50.0, -49.0)), LevelRun(0.5, 100, (-80.0,))])
     assert laid == (100, [-50.0, -49.0, -49.0, -49.0, -49.0, -80.0])
 
 
-def test_a_session_entry_spans_the_blocks_ending_at_its_t() -> None:
-    span = Span.ending_at(1.0, 100, (-50.0,) * 10)
-    assert span.start_t == 0.0
-    assert trace([span]) == (100, [-50.0] * 10)
+def test_a_live_levels_entry_spans_the_blocks_ending_at_its_t() -> None:
+    run = LevelRun.ending_at(1.0, 100, (-50.0,) * 10)
+    assert run.start_t == 0.0
+    assert trace([run]) == (100, [-50.0] * 10)
 
 
 def test_a_span_before_the_origin_is_cut_at_it() -> None:
-    laid = trace([Span(-0.2, 100, (-50.0, -49.0, -48.0))])
+    laid = trace([LevelRun(-0.2, 100, (-50.0, -49.0, -48.0))])
     assert laid == (100, [-48.0])
 
 

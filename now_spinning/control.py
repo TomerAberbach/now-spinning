@@ -107,7 +107,7 @@ class ControlServer:
             # there is no one left to answer.
             pass
         except Exception as error:
-            journal.write(entries.WorkFailed.of(error, work="control"))
+            journal.write(entries.OffloadFailed.of(error, task="control"))
         finally:
             writer.close()
 

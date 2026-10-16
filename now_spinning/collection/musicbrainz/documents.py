@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from ...files import as_array, as_object
-from ..work import FiledTrack, ReleaseListing, Work, WorkCredit
+from ..work import FiledRelease, FiledTrack, Work, WorkCredit
 
 
 def works_query(title: str) -> str:
@@ -102,15 +102,15 @@ def phrase(text: str) -> str:
     return '"' + _PHRASE_SPECIAL_RE.sub(r"\\\1", text) + '"'
 
 
-def parse_release_search(payload: dict[str, Any]) -> tuple[ReleaseListing, ...]:
+def parse_release_search(payload: dict[str, Any]) -> tuple[FiledRelease, ...]:
     return tuple(
-        listing
+        filed_release
         for document in as_array(payload.get("releases"))
-        if (listing := _listing(as_object(document))) is not None
+        if (filed_release := _filed_release(as_object(document))) is not None
     )
 
 
-def _listing(document: dict[str, Any]) -> ReleaseListing | None:
+def _filed_release(document: dict[str, Any]) -> FiledRelease | None:
     release_id = document.get("id")
     if not isinstance(release_id, str):
         return None
@@ -122,7 +122,7 @@ def _listing(document: dict[str, Any]) -> ReleaseListing | None:
             for medium in media
             if isinstance(count := medium.get("track-count"), int)
         )
-    return ReleaseListing(
+    return FiledRelease(
         release_id=release_id,
         formats=tuple(
             fmt for medium in media if isinstance(fmt := medium.get("format"), str)
@@ -132,8 +132,8 @@ def _listing(document: dict[str, Any]) -> ReleaseListing | None:
 
 
 def parse_release_tracks(payload: dict[str, Any]) -> tuple[FiledTrack, ...]:
-    """The tracks across every medium, in order. A length is the track's
-    where the release lists one and the recording's otherwise."""
+    """The tracks across every medium, in order. A duration is the track's
+    where the release lists one and the MusicBrainz recording's otherwise."""
     tracks: list[FiledTrack] = []
     for medium in as_array(payload.get("media")):
         for track in as_array(as_object(medium).get("tracks")):
@@ -146,7 +146,7 @@ def parse_release_tracks(payload: dict[str, Any]) -> tuple[FiledTrack, ...]:
                 length = as_object(fields.get("recording")).get("length")
             tracks.append(
                 FiledTrack(
-                    title=title, length_ms=length if isinstance(length, int) else None
+                    title=title, duration_ms=length if isinstance(length, int) else None
                 )
             )
     return tuple(tracks)

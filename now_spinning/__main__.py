@@ -52,7 +52,7 @@ from .identify import build_identifier
 from .identify.identification import Identifier
 from .install import NoInstall, how_to_run, service_unit, write_starting_files
 from .journal import JournalSnapshot, entries
-from .notify import build_dispatcher, build_locator, build_panel
+from .notify import build_dispatcher, build_eink_sink, build_locator
 from .notify.sinks import EventDispatcher
 from .process import Process, StopRequest, build_album_session, build_turntable
 from .service import ServiceNotifier, warn_if_clock_is_unset
@@ -273,8 +273,10 @@ async def _fetch_and_run(
     fetch_request.attach(collection)
 
     locator = build_locator(config, contact_source)
-    panel = build_panel(config, collection, locator)
-    event_dispatcher = build_dispatcher(config, collection, locator, panel=panel)
+    eink_sink = build_eink_sink(config, collection, locator)
+    event_dispatcher = build_dispatcher(
+        config, collection, locator, eink_sink=eink_sink
+    )
     source, recorder = _audio_source(run.source, config)
     album_session = build_album_session(
         config,
@@ -296,7 +298,7 @@ async def _fetch_and_run(
         event_dispatcher,
         recorder,
         config.control_socket,
-        panel,
+        eink_sink,
     )
 
 
@@ -316,7 +318,7 @@ def _open_journal(config: Config, started_at: datetime) -> None:
         started_at,
         keep=config.journal.max_sessions,
         version=__version__,
-        config=config.snapshot(),
+        config=config.dump(),
         sync_every_s=_JOURNAL_SYNC_EVERY_S,
     )
 

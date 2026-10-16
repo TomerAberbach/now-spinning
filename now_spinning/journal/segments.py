@@ -147,7 +147,7 @@ class JournalSegmenter:
 
     def playback_ended(self, *, played: bool) -> None:
         if played:
-            # On the time base, so a replay idles as long as the session did.
+            # On the time base, so a replay idles as long as the live process did.
             self._played_until = self._journal.now()
         if self._held is None:
             return

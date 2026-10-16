@@ -52,7 +52,7 @@ async def test_spurious_gap_within_track_emits_nothing() -> None:
     assert tracked(under_test).track.index == 1
 
 
-async def test_ambiguous_resume_is_suppressed_and_verified_by_identifying() -> None:
+async def test_ambiguous_resume_is_held_and_verified_by_identifying() -> None:
     under_test = await seeded_album_session()
 
     await gap_at(under_test, now=145.0)
@@ -133,7 +133,7 @@ async def test_gap_escalating_to_stopped_emits_gap_first() -> None:
     assert states == ["track_ended", "playback_ended"]
 
 
-async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:
+async def test_rejected_weak_identification_leaves_the_playhead_alone() -> None:
     def _reading(i: int) -> Reading:
         return Reading(release=_SUITE, track=_SUITE.tracks[i - 1], similarity=0.9)
 
@@ -148,7 +148,7 @@ async def test_rejected_weak_match_leaves_the_playhead_alone() -> None:
 
 RELEASE = Release(
     discogs_id=1,
-    title="AlbumSession",
+    title="Title",
     artist="Artist",
     tracks=(
         Track(position="A1", title="One", duration_ms=200_000),
@@ -158,7 +158,7 @@ RELEASE = Release(
 IDENTIFICATION = Identification(
     title="One",
     artist="Artist",
-    album="AlbumSession",
+    release_title="Title",
     fingerprint_id="x",
     duration_ms=200_000,
     play_offset_ms=0,
@@ -167,7 +167,7 @@ IDENTIFICATION = Identification(
 
 _SUITE = Release(
     discogs_id=1,
-    title="AlbumSession",
+    title="Title",
     artist="Artist",
     tracks=tuple(
         Track(position=f"A{i}", index=i, title=f"T{i}", duration_ms=200_000)
@@ -289,7 +289,7 @@ async def test_identification_confirming_a_timed_track_tells_the_sinks_nothing()
     assert under_test.sink.sent == []
 
 
-async def test_identify_attempts_back_off_and_send_longer_samples() -> None:
+async def test_identify_attempts_back_off_and_send_longer_clips() -> None:
     source = fakes.ClipLoggingSource()
     under_test = failing_album_session(audio_source=source)
     await _already_playing(under_test)
@@ -394,8 +394,8 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     under_test.identify_scheduler.interrupt(ScheduleReason.GAP)
 
     journal.close()
-    failures = of_kind(journal_file, "work.failed")
-    assert [f["work"] for f in failures] == ["identify"]
+    failures = of_kind(journal_file, "offload.failed")
+    assert [f["task"] for f in failures] == ["identify"]
 
 
 class _BrokenIdentifier(FakeIdentifier):
@@ -448,7 +448,7 @@ async def test_the_seed_lands_where_the_match_ended_not_where_the_clip_did() -> 
         replace(
             IDENTIFICATION,
             play_offset_ms=30_000,
-            sample_end_ms=int((clip_s - unmatched_s) * 1000),
+            clip_end_ms=int((clip_s - unmatched_s) * 1000),
         )
     )
 
@@ -462,7 +462,7 @@ async def test_the_seed_lands_where_the_match_ended_not_where_the_clip_did() -> 
     assert tracked(under_test).started_at == captured_at - unmatched_s - 30.0
 
 
-async def test_contextless_gap_dropped_when_identified_track_predates_it() -> None:
+async def test_untracked_gap_dropped_when_identified_track_predates_it() -> None:
     under_test = await unseeded_album_session(
         replace(IDENTIFICATION, play_offset_ms=27_000)
     )
@@ -478,7 +478,7 @@ async def test_contextless_gap_dropped_when_identified_track_predates_it() -> No
     assert now_playing_of(under_test.sink, 0).track.title == "One"
 
 
-async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -> None:
+async def test_untracked_gap_emitted_when_identified_track_starts_after_it() -> None:
     under_test = await unseeded_album_session(
         replace(IDENTIFICATION, play_offset_ms=12_000)
     )
@@ -494,14 +494,14 @@ async def test_contextless_gap_emitted_when_identified_track_starts_after_it() -
     assert now_playing_of(under_test.sink, 2).track.title == "One"
 
 
-async def test_contextless_gap_flushed_when_arbitration_runs_out_of_patience() -> None:
+async def test_untracked_gap_settled_when_arbitration_runs_out_of_patience() -> None:
     under_test = await unseeded_album_session(None)
 
     await gap_at(under_test, now=27.0)
     await resume_at(under_test, now=37.0)
     await poll_identify(under_test, 49.0)
     await poll_identify(under_test, 67.0)
-    await poll_identify(under_test, 91.0)  # the third attempt ends the withholding
+    await poll_identify(under_test, 91.0)  # the third attempt flushes the held gap
 
     states = [kind for kind, _ in under_test.sink.sent]
     assert states == ["track_ended", "track_started"]
@@ -522,7 +522,7 @@ async def test_seeded_boundary_gap_dropped_when_the_same_track_is_confirmed() ->
 
 async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found() -> None:
     under_test = await unseeded_album_session(
-        IDENTIFICATION, match_track=RELEASE.tracks[1]
+        IDENTIFICATION, found_track=RELEASE.tracks[1]
     )
     _seeded_from_the_fingerprint(under_test.playhead)
 
@@ -549,7 +549,7 @@ _UNTIMED = replace(
 )
 
 
-async def test_spurious_gap_resumes_the_paused_identify_with_remaining_attempts() -> (
+async def test_spurious_gap_resumes_the_interrupted_identify_on_its_attempts_left() -> (
     None
 ):
     under_test = await seeded_album_session()
@@ -665,7 +665,7 @@ async def _identified_across_a_gap(
 
 
 async def test_a_rest_before_the_first_seed_ends_no_track(tmp_path: Path) -> None:
-    # A quiet at 27 s is a rest inside the track the identification anchors
+    # A silence at 27 s is a rest inside the track the identification anchors
     # at 5 s, so the span it starts is anchored all the same.
     duration_cache = DurationCache(tmp_path / "durations.json")
     under_test = await unseeded_album_session(
@@ -694,7 +694,7 @@ async def _identified_by_overrun(
     await poll_identify(under_test, now)
 
 
-async def test_a_rest_in_the_next_track_is_not_the_quiet_that_ended_the_last(
+async def test_a_rest_in_the_next_track_is_not_the_silence_that_ended_the_last(
     tmp_path: Path,
 ) -> None:
     # Two pressings keep the readings unsettled, so each gap asks to
@@ -789,19 +789,19 @@ async def test_run_out_surviving_its_window_is_announced() -> None:
     await transition_at(
         under_test, TurntableState.PLAYING, TurntableState.RUN_OUT, now=100.0
     )
-    await under_test.album_session.step(111.0)  # 11 s in, under RUN_OUT_CONFIRM_S (12)
+    await under_test.album_session.step(111.0)  # 11 s in, under RUN_OUT_SETTLE_S (12)
     await under_test.album_session.step(112.5)
 
     states = [kind for kind, _ in under_test.sink.sent]
     assert states == ["track_ended"]
 
 
-async def test_music_after_a_confirmed_run_out_is_another_playback() -> None:
+async def test_music_after_a_settled_run_out_is_another_playback() -> None:
     under_test = await seeded_album_session()
     await transition_at(
         under_test, TurntableState.PLAYING, TurntableState.RUN_OUT, now=100.0
     )
-    await under_test.album_session.step(112.5)  # past RUN_OUT_CONFIRM_S (12)
+    await under_test.album_session.step(112.5)  # past RUN_OUT_SETTLE_S (12)
     under_test.sink.received.clear()
 
     await transition_at(
@@ -834,7 +834,7 @@ async def test_second_gap_while_holding_drops_the_resume_and_keeps_the_gap() -> 
     assert states == ["track_ended", "playback_ended"]
 
 
-async def test_unrecognized_record_asks_for_the_collections_new_additions() -> None:
+async def test_a_record_not_in_the_collection_asks_for_its_new_additions() -> None:
     collection = _GrowingCollection()
     under_test = await album_session_over(
         collection, _CountingIdentifier(IDENTIFICATION)
@@ -846,14 +846,12 @@ async def test_unrecognized_record_asks_for_the_collections_new_additions() -> N
     assert collection.requests == 1
 
 
-async def test_a_record_the_fetch_turns_up_is_matched_without_identifying_again() -> (
-    None
-):
+async def test_a_record_the_fetch_turns_up_is_found_without_identifying_again() -> None:
     collection, identifier = _GrowingCollection(), _CountingIdentifier(IDENTIFICATION)
     under_test = await album_session_over(collection, identifier)
     await identify_once(under_test, 0.0)
 
-    collection.finds_the_record(BOUGHT_TODAY)
+    collection.finds_the_release(BOUGHT_TODAY)
     await look_again_at(under_test, now=5.0)
 
     assert tracked(under_test).track.title == "One"
@@ -870,7 +868,7 @@ async def test_a_record_the_fetch_turns_up_starts_where_the_clip_was_taken() -> 
     )
     await identify_once(first_time_under_test, 0.0)
 
-    collection.finds_the_record(BOUGHT_TODAY)
+    collection.finds_the_release(BOUGHT_TODAY)
     await look_again_at(under_test, now=5.0)
 
     assert identifier.calls == 1
@@ -901,7 +899,7 @@ async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
     await transition_at(
         under_test, TurntableState.PLAYING, TurntableState.IDLE, now=3.0
     )
-    collection.finds_the_record(BOUGHT_TODAY)
+    collection.finds_the_release(BOUGHT_TODAY)
     await look_again_at(under_test, now=5.0)
 
     assert under_test.playhead.now_playing is None
@@ -915,7 +913,7 @@ async def test_a_refused_request_holds_no_identification_to_look_up_again() -> N
     )
     await identify_once(under_test, 0.0)
 
-    collection.finds_the_record(BOUGHT_TODAY)
+    collection.finds_the_release(BOUGHT_TODAY)
     await look_again_at(under_test, now=5.0)
 
     assert under_test.playhead.now_playing is None
@@ -1056,7 +1054,7 @@ async def test_a_held_resume_starts_the_track_when_the_music_came_back() -> None
     assert [e.occurred_at for e in starts] == [music_at]
 
 
-async def test_a_seed_landing_in_the_quiet_keeps_its_anchor_and_is_measured(
+async def test_a_seed_landing_in_the_silence_keeps_its_anchor_and_is_measured(
     journal_file: Path,
 ) -> None:
     under_test = await unseeded_album_session(
@@ -1076,7 +1074,7 @@ async def test_a_seed_landing_in_the_quiet_keeps_its_anchor_and_is_measured(
     assert [entry.get("before_music_ms") for entry in seeded] == [3500]
 
 
-async def test_a_seed_confirming_an_advance_is_measured_against_the_quiet_crossed(
+async def test_a_seed_confirming_an_advance_is_measured_against_the_silence_crossed(
     journal_file: Path,
 ) -> None:
     under_test = await unseeded_album_session(
@@ -1128,10 +1126,10 @@ async def test_a_seed_naming_another_track_is_not_measured_against_an_advance(
         for path in sorted(journal_file.parent.glob("*.jsonl"))
         for entry in of_kind(path, "playhead.seeded")
     ]
-    assert [entry.get("before_quiet_ms") for entry in seeded] == [None, None]
+    assert [entry.get("before_silence_ms") for entry in seeded] == [None, None]
 
 
-async def test_a_quiet_stretch_is_measured_only_against_its_own_playback(
+async def test_a_silence_is_measured_only_against_its_own_playback(
     journal_file: Path,
 ) -> None:
     under_test = await unseeded_album_session(
@@ -1177,7 +1175,7 @@ async def test_a_gap_settling_into_the_run_out_ends_the_side() -> None:
     await transition_at(
         under_test, TurntableState.SILENCE, TurntableState.RUN_OUT, now=216.0
     )
-    await under_test.album_session.step(229.0)  # past RUN_OUT_CONFIRM_S (12) after 216
+    await under_test.album_session.step(229.0)  # past RUN_OUT_SETTLE_S (12) after 216
 
     endings = [e for e in under_test.sink.received if isinstance(e, TrackEnded)]
     assert [e.side_ended for e in endings] == [True]
@@ -1190,7 +1188,7 @@ async def test_a_held_identification_waits_out_a_fetch_that_found_nothing() -> N
     collection.finds_nothing_new()
     await look_again_at(under_test, now=5.0)
 
-    collection.finds_the_record(BOUGHT_TODAY)
+    collection.finds_the_release(BOUGHT_TODAY)
     await look_again_at(under_test, now=10.0)
 
     assert tracked(under_test).track.title == "One"
@@ -1201,7 +1199,7 @@ class _GrowingCollection(FakeCollection):
     def __init__(self, *, accepts_requests: bool = True):
         super().__init__(None, accepts_requests=accepts_requests)
 
-    def finds_the_record(self, reading: Reading) -> None:
+    def finds_the_release(self, reading: Reading) -> None:
         self.add(reading)
         self._generation += 1
 
@@ -1220,7 +1218,7 @@ async def test_a_later_answer_is_held_against_a_fetch_already_promised() -> None
     identifier.identification = replace(IDENTIFICATION, play_offset_ms=5_000)
     await identify_once(under_test, 100.0)
 
-    collection.finds_the_record(BOUGHT_TODAY)
+    collection.finds_the_release(BOUGHT_TODAY)
     await look_again_at(under_test, now=105.0)
 
     assert tracked(under_test).started_at == 95.0
@@ -1538,9 +1536,9 @@ async def test_a_second_look_that_raised_before_being_dropped_is_journaled(
 
     journal.close()
     failures = [
-        entry["work"]
+        entry["task"]
         for path in sorted(journal_file.parent.glob("*.jsonl"))
-        for entry in of_kind(path, "work.failed")
+        for entry in of_kind(path, "offload.failed")
     ]
     assert failures == ["held_identification"]
 
@@ -1624,11 +1622,11 @@ async def settle(under_test: AlbumSessionUnderTest) -> None:
 
 async def unseeded_album_session(
     identification: Identification | None,
-    match_track: Track = RELEASE.tracks[0],
+    found_track: Track = RELEASE.tracks[0],
     duration_cache: DurationCache | None = None,
 ) -> AlbumSessionUnderTest:
     under_test = fakes.album_session(
-        reading=Reading(release=RELEASE, track=match_track, similarity=0.9),
+        reading=Reading(release=RELEASE, track=found_track, similarity=0.9),
         identification=identification,
         duration_cache=duration_cache,
     )

@@ -157,6 +157,6 @@ def unavailable_once(fake: FakeMusicBrainz) -> httpx2.MockTransport:
 
 """Space requests as closely as a test is willing to wait.
 
-The interval a session runs at is a second, which is MusicBrainz's cap
+The interval a process runs at is a second, which is MusicBrainz's cap
 rather than anything these tests are about.
 """

@@ -94,9 +94,9 @@ ARTIST_PAGE_SIZE = 3
 """The artist a credit names ranks first, and a few more catch a namesake."""
 
 RELEASE_PAGE_SIZE = 25
-"""Enough releases to hold every pressing of one album."""
+"""Enough releases to hold every pressing filed under one title and credit."""
 
-"""The album the title names ranks first, and a few more catch its namesakes."""
+"""The release the title names ranks first, and a few more catch its namesakes."""
 
 _BASE_URL = "https://musicbrainz.org/ws/2"
 

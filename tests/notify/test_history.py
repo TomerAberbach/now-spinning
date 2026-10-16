@@ -51,7 +51,7 @@ async def test_a_played_track_is_written_when_it_ends(tmp_path: Path) -> None:
     }
     assert listen["ended_at"] == "2026-08-08T20:17:20Z"
     assert listen["anchored_by"] == "fingerprint"
-    assert listen["match_similarity"] == 94.0
+    assert listen["similarity"] == 94.0
     assert listen["corrected"] is False
 
 
@@ -117,7 +117,9 @@ async def test_the_tracklist_does_not_move_a_start_a_fingerprint_measured(
     assert listens(tmp_path)[0]["started_at"] == "2026-08-08T20:14:02Z"
 
 
-async def test_a_missed_segue_becomes_two_tracks(tmp_path: Path) -> None:
+async def test_a_correction_onto_the_next_track_becomes_two_listens(
+    tmp_path: Path,
+) -> None:
     async with running(tmp_path) as sink:
         await play(
             sink,
@@ -562,7 +564,7 @@ async def test_a_track_that_settles_after_it_ended_is_corrected(
 
 @asynccontextmanager
 async def running(tmp_path: Path) -> AsyncGenerator[HistorySink]:
-    """A sink whose writes have landed by the time the block exits."""
+    """A sink whose writes are on disk once the ``async with`` exits."""
     sink = HistorySink(
         HistoryConfig(enabled=True, dir=tmp_path / "history"),
         wall_clock=lambda: STOPPED_AT,
@@ -678,7 +680,7 @@ def snapshot(
         ),
         play_offset_ms=play_offset_ms,
         fingerprint_id=fingerprint,
-        match_similarity=94.0,
+        similarity=94.0,
         next_track=None,
         settled=settled,
     )

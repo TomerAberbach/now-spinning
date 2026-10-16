@@ -78,7 +78,7 @@ def build_album_session(
 ) -> AlbumSession:
     session_generation = SessionGeneration()
     playhead = Playhead()
-    resolve = resolver_over(collection, config.discogs.min_match_ratio)
+    resolve = resolver_over(collection, config.discogs.min_title_similarity)
     identify_scheduler = IdentifyScheduler(
         config.audio,
         config.identify,

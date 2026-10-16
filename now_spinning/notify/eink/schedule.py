@@ -33,9 +33,9 @@ class RefreshPolicy:
     """Outlasts an inter-track gap and a side flip without a sleep/wake cycle."""
     unidentified_grace_s: float = 60
     side_ending_grace_s: float = 25
-    """A run-out takes about twelve seconds to settle to idle, and the playback ending
-    that fills the end-of-side screen in arrives only then."""
-    end_of_side_hold_s: float = 120
+    """The turntable takes about twelve seconds to go from run-out to idle, and the
+    playback ending that fills the end-of-side screen in arrives only then."""
+    end_of_side_standing_s: float = 120
     idle_interval_s: float = 3 * 3600
     """How long an end of record or an idle screen stands before the idle rotation moves
     on."""
@@ -44,19 +44,19 @@ class RefreshPolicy:
     min_progress_refresh_s: float
     """The shortest interval between bar advances. Zero stops the bar advancing."""
     retry_after_failure_s: float = 60
-    """How long a draw that failed waits before the panel is tried again. A timer that
-    stays due after a failed draw would otherwise be retried every turn."""
+    """How long a paint that failed waits before the panel is tried again. A timer that
+    stays due after a failed paint would otherwise be retried every turn."""
 
 
 @dataclass(frozen=True)
 class Awake:
     since: float
-    """When the panel was last drawn, or woken by a draw that failed."""
+    """When the panel was last painted, or woken by a paint that failed."""
 
 
 @dataclass(frozen=True)
 class Asleep:
-    """Only a sleep puts the panel here. A draw that fails may have powered it."""
+    """Only a sleep puts the panel here. A paint that fails may have powered it."""
 
 
 Power = Awake | Asleep
@@ -64,7 +64,7 @@ Power = Awake | Asleep
 
 @dataclass(frozen=True)
 class SkippedRefresh:
-    """The screen draws the frame the panel already holds."""
+    """The screen renders to the frame the panel already holds."""
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ Refresh = PartialRefresh | FullRefresh | SkippedRefresh
 
 
 @dataclass(frozen=True)
-class DrawJob:
+class PaintJob:
     screen: Drawable
     cause: str
     force: bool = False
@@ -93,35 +93,35 @@ class SleepJob: ...
 
 @dataclass(frozen=True)
 class IdleJob:
-    """Draw the idle rotation's next screen, which only the sink can build."""
+    """Paint the idle rotation's next screen, which only the sink can build."""
 
 
 @dataclass(frozen=True)
 class PanelTimer:
     at: float
-    job: DrawJob | SleepJob | IdleJob
+    job: PaintJob | SleepJob | IdleJob
 
 
 @dataclass(frozen=True)
 class PanelState:
     painted: Timed[Drawable] | None = None
-    """What the panel holds. Not every arrival is drawn (a gap is held through, an
-    unidentified track deferred), so the anti-burn-in refresh and the standing hold
+    """What the panel holds. Not every arrival is painted (a gap and an unidentified
+    track are held), so the anti-burn-in refresh and the standing time
     read this, never ``current``."""
     current: Timed[Screen] | None = None
     """The latest arrival, which the bar advances from."""
-    deferred: Timed[StatusScreen] | None = None
-    """A hold's fallback, drawn after a grace unless something completes it."""
+    held: Timed[StatusScreen] | None = None
+    """A hold's fallback, painted after a grace unless something completes it."""
     partials: int = 0
     power: Power = Awake(0.0)
     ticked_at: float | None = None
-    """Moves on every tick, drawn or not, or a tick that changed nothing visible would
+    """Moves on every tick, painted or not, or a tick that changed nothing visible would
     leave the worker turning without pause."""
     failed_at: float | None = None
-    """When the last draw failed, None once one has succeeded. Every timed draw waits a
-    retry interval past it."""
+    """When the last paint failed, None once one has succeeded. Every timed paint waits
+    a retry interval past it."""
     idle_resumes_at: float | None = None
-    """Where the night holds the idle rotation, when it may move on. A paint clears
+    """When the idle rotation may move on, where the night stops it. A paint clears
     it."""
     rotation_due_at: float | None = None
     """A rotation asked for outside the screens' own timers, as at startup. A paint or
@@ -131,8 +131,8 @@ class PanelState:
         """An event takes over from a rotation asked for before it."""
         return replace(self, current=Timed(screen, at), rotation_due_at=None)
 
-    def deferring(self, fallback: StatusScreen, at: float) -> PanelState:
-        return replace(self, deferred=Timed(fallback, at))
+    def holding(self, fallback: StatusScreen, at: float) -> PanelState:
+        return replace(self, held=Timed(fallback, at))
 
     def ticked(self, at: float) -> PanelState:
         return replace(self, ticked_at=at)
@@ -142,7 +142,7 @@ class PanelState:
             self,
             painted=Timed(screen, at),
             power=Awake(at),
-            deferred=None,
+            held=None,
             partials=self.partials + 1 if in_part else 0,
             failed_at=None,
             idle_resumes_at=None,
@@ -161,9 +161,9 @@ class PanelState:
 
     def after_skip(self) -> PanelState:
         # An unchanged arrival is still what the hold waited for.
-        return replace(self, deferred=None)
+        return replace(self, held=None)
 
-    def idle_held_until(self, at: float) -> PanelState:
+    def idle_resuming_at(self, at: float) -> PanelState:
         return replace(self, idle_resumes_at=at)
 
     def rotating_at(self, at: float | None) -> PanelState:
@@ -212,7 +212,7 @@ class PanelState:
         ):
             return SkippedRefresh()
         if (
-            # Sleep loses the base image, so the panel would draw in full
+            # Sleep loses the base image, so the panel would paint in full
             # anyway. Asking for what it will do keeps the journal accurate.
             not self.asleep
             and painted is not None
@@ -238,7 +238,7 @@ class PanelState:
     def timers(self, now: float, *, policy: RefreshPolicy) -> list[PanelTimer]:
         """In precedence order. The same list gives the turn its job and the
         worker its wake interval, so the two cannot disagree. After a failed
-        draw, no draw is due until the retry interval has passed."""
+        paint, no paint is due until the retry interval has passed."""
         timers = self._timers(now, policy)
         if self.failed_at is None:
             return timers
@@ -252,11 +252,11 @@ class PanelState:
 
     def _timers(self, now: float, policy: RefreshPolicy) -> list[PanelTimer]:
         timers: list[PanelTimer] = []
-        if (deferred := self.deferred) is not None:
+        if (held := self.held) is not None:
             timers.append(
                 PanelTimer(
-                    at=deferred.at + _grace_s(policy, deferred.screen),
-                    job=DrawJob(deferred.screen, cause="grace"),
+                    at=held.at + _grace_s(policy, held.screen),
+                    job=PaintJob(held.screen, cause="grace"),
                 )
             )
         if (idle_at := self._idle_at(policy)) is not None:
@@ -274,7 +274,7 @@ class PanelState:
                     timers.append(
                         PanelTimer(
                             at=painted.at + policy.anti_burn_in_s,
-                            job=DrawJob(
+                            job=PaintJob(
                                 painted.screen, cause="anti_burn_in", force=True
                             ),
                         )
@@ -299,7 +299,7 @@ class PanelState:
         if is_end_of_record(painted.screen):
             return painted.at + policy.idle_interval_s
         if is_end_of_side(painted.screen):
-            return painted.at + policy.end_of_side_hold_s
+            return painted.at + policy.end_of_side_standing_s
         return None
 
     def _idle_at(self, policy: RefreshPolicy) -> float | None:
@@ -327,7 +327,7 @@ class PanelState:
             card_screen, progress=card_screen.progress.advanced_by(elapsed_ms)
         )
         return PanelTimer(
-            at=at, job=DrawJob(ticked_card_screen, cause="tick", ticks=True)
+            at=at, job=PaintJob(ticked_card_screen, cause="tick", ticks=True)
         )
 
     def _tick_at(self, current: Timed[CardScreen], policy: RefreshPolicy) -> float:
@@ -359,7 +359,7 @@ _BAR_DONE_FRACTION = 0.95
 
 
 def _signature(screen: Screen, bar_px: int) -> tuple[Screen, int | None]:
-    """Equal for two screens that draw the same frame across a bar ``bar_px``
+    """Equal for two screens that render to the same frame across a bar ``bar_px``
     wide."""
     progress = bar(screen)
     return (_content_key(screen), progress.filled(bar_px) if progress else None)
@@ -393,8 +393,10 @@ def bar_advancing(
     progress = bar(showing)
     if progress is None:
         return False
-    drawn_progress = bar(painted) if painted is not None else None
-    return drawn_progress is None or drawn_progress.elapsed_ms < progress.duration_ms
+    painted_progress = bar(painted) if painted is not None else None
+    return (
+        painted_progress is None or painted_progress.elapsed_ms < progress.duration_ms
+    )
 
 
 def bar_interval_s(

@@ -18,7 +18,7 @@ from .titles import shared_with_collection
 
 
 def longest_side(context: FactContext) -> str | None:
-    if context.albums < MIN_COLLECTION:
+    if context.masters < MIN_COLLECTION:
         return None
     played = length(context.played)
     if played is None:
@@ -32,7 +32,7 @@ def longest_side(context: FactContext) -> str | None:
 
 
 def longest_track(context: FactContext) -> str | None:
-    if context.albums < MIN_COLLECTION:
+    if context.masters < MIN_COLLECTION:
         return None
     timed = [
         (track, track.duration_ms)
@@ -78,7 +78,7 @@ def shared_title(context: FactContext) -> str | None:
 def one_writer(context: FactContext) -> str | None:
     wrote: set[str] | None = None
     for track in context.played:
-        writers = {credit.name for credit in track.credits if credit.role in _WRITING}
+        writers = {person.name for person in track.personnel if person.role in _WRITING}
         if not writers:
             return None
         wrote = writers if wrote is None else wrote & writers
@@ -95,18 +95,18 @@ def one_writer(context: FactContext) -> str | None:
 
 def side_scoped_player(context: FactContext) -> str | None:
     names_here = {
-        credit.name
+        person.name
         for track in context.played
-        for credit in track.credits
-        if credit.role not in _WRITING
+        for person in track.personnel
+        if person.role not in _WRITING
     }
     played_side = {track.index for track in context.played}
     elsewhere_names = {
-        credit.name
+        person.name
         for track in context.release.tracks
         if track.index not in played_side
-        for credit in track.credits
-        if credit.role not in _WRITING
+        for person in track.personnel
+        if person.role not in _WRITING
     }
     if not elsewhere_names:
         # With nobody credited on the other sides, "only that side" is a
@@ -123,13 +123,13 @@ _WRITING = frozenset(
 
 def uncredited(context: FactContext) -> str | None:
     for track in context.played:
-        for credit in track.credits:
-            if not credit.uncredited:
+        for person in track.personnel:
+            if not person.uncredited:
                 continue
-            played_or_sung = _played_or_sung(credit.role)
+            played_or_sung = _played_or_sung(person.role)
             if played_or_sung is not None:
                 return (
-                    f'{credit.name} {played_or_sung} on "{track.title}", '
+                    f'{person.name} {played_or_sung} on "{track.title}", '
                     "uncredited on the sleeve"
                 )
     return None

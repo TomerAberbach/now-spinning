@@ -8,9 +8,9 @@ on the screens it shows between records, the [webhook](webhook.md) includes it,
 and the [history](history.md) keeps a line of it. A record ends as
 [the playhead](playhead.md) determines.
 
-Turn it on with `[recommend] enabled`. The ranking reads the listening history,
+Turn it on with `[suggest] enabled`. The ranking reads the listening history,
 and the history keeps what was suggested, so `[history] enabled` is required. A
-config with recommend and no history is refused at startup.
+config with suggestions and no history is refused at startup.
 
 ## When a suggestion is made
 
@@ -20,8 +20,8 @@ end-of-side screen and shows it once the side has stood its time, in case the
 record does not go back on.
 
 A record in doubt gets no suggestion. Where the playhead was holding two
-pressings of one recording and no track settled which one played, the ending is
-named for the likelier record, and a suggestion built on it could follow a
+pressings of one performance and no track settled which one played, the ending
+is named for the likelier record, and a suggestion built on it could follow a
 record that did not play.
 
 The record that just finished is never suggested. When the collection holds no
@@ -52,14 +52,14 @@ before it left tied, and the first record wins.
    own, where nothing further down could decide anything. Records are bought in
    batches, so a day is shared with a handful of others.
 
-   A record with no play in the history was played where nothing was watching,
-   or not at all.
+   A record with no play in the history was played before the window opened, or
+   not at all.
 
-   | Last play                                                                       | Dated to                                                                                                                                         |
-   | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-   | In the history                                                                  | The day it played                                                                                                                                |
-   | Not in the history                                                              | The later of when the history began and when the record was added to the collection, the most recent moment it could still have played unwatched |
-   | Not in the history, while the history is empty and the record has no added date | Before every dated record                                                                                                                        |
+   | Last play                                                                       | Dated to                                                                                                                                       |
+   | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+   | In the history                                                                  | The day it played                                                                                                                              |
+   | Not in the history                                                              | The later of when the history began and when the record was added to the collection, the latest moment a play of it could have gone unrecorded |
+   | Not in the history, while the history is empty and the record has no added date | Before every dated record                                                                                                                      |
 
    A record bought last week therefore stays behind one last played in March.
 
@@ -107,10 +107,10 @@ The same ranking runs over the collection cache and the history directory of an
 install, with no record ending to wait for:
 
 ```bash
-uv run python scripts/recommend.py --after 2825456          # after this release
-uv run python scripts/recommend.py --after 2825456 --top 5
-uv run python scripts/recommend.py                          # by the history alone
-uv run python scripts/recommend.py --seed 2026-08-10        # another evening's shuffle
+uv run python scripts/suggest.py --after 2825456          # after this release
+uv run python scripts/suggest.py --after 2825456 --top 5
+uv run python scripts/suggest.py                          # by the history alone
+uv run python scripts/suggest.py --seed 2026-08-10        # another evening's shuffle
 ```
 
 Each row shows the record, the day it last played, how alike it is to the one
@@ -124,23 +124,24 @@ another collection cache, or another history directory.
 
 ## Appendix: in the code
 
-- `now_spinning/recommend.py`: `rank`, the pure ranking over releases and a
-  history, reading hours and days in `zone` or by the machine's rules. `Seen`,
-  `Unseen` and `Undated` are the ways a record's last play is known. Tag weights
-  are inverse document frequency, `log(1 + total / count)`.
-- `now_spinning/notify/recommender.py`: `HistoryRecommender` runs the ranking on
-  a thread and reads the shuffle's day on the listener's clock.
+- `now_spinning/suggest.py`: `rank`, the pure ranking over releases and a
+  history, reading hours and days in `zone` or by the machine's rules.
+  `PlayedInWindow`, `UnplayedInWindow` and `Undated` are the ways a record's
+  last play is known. Tag weights are inverse document frequency,
+  `log(1 + total / count)`.
+- `now_spinning/notify/suggester.py`: `HistorySuggester` runs the ranking on a
+  thread and reads the shuffle's day on the listener's clock.
 - `now_spinning/notify/endings.py`: `EndingEnricher` attaches the suggestion to
-  a settled `RecordEnded`, swallows a recommender that raised, and journals the
+  a settled `RecordEnded`, swallows a suggester that raised, and journals the
   suggestion with what decided it once every answer for the ending is in.
 - `now_spinning/notify/history.py`: `HistorySink` writes the `suggestion` line
   from the ending it receives.
 - `now_spinning/history/lines.py` and `reader.py`: the `suggestion` line,
   `History.suggested_at`, which the repeat window reads, and `CurrentPlay`, the
   play whose own suggestions it passes over.
-- `now_spinning/config.py`: `RecommendConfig`, and the validator that refuses
-  `[recommend]` without `[history]`.
+- `now_spinning/config.py`: `SuggestConfig`, and the validator that refuses
+  `[suggest]` without `[history]`.
 - `now_spinning/playback.py`: `SuggestedRelease`, what a sink receives.
-- Journal entry kinds: `recommend.suggested`, `recommend.nothing`.
-- Tests: `tests/test_recommend.py`, `tests/notify/test_recommender.py`,
+- Journal entry kinds: `suggest.suggested`, `suggest.nothing`.
+- Tests: `tests/test_suggest.py`, `tests/notify/test_suggester.py`,
   `tests/notify/test_endings.py`.

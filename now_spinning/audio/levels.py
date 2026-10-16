@@ -68,17 +68,17 @@ class NoiseFloorTracker:
     floor_dbfs: float = LOWEST_LEVEL_DBFS
     attack: float = 0.5
     decay: float = 0.02
-    """At ~10 blocks a second this converges within seconds, which a floor learned with
+    """At ~10 blocks a second this converges within seconds, which a floor adopted with
     the turntable off needs to climb to its idle noise once it is on."""
 
     @property
-    def learned(self) -> bool:
+    def adopted(self) -> bool:
         return self.floor_dbfs > LOWEST_LEVEL_DBFS
 
     def update(self, level_dbfs: float) -> float:
         if not self._adoptable(level_dbfs):
             return self.floor_dbfs
-        if not self.learned:
+        if not self.adopted:
             self.floor_dbfs = level_dbfs
         elif level_dbfs < self.floor_dbfs:
             self.floor_dbfs += self.attack * (level_dbfs - self.floor_dbfs)
@@ -88,10 +88,10 @@ class NoiseFloorTracker:
 
     def lower(self, level_dbfs: float) -> float:
         """Like ``update``, but never rises: a quieter block proves the floor is
-        at most that loud whatever is on the platter. An unlearned floor still
-        adopts its first block, because no floor at all reads every quiet block
+        at most that loud whatever is on the platter. With no floor adopted, it still
+        adopts the first block, because no floor at all reads every quiet block
         as at the floor."""
-        if self.learned and level_dbfs >= self.floor_dbfs:
+        if self.adopted and level_dbfs >= self.floor_dbfs:
             return self.floor_dbfs
         return self.update(level_dbfs)
 

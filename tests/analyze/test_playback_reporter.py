@@ -30,7 +30,7 @@ TRACK_ALL_BUT_OVER_S = 195.0
 TRACK_MS = 200_000
 RELEASE = Release(
     discogs_id=1,
-    title="AlbumSession",
+    title="Title",
     artist="Artist",
     tracks=(
         Track(position="A1", title="One", duration_ms=TRACK_MS),
@@ -43,7 +43,7 @@ LAST_TRACK_OF_SIDE = RELEASE.tracks[1]
 IDENTIFICATION = Identification(
     title="One",
     artist="Artist",
-    album="AlbumSession",
+    release_title="Title",
     fingerprint_id="x",
     duration_ms=TRACK_MS,
     play_offset_ms=0,

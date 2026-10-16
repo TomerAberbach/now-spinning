@@ -12,7 +12,7 @@ allowed-tools:
   - Bash(scripts/journal *)
   - Bash(scripts/discogs *)
   - Bash(uv run python scripts/export_example.py *)
-  - Bash(uv run python scripts/rematch.py *)
+  - Bash(uv run python scripts/refind.py *)
   - Bash(scripts/test *)
   - Bash(UPDATE_SNAPSHOTS=1 scripts/test *)
   - Bash(scripts/format *)
@@ -76,27 +76,28 @@ With no name, `export_example.py` slugifies the release's title.
 
 # Reviewing the truth
 
-`export_example.py` prints each track start with the anchor it derived. It marks
-`REVIEW` on `mismatch`, `boundary` and `extrapolated`, the anchors that guess at
-least the identity:
+`export_example.py` prints each track start with the start source it derived. It
+marks `REVIEW` on `unlisted`, `boundary` and `extrapolated`, the sources that
+guess at least the identity:
 
 - `fingerprint` measured the time and the identity, to a tenth of a second.
   Nothing to check
-- `mismatch` has ACR's time, and takes the identity from the tracklist order.
-  This is what a hidden or untitled track looks like. Check the identity
+- `unlisted` has the identifier's time, and takes the identity from the
+  tracklist order. This is what a hidden or untitled track looks like. Check
+  the identity
 - `boundary` read the time off the level trace, where music rose out of the
   gap, and takes the identity from the tracklist order. Check the identity
 - `extrapolated` is a guess, running durations out from the last placed track.
   It means the session measured nothing here. Check both
-- `legacy` predates anchors and counts as reviewed
+- `legacy` predates start sources and counts as reviewed
 - `manual` is what a corrected start becomes
 
 A track printed as `NOT PLACED` has no `truth.track_start` line: nothing
 identified it, no gap appeared before it, and no duration ran out to it. Write
-the line by hand, anchored `manual`.
+the line by hand, with the source `manual`.
 
 Correct a start by editing the `t` on its `truth.track_start` line in
-`data.jsonl` and setting that line's `anchor` to `manual`. A re-export's guess
+`data.jsonl` and setting that line's `source` to `manual`. A re-export's guess
 never overwrites a `manual` or `legacy` start, though a fingerprint's own
 measurement does, so correcting and re-exporting is safe. `examples/readme.md`
 is the reference.

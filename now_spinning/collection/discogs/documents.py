@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from ...files import as_array, as_object
-from ..release import Company, Credit, Release, Track, VinylFormat
+from ..release import Company, Personnel, Release, Track, VinylFormat
 
 
 def required_listing(value: Any, field: str) -> list[Any]:
@@ -15,7 +15,7 @@ def required_listing(value: Any, field: str) -> list[Any]:
 
 
 class UnexpectedPayload(ValueError):
-    """Raised where a lenient reading would answer a collection of nothing,
+    """Raised where a lenient parse would answer a collection of nothing,
     which would be saved over the cache and swapped in as a successful fetch."""
 
 
@@ -99,7 +99,7 @@ def _track(track_document: dict[str, Any]) -> Track | None:
         title=(track_document.get("title") or "").strip(),
         duration_ms=_duration_ms(track_document.get("duration")),
         artists=tuple(_track_artists(track_document)),
-        credits=_credits(track_document.get("extraartists")),
+        personnel=_personnel(track_document.get("extraartists")),
     )
 
 
@@ -124,19 +124,19 @@ def _track_artists(track_document: dict[str, Any]) -> list[str]:
     return [_normalize_artist(name) for name in names if name]
 
 
-def _credits(value: Any) -> tuple[Credit, ...]:
-    found: list[Credit] = []
+def _personnel(value: Any) -> tuple[Personnel, ...]:
+    found: list[Personnel] = []
     for item in as_array(value):
-        credit_document = as_object(item)
-        name = _normalize_artist((credit_document.get("name") or "").strip())
-        roles = credit_document.get("role")
+        person_document = as_object(item)
+        name = _normalize_artist((person_document.get("name") or "").strip())
+        roles = person_document.get("role")
         if not name or not isinstance(roles, str):
             continue
         for role in _ROLE_SEPARATOR_RE.split(roles):
             uncredited = "uncredited" in role.lower()
             bare = _ROLE_QUALIFIER_RE.sub("", role).strip()
             if bare:
-                found.append(Credit(name=name, role=bare, uncredited=uncredited))
+                found.append(Personnel(name=name, role=bare, uncredited=uncredited))
     return tuple(found)
 
 

@@ -161,10 +161,10 @@ def _sectors(
     )
     inside = np.minimum(from_side, np.minimum(radius - low, high - radius))
     minutes = np.array(clock_screen.minutes)
-    levels = np.ceil((len(SHADES) - 1) * minutes / minutes.max()).astype(int)
-    level = levels[np.where(pm, hour + 12, hour)]
-    shade = np.array(SHADES)[level]
-    shade = np.where(level == 0, np.where(inside >= 1, 255, SHADES[2]), shade)
+    shade_indexes = np.ceil((len(SHADES) - 1) * minutes / minutes.max()).astype(int)
+    shade_index = shade_indexes[np.where(pm, hour + 12, hour)]
+    shade = np.array(SHADES)[shade_index]
+    shade = np.where(shade_index == 0, np.where(inside >= 1, 255, SHADES[2]), shade)
     return np.where(inside >= 0, shade, gray)
 
 

@@ -36,7 +36,7 @@ jobs:
       # fribidi by leaf name. The Linux runners already carry it. macOS has it
       # only through Homebrew, whose prefix dyld doesn't search on its own, so
       # scripts/test finds the library and sets the path itself. The e-ink
-      # snapshot tests fail loudly rather than quietly setting unkerned type,
+      # golden tests fail loudly rather than quietly setting unkerned type,
       # so a runner without it doesn't go unnoticed.
       - name: Install fribidi
         if: runner.os == 'macOS'
@@ -86,18 +86,18 @@ jobs:
         run: |
           /tmp/install/bin/python - <<'PY'
           from now_spinning.config import EinkConfig
-          from now_spinning.notify.eink.render import Renderer
-          from now_spinning.notify.eink.screen import Card, Progress
+          from now_spinning.notify.eink.render import FrameRenderer
+          from now_spinning.notify.eink.screen import CardScreen, TrackProgress
 
-          Renderer(960, 680, config=EinkConfig()).frame(
-              Card(
+          FrameRenderer(960, 680, config=EinkConfig()).frame(
+              CardScreen(
                   title="Blue in Green",
                   artist="Miles Davis",
-                  album="Kind of Blue",
+                  release_title="Kind of Blue",
                   side="A",
                   number="3",
-                  progress=Progress(90_000, 337_000),
-                  up_next="All Blues",
+                  progress=TrackProgress(90_000, 337_000),
+                  next_track="All Blues",
               )
           )
           PY

@@ -17,7 +17,7 @@ A fact is told at the end of every side, the last side of the record included. A
 side ends when the run-out, the silence at the end of the side, is heard or the
 record ends. Lifting the needle mid-side ends no side, so no fact is told.
 
-A record in doubt gets no fact. One recording pressed on two records in the
+A record in doubt gets no fact. One performance pressed on two records in the
 collection leaves the playhead holding both until a track only one of them has
 settles it. A side that ends before then is named for the likelier record, and a
 fact about it could be about a record that did not play.
@@ -45,12 +45,11 @@ not tell them: where the side stands against the collection, and who is on it
 that the sleeve leaves out.
 
 **Nothing about the time before the history began.** A record with no listen in
-the history was played at some unknown moment before anything was watching, or
-not at all. Nothing distinguishes those, so no fact says "never", "ever",
-"first" or "yet", and every count and gap states the window it was measured
-over: "Played 9 times since March 2024". A history younger than a month states
-the day it began rather than the month, because a month name claims the weeks
-before it.
+the history was played at some unknown moment before the window opened, or not
+at all. Nothing distinguishes those, so no fact says "never", "ever", "first" or
+"yet", and every count and wait states the window it was measured over: "Played
+9 times since March 2024". A history younger than a month states the day it
+began rather than the month, because a month name claims the weeks before it.
 
 **No verdict on a measurement.** A fact states what was measured. A threshold
 written into a sentence would be wrong for every record it was not tuned on.
@@ -62,9 +61,9 @@ shape belongs to one **group**, by what it is about. The ranking rotates over
 the groups.
 
 The shapes that compare the record to the rest of the collection apply only once
-the collection holds at least 20 albums, because "the longest side in the
-collection" means little among five. Pressings of one album count once. Another
-pressing of the same album is the same record, so no shape compares the record
+the collection holds at least 20 masters, because "the longest side in the
+collection" means little among five. Pressings of one master count once. Another
+pressing of the same master is the same record, so no shape compares the record
 with it. A compilation is named by its title alone, because Discogs credits it
 to "Various".
 
@@ -86,7 +85,7 @@ writer. A side written by a partnership names nobody, because naming one of them
 credits the wrong half.
 
 The longest side or track is claimed only when every other side and track in the
-collection has a listed length, because an untimed one may be the longer.
+collection has a listed duration, because an untimed one may be the longer.
 
 An uncredited player is told only for a role Discogs's
 [credits list](https://www.discogs.com/help/creditslist) files under instruments
@@ -94,7 +93,7 @@ or vocals: "plays" for an instrument, "sings" for a voice that sings. A group
 listed as an instrument, such as an orchestra, and a voice that does not sing,
 such as rap or whistling, are not told. A role missing from the list is not told
 either, so a role Discogs added since the last copy stays silent until the copy
-is refreshed:
+is fetched again:
 
 ```bash
 uv run python scripts/credit_roles.py               # fetch the page
@@ -144,21 +143,21 @@ in the `units` the config sets.
 The earliest first release is claimed only with a margin of at least two years,
 because a year apart is two records from the same era, and only when Discogs
 dates every release in the collection, because an undated one may be the older.
-The year is when the album first came out, which may be years after its
+The year is when the music first came out, which may be years after its
 sessions: the master's on Discogs, or the pressing's where Discogs lists no
 other version.
 
-### `history`: what the listening history has watched
+### `history`: what the listening history has recorded
 
-| Shape                | Example                                                          |
-| -------------------- | ---------------------------------------------------------------- |
-| `play_count`         | Played 9 times since March 2024                                  |
-| `return_after_a_gap` | Back on after 5 months; last played April 2025                   |
-| `longest_gap`        | Its longest wait between plays since March 2024                  |
-| `time_of_day`        | 4 of its 5 plays since March 2024 started after noon             |
-| `most_played`        | Your most played record since March 2024                         |
-| `milestone`          | The 50th side on the turntable since March 2024                  |
-| `tenure`             | In the collection since June 2019. Played twice since March 2024 |
+| Shape                 | Example                                                          |
+| --------------------- | ---------------------------------------------------------------- |
+| `play_count`          | Played 9 times since March 2024                                  |
+| `return_after_a_wait` | Back on after 5 months; last played April 2025                   |
+| `longest_wait`        | Its longest wait between plays since March 2024                  |
+| `time_of_day`         | 4 of its 5 plays since March 2024 started after noon             |
+| `most_played`         | Your most played record since March 2024                         |
+| `milestone`           | The 50th side on the turntable since March 2024                  |
+| `tenure`              | In the collection since June 2019. Played twice since March 2024 |
 
 A **play** is the record put on, however many of its sides went on within an
 hour of each other. The same record put on again after dinner is a second play.
@@ -172,7 +171,7 @@ in the room.
 
 The sides of this record already played tonight are cut before a history shape
 counts, so a count states what happened before tonight rather than what the
-listener just heard. A gap is measured from the last play before tonight to the
+listener just heard. A wait is measured from the last play before tonight to the
 moment the side ended.
 
 ## What decides which fact
@@ -226,8 +225,8 @@ flowchart TD
 
 Everything here fails closed. A plant with no address, a
 [geocoder](https://en.wikipedia.org/wiki/Address_geocoding) that answers
-nothing, or no location configured leaves "Pressed at Pallas", the sentence that
-would have been told anyway.
+nothing, or no `[home]` set leaves "Pressed at Pallas", the sentence that would
+have been told anyway.
 
 ## Checking it without a turntable
 
@@ -278,6 +277,6 @@ at another install, another collection cache, or another history directory.
 - `now_spinning/config.py`: `FactsConfig`, the validator that refuses `[facts]`
   without `[history]`, and `HomeConfig`.
 - Journal entry kinds: `facts.told`, `facts.nothing`, `places.unresolved`,
-  `places.lookup_failed`, and `work.timed_out` with `work` set to `places`.
+  `places.lookup_failed`, and `offload.timed_out` with `task` set to `places`.
 - Tests: `tests/facts/`, `tests/notify/test_fact_finder.py`,
   `tests/notify/test_endings.py`.

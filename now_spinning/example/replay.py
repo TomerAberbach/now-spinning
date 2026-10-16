@@ -41,7 +41,7 @@ __all__ = [
     "Scripted",
     "TruthIdentifier",
     "drive",
-    "simulate",
+    "replay_example",
 ]
 
 
@@ -56,11 +56,11 @@ _SinkT = TypeVar("_SinkT", bound=EventSink)
 
 @dataclass(frozen=True)
 class Scripted:
-    no_match: set[int] = field(default_factory=set)
+    unrecognized: set[int] = field(default_factory=set)
     confidences: dict[int, float] = field(default_factory=dict)
 
 
-async def simulate(
+async def replay_example(
     example: Example,
     *,
     duration_cache: DurationCache | None = None,
@@ -120,7 +120,7 @@ class TruthIdentifier(Identifier):
     def _answer_about(self, captured_at: float) -> Identification | None:
         self.calls += 1
         example = self._example
-        if self.calls in self._scripted.no_match:
+        if self.calls in self._scripted.unrecognized:
             return None
         track_start = playing_at(example.track_starts, captured_at)
         if track_start is None:
@@ -128,12 +128,12 @@ class TruthIdentifier(Identifier):
         start_t, position = track_start.t, track_start.position
         track = truth_track(example.release, position)
         truth_identification = self._answer(position)
-        if not truth_identification.matched:
+        if not truth_identification.recognized:
             return None
         return Identification(
             title=truth_identification.title or track.title,
             artist=example.release.artist,
-            album=truth_identification.album or example.release.title,
+            release_title=truth_identification.release_title or example.release.title,
             fingerprint_id=f"sim-{position}",
             duration_ms=(
                 track.duration_ms
@@ -244,9 +244,9 @@ async def _yield_turns() -> None:
 
 
 _TURNS_PER_BLOCK = 8
-"""Enough yields for an identification to go from submitted to settled, so an answer
-lands on the block after the one that asked. A pipeline that gains an await needs
-more, and every example's expected.json says so."""
+"""Enough yields for an identification to go from submitted to applied, so an answer
+is applied on the block after the one that asked. A pipeline that gains an await
+needs more, and every example's expected.json shows it."""
 
 
 class CapturingSink(EventSink):

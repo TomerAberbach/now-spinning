@@ -20,9 +20,9 @@ from .panel import Panel, open_panel
 from .render import Frame, FrameRenderer
 from .schedule import (
     Awake,
-    DrawJob,
     FullRefresh,
     IdleJob,
+    PaintJob,
     PanelState,
     PanelTimer,
     PartialRefresh,
@@ -73,7 +73,7 @@ class EinkSink(EventSink, ScreenControl):
         arrived. A side that ran out is still playing until its playback
         ends."""
         self._screen_requests: list[asyncio.Future[ScreenReply]] = []
-        """Answered by the worker, so a request draws between its other jobs."""
+        """Answered by the worker, so a request paints between its other jobs."""
         self._wake = asyncio.Event()
         self._stopping = asyncio.Event()
         self._worker: asyncio.Task[None] | None = None
@@ -172,7 +172,7 @@ class EinkSink(EventSink, ScreenControl):
             return ScreenRefused("a record is playing")
         painted = await self._paint_idle(cause="request")
         if painted is _Unpainted.FAILED:
-            return ScreenRefused("the panel failed to draw; the journal says why")
+            return ScreenRefused("the panel failed to paint; the journal says why")
         if painted is _Unpainted.NOTHING or not is_idle(painted):
             return ScreenRefused("the idle rotation has nothing to show")
         return ScreenShown(_screen_name(painted))
@@ -190,12 +190,12 @@ class EinkSink(EventSink, ScreenControl):
             return
         if (completed_card_screen := self._state.bar_completion()) is not None:
             await self._paint(completed_card_screen, cause="bar_completed")
-        self._state = self._state.deferring(fallback_screen, self._clock())
+        self._state = self._state.holding(fallback_screen, self._clock())
 
     def _due(self, now: float) -> PanelTimer | None:
         return self._state.due(now, policy=self._policy)
 
-    async def _do(self, job: DrawJob | SleepJob | IdleJob) -> None:
+    async def _do(self, job: PaintJob | SleepJob | IdleJob) -> None:
         if isinstance(job, SleepJob):
             await self._sleep_panel()
             journal.write(entries.EinkSlept())
@@ -227,7 +227,7 @@ class EinkSink(EventSink, ScreenControl):
             await self._paint_idle(cause="idle")
             return
         resumes_at = self._clock() + night.total_seconds()
-        self._state = self._state.idle_held_until(resumes_at)
+        self._state = self._state.idle_resuming_at(resumes_at)
         journal.write(entries.EinkNight(resumes_in_s=round(night.total_seconds())))
 
     async def _paint_idle(self, *, cause: str) -> Drawable | _Unpainted:
@@ -251,7 +251,7 @@ class EinkSink(EventSink, ScreenControl):
     async def _paint(
         self, screen: Drawable, *, cause: str, force: bool = False
     ) -> bool:
-        """False where the draw failed."""
+        """False where the paint failed."""
         try:
             frame = await to_thread(self._frame_renderer.frame, screen)
             state = self._state
@@ -293,9 +293,9 @@ class EinkSink(EventSink, ScreenControl):
     async def _drive(self, frame: Frame, refresh: PartialRefresh | FullRefresh) -> bool:
         if isinstance(refresh, PartialRefresh) and frame.strip is not None:
             return await to_thread(
-                self._opened_panel.render_partial, frame.image, frame.strip
+                self._opened_panel.paint_partial, frame.image, frame.strip
             )
-        await to_thread(self._opened_panel.render_full, frame.image)
+        await to_thread(self._opened_panel.paint_full, frame.image)
         return False
 
     @property
@@ -325,7 +325,7 @@ class EinkSink(EventSink, ScreenControl):
         if (until := state.standing_until(self._policy)) is not None:
             journal.write(
                 entries.EinkStanding(
-                    screen=_screen_name(screen), hold_s=round(until - at, 3)
+                    screen=_screen_name(screen), standing_s=round(until - at, 3)
                 )
             )
 
@@ -335,7 +335,7 @@ class EinkSink(EventSink, ScreenControl):
                 await self._close()
         except TimeoutError:
             # The refresh under way is cancelled, still running on its thread,
-            # so the panel is left as it was and keeps whatever that draws.
+            # so the panel is left as it was and keeps whatever that paints.
             journal.write(entries.EinkCloseSkipped(waited_s=deadline_s))
 
     async def _close(self) -> None:

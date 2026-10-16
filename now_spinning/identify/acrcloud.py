@@ -61,8 +61,8 @@ class AcrCloudIdentifier(Identifier):
         except httpx2.HTTPStatusError as error:
             return self._http_error_outcome(started, error)
         except (httpx2.HTTPError, ValueError, TimeoutError) as error:
-            self._journal_response(
-                started, matched=False, payload={"error": repr(error)}
+            self._journal_outcome(
+                started, recognized=False, payload={"error": repr(error)}
             )
             return Unreachable()
         return self._reply_outcome(started, body)
@@ -98,9 +98,9 @@ class AcrCloudIdentifier(Identifier):
         self, started: float, error: httpx2.HTTPStatusError
     ) -> IdentifyOutcome:
         response = error.response
-        self._journal_response(
+        self._journal_outcome(
             started,
-            matched=False,
+            recognized=False,
             payload={
                 "error": repr(error),
                 "body": response.text,
@@ -119,20 +119,22 @@ class AcrCloudIdentifier(Identifier):
         payload = as_object(body) if isinstance(body, dict) else {"body": body}
         code = status_code(payload)
         if code in _REFUSING_CODES:
-            self._journal_response(started, matched=False, payload=payload)
+            self._journal_outcome(started, recognized=False, payload=payload)
             detail = str(as_object(payload.get("status")).get("msg", ""))
             return self._begin_cool_off(code, detail, _COOL_OFF_S)
         identifications = parse_response(payload)
-        self._journal_response(started, matched=bool(identifications), payload=payload)
+        self._journal_outcome(
+            started, recognized=bool(identifications), payload=payload
+        )
         return outcome(code, identifications)
 
     @staticmethod
-    def _journal_response(
-        started: float, *, matched: bool, payload: dict[str, Any]
+    def _journal_outcome(
+        started: float, *, recognized: bool, payload: dict[str, Any]
     ) -> None:
         journal.write(
-            entries.IdentifyResponse(
-                matched=matched,
+            entries.IdentifyReturned(
+                recognized=recognized,
                 latency_ms=int((time.monotonic() - started) * 1000),
                 raw=payload,
             )
@@ -214,12 +216,12 @@ def _identification(music: dict[str, Any]) -> Identification:
     return Identification(
         title=(text(music.get("title")) or "").strip(),
         artist=", ".join(filter(None, names)).strip(),
-        album=text(as_object(music.get("album")).get("name")),
+        release_title=text(as_object(music.get("album")).get("name")),
         fingerprint_id=text(music.get("acrid")),
         duration_ms=integer(music.get("duration_ms")),
         play_offset_ms=integer(music.get("play_offset_ms")),
         confidence=number(music.get("score")),
-        sample_end_ms=integer(music.get("sample_end_time_offset_ms")),
+        clip_end_ms=integer(music.get("sample_end_time_offset_ms")),
     )
 
 

@@ -35,7 +35,7 @@ def test_a_cached_release_comes_back_filed_as_it_was(tmp_path: Path) -> None:
     assert loaded(release_cache, ttl_hours=24.0) == (filed_release,)
 
 
-def test_a_cache_written_before_records_were_filed_still_loads(
+def test_a_cache_written_before_genres_and_styles_were_kept_still_loads(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "cache.json"
@@ -86,7 +86,7 @@ def test_a_file_that_is_not_a_cache_is_refused(tmp_path: Path) -> None:
         read_cache(path)
 
 
-def test_a_store_loads_what_it_saved(tmp_path: Path) -> None:
+def test_a_cache_loads_what_it_saved(tmp_path: Path) -> None:
     release_cache = JsonReleaseCache(tmp_path / "cache.json", ["tomer"])
     release_cache.save(AsPublished([_release()]))
 
@@ -94,7 +94,7 @@ def test_a_store_loads_what_it_saved(tmp_path: Path) -> None:
     assert loaded(release_cache, ttl_hours=0.0) is None
 
 
-async def test_a_fresh_store_saves_the_startup_a_fetch(tmp_path: Path) -> None:
+async def test_a_fresh_cache_saves_the_startup_a_fetch(tmp_path: Path) -> None:
     release_cache = JsonReleaseCache(tmp_path / "cache.json", [])
     release_cache.save(AsPublished([_release()]))
     release_source = FakeReleaseSource(all_releases=ConnectionError("never asked"))

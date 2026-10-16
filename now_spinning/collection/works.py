@@ -36,7 +36,7 @@ class WorkCache:
         if payload.get("version") != _CACHE_VERSION:
             payload = {}
         self._learned = _parse(payload)
-        self._lengths = _parse_lengths(payload)
+        self._durations = _parse_durations(payload)
 
     def record(
         self, credit: str, title: str, facts: WorkFacts | None, *, at: datetime
@@ -48,16 +48,16 @@ class WorkCache:
         }
         self._save()
 
-    def record_lengths(
+    def record_durations(
         self,
         release_id: int,
         by_position: dict[str, int] | None,
         *,
         at: datetime,
     ) -> None:
-        self._lengths = {
-            **self._lengths,
-            str(release_id): _Lengths(by_position=by_position, at=at.isoformat()),
+        self._durations = {
+            **self._durations,
+            str(release_id): _Durations(by_position=by_position, at=at.isoformat()),
         }
         self._save()
 
@@ -66,11 +66,11 @@ class WorkCache:
             "version": _CACHE_VERSION,
             "releases": {
                 release_id: {
-                    "found": lengths.by_position is not None,
-                    "lengths": lengths.by_position or {},
-                    "at": lengths.at,
+                    "found": durations.by_position is not None,
+                    "durations": durations.by_position or {},
+                    "at": durations.at,
                 }
-                for release_id, lengths in self._lengths.items()
+                for release_id, durations in self._durations.items()
             },
             "works": {
                 key: {
@@ -89,51 +89,51 @@ class WorkCache:
         none. A duration already there, published or observed, stands."""
         overlaid_releases: list[Release] = []
         for release in releases:
-            lengths = self.lengths(release.discogs_id) or {}
+            durations = self.durations(release.discogs_id) or {}
             tracks = tuple(
-                self._overlaid(release, track, lengths) for track in release.tracks
+                self._overlaid(release, track, durations) for track in release.tracks
             )
             overlaid_releases.append(
                 replace(release, tracks=tracks) if tracks != release.tracks else release
             )
         return overlaid_releases
 
-    def lengths(self, release_id: int) -> dict[str, int] | None:
-        lengths = self._lengths.get(str(release_id))
-        return None if lengths is None else lengths.by_position
+    def durations(self, release_id: int) -> dict[str, int] | None:
+        durations = self._durations.get(str(release_id))
+        return None if durations is None else durations.by_position
 
     def _overlaid(
-        self, release: Release, track: Track, lengths: dict[str, int]
+        self, release: Release, track: Track, durations: dict[str, int]
     ) -> Track:
         if track.work is None:
             facts = self.facts(release.credit(track), track.title)
             if facts is not None:
                 track = replace(track, work=facts)
-        if track.duration_ms is None and (length := lengths.get(track.position)):
-            track = replace(track, duration_ms=length, duration_learned=True)
+        if track.duration_ms is None and (duration := durations.get(track.position)):
+            track = replace(track, duration_ms=duration, duration_learned=True)
         return track
 
     def facts(self, credit: str, title: str) -> WorkFacts | None:
         learned = self._learned.get(_key(credit, title))
         return None if learned is None else learned.facts
 
-    def unlearned_lengths(
+    def unlearned_durations(
         self, releases: Sequence[Release], *, now: datetime, ttl: timedelta
     ) -> list[Release]:
-        """The releases listing no duration for some track, whose lengths
+        """The releases listing no duration for some track, whose durations
         nothing was learned about within ``ttl``."""
         pending: list[Release] = []
         for release in releases:
             if all(track.duration_ms is not None for track in release.tracks):
                 continue
-            learned_at = self.lengths_learned_at(release.discogs_id)
+            learned_at = self.durations_learned_at(release.discogs_id)
             if learned_at is None or now - learned_at > ttl:
                 pending.append(release)
         return pending
 
-    def lengths_learned_at(self, release_id: int) -> datetime | None:
-        lengths = self._lengths.get(str(release_id))
-        return None if lengths is None else moment(lengths.at)
+    def durations_learned_at(self, release_id: int) -> datetime | None:
+        durations = self._durations.get(str(release_id))
+        return None if durations is None else moment(durations.at)
 
     def unlearned(
         self, releases: Sequence[Release], *, now: datetime, ttl: timedelta
@@ -181,27 +181,27 @@ _CACHE_VERSION = 1
 
 
 @dataclass(frozen=True)
-class _Lengths:
+class _Durations:
     by_position: dict[str, int] | None
-    """None where no pressing lent its lengths."""
+    """None where no pressing lent its durations."""
     at: str
 
 
-def _parse_lengths(payload: dict[str, Any]) -> dict[str, _Lengths]:
-    lengths: dict[str, _Lengths] = {}
+def _parse_durations(payload: dict[str, Any]) -> dict[str, _Durations]:
+    durations: dict[str, _Durations] = {}
     for release_id, fields in as_object(payload.get("releases")).items():
         entry = as_object(fields)
         by_position: dict[str, int] | None = None
         if entry.get("found"):
             by_position = {
                 position: ms
-                for position, ms in as_object(entry.get("lengths")).items()
+                for position, ms in as_object(entry.get("durations")).items()
                 if isinstance(ms, int)
             }
-        lengths[release_id] = _Lengths(
+        durations[release_id] = _Durations(
             by_position=by_position, at=str(entry.get("at", ""))
         )
-    return lengths
+    return durations
 
 
 def _key(credit: str, title: str) -> str:
@@ -282,10 +282,10 @@ class WorkLearning:
         ends the pass, since every title after it would fail the same way."""
         now = self._wall_clock()
         pending = self._cache.unlearned(releases, now=now, ttl=self._ttl)
-        pending_lengths = self._cache.unlearned_lengths(
+        pending_durations = self._cache.unlearned_durations(
             releases, now=now, ttl=self._ttl
         )
-        if not pending and not pending_lengths:
+        if not pending and not pending_durations:
             return Learned()
         learned = 0
         stopped = False
@@ -294,8 +294,8 @@ class WorkLearning:
             for credit, title in pending:
                 if await self._learn_title(credit, title, lookups):
                     learned += 1
-            for release in pending_lengths:
-                if await self._learn_lengths(release):
+            for release in pending_durations:
+                if await self._learn_durations(release):
                     learned += 1
         except Exception as error:
             journal.write(entries.WorkPassFailed.of(error))
@@ -326,9 +326,9 @@ class WorkLearning:
         )
         return True
 
-    async def _learn_lengths(self, release: Release) -> bool:
+    async def _learn_durations(self, release: Release) -> bool:
         try:
-            lent = await lengths_of(release, self._source)
+            lent = await durations_of(release, self._source)
         except WorkSourceUnavailable:
             raise
         except Exception as error:
@@ -338,7 +338,7 @@ class WorkLearning:
             return False
         if isinstance(lent, str):
             await to_thread(
-                self._cache.record_lengths,
+                self._cache.record_durations,
                 release.discogs_id,
                 None,
                 at=self._wall_clock(),
@@ -348,7 +348,7 @@ class WorkLearning:
             )
             return True
         await to_thread(
-            self._cache.record_lengths,
+            self._cache.record_durations,
             release.discogs_id,
             lent.by_position,
             at=self._wall_clock(),
@@ -439,8 +439,8 @@ def _alone(search: WorkSearch, filed: list[Work], theirs: list[Work]) -> bool:
 
 
 @dataclass(frozen=True)
-class LentLengths:
-    """The lengths one pressing filed elsewhere lends, by our positions, and
+class LentDurations:
+    """The durations one pressing filed elsewhere lends, by our positions, and
     the pressing's formats."""
 
     by_position: dict[str, int]
@@ -448,41 +448,43 @@ class LentLengths:
 
 
 Unlent = Literal["no_release", "tracklist_differs"]
-"""Why no pressing lends its lengths."""
+"""Why no pressing lends its durations."""
 
 
-async def lengths_of(release: Release, source: WorkSource) -> LentLengths | Unlent:
-    """The track lengths of a pressing of ``release`` filed elsewhere, or the
-    reason none lends them. A pressing lends its lengths only where it lists
+async def durations_of(release: Release, source: WorkSource) -> LentDurations | Unlent:
+    """The track durations of a pressing of ``release`` filed elsewhere, or the
+    reason none lends them. A pressing lends its durations only where it lists
     as many tracks as ours and every title agrees in order, vinyl first
     because a vinyl edit runs shorter than a CD's. The search is by the
     title's base and the first credit, because a subtitle and a second
     credit are spelled differently on every service."""
-    listings = await source.releases_titled(
+    filed_releases = await source.releases_titled(
         base_title(release.title), credit_parts(release.artist)[0]
     )
     candidates = [
-        listing for listing in listings if listing.track_count == len(release.tracks)
+        filed_release
+        for filed_release in filed_releases
+        if filed_release.track_count == len(release.tracks)
     ]
     if not candidates:
         return "no_release"
-    candidates.sort(key=lambda listing: not listing.on_vinyl)
-    for listing in candidates[:_MAX_PRESSINGS_FETCHED]:
-        filed = await source.release_tracks(listing.release_id)
+    candidates.sort(key=lambda filed_release: not filed_release.on_vinyl)
+    for filed_release in candidates[:_MAX_PRESSINGS_ASKED]:
+        filed = await source.release_tracks(filed_release.release_id)
         if _same_tracklist(release, filed):
             last_of_sides = {
                 track.position
                 for track in release.tracks
                 if release.next_on_side(track) is None
             }
-            return LentLengths(
+            return LentDurations(
                 by_position={
-                    track.position: filed_track.length_ms
+                    track.position: filed_track.duration_ms
                     for track, filed_track in zip(release.tracks, filed, strict=True)
-                    if filed_track.length_ms is not None
+                    if filed_track.duration_ms is not None
                     and track.position not in last_of_sides
                 },
-                formats=listing.formats,
+                formats=filed_release.formats,
             )
     return "tracklist_differs"
 
@@ -494,10 +496,10 @@ def credit_parts(credit: str) -> tuple[str, ...]:
     )
 
 
-_MAX_PRESSINGS_FETCHED = 3
-"""Pressings of one album are fetched vinyl first until one lists the same tracks, and
-no more than this, so an album filed under many editions does not spend a pass on its
-own."""
+_MAX_PRESSINGS_ASKED = 3
+"""Pressings filed under one title are asked for vinyl first until one lists the same
+tracks, and no more than this, so a title filed under many editions does not spend a
+pass on its own."""
 
 
 def _same_tracklist(release: Release, filed: tuple[FiledTrack, ...]) -> bool:

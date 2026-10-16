@@ -1,10 +1,10 @@
-"""Render a session journal as a timeline.
+"""Print a session journal as a timeline.
 
 Usage:
     uv run python scripts/read_journal.py <journal.jsonl> [--levels] [--raw]
                                           [--from T] [--to T]
 
-The level trace is dropped unless --levels is given. An identify.response is
+The level trace is dropped unless --levels is given. An identify.returned is
 expanded into its ranked identifications and a collection.release into its
 tracklist.
 """
@@ -21,7 +21,7 @@ from now_spinning.collection.release import release_of
 from now_spinning.identify import identifications_in
 from now_spinning.journal.entries import (
     CollectionRelease,
-    IdentifyResponse,
+    IdentifyReturned,
     Levels,
     parse,
 )
@@ -70,24 +70,24 @@ def _rest(raw_line: dict[str, Any], *, raw: bool) -> str:
     fields = {k: v for k, v in raw_line.items() if k not in RESERVED}
     if not raw:
         fields = {k: v for k, v in fields.items() if k not in ("config", "raw")}
-    rendered = json.dumps(fields, ensure_ascii=False)
-    return "" if rendered == "{}" else f" {rendered}"
+    formatted = json.dumps(fields, ensure_ascii=False)
+    return "" if formatted == "{}" else f" {formatted}"
 
 
 def _expanded(raw_line: dict[str, Any]) -> list[str]:
     match parse(raw_line):
-        case IdentifyResponse() as identify_response:
-            return _render_response(identify_response)
+        case IdentifyReturned() as identify_returned:
+            return _format_returned(identify_returned)
         case CollectionRelease() as collection_release:
-            return _render_release(collection_release)
+            return _format_release(collection_release)
         case _:
             return []
 
 
-def _render_response(identify_response: IdentifyResponse) -> list[str]:
-    identifications = identifications_in(identify_response.raw)
+def _format_returned(identify_returned: IdentifyReturned) -> list[str]:
+    identifications = identifications_in(identify_returned.raw)
     if not identifications:
-        return ["    (no result)"]
+        return ["    (no identifications)"]
     return [
         f"    {identification.confidence!s:>3}  {identification.artist[:34]:36} "
         f"{identification.title[:40]!r}  duration={identification.duration_ms} "
@@ -96,7 +96,7 @@ def _render_response(identify_response: IdentifyResponse) -> list[str]:
     ]
 
 
-def _render_release(collection_release: CollectionRelease) -> list[str]:
+def _format_release(collection_release: CollectionRelease) -> list[str]:
     release = release_of(collection_release)
     lines = [f"    {release.artist} — {release.title}"]
     for track in release.tracks:

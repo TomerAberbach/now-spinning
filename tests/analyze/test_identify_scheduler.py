@@ -47,7 +47,7 @@ async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
 async def test_the_anchor_backs_off_the_clip_the_identifier_left_unmatched() -> None:
     matched_to_ms = 9_500
     scheduler = build_scheduler(
-        _Identifier(replace(IDENTIFICATION, sample_end_ms=matched_to_ms))
+        _Identifier(replace(IDENTIFICATION, clip_end_ms=matched_to_ms))
     )
     await scheduler.submit(100.0, music_since=88.0, preferred_track_ref=None)
     await settle(scheduler)
@@ -58,9 +58,7 @@ async def test_the_anchor_backs_off_the_clip_the_identifier_left_unmatched() -> 
 
 
 async def test_the_clip_ends_the_anchor_when_the_matched_region_is_unknown() -> None:
-    scheduler = build_scheduler(
-        _Identifier(replace(IDENTIFICATION, sample_end_ms=None))
-    )
+    scheduler = build_scheduler(_Identifier(replace(IDENTIFICATION, clip_end_ms=None)))
     await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
@@ -71,7 +69,7 @@ async def test_the_clip_ends_the_anchor_when_the_matched_region_is_unknown() -> 
 async def test_a_clip_over_the_whole_ring_anchors_where_the_match_ended() -> None:
     matched_to_ms = 9_500
     scheduler = build_scheduler(
-        _Identifier(replace(IDENTIFICATION, sample_end_ms=matched_to_ms))
+        _Identifier(replace(IDENTIFICATION, clip_end_ms=matched_to_ms))
     )
     await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
@@ -87,7 +85,7 @@ def recognized(scheduler: IdentifyScheduler) -> Identified:
     return answer
 
 
-async def test_an_answer_from_a_replaced_belief_is_dropped() -> None:
+async def test_an_answer_from_a_replaced_belief_is_stale() -> None:
     session_generation = SessionGeneration()
     scheduler = build_scheduler(session_generation=session_generation)
     await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
@@ -223,7 +221,7 @@ async def test_an_interrupted_call_counts_its_attempt() -> None:
     assert interrupted_identify.attempts == 1
 
 
-async def test_a_fuzzy_match_that_never_returns_is_bounded_like_the_call() -> None:
+async def test_a_find_that_never_returns_is_bounded_like_the_call() -> None:
     async def resolve_forever(
         identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
     ) -> Resolution | None:
@@ -259,7 +257,7 @@ async def test_a_stale_answer_that_raised_is_journaled(journal_file: Path) -> No
 IDENTIFICATION = Identification(
     title="One",
     artist="Artist",
-    album="AlbumSession",
+    release_title="Title",
     fingerprint_id="x",
     duration_ms=200_000,
     play_offset_ms=4_000,
@@ -315,4 +313,4 @@ async def settle(scheduler: IdentifyScheduler) -> None:
 
 def _failures(journal_file: Path) -> list[str]:
     journal.close()
-    return [entry["work"] for entry in of_kind(journal_file, "work.failed")]
+    return [entry["task"] for entry in of_kind(journal_file, "offload.failed")]

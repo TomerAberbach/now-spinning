@@ -19,10 +19,10 @@ class DurationObserver:
         self,
         now_playing: NowPlaying | None,
         *,
-        quiet_before_at: float | None = None,
+        silence_before_at: float | None = None,
         music_since: float | None = None,
     ) -> None:
-        """``quiet_before_at`` is when the track before went quiet, where a
+        """``silence_before_at`` is when the track before went quiet, where a
         gap separates the two. ``music_since`` is where the music the track
         started with began, where a lead-in came before it."""
         if now_playing is None:
@@ -34,10 +34,10 @@ class DurationObserver:
             started_at=at_the_music(now_playing.started_at, music_since),
             music_since=music_since,
             anchored_by_fingerprint=now_playing.fingerprint_id is not None
-            and not _before_quiet(now_playing.started_at, quiet_before_at),
+            and not _before_silence(now_playing.started_at, silence_before_at),
             published_ms=now_playing.track.duration_ms,
             last_of_side=now_playing.release.next_on_side(now_playing.track) is None,
-            quiet_before_at=quiet_before_at,
+            silence_before_at=silence_before_at,
         )
 
     def reanchor(self, now_playing: NowPlaying | None) -> None:
@@ -48,8 +48,8 @@ class DurationObserver:
         drift = abs(started_at - span.started_at)
         if drift > _ANCHOR_DRIFT_S:
             span.anchored_by_fingerprint = False
-        elif not span.anchored_by_fingerprint and not _before_quiet(
-            started_at, span.quiet_before_at
+        elif not span.anchored_by_fingerprint and not _before_silence(
+            started_at, span.silence_before_at
         ):
             span.started_at = started_at
             span.anchored_by_fingerprint = True
@@ -59,9 +59,9 @@ class DurationObserver:
         end_anchor: float,
         ending_track_ref: TrackRef | None,
         *,
-        quiet_at: float | None = None,
+        silence_at: float | None = None,
     ) -> None:
-        """``quiet_at`` is when the track went quiet, where a gap ended it.
+        """``silence_at`` is when the track went quiet, where a gap ended it.
         An ``end_anchor`` well before it is another edit's offset."""
         span = self._span
         self._span = None
@@ -76,8 +76,8 @@ class DurationObserver:
         if ending_track_ref != span.track_ref.successor():
             _discarded(span, SpanDiscardReason.NOT_THE_NEXT_TRACK)
             return
-        if _before_quiet(end_anchor, quiet_at):
-            _discarded(span, SpanDiscardReason.ANCHOR_BEFORE_QUIET)
+        if _before_silence(end_anchor, silence_at):
+            _discarded(span, SpanDiscardReason.ANCHOR_BEFORE_SILENCE)
             return
         observed_ms = int((end_anchor - span.started_at) * 1000)
         shortest, longest = span.plausible_range_ms
@@ -111,16 +111,16 @@ class DurationObserver:
 
 def at_the_music(anchor: float, music_since: float | None) -> float:
     """An anchor shortly before the music it came with is the lead-in of the
-    recording the identifier holds, so the track starts at the music. One far
-    before it is a drop partway into the track, and stands."""
+    track the identifier holds, so the track starts at the music. One far
+    before it is a needle drop partway into the track, and stands."""
     if music_since is not None and 0 < music_since - anchor <= _MAX_LEAD_IN_S:
         return music_since
     return anchor
 
 
 _MAX_LEAD_IN_S = 5.0
-"""Longer than the second or three of silence a reference recording opens with, and
-shorter than any drop partway into a track worth timing."""
+"""Longer than the second or three of silence the identifier's reference track opens
+with, and shorter than any needle drop partway into a track worth timing."""
 
 
 @dataclass
@@ -136,7 +136,7 @@ class _TrackSpan:
     last_of_side: bool
     """A side's last track ends in the run-out, whose anchors under-measure a fade, so
     its span is never observed however it closes."""
-    quiet_before_at: float | None
+    silence_before_at: float | None
     """When the track before this one went quiet. An anchor well before it is
     contradicted by the level trace, which shows that track still playing, so it is
     another edit's offset and pins nothing."""
@@ -157,10 +157,10 @@ _MIN_PLAUSIBLE_TRACK_S = 30.0
 _MAX_PLAUSIBLE_TRACK_S = 40.0 * 60.0
 
 
-def _before_quiet(anchor: float, quiet_at: float | None) -> bool:
-    """Whether ``anchor`` falls before the quiet by more than an offset's
-    noise: the track before was still playing then."""
-    return quiet_at is not None and anchor < quiet_at - _ANCHOR_DRIFT_S
+def _before_silence(anchor: float, silence_at: float | None) -> bool:
+    """Whether ``anchor`` falls more than an offset's noise before a track
+    went quiet: that track was still playing then."""
+    return silence_at is not None and anchor < silence_at - _ANCHOR_DRIFT_S
 
 
 _ANCHOR_DRIFT_S = 10.0
@@ -170,7 +170,7 @@ capped or wrong-edit offset."""
 
 class SpanDiscardReason(StrEnum):
     UNANCHORED = "unanchored"
-    ANCHOR_BEFORE_QUIET = "anchor_before_quiet"
+    ANCHOR_BEFORE_SILENCE = "anchor_before_silence"
     NOT_THE_NEXT_TRACK = "not_the_next_track"
     IMPLAUSIBLE = "implausible"
     NO_BOUNDARY = "no_boundary"

@@ -16,7 +16,7 @@ from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import AsPublished
 from now_spinning.config import DiscogsConfig
-from now_spinning.example.replay import simulate
+from now_spinning.example.replay import replay_example
 from tests.collection.fakes import FakeReleaseSource, fetched
 from tests.paths import EXAMPLES
 
@@ -96,7 +96,7 @@ def test_format_report_smoke(tmp_path: Path) -> None:
 
 RELEASE = Release(
     discogs_id=7,
-    title="AlbumSession",
+    title="Release",
     artist="Artist",
     tracks=(
         Track(position="A1", title="One", duration_ms=200_000),
@@ -129,7 +129,7 @@ async def test_kind_of_blue_session_yields_observed_durations(tmp_path: Path) ->
     loaded = example.load(EXAMPLES / "kind-of-blue/data.jsonl")
     duration_cache = DurationCache(tmp_path / "durations.json")
 
-    await simulate(loaded, duration_cache=duration_cache)
+    await replay_example(loaded, duration_cache=duration_cache)
 
     release_id = loaded.release.discogs_id
 
@@ -183,7 +183,7 @@ def test_an_oversized_cache_from_an_older_version_is_trimmed_on_load(
     assert duration_cache.observed_ms(7, "A2") == 180_035
 
 
-def test_an_unwritable_cache_does_not_stop_the_session(tmp_path: Path) -> None:
+def test_an_unwritable_cache_does_not_stop_the_process(tmp_path: Path) -> None:
     duration_cache = DurationCache(tmp_path / "missing" / "durations.json")
 
     duration_cache.record(7, "A2", 180_000)
@@ -216,7 +216,7 @@ def test_a_collection_in_memory_is_timed_by_what_was_observed_before_it(
     assert duration_cache.observed_ms(OTHER.discogs_id, "A1") == 210_000
 
 
-def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
+def test_a_find_runs_against_the_filled_durations(tmp_path: Path) -> None:
     two_takes_release = Release(
         discogs_id=11,
         title="Takes",
@@ -229,7 +229,7 @@ def test_matching_runs_against_the_filled_durations(tmp_path: Path) -> None:
     duration_cache = DurationCache(tmp_path / "durations.json")
     duration_cache.record(two_takes_release.discogs_id, "A2", 190_000)
 
-    # Both tracks match the title, so only the filled duration can pick A2.
+    # A find admits both tracks by title, so only the filled duration can pick A2.
     readings = collection_timed_by(tmp_path, duration_cache, two_takes_release).find(
         QUERY, threshold=0.7
     )

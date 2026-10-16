@@ -4,17 +4,17 @@ from pathlib import Path
 
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track
-from now_spinning.config import RecommendConfig
+from now_spinning.config import SuggestConfig
 from now_spinning.history import read
 from now_spinning.history.lines import write_listen, write_playback, write_suggestion
-from now_spinning.notify.recommender import HistoryRecommender
+from now_spinning.notify.suggester import HistorySuggester
 from tests import fakes
 
 
 async def test_a_finished_record_is_answered_with_one_like_it(tmp_path: Path) -> None:
-    recommender = a_recommender(JAZZ, MORE_JAZZ, ROCK)
+    suggester = a_suggester(JAZZ, MORE_JAZZ, ROCK)
 
-    suggestion = await recommender.suggest(
+    suggestion = await suggester.suggest(
         JAZZ.discogs_id, AT, history=read(tmp_path), side_started_at=AT
     )
 
@@ -24,9 +24,9 @@ async def test_a_finished_record_is_answered_with_one_like_it(tmp_path: Path) ->
 
 
 async def test_the_record_that_just_played_is_not_the_answer(tmp_path: Path) -> None:
-    recommender = a_recommender(JAZZ, MORE_JAZZ)
+    suggester = a_suggester(JAZZ, MORE_JAZZ)
 
-    suggestion = await recommender.suggest(
+    suggestion = await suggester.suggest(
         JAZZ.discogs_id, AT, history=read(tmp_path), side_started_at=AT
     )
 
@@ -35,10 +35,10 @@ async def test_the_record_that_just_played_is_not_the_answer(tmp_path: Path) -> 
 
 
 async def test_a_collection_of_one_record_has_nothing_to_say(tmp_path: Path) -> None:
-    recommender = a_recommender(JAZZ)
+    suggester = a_suggester(JAZZ)
 
     assert (
-        await recommender.suggest(
+        await suggester.suggest(
             JAZZ.discogs_id, AT, history=read(tmp_path), side_started_at=AT
         )
         is None
@@ -48,9 +48,9 @@ async def test_a_collection_of_one_record_has_nothing_to_say(tmp_path: Path) -> 
 async def test_a_record_the_collection_no_longer_holds_is_answered_by_the_history_alone(
     tmp_path: Path,
 ) -> None:
-    recommender = a_recommender(JAZZ, MORE_JAZZ)
+    suggester = a_suggester(JAZZ, MORE_JAZZ)
 
-    suggestion = await recommender.suggest(
+    suggestion = await suggester.suggest(
         ROCK.discogs_id, AT, history=read(tmp_path), side_started_at=AT
     )
 
@@ -60,9 +60,9 @@ async def test_a_record_the_collection_no_longer_holds_is_answered_by_the_histor
 
 async def test_one_suggestion_reads_the_collection_once(tmp_path: Path) -> None:
     collection = CountingCollection([JAZZ, MORE_JAZZ])
-    recommender = HistoryRecommender(RecommendConfig(enabled=True), collection)
+    suggester = HistorySuggester(SuggestConfig(enabled=True), collection)
 
-    await recommender.suggest(
+    await suggester.suggest(
         JAZZ.discogs_id, AT, history=read(tmp_path), side_started_at=AT
     )
 
@@ -83,10 +83,10 @@ class CountingCollection(InMemoryCollection):
 async def test_a_record_suggested_and_declined_is_not_suggested_again(
     tmp_path: Path,
 ) -> None:
-    recommender = a_recommender(JAZZ, MORE_JAZZ, ROCK)
+    suggester = a_suggester(JAZZ, MORE_JAZZ, ROCK)
 
     next_evening = AT + timedelta(days=1)
-    first_suggestion = await recommender.suggest(
+    first_suggestion = await suggester.suggest(
         JAZZ.discogs_id,
         AT,
         history=read(tmp_path),
@@ -97,7 +97,7 @@ async def test_a_record_suggested_and_declined_is_not_suggested_again(
         tmp_path, first_suggestion.release.info(), after_release=JAZZ.info(), at=AT
     )
 
-    second_suggestion = await recommender.suggest(
+    second_suggestion = await suggester.suggest(
         JAZZ.discogs_id,
         next_evening,
         history=read(tmp_path),
@@ -112,10 +112,10 @@ async def test_a_record_suggested_and_declined_is_not_suggested_again(
 async def test_the_sides_of_one_play_are_suggested_the_same_record(
     tmp_path: Path,
 ) -> None:
-    recommender = a_recommender(JAZZ, MORE_JAZZ, ROCK)
+    suggester = a_suggester(JAZZ, MORE_JAZZ, ROCK)
     side_a_started_at = AT - timedelta(minutes=45)
     side_b_started_at = AT - timedelta(minutes=20)
-    first_suggestion = await recommender.suggest(
+    first_suggestion = await suggester.suggest(
         JAZZ.discogs_id,
         side_b_started_at - timedelta(minutes=2),
         history=read(tmp_path),
@@ -132,7 +132,7 @@ async def test_the_sides_of_one_play_are_suggested_the_same_record(
         at=side_b_started_at - timedelta(minutes=2),
     )
 
-    second_suggestion = await recommender.suggest(
+    second_suggestion = await suggester.suggest(
         JAZZ.discogs_id, AT, history=read(tmp_path), side_started_at=side_b_started_at
     )
 
@@ -149,9 +149,9 @@ def played_side(
     )
 
 
-def a_recommender(*releases: Release) -> HistoryRecommender:
-    return HistoryRecommender(
-        RecommendConfig(enabled=True), InMemoryCollection(list(releases))
+def a_suggester(*releases: Release) -> HistorySuggester:
+    return HistorySuggester(
+        SuggestConfig(enabled=True), InMemoryCollection(list(releases))
     )
 
 

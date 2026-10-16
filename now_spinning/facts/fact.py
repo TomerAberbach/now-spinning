@@ -34,23 +34,23 @@ class FactContext:
     side_started_at: datetime
     """When the side that just played went on."""
     geography: Geography | None = None
-    """None where no location is configured."""
+    """None where no home place is configured."""
     zone: tzinfo | None = None
     """The listener's zone. None reads each moment by the machine's rules for that
     moment, so a moment either side of a daylight-saving change keeps its own
     offset."""
     others: tuple[Release, ...] = field(init=False)
-    """The releases of every other album, leaving out every pressing of this one."""
+    """The releases under every other master, leaving out every pressing of this one."""
 
     def __post_init__(self, collection: Iterable[Release]) -> None:
         others = tuple(
-            release for release in collection if not release.same_album(self.release)
+            release for release in collection if not release.same_master(self.release)
         )
         object.__setattr__(self, "others", others)
 
     @property
-    def albums(self) -> int:
-        """How many albums the collection holds, this one counted once however many
+    def masters(self) -> int:
+        """How many masters the collection holds, this one counted once however many
         pressings of it there are."""
         return len(self.others) + 1
 
@@ -60,7 +60,7 @@ class FactContext:
     def month(self, at: datetime) -> str:
         return f"{self.local(at):%B %Y}"
 
-    def watched(self) -> ReleasePlays | None:
+    def in_window(self) -> ReleasePlays | None:
         release_plays = self.history.plays.get(self.release.discogs_id)
         if release_plays is None:
             return None
@@ -68,13 +68,13 @@ class FactContext:
         # count taken over them tells the listener what they just heard.
         return release_plays.before(self.side_started_at)
 
-    def watched_elsewhere(self) -> Iterator[ReleasePlays]:
+    def others_in_window(self) -> Iterator[ReleasePlays]:
         for release_id, release_plays in self.history.plays.items():
             if release_id != self.release.discogs_id:
                 yield release_plays
 
     @property
-    def sides_watched(self) -> int:
+    def sides_in_window(self) -> int:
         return sum(
             len(moments)
             for release_plays in self.history.plays.values()
@@ -87,7 +87,7 @@ class FactContext:
         if began is None:
             return None
         # A month name reads as the whole month, which would claim weeks
-        # nobody was watching.
+        # the history does not cover.
         if (self.now - began).days < DAYS_PER_MONTH:
             local = self.local(began)
             return Window(began, f"{local.day} {local:%B}")
@@ -128,7 +128,7 @@ class FactContext:
 
 @dataclass(frozen=True)
 class Window:
-    """Since when the history has been watching, and how a fact names it."""
+    """When the history began, and how a fact names the window."""
 
     began_at: datetime
     text: str

@@ -48,46 +48,47 @@ def parsed(raws: Iterable[dict[str, Any]]) -> Iterator[Line]:
 
 
 @dataclass(frozen=True)
-class Span:
+class LevelRun:
     start_t: float
-    """Where the first block begins. A session stamps a levels entry after its last
-    block, which ending_at converts, and an example stamps one before its first."""
+    """Where the first block begins. A live process stamps a levels entry after its
+    last block, which ending_at converts, and an example stamps one before its
+    first."""
     block_ms: int
     dbfs: tuple[float, ...]
 
     @classmethod
-    def ending_at(cls, t: float, block_ms: int, dbfs: tuple[float, ...]) -> Span:
+    def ending_at(cls, t: float, block_ms: int, dbfs: tuple[float, ...]) -> LevelRun:
         return cls(t - len(dbfs) * block_ms / 1000.0, block_ms, dbfs)
 
 
-def trace(spans: Iterable[Span]) -> tuple[int, list[float]]:
-    """Lay every span at its own start rather than after the one before it,
-    because a session's trace has holes (nothing is measured while the loop
-    waits on an identify response). A hole holds the level before it."""
-    laid = list(spans)
+def trace(runs: Iterable[LevelRun]) -> tuple[int, list[float]]:
+    """Lay every run at its own start rather than after the one before it,
+    because a live process's trace has holes. Nothing is measured while the loop
+    waits on the identifier. A hole holds the level before it."""
+    laid = list(runs)
     if not laid:
         return 100, []
-    block_ms = min(span.block_ms for span in laid)
+    block_ms = min(run.block_ms for run in laid)
     return block_ms, _holes_filled(_placed(laid, block_ms))
 
 
-def _placed(laid: list[Span], block_ms: int) -> list[float | None]:
-    """One slot per block of ``block_ms``, holding the level a span put there, or
+def _placed(laid: list[LevelRun], block_ms: int) -> list[float | None]:
+    """One slot per block of ``block_ms``, holding the level a run put there, or
     None for a hole."""
     block_s = block_ms / 1000.0
 
-    def stride(span: Span) -> int:
-        return max(1, round(span.block_ms / block_ms))
+    def stride(run: LevelRun) -> int:
+        return max(1, round(run.block_ms / block_ms))
 
-    def first(span: Span) -> int:
-        return round(span.start_t / block_s)
+    def first(run: LevelRun) -> int:
+        return round(run.start_t / block_s)
 
-    length = max(first(span) + len(span.dbfs) * stride(span) for span in laid)
+    length = max(first(run) + len(run.dbfs) * stride(run) for run in laid)
     placed: list[float | None] = [None] * max(0, length)
-    for span in laid:
-        step = stride(span)
-        start = first(span)
-        for index, level in enumerate(span.dbfs):
+    for run in laid:
+        step = stride(run)
+        start = first(run)
+        for index, level in enumerate(run.dbfs):
             for offset in range(start + index * step, start + (index + 1) * step):
                 if 0 <= offset < len(placed):
                     placed[offset] = level

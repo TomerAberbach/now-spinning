@@ -13,7 +13,7 @@ from .. import journal
 from ..audio.clips import Clip
 from ..config import TurntableConfig
 from ..journal import entries
-from .audio_signal import AudioSignal, Classification, FloorLearning
+from .audio_signal import AudioSignal, Classification, FloorAdoption
 
 
 class TurntableState(StrEnum):
@@ -38,8 +38,8 @@ class TurntableTransition:
     from_state: TurntableState
     to_state: TurntableState
     at_the_floor: bool = False
-    """Set only out of silence: the quiet reached the noise floor for a while, so
-    the needle was lifted rather than resting in a groove."""
+    """Set only out of silence: the silence reached the noise floor for a while,
+    so the needle was lifted rather than resting in a groove."""
 
     def __post_init__(self) -> None:
         if self.to_state is TurntableState.PLAYING and not isinstance(
@@ -94,7 +94,7 @@ class TransitionRule(StrEnum):
     RUN_OUT_AFTER_GAP = "run_out_after_gap"
     RUN_OUT_AFTER_LONG_SILENCE = "run_out_after_long_silence"
     TRUE_SILENCE_AFTER_GAP = "true_silence_after_gap"
-    RUN_OUT_SETTLED = "run_out_settled"
+    RUN_OUT_ENDED = "run_out_ended"
     QUIET_AFTER_STOP = "quiet_after_stop"
 
 
@@ -105,7 +105,7 @@ class _Concluded:
 
 
 class _Rejected(Enum):
-    """Why idle is refusing an input that never went quiet. ``SIGNAL`` is sound
+    """Why idle is refusing audio that never went quiet. ``SIGNAL`` is sound
     that never became music, and music clears it. ``MUSIC`` outlasted any side,
     and only quiet clears it.
     """
@@ -130,7 +130,7 @@ class SignalTurntable(Turntable):
         self._rejected: _Rejected | None = None
         self._in_state: _InState | None = None
         self._sound_at: float | None = None
-        self._learning_journaled: FloorLearning | None = None
+        self._adoption_journaled: FloorAdoption | None = None
 
     def step(
         self,
@@ -142,7 +142,7 @@ class SignalTurntable(Turntable):
         # Every rule runs on signal time, so no signal neither ends a state nor
         # counts toward one.
         classification = self._audio_signal.classify(
-            now, learning=self._learning(self._signal_time.peek(now))
+            now, adoption=self._adoption(self._signal_time.peek(now))
         )
         signal_now = self._signal_time.at(now, signal=not classification.no_signal)
         if signal_now is None:
@@ -171,20 +171,20 @@ class SignalTurntable(Turntable):
         )
         return concluded.transition
 
-    def _learning(self, now: float) -> FloorLearning:
+    def _adoption(self, now: float) -> FloorAdoption:
         """Journals each change, which the level trace's floor cannot show."""
-        learning = self._learning_in_state(now)
-        if learning is not self._learning_journaled:
-            self._learning_journaled = learning
-            journal.write(entries.FloorLearningChanged(learning=learning.name.lower()))
-        return learning
+        adoption = self._adoption_in_state(now)
+        if adoption is not self._adoption_journaled:
+            self._adoption_journaled = adoption
+            journal.write(entries.FloorAdoptionChanged(adoption=adoption.name.lower()))
+        return adoption
 
-    def _learning_in_state(self, now: float) -> FloorLearning:
+    def _adoption_in_state(self, now: float) -> FloorAdoption:
         match self.state:
             case TurntableState.RUN_OUT:
                 # A lifted needle's residual noise must become the floor, or
-                # the run-out never reads as silence and never settles to idle.
-                return FloorLearning.ANY
+                # the run-out never reads as silence and never returns to idle.
+                return FloorAdoption.ANY
             case TurntableState.IDLE | TurntableState.STOPPED:
                 # A needle lowered into a lead-in groove lands with a sound,
                 # then plays groove noise as quiet as a lifted needle's, for as
@@ -193,10 +193,10 @@ class SignalTurntable(Turntable):
                     self._sound_at is not None
                     and now - self._sound_at < self._turntable_config.max_needle_down_s
                 ):
-                    return FloorLearning.QUIETER
-                return FloorLearning.ANY
+                    return FloorAdoption.QUIETER
+                return FloorAdoption.ANY
             case _:
-                return FloorLearning.NONE
+                return FloorAdoption.NONE
 
     def _advance(
         self,
@@ -454,7 +454,7 @@ class SignalTurntable(Turntable):
         # Surface noise this long is the needle circling a run-out the playhead
         # did not expect: nothing identified the side, or its last track was
         # published longer than it plays. Without this the state lasts until
-        # the needle lifts, because the floor learns nothing in silence.
+        # the needle lifts, because the floor adopts nothing in silence.
         if quiet_elapsed >= turntable_config.max_silence_s:
             return self._to(
                 in_state,
@@ -481,7 +481,7 @@ class SignalTurntable(Turntable):
         _close_window(in_state, classification, now, off_the_floor)
         if off_the_floor <= _TRUE_SILENCE_MAX_FRACTION:
             return self._to(
-                in_state, TurntableState.IDLE, now, TransitionRule.RUN_OUT_SETTLED
+                in_state, TurntableState.IDLE, now, TransitionRule.RUN_OUT_ENDED
             )
         return None
 
@@ -730,13 +730,13 @@ class _MusicClock:
 
     def update(self, classification: Classification, now: float) -> float | None:
         """Where the music began, once it has held ``min_playing_music_s``,
-        dips shorter than ``max_music_dropout_s`` allowed. None before."""
+        dips shorter than ``max_music_dip_s`` allowed. None before."""
         if classification.quiet:
             self.reset()
             return None
         stale = (
             self._last_at is not None
-            and now - self._last_at > self._turntable_config.max_music_dropout_s
+            and now - self._last_at > self._turntable_config.max_music_dip_s
         )
         if not classification.music:
             if stale:
@@ -771,7 +771,7 @@ class _MusicClock:
 class _AudibleClock:
     """When the run of audible blocks now sounding began, so a faint intro
     rising into the music is one run. A dip into groove noise shorter than
-    ``max_music_dropout_s`` continues the run. Only a run that began after a
+    ``max_music_dip_s`` continues the run. Only a run that began after a
     quiet block counts: until the gap goes quiet, what is audible may be the
     tail of the track before."""
 
@@ -789,7 +789,7 @@ class _AudibleClock:
         if not classification.audible:
             if (
                 self._last_at is not None
-                and now - self._last_at > self._turntable_config.max_music_dropout_s
+                and now - self._last_at > self._turntable_config.max_music_dip_s
             ):
                 self._end_run()
             return
@@ -837,8 +837,8 @@ class _DensityMeter:
 
 class _RollingDensity:
     """Held in whole milliseconds: ``now`` accumulates a block at a time, and
-    compared as floats a block fell in or out of the window by how far into the
-    record it was, so one gap replayed two ways."""
+    compared as floats a block fell in or out of the window by how far along the
+    time base it was, so one gap replayed two ways."""
 
     def __init__(self, window_s: float):
         self._window_ms = _ms(window_s)
@@ -875,7 +875,7 @@ _MIN_AT_THE_FLOOR_S = 1.0
 """Long enough that one block between grooves at the floor is not a lift."""
 
 _AT_THE_FLOOR_DB = 2.5
-"""Tighter than ``noise_floor_margin_db``. A floor learned in a run-out sits near
+"""Tighter than ``noise_floor_margin_db``. A floor adopted in a run-out sits near
 groove noise, and gaps on a quiet pressing have measured 3.4 dB above it, while a
 lifted needle has measured within 1.7 dB."""
 

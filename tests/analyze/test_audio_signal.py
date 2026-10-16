@@ -10,7 +10,7 @@ import pytest
 from now_spinning import journal
 from now_spinning.analyze.audio_signal import (
     AudioSourceSignal,
-    FloorLearning,
+    FloorAdoption,
     classify,
     coarsen_after_s,
 )
@@ -22,12 +22,12 @@ from now_spinning.journal.reader import of_kind
 from now_spinning.process import build_signal
 
 
-def test_no_learned_floor_leaves_nothing_above_it() -> None:
+def test_no_adopted_floor_leaves_nothing_above_it() -> None:
     classification = classify(-90.0, None, TurntableConfig())
     assert classification.quiet and not classification.above_floor
 
 
-def test_surface_noise_reads_above_a_learned_floor() -> None:
+def test_surface_noise_reads_above_an_adopted_floor() -> None:
     classification = classify(-80.0, -95.0, TurntableConfig())
     assert classification.quiet and classification.above_floor
 
@@ -51,19 +51,19 @@ def test_a_seeded_floor_classifies_the_first_block_it_ever_sees() -> None:
         Config(), _Blocks(), measure=traced_level, noise_floor_dbfs=-95.0
     )
 
-    assert signal.classify(0.0, learning=FloorLearning.NONE).above_floor
+    assert signal.classify(0.0, adoption=FloorAdoption.NONE).above_floor
 
 
 @pytest.mark.parametrize(
-    ("learning", "floor"),
+    ("adoption", "floor"),
     [
-        (FloorLearning.ANY, pytest.approx(-94.8, abs=0.05)),
-        (FloorLearning.QUIETER, -95.0),
-        (FloorLearning.NONE, -95.0),
+        (FloorAdoption.ANY, pytest.approx(-94.8, abs=0.05)),
+        (FloorAdoption.QUIETER, -95.0),
+        (FloorAdoption.NONE, -95.0),
     ],
 )
-def test_a_block_louder_than_the_floor_raises_it_only_when_any_is_learned(
-    learning: FloorLearning, floor: object
+def test_a_block_louder_than_the_floor_raises_it_only_when_any_is_adopted(
+    adoption: FloorAdoption, floor: object
 ) -> None:
     def groove_noise(block: Pcm, rate: int) -> float:
         return -85.0
@@ -72,14 +72,14 @@ def test_a_block_louder_than_the_floor_raises_it_only_when_any_is_learned(
         Config(), _Blocks(), measure=groove_noise, noise_floor_dbfs=-95.0
     )
 
-    signal.classify(0.0, learning=learning)
+    signal.classify(0.0, adoption=adoption)
 
-    assert signal.classify(0.1, learning=FloorLearning.NONE).floor_dbfs == floor
+    assert signal.classify(0.1, adoption=FloorAdoption.NONE).floor_dbfs == floor
 
 
-@pytest.mark.parametrize("learning", [FloorLearning.ANY, FloorLearning.QUIETER])
-def test_a_block_quieter_than_the_floor_lowers_it_whenever_it_learns(
-    learning: FloorLearning,
+@pytest.mark.parametrize("adoption", [FloorAdoption.ANY, FloorAdoption.QUIETER])
+def test_a_block_quieter_than_the_floor_lowers_it_whenever_it_adopts(
+    adoption: FloorAdoption,
 ) -> None:
     def lifted_needle(block: Pcm, rate: int) -> float:
         return -105.0
@@ -88,13 +88,13 @@ def test_a_block_quieter_than_the_floor_lowers_it_whenever_it_learns(
         Config(), _Blocks(), measure=lifted_needle, noise_floor_dbfs=-95.0
     )
 
-    signal.classify(0.0, learning=learning)
-    floor = signal.classify(0.1, learning=FloorLearning.NONE).floor_dbfs
+    signal.classify(0.0, adoption=adoption)
+    floor = signal.classify(0.1, adoption=FloorAdoption.NONE).floor_dbfs
 
     assert floor is not None and floor < -95.0
 
 
-def test_a_frame_carries_what_it_was_classified_from() -> None:
+def test_a_classification_keeps_the_level_and_floor_it_was_made_from() -> None:
     classification = classify(-30.0, -95.0, TurntableConfig())
     assert (classification.level_dbfs, classification.floor_dbfs) == (-30.0, -95.0)
 
@@ -102,12 +102,12 @@ def test_a_frame_carries_what_it_was_classified_from() -> None:
 def test_playback_is_traced_a_block_at_a_time(journal_file: Path) -> None:
     entries = trace(journal_file, [float(level) for level in range(-60, -50)])
 
-    (record,) = entries
-    assert record["block_ms"] == 100
-    assert record["dbfs"] == [float(level) for level in range(-60, -50)]
+    (entry,) = entries
+    assert entry["block_ms"] == 100
+    assert entry["dbfs"] == [float(level) for level in range(-60, -50)]
 
 
-def test_settled_quiet_is_traced_a_second_at_a_time(journal_file: Path) -> None:
+def test_sustained_quiet_is_traced_a_second_at_a_time(journal_file: Path) -> None:
     coarsen_after = int(_coarsen_blocks())
     entries = trace(journal_file, [QUIET] * (coarsen_after + 600))
 
@@ -133,7 +133,7 @@ def test_an_inter_track_gap_keeps_full_resolution(journal_file: Path) -> None:
     gap = [QUIET] * 60  # 6 s: past max_gap_silence_s (4), short of the wait
     entries = trace(journal_file, [MUSIC] * 10 + gap + [MUSIC] * 10)
 
-    assert {record["block_ms"] for record in entries} == {100}
+    assert {entry["block_ms"] for entry in entries} == {100}
 
 
 MUSIC = -30.0
@@ -142,7 +142,7 @@ MUSIC = -30.0
 def test_signal_that_never_goes_quiet_keeps_full_resolution(journal_file: Path) -> None:
     entries = trace(journal_file, [SURFACE] * (int(_coarsen_blocks()) + 100))
 
-    assert {record["block_ms"] for record in entries} == {100}
+    assert {entry["block_ms"] for entry in entries} == {100}
 
 
 def _coarsen_blocks() -> int:
@@ -168,7 +168,7 @@ def test_the_wait_outlasts_every_window_a_rule_judges_quiet_over(
 
     entries = trace(journal_file, [QUIET] * still_judged)
 
-    assert {record["block_ms"] for record in entries} == {100}
+    assert {entry["block_ms"] for entry in entries} == {100}
 
 
 def trace(journal_file: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
@@ -180,7 +180,7 @@ def trace(journal_file: Path, levels: Sequence[float]) -> list[dict[str, Any]]:
     signal = build_signal(Config(), _Blocks(), measure=traced_level)
     for tick, level in enumerate(levels):
         current["level"] = level
-        signal.classify(tick * DT, learning=FloorLearning.NONE)
+        signal.classify(tick * DT, adoption=FloorAdoption.NONE)
     signal.flush()
     journal.close()
     return of_kind(journal_file, "levels")
@@ -212,11 +212,11 @@ def test_dropped_blocks_are_journaled_as_the_count_grows(journal_file: Path) -> 
     signal = observing_signal(source)
 
     source.dropped = 3
-    signal.classify(100.0, learning=FloorLearning.NONE)
+    signal.classify(100.0, adoption=FloorAdoption.NONE)
     source.dropped = 5
     # Inside the 60 s reporting interval.
-    signal.classify(120.0, learning=FloorLearning.NONE)
-    signal.classify(200.0, learning=FloorLearning.NONE)
+    signal.classify(120.0, adoption=FloorAdoption.NONE)
+    signal.classify(200.0, adoption=FloorAdoption.NONE)
 
     reported = journaled_dropped_blocks(journal_file)
     assert [(r["total"], r["since_last"]) for r in reported] == [(3, 3), (5, 2)]
@@ -229,7 +229,7 @@ def test_drops_in_the_first_interval_are_journaled_at_once(
     signal = observing_signal(source)
 
     source.dropped = 2
-    signal.classify(1.0, learning=FloorLearning.NONE)
+    signal.classify(1.0, adoption=FloorAdoption.NONE)
 
     reported = journaled_dropped_blocks(journal_file)
     assert [(r["total"], r["since_last"]) for r in reported] == [(2, 2)]
@@ -238,8 +238,8 @@ def test_drops_in_the_first_interval_are_journaled_at_once(
 def test_a_healthy_interface_journals_nothing(journal_file: Path) -> None:
     signal = observing_signal(_Dropping())
 
-    signal.classify(100.0, learning=FloorLearning.NONE)
-    signal.classify(500.0, learning=FloorLearning.NONE)
+    signal.classify(100.0, adoption=FloorAdoption.NONE)
+    signal.classify(500.0, adoption=FloorAdoption.NONE)
 
     assert journaled_dropped_blocks(journal_file) == []
 

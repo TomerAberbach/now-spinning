@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from ...config import EinkConfig
 from .draw.typeset import Typesetter
-from .panel import GRAY_LEVELS, MID_GRAY, Strip
+from .panel import GRAY_SHADES, MID_GRAY, Strip
 from .screen import (
     BlankScreen,
     CardScreen,
@@ -106,8 +106,8 @@ class FrameRenderer:
 
 
 def _quantize(image: Image) -> None:
-    step = 256 // len(GRAY_LEVELS)
-    image.paste(image.point([GRAY_LEVELS[value // step] for value in range(256)]))
+    step = 256 // len(GRAY_SHADES)
+    image.paste(image.point([GRAY_SHADES[value // step] for value in range(256)]))
 
 
 def _flatten(image: Image, strip: Strip) -> None:

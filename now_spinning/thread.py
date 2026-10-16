@@ -64,6 +64,6 @@ def on_the_calling_thread() -> Generator[None]:
 
 
 async def _immediately(fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
-    # No yield on purpose: a replay must get only the awaits a session gets
-    # anyway, or the block an answer lands on moves.
+    # No yield on purpose: a replay must get only the awaits a live process
+    # gets anyway, or the block an answer is applied on moves.
     return fn(*args, **kwargs)

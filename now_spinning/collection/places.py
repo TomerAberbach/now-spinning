@@ -135,7 +135,7 @@ class PlaceLocator:
             )
         except TimeoutError:
             journal.write(
-                entries.WorkTimedOut(work="places", waited_s=self._deadline_s)
+                entries.OffloadTimedOut(task="places", waited_s=self._deadline_s)
             )
         return self.known(companies)
 

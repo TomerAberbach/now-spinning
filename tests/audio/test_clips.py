@@ -22,7 +22,7 @@ def test_downmix_passes_mono_through() -> None:
     assert list(downmix_mono(mono)) == [1, -2, 3]
 
 
-def test_resample_preserves_audible_content() -> None:
+def test_resample_preserves_a_tone_in_the_band() -> None:
     sent = resampled(tone(1_000))
 
     assert len(sent) == _DST_RATE

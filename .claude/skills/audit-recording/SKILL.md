@@ -11,7 +11,7 @@ allowed-tools:
   - Bash(scripts/replay-on-pi *)
   - Bash(scripts/journal *)
   - Bash(scripts/discogs *)
-  - Bash(uv run python scripts/rematch.py *)
+  - Bash(uv run python scripts/refind.py *)
 ---
 
 Replay a recording on the Pi with real identifier calls, compare the replay with
@@ -32,13 +32,13 @@ Arguments: $ARGUMENTS
 
 - The original journal is the control, and the replay is the experiment. Base
   every finding on a difference between the two, never on the replay alone
-- The replay starts cold where the live process was warm. Its noise floor is
-  unlearned, its playhead is empty, and the turntable starts idle. Rule the
+- The replay starts cold where the live process was warm. It has no noise floor
+  adopted, its playhead is empty, and the turntable starts idle. Rule the
   cold start out before calling a difference near the replay's start a finding
 - The replay runs the current code, config and caches: what
   `scripts/deploy-to-pi` last installed, over a fresh copy of the live caches,
   under the live config with these changes:
-  - `[webhook]`, `[eink]`, `[history]`, `[recommend]` and `[facts]` are off,
+  - `[webhook]`, `[eink]`, `[history]`, `[suggest]` and `[facts]` are off,
     so the replay's endings carry no fact or suggestion and no sink entries
     appear
   - `[journal]` is on
@@ -91,18 +91,18 @@ Arguments: $ARGUMENTS
 6. Compare the two journals in order, following "Reading the comparison":
    - each `turntable.transitioned` and its `rule`
    - each `identify.request`'s `clip_start_t` and `clip_end_t`
-   - each `identify.response`'s `matched`, and the identifications in its
+   - each `identify.returned`'s `recognized`, and the identifications in its
      `raw`
-   - the outcome entry after each response, such as `identify.accepted` or
-     `identify.no_collection_match`
+   - the acceptance entry after each outcome, such as `identify.accepted` or
+     `identify.not_in_collection`
    - the `playhead.*` entries
 7. Decide what the comparison shows, following "What the comparison decides",
    and trace the cause into the code. CLAUDE.md maps each concern to its
    module, and `docs/` describes the rules each module applies. Re-read a
    stretch of either journal with `--from`/`--to`, adding `--levels` when the
    cause is in the audio signal
-8. Check matching and the releases offline, on the saved copies.
-   `uv run python scripts/rematch.py <copy.jsonl>` re-runs matching and
+8. Check the find and the releases locally, on the saved copies.
+   `uv run python scripts/refind.py <copy.jsonl>` re-runs the find and
    acceptance over a journal's recorded answers under the current code.
    `scripts/discogs <release-id>` shows what the Discogs API serves for a
    release
@@ -134,7 +134,7 @@ the request show why.
 
 **The replay misses what the live process found, or goes wrong elsewhere.**
 Rule out the cold start and the current code, config and caches first: a noise
-floor still being learned, a needle drop the replay detected mid-track, a
+floor not yet adopted, a needle drop the replay detected mid-track, a
 changed threshold, a release added since. Report a difference as a finding only
 when none of these explains it.
 

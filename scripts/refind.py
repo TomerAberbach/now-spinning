@@ -1,7 +1,7 @@
-"""Re-run matching and acceptance over a journal's recorded answers.
+"""Re-run the resolver and acceptance over a journal's recorded answers.
 
 Usage:
-    uv run python scripts/rematch.py <journal.jsonl> [--collection cache.json]
+    uv run python scripts/refind.py <journal.jsonl> [--collection cache.json]
 
 The releases come from the collection cache plus the tracklists the journal
 itself holds, so a record no longer in the cache still replays.
@@ -37,7 +37,7 @@ from now_spinning.config import Config
 from now_spinning.identify import identifications_in
 from now_spinning.identify.identification import Identification
 from now_spinning.journal.entries import (
-    IdentifyResponse,
+    IdentifyReturned,
     PlayheadReset,
     PlayheadResume,
     PlayheadSeeded,
@@ -72,7 +72,7 @@ def main() -> int:
                 tracked = _Tracked(release_id, position)
             case PlayheadReset():
                 tracked = None
-            case IdentifyResponse(raw=raw):
+            case IdentifyReturned(raw=raw):
                 print(
                     _judged(
                         line.t,
@@ -111,13 +111,13 @@ def _print_preamble(releases: Sequence[Release], journal_lines: list[Line]) -> N
     print(f"{len(releases)} releases, {len(journal_lines)} journal entries")
     if not any(track.artists for release in releases for track in release.tracks):
         print(
-            "note: no track credits in these tracklists, so weak matches are "
-            "judged on the release credit alone"
+            "note: no track credits in these tracklists, so a weak identification "
+            "is judged on the release credit alone"
         )
     print(
         "note: each answer is ranked and judged against the track the "
-        "journal's playhead held before it, which breaks ties and constrains a "
-        "weak match"
+        "journal's playhead held before it, which breaks ties and constrains "
+        "weak acceptance"
     )
     print()
 
@@ -129,14 +129,14 @@ def _judged(
     config: Config,
     now_playing: NowPlaying | None,
 ) -> str:
-    """One answer's line: what the identifier named, and what matching and
-    acceptance made of it."""
+    """One answer's line: what the identifier named, and what the resolver
+    and acceptance made of it."""
     if not identifications:
-        return f"{t:8.1f}  (no result)"
+        return f"{t:8.1f}  (no identifications)"
     resolution = best_resolution(
         collection,
         identifications,
-        config.discogs.min_match_ratio,
+        config.discogs.min_title_similarity,
         None if now_playing is None else now_playing.track_ref,
     )
     top_identification = identifications[0]
@@ -145,9 +145,9 @@ def _judged(
         f"{top_identification.title[:34]!r:36}"
     )
     if resolution is None:
-        return f"{head} -> no collection match"
+        return f"{head} -> no reading in the collection"
     identification, readings = resolution.identification, resolution.readings
-    verdict = accept(
+    acceptance = accept(
         Identified(
             identification=identification,
             readings=readings,
@@ -162,15 +162,15 @@ def _judged(
         f"{reading.release.title[:24]} {reading.track.position}"
         for reading in readings.all
     )
-    return f"{head} -> {_verdict_label(verdict):9} {listed}"
+    return f"{head} -> {_acceptance_label(acceptance):9} {listed}"
 
 
-def _verdict_label(verdict: Acceptance) -> str:
+def _acceptance_label(acceptance: Acceptance) -> str:
     return (
         "ACCEPTED"
-        if isinstance(verdict, Accepted)
+        if isinstance(acceptance, Accepted)
         else "HELD"
-        if isinstance(verdict, NotInCollection)
+        if isinstance(acceptance, NotInCollection)
         else "REJECTED"
     )
 

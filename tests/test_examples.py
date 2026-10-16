@@ -7,7 +7,7 @@ import pytest
 from now_spinning.collection.release import Release, Track
 from now_spinning.example import Example, TrackStart, TruthIdentification
 from now_spinning.example import load as load_example
-from now_spinning.example.replay import Clock, Scripted, TruthIdentifier, simulate
+from now_spinning.example.replay import Clock, Scripted, TruthIdentifier, replay_example
 from now_spinning.identify.identification import Recognized, Unrecognized
 from tests.paths import EXAMPLE_DIRS, EXAMPLES
 
@@ -18,7 +18,7 @@ from tests.paths import EXAMPLE_DIRS, EXAMPLES
 async def test_example_reproduces_expected_output(example_dir: Path) -> None:
     expected = json.loads((example_dir / "expected.json").read_text())
 
-    result = await simulate(load_example(example_dir / "data.jsonl"))
+    result = await replay_example(load_example(example_dir / "data.jsonl"))
 
     assert result == expected
 
@@ -35,12 +35,12 @@ async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> N
         levels=[-50.0],
         track_starts=[TrackStart(0.0, "A1")],
         identifications=[
-            (1.0, TruthIdentification(position="A1", matched=False)),
+            (1.0, TruthIdentification(position="A1", recognized=False)),
             (2.0, TruthIdentification(position="A1", confidence=31)),
             (
                 3.0,
                 TruthIdentification(
-                    position="A1", album="Marbled Remixes", confidence=88
+                    position="A1", release_title="Marbled Remixes", confidence=88
                 ),
             ),
         ],
@@ -54,7 +54,7 @@ async def test_recorded_answers_are_replayed_in_the_order_they_were_given() -> N
         outcome.best for outcome in outcomes[1:] if isinstance(outcome, Recognized)
     ]
     assert [identification.confidence for identification in identifications] == [31, 88]
-    assert identifications[1].album == "Marbled Remixes"
+    assert identifications[1].release_title == "Marbled Remixes"
     fourth_outcome = await identifier.identify(b"")
     assert isinstance(fourth_outcome, Recognized)
     assert fourth_outcome.best.confidence == 88
@@ -77,7 +77,10 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
 
     assert isinstance(outcome, Recognized)
     identification = outcome.best
-    assert (identification.title, identification.album) == ("Mama Bling", "Marbled")
+    assert (identification.title, identification.release_title) == (
+        "Mama Bling",
+        "Marbled",
+    )
     assert identification.confidence == 95
     assert identification.play_offset_ms == 12_000
 
@@ -85,8 +88,8 @@ async def test_a_track_the_session_never_asked_about_answers_confidently() -> No
 async def test_a_gap_under_an_identify_is_still_seen() -> None:
     loaded_example = _side_with_its_gap_under_the_identify()
 
-    prompt = await simulate(loaded_example)
-    slow = await simulate(loaded_example, identify_latency_s=IDENTIFY_LATENCY_S)
+    prompt = await replay_example(loaded_example)
+    slow = await replay_example(loaded_example, identify_latency_s=IDENTIFY_LATENCY_S)
 
     assert _boundary(prompt) == [("track_ended", None), ("track_identified", "A2")]
     assert _boundary(slow) == _boundary(prompt)
@@ -141,11 +144,11 @@ def _boundary(result: dict[str, Any]) -> list[tuple[str, str | None]]:
     ]
 
 
-async def test_scripted_identify_failures_are_survived_by_retries() -> None:
+async def test_later_attempts_identify_past_scripted_unrecognized_ones() -> None:
     loaded_example = load_example(EXAMPLES / "marbled" / "data.jsonl")
 
-    result = await simulate(
-        loaded_example, scripted=Scripted(no_match={1, 2}, confidences={3: 42})
+    result = await replay_example(
+        loaded_example, scripted=Scripted(unrecognized={1, 2}, confidences={3: 42})
     )
 
     first_tracked = next(event for event in result["events"] if "track" in event)

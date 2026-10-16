@@ -99,7 +99,9 @@ class HeldIdentification:
             case Answered(value=None):
                 return None
             case Failed(error=error):
-                journal.write(entries.WorkFailed.of(error, work="held_identification"))
+                journal.write(
+                    entries.OffloadFailed.of(error, task="held_identification")
+                )
                 self._held_answer = None
                 return None
             case _:

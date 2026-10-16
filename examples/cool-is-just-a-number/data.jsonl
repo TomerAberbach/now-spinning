@@ -1,4 +1,4 @@
-{"seq": 1, "t": -3.342, "kind": "process.started", "version": "0.1.0", "started_at": "2026-08-08T02:23:30.596120+00:00", "config": {"audio": {"device": "USB Audio", "sample_rate": 44100, "channels": 2, "block_ms": 100, "clip_s": 12.0, "ring_s": 20.0}, "identify": {"timeout_s": 10.0, "min_confidence": 50.0, "min_confidence_in_collection": 25.0, "max_attempts": 6, "max_overrun_s": 10.0}, "discogs": {"user_agent": "NowSpinning/0.1.0 +https://github.com/TomerAberbach/now-spinning", "usernames": [], "username": null, "cache_path": "/home/pi/now-spinning/discogs_cache.json", "cache_ttl_hours": 24.0, "timeout_s": 15.0, "min_additions_interval_s": 3600.0, "durations_cache_path": "/home/pi/now-spinning/durations_cache.json", "min_match_ratio": 0.8}, "webhook": {"enabled": false, "url": "https://example.com/now-playing", "timeout_s": 5.0, "max_retries": 5, "backoff_base_s": 1.0}, "turntable": {"max_quiet_dbfs": -80.0, "min_music_dbfs": -44.0, "max_groove_noise_dbfs": -66.0, "noise_floor_margin_db": 6.0, "min_needle_down_signal_s": 0.5, "min_playing_music_s": 1.5, "max_music_gap_s": 2.0, "min_gap_silence_s": 0.5, "max_gap_silence_s": 4.0, "min_run_out_silence_s": 6.0, "min_idle_silence_s": 8.0, "max_needle_down_s": 30.0, "max_playing_s": 2700.0}, "eink": {"enabled": true, "driver": "epd13in3k", "rotate": 0, "grayscale": true, "font_path": null, "min_progress_refresh_s": 15.0}, "journal": {"enabled": true, "dir": "/home/pi/now-spinning/journals", "max_sessions": 50, "levels": true, "idle_level_period_s": 1.0}}, "schema": 2}
+{"seq": 1, "t": -3.342, "kind": "process.started", "version": "0.1.0", "started_at": "2026-08-08T02:23:30.596120+00:00", "config": {"audio": {"device": "USB Audio", "sample_rate": 44100, "channels": 2, "block_ms": 100, "clip_s": 12.0, "ring_s": 20.0}, "identify": {"timeout_s": 10.0, "min_confidence": 50.0, "min_confidence_in_collection": 25.0, "max_attempts": 6, "max_overrun_s": 10.0}, "discogs": {"user_agent": "NowSpinning/0.1.0 +https://github.com/TomerAberbach/now-spinning", "usernames": [], "username": null, "cache_path": "/home/pi/now-spinning/discogs_cache.json", "cache_ttl_hours": 24.0, "timeout_s": 15.0, "min_additions_interval_s": 3600.0, "durations_cache_path": "/home/pi/now-spinning/durations_cache.json", "min_title_similarity": 0.8}, "webhook": {"enabled": false, "url": "https://example.com/now-playing", "timeout_s": 5.0, "max_attempts": 5, "backoff_base_s": 1.0}, "turntable": {"max_quiet_dbfs": -80.0, "min_music_dbfs": -44.0, "max_groove_noise_dbfs": -66.0, "noise_floor_margin_db": 6.0, "min_needle_down_signal_s": 0.5, "min_playing_music_s": 1.5, "max_music_gap_s": 2.0, "min_gap_silence_s": 0.5, "max_gap_silence_s": 4.0, "min_run_out_silence_s": 6.0, "min_idle_silence_s": 8.0, "max_needle_down_s": 30.0, "max_playing_s": 2700.0}, "eink": {"enabled": true, "driver": "epd13in3k", "rotate": 0, "grayscale": true, "font_path": null, "min_progress_refresh_s": 15.0}, "journal": {"enabled": true, "dir": "/home/pi/now-spinning/journals", "max_sessions": 50, "levels": true, "idle_level_period_s": 1.0}}, "schema": 2}
 {"seq": 2, "t": 0.0, "kind": "collection.release", "discogs_id": 17542006, "artist": "I Fight Dragons", "title": "Cool Is Just A Number / Welcome To The Breakdown 10th Anniversary", "cover_image": "https://i.discogs.com/kghKMmmPjYIRE1xZKLOVh_VAYiNlrmkIj2A11lGJfrU/rs:fit/g:sm/q:90/h:592/w:600/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTE3NTQy/MDA2LTE3ODU4NDM0/NjktMTQyNy5qcGVn.jpeg", "genres": [], "styles": [], "date_added": null, "rating": null, "tracklist": [{"position": "A1", "side": "A", "index": 1, "title": "Power Up (Intro)", "duration_ms": 14000, "artists": [], "duration_learned": true}, {"position": "A2", "side": "A", "index": 2, "title": "Don't You?", "duration_ms": 218911, "artists": [], "work": {"unambiguous": false, "names": []}}, {"position": "A3", "side": "A", "index": 3, "title": "The Faster The Treadmill...", "duration_ms": 223059, "artists": []}, {"position": "A4", "side": "A", "index": 4, "title": "Money", "duration_ms": 201279, "artists": [], "work": {"unambiguous": false, "names": []}}, {"position": "A5", "side": "A", "index": 5, "title": "Heads Up, Hearts Down", "duration_ms": 196580, "artists": []}, {"position": "A6", "side": "A", "index": 6, "title": "No One Likes Superman Anymore", "duration_ms": 224435, "artists": []}, {"position": "A7", "side": "A", "index": 7, "title": "With You", "duration_ms": null, "artists": [], "work": {"unambiguous": false, "names": []}}, {"position": "B1", "side": "B", "index": 8, "title": "Welcome To The Breakdown", "duration_ms": 259000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "B2", "side": "B", "index": 9, "title": "No Kontrol", "duration_ms": 136000, "artists": [], "duration_learned": true}, {"position": "B3", "side": "B", "index": 10, "title": "The Power Of Love", "duration_ms": 240000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "B4", "side": "B", "index": 11, "title": "Proxima Centauri", "duration_ms": 59000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "B5", "side": "B", "index": 12, "title": "Give It Up", "duration_ms": 214000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "B6", "side": "B", "index": 13, "title": "Not I", "duration_ms": 241000, "artists": [], "work": {"unambiguous": false, "names": []}, "duration_learned": true}, {"position": "B7", "side": "B", "index": 14, "title": "Just Decide", "duration_ms": null, "artists": []}]}
 {"seq": 3, "t": 0.0, "kind": "levels", "block_ms": 100, "dbfs": [-102.2, -102.2, -102.3, -102.1, -102.1, -101.8, -102.3, -102.1, -101.9, -102.4]}
 {"seq": 4, "t": 1.0, "kind": "levels", "block_ms": 100, "dbfs": [-102.2, -102.3, -102.2, -102.5, -102.0, -102.5, -101.7, -102.7, -102.3, -102.1]}
@@ -203,7 +203,7 @@
 {"seq": 203, "t": 200.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.0, -44.2, -57.8, -60.5, -71.8, -74.8, -79.7, -65.3, -62.5, -72.4]}
 {"seq": 204, "t": 201.0, "kind": "levels", "block_ms": 100, "dbfs": [-66.4, -62.2, -78.2, -79.8, -68.0, -68.4, -42.4, -59.9, -70.1, -74.3]}
 {"seq": 205, "t": 202.0, "kind": "levels", "block_ms": 100, "dbfs": [-75.6, -77.7, -78.3, -77.4, -79.5, -80.1, -79.2, -69.3, -74.4, -77.3]}
-{"seq": 206, "t": 202.6, "kind": "truth.track_start", "position": "A1", "anchor": "manual"}
+{"seq": 206, "t": 202.6, "kind": "truth.track_start", "position": "A1", "source": "manual"}
 {"seq": 207, "t": 203.0, "kind": "levels", "block_ms": 100, "dbfs": [-79.6, -79.8, -77.7, -77.8, -79.2, -78.7, -78.7, -77.2, -78.3, -36.1]}
 {"seq": 208, "t": 204.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.6, -41.9, -43.3, -46.2, -50.4, -58.5, -79.3, -78.4, -80.3, -79.8]}
 {"seq": 209, "t": 205.0, "kind": "levels", "block_ms": 100, "dbfs": [-79.6, -78.5, -79.7, -79.0, -77.8, -79.0, -78.0, -56.4, -60.9, -58.9]}
@@ -213,10 +213,10 @@
 {"seq": 213, "t": 209.0, "kind": "levels", "block_ms": 100, "dbfs": [-45.5, -59.7, -43.9, -52.6, -74.8, -74.2, -78.4, -78.9, -78.5, -79.5]}
 {"seq": 214, "t": 210.0, "kind": "levels", "block_ms": 100, "dbfs": [-76.4, -61.7, -62.8, -63.2, -62.5, -72.3, -76.1, -78.3, -78.3, -79.2]}
 {"seq": 215, "t": 211.0, "kind": "levels", "block_ms": 100, "dbfs": [-77.5, -78.7, -77.2, -80.4, -74.7, -79.4, -79.7, -79.1, -79.8, -80.4]}
-{"seq": 216, "t": 211.2, "kind": "truth.track_start", "position": "A2", "anchor": "fingerprint"}
+{"seq": 216, "t": 211.2, "kind": "truth.track_start", "position": "A2", "source": "fingerprint"}
 {"seq": 217, "t": 212.0, "kind": "levels", "block_ms": 100, "dbfs": [-78.6, -79.5, -53.4, -75.8, -76.9, -79.9, -64.4, -52.4, -49.1, -54.1]}
 {"seq": 218, "t": 213.0, "kind": "levels", "block_ms": 100, "dbfs": [-61.3, -75.1, -79.8, -81.4, -82.5, -48.8, -49.5, -50.2, -54.7, -48.0]}
-{"seq": 219, "t": 213.699, "kind": "truth.identification", "position": "A2", "matched": false}
+{"seq": 219, "t": 213.699, "kind": "truth.identification", "position": "A2", "recognized": false}
 {"seq": 220, "t": 214.0, "kind": "levels", "block_ms": 100, "dbfs": [-47.2, -54.9, -46.7, -49.0, -51.5, -44.9, -51.6, -52.6, -49.7, -48.5]}
 {"seq": 221, "t": 215.0, "kind": "levels", "block_ms": 100, "dbfs": [-49.1, -57.0, -48.3, -47.2, -55.8, -46.2, -49.7, -50.1, -46.7, -49.2]}
 {"seq": 222, "t": 216.0, "kind": "levels", "block_ms": 100, "dbfs": [-51.1, -47.8, -48.0, -48.6, -51.2, -47.9, -48.0, -51.1, -48.5, -50.6]}
@@ -237,7 +237,7 @@
 {"seq": 237, "t": 231.0, "kind": "levels", "block_ms": 100, "dbfs": [-33.0, -34.6, -33.8, -33.0, -30.6, -34.7, -31.9, -33.9, -33.2, -32.7]}
 {"seq": 238, "t": 232.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.0, -32.3, -32.3, -34.5, -35.8, -34.7, -32.1, -30.5, -34.4, -33.2]}
 {"seq": 239, "t": 233.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.4, -35.9, -33.1, -33.9, -32.7, -31.0, -31.0, -31.8, -33.6, -33.6]}
-{"seq": 240, "t": 233.9, "kind": "truth.identification", "position": "A2", "title": "A Cup of the Sunset", "album": "\u3086\u3063\u305f\u308a\u3068\u7652\u3055\u308c\u308b\u30ab\u30d5\u30a7\u30b8\u30e3\u30baBGM", "duration_ms": 78000, "confidence": 37, "matched": true}
+{"seq": 240, "t": 233.9, "kind": "truth.identification", "position": "A2", "title": "A Cup of the Sunset", "release_title": "\u3086\u3063\u305f\u308a\u3068\u7652\u3055\u308c\u308b\u30ab\u30d5\u30a7\u30b8\u30e3\u30baBGM", "duration_ms": 78000, "confidence": 37, "recognized": true}
 {"seq": 241, "t": 234.0, "kind": "levels", "block_ms": 100, "dbfs": [-29.9, -33.2, -32.8, -35.5, -37.0, -37.6, -37.7, -38.4, -40.4, -39.5]}
 {"seq": 242, "t": 235.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.0, -40.8, -40.7, -41.4, -41.1, -41.9, -41.7, -42.4, -41.6, -40.6]}
 {"seq": 243, "t": 236.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.2, -40.5, -42.5, -42.0, -41.9, -41.4, -40.8, -42.9, -40.6, -38.7]}
@@ -268,7 +268,7 @@
 {"seq": 268, "t": 261.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.2, -32.2, -32.4, -30.9, -35.8, -33.1, -37.2, -36.1, -35.0, -35.4]}
 {"seq": 269, "t": 262.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.4, -33.8, -32.8, -30.0, -31.7, -33.2, -29.9, -31.9, -32.0, -31.7]}
 {"seq": 270, "t": 263.0, "kind": "levels", "block_ms": 100, "dbfs": [-28.7, -29.2, -29.8, -30.0, -30.5, -29.5, -31.1, -33.0, -33.0, -30.1]}
-{"seq": 271, "t": 263.708, "kind": "truth.identification", "position": "A2", "title": "Don't You", "album": "Don't You", "duration_ms": 219000, "confidence": 100, "matched": true}
+{"seq": 271, "t": 263.708, "kind": "truth.identification", "position": "A2", "title": "Don't You", "release_title": "Don't You", "duration_ms": 219000, "confidence": 100, "recognized": true}
 {"seq": 272, "t": 264.0, "kind": "levels", "block_ms": 100, "dbfs": [-29.9, -29.6, -31.4, -27.6, -29.0, -28.5, -28.9, -28.1, -28.9, -30.6]}
 {"seq": 273, "t": 265.0, "kind": "levels", "block_ms": 100, "dbfs": [-33.5, -41.8, -32.2, -36.7, -38.4, -42.2, -32.0, -31.3, -30.5, -27.9]}
 {"seq": 274, "t": 266.0, "kind": "levels", "block_ms": 100, "dbfs": [-27.3, -28.1, -27.7, -26.7, -33.5, -29.5, -28.9, -30.0, -32.3, -28.8]}
@@ -437,7 +437,7 @@
 {"seq": 437, "t": 429.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.8, -40.1, -39.2, -39.3, -39.7, -39.6, -39.8, -39.8, -40.2, -40.6]}
 {"seq": 438, "t": 430.0, "kind": "levels", "block_ms": 100, "dbfs": [-41.1, -42.7, -42.0, -42.3, -43.6, -47.6, -47.3, -50.2, -51.1, -51.7]}
 {"seq": 439, "t": 431.0, "kind": "levels", "block_ms": 100, "dbfs": [-54.1, -58.3, -59.7, -64.9, -65.6, -68.1, -74.6, -79.1, -80.4, -83.1]}
-{"seq": 440, "t": 431.2, "kind": "truth.track_start", "position": "A3", "anchor": "fingerprint"}
+{"seq": 440, "t": 431.2, "kind": "truth.track_start", "position": "A3", "source": "fingerprint"}
 {"seq": 441, "t": 432.0, "kind": "levels", "block_ms": 100, "dbfs": [-82.4, -81.9, -81.5, -82.2, -79.9, -81.9, -39.5, -41.4, -43.2, -45.4]}
 {"seq": 442, "t": 433.0, "kind": "levels", "block_ms": 100, "dbfs": [-41.9, -41.0, -42.8, -44.8, -45.8, -40.3, -42.3, -44.3, -46.7, -40.0]}
 {"seq": 443, "t": 434.0, "kind": "levels", "block_ms": 100, "dbfs": [-41.8, -43.7, -45.9, -40.8, -41.4, -43.1, -45.2, -43.2, -40.7, -42.6]}
@@ -454,7 +454,7 @@
 {"seq": 454, "t": 445.0, "kind": "levels", "block_ms": 100, "dbfs": [-34.4, -35.4, -36.1, -33.2, -36.4, -38.6, -37.6, -38.8, -37.9, -30.8]}
 {"seq": 455, "t": 446.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.6, -37.9, -38.9, -37.5, -40.6, -43.6, -45.9, -41.0, -41.4, -43.0]}
 {"seq": 456, "t": 447.0, "kind": "levels", "block_ms": 100, "dbfs": [-45.0, -43.7, -40.5, -42.5, -44.5, -47.0, -39.9, -41.9, -43.8, -46.1]}
-{"seq": 457, "t": 447.908, "kind": "truth.identification", "position": "A3", "title": "Always On Your Side", "album": "Sheryl Crow - Hits & Rarities", "duration_ms": 251707, "confidence": 31, "matched": true}
+{"seq": 457, "t": 447.908, "kind": "truth.identification", "position": "A3", "title": "Always On Your Side", "release_title": "Sheryl Crow - Hits & Rarities", "duration_ms": 251707, "confidence": 31, "recognized": true}
 {"seq": 458, "t": 448.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.2, -41.6, -43.4, -45.6, -41.9, -41.0, -42.9, -44.9, -45.6, -40.3]}
 {"seq": 459, "t": 449.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.3, -44.3, -45.4, -40.5, -40.1, -37.0, -42.9, -32.0, -30.8, -36.2]}
 {"seq": 460, "t": 450.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.0, -29.9, -33.1, -33.7, -30.3, -30.6, -31.6, -31.3, -30.6, -31.4]}
@@ -475,7 +475,7 @@
 {"seq": 475, "t": 465.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.9, -35.2, -37.8, -33.4, -39.9, -37.7, -36.7, -37.4, -37.9, -38.0]}
 {"seq": 476, "t": 466.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.5, -38.3, -39.6, -41.1, -37.1, -40.7, -34.1, -34.0, -30.7, -30.6]}
 {"seq": 477, "t": 467.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.6, -39.1, -32.8, -30.7, -36.5, -30.7, -33.9, -33.9, -37.3, -31.9]}
-{"seq": 478, "t": 467.709, "kind": "truth.identification", "position": "A3", "title": "Tu Eres Santo", "album": "Cuan Gran Amor", "duration_ms": 555933, "confidence": 31, "matched": true}
+{"seq": 478, "t": 467.709, "kind": "truth.identification", "position": "A3", "title": "Tu Eres Santo", "release_title": "Cuan Gran Amor", "duration_ms": 555933, "confidence": 31, "recognized": true}
 {"seq": 479, "t": 468.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.1, -30.5, -31.2, -31.8, -33.3, -36.3, -34.9, -33.2, -38.1, -38.2]}
 {"seq": 480, "t": 469.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.6, -36.7, -35.6, -37.5, -38.6, -43.0, -40.7, -41.6, -42.0, -42.1]}
 {"seq": 481, "t": 470.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.1, -42.1, -42.0, -42.1, -42.1, -42.1, -42.1, -42.1, -42.2, -42.2]}
@@ -503,7 +503,7 @@
 {"seq": 503, "t": 492.0, "kind": "levels", "block_ms": 100, "dbfs": [-29.6, -25.9, -30.3, -30.8, -29.8, -28.7, -29.6, -27.2, -27.4, -27.8]}
 {"seq": 504, "t": 493.0, "kind": "levels", "block_ms": 100, "dbfs": [-30.2, -28.2, -27.2, -27.5, -27.5, -27.8, -27.8, -31.8, -28.3, -30.3]}
 {"seq": 505, "t": 494.0, "kind": "levels", "block_ms": 100, "dbfs": [-27.9, -27.9, -29.2, -29.9, -28.7, -27.6, -26.8, -29.8, -29.4, -28.5]}
-{"seq": 506, "t": 494.01, "kind": "truth.identification", "position": "A3", "title": "The Faster the Treadmill (EP Version)", "album": "The Faster the Treadmill (EP Version)", "duration_ms": 223000, "confidence": 94, "matched": true}
+{"seq": 506, "t": 494.01, "kind": "truth.identification", "position": "A3", "title": "The Faster the Treadmill (EP Version)", "release_title": "The Faster the Treadmill (EP Version)", "duration_ms": 223000, "confidence": 94, "recognized": true}
 {"seq": 507, "t": 495.0, "kind": "levels", "block_ms": 100, "dbfs": [-30.5, -30.8, -30.9, -29.4, -30.1, -29.7, -30.9, -30.9, -29.2, -30.4]}
 {"seq": 508, "t": 496.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.2, -31.1, -29.4, -28.0, -29.5, -29.9, -28.5, -29.4, -29.0, -28.1]}
 {"seq": 509, "t": 497.0, "kind": "levels", "block_ms": 100, "dbfs": [-28.3, -29.0, -29.0, -30.2, -27.7, -27.9, -31.3, -32.0, -30.4, -30.3]}
@@ -662,7 +662,7 @@
 {"seq": 662, "t": 650.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.2, -38.5, -36.8, -37.0, -36.9, -37.6, -37.9, -39.8, -38.1, -40.1]}
 {"seq": 663, "t": 651.0, "kind": "levels", "block_ms": 100, "dbfs": [-41.3, -44.1, -39.5, -41.0, -43.1, -45.3, -38.1, -41.2, -43.0, -44.9]}
 {"seq": 664, "t": 652.0, "kind": "levels", "block_ms": 100, "dbfs": [-43.1, -40.5, -42.4, -44.3, -46.8, -40.2, -41.9, -43.7, -46.0, -39.3]}
-{"seq": 665, "t": 652.9, "kind": "truth.track_start", "position": "A4", "anchor": "fingerprint"}
+{"seq": 665, "t": 652.9, "kind": "truth.track_start", "position": "A4", "source": "fingerprint"}
 {"seq": 666, "t": 653.0, "kind": "levels", "block_ms": 100, "dbfs": [-41.4, -43.1, -45.0, -37.9, -40.7, -42.7, -44.6, -46.1, -40.3, -42.2]}
 {"seq": 667, "t": 654.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.1, -46.4, -40.4, -41.7, -42.9, -45.6, -38.6, -41.0, -42.8, -44.7]}
 {"seq": 668, "t": 655.0, "kind": "levels", "block_ms": 100, "dbfs": [-47.6, -56.5, -66.2, -75.6, -80.6, -81.9, -82.2, -82.9, -31.6, -41.6]}
@@ -681,7 +681,7 @@
 {"seq": 681, "t": 668.0, "kind": "levels", "block_ms": 100, "dbfs": [-41.3, -40.5, -41.3, -40.6, -41.7, -40.1, -41.8, -41.5, -41.2, -42.1]}
 {"seq": 682, "t": 669.0, "kind": "levels", "block_ms": 100, "dbfs": [-34.4, -40.8, -34.1, -38.4, -40.4, -40.9, -41.3, -33.1, -39.7, -40.9]}
 {"seq": 683, "t": 670.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.6, -40.4, -40.2, -39.9, -32.2, -38.7, -41.4, -34.7, -40.2, -32.7]}
-{"seq": 684, "t": 670.91, "kind": "truth.identification", "position": "A4", "album": "Money", "duration_ms": 201000, "confidence": 100, "matched": true}
+{"seq": 684, "t": 670.91, "kind": "truth.identification", "position": "A4", "release_title": "Money", "duration_ms": 201000, "confidence": 100, "recognized": true}
 {"seq": 685, "t": 671.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.7, -35.4, -35.7, -36.8, -34.9, -36.5, -31.2, -35.1, -36.6, -35.2]}
 {"seq": 686, "t": 672.0, "kind": "levels", "block_ms": 100, "dbfs": [-33.7, -33.9, -33.6, -35.5, -34.1, -36.4, -32.4, -35.7, -30.9, -34.9]}
 {"seq": 687, "t": 673.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.2, -35.0, -36.4, -32.9, -36.2, -34.1, -34.9, -36.4, -35.6, -32.2]}
@@ -868,7 +868,7 @@
 {"seq": 868, "t": 854.0, "kind": "levels", "block_ms": 100, "dbfs": [-53.1, -56.5, -54.5, -54.3, -54.2, -54.0, -56.8, -56.5, -56.2, -54.0]}
 {"seq": 869, "t": 855.0, "kind": "levels", "block_ms": 100, "dbfs": [-56.8, -53.2, -56.7, -55.0, -54.3, -54.1, -53.7, -56.9, -56.3, -56.4]}
 {"seq": 870, "t": 856.0, "kind": "levels", "block_ms": 100, "dbfs": [-53.8, -56.4, -53.0, -56.3, -55.2, -53.7, -54.0, -53.4, -57.1, -55.9]}
-{"seq": 871, "t": 856.7, "kind": "truth.track_start", "position": "A5", "anchor": "fingerprint"}
+{"seq": 871, "t": 856.7, "kind": "truth.track_start", "position": "A5", "source": "fingerprint"}
 {"seq": 872, "t": 857.0, "kind": "levels", "block_ms": 100, "dbfs": [-61.2, -64.1, -80.3, -55.0, -79.4, -67.4, -57.9, -51.3, -51.8, -55.9]}
 {"seq": 873, "t": 858.0, "kind": "levels", "block_ms": 100, "dbfs": [-53.9, -58.6, -65.3, -57.8, -53.2, -54.3, -57.2, -53.4, -60.1, -66.0]}
 {"seq": 874, "t": 859.0, "kind": "levels", "block_ms": 100, "dbfs": [-55.1, -52.6, -50.6, -56.2, -53.5, -58.4, -64.4, -53.9, -50.7, -52.2]}
@@ -880,7 +880,7 @@
 {"seq": 880, "t": 865.0, "kind": "levels", "block_ms": 100, "dbfs": [-55.2, -58.7, -72.7, -50.2, -52.3, -53.7, -56.0, -55.8, -57.7, -70.7]}
 {"seq": 881, "t": 866.0, "kind": "levels", "block_ms": 100, "dbfs": [-47.5, -50.7, -50.1, -52.9, -57.0, -53.4, -50.2, -49.2, -53.8, -54.5]}
 {"seq": 882, "t": 867.0, "kind": "levels", "block_ms": 100, "dbfs": [-55.8, -54.7, -52.8, -49.4, -46.3, -46.7, -44.2, -40.2, -34.8, -33.7]}
-{"seq": 883, "t": 867.41, "kind": "truth.identification", "position": "A5", "title": "Heads Up, Hearts Down (EP Version)", "album": "Heads Up, Hearts Down (EP Version)", "duration_ms": 197000, "confidence": 100, "matched": true}
+{"seq": 883, "t": 867.41, "kind": "truth.identification", "position": "A5", "title": "Heads Up, Hearts Down (EP Version)", "release_title": "Heads Up, Hearts Down (EP Version)", "duration_ms": 197000, "confidence": 100, "recognized": true}
 {"seq": 884, "t": 868.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.9, -30.5, -31.0, -30.4, -30.4, -30.4, -31.4, -32.4, -30.9, -32.2]}
 {"seq": 885, "t": 869.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.6, -30.7, -30.9, -31.0, -32.6, -32.7, -33.2, -31.9, -31.0, -30.8]}
 {"seq": 886, "t": 870.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.5, -31.2, -32.4, -31.9, -32.3, -30.1, -30.7, -32.0, -32.7, -32.1]}
@@ -1071,7 +1071,7 @@
 {"seq": 1071, "t": 1055.0, "kind": "levels", "block_ms": 100, "dbfs": [-48.2, -49.3, -45.3, -47.5, -42.4, -44.8, -47.6, -49.4, -45.8, -47.5]}
 {"seq": 1072, "t": 1056.0, "kind": "levels", "block_ms": 100, "dbfs": [-46.9, -55.1, -47.5, -47.7, -45.0, -58.5, -47.3, -47.8, -46.4, -45.8]}
 {"seq": 1073, "t": 1057.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.7, -44.6, -48.6, -47.8, -46.5, -44.9, -46.9, -46.0, -51.0, -47.5]}
-{"seq": 1074, "t": 1057.2, "kind": "truth.track_start", "position": "A6", "anchor": "manual"}
+{"seq": 1074, "t": 1057.2, "kind": "truth.track_start", "position": "A6", "source": "manual"}
 {"seq": 1075, "t": 1058.0, "kind": "levels", "block_ms": 100, "dbfs": [-50.6, -46.2, -56.0, -47.4, -53.3, -45.7, -47.6, -43.7, -50.9, -47.7]}
 {"seq": 1076, "t": 1059.0, "kind": "levels", "block_ms": 100, "dbfs": [-53.9, -45.3, -45.8, -47.8, -72.5, -47.8, -49.5, -45.0, -59.0, -42.4]}
 {"seq": 1077, "t": 1060.0, "kind": "levels", "block_ms": 100, "dbfs": [-48.8, -29.9, -36.6, -42.1, -47.8, -34.3, -35.5, -34.7, -35.9, -30.9]}
@@ -1289,7 +1289,7 @@
 {"seq": 1289, "t": 1272.0, "kind": "levels", "block_ms": 100, "dbfs": [-78.4, -80.8, -81.4, -80.9, -81.9, -82.0, -81.3, -80.4, -81.6, -81.0]}
 {"seq": 1290, "t": 1273.0, "kind": "levels", "block_ms": 100, "dbfs": [-79.2, -83.3, -81.4, -82.2, -84.4, -82.9, -83.9, -83.3, -83.2, -83.0]}
 {"seq": 1291, "t": 1274.0, "kind": "levels", "block_ms": 100, "dbfs": [-84.5, -84.4, -84.1, -85.4, -84.2, -84.1, -84.0, -50.5, -49.3, -43.5]}
-{"seq": 1292, "t": 1274.5, "kind": "truth.track_start", "position": "A7", "anchor": "fingerprint"}
+{"seq": 1292, "t": 1274.5, "kind": "truth.track_start", "position": "A7", "source": "fingerprint"}
 {"seq": 1293, "t": 1275.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.1, -44.5, -46.5, -45.9, -38.6, -40.5, -46.5, -48.4, -49.3, -45.8]}
 {"seq": 1294, "t": 1276.0, "kind": "levels", "block_ms": 100, "dbfs": [-47.0, -42.6, -43.3, -44.7, -42.9, -44.8, -43.9, -44.3, -47.8, -47.6]}
 {"seq": 1295, "t": 1277.0, "kind": "levels", "block_ms": 100, "dbfs": [-48.9, -46.2, -47.1, -40.1, -41.3, -44.8, -44.4, -44.0, -43.9, -46.6]}
@@ -1304,7 +1304,7 @@
 {"seq": 1304, "t": 1286.0, "kind": "levels", "block_ms": 100, "dbfs": [-47.9, -46.8, -42.4, -44.0, -44.6, -45.9, -46.3, -45.9, -47.1, -43.7]}
 {"seq": 1305, "t": 1287.0, "kind": "levels", "block_ms": 100, "dbfs": [-49.0, -46.9, -46.7, -47.8, -43.0, -44.6, -46.1, -44.4, -44.2, -45.0]}
 {"seq": 1306, "t": 1288.0, "kind": "levels", "block_ms": 100, "dbfs": [-45.6, -44.3, -42.5, -46.1, -46.4, -47.0, -49.4, -39.1, -39.1, -42.0]}
-{"seq": 1307, "t": 1288.71, "kind": "truth.identification", "position": "A7", "title": "Sweet Dreams (Are Made of This)", "album": "Greatest Hits", "duration_ms": 290000, "confidence": 40, "matched": true}
+{"seq": 1307, "t": 1288.71, "kind": "truth.identification", "position": "A7", "title": "Sweet Dreams (Are Made of This)", "release_title": "Greatest Hits", "duration_ms": 290000, "confidence": 40, "recognized": true}
 {"seq": 1308, "t": 1289.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.3, -44.1, -46.7, -37.8, -39.1, -43.2, -45.2, -46.2, -43.9, -45.7]}
 {"seq": 1309, "t": 1290.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.2, -39.0, -37.1, -35.9, -37.1, -39.3, -40.6, -35.7, -37.8, -39.7]}
 {"seq": 1310, "t": 1291.0, "kind": "levels", "block_ms": 100, "dbfs": [-41.7, -42.4, -40.7, -43.1, -42.1, -41.5, -40.1, -39.9, -41.9, -42.2]}
@@ -1325,7 +1325,7 @@
 {"seq": 1325, "t": 1306.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.1, -34.7, -37.0, -37.9, -37.6, -37.0, -37.4, -37.6, -39.4, -39.1]}
 {"seq": 1326, "t": 1307.0, "kind": "levels", "block_ms": 100, "dbfs": [-39.0, -42.4, -42.8, -41.7, -43.5, -47.1, -48.8, -47.7, -49.9, -31.9]}
 {"seq": 1327, "t": 1308.0, "kind": "levels", "block_ms": 100, "dbfs": [-27.0, -31.7, -29.7, -34.3, -38.8, -29.6, -30.4, -40.8, -40.8, -37.0]}
-{"seq": 1328, "t": 1308.81, "kind": "truth.identification", "position": "A7", "title": "With You (EP Version)", "album": "With You (EP Version)", "duration_ms": 230000, "confidence": 67, "matched": true}
+{"seq": 1328, "t": 1308.81, "kind": "truth.identification", "position": "A7", "title": "With You (EP Version)", "release_title": "With You (EP Version)", "duration_ms": 230000, "confidence": 67, "recognized": true}
 {"seq": 1329, "t": 1309.0, "kind": "levels", "block_ms": 100, "dbfs": [-30.2, -35.5, -34.8, -33.0, -34.6, -35.3, -36.0, -37.2, -40.1, -37.6]}
 {"seq": 1330, "t": 1310.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.6, -39.6, -40.8, -41.0, -40.6, -41.3, -43.4, -43.8, -42.7, -42.8]}
 {"seq": 1331, "t": 1311.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.3, -46.4, -49.4, -45.5, -48.5, -47.1, -49.8, -46.7, -30.8, -33.5]}
@@ -1643,7 +1643,7 @@
 {"seq": 1643, "t": 1623.0, "kind": "levels", "block_ms": 100, "dbfs": [-73.9, -87.3, -88.0, -92.7, -80.8, -92.4, -93.8, -95.2, -97.3, -56.8]}
 {"seq": 1644, "t": 1624.0, "kind": "levels", "block_ms": 100, "dbfs": [-64.2, -73.6, -74.7, -78.4, -75.9, -78.9, -78.8, -82.8, -82.4, -72.9]}
 {"seq": 1645, "t": 1625.0, "kind": "levels", "block_ms": 100, "dbfs": [-81.8, -81.5, -75.3, -69.6, -69.7, -70.7, -69.4, -71.3, -81.4, -81.5]}
-{"seq": 1646, "t": 1625.2, "kind": "truth.track_start", "position": "B1", "anchor": "fingerprint"}
+{"seq": 1646, "t": 1625.2, "kind": "truth.track_start", "position": "B1", "source": "fingerprint"}
 {"seq": 1647, "t": 1626.0, "kind": "levels", "block_ms": 100, "dbfs": [-81.7, -82.0, -67.9, -81.8, -69.6, -58.3, -50.7, -45.0, -49.2, -43.4]}
 {"seq": 1648, "t": 1627.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.9, -46.2, -43.2, -41.5, -42.2, -41.4, -41.5, -42.4, -44.8, -42.9]}
 {"seq": 1649, "t": 1628.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.2, -42.4, -42.3, -40.2, -41.1, -39.6, -36.8, -42.6, -43.8, -44.7]}
@@ -1659,7 +1659,7 @@
 {"seq": 1659, "t": 1638.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.6, -41.5, -43.6, -39.0, -40.8, -36.5, -42.5, -43.4, -42.8, -41.4]}
 {"seq": 1660, "t": 1639.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.7, -42.4, -38.1, -41.1, -35.9, -41.8, -43.9, -44.2, -41.7, -42.3]}
 {"seq": 1661, "t": 1640.0, "kind": "levels", "block_ms": 100, "dbfs": [-41.9, -42.3, -42.7, -36.9, -40.5, -41.8, -41.8, -34.1, -34.4, -36.8]}
-{"seq": 1662, "t": 1640.515, "kind": "truth.identification", "position": "B1", "title": "Cigarette", "album": "Cigarette", "duration_ms": 199000, "confidence": 34, "matched": true}
+{"seq": 1662, "t": 1640.515, "kind": "truth.identification", "position": "B1", "title": "Cigarette", "release_title": "Cigarette", "duration_ms": 199000, "confidence": 34, "recognized": true}
 {"seq": 1663, "t": 1641.0, "kind": "levels", "block_ms": 100, "dbfs": [-33.7, -36.4, -33.8, -36.6, -35.9, -37.9, -35.8, -38.6, -43.1, -41.6]}
 {"seq": 1664, "t": 1642.0, "kind": "levels", "block_ms": 100, "dbfs": [-43.7, -36.3, -41.7, -41.9, -42.5, -32.5, -36.3, -37.0, -36.2, -38.8]}
 {"seq": 1665, "t": 1643.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.8, -38.7, -36.0, -39.6, -34.6, -38.1, -40.2, -42.1, -44.5, -36.3]}
@@ -1680,7 +1680,7 @@
 {"seq": 1680, "t": 1658.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.5, -30.3, -30.5, -32.0, -33.9, -31.5, -32.7, -35.1, -31.8, -36.9]}
 {"seq": 1681, "t": 1659.0, "kind": "levels", "block_ms": 100, "dbfs": [-33.1, -36.7, -32.0, -37.9, -29.3, -32.0, -29.6, -33.3, -40.6, -29.1]}
 {"seq": 1682, "t": 1660.0, "kind": "levels", "block_ms": 100, "dbfs": [-30.3, -34.4, -40.9, -34.2, -37.4, -36.2, -36.2, -30.1, -35.4, -34.3]}
-{"seq": 1683, "t": 1660.515, "kind": "truth.identification", "position": "B1", "title": "Welcome to the Breakdown", "album": "Welcome To The Breakdown", "duration_ms": 181000, "confidence": 100, "matched": true}
+{"seq": 1683, "t": 1660.515, "kind": "truth.identification", "position": "B1", "title": "Welcome to the Breakdown", "release_title": "Welcome To The Breakdown", "duration_ms": 181000, "confidence": 100, "recognized": true}
 {"seq": 1684, "t": 1661.0, "kind": "levels", "block_ms": 100, "dbfs": [-30.7, -37.9, -34.1, -36.5, -40.6, -42.1, -35.0, -33.9, -40.3, -38.3]}
 {"seq": 1685, "t": 1662.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.7, -32.7, -36.9, -33.2, -35.5, -32.9, -34.6, -35.2, -37.1, -37.9]}
 {"seq": 1686, "t": 1663.0, "kind": "levels", "block_ms": 100, "dbfs": [-29.2, -31.7, -29.8, -37.0, -32.0, -30.9, -29.5, -29.1, -30.9, -30.8]}
@@ -1828,7 +1828,7 @@
 {"seq": 1828, "t": 1805.0, "kind": "levels", "block_ms": 100, "dbfs": [-62.1, -64.3, -63.9, -64.4, -64.1, -64.8, -65.4, -66.2, -67.1, -67.8]}
 {"seq": 1829, "t": 1806.0, "kind": "levels", "block_ms": 100, "dbfs": [-69.6, -68.9, -70.6, -71.4, -70.6, -72.7, -72.4, -72.8, -72.6, -72.7]}
 {"seq": 1830, "t": 1807.0, "kind": "levels", "block_ms": 100, "dbfs": [-73.6, -74.1, -74.4, -74.7, -74.8, -75.8, -76.6, -76.8, -75.8, -76.2]}
-{"seq": 1831, "t": 1807.2, "kind": "truth.track_start", "position": "B2", "anchor": "fingerprint"}
+{"seq": 1831, "t": 1807.2, "kind": "truth.track_start", "position": "B2", "source": "fingerprint"}
 {"seq": 1832, "t": 1808.0, "kind": "levels", "block_ms": 100, "dbfs": [-47.2, -37.6, -39.0, -39.2, -39.3, -39.3, -38.6, -38.8, -39.2, -39.1]}
 {"seq": 1833, "t": 1809.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.5, -38.6, -39.3, -37.9, -37.9, -38.1, -39.3, -39.4, -39.5, -39.6]}
 {"seq": 1834, "t": 1810.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.2, -40.1, -39.5, -39.4, -39.1, -40.6, -39.3, -39.9, -39.7, -39.9]}
@@ -1843,7 +1843,7 @@
 {"seq": 1843, "t": 1819.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.2, -31.2, -36.3, -26.7, -29.4, -26.9, -30.6, -30.6, -34.1, -33.3]}
 {"seq": 1844, "t": 1820.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.3, -28.5, -31.7, -33.1, -28.7, -29.3, -29.9, -30.9, -32.3, -34.5]}
 {"seq": 1845, "t": 1821.0, "kind": "levels", "block_ms": 100, "dbfs": [-28.6, -29.1, -33.8, -35.2, -31.5, -31.0, -34.3, -35.1, -28.9, -29.7]}
-{"seq": 1846, "t": 1821.915, "kind": "truth.identification", "position": "B2", "album": "Welcome To The Breakdown", "duration_ms": 146000, "confidence": 100, "matched": true}
+{"seq": 1846, "t": 1821.915, "kind": "truth.identification", "position": "B2", "release_title": "Welcome To The Breakdown", "duration_ms": 146000, "confidence": 100, "recognized": true}
 {"seq": 1847, "t": 1822.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.1, -34.7, -29.7, -33.3, -31.2, -37.1, -26.9, -28.0, -30.0, -30.3]}
 {"seq": 1848, "t": 1823.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.2, -34.8, -35.1, -30.9, -28.0, -32.7, -34.5, -29.3, -30.3, -28.9]}
 {"seq": 1849, "t": 1824.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.5, -33.9, -33.1, -28.5, -31.1, -30.6, -32.4, -35.0, -41.5, -37.2]}
@@ -1976,7 +1976,7 @@
 {"seq": 1976, "t": 1951.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.8, -37.4, -43.6, -53.7, -63.2, -71.9, -75.1, -77.7, -76.3, -77.3]}
 {"seq": 1977, "t": 1952.0, "kind": "levels", "block_ms": 100, "dbfs": [-77.8, -75.9, -77.6, -78.2, -78.3, -79.1, -79.1, -78.9, -78.9, -81.0]}
 {"seq": 1978, "t": 1953.0, "kind": "levels", "block_ms": 100, "dbfs": [-82.2, -81.9, -82.0, -83.6, -81.9, -81.2, -81.6, -81.7, -81.1, -78.5]}
-{"seq": 1979, "t": 1953.5, "kind": "truth.track_start", "position": "B3", "anchor": "fingerprint"}
+{"seq": 1979, "t": 1953.5, "kind": "truth.track_start", "position": "B3", "source": "fingerprint"}
 {"seq": 1980, "t": 1954.0, "kind": "levels", "block_ms": 100, "dbfs": [-79.5, -80.6, -80.4, -32.5, -30.4, -31.4, -30.6, -31.8, -29.9, -30.7]}
 {"seq": 1981, "t": 1955.0, "kind": "levels", "block_ms": 100, "dbfs": [-30.7, -31.5, -32.3, -29.9, -29.2, -31.0, -29.7, -29.0, -30.3, -32.5]}
 {"seq": 1982, "t": 1956.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.6, -30.6, -30.8, -28.7, -31.2, -29.6, -30.3, -30.5, -29.4, -33.5]}
@@ -1992,7 +1992,7 @@
 {"seq": 1992, "t": 1966.0, "kind": "levels", "block_ms": 100, "dbfs": [-30.6, -30.1, -29.5, -29.2, -27.8, -30.3, -30.6, -31.3, -31.9, -31.3]}
 {"seq": 1993, "t": 1967.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.0, -30.2, -31.8, -29.9, -28.5, -28.6, -30.9, -31.2, -29.9, -33.9]}
 {"seq": 1994, "t": 1968.0, "kind": "levels", "block_ms": 100, "dbfs": [-28.4, -28.4, -29.3, -30.5, -31.7, -30.0, -31.5, -30.2, -29.1, -31.7]}
-{"seq": 1995, "t": 1968.015, "kind": "truth.identification", "position": "B3", "title": "The Power of Love", "album": "The Power of Love", "duration_ms": 239000, "confidence": 100, "matched": true}
+{"seq": 1995, "t": 1968.015, "kind": "truth.identification", "position": "B3", "title": "The Power of Love", "release_title": "The Power of Love", "duration_ms": 239000, "confidence": 100, "recognized": true}
 {"seq": 1996, "t": 1969.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.9, -49.2, -53.1, -56.8, -57.4, -52.4, -54.0, -53.7, -54.3, -55.8]}
 {"seq": 1997, "t": 1970.0, "kind": "levels", "block_ms": 100, "dbfs": [-54.4, -56.0, -52.5, -53.1, -54.4, -54.0, -53.1, -48.9, -48.2, -47.5]}
 {"seq": 1998, "t": 1971.0, "kind": "levels", "block_ms": 100, "dbfs": [-45.8, -46.0, -43.5, -42.1, -37.8, -41.6, -42.1, -39.0, -44.5, -39.0]}
@@ -2215,7 +2215,7 @@
 {"seq": 2215, "t": 2188.0, "kind": "levels", "block_ms": 100, "dbfs": [-28.8, -28.9, -29.9, -29.6, -28.9, -27.4, -29.4, -28.4, -28.1, -26.6]}
 {"seq": 2216, "t": 2189.0, "kind": "levels", "block_ms": 100, "dbfs": [-26.1, -28.1, -29.7, -30.9, -31.6, -33.1, -32.0, -32.9, -35.2, -40.1]}
 {"seq": 2217, "t": 2190.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.2, -59.7, -59.6, -68.3, -70.4, -73.9, -77.6, -79.1, -79.0, -78.9]}
-{"seq": 2218, "t": 2190.9, "kind": "truth.track_start", "position": "B4", "anchor": "fingerprint"}
+{"seq": 2218, "t": 2190.9, "kind": "truth.track_start", "position": "B4", "source": "fingerprint"}
 {"seq": 2219, "t": 2191.0, "kind": "levels", "block_ms": 100, "dbfs": [-79.7, -81.1, -83.0, -83.7, -81.7, -83.1, -82.6, -84.5, -83.1, -83.5]}
 {"seq": 2220, "t": 2192.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.1, -83.0, -82.9, -83.2, -82.5, -84.2, -82.5, -81.2, -81.3, -82.7]}
 {"seq": 2221, "t": 2193.0, "kind": "levels", "block_ms": 100, "dbfs": [-82.3, -84.1, -56.0, -50.5, -81.4, -80.2, -57.4, -60.8, -44.0, -82.8]}
@@ -2238,7 +2238,7 @@
 {"seq": 2238, "t": 2210.0, "kind": "levels", "block_ms": 100, "dbfs": [-55.4, -47.7, -47.9, -39.6, -48.5, -37.7, -56.3, -39.6, -54.4, -47.7]}
 {"seq": 2239, "t": 2211.0, "kind": "levels", "block_ms": 100, "dbfs": [-46.1, -42.3, -44.8, -38.8, -36.6, -35.4, -38.1, -45.1, -39.4, -45.2]}
 {"seq": 2240, "t": 2212.0, "kind": "levels", "block_ms": 100, "dbfs": [-33.9, -36.4, -40.2, -49.5, -38.5, -39.0, -38.7, -41.1, -42.6, -39.2]}
-{"seq": 2241, "t": 2212.415, "kind": "truth.identification", "position": "B4", "album": "Welcome To The Breakdown", "duration_ms": 57000, "confidence": 100, "matched": true}
+{"seq": 2241, "t": 2212.415, "kind": "truth.identification", "position": "B4", "release_title": "Welcome To The Breakdown", "duration_ms": 57000, "confidence": 100, "recognized": true}
 {"seq": 2242, "t": 2213.0, "kind": "levels", "block_ms": 100, "dbfs": [-34.6, -42.1, -48.3, -39.9, -49.2, -33.7, -35.9, -39.6, -49.8, -47.9]}
 {"seq": 2243, "t": 2214.0, "kind": "levels", "block_ms": 100, "dbfs": [-46.9, -43.5, -46.9, -41.8, -43.2, -44.1, -44.5, -46.7, -40.2, -51.1]}
 {"seq": 2244, "t": 2215.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.3, -48.9, -40.4, -49.4, -41.0, -42.3, -42.1, -44.0, -46.7, -43.4]}
@@ -2276,7 +2276,7 @@
 {"seq": 2276, "t": 2247.0, "kind": "levels", "block_ms": 100, "dbfs": [-80.9, -81.8, -45.3, -42.7, -41.2, -41.6, -40.9, -39.8, -38.5, -38.2]}
 {"seq": 2277, "t": 2248.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.3, -39.7, -39.6, -40.7, -41.0, -40.9, -41.4, -40.5, -39.6, -39.1]}
 {"seq": 2278, "t": 2249.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.7, -38.6, -38.1, -38.9, -38.7, -38.7, -34.3, -34.8, -34.9, -35.3]}
-{"seq": 2279, "t": 2249.6, "kind": "truth.track_start", "position": "B5", "anchor": "fingerprint"}
+{"seq": 2279, "t": 2249.6, "kind": "truth.track_start", "position": "B5", "source": "fingerprint"}
 {"seq": 2280, "t": 2250.0, "kind": "levels", "block_ms": 100, "dbfs": [-34.9, -35.5, -40.8, -32.9, -39.3, -34.4, -37.3, -30.9, -34.7, -36.4]}
 {"seq": 2281, "t": 2251.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.3, -37.9, -29.6, -35.4, -31.6, -40.3, -32.9, -41.8, -40.5, -42.5]}
 {"seq": 2282, "t": 2252.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.8, -34.8, -29.5, -31.5, -37.0, -35.9, -38.0, -37.4, -42.5, -34.2]}
@@ -2288,7 +2288,7 @@
 {"seq": 2288, "t": 2258.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.3, -36.5, -26.6, -26.5, -31.1, -32.5, -32.8, -33.2, -33.1, -30.3]}
 {"seq": 2289, "t": 2259.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.5, -34.9, -37.4, -32.0, -33.5, -30.9, -31.8, -30.5, -34.6, -30.3]}
 {"seq": 2290, "t": 2260.0, "kind": "levels", "block_ms": 100, "dbfs": [-33.3, -30.9, -32.2, -28.6, -32.7, -32.4, -29.7, -31.5, -31.0, -33.2]}
-{"seq": 2291, "t": 2260.715, "kind": "truth.identification", "position": "B5", "album": "Welcome To The Breakdown", "duration_ms": 213000, "confidence": 100, "matched": true}
+{"seq": 2291, "t": 2260.715, "kind": "truth.identification", "position": "B5", "release_title": "Welcome To The Breakdown", "duration_ms": 213000, "confidence": 100, "recognized": true}
 {"seq": 2292, "t": 2261.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.1, -38.2, -26.7, -27.4, -28.5, -29.5, -29.8, -31.5, -33.5, -32.3]}
 {"seq": 2293, "t": 2262.0, "kind": "levels", "block_ms": 100, "dbfs": [-29.1, -33.1, -30.7, -28.8, -31.8, -28.9, -30.7, -32.3, -31.3, -30.2]}
 {"seq": 2294, "t": 2263.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.2, -32.6, -33.1, -28.1, -32.3, -31.3, -33.0, -31.7, -31.6, -33.9]}
@@ -2490,7 +2490,7 @@
 {"seq": 2490, "t": 2459.0, "kind": "levels", "block_ms": 100, "dbfs": [-43.2, -47.5, -50.3, -52.4, -52.4, -54.5, -55.4, -56.7, -58.0, -60.6]}
 {"seq": 2491, "t": 2460.0, "kind": "levels", "block_ms": 100, "dbfs": [-62.6, -62.7, -64.2, -63.9, -66.2, -67.3, -66.6, -67.2, -69.3, -69.8]}
 {"seq": 2492, "t": 2461.0, "kind": "levels", "block_ms": 100, "dbfs": [-71.0, -72.9, -71.9, -73.1, -74.1, -73.2, -75.3, -75.3, -77.2, -77.6]}
-{"seq": 2493, "t": 2461.4, "kind": "truth.track_start", "position": "B6", "anchor": "fingerprint"}
+{"seq": 2493, "t": 2461.4, "kind": "truth.track_start", "position": "B6", "source": "fingerprint"}
 {"seq": 2494, "t": 2462.0, "kind": "levels", "block_ms": 100, "dbfs": [-78.2, -79.1, -80.1, -81.9, -81.8, -82.2, -80.9, -82.4, -84.5, -83.9]}
 {"seq": 2495, "t": 2463.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.1, -83.4, -83.1, -83.1, -82.5, -82.5, -82.4, -83.0, -82.6, -82.4]}
 {"seq": 2496, "t": 2464.0, "kind": "levels", "block_ms": 100, "dbfs": [-82.0, -83.2, -81.1, -82.4, -82.7, -79.1, -80.6, -79.7, -80.9, -81.3]}
@@ -2517,7 +2517,7 @@
 {"seq": 2517, "t": 2485.0, "kind": "levels", "block_ms": 100, "dbfs": [-34.3, -31.8, -31.7, -35.0, -37.5, -36.5, -36.5, -37.9, -34.4, -34.2]}
 {"seq": 2518, "t": 2486.0, "kind": "levels", "block_ms": 100, "dbfs": [-34.3, -33.8, -37.2, -37.7, -37.7, -36.9, -37.8, -38.7, -38.7, -37.8]}
 {"seq": 2519, "t": 2487.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.0, -37.9, -37.1, -40.6, -37.5, -39.0, -40.0, -41.2, -39.0, -39.9]}
-{"seq": 2520, "t": 2487.915, "kind": "truth.identification", "position": "B6", "album": "Welcome To The Breakdown", "duration_ms": 246000, "confidence": 100, "matched": true}
+{"seq": 2520, "t": 2487.915, "kind": "truth.identification", "position": "B6", "release_title": "Welcome To The Breakdown", "duration_ms": 246000, "confidence": 100, "recognized": true}
 {"seq": 2521, "t": 2488.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.7, -37.6, -39.7, -36.9, -38.1, -39.1, -38.4, -37.4, -35.7, -37.5]}
 {"seq": 2522, "t": 2489.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.9, -37.8, -37.7, -38.4, -41.8, -41.3, -36.0, -34.7, -34.0, -33.2]}
 {"seq": 2523, "t": 2490.0, "kind": "levels", "block_ms": 100, "dbfs": [-35.3, -36.2, -35.1, -33.6, -33.8, -36.4, -37.7, -38.6, -40.0, -34.7]}
@@ -2734,7 +2734,7 @@
 {"seq": 2734, "t": 2701.0, "kind": "levels", "block_ms": 100, "dbfs": [-82.0, -84.0, -80.7, -82.4, -82.6, -81.0, -83.3, -83.3, -82.2, -82.9]}
 {"seq": 2735, "t": 2702.0, "kind": "levels", "block_ms": 100, "dbfs": [-81.3, -83.5, -83.4, -83.4, -84.1, -83.1, -82.4, -81.8, -83.3, -81.0]}
 {"seq": 2736, "t": 2703.0, "kind": "levels", "block_ms": 100, "dbfs": [-82.2, -83.2, -82.2, -82.3, -81.0, -82.5, -82.4, -80.1, -82.0, -82.1]}
-{"seq": 2737, "t": 2704.0, "kind": "truth.track_start", "position": "B7", "anchor": "fingerprint"}
+{"seq": 2737, "t": 2704.0, "kind": "truth.track_start", "position": "B7", "source": "fingerprint"}
 {"seq": 2738, "t": 2704.0, "kind": "levels", "block_ms": 100, "dbfs": [-52.9, -45.8, -42.5, -40.9, -40.2, -39.5, -39.8, -40.2, -40.3, -40.3]}
 {"seq": 2739, "t": 2705.0, "kind": "levels", "block_ms": 100, "dbfs": [-38.8, -39.7, -40.4, -40.7, -41.1, -51.0, -48.8, -41.9, -40.6, -37.0]}
 {"seq": 2740, "t": 2706.0, "kind": "levels", "block_ms": 100, "dbfs": [-37.7, -41.2, -37.6, -37.0, -37.1, -37.6, -41.1, -41.3, -40.7, -46.2]}
@@ -2750,7 +2750,7 @@
 {"seq": 2750, "t": 2716.0, "kind": "levels", "block_ms": 100, "dbfs": [-39.5, -40.0, -40.5, -40.1, -37.7, -38.5, -36.1, -38.9, -29.4, -32.0]}
 {"seq": 2751, "t": 2717.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.1, -41.9, -28.2, -30.0, -27.1, -29.1, -35.5, -35.1, -36.9, -27.8]}
 {"seq": 2752, "t": 2718.0, "kind": "levels", "block_ms": 100, "dbfs": [-31.3, -37.1, -34.0, -40.4, -32.0, -31.9, -34.2, -40.5, -39.6, -39.8]}
-{"seq": 2753, "t": 2718.015, "kind": "truth.identification", "position": "B7", "album": "Welcome To The Breakdown", "duration_ms": 228000, "confidence": 52, "matched": true}
+{"seq": 2753, "t": 2718.015, "kind": "truth.identification", "position": "B7", "release_title": "Welcome To The Breakdown", "duration_ms": 228000, "confidence": 52, "recognized": true}
 {"seq": 2754, "t": 2719.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.4, -40.7, -40.1, -39.3, -39.5, -40.1, -41.2, -41.3, -42.8, -45.8]}
 {"seq": 2755, "t": 2720.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.0, -39.8, -39.6, -38.4, -38.5, -39.5, -38.3, -38.2, -37.7, -38.5]}
 {"seq": 2756, "t": 2721.0, "kind": "levels", "block_ms": 100, "dbfs": [-39.4, -39.4, -39.3, -46.2, -44.6, -41.6, -40.8, -39.6, -39.9, -37.4]}

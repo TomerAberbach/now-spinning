@@ -48,7 +48,7 @@ def test_the_starting_config_repeats_the_defaults(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     write_starting_files(path)
     template = tomllib.loads(path.read_text(encoding="utf-8"))
-    defaults = Config().snapshot()
+    defaults = Config().dump()
 
     drifted = {
         key: (value, default)

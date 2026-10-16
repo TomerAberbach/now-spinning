@@ -17,11 +17,11 @@ def test_low_confidence_accepted_when_release_is_in_the_collection() -> None:
     assert _accepts(31, in_collection=True)
 
 
-def test_low_confidence_rejected_without_a_collection_readings() -> None:
+def test_low_confidence_rejected_without_readings_in_the_collection() -> None:
     assert not _accepts(42, in_collection=False)
 
 
-def test_confidence_below_collection_bar_rejected_even_with_a_readings() -> None:
+def test_confidence_below_collection_bar_rejected_even_with_readings() -> None:
     assert not _accepts(20, in_collection=True)
 
 
@@ -33,10 +33,10 @@ def test_confident_identification_still_accepted() -> None:
 def test_an_acceptance_says_whether_owning_the_record_admitted_it(
     confidence: float, low_confidence: bool
 ) -> None:
-    verdict = _verdict(confidence, readings=_readings(1))
+    acceptance = _acceptance(confidence, readings=_readings(1))
 
-    assert isinstance(verdict, Accepted)
-    assert verdict.low_confidence is low_confidence
+    assert isinstance(acceptance, Accepted)
+    assert acceptance.low_confidence is low_confidence
 
 
 def _accepts(confidence: float, *, in_collection: bool) -> bool:
@@ -52,11 +52,11 @@ def _accepts(confidence: float, *, in_collection: bool) -> bool:
         if in_collection
         else None
     )
-    return isinstance(_verdict(confidence, readings=readings), Accepted)
+    return isinstance(_acceptance(confidence, readings=readings), Accepted)
 
 
-def test_a_confident_fingerprint_no_release_matched_is_not_in_collection() -> None:
-    assert isinstance(_verdict(90, readings=None), NotInCollection)
+def test_a_confident_fingerprint_found_in_no_release_is_not_in_collection() -> None:
+    assert isinstance(_acceptance(90, readings=None), NotInCollection)
 
 
 def test_weak_acceptance_on_the_tracked_track_is_accepted() -> None:
@@ -75,7 +75,7 @@ def test_weak_acceptance_skipping_a_track_loses_to_the_playhead() -> None:
     assert not _lands_on(4, confidence=_WEAK, tracked_index=2)
 
 
-def test_confident_match_may_land_anywhere() -> None:
+def test_a_confident_identification_may_land_anywhere() -> None:
     assert _lands_on(2, confidence=90, tracked_index=4)
 
 
@@ -94,7 +94,7 @@ def _lands_on(
         )
     )
     return isinstance(
-        _verdict(confidence, readings=_readings(index), now_playing=now_playing),
+        _acceptance(confidence, readings=_readings(index), now_playing=now_playing),
         Accepted,
     )
 
@@ -105,7 +105,7 @@ def test_a_weak_acceptance_on_another_release_is_unconstrained() -> None:
         release=other_release, track=other_release.tracks[3], started_at=0.0
     )
     assert isinstance(
-        _verdict(_WEAK, readings=_readings(1), now_playing=now_playing), Accepted
+        _acceptance(_WEAK, readings=_readings(1), now_playing=now_playing), Accepted
     )
 
 
@@ -120,7 +120,9 @@ def _readings(index: int) -> Readings:
     )
 
 
-def test_a_weak_match_with_no_playhead_is_held_to_a_higher_credit_bar() -> None:
+def test_a_weak_identification_with_no_playhead_must_clear_a_higher_credit_bar() -> (
+    None
+):
     partly_agreeing_readings = Readings(
         Reading(
             release=_SUITE,
@@ -132,12 +134,12 @@ def test_a_weak_match_with_no_playhead_is_held_to_a_higher_credit_bar() -> None:
     )
 
     assert not isinstance(
-        _verdict(_WEAK, readings=partly_agreeing_readings, now_playing=None),
+        _acceptance(_WEAK, readings=partly_agreeing_readings, now_playing=None),
         Accepted,
     )
     now_playing = NowPlaying(release=_SUITE, track=_SUITE.tracks[2], started_at=0.0)
     assert isinstance(
-        _verdict(_WEAK, readings=partly_agreeing_readings, now_playing=now_playing),
+        _acceptance(_WEAK, readings=partly_agreeing_readings, now_playing=now_playing),
         Accepted,
     )
 
@@ -153,13 +155,13 @@ def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() 
     )
 
     assert isinstance(
-        _verdict(_WEAK, readings=respelled_readings, now_playing=None), Accepted
+        _acceptance(_WEAK, readings=respelled_readings, now_playing=None), Accepted
     )
 
 
 RELEASE = Release(
     discogs_id=1,
-    title="AlbumSession",
+    title="Title",
     artist="Artist",
     tracks=(
         Track(position="A1", title="One", duration_ms=200_000),
@@ -169,7 +171,7 @@ RELEASE = Release(
 IDENTIFICATION = Identification(
     title="One",
     artist="Artist",
-    album="AlbumSession",
+    release_title="Title",
     fingerprint_id="x",
     duration_ms=200_000,
     play_offset_ms=0,
@@ -179,7 +181,7 @@ _IDENTIFY_CONFIG = Config().identify
 
 _SUITE = Release(
     discogs_id=1,
-    title="AlbumSession",
+    title="Title",
     artist="Artist",
     tracks=tuple(
         Track(position=f"A{i}", index=i, title=f"T{i}", duration_ms=200_000)
@@ -189,7 +191,7 @@ _SUITE = Release(
 
 
 @pytest.mark.parametrize("title_form", [TitleForm.UNQUALIFIED, TitleForm.QUALIFIER])
-def test_a_match_on_a_derived_title_must_clear_the_full_bar(
+def test_a_reading_of_a_derived_title_must_clear_the_full_bar(
     title_form: TitleForm,
 ) -> None:
     relaxed_readings = Readings(
@@ -201,11 +203,11 @@ def test_a_match_on_a_derived_title_must_clear_the_full_bar(
         ),
     )
 
-    assert not isinstance(_verdict(25, readings=relaxed_readings), Accepted)
-    assert isinstance(_verdict(90, readings=relaxed_readings), Accepted)
+    assert not isinstance(_acceptance(25, readings=relaxed_readings), Accepted)
+    assert isinstance(_acceptance(90, readings=relaxed_readings), Accepted)
 
 
-def test_a_weak_match_credited_to_someone_else_is_dropped() -> None:
+def test_a_weak_identification_credited_to_someone_else_is_rejected() -> None:
     wrong_act_readings = Readings(
         Reading(
             release=RELEASE,
@@ -215,14 +217,14 @@ def test_a_weak_match_credited_to_someone_else_is_dropped() -> None:
         ),
     )
 
-    assert not isinstance(_verdict(25, readings=wrong_act_readings), Accepted)
-    assert isinstance(_verdict(90, readings=wrong_act_readings), Accepted)
+    assert not isinstance(_acceptance(25, readings=wrong_act_readings), Accepted)
+    assert isinstance(_acceptance(90, readings=wrong_act_readings), Accepted)
 
 
 def test_a_cover_of_a_title_that_names_the_artists_work_alone_is_accepted() -> None:
     readings = _cover_readings(work=WorkFacts(unambiguous=True))
 
-    assert isinstance(_verdict(_WEAK, readings=readings), Accepted)
+    assert isinstance(_acceptance(_WEAK, readings=readings), Accepted)
 
 
 def _cover_readings(
@@ -261,7 +263,7 @@ def _cover_readings(
 def test_a_disagreeing_credit_stands_unless_the_whole_title_names_their_work(
     readings: Readings,
 ) -> None:
-    assert not isinstance(_verdict(_WEAK, readings=readings), Accepted)
+    assert not isinstance(_acceptance(_WEAK, readings=readings), Accepted)
 
 
 def test_a_cover_found_by_an_other_name_is_judged_by_that_name() -> None:
@@ -269,11 +271,11 @@ def test_a_cover_found_by_an_other_name_is_judged_by_that_name() -> None:
     theirs_alone = WorkFacts(unambiguous=False, names=(WorkName("Uno", True),))
 
     assert not isinstance(
-        _verdict(_WEAK, readings=_cover_readings(work=shared, found_as="Uno")),
+        _acceptance(_WEAK, readings=_cover_readings(work=shared, found_as="Uno")),
         Accepted,
     )
     assert isinstance(
-        _verdict(_WEAK, readings=_cover_readings(work=theirs_alone, found_as="Uno")),
+        _acceptance(_WEAK, readings=_cover_readings(work=theirs_alone, found_as="Uno")),
         Accepted,
     )
 
@@ -285,9 +287,9 @@ def test_a_derived_form_onto_a_name_that_is_one_artists_work_takes_the_lower_bar
         work=WorkFacts(unambiguous=True), title_form=TitleForm.QUALIFIER
     )
 
-    assert isinstance(_verdict(_WEAK, readings=readings), Accepted)
+    assert isinstance(_acceptance(_WEAK, readings=readings), Accepted)
     assert not isinstance(
-        _verdict(
+        _acceptance(
             _WEAK,
             readings=_cover_readings(
                 work=WorkFacts(unambiguous=False), title_form=TitleForm.QUALIFIER
@@ -297,7 +299,7 @@ def test_a_derived_form_onto_a_name_that_is_one_artists_work_takes_the_lower_bar
     )
 
 
-def _verdict(
+def _acceptance(
     confidence: float,
     *,
     readings: Readings | None,

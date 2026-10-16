@@ -31,11 +31,11 @@ def side_gone_cold(context: FactContext) -> str | None:
 
 
 def side_imbalance(context: FactContext) -> str | None:
-    seen = _side_history(context)
+    in_window = _side_history(context)
     window = context.window
-    if seen is None or window is None:
+    if in_window is None or window is None:
         return None
-    here, ahead = seen
+    here, ahead = in_window
     if not here or not ahead or len(here) < _MIN_SIDE_PLAYBACKS:
         return None
     if len(here) < _MIN_PLAY_RATIO * len(ahead):
@@ -133,7 +133,7 @@ _COLD_MONTHS = 3
 def _side_history(
     context: FactContext,
 ) -> tuple[tuple[datetime, ...], tuple[datetime, ...]] | None:
-    release_plays = context.watched()
+    release_plays = context.in_window()
     after = context.next_side
     if release_plays is None or after is None:
         return None

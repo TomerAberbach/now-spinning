@@ -13,7 +13,7 @@ from now_spinning.collection.places import Place, PlaceCache, PlaceLocator
 from now_spinning.collection.release import (
     PRESSED_BY,
     Company,
-    Credit,
+    Personnel,
     Release,
     Track,
     VinylFormat,
@@ -63,7 +63,7 @@ from now_spinning.notify.eink.screen import (
     MostPlayedScreen,
     Origin,
     OriginsScreen,
-    RecordLine,
+    ReleaseLine,
     Stage,
     StatusKind,
     StatusScreen,
@@ -72,7 +72,7 @@ from now_spinning.notify.eink.screen import (
 from now_spinning.units import Units
 from tests import fakes
 
-RECORD_LINE = RecordLine(artist="Talk Talk", title="Spirit of Eden")
+RECORD_LINE = ReleaseLine(artist="Talk Talk", title="Spirit of Eden")
 LISTENING_SCREEN = ListeningScreen("1 hour", None, date(2026, 1, 1), (60,))
 DISTANCE_SCREEN = DistanceScreen("1 mile of groove since January 1", None)
 TRACE_SCREEN = TraceScreen("Moanin'", None, ((0.0, 1.0),) * 3)
@@ -254,7 +254,7 @@ def test_a_card_is_not_an_idle_screen() -> None:
     card_screen = CardScreen(
         title="Eden",
         artist="Talk Talk",
-        album="Spirit of Eden",
+        release_title="Spirit of Eden",
         side="A",
         number="2",
         progress=None,
@@ -281,12 +281,12 @@ def test_a_clock_change_inside_the_night_moves_its_end_by_the_change(
 
 
 HOME = Place(latitude=34.0522, longitude=-118.2437)
-"""Los Angeles, which an hour and a half of LPs is about as far from as
-Inglewood."""
+"""Los Angeles, which an hour and a half of 12-inch records is about as far
+from as Inglewood."""
 
 YESTERDAY = NOW - timedelta(days=1)
 
-AN_LP = Release(
+A_TWELVE_INCH = Release(
     discogs_id=1,
     title="Spirit of Eden",
     artist="Talk Talk",
@@ -338,14 +338,14 @@ def test_a_history_begun_in_another_year_names_the_year() -> None:
     assert screen.heading.endswith("since December 30, 2025")
 
 
-def test_a_history_with_no_side_played_has_nothing_spun() -> None:
+def test_a_history_with_no_side_played_has_nothing_played() -> None:
     screen = _distance_screen([], home=None)
 
     assert screen == DistanceScreen("Nothing spun since October 1", None)
 
 
 def test_an_empty_history_has_no_distance_screen() -> None:
-    assert distance_screen(History(), [AN_LP], None, NOW, UTC) is None
+    assert distance_screen(History(), [A_TWELVE_INCH], None, NOW, UTC) is None
 
 
 def test_the_decades_are_the_minutes_by_the_year_each_record_came_out() -> None:
@@ -654,7 +654,9 @@ def test_the_records_played_most_this_month_are_ranked_ties_to_the_last_played()
         },
     )
 
-    screen = most_played_screen(history, [_record(1), _record(2), _record(3)], NOW, UTC)
+    screen = most_played_screen(
+        history, [_release(1), _release(2), _release(3)], NOW, UTC
+    )
 
     assert screen == MostPlayedScreen(
         heading="Most played in October",
@@ -674,7 +676,7 @@ def test_no_more_than_five_records_are_ranked() -> None:
     )
 
     screen = most_played_screen(
-        history, [_record(release_id) for release_id in range(7)], NOW, UTC
+        history, [_release(release_id) for release_id in range(7)], NOW, UTC
     )
 
     assert screen is not None
@@ -688,7 +690,7 @@ def test_a_month_with_nothing_played_has_no_most_played_screen() -> None:
         plays={1: ReleasePlays(at=(datetime(2026, 9, 30, tzinfo=UTC),))},
     )
 
-    assert most_played_screen(history, [_record(1)], NOW, UTC) is None
+    assert most_played_screen(history, [_release(1)], NOW, UTC) is None
 
 
 def test_each_record_a_name_is_credited_on_joins_the_next_one_it_is_on() -> None:
@@ -738,7 +740,7 @@ def _credited(year: int, title: str, *names: str) -> Release:
             Track(
                 position="A1",
                 title="One",
-                credits=tuple(Credit(name=name, role="Piano") for name in names),
+                personnel=tuple(Personnel(name=name, role="Piano") for name in names),
             ),
         ),
         original_year=year,
@@ -772,7 +774,7 @@ def test_beyond_five_genres_the_rest_are_one_band() -> None:
             for genre in range(7)
         ),
         releases=[
-            replace(_record(10 + genre), genres=(f"Genre {genre}",))
+            replace(_release(10 + genre), genres=(f"Genre {genre}",))
             for genre in range(7)
         ],
     )
@@ -862,7 +864,7 @@ def _decades_screen(*listens: ListenLine) -> DecadesScreen:
 
 
 DATED_RELEASES = [
-    AN_LP,
+    A_TWELVE_INCH,
     *(
         Release(
             discogs_id=year,
@@ -874,7 +876,7 @@ DATED_RELEASES = [
         for year in (1957, 1959, 1975, 1985)
     ),
 ]
-"""Each but ``AN_LP`` numbered by the year it came out."""
+"""Each but ``A_TWELVE_INCH`` numbered by the year it came out."""
 
 
 def _distance_screen(
@@ -885,7 +887,7 @@ def _distance_screen(
     units: Units = Units.IMPERIAL,
 ) -> DistanceScreen:
     history = History(began_at=began_at, playbacks=tuple(playbacks))
-    screen = distance_screen(history, [AN_LP], home, NOW, UTC, units=units)
+    screen = distance_screen(history, [A_TWELVE_INCH], home, NOW, UTC, units=units)
     assert screen is not None
     return screen
 
@@ -901,10 +903,10 @@ PUBLISHER = Company(discogs_id=24, name="Blue Note Records Inc.", role="Publishe
 
 
 def test_each_company_is_one_origin_with_its_stages_in_making_order() -> None:
-    record = _record(1, URP, VAN_GELDER_CUT, VAN_GELDER, A_AND_R, PUBLISHER)
+    release = _release(1, URP, VAN_GELDER_CUT, VAN_GELDER, A_AND_R, PUBLISHER)
     places = {21: NASHVILLE, 22: HACKENSACK, 23: NEW_YORK, 24: NEW_YORK}
 
-    screen = origins_screen(record, places, HOME)
+    screen = origins_screen(release, places, HOME)
 
     assert screen == OriginsScreen(
         title="Record 1",
@@ -919,14 +921,14 @@ def test_each_company_is_one_origin_with_its_stages_in_making_order() -> None:
 
 
 def test_a_company_not_placed_is_left_off() -> None:
-    screen = origins_screen(_record(1, URP, VAN_GELDER), {21: NASHVILLE}, None)
+    screen = origins_screen(_release(1, URP, VAN_GELDER), {21: NASHVILLE}, None)
 
     assert screen is not None
     assert [origin.company for origin in screen.origins] == ["United Record Pressing"]
 
 
 def test_a_record_with_nothing_placed_has_no_origins_screen() -> None:
-    assert origins_screen(_record(1, URP, PUBLISHER), {24: NEW_YORK}, None) is None
+    assert origins_screen(_release(1, URP, PUBLISHER), {24: NEW_YORK}, None) is None
 
 
 def test_the_records_played_are_the_latest_first() -> None:
@@ -939,7 +941,7 @@ def test_the_records_played_are_the_latest_first() -> None:
         },
     )
 
-    played = recently_played(history, [_record(1), _record(2), _record(3)], count=2)
+    played = recently_played(history, [_release(1), _release(2), _release(3)], count=2)
 
     assert [release.discogs_id for release in played] == [1, 3]
 
@@ -955,7 +957,7 @@ async def test_the_origins_come_from_the_places_known_and_the_rest_are_looked_up
     idle_screens = IdleScreens(
         history_reader=HistoryReader(tmp_path),
         collection=InMemoryCollection(
-            [_record(fakes.ENDED_RELEASE.discogs_id, URP, VAN_GELDER)]
+            [_release(fakes.ENDED_RELEASE.discogs_id, URP, VAN_GELDER)]
         ),
         locator=PlaceLocator(
             PlaceCache(tmp_path / "places.json"),
@@ -982,7 +984,7 @@ async def test_the_origins_come_from_the_places_known_and_the_rest_are_looked_up
     assert [origin.place for origin in later.origins] == [HACKENSACK, NASHVILLE]
 
 
-def _record(discogs_id: int, *companies: Company) -> Release:
+def _release(discogs_id: int, *companies: Company) -> Release:
     return Release(
         discogs_id=discogs_id,
         title=f"Record {discogs_id}",
@@ -992,12 +994,12 @@ def _record(discogs_id: int, *companies: Company) -> Release:
     )
 
 
-ADDED = [_record(1), _record(3), _record(2)]
+ADDED = [_release(1), _release(3), _release(2)]
 
 
 GENRED = [
-    replace(_record(1), genres=("Jazz",)),
-    replace(_record(2), genres=("Jazz", "Funk / Soul")),
-    replace(_record(3), genres=("Funk / Soul", "Pop")),
+    replace(_release(1), genres=("Jazz",)),
+    replace(_release(2), genres=("Jazz", "Funk / Soul")),
+    replace(_release(3), genres=("Funk / Soul", "Pop")),
 ]
 """Record 2 is shared between two genres, and record 3 too."""

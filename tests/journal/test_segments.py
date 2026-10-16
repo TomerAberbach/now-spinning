@@ -202,7 +202,7 @@ def test_a_name_is_stamped_when_the_file_opened_by_the_clock_at_naming(
         stale_boot_clock,
         keep=50,
         version="0.1.0",
-        config=Config().snapshot(),
+        config=Config().dump(),
         wall_clock=lambda: datetime(2026, 7, 28, 21, 10, 0, tzinfo=UTC),
         monotonic=lambda: seconds_open[0],
     )
@@ -550,7 +550,7 @@ def a_journal(
         minute_clock.started_at,
         keep=keep,
         version="0.1.0",
-        config=Config().snapshot(),
+        config=Config().dump(),
         clock=clock,
         wall_clock=minute_clock.wall_clock,
         monotonic=minute_clock.monotonic,

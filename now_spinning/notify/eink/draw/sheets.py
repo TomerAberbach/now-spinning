@@ -1,5 +1,5 @@
 """The sheets a screen draws grays and fine lines on before they reach the
-frame, each set into the levels the panel holds a way that suits what is on
+frame, each set into the shades the panel holds a way that suits what is on
 it."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 class FillSheet:
     """Grays drawn on a white sheet of their own and dithered into the
-    frame's levels when pasted, so the type set around them keeps its
+    frame's shades when pasted, so the type set around them keeps its
     antialiasing. A flat area keeps a regular texture."""
 
     def __init__(self, image: Image):
@@ -56,7 +56,7 @@ class FillSheet:
 
 class LineSheet:
     """Lines drawn four times larger and shrunk by averaging, so a
-    curve is smooth, then set each pixel to the nearest of the frame's levels
+    curve is smooth, then set each pixel to the nearest of the frame's shades
     when pasted, because a pattern dithered from a soft edge scatters into
     stray dots. Coordinates are the frame's."""
 

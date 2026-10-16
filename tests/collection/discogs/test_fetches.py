@@ -26,7 +26,7 @@ async def test_fetch_merges_multiple_collections_and_keeps_shared_releases_once(
             "partner": [listing_entry(1), listing_entry(3)],
         },
         releases={
-            1: release_document(1, "Shared AlbumSession"),
+            1: release_document(1, "Shared Release"),
             2: release_document(2, "Tomer Only"),
             3: release_document(3, "Partner Only"),
         },
@@ -44,7 +44,7 @@ async def test_fetch_pages_through_a_collection_larger_than_one_page() -> None:
     listing_documents = [listing_entry(i) for i in range(1, 6)]
     discogs = FakeDiscogs(
         collections={"tomer": listing_documents},
-        releases={i: release_document(i, f"AlbumSession {i}") for i in range(1, 6)},
+        releases={i: release_document(i, f"Release {i}") for i in range(1, 6)},
         per_page=2,
     )
 

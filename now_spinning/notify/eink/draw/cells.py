@@ -16,15 +16,15 @@ if TYPE_CHECKING:
     from .typeset import Typesetter
 
 
-def level_of(count: int, bounds: Sequence[int]) -> int:
+def shade_of(count: int, bounds: Sequence[int]) -> int:
     """How many of ``bounds`` ``count`` reaches: 0 for none, and up to
     ``len(SHADES) - 1``."""
     return sum(1 for bound in bounds if count >= bound)
 
 
 SHADES = (255, 212, 170, 85, 0)
-"""The gray each level is drawn in before dithering. 212 is between the panel's levels,
-so it is made of white and light gray."""
+"""The grays the cells are drawn in, lightest first, before dithering. 212 is
+between the panel's shades, so it is made of white and light gray."""
 
 LESS = "LESS"
 MORE = "MORE"
@@ -36,13 +36,13 @@ def cell_of(pitch: int) -> int:
     return pitch - max(2, pitch // 5)
 
 
-def draw_cell(sheet: FillSheet, x: int, y: int, size: int, level: int) -> None:
-    """Level 0 as an outline, so an empty cell still shows."""
+def draw_cell(sheet: FillSheet, x: int, y: int, size: int, shade: int) -> None:
+    """Shade 0 as an outline, so an empty cell still shows."""
     box = (x, y, x + size - 1, y + size - 1)
-    if level == 0:
+    if shade == 0:
         sheet.rectangle(box, outline=SHADES[2], width=1)
         return
-    sheet.rectangle(box, fill=SHADES[level])
+    sheet.rectangle(box, fill=SHADES[shade])
 
 
 class Legend(NamedTuple):
@@ -80,8 +80,8 @@ class Legend(NamedTuple):
         draw_beside(typesetter, draw, less_x, middle, LESS, font)
         draw_beside(typesetter, draw, more_x, middle, MORE, font)
         sheet = FillSheet.blank(self.w, self.cell)
-        for level in range(len(SHADES)):
-            draw_cell(sheet, level * self.pitch, 0, self.cell, level)
+        for shade in range(len(SHADES)):
+            draw_cell(sheet, shade * self.pitch, 0, self.cell, shade)
         sheet.paste(image, (cells_x, y), grayscale=grayscale)
 
 

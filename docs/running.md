@@ -43,15 +43,15 @@ is read from:
 | `cache_dir`     | Where every cache is kept                                                                                                                        | [collection.md](collection.md)         |
 | `units`         | How every distance is written: `imperial` for miles or `metric` for kilometers                                                                   | [facts.md](facts.md)                   |
 | `[home]`        | Where the turntable is, which distances are measured from (optional)                                                                             | [facts.md](facts.md)                   |
-| `[audio]`       | The input device, [sample rate](<https://en.wikipedia.org/wiki/Sampling_(signal_processing)>), block length, and the clip sent to the identifier | [audio-signal.md](audio-signal.md)     |
+| `[audio]`       | The audio device, [sample rate](<https://en.wikipedia.org/wiki/Sampling_(signal_processing)>), block length, and the clip sent to the identifier | [audio-signal.md](audio-signal.md)     |
 | `[turntable]`   | The level bounds and the durations that conclude each state                                                                                      | [turntable.md](turntable.md)           |
 | `[identify]`    | The confidence bars, attempts and overrun that decide when to identify                                                                           | [identification.md](identification.md) |
-| `[discogs]`     | Whose collections to merge, how often to fetch, and how close a title must match                                                                 | [collection.md](collection.md)         |
+| `[discogs]`     | Whose collections to merge, how often to fetch, and how closely a title must agree                                                               | [collection.md](collection.md)         |
 | `[musicbrainz]` | Learning each track's work, the composition it records, and learning durations (optional)                                                        | [collection.md](collection.md)         |
 | `[webhook]`     | Posting every playback event (a playback or track starting or ending) to a URL (optional)                                                        | [webhook.md](webhook.md)               |
 | `[eink]`        | The panel, its driver, rotation and refresh rate (optional)                                                                                      | [eink.md](eink.md)                     |
 | `[history]`     | The listening history, a line per track played (optional)                                                                                        | [history.md](history.md)               |
-| `[recommend]`   | Suggesting the next record when a record ends (optional, needs the history)                                                                      | [recommend.md](recommend.md)           |
+| `[suggest]`     | Suggesting the next record when a record ends (optional, needs the history)                                                                      | [suggestions.md](suggestions.md)       |
 | `[facts]`       | A fact about the record when a side ends (optional)                                                                                              | [facts.md](facts.md)                   |
 | `[journal]`     | The journal files, how many to keep, and the level trace                                                                                         | [journal.md](journal.md)               |
 

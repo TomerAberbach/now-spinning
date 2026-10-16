@@ -8,8 +8,8 @@
 #   scripts/journal --save out.jsonl      keep the fetched copy, and print it
 #   scripts/journal --host user@host ...  a Pi other than the default
 #
-# Rendering flags are passed through: --levels keeps the level trace,
-# --from/--to window the time base, --raw prints whole entries.
+# Formatting flags are passed through: --levels keeps the level trace,
+# --from/--to bound the time base, --raw prints whole entries.
 set -euo pipefail
 
 source "$(dirname "$0")/pi-env"

@@ -77,7 +77,7 @@ class HistorySink(QueuedSink[Write]):
     def __init__(
         self, config: HistoryConfig, *, wall_clock: Callable[[], datetime] = utc_now
     ):
-        super().__init__(work="history.write")
+        super().__init__(task="history.write")
         self._dir = config.dir
         self._tally = HistoryTally()
         self._wall_clock = wall_clock
@@ -131,7 +131,7 @@ class HistorySink(QueuedSink[Write]):
         await super().stop(deadline_s=deadline_s)
 
     async def handle(self, event: PlaybackEvent) -> None:
-        # The tally settles in memory. The fsync each line takes waits on
+        # The tally updates in memory. The fsync each line takes waits on
         # the SD card, and that is the worker's wait rather than the loop's.
         self._enqueue_all(self._tally.apply(event))
 
@@ -237,9 +237,9 @@ class HistoryTally:
         identity: Identity | None,
     ) -> datetime:
         # A fingerprint measured its offset. A tracklist inferred its start
-        # from the one the level detector found, and an estimate must not
+        # from the gap the turntable detected, and an estimate must not
         # overwrite that measurement. Neither reaches back into the track
-        # written before it, whose end the level detector heard, nor before
+        # written before it, whose end the turntable detected, nor before
         # the needle drop, which a re-drop mid-track comes after. An unsettled
         # identification moves nothing: its start is written only once
         # something settled names the track it belongs to.
@@ -256,7 +256,7 @@ class HistoryTally:
         return started_at
 
     def close(self, at: datetime) -> list[Write]:
-        """Settle the track and the side still playing at ``at``, the
+        """Close the listen and the playback still open at ``at``, the
         shutdown instant, or at the last event where that came later."""
         if self._latest is not None:
             at = max(at, self._latest)
@@ -325,7 +325,7 @@ def _identity(snapshot: NowPlayingSnapshot) -> Identity | None:
         release=snapshot.release,
         track=snapshot.track,
         fingerprint=snapshot.fingerprint_id is not None,
-        match_similarity=snapshot.match_similarity,
+        similarity=snapshot.similarity,
     )
 
 

@@ -23,7 +23,7 @@ def groove_traced(
 ) -> Groove:
     """A playback runs from the needle drop to idle, so the gaps and the
     run-out it plays through count. A record whose format is unknown is taken
-    for an LP."""
+    for a 12-inch record."""
     meters = total_turns = 0.0
     for playback in playbacks:
         seconds = playback.seconds
@@ -45,7 +45,7 @@ def _speed(vinyl_format: VinylFormat | None) -> _Speed:
     taking every side to fill its record from the lead-in to the innermost
     groove the standard allows, the radius falling evenly with time."""
     diameter_in = vinyl_format and vinyl_format.diameter_in
-    size = _SIZES.get(diameter_in or _LP, _SIZES[_LP])
+    size = _SIZES.get(diameter_in or _TWELVE_INCH, _SIZES[_TWELVE_INCH])
     return _Speed(
         rpm=(vinyl_format and vinyl_format.rpm) or size.rpm,
         mean_radius_m=(size.outer_mm + size.inner_mm) / 2 / 1000,
@@ -68,6 +68,6 @@ _SIZES = {
     7: _Size(rpm=45, outer_mm=84.2, inner_mm=53.2),
 }
 """By diameter in inches. The radii are from IEC 60098. A size not listed is taken
-for an LP."""
+for 12 inches."""
 
-_LP = 12
+_TWELVE_INCH = 12

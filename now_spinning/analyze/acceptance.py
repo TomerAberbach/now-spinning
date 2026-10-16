@@ -43,7 +43,7 @@ def accept(
         return Rejected()
     if readings is None:
         journal.write(
-            entries.IdentifyNoCollectionMatch(
+            entries.IdentifyNotInCollection(
                 artist=identification.artist,
                 title=identification.title,
                 confidence=identification.confidence,
@@ -72,7 +72,7 @@ def _meets_min_confidence(
 ) -> bool:
     in_collection = readings is not None
     # A form derived from the title admits more than the title did: without
-    # its qualifier, any recording whose title ends in one matches the plain
+    # its qualifier, any identification whose title ends in one matches the plain
     # title, and a qualifier scored as a title matches a plain track named
     # the same on any record. Owning the record buys such a reading nothing,
     # unless what it matched exactly is a name that is one artist's work
@@ -178,7 +178,7 @@ def _allowed_by_playhead(
         journal.write(
             entries.IdentifyRejectedUnreachable(
                 confidence=confidence,
-                matched=readings.likeliest.track.position,
+                reading=readings.likeliest.track.position,
                 playhead=now_playing.track.position if now_playing else "",
             )
         )

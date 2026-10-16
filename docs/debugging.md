@@ -11,7 +11,7 @@ flowchart TD
     Q --> M[Whether the right record was found]
     Q --> A[How the audio was measured]
     D --> J["scripts/journal"]
-    M --> R["scripts/rematch.py and scripts/discogs"]
+    M --> R["scripts/refind.py and scripts/discogs"]
     A --> W["record, then --replay"]
 ```
 
@@ -38,15 +38,15 @@ is still being written and two copies can differ. The default Pi is
 `pi@now-spinning.local`, and `NOW_SPINNING_PI` in the environment overrides it.
 
 Each line of the timeline is one entry: its `t`, its kind, and its fields. Flags
-shape the rendering:
+shape the timeline:
 
-| Flag              | Effect                                                                         |
-| ----------------- | ------------------------------------------------------------------------------ |
-| `--levels`        | Keep the level trace, which is hidden by default because it is most of a file  |
-| `--from T --to T` | Show only entries between two moments on the time base, in seconds             |
-| `--raw`           | Print every field, including the config snapshot and the identifier's raw body |
+| Flag              | Effect                                                                        |
+| ----------------- | ----------------------------------------------------------------------------- |
+| `--levels`        | Keep the level trace, which is hidden by default because it is most of a file |
+| `--from T --to T` | Show only entries between two moments on the time base, in seconds            |
+| `--raw`           | Print every field, including the config and the identifier's raw body         |
 
-Two kinds are expanded under their line. An `identify.response` shows every
+Two kinds are expanded under their line. An `identify.returned` shows every
 identification the identifier ranked, with its confidence, duration and offset,
 so a reading from a lower-ranked identification is visible. A
 `collection.release` shows the tracklist in force, with each track's duration
@@ -59,10 +59,10 @@ Read the whole journal before forming a view, then re-read a window with
 identified and accepted, where the playhead went, and what reached the sinks.
 
 - **Transitions.** A `turntable.transitioned` entry contains the rule that
-  concluded it. More than one rule finds a gap and more than one ends a side, so
-  the states alone leave open which rule fired. Re-read a transition whose rule
-  fired on a level that was still music, or on quiet blocks too few to mean
-  anything, with `--levels`.
+  concluded it. More than one rule concludes a gap and more than one ends a
+  side, so the states alone leave open which rule fired. Re-read a transition
+  whose rule fired on a level that was still music, or on quiet blocks too few
+  to mean anything, with `--levels`.
 - **Identification.** Every identify call ends in exactly one outcome entry, and
   that entry records why the answer stood or fell. Count `identify.request`
   against `identify.accepted` to find calls spent on a track already identified,
@@ -87,16 +87,16 @@ guess into a check.
 
 ## Re-running the find
 
-`scripts/rematch.py` takes a journal and re-runs the find and acceptance over
+`scripts/refind.py` takes a journal and re-runs the find and acceptance over
 every identification it recorded, as the code stands now, and so separates a bug
 that is still live from one already fixed:
 
 ```bash
-uv run python scripts/rematch.py copy.jsonl
-uv run python scripts/rematch.py copy.jsonl --collection cache.json --config config.toml
+uv run python scripts/refind.py copy.jsonl
+uv run python scripts/refind.py copy.jsonl --collection cache.json --config config.toml
 ```
 
-It prints one line per `identify.response` entry: the moment, the top
+It prints one line per `identify.returned` entry: the moment, the top
 identification's confidence and title, and the acceptance, `ACCEPTED`, `HELD`
 for an identification not in the collection, or `REJECTED`, with the readings
 the collection found.
@@ -205,7 +205,7 @@ by the tests. It holds:
 The test replays every example through the real loop, with the identifier
 answered from the truth entries and the network off, and compares the output
 with `expected.json`. The replay uses the current default settings rather than
-the config the session ran with, so a threshold change shows up as a diff in
+the config its process ran with, so a threshold change shows up as a diff in
 `expected.json`.
 
 ```bash
@@ -228,20 +228,20 @@ pipeline concluded, and a track the pipeline missed leaves nothing to recover it
 from. So each track start is printed with how it was derived, and the ones
 marked `REVIEW` rest on no track having been skipped:
 
-| Anchor         | How the start was found                                                    | Check    |
+| Start source   | How the start was found                                                    | Check    |
 | -------------- | -------------------------------------------------------------------------- | -------- |
 | `fingerprint`  | The identifier named the track and measured how far into it the needle was | Nothing  |
-| `mismatch`     | The identifier measured the time under a title the tracklist lacks         | Identity |
+| `unlisted`     | The identifier measured the time under a title the tracklist lacks         | Identity |
 | `boundary`     | Music rose out of the gap before it, read off the level trace              | Identity |
 | `extrapolated` | Durations run out from the last placed track                               | Both     |
 | `manual`       | Someone listened and corrected it                                          | Nothing  |
-| `legacy`       | From an example written before anchors were recorded                       | Nothing  |
+| `legacy`       | From an example written before start sources were recorded                 | Nothing  |
 
 Correct a start by editing the `t` on its `truth.track_start` line and setting
-its `anchor` to `manual`. A track printed as `NOT PLACED` has no start at all,
+its `source` to `manual`. A track printed as `NOT PLACED` has no start at all,
 so write the line by hand. Re-exporting is safe: a
 [fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) may overwrite
-anything, and no other anchor overwrites a start marked `manual` or `legacy`.
+anything, and no other source overwrites a start marked `manual` or `legacy`.
 Re-run the export after correcting, because `expected.json` is derived from the
 starts as they stood.
 
@@ -260,15 +260,15 @@ The truth entries are specified in [examples/readme.md](../examples/readme.md).
 
 ## Appendix: in the code
 
-- `scripts/journal` fetches and prints. `scripts/read_journal.py` renders the
+- `scripts/journal` fetches and prints. `scripts/read_journal.py` formats the
   timeline, and `scripts/pi-env` holds the Pi's host and paths.
-- `scripts/rematch.py` runs `analyze.resolve.best_resolution` and
-  `analyze.acceptance.accept` over `identify.response` entries, laying what was
+- `scripts/refind.py` runs `analyze.resolve.best_resolution` and
+  `analyze.acceptance.accept` over `identify.returned` entries, laying what was
   learned about the works over the tracklists the way the process does.
 - `scripts/discogs` calls the Discogs API directly.
 - `scripts/export_example.py` and `now_spinning/example/export.py` derive an
-  example. `example/__init__.py` holds the `truth.*` kinds and `Anchor`, and
-  `example/replay.py` runs the pipeline over one.
+  example. `example/__init__.py` holds the `truth.*` kinds and `StartSource`,
+  and `example/replay.py` runs the pipeline over one.
 - `now_spinning/args.py` parses `--replay`, `--loop`, `-v`, `-c`, `record` and
   `snapshot`.
 - `scripts/record-on-pi` sends `record` over SSH, copies the files back, and
@@ -276,7 +276,8 @@ The truth entries are specified in [examples/readme.md](../examples/readme.md).
   `now_spinning/control.py` takes both requests on the `control_socket`
   setting's Unix socket, `audio/recorder.py` starts and stops the recording,
   `journal/segments.py`'s `Recording` names it after the open journal, and
-  `journal/writer.py`'s `JournalFile.snapshot` renders the held entries.
+  `journal/writer.py`'s `JournalFile.snapshot` appends the held entries to the
+  written ones.
 - `tests/test_examples.py` replays every example, and
   `tests/notify/eink/test_eink_snapshots.py` writes and compares the goldens.
 - `scripts/replay-on-pi` builds the replay's install on the Pi, and

@@ -10,7 +10,7 @@ allowed-tools:
   - Glob
   - Bash(scripts/journal *)
   - Bash(scripts/discogs *)
-  - Bash(uv run python scripts/rematch.py *)
+  - Bash(uv run python scripts/refind.py *)
 ---
 
 Read a session journal and report what the pipeline got wrong or did
@@ -56,11 +56,11 @@ narrow it.
    go back to the journal and confirm it against the entries. Drop what the
    entries don't support
 5. Re-run what can be re-run, on the copy from step 1.
-   `uv run python scripts/rematch.py <copy.jsonl>` shows what matching and
+   `uv run python scripts/refind.py <copy.jsonl>` shows what the find and
    acceptance would make of the session's own answers as the code stands now, so
    it separates a bug that is still live from one already fixed.
    `scripts/discogs <release-id>` shows what a release publishes, and settles
-   whether a tracklist or the matching was at fault. The release ID is the
+   whether a tracklist or the find was at fault. The release ID is the
    `release_id` on `identify.accepted` or `playhead.seeded`
 6. Report as in "Reporting". Fix nothing unless the arguments or a follow-up ask
    for it
@@ -76,16 +76,17 @@ told.
 `docs/journal.md` lists every entry kind and its fields. Some contain more than
 their names suggest:
 
-- `turntable.transitioned` contains a `rule` as well as the two states. Three rules
-  find a gap and two end a side, so the states alone don't show which one fired
-- `identify.response` contains every identification the identifier ranked,
+- `turntable.transitioned` contains a `rule` as well as the two states. Three
+  rules conclude a gap and two end a side, so the states alone don't show which
+  one fired
+- `identify.returned` contains every identification the identifier ranked,
   which `scripts/journal` expands. That ranking is the identifier's, and the
   reading accepted may come from an identification it ranked lower
 - every identify call ends in exactly one outcome entry, and that entry records
   why the answer stood or was rejected. `identify.unrecognized` and
   `identify.refused` are ends in themselves. An answer that named a record is
   followed by one of `identify.accepted`, `identify.below_min_confidence`,
-  `identify.no_collection_match`, `identify.rejected_credit` or
+  `identify.not_in_collection`, `identify.rejected_credit` or
   `identify.rejected_unreachable`. `identify.accepted` sets `low_confidence`
   where an answer below `min_confidence` was admitted on owning the record.
   `identify.gave_up` closes the track after its last attempt
@@ -103,17 +104,17 @@ Each of these has happened. Check the session against all of them, and say in
 the report which you checked and found correct.
 
 **A wrong track or a wrong record.** Compare what was accepted against what
-played. Read the identifications in `identify.response`: the collection may have
-matched one the identifier ranked below its first, or matched a title the
-identification never contained, once a trailing qualifier was dropped and "Song
-(Intro)" matched "Song". A confident answer for a record that is not in the
-collection can still match a title that is.
+played. Read the identifications in `identify.returned`: the find may have
+answered a reading for one the identifier ranked below its first, or found a
+title the identification never contained, once a trailing qualifier was dropped
+and "Song (Intro)" found "Song". A confident answer for a record that is not in
+the collection can still find a title that is.
 
 **A weak answer let through.** An answer below `min_confidence` is admitted down
 to `min_confidence_in_collection` on the strength of owning the record, and
-requires the artist credit to match and the playhead to be able to reach the
-track. A live recording by an unrelated act once matched a one-word title at
-that floor. Check the confidence against both bars, and check whether the record
+requires the artist credit to agree and the playhead to be able to reach the
+track. A live performance by an unrelated act once found a one-word title at
+that bar. Check the confidence against both bars, and check whether the record
 was tracked at the time: a weak answer at a needle drop has no playhead to
 constrain it.
 
@@ -126,7 +127,7 @@ counts as quiet to the timer, and one dip can end a side.
 settles later, and the session moves in between. Anything the settled event
 reports must describe the moment of the hold: check `event.dispatched`'s
 `side_ended` against where the playhead was when the quiet began, not where it
-is at the flush.
+is when it settles.
 
 **Boundaries found late or expensively.** A `playhead.overrun` means the gap
 rules missed the boundary and the overrun check caught it, at the cost of an
@@ -141,10 +142,10 @@ already right, and calls spent while the answer could not have been used.
 **Durations lost.** A `duration.discarded` records why one was discarded. A
 boundary with neither that entry nor `duration.observed` had no span open.
 Durations that never accumulate leave the timing model disarmed on the next
-play.
+playback.
 
 **A hold that settled wrongly.** A `gap.dropped` that should have been real,
-a `run_out.held` that never confirmed, a `playhead.unsettled` that never
+a `run_out.held` that never settled, a `playhead.unsettled` that never
 narrowed, a journal that split where it should have continued, or continued
 where it should have split.
 
@@ -171,7 +172,7 @@ Then the findings, worst first, each with:
   entries state, and suggests what they are consistent with. A wrong
   identification is proved; a cause behind it that the journal doesn't record is
   suggested
-- Whether it is still live, where `scripts/rematch.py` or the current code can
+- Whether it is still live, where `scripts/refind.py` or the current code can
   answer
 - What would fix it, in a sentence, without fixing it
 
@@ -195,7 +196,7 @@ offer the `export-example` skill when it should.
 
 Only a full playthrough qualifies: every side of every record in the release,
 each played through to its end. A release spanning two records needs all four
-sides. A side abandoned partway, a side played twice while the other never
+sides. A side lifted partway, a side played twice while the other never
 went on, or a session the needle was lifted out of is not a playthrough, and
 an example built from one asserts that a fragment is the whole record.
 

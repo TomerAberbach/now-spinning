@@ -15,7 +15,7 @@ from tests.facts.contexts import BEGAN, LONG_AFTER, fact_context
 from tests.facts.releases import filler, release
 
 
-def test_a_song_returning_on_a_later_side_names_that_side() -> None:
+def test_a_track_returning_on_a_later_side_names_that_side() -> None:
     this_release = release(
         tracks=[("A1", "Family Business", 300), ("C1", "Family Business", 200)]
     )
@@ -25,13 +25,13 @@ def test_a_song_returning_on_a_later_side_names_that_side() -> None:
     assert text == '"Family Business" comes back on side C'
 
 
-def test_a_song_repeated_on_the_side_just_played_is_not_still_to_come() -> None:
+def test_a_track_repeated_on_the_side_just_played_is_not_still_to_come() -> None:
     this_release = release(tracks=[("A1", "Overture", 300), ("A2", "Overture", 200)])
 
     assert reprise_ahead(fact_context(this_release, "A")) is None
 
 
-def test_a_title_naming_a_track_s_job_is_not_a_song_coming_back() -> None:
+def test_a_title_naming_a_track_s_job_is_not_a_track_coming_back() -> None:
     this_release = release(tracks=[("A1", "Intro", 30), ("B1", "Intro", 30)])
 
     assert reprise_ahead(fact_context(this_release, "A")) is None
@@ -107,7 +107,7 @@ def test_the_last_side_has_no_side_ahead_of_it() -> None:
     assert side_shape_ahead(fact_context(this_release, "B")) is None
 
 
-def test_a_song_still_to_come_that_is_on_another_record_names_both() -> None:
+def test_a_track_still_to_come_that_is_on_another_record_names_both() -> None:
     this_release = release(
         1, tracks=[("A1", "Opener", 300), ("B1", "Caravan Nights", 300)]
     )
@@ -122,7 +122,7 @@ def test_a_song_still_to_come_that_is_on_another_record_names_both() -> None:
     assert text == '"Caravan Nights" is on side B and on Ellington\'s "Record 2"'
 
 
-def test_a_song_still_to_come_on_no_other_record_says_nothing() -> None:
+def test_a_track_still_to_come_on_no_other_record_says_nothing() -> None:
     this_release = release(
         tracks=[("A1", "Opener", 300), ("B1", "Caravan Nights", 300)]
     )
@@ -134,7 +134,9 @@ def test_a_song_still_to_come_on_no_other_record_says_nothing() -> None:
 
 
 def test_a_side_that_has_not_come_round_in_months_says_when_it_last_did() -> None:
-    context = watched(B=(BEGAN + timedelta(days=10),), now=BEGAN + timedelta(days=400))
+    context = context_in_window(
+        B=(BEGAN + timedelta(days=10),), now=BEGAN + timedelta(days=400)
+    )
 
     text = side_gone_cold(context)
 
@@ -142,14 +144,16 @@ def test_a_side_that_has_not_come_round_in_months_says_when_it_last_did() -> Non
 
 
 def test_a_side_played_last_month_has_not_gone_cold() -> None:
-    context = watched(B=(BEGAN + timedelta(days=20),), now=BEGAN + timedelta(days=40))
+    context = context_in_window(
+        B=(BEGAN + timedelta(days=20),), now=BEGAN + timedelta(days=40)
+    )
 
     assert side_gone_cold(context) is None
 
 
 def test_a_side_already_played_tonight_out_of_order_has_come_round() -> None:
     tonight = BEGAN + timedelta(days=400)
-    context = watched(
+    context = context_in_window(
         B=(BEGAN + timedelta(days=10), tonight), now=tonight + timedelta(minutes=30)
     )
 
@@ -157,7 +161,7 @@ def test_a_side_already_played_tonight_out_of_order_has_come_round() -> None:
 
 
 def test_a_side_played_far_more_than_the_other_names_both_counts() -> None:
-    context = watched(
+    context = context_in_window(
         A=tuple(BEGAN + timedelta(days=n) for n in range(6)),
         B=(BEGAN + timedelta(days=10),),
     )
@@ -168,7 +172,7 @@ def test_a_side_played_far_more_than_the_other_names_both_counts() -> None:
 
 
 def test_two_sides_played_about_as_often_say_nothing() -> None:
-    context = watched(
+    context = context_in_window(
         A=(BEGAN, BEGAN + timedelta(days=1)),
         B=(BEGAN + timedelta(days=2),),
     )
@@ -176,7 +180,7 @@ def test_two_sides_played_about_as_often_say_nothing() -> None:
     assert side_imbalance(context) is None
 
 
-def watched(
+def context_in_window(
     *, now: datetime | None = None, **sides: tuple[datetime, ...]
 ) -> FactContext:
     every = tuple(sorted(at for moments in sides.values() for at in moments))

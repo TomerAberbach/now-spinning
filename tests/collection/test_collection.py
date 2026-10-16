@@ -6,7 +6,7 @@ from now_spinning.collection.titles import TitleForm
 from now_spinning.collection.work import WorkFacts, WorkName
 
 
-def test_exact_match_resolves_track() -> None:
+def test_an_exact_title_finds_the_track() -> None:
     readings = _collection().find(_query("Pink Floyd", "Money"), threshold=0.7)
     assert readings
     assert readings[0].release.discogs_id == 123456
@@ -16,26 +16,26 @@ def test_exact_match_resolves_track() -> None:
     assert readings[0].similarity >= 0.7
 
 
-def test_fuzzy_match_tolerates_minor_differences() -> None:
+def test_a_fuzzy_find_tolerates_minor_differences() -> None:
     readings = _collection().find(_query("Pink Floyd", "Breathe"), threshold=0.6)
     assert readings
     assert readings[0].track.position == "A2"
 
 
-def test_no_match_below_threshold_returns_none() -> None:
+def test_nothing_below_the_threshold_is_found() -> None:
     readings = _collection().find(
         _query("Completely Different", "Unrelated Song"), threshold=0.7
     )
     assert not readings
 
 
-def test_match_picks_correct_release_among_many() -> None:
+def test_a_find_picks_the_correct_release_among_many() -> None:
     readings = _collection().find(_query("The Beatles", "Come Together"), threshold=0.7)
     assert readings
     assert readings[0].release.discogs_id == 999
 
 
-def test_featured_artist_list_still_matches_the_primary_credit() -> None:
+def test_featured_artist_list_still_agrees_with_the_primary_credit() -> None:
     readings = _collection().find(
         _query("Pink Floyd, Harrison Sands, Tyler Coolidge, Hooligan Lou", "Money"),
         threshold=0.7,
@@ -85,7 +85,7 @@ def test_explicit_variant_title_beats_the_base_track() -> None:
     assert readings[0].track.position == "B6"
 
 
-def test_tie_defers_to_the_current_tracking_context() -> None:
+def test_a_tie_defers_to_the_preferred_track_ref() -> None:
     collection = _submarine()
     readings = collection.find(
         _query_with_duration("Stuck On The Puzzle", 210000),
@@ -96,7 +96,7 @@ def test_tie_defers_to_the_current_tracking_context() -> None:
     assert readings[0].track.position == "B5"
 
 
-def test_duration_evidence_beats_the_context_hint() -> None:
+def test_duration_evidence_beats_the_preferred_track_ref() -> None:
     collection = _submarine(durations=True)
     readings = collection.find(
         _query_with_duration("Stuck on the puzzle", 53000),
@@ -155,7 +155,7 @@ def _query_with_duration(title: str, duration_ms: int | None) -> Query:
         ),
     ],
 )
-def test_a_credited_source_work_matches_the_compilation_track(
+def test_a_credited_source_work_finds_the_compilation_track(
     tracks: tuple[Track, ...], query: str, position: str
 ) -> None:
     collection = InMemoryCollection(
@@ -210,7 +210,7 @@ def test_a_venue_qualifier_is_not_a_source_work(query: str) -> None:
     ],
     ids=["after-a-dash", "parenthesized"],
 )
-def test_a_qualifier_naming_the_work_matches_the_track_named_for_it(
+def test_a_qualifier_naming_the_work_finds_the_track_named_for_it(
     query: str,
 ) -> None:
     collection = InMemoryCollection(
@@ -240,7 +240,7 @@ def test_a_qualifier_naming_the_work_matches_the_track_named_for_it(
     ["Take Me Home - Reprise", "Take Me Home (Radio Edit)"],
     ids=["one-word", "two-words"],
 )
-def test_a_short_qualifier_does_not_match_a_track_named_for_it(query: str) -> None:
+def test_a_short_qualifier_does_not_find_a_track_named_for_it(query: str) -> None:
     collection = InMemoryCollection(
         [
             Release(
@@ -281,7 +281,7 @@ def test_a_base_naming_a_track_exactly_beats_a_qualifier_naming_another() -> Non
     assert readings[0].title_form is TitleForm.UNQUALIFIED
 
 
-def test_a_qualifier_shared_across_a_record_matches_no_track_on_it() -> None:
+def test_a_qualifier_shared_across_a_release_finds_no_track_on_it() -> None:
     collection = InMemoryCollection(
         [
             Release(
@@ -405,7 +405,7 @@ def test_a_lent_length_ranks_no_reading_out() -> None:
     assert [reading.release.discogs_id for reading in readings] == [1, 2]
 
 
-def test_the_performers_credit_still_matches_the_composers_release() -> None:
+def test_the_performers_credit_still_finds_the_composers_release() -> None:
     readings = _la_la_land().find(
         _query(
             "Emma Stone, Callie Hernandez, Sonoya Mizuno, Jessica Rothe",
@@ -485,7 +485,7 @@ def test_a_title_ties_its_own_spelling_without_parentheses() -> None:
     assert readings[0].similarity == 1.0
 
 
-def test_a_medley_matches_when_either_side_names_one_part() -> None:
+def test_a_medley_is_found_where_the_query_or_the_track_names_one_part() -> None:
     medley_collection = InMemoryCollection(
         [
             Release(
@@ -514,7 +514,7 @@ def test_a_medley_matches_when_either_side_names_one_part() -> None:
     assert readings[0].medley_part == 1
 
 
-def test_a_track_matched_whole_is_not_a_medley_part() -> None:
+def test_a_track_found_whole_is_not_a_medley_part() -> None:
     readings = _collection().find(_query("Pink Floyd", "Money"), threshold=0.7)
 
     assert readings
@@ -588,7 +588,9 @@ def test_a_typographic_apostrophe_matches_an_ascii_one(
         "dashed-on-the-track",
     ],
 )
-def test_a_qualifier_is_dropped_on_either_side(query: str, listed: str) -> None:
+def test_a_qualifier_is_dropped_from_the_query_or_the_track(
+    query: str, listed: str
+) -> None:
     collection = InMemoryCollection(
         [
             Release(
@@ -607,7 +609,7 @@ def test_a_qualifier_is_dropped_on_either_side(query: str, listed: str) -> None:
 
 
 def test_a_published_duration_does_not_outrank_a_blank_one() -> None:
-    # Close enough to the album's 225 s that a ranking by duration would pick it.
+    # Close enough to KABOOM!'s 225 s that a ranking by duration would pick it.
     query = Query(artist="I Fight Dragons", title="Don't You", duration_ms=219_000)
 
     readings = _owned_twice().find(query, threshold=0.8)
@@ -649,7 +651,7 @@ def test_a_duration_too_far_off_decides_nothing() -> None:
     assert readings[0].track.position == "A1"
 
 
-def test_two_records_with_the_song_are_both_returned() -> None:
+def test_two_releases_with_the_title_are_both_returned() -> None:
     readings = _owned_twice().find(_query("I Fight Dragons", "Don't You?"), 0.8)
 
     assert [reading.release.discogs_id for reading in readings] == [17542006, 25144504]
@@ -665,7 +667,7 @@ def _owned_twice() -> InMemoryCollection:
             Track("A2", "Don't You?", None),
         ),
     )
-    album_release = Release(
+    kaboom_release = Release(
         discogs_id=25144504,
         title="KABOOM!",
         artist="I Fight Dragons",
@@ -674,10 +676,10 @@ def _owned_twice() -> InMemoryCollection:
             Track("B3", "Don't You?", 225_000),
         ),
     )
-    return InMemoryCollection([album_release, ep_release])
+    return InMemoryCollection([kaboom_release, ep_release])
 
 
-def test_two_tracks_of_one_record_are_one_reading() -> None:
+def test_two_tracks_of_one_release_are_one_reading() -> None:
     sunshower_collection = InMemoryCollection(
         [
             Release(
@@ -697,7 +699,7 @@ def test_two_tracks_of_one_record_are_one_reading() -> None:
     assert [reading.track.position for reading in readings] == ["A1"]
 
 
-def test_two_timed_tracks_of_one_record_are_one_reading() -> None:
+def test_two_timed_tracks_of_one_release_are_one_reading() -> None:
     sunshower_collection = InMemoryCollection(
         [
             Release(
@@ -722,7 +724,7 @@ def test_two_timed_tracks_of_one_record_are_one_reading() -> None:
     assert [reading.track.position for reading in readings] == ["A1"]
 
 
-def test_the_tracking_context_orders_what_duration_ties() -> None:
+def test_the_preferred_track_ref_orders_what_duration_ties() -> None:
     collection = InMemoryCollection(
         [
             Release(
@@ -752,7 +754,7 @@ def _at(collection: InMemoryCollection, position: str) -> TrackRef:
     return release.track_ref(track)
 
 
-def test_a_match_needing_the_qualifier_dropped_says_so() -> None:
+def test_a_reading_needing_the_qualifier_dropped_says_so() -> None:
     collection = InMemoryCollection(
         [
             Release(
@@ -773,7 +775,7 @@ def test_a_match_needing_the_qualifier_dropped_says_so() -> None:
     assert plain_readings[0].title_form is TitleForm.AS_GIVEN
 
 
-def test_a_track_is_matched_against_its_own_credit() -> None:
+def test_a_track_is_scored_against_its_own_credit() -> None:
     soundtrack_collection = InMemoryCollection(
         [
             Release(
@@ -804,7 +806,7 @@ def test_a_track_is_matched_against_its_own_credit() -> None:
 def test_a_track_credit_never_loses_to_the_release_credit() -> None:
     release = Release(
         discogs_id=12,
-        title="AlbumSession",
+        title="Release",
         artist="A Band",
         tracks=(Track("A1", "Song", None, ("A Guest",)),),
     )
@@ -826,7 +828,7 @@ def test_a_credit_agrees_across_the_forms_a_catalogue_writes_it_in() -> None:
             [
                 Release(
                     discogs_id=1,
-                    title="AlbumSession",
+                    title="Release",
                     artist=credited,
                     tracks=(Track("A1", "Song", 180000),),
                 )

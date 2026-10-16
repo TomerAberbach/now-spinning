@@ -41,13 +41,13 @@ def test_the_record_on_the_platter_is_left_out_of_the_comparison() -> None:
     assert context.others == (other_release,)
 
 
-def test_the_minimum_collection_counts_albums_rather_than_pressings() -> None:
+def test_the_minimum_collection_counts_masters_rather_than_pressings() -> None:
     this_release = release(1, master_id=7)
     pressings = [release(2, master_id=7), release(3, master_id=7)]
 
     context = fact_context(this_release, "A", [this_release, *pressings, release(4)])
 
-    assert context.albums == 2
+    assert context.masters == 2
 
 
 def test_the_rarest_fact_that_fired_is_the_one_to_show() -> None:

@@ -18,8 +18,8 @@
 # the replay fetches nothing. Its caches are a fresh copy of the live ones, and
 # the live .env is linked in. So it reads the secrets and the collection the
 # service uses, and writes nothing the service reads. MusicBrainz stays on,
-# because the works it learned change matching. A title neither process has
-# learned is asked for by both, each at its own pace.
+# because the works it learned change what a find returns. A title neither
+# process has learned is asked for by both, each at its own pace.
 #
 # Each run starts with an empty journals directory, so copy out any journal of
 # an earlier replay to keep it. It runs the code installed on the Pi, which is
@@ -86,7 +86,7 @@ OVERRIDES = {
     "webhook": {"enabled": "false"},
     "eink": {"enabled": "false"},
     "history": {"enabled": "false"},
-    "recommend": {"enabled": "false"},
+    "suggest": {"enabled": "false"},
     "facts": {"enabled": "false"},
     "journal": {"enabled": "true"},
     "discogs": {"cache_ttl_hours": "1e9", "min_additions_interval_s": "1e9"},
@@ -116,7 +116,7 @@ for section in sorted(missing, key=lambda name: -headers.get(name, -1)):
 replay.write_text("\n".join(lines) + "\n")
 
 config = load_config(replay)
-on = [name for name in ("webhook", "eink", "history", "recommend", "facts")
+on = [name for name in ("webhook", "eink", "history", "suggest", "facts")
       if getattr(config, name).enabled]
 if on or not config.journal.enabled:
     sys.exit(f"The replay config left {on or 'the journal off'}")

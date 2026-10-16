@@ -12,7 +12,7 @@ from ..source import (
     WorkSearch,
     WorkSource,
 )
-from ..work import FiledTrack, ReleaseListing
+from ..work import FiledRelease, FiledTrack
 from .api import PAGE_SIZE, RATE_LIMIT, MusicBrainzApi
 from .documents import (
     artists_query,
@@ -57,7 +57,7 @@ class MusicBrainzSource(WorkSource):
 
     async def releases_titled(
         self, title: str, artist: str
-    ) -> tuple[ReleaseListing, ...]:
+    ) -> tuple[FiledRelease, ...]:
         return parse_release_search(
             await self._api.search_releases(releases_query(title, artist))
         )

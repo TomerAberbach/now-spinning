@@ -28,7 +28,7 @@ class LevelRange(Enum):
     """At or over min_music_dbfs."""
 
 
-class FloorLearning(Enum):
+class FloorAdoption(Enum):
     """What the noise floor may adopt from a quiet block."""
 
     NONE = auto()
@@ -50,7 +50,7 @@ class Classification:
     level_dbfs: float
     level_range: LevelRange
     floor: Floor | None = None
-    """None until a floor has been learned."""
+    """None until a floor has been adopted."""
 
     @property
     def music(self) -> bool:
@@ -86,8 +86,8 @@ class Classification:
 
 class AudioSignal(ABC):
     @abstractmethod
-    def classify(self, now: float, *, learning: FloorLearning) -> Classification:
-        """Measure and classify one block. ``learning`` is what the noise
+    def classify(self, now: float, *, adoption: FloorAdoption) -> Classification:
+        """Measure and classify one block. ``adoption`` is what the noise
         floor may adopt from it."""
         ...
 
@@ -147,7 +147,7 @@ class LevelTrace:
         if self._quiet_since is None or now - self._quiet_since < self._coarsen_after_s:
             return 1, self._blocks_per_entry
         stride = max(1, round(self._idle_period_s * 1000 / self._block_ms))
-        return stride, _COARSE_LEVELS_PER_RECORD
+        return stride, _COARSE_LEVELS_PER_ENTRY
 
     def flush(self, *, floor: float | None = None) -> None:
         self._write(floor)
@@ -193,7 +193,7 @@ class AudioSourceSignal(AudioSignal):
             else noise_floor_dbfs,
         )
 
-    def classify(self, now: float, *, learning: FloorLearning) -> Classification:
+    def classify(self, now: float, *, adoption: FloorAdoption) -> Classification:
         self._report_dropped_blocks(now)
         block = self._audio_source.read_latest(
             frames_for(
@@ -201,12 +201,12 @@ class AudioSourceSignal(AudioSignal):
             )
         )
         level = self._measure(block, self._audio_source.sample_rate)
-        match learning:
-            case FloorLearning.ANY:
+        match adoption:
+            case FloorAdoption.ANY:
                 self._noise_floor_tracker.update(level)
-            case FloorLearning.QUIETER:
+            case FloorAdoption.QUIETER:
                 self._noise_floor_tracker.lower(level)
-            case FloorLearning.NONE:
+            case FloorAdoption.NONE:
                 pass
         classification = classify(level, self._floor_dbfs, self._turntable_config)
         self._level_trace.note(classification, now)
@@ -240,7 +240,7 @@ class AudioSourceSignal(AudioSignal):
     def _floor_dbfs(self) -> float | None:
         return (
             self._noise_floor_tracker.floor_dbfs
-            if self._noise_floor_tracker.learned
+            if self._noise_floor_tracker.adopted
             else None
         )
 
@@ -265,7 +265,7 @@ def classify(
     )
 
 
-_COARSE_LEVELS_PER_RECORD = 60
+_COARSE_LEVELS_PER_ENTRY = 60
 
 _DROPPED_BLOCKS_REPORT_INTERVAL_S = 60.0
 """A failing interface drops blocks continuously, so the count is journaled at a cadence

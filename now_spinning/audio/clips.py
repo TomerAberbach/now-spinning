@@ -101,7 +101,7 @@ def _resample(pcm: NDArray[Any], src_rate: int, dst_rate: int) -> tuple[Pcm, _Sh
     src_idx = np.linspace(0, src_len - 1, dst_len)
     resampled = np.interp(src_idx, np.arange(src_len), signal)
     # A sample within half an LSB past full scale rounds to full scale without
-    # the clip, so it isn't counted.
+    # clamping, so it isn't counted.
     clamped = int(
         np.count_nonzero(
             (resampled < _INT16_MIN - 0.5) | (resampled > _INT16_MAX + 0.5)

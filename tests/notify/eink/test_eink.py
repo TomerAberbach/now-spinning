@@ -36,7 +36,7 @@ from now_spinning.notify.eink.panel import (
     RotatedPanel,
     Strip,
     WavesharePanel,
-    levels_of,
+    shades_of,
 )
 from now_spinning.notify.eink.render import Frame, FrameRenderer
 from now_spinning.notify.eink.schedule import RefreshPolicy, bar_interval_s
@@ -49,7 +49,7 @@ from now_spinning.notify.eink.screen import (
     IdleScreen,
     LastTrackLine,
     ListeningScreen,
-    RecordLine,
+    ReleaseLine,
     Screen,
     StatusKind,
     StatusScreen,
@@ -59,11 +59,11 @@ from now_spinning.notify.eink.screen import (
 )
 from now_spinning.notify.eink.screens import card, status
 from now_spinning.notify.eink.screens.card import (
-    ALBUM_SIZES,
     ARTIST_SIZES,
     ARTIST_TRACKING,
     NEXT_SIZES,
     PAIR_MAX_LINES,
+    RELEASE_TITLE_SIZES,
     TITLE_SIZES,
 )
 from now_spinning.notify.eink.screens.status import (
@@ -113,7 +113,7 @@ NOW_PLAYING = NowPlayingSnapshot(
     ),
     play_offset_ms=90_000,
     fingerprint_id=None,
-    match_similarity=None,
+    similarity=None,
     next_track=NEXT_TRACK,
 )
 
@@ -121,7 +121,7 @@ NOW_PLAYING = NowPlayingSnapshot(
 @pytest.mark.parametrize(
     "grayscale,mode,ink", [(True, "L", (0, 255)), (False, "1", (0, 1))]
 )
-def test_playing_frame_is_panel_sized_with_a_full_width_band(
+def test_a_card_frame_is_panel_sized_with_a_full_width_strip(
     grayscale: bool, mode: str, ink: tuple[int, int]
 ) -> None:
     config = EinkConfig(grayscale=grayscale)
@@ -138,16 +138,18 @@ def test_playing_frame_is_panel_sized_with_a_full_width_band(
     )
 
 
-def test_a_grayscale_frame_is_antialiased_everywhere_but_the_progress_band() -> None:
+def test_a_grayscale_frame_is_antialiased_everywhere_but_the_progress_strip() -> None:
     frame = FrameRenderer(960, 680, config=EinkConfig()).frame(card_screen())
-    levels = levels_of(frame.image)
+    shades = shades_of(frame.image)
     strip = progress_strip(frame)
 
-    assert set(np.unique(levels[strip.top : strip.bottom]).tolist()) <= {0, 3}
-    assert set(np.unique(levels).tolist()) == {0, 1, 2, 3}
+    assert set(np.unique(shades[strip.top : strip.bottom]).tolist()) <= {0, 3}
+    assert set(np.unique(shades).tolist()) == {0, 1, 2, 3}
 
 
-def test_the_running_time_sits_clear_of_the_band_so_it_keeps_its_antialiasing() -> None:
+def test_the_running_time_sits_clear_of_the_strip_so_it_keeps_its_antialiasing() -> (
+    None
+):
     render = FrameRenderer(960, 680, config=EinkConfig()).frame
     # The same fraction on both, so the bar is drawn alike and only the numeral
     # differs between the two frames.
@@ -158,11 +160,11 @@ def test_the_running_time_sits_clear_of_the_band_so_it_keeps_its_antialiasing() 
 
     assert len(changed) > 0
     assert changed.max() < y0, "the running time reaches into the refresh strip"
-    numeral = levels_of(a.image)[changed.min() : changed.max() + 1]
+    numeral = shades_of(a.image)[changed.min() : changed.max() + 1]
     assert {1, 2} & set(np.unique(numeral).tolist())
 
 
-def test_the_band_holds_the_bar_and_nothing_else() -> None:
+def test_the_strip_holds_the_bar_and_nothing_else() -> None:
     frame = FrameRenderer(960, 680, config=EinkConfig()).frame(card_screen())
     rows = progress_strip(frame)
     strip = np.asarray(frame.image)[rows.top : rows.bottom]
@@ -179,15 +181,15 @@ def progress_strip(frame: Frame) -> Strip:
     return frame.strip
 
 
-@pytest.mark.parametrize("grayscale,levels", [(True, {0, 1, 2, 3}), (False, {0, 3})])
+@pytest.mark.parametrize("grayscale,shades", [(True, {0, 1, 2, 3}), (False, {0, 3})])
 def test_an_icon_is_as_smooth_as_the_type_beside_it(
-    grayscale: bool, levels: set[int]
+    grayscale: bool, shades: set[int]
 ) -> None:
     config = EinkConfig(grayscale=grayscale)
     image = FrameRenderer(960, 680, config=config).frame(card_screen()).image
-    disc = levels_of(image.crop((820, 40, 940, 160)))
+    icon = shades_of(image.crop((820, 40, 940, 160)))
 
-    assert set(np.unique(disc).tolist()) == levels
+    assert set(np.unique(icon).tolist()) == shades
 
 
 @pytest.mark.parametrize(
@@ -213,7 +215,7 @@ _LAST_TRACK_LINE = LastTrackLine("A2", "Gloria's Step", "Bill Evans")
 
 
 @pytest.mark.parametrize("kind", sorted(StatusKind))
-def test_status_screens_render_without_a_band(kind: StatusKind) -> None:
+def test_status_screens_render_without_a_strip(kind: StatusKind) -> None:
     frame = FrameRenderer(480, 320, config=EinkConfig()).frame(
         StatusScreen(kind, _LAST_TRACK_LINE)
     )
@@ -235,10 +237,10 @@ def test_every_status_headline_is_prose_not_a_state_name(kind: StatusKind) -> No
     "name,sizes,tracking",
     [
         (MONO_BOLD, ARTIST_SIZES, ARTIST_TRACKING),
-        (SERIF_TEXT, ALBUM_SIZES, 0.0),
+        (SERIF_TEXT, RELEASE_TITLE_SIZES, 0.0),
         (SERIF_TEXT, NEXT_SIZES, 0.0),
     ],
-    ids=["artist", "album", "up-next"],
+    ids=["artist", "release title", "up-next"],
 )
 def test_a_line_steps_down_its_scale_before_being_elided(
     name: str, sizes: tuple[float, ...], tracking: float
@@ -281,15 +283,20 @@ def test_a_pair_line_past_the_last_line_and_size_is_still_elided() -> None:
 
     typesetter = Typesetter(960, 680)
     draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
-    album = " ".join(["Whatever People Say I Am That's What I'm Not"] * 4)
+    release_title = " ".join(["Whatever People Say I Am That's What I'm Not"] * 4)
 
     lines, font, _ = typesetter.fit_line(
-        draw, album, SERIF_TEXT, ALBUM_SIZES, 818, max_lines=PAIR_MAX_LINES
+        draw,
+        release_title,
+        SERIF_TEXT,
+        RELEASE_TITLE_SIZES,
+        818,
+        max_lines=PAIR_MAX_LINES,
     )
 
     assert len(lines) == PAIR_MAX_LINES
     assert lines[-1].endswith("…")
-    assert font.size == round(680 * min(ALBUM_SIZES))
+    assert font.size == round(680 * min(RELEASE_TITLE_SIZES))
 
 
 @pytest.mark.parametrize("max_lines", [1, PAIR_MAX_LINES])
@@ -408,13 +415,13 @@ def _title_size(fraction: float) -> float:
     return Typesetter(960, 680).font(SERIF_DISPLAY, fraction).size
 
 
-def test_every_title_size_stays_above_the_album_line_beneath_it() -> None:
+def test_every_title_size_stays_above_the_release_title_line_beneath_it() -> None:
     typesetter = Typesetter(960, 680)
-    album = typesetter.font(SERIF_TEXT, max(ALBUM_SIZES))
+    release_title = typesetter.font(SERIF_TEXT, max(RELEASE_TITLE_SIZES))
 
     smallest = typesetter.font(SERIF_DISPLAY, min(TITLE_SIZES))
 
-    assert smallest.size > album.size
+    assert smallest.size > release_title.size
 
 
 def test_a_long_last_played_line_wraps_within_the_margins() -> None:
@@ -461,7 +468,7 @@ def test_the_last_tag_sits_against_the_middle_of_the_wrapped_block(
 
     typesetter = Typesetter(960, 680)
     image = Image.new("1", (960, 680), 1)
-    draw = RecordingDraw(ImageDraw.Draw(image))
+    draw = TextNotingDraw(ImageDraw.Draw(image))
     title = _title_wrapping_to(typesetter, wanted)
     last = LastTrackLine("A2", title, None)
 
@@ -485,7 +492,7 @@ def test_the_last_tag_sits_against_the_middle_of_the_wrapped_block(
     assert tag_mid - first == pytest.approx(last - tag_mid, abs=1)
 
 
-class RecordingDraw:
+class TextNotingDraw:
     def __init__(self, draw: ImageDraw):
         self._draw = draw
         self.placed: list[tuple[str, float, float]] = []
@@ -515,7 +522,7 @@ def _title_wrapping_to(typesetter: Typesetter, lines: int) -> str:
 
 
 def test_a_lift_hands_the_panel_to_the_idle_rotation() -> None:
-    assert screen(lifted(), playing_event()) == IdleScreen()
+    assert screen(lifted(), identified_event()) == IdleScreen()
 
 
 def test_a_blank_leaves_the_panel_white() -> None:
@@ -545,7 +552,7 @@ def test_every_needle_down_word_fits_the_panel() -> None:
     assert widest < 960
 
 
-def test_playing_without_duration_has_no_band() -> None:
+def test_a_card_without_a_duration_has_no_strip() -> None:
     frame = FrameRenderer(480, 320, config=EinkConfig()).frame(
         card_screen(duration_ms=None, next_track=None)
     )
@@ -615,8 +622,8 @@ async def test_first_paint_is_full_then_progress_ticks_are_partial() -> None:
 
     await show(
         sink,
-        playing_event(play_offset_ms=0),
-        playing_event(play_offset_ms=90_000),
+        identified_event(play_offset_ms=0),
+        identified_event(play_offset_ms=90_000),
     )
 
     assert len(panel.full) == 1
@@ -630,10 +637,10 @@ async def test_a_refresh_on_a_sleeping_panel_asks_for_the_full_one_it_will_get()
     clock = fakes.Clock()
     sink = sink_with(panel, config=EinkConfig(min_progress_refresh_s=0), clock=clock)
 
-    await show(sink, playing_event(play_offset_ms=0))
+    await show(sink, identified_event(play_offset_ms=0))
     clock.advance(POLICY.sleep_grace_s)
     await sink.step()
-    await show(sink, playing_event(play_offset_ms=90_000))
+    await show(sink, identified_event(play_offset_ms=90_000))
 
     assert panel.partial == []
     assert len(panel.full) == 2
@@ -645,15 +652,15 @@ async def test_a_repaint_that_changes_nothing_visible_is_skipped() -> None:
 
     await show(
         sink,
-        playing_event(play_offset_ms=90_000),
-        playing_event(play_offset_ms=90_400),
+        identified_event(play_offset_ms=90_000),
+        identified_event(play_offset_ms=90_400),
     )
 
     assert len(panel.full) == 1
     assert panel.partial == []
 
 
-async def test_playing_without_context_keeps_the_prior_screen() -> None:
+async def test_an_unidentified_track_keeps_the_prior_screen() -> None:
     panel = FakePanel()
     sink = sink_with(panel)
 
@@ -667,19 +674,19 @@ async def test_silence_is_not_shown_so_the_track_screen_holds_through_a_gap() ->
     panel = FakePanel()
     sink = sink_with(panel)
 
-    await show(sink, playing_event(), gap())
+    await show(sink, identified_event(), gap())
 
     assert len(panel.full) == 1
     assert panel.partial == []
     assert painted_screen(sink) == card_screen()
 
 
-async def test_anti_burn_in_redraws_what_is_on_screen_not_the_latest_event() -> None:
+async def test_anti_burn_in_repaints_what_is_on_screen_not_the_latest_event() -> None:
     panel = FakePanel()
     clock = fakes.Clock()
     sink = sink_with(panel, clock=clock)
 
-    await show(sink, playing_event(), gap())
+    await show(sink, identified_event(), gap())
     clock.advance(POLICY.sleep_grace_s)
     await sink.step()
     clock.advance(POLICY.anti_burn_in_s)
@@ -697,7 +704,7 @@ async def test_a_gap_does_not_cost_the_run_out_screen_its_last_track() -> None:
 
     await show(
         sink,
-        playing_event(),
+        identified_event(),
         gap(),
         side_ran_out(),
     )
@@ -707,12 +714,12 @@ async def test_a_gap_does_not_cost_the_run_out_screen_its_last_track() -> None:
     assert shown_status_screen(sink).last_track_line == _LAST_TRACK_LINE
 
 
-async def test_a_blank_screen_ends_the_run_so_no_last_track_is_kept() -> None:
-    sink = sink_with(FakePanel(), policy=replace(POLICY, end_of_side_hold_s=0))
+async def test_a_blank_screen_ends_the_playback_so_no_last_track_is_kept() -> None:
+    sink = sink_with(FakePanel(), policy=replace(POLICY, end_of_side_standing_s=0))
 
     await show(
         sink,
-        playing_event(),
+        identified_event(),
         lifted(),
         needle_dropped(),
     )
@@ -726,30 +733,30 @@ async def test_the_end_of_side_screen_stands_before_the_panel_blanks() -> None:
 
     await show(
         sink,
-        playing_event(),
+        identified_event(),
         side_ran_out(),
         side_over(),
     )
 
     assert len(panel.full) == 2
-    assert painted_screen(sink) == screen(side_ran_out(), playing_event())
+    assert painted_screen(sink) == screen(side_ran_out(), identified_event())
 
 
-async def test_the_rotation_follows_the_end_of_side_once_its_hold_elapses(
+async def test_the_rotation_follows_the_end_of_side_once_its_standing_time_elapses(
     tmp_path: Path,
 ) -> None:
     panel = FakePanel()
     clock = fakes.Clock()
     sink = sink_with(
         panel,
-        policy=replace(POLICY, end_of_side_hold_s=60),
+        policy=replace(POLICY, end_of_side_standing_s=60),
         clock=clock,
         idle_screens=idle_screens_over_a_history(tmp_path),
     )
 
     await show(
         sink,
-        playing_event(),
+        identified_event(),
         side_ran_out(),
         side_over(),
     )
@@ -768,20 +775,20 @@ async def test_a_side_flipped_at_once_never_costs_a_flash_to_say_it_ended() -> N
 
     await show(
         sink,
-        playing_event(),
+        identified_event(),
         side_ran_out(),
         needle_dropped(),
     )
 
     assert len(panel.full) == 2
-    assert painted_screen(sink) == screen(needle_dropped(), playing_event())
+    assert painted_screen(sink) == screen(needle_dropped(), identified_event())
 
 
 async def test_music_returning_unidentified_runs_the_held_bar_out_to_the_end() -> None:
     panel = FakePanel()
     sink = sink_with(panel)
 
-    await show(sink, playing_event(play_offset_ms=355_000), unidentified_event())
+    await show(sink, identified_event(play_offset_ms=355_000), unidentified_event())
 
     assert len(panel.partial) == 1
     assert elapsed_ms(painted_screen(sink)) == 360_000
@@ -791,7 +798,7 @@ async def test_a_bar_far_from_its_end_is_not_run_out() -> None:
     panel = FakePanel()
     sink = sink_with(panel)
 
-    await show(sink, playing_event(play_offset_ms=180_000), unidentified_event())
+    await show(sink, identified_event(play_offset_ms=180_000), unidentified_event())
 
     assert panel.partial == []
     assert elapsed_ms(painted_screen(sink)) == 180_000
@@ -803,7 +810,7 @@ def elapsed_ms(screen: Screen) -> int:
     return progress.elapsed_ms
 
 
-async def test_unidentified_playing_is_deferred_then_shown_on_the_fallback() -> None:
+async def test_an_unidentified_track_is_held_then_shown_on_the_fallback() -> None:
     panel = FakePanel()
     clock = fakes.Clock()
     sink = sink_with(
@@ -821,14 +828,14 @@ async def test_unidentified_playing_is_deferred_then_shown_on_the_fallback() -> 
     assert shown_status_screen(sink).kind is StatusKind.UNIDENTIFIED
 
 
-async def test_identification_supersedes_the_deferred_unknown_screen() -> None:
+async def test_identification_supersedes_the_held_unidentified_screen() -> None:
     panel = FakePanel()
     clock = fakes.Clock()
     sink = sink_with(
         panel, policy=replace(POLICY, unidentified_grace_s=60), clock=clock
     )
 
-    await show(sink, unidentified_event(), playing_event())
+    await show(sink, unidentified_event(), identified_event())
 
     clock.advance(60)
     await sink.step()
@@ -864,8 +871,8 @@ async def test_a_track_change_forces_a_full_refresh() -> None:
 
     await show(
         sink,
-        playing_event(track_index=2, track_title="Gloria's Step"),
-        playing_event(track_index=3, track_title="Solar"),
+        identified_event(track_index=2, track_title="Gloria's Step"),
+        identified_event(track_index=3, track_title="Solar"),
     )
 
     assert len(panel.full) == 2
@@ -877,33 +884,33 @@ async def test_ghosting_is_cleared_with_a_full_refresh_after_the_partial_cap() -
     sink = sink_with(panel)
 
     cap = POLICY.max_partials
-    ticks = [playing_event(play_offset_ms=1000 * (i + 1)) for i in range(cap)]
-    await show(sink, playing_event(play_offset_ms=0), *ticks)
-    await show(sink, playing_event(play_offset_ms=999_000))
+    ticks = [identified_event(play_offset_ms=1000 * (i + 1)) for i in range(cap)]
+    await show(sink, identified_event(play_offset_ms=0), *ticks)
+    await show(sink, identified_event(play_offset_ms=999_000))
 
     assert len(panel.partial) == cap
     assert len(panel.full) == 2
 
 
-async def test_a_quarter_turn_draws_the_panel_native_size_in_full() -> None:
+async def test_a_quarter_turn_paints_the_panel_native_size_in_full() -> None:
     panel = FakePanel(width=480, height=320)
     sink = sink_with(RotatedPanel(panel, 90))
 
     await show(
         sink,
-        playing_event(play_offset_ms=1000),
-        playing_event(play_offset_ms=90_000),
+        identified_event(play_offset_ms=1000),
+        identified_event(play_offset_ms=90_000),
     )
 
     assert [frame.size for frame in panel.full] == [(480, 320)] * 2
     assert panel.partial == []
 
 
-def test_a_half_turn_puts_the_band_where_the_panel_will_draw_it() -> None:
+def test_a_half_turn_puts_the_strip_where_the_panel_will_paint_it() -> None:
     panel = FakePanel(width=480, height=320)
     rotated_panel = RotatedPanel(panel, 180)
 
-    rotated_panel.render_partial(ImageModule.new("1", (480, 320), 1), Strip(100, 140))
+    rotated_panel.paint_partial(ImageModule.new("1", (480, 320), 1), Strip(100, 140))
 
     assert panel.partial[0][1] == Strip(180, 220)
 
@@ -915,7 +922,7 @@ async def test_the_journal_says_the_panel_slept_and_which_frame_woke_it(
     clock = fakes.Clock()
     sink = sink_with(panel, clock=clock)
 
-    await show(sink, playing_event(), gap())
+    await show(sink, identified_event(), gap())
     clock.advance(POLICY.sleep_grace_s)
     await sink.step()
     clock.advance(POLICY.anti_burn_in_s)
@@ -930,14 +937,14 @@ async def test_the_journal_says_the_panel_slept_and_which_frame_woke_it(
     ]
 
 
-async def test_the_journal_says_what_asked_for_each_draw(journal_file: Path) -> None:
+async def test_the_journal_says_what_asked_for_each_paint(journal_file: Path) -> None:
     clock = fakes.Clock()
     sink = sink_with(FakePanel(), clock=clock)
 
     await show(sink, needle_dropped(), unidentified_event())
     clock.advance(POLICY.unidentified_grace_s)
     await sink.step()
-    await show(sink, playing_event())
+    await show(sink, identified_event())
 
     assert [(entry["screen"], entry["cause"]) for entry in journaled(journal_file)] == [
         ("status:needle_down", "event"),
@@ -953,7 +960,7 @@ async def test_the_journal_says_the_refresh_the_panel_made_not_the_one_asked_for
     clock = fakes.Clock()
     sink = sink_with(panel, clock=clock)
 
-    await show(sink, playing_event())
+    await show(sink, identified_event())
     clock.advance(EinkConfig().min_progress_refresh_s)
     await sink.step()
 
@@ -969,7 +976,7 @@ async def test_a_turn_before_the_sleep_grace_leaves_the_panel_awake() -> None:
     clock = fakes.Clock()
     sink = sink_with(panel, clock=clock)
 
-    await show(sink, playing_event(), gap())
+    await show(sink, identified_event(), gap())
     clock.advance(POLICY.sleep_grace_s - 1)
     await sink.step()
     assert panel.slept == 0
@@ -983,7 +990,7 @@ def gap() -> TrackEnded:
     return TrackEnded(occurred_at=datetime.now(UTC))
 
 
-async def test_the_bar_advances_on_its_cadence_and_a_turn_before_it_draws_nothing() -> (
+async def test_the_bar_advances_on_its_cadence_and_an_early_turn_paints_nothing() -> (
     None
 ):
     panel = FakePanel()
@@ -991,7 +998,7 @@ async def test_the_bar_advances_on_its_cadence_and_a_turn_before_it_draws_nothin
     config = EinkConfig(min_progress_refresh_s=15)
     sink = sink_with(panel, config=config, clock=clock)
 
-    await show(sink, playing_event(play_offset_ms=0))
+    await show(sink, identified_event(play_offset_ms=0))
     interval = bar_interval_s(
         policy=replace(POLICY, min_progress_refresh_s=config.min_progress_refresh_s),
         showing=card_screen(play_offset_ms=0),
@@ -1028,7 +1035,7 @@ async def test_a_held_blank_is_not_dropped_by_the_worker() -> None:
     sink = EinkSink(
         EinkConfig(),
         panel=panel,
-        policy=replace(POLICY, end_of_side_hold_s=0.2, side_ending_grace_s=0.1),
+        policy=replace(POLICY, end_of_side_standing_s=0.2, side_ending_grace_s=0.1),
         idle_screens=IdleScreens(wall_clock=at_noon),
     )
 
@@ -1042,17 +1049,17 @@ async def test_a_held_blank_is_not_dropped_by_the_worker() -> None:
         await sink.stop()
 
 
-async def test_a_side_ending_is_drawn_though_the_blank_follows_it_at_once() -> None:
+async def test_a_side_ending_is_painted_though_the_blank_follows_it_at_once() -> None:
     panel = FakePanel()
     sink = EinkSink(EinkConfig(), panel=panel)
 
     await sink.start()
     try:
-        await sink.handle(playing_event())
+        await sink.handle(identified_event())
         await sink.handle(side_ran_out())
         await sink.handle(side_over())
         assert await _wait(
-            lambda: sink.showing == screen(side_ran_out(), playing_event())
+            lambda: sink.showing == screen(side_ran_out(), identified_event())
         )
 
         assert len(panel.full) == 2
@@ -1075,7 +1082,7 @@ async def test_a_blank_panel_at_startup_sleeps_after_the_grace() -> None:
     assert panel.full == []
 
 
-async def test_playing_with_a_bar_keeps_the_panel_awake() -> None:
+async def test_a_card_with_a_bar_keeps_the_panel_awake() -> None:
     panel = FakePanel()
     sink = EinkSink(
         EinkConfig(),
@@ -1085,7 +1092,7 @@ async def test_playing_with_a_bar_keeps_the_panel_awake() -> None:
 
     await sink.start()
     try:
-        await sink.handle(playing_event(play_offset_ms=0, duration_ms=2_000))
+        await sink.handle(identified_event(play_offset_ms=0, duration_ms=2_000))
         assert await _wait(lambda: len(panel.full) >= 1)
         await asyncio.sleep(0.15)
 
@@ -1099,7 +1106,7 @@ async def test_stop_blanks_a_frame_then_sleeps_the_panel() -> None:
     sink = EinkSink(EinkConfig(), panel=panel)
 
     await sink.start()
-    await sink.handle(playing_event())
+    await sink.handle(identified_event())
     assert await _wait(lambda: len(panel.full) >= 1)
     await sink.stop()
 
@@ -1125,7 +1132,7 @@ async def test_a_refresh_outlasting_the_grace_leaves_the_panel_as_it_is() -> Non
 
     await sink.start()
     try:
-        await sink.handle(playing_event())
+        await sink.handle(identified_event())
         assert await _wait(panel.refreshing.is_set)
         await sink.stop(deadline_s=0.01)
 
@@ -1140,7 +1147,7 @@ async def test_stop_holds_the_closing_refresh_to_the_same_deadline() -> None:
 
     await sink.start()
     try:
-        await sink.handle(playing_event())
+        await sink.handle(identified_event())
         assert await _wait(lambda: len(panel.full) == 1)
         started = time.monotonic()
         await sink.stop(deadline_s=0.1)
@@ -1151,7 +1158,7 @@ async def test_stop_holds_the_closing_refresh_to_the_same_deadline() -> None:
         panel.release.set()
 
 
-async def test_a_sleep_that_raised_leaves_the_worker_drawing() -> None:
+async def test_a_sleep_that_raised_leaves_the_worker_painting() -> None:
     panel = SleepFailingPanel()
     sink = EinkSink(
         EinkConfig(), panel=panel, policy=replace(POLICY, sleep_grace_s=0.05)
@@ -1160,7 +1167,7 @@ async def test_a_sleep_that_raised_leaves_the_worker_drawing() -> None:
     await sink.start()
     try:
         assert await _wait(lambda: panel.sleeps >= 1, timeout=2.0)
-        await sink.handle(playing_event())
+        await sink.handle(identified_event())
 
         assert await _wait(lambda: len(panel.full) == 1, timeout=2.0)
     finally:
@@ -1181,7 +1188,7 @@ def test_waveshare_full_refresh_sets_a_base_and_arms_partial() -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
 
-    panel.render_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
     names = driver_calls(epd)
 
     assert names == ["init", "display_Base", "init_Part"]
@@ -1192,7 +1199,7 @@ def test_waveshare_full_refresh_takes_the_gray_waveform_only_for_a_midtone() -> 
     epd = FakeEpd()
     panel = waveshare(epd)
 
-    panel.render_full(panel_image(epd, gray=True))
+    panel.paint_full(panel_image(epd, gray=True))
     names = [c[0] for c in epd.calls]
 
     assert "init_4GRAY" in names and "TurnOnDisplay_4GRAY" in names
@@ -1203,7 +1210,7 @@ def test_waveshare_full_refresh_takes_the_gray_waveform_only_for_a_midtone() -> 
 
 def partials_armed(panel: WavesharePanel, epd: Any) -> bool:
     epd.calls.clear()
-    panel.render_partial(panel_image(epd), Strip(0, 8))
+    panel.paint_partial(panel_image(epd), Strip(0, 8))
     return "TurnOnDisplay_Part" in [name for name, _ in epd.calls]
 
 
@@ -1212,7 +1219,7 @@ def test_every_init_leaves_the_border_held_at_paper(gray: bool) -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
 
-    panel.render_full(panel_image(epd, gray=gray))
+    panel.paint_full(panel_image(epd, gray=gray))
 
     assert set(calls_after_each_init(epd)) == {
         (("send_command", (0x3C,)), ("send_data", (0x60,)))
@@ -1242,7 +1249,7 @@ def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel() -> None:
     panel = waveshare(epd)
     image = panel_image(epd, gray=True)
 
-    panel.render_full(image)
+    panel.paint_full(image)
     names = [c[0] for c in epd.calls]
     after = epd.calls[len(names) - names[::-1].index("TurnOnDisplay_Part") :]
     names = [c[0] for c in after]
@@ -1264,10 +1271,10 @@ def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel() -> None:
 def test_a_gray_refresh_drives_only_the_black_pixels_again() -> None:
     epd = FakeEpd()
     image = panel_image(epd, gray=True)
-    for top, level in ((8, 0), (16, 85)):
-        image.paste(level, (0, top, epd.width, top + 8))
+    for top, shade in ((8, 0), (16, 85)):
+        image.paste(shade, (0, top, epd.width, top + 8))
 
-    waveshare(epd).render_full(image)
+    waveshare(epd).paint_full(image)
     names = [c[0] for c in epd.calls]
     deepen = epd.calls[names.index("Lut") : names.index("TurnOnDisplay_Part")]
     new, old = (
@@ -1277,17 +1284,17 @@ def test_a_gray_refresh_drives_only_the_black_pixels_again() -> None:
     )
 
     row_bytes = epd.width // 8
-    bands = [slice(i * 8 * row_bytes, (i + 1) * 8 * row_bytes) for i in range(4)]
-    light_gray, black, dark_gray, white = bands
-    for band in (light_gray, dark_gray, white):
-        assert new[band] == old[band]
+    stripes = [slice(i * 8 * row_bytes, (i + 1) * 8 * row_bytes) for i in range(4)]
+    light_gray, black, dark_gray, white = stripes
+    for stripe in (light_gray, dark_gray, white):
+        assert new[stripe] == old[stripe]
     assert set(new[black]) == {0x00} and set(old[black]) == {0xFF}
 
 
 def test_a_gray_refresh_stops_the_partial_waveform_driving_held_pixels() -> None:
     epd = FakeEpd()
 
-    waveshare(epd).render_full(panel_image(epd, gray=True))
+    waveshare(epd).paint_full(panel_image(epd, gray=True))
     loaded = [c[1][0] for c in epd.calls if c[0] == "Lut"]
 
     assert len(loaded) == 1
@@ -1302,7 +1309,7 @@ def test_a_gray_refresh_stops_the_partial_waveform_driving_held_pixels() -> None
 def test_the_bilevel_path_keeps_the_stock_waveform() -> None:
     epd = FakeEpd()
 
-    waveshare(epd).render_full(panel_image(epd))
+    waveshare(epd).paint_full(panel_image(epd))
 
     assert not [c for c in epd.calls if c[0] == "Lut"]
 
@@ -1313,7 +1320,7 @@ def test_waveshare_full_refresh_clears_once_when_waking_from_sleep() -> None:
 
     panel.sleep()
     epd.calls.clear()
-    panel.render_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
     names = driver_calls(epd)
 
     assert names == ["init", "Clear", "display_Base", "init_Part"]
@@ -1326,12 +1333,12 @@ def driver_calls(epd: Any) -> list[str]:
 def test_waveshare_partial_refresh_addresses_rows_with_the_full_high_byte() -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
-    panel.render_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
     epd.calls.clear()
 
     # Row 530 puts 2 in the Y start's high byte, which the driver's own
     # addressing masks with `& 0x01`.
-    panel.render_partial(panel_image(epd), Strip(530, 564))
+    panel.paint_partial(panel_image(epd), Strip(530, 564))
     calls = epd.calls
 
     y_window = calls[calls.index(("send_command", (0x45,))) + 1 :][:4]  # RAM Y window
@@ -1350,7 +1357,7 @@ def test_waveshare_partial_refresh_falls_back_to_full_when_unarmed() -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
 
-    panel.render_partial(panel_image(epd), Strip(530, 564))
+    panel.paint_partial(panel_image(epd), Strip(530, 564))
     names = [c[0] for c in epd.calls]
 
     assert "display_Base" in names
@@ -1393,7 +1400,7 @@ def test_refreshing_gives_the_chip_select_back_to_the_spi_controller() -> None:
     panel = waveshare(epd := FakeEpd(), pins=pins)
 
     panel.sleep()
-    panel.render_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
 
     assert pins == [(8, ("op", "dl")), (8, ("a0",))]
 
@@ -1412,7 +1419,7 @@ def test_a_panel_already_asleep_is_not_slept_again() -> None:
 def test_an_awake_panel_does_not_touch_the_chip_select() -> None:
     pins = PinLog()
 
-    waveshare(epd := FakeEpd(), pins=pins).render_full(panel_image(epd))
+    waveshare(epd := FakeEpd(), pins=pins).paint_full(panel_image(epd))
 
     assert pins == []
 
@@ -1422,7 +1429,7 @@ def test_parking_is_skipped_when_no_pin_tool_is_available() -> None:
     panel = waveshare(epd := FakeEpd(), pins=pins)
 
     panel.sleep()
-    panel.render_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
     panel.sleep()
 
     assert [pin for pin, _ in pins] == [8]
@@ -1433,7 +1440,7 @@ def test_waking_reopens_the_spi_device_before_the_first_command() -> None:
 
     panel.sleep()
     epd.calls.clear()
-    panel.render_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
 
     assert config.opens == 1
 
@@ -1441,8 +1448,8 @@ def test_waking_reopens_the_spi_device_before_the_first_command() -> None:
 def test_an_awake_panel_is_not_reopened() -> None:
     panel = waveshare(epd := FakeEpd(), config := FakeEpdConfig())
 
-    panel.render_full(panel_image(epd))
-    panel.render_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
 
     assert config.opens == 0
 
@@ -1453,9 +1460,9 @@ def test_a_reopen_that_failed_cuts_the_power_and_the_next_refresh_retries_it() -
     config.module_init = _raising(OSError(16, "Device or resource busy"))
 
     with pytest.raises(OSError):
-        panel.render_full(panel_image(epd))
+        panel.paint_full(panel_image(epd))
     del config.module_init
-    panel.render_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
 
     assert config.exits == 1
     assert config.opens == 1
@@ -1467,7 +1474,7 @@ def test_a_chip_select_left_parked_fails_the_refresh_with_the_power_cut() -> Non
     panel.sleep()
 
     with pytest.raises(ChipSelectStillParked):
-        panel.render_full(panel_image(epd))
+        panel.paint_full(panel_image(epd))
 
     assert config.exits == 1
     assert "init" not in [c[0] for c in epd.calls]
@@ -1475,11 +1482,11 @@ def test_a_chip_select_left_parked_fails_the_refresh_with_the_power_cut() -> Non
 
 def test_a_full_refresh_that_failed_leaves_partials_disarmed() -> None:
     panel = waveshare(epd := FakeEpd())
-    panel.render_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
     epd.display_Base = _raising(OSError(5, "Input/output error"))
 
     with pytest.raises(OSError):
-        panel.render_full(panel_image(epd))
+        panel.paint_full(panel_image(epd))
     del epd.display_Base
 
     assert not partials_armed(panel, epd)
@@ -1509,7 +1516,7 @@ def test_a_sleep_that_failed_still_leaves_the_bus_to_be_reopened() -> None:
     panel = waveshare(epd, config := FakeEpdConfig())
 
     panel.sleep()
-    panel.render_full(panel_image(epd))
+    panel.paint_full(panel_image(epd))
 
     assert config.opens == 1
 
@@ -1604,7 +1611,7 @@ async def test_a_side_ending_waits_for_the_ending_a_run_out_puts_behind_it() -> 
     clock = fakes.Clock()
     sink = sink_with(panel, policy=replace(POLICY, side_ending_grace_s=25), clock=clock)
 
-    await show(sink, playing_event(), side_ran_out())
+    await show(sink, identified_event(), side_ran_out())
     assert len(panel.full) == 1
 
     clock.advance(12)
@@ -1614,11 +1621,11 @@ async def test_a_side_ending_waits_for_the_ending_a_run_out_puts_behind_it() -> 
     assert shown_status_screen(sink).suggestion_line == SUGGESTION_LINE
 
 
-async def test_the_end_of_side_screen_is_drawn_once_rather_than_twice() -> None:
+async def test_the_end_of_side_screen_is_painted_once_rather_than_twice() -> None:
     panel = FakePanel()
     sink = sink_with(panel)
 
-    await sink.handle(playing_event())
+    await sink.handle(identified_event())
     await sink.step()
     await sink.handle(side_ran_out())
     await sink.handle(_suggested())
@@ -1631,7 +1638,7 @@ async def test_the_end_of_side_screen_is_drawn_once_rather_than_twice() -> None:
 async def test_a_blank_never_supersedes_the_screen_in_front_of_it() -> None:
     sink = sink_with(FakePanel())
 
-    await sink.handle(playing_event())
+    await sink.handle(identified_event())
     await sink.step()
     await sink.handle(side_ran_out())
     await sink.handle(side_over())
@@ -1652,7 +1659,7 @@ async def test_the_end_of_a_record_stands_its_time_then_moves_to_the_rotation(
         idle_screens=idle_screens_over_a_history(tmp_path),
     )
 
-    await show(sink, playing_event(), _suggested())
+    await show(sink, identified_event(), _suggested())
     clock.advance(299)
     await sink.step()
     assert shown_status_screen(sink).suggestion_line == SUGGESTION_LINE
@@ -1663,12 +1670,12 @@ async def test_the_end_of_a_record_stands_its_time_then_moves_to_the_rotation(
     assert isinstance(painted_screen(sink), ListeningScreen)
 
 
-async def test_an_end_of_record_with_nothing_to_rotate_to_is_drawn_again() -> None:
+async def test_an_end_of_record_with_nothing_to_rotate_to_is_painted_again() -> None:
     panel = FakePanel()
     clock = fakes.Clock()
     sink = sink_with(panel, policy=replace(POLICY, idle_interval_s=300), clock=clock)
 
-    await show(sink, playing_event(), _suggested())
+    await show(sink, identified_event(), _suggested())
     clock.advance(300)
     await sink.step()
 
@@ -1681,13 +1688,13 @@ async def test_the_rotation_waits_out_the_night(tmp_path: Path) -> None:
     wall_clock = WallClock(clock, datetime(2026, 10, 12, 1, 0, tzinfo=UTC))
     sink = sink_with(
         FakePanel(),
-        policy=replace(POLICY, end_of_side_hold_s=60),
+        policy=replace(POLICY, end_of_side_standing_s=60),
         clock=clock,
         wall_clock=wall_clock,
         idle_screens=idle_screens_over_a_history(tmp_path, wall_clock),
     )
 
-    await show(sink, playing_event(), side_ran_out(), side_over())
+    await show(sink, identified_event(), side_ran_out(), side_over())
     clock.advance(60)
     await sink.step()
     assert shown_status_screen(sink).kind is StatusKind.END_OF_SIDE
@@ -1701,7 +1708,7 @@ async def test_the_rotation_waits_out_the_night(tmp_path: Path) -> None:
     assert isinstance(painted_screen(sink), ListeningScreen)
 
 
-async def test_a_lift_at_night_is_drawn_at_once(tmp_path: Path) -> None:
+async def test_a_lift_at_night_is_painted_at_once(tmp_path: Path) -> None:
     clock = fakes.Clock()
     wall_clock = WallClock(clock, datetime(2026, 10, 12, 3, 0, tzinfo=UTC))
     sink = sink_with(
@@ -1711,23 +1718,23 @@ async def test_a_lift_at_night_is_drawn_at_once(tmp_path: Path) -> None:
         idle_screens=idle_screens_over_a_history(tmp_path, wall_clock),
     )
 
-    await show(sink, playing_event(), lifted())
+    await show(sink, identified_event(), lifted())
 
     assert isinstance(painted_screen(sink), ListeningScreen)
 
 
-async def test_the_journal_says_when_the_night_holds_the_rotation(
+async def test_the_journal_says_when_the_night_stops_the_rotation(
     journal_file: Path,
 ) -> None:
     clock = fakes.Clock()
     sink = sink_with(
         FakePanel(),
-        policy=replace(POLICY, end_of_side_hold_s=60),
+        policy=replace(POLICY, end_of_side_standing_s=60),
         clock=clock,
         wall_clock=WallClock(clock, datetime(2026, 10, 12, 5, 0, tzinfo=UTC)),
     )
 
-    await show(sink, playing_event(), side_ran_out(), side_over())
+    await show(sink, identified_event(), side_ran_out(), side_over())
     clock.advance(60)
     await sink.step()
 
@@ -1750,7 +1757,7 @@ async def test_a_start_shows_the_rotation_from_the_history(tmp_path: Path) -> No
     assert shown
 
 
-async def test_a_start_at_night_draws_nothing_until_morning(tmp_path: Path) -> None:
+async def test_a_start_at_night_paints_nothing_until_morning(tmp_path: Path) -> None:
     clock = fakes.Clock()
     wall_clock = WallClock(clock, datetime(2026, 10, 12, 4, 0, tzinfo=UTC))
     panel = FakePanel()
@@ -1763,14 +1770,14 @@ async def test_a_start_at_night_draws_nothing_until_morning(tmp_path: Path) -> N
 
     await sink.start()
     try:
-        drawn = await _wait(lambda: bool(panel.full), timeout=0.2)
+        painted = await _wait(lambda: bool(panel.full), timeout=0.2)
     finally:
         await sink.stop()
 
-    assert not drawn
+    assert not painted
 
 
-async def test_a_start_with_an_empty_history_draws_nothing(tmp_path: Path) -> None:
+async def test_a_start_with_an_empty_history_paints_nothing(tmp_path: Path) -> None:
     panel = FakePanel()
     sink = sink_with(
         panel,
@@ -1779,11 +1786,11 @@ async def test_a_start_with_an_empty_history_draws_nothing(tmp_path: Path) -> No
 
     await sink.start()
     try:
-        drawn = await _wait(lambda: bool(panel.full), timeout=0.2)
+        painted = await _wait(lambda: bool(panel.full), timeout=0.2)
     finally:
         await sink.stop()
 
-    assert not drawn
+    assert not painted
 
 
 def idle_screens_over_a_history(
@@ -1821,7 +1828,7 @@ class WallClock:
 async def test_a_record_going_on_replaces_what_to_play_next_at_once() -> None:
     sink = sink_with(FakePanel())
 
-    await show(sink, playing_event(), _suggested())
+    await show(sink, identified_event(), _suggested())
     await show(sink, needle_dropped())
 
     assert painted_screen(sink) == screen(needle_dropped())
@@ -1830,7 +1837,7 @@ async def test_a_record_going_on_replaces_what_to_play_next_at_once() -> None:
 async def test_a_lift_hands_the_panel_to_the_rotation_at_once(tmp_path: Path) -> None:
     sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
 
-    await show(sink, playing_event(), lifted())
+    await show(sink, identified_event(), lifted())
 
     assert isinstance(painted_screen(sink), ListeningScreen)
 
@@ -1845,7 +1852,7 @@ async def test_the_rotation_moves_from_listening_to_the_distance(
         clock=clock,
         idle_screens=idle_screens_over_a_history(tmp_path),
     )
-    await show(sink, playing_event(), lifted())
+    await show(sink, identified_event(), lifted())
     assert isinstance(painted_screen(sink), ListeningScreen)
 
     clock.advance(300)
@@ -1856,7 +1863,7 @@ async def test_the_rotation_moves_from_listening_to_the_distance(
 
 async def test_a_screen_request_shows_the_next_idle_screen(tmp_path: Path) -> None:
     sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
-    await show(sink, playing_event(), lifted())
+    await show(sink, identified_event(), lifted())
 
     reply = await requested_screen(sink)
 
@@ -1868,7 +1875,7 @@ async def test_a_screen_request_is_refused_while_a_record_plays(
     tmp_path: Path,
 ) -> None:
     sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
-    await show(sink, playing_event())
+    await show(sink, identified_event())
 
     reply = await requested_screen(sink)
 
@@ -1876,7 +1883,7 @@ async def test_a_screen_request_is_refused_while_a_record_plays(
     assert isinstance(painted_screen(sink), CardScreen)
 
 
-async def test_a_screen_request_is_drawn_at_night(tmp_path: Path) -> None:
+async def test_a_screen_request_is_painted_at_night(tmp_path: Path) -> None:
     clock = fakes.Clock()
     wall_clock = WallClock(clock, datetime(2026, 10, 12, 4, 0, tzinfo=UTC))
     sink = sink_with(
@@ -1885,7 +1892,7 @@ async def test_a_screen_request_is_drawn_at_night(tmp_path: Path) -> None:
         wall_clock=wall_clock,
         idle_screens=idle_screens_over_a_history(tmp_path, wall_clock),
     )
-    await show(sink, playing_event(), lifted())
+    await show(sink, identified_event(), lifted())
 
     reply = await requested_screen(sink)
 
@@ -1894,7 +1901,7 @@ async def test_a_screen_request_is_drawn_at_night(tmp_path: Path) -> None:
 
 async def test_a_screen_request_with_nothing_to_show_says_so() -> None:
     sink = sink_with(FakePanel())
-    await show(sink, playing_event(), lifted())
+    await show(sink, identified_event(), lifted())
 
     reply = await requested_screen(sink)
 
@@ -1915,13 +1922,13 @@ async def test_a_screen_request_made_as_an_event_arrives_is_answered(
     assert isinstance(reply, ScreenShown)
 
 
-async def test_a_draw_that_failed_before_a_screen_request_is_not_its_answer() -> None:
+async def test_a_paint_that_failed_before_a_screen_request_is_not_its_answer() -> None:
     panel = FakePanel()
     sink = sink_with(panel)
-    render_full = panel.render_full
-    panel.render_full = _raising(OSError(5, "Input/output error"))
-    await show(sink, playing_event())
-    panel.render_full = render_full
+    paint_full = panel.paint_full
+    panel.paint_full = _raising(OSError(5, "Input/output error"))
+    await show(sink, identified_event())
+    panel.paint_full = paint_full
     await show(sink, lifted())
 
     reply = await requested_screen(sink)
@@ -1950,7 +1957,7 @@ async def requested_screen(sink: EinkSink) -> ScreenReply:
 async def test_a_lift_with_nothing_to_rotate_through_blanks_the_panel() -> None:
     sink = sink_with(FakePanel())
 
-    await show(sink, playing_event(), lifted())
+    await show(sink, identified_event(), lifted())
 
     assert painted_screen(sink) == BlankScreen()
 
@@ -1959,7 +1966,7 @@ def lifted() -> PlaybackEnded:
     return fakes.ended_playback(NOON)
 
 
-SUGGESTION_LINE = RecordLine(artist="Chet Baker", title="Chet Baker Sings")
+SUGGESTION_LINE = ReleaseLine(artist="Chet Baker", title="Chet Baker Sings")
 
 
 def _finished_with_a_fact() -> PlaybackEnded:
@@ -2015,11 +2022,11 @@ CHET_BAKER_SINGS = ReleaseInfo(
     ids=["a_record_to_put_on_next", "a_fact", "both"],
 )
 async def test_the_end_of_side_screen_shows_what_the_ending_contains(
-    playback_ended: PlaybackEnded, suggestion: RecordLine | None, fact: str | None
+    playback_ended: PlaybackEnded, suggestion: ReleaseLine | None, fact: str | None
 ) -> None:
     sink = sink_with(FakePanel())
 
-    await show(sink, playing_event(), side_ran_out())
+    await show(sink, identified_event(), side_ran_out())
     await show(sink, playback_ended)
 
     status_screen = shown_status_screen(sink)
@@ -2037,12 +2044,16 @@ def shown_status_screen(sink: EinkSink) -> StatusScreen:
     return screen
 
 
-async def test_a_side_ending_with_a_fact_gives_way_once_its_hold_elapses() -> None:
+async def test_a_side_ending_with_a_fact_gives_way_once_its_standing_time_elapses() -> (
+    None
+):
     panel = FakePanel()
     clock = fakes.Clock()
-    sink = sink_with(panel, policy=replace(POLICY, end_of_side_hold_s=60), clock=clock)
+    sink = sink_with(
+        panel, policy=replace(POLICY, end_of_side_standing_s=60), clock=clock
+    )
 
-    await show(sink, playing_event(), side_ran_out())
+    await show(sink, identified_event(), side_ran_out())
     await show(sink, _with_fact(FACT_TEXT))
     clock.advance(59)
     await sink.step()
@@ -2059,16 +2070,16 @@ def painted_screen(sink: EinkSink) -> Screen:
     return sink.showing
 
 
-async def test_the_journal_says_how_long_a_standing_screen_holds(
+async def test_the_journal_says_how_long_a_standing_screen_stands(
     journal_file: Path,
 ) -> None:
-    sink = sink_with(FakePanel(), policy=replace(POLICY, end_of_side_hold_s=60))
+    sink = sink_with(FakePanel(), policy=replace(POLICY, end_of_side_standing_s=60))
 
-    await show(sink, playing_event(), side_ran_out())
+    await show(sink, identified_event(), side_ran_out())
     await show(sink, _with_fact(FACT_TEXT))
 
     assert [
-        (entry["screen"], entry["hold_s"])
+        (entry["screen"], entry["standing_s"])
         for entry in journaled(journal_file)
         if entry["kind"] == "eink.standing"
     ] == [("status:end_of_side", 60.0)]
@@ -2114,7 +2125,7 @@ def journaled(path: Path) -> list[dict[str, Any]]:
     return [entry for entry in read(path) if entry["kind"].startswith("eink.")]
 
 
-async def test_a_panel_that_recovers_is_drawn_on_the_next_event() -> None:
+async def test_a_panel_that_recovers_is_painted_on_the_next_event() -> None:
     panel = FailingPanel()
     clock = fakes.Clock()
     sink = sink_with(
@@ -2125,22 +2136,22 @@ async def test_a_panel_that_recovers_is_drawn_on_the_next_event() -> None:
     assert sink.showing is None
     panel.failing = False
     clock.advance(1)
-    await show(sink, playing_event())
+    await show(sink, identified_event())
 
-    assert sink.showing == screen(playing_event())
+    assert sink.showing == screen(identified_event())
 
 
 def screen(event: PlaybackEvent, previous_event: PlaybackEvent | None = None) -> Screen:
     last_track_line = (
         None if previous_event is None else last_played_after(previous_event, None)
     )
-    drawn_screen = screen_for(event, last_track_line)
+    painted_screen = screen_for(event, last_track_line)
     if (
-        isinstance(drawn_screen, HeldScreen)
-        and drawn_screen.fallback_screen is not None
+        isinstance(painted_screen, HeldScreen)
+        and painted_screen.fallback_screen is not None
     ):
-        return drawn_screen.fallback_screen
-    return drawn_screen
+        return painted_screen.fallback_screen
+    return painted_screen
 
 
 def sink_with(
@@ -2190,7 +2201,7 @@ async def test_a_standing_suggestion_lets_the_panel_sleep_on_the_grace() -> None
 
     await sink.start()
     try:
-        await sink.handle(playing_event())
+        await sink.handle(identified_event())
         await sink.handle(_suggested())
         assert await _wait(lambda: panel.slept >= 1, timeout=2.0)
     finally:
@@ -2209,15 +2220,15 @@ class FakePanel(Panel):
         self.asleep = False
         self._refuses_partials = refuses_partials
 
-    def render_partial(self, image: Image, strip: Strip) -> bool:
+    def paint_partial(self, image: Image, strip: Strip) -> bool:
         if self._refuses_partials:
-            self.render_full(image)
+            self.paint_full(image)
             return False
         self.partial.append((image, strip))
         self.asleep = False
         return True
 
-    def render_full(self, image: Image) -> None:
+    def paint_full(self, image: Image) -> None:
         self.full.append(image)
         self.asleep = False
 
@@ -2245,11 +2256,11 @@ class SlowPanel(FakePanel):
         self.release = threading.Event()
         self._fast_refreshes = fast_refreshes
 
-    def render_full(self, image: Image) -> None:
+    def paint_full(self, image: Image) -> None:
         if len(self.full) >= self._fast_refreshes:
             self.refreshing.set()
             self.release.wait(5)
-        super().render_full(image)
+        super().paint_full(image)
 
 
 class SleepFailingPanel(FakePanel):
@@ -2268,20 +2279,20 @@ class FailingPanel(FakePanel):
         self.attempts = 0
         self.failing = True
 
-    def render_full(self, image: Image) -> None:
+    def paint_full(self, image: Image) -> None:
         self.attempts += 1
         if self.failing:
             raise OSError("SPI bus is closed")
-        super().render_full(image)
+        super().paint_full(image)
 
 
 def card_screen(**overrides: Any) -> CardScreen:
-    screen = screen_for(playing_event(**overrides), None)
+    screen = screen_for(identified_event(**overrides), None)
     assert isinstance(screen, CardScreen)
     return screen
 
 
-def playing_event(**overrides: Any) -> TrackIdentified:
+def identified_event(**overrides: Any) -> TrackIdentified:
     return TrackIdentified(
         occurred_at=datetime.now(UTC),
         now_playing=fakes.snapshot_with(NOW_PLAYING, **overrides),

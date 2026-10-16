@@ -2,9 +2,9 @@
 
 Identification is how Now Spinning learns what is on the platter. It sends a
 short clip of audio to an external service, the identifier, which answers with
-the recordings the clip
+the tracks the clip
 [fingerprints](https://en.wikipedia.org/wiki/Acoustic_fingerprint) as. Each
-recording named is an identification. An identification is checked against
+track named is an identification. An identification is checked against
 [the collection](collection.md) and either accepted, held until the collection
 grows, or rejected. The identifier is asked once per track, and between answers
 [the playhead](playhead.md) follows the tracklist on its own. Calls go out while
@@ -84,7 +84,7 @@ stateDiagram-v2
   cancelled call, and a question it raises about the next track gets attempts of
   its own.
 - **Playback ending cancels it.** The needle lifting, the platter stopping or a
-  confirmed run-out cancels whatever is out and clears the schedule.
+  settled run-out cancels whatever is out and clears the schedule.
 
 An answer that arrives after what is playing has changed, because another answer
 was accepted or playback ended, is stale and is discarded. It still counts as an
@@ -164,9 +164,9 @@ and the bar an identification must reach depends on how it was found.
 | In the collection, by any form matched whole, when MusicBrainz files the title as one artist's work alone | `min_confidence_in_collection` |
 
 The lower bar exists because owning the record is strong evidence. A derived
-form must clear the full bar because each derived form admits more recordings
-than the title did, while a title MusicBrainz files as one artist's work alone
-admits one work however the title was formed.
+form must clear the full bar because each derived form admits more tracks than
+the title did, while a title MusicBrainz files as one artist's work alone admits
+one work however the title was formed.
 
 **Not in the collection.** An identification that clears the bar and is found on
 no release is what a record bought since the collection was last fetched looks
@@ -198,7 +198,7 @@ collection is asked to fetch its newest additions, at most once per
 changed. When it does, the same identifications are searched for again, and a
 reading found is accepted exactly as a first answer would have been: the same
 bars, the same reach from the playhead, and the track's start anchored at the
-moment the clip was taken rather than at the moment the second look finished.
+moment the clip was captured rather than at the moment the second look finished.
 The seed comes from the held answer while the side is still playing, with no
 further call to the identifier.
 
@@ -231,12 +231,12 @@ tracks keeps it.
 - `now_spinning/offload.py` and `now_spinning/generation.py`: stale answers
 - `now_spinning/config.py`: `IdentifyConfig`, `AudioConfig`
 - Journal entry kinds: `identify.scheduled`, `identify.deferred`,
-  `identify.request`, `identify.response`, `identify.unrecognized`,
-  `identify.below_min_confidence`, `identify.no_collection_match`,
+  `identify.request`, `identify.returned`, `identify.unrecognized`,
+  `identify.below_min_confidence`, `identify.not_in_collection`,
   `identify.credit_waived`, `identify.rejected_credit`,
   `identify.rejected_unreachable`, `identify.accepted`, `identify.gave_up`,
-  `identify.refused`, `collection.awaiting_new`, `work.stale`, `work.timed_out`,
-  `work.failed`
+  `identify.refused`, `collection.awaiting_new`, `offload.stale`,
+  `offload.timed_out`, `offload.failed`
 - Tests: `tests/analyze/test_identify_scheduler.py`,
   `tests/analyze/test_acceptance.py`, `tests/analyze/test_resolve.py`,
   `tests/analyze/test_album_session.py`, `tests/identify/`

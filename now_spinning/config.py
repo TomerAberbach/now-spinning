@@ -49,7 +49,8 @@ class IdentifyConfig(_Strict):
     timeout_s: float = Field(default=10.0, gt=0)
     min_confidence: float = 50.0
     min_confidence_in_collection: float = 25.0
-    """Live sessions show correct in-collection matches down to about 31."""
+    """Live album sessions show correct identifications of owned records down to a
+    confidence of about 31."""
     max_attempts: int = Field(default=6, ge=1)
     max_overrun_s: float = Field(default=10.0, ge=0)
 
@@ -67,7 +68,7 @@ class DiscogsConfig(_Strict):
     cache_ttl_hours: float = Field(default=24.0, gt=0)
     timeout_s: float = Field(default=15.0, gt=0)
     min_additions_interval_s: float = Field(default=3600.0, ge=0)
-    min_match_ratio: float = Field(default=0.8, ge=0, le=1)
+    min_title_similarity: float = Field(default=0.8, ge=0, le=1)
 
 
 class MusicBrainzConfig(_Strict):
@@ -80,7 +81,7 @@ class WebhookConfig(_Strict):
     enabled: bool = False
     url: HttpUrl | None = None
     timeout_s: float = Field(default=5.0, gt=0)
-    max_retries: int = Field(default=5, ge=1)
+    max_attempts: int = Field(default=5, ge=1)
     backoff_base_s: float = Field(default=1.0, gt=0)
 
     @model_validator(mode="after")
@@ -98,7 +99,7 @@ class TurntableConfig(_Strict):
 
     min_needle_down_signal_s: float = 0.5
     min_playing_music_s: float = 1.5
-    max_music_dropout_s: float = 2.0
+    max_music_dip_s: float = 2.0
     min_gap_silence_s: float = 0.5
     max_gap_silence_s: float = 4.0
     min_run_out_silence_s: float = 6.0
@@ -165,7 +166,7 @@ class HistoryConfig(_Strict):
     dir: Path = Path("history")
 
 
-class RecommendConfig(_Strict):
+class SuggestConfig(_Strict):
     enabled: bool = False
     min_repeat_interval_days: float = Field(default=14.0, ge=0)
 
@@ -233,7 +234,7 @@ class Config(_Strict):
     eink: EinkConfig = EinkConfig()
     journal: JournalConfig = JournalConfig()
     history: HistoryConfig = HistoryConfig()
-    recommend: RecommendConfig = RecommendConfig()
+    suggest: SuggestConfig = SuggestConfig()
     facts: FactsConfig = FactsConfig()
     secrets: Secrets = Field(default_factory=lambda: Secrets.model_construct())
     """model_construct reads no environment, so a bare Config() carries nothing off the
@@ -241,13 +242,13 @@ class Config(_Strict):
 
     @model_validator(mode="after")
     def ranking_needs_a_history(self) -> Config:
-        if self.recommend.enabled and not self.history.enabled:
-            raise ValueError("[recommend] needs [history] enabled")
+        if self.suggest.enabled and not self.history.enabled:
+            raise ValueError("[suggest] needs [history] enabled")
         if self.facts.enabled and not self.history.enabled:
             raise ValueError("[facts] needs [history] enabled")
         return self
 
-    def snapshot(self) -> dict[str, Any]:
+    def dump(self) -> dict[str, Any]:
         return self.model_dump(mode="json", exclude={"secrets"})
 
 

@@ -61,7 +61,7 @@ min_needle_down_signal_s = 0.5   # Sound above `max_quiet_dbfs` this long, music
 max_needle_down_s = 30.0         # A needle down that never becomes music this long is hum, not a needle
 min_playing_music_s = 1.5        # Music this long is a track playing
 max_playing_s = 2700.0           # Music with no gap for longer than any side is a locked groove
-max_music_dropout_s = 2.0        # Music peaks at most this far apart are one piece of music
+max_music_dip_s = 2.0        # Music peaks at most this far apart are one piece of music
 min_gap_silence_s = 0.5          # Quiet this long mid-side is a gap, not a fade or a drum break
 max_gap_silence_s = 4.0          # Quiet past this is more than a gap between tracks
 min_run_out_silence_s = 6.0      # Quiet this long over surface noise, on the side's last track, is the run-out
@@ -71,14 +71,14 @@ max_silence_s = 60.0             # Quiet this long over surface noise is the run
 [identify]
 # Credentials and the service host are stored in .env.
 timeout_s = 10.0
-min_confidence = 50.0                # At least this identification confidence (0-100)
-                                     # settles the track. Below it, identify again
+min_confidence = 50.0                # An identification at least this confident (0-100)
+                                     # is accepted. Below it, identify again
 min_confidence_in_collection = 25.0  # Lower bar when the identification is in the collection
 max_attempts = 6                # Identify attempts per track
                                 # (~12s, 30s, 54s, 84s, 120s, 162s in: a whole track).
                                 # A resume keeps the count, and a refused call spends none
 max_overrun_s = 10.0            # Playhead this far past a track's end with no gap
-                                # seen is a missed segue: identify again
+                                # seen is an overrun: identify again
 
 [discogs]
 # Collections to merge (e.g. yours and your partner's). Omit to use the token
@@ -88,19 +88,19 @@ cache_ttl_hours = 24.0  # also the interval of the in-process full re-fetch
 # Deadline on one Discogs request. A fetch gives up on the first that expires
 # and runs again on the TTL, so a slow answer is worth waiting for.
 timeout_s = 15.0
-# A record the collection doesn't recognize triggers a targeted fetch of
-# recent additions, no more often than this. Send SIGHUP to force a full
+# An identification not in the collection triggers a fetch of recent
+# additions, no more often than this. Send SIGHUP to force a full
 # re-fetch (e.g. after editing durations on Discogs).
 min_additions_interval_s = 3600.0
-min_match_ratio = 0.8   # difflib ratio floor for a query title against a track title
+min_title_similarity = 0.8   # difflib ratio floor for a query title against a track title
 
 [musicbrainz]
-# What MusicBrainz files under each track's title: the work it is a recording
+# What MusicBrainz files under each track's title: the work it is a performance
 # of, the work's other names in other languages, and whether every work by
 # that name is the credited artist's. A cover of an orchestral piece is then
 # taken for the piece even though the identifier credits the pianist, and a
 # title in Japanese finds the track listed in English. A tracklist that
-# lists no durations on Discogs borrows them from a pressing filed there
+# lists no durations on Discogs learns them from a pressing filed there
 # with the same tracks. Learned once per title and release in the
 # background, one request a second, and kept in the cache. Non-commercial
 # use of the service is free.
@@ -110,13 +110,13 @@ cache_ttl_days = 30.0   # how long what was learned about a title stands
 
 [webhook]
 # POST every playback event to `url`. With it off, no webhook runs and nothing
-# is journaled about one. The transitions are journaled regardless, so the
+# is journaled about one. The playback events are journaled regardless, so the
 # journal shows the pipeline before a receiver exists. An enabled webhook
 # needs a `url`.
 enabled = false
 url = "https://example.com/now-playing"
 timeout_s = 5.0
-max_retries = 5
+max_attempts = 5
 backoff_base_s = 1.0
 
 [eink]
@@ -127,7 +127,7 @@ backoff_base_s = 1.0
 enabled = true
 driver = "epd13in3k"   # Waveshare's driver module for the panel (13.3" mono HAT)
 rotate = 0             # 0/90/180/270 to match how the panel is mounted
-# Antialias text into the panel's four gray levels instead of pure black and
+# Antialias text into the panel's four shades instead of pure black and
 # white. At 88 PPI a bilevel grid rounds a serif's hairlines to one pixel or
 # none, so the stroke weight reads as uneven. Full refreshes use the slower,
 # more visible 4-gray waveform. The progress bar keeps its flash-free partials.
@@ -154,11 +154,11 @@ night_end_hour = 7
 enabled = true
 dir = "history"
 
-[recommend]
+[suggest]
 # When a record finishes, suggest what to put on next: the record that has
 # gone longest unplayed among those most like the one that just played. It
 # ranks on the history, so it needs `[history] enabled`. Nothing is filtered
-# out, so it always has an answer. See docs/recommend.md.
+# out, so it always has an answer. See docs/suggestions.md.
 enabled = true
 # How long a record waits after being suggested before it can be suggested
 # again. Declining a suggestion changes nothing about the record, so without
@@ -198,5 +198,5 @@ idle_level_period_s = 1.0
                       # turntable is idle except while a record plays, and
                       # tracing that per block costs ~12 MB a day to record
                       # that nothing was playing. Each level is the loudest
-                      # block in its span, not the mean, so a needle drop
+                      # block in its run, not the mean, so a needle drop
                       # still shows

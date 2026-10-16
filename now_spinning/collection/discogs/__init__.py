@@ -95,7 +95,7 @@ class DiscogsSource(ReleaseSource, ContactSource):
             release_document = await api.release(release_id)
         except Gone as gone:
             # The listing still names it, so the fetch goes on without it rather
-            # than failing on every run until the listing catches up.
+            # than failing on every fetch until the listing catches up.
             self._unavailable_ids.add(release_id)
             journal.write(
                 entries.CollectionReleaseUnavailable(
@@ -141,7 +141,7 @@ async def _master(
     api: DiscogsApi, release_document: dict[str, Any]
 ) -> dict[str, Any] | None:
     """A second request per release, for the only date that is about the
-    recording rather than the pressing. None where Discogs no longer serves
+    music rather than the pressing. None where Discogs no longer serves
     the master, since the release stands without the date."""
     master = master_id(release_document)
     if master is None:

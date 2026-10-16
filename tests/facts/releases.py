@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from now_spinning.collection.release import Company, Credit, Release, Track
+from now_spinning.collection.release import Company, Personnel, Release, Track
 
 
 def filler(count: int, *, seconds: int = 120) -> list[Release]:
@@ -30,7 +30,7 @@ def release(
     title: str | None = None,
     tracks: Sequence[TrackSpec] = (("A1", "Opener", 180),),
     guests: Mapping[str, Sequence[str]] | None = None,
-    credits: Mapping[str, Sequence[Credit]] | None = None,
+    personnel: Mapping[str, Sequence[Personnel]] | None = None,
     year: int | None = None,
     original_year: int | None = None,
     companies: Sequence[Company] = (),
@@ -39,7 +39,7 @@ def release(
     master_id: int | None = None,
 ) -> Release:
     guests_by_position = guests or {}
-    credits_by_position = credits or {}
+    personnel_by_position = personnel or {}
     return Release(
         discogs_id=discogs_id,
         title=title or f"Record {discogs_id}",
@@ -50,7 +50,7 @@ def release(
                 title=track_title,
                 duration_ms=None if seconds is None else seconds * 1000,
                 artists=tuple(guests_by_position.get(position, ())),
-                credits=tuple(credits_by_position.get(position, ())),
+                personnel=tuple(personnel_by_position.get(position, ())),
             )
             for position, track_title, seconds in tracks
         ),

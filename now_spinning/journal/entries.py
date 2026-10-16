@@ -384,15 +384,15 @@ class AudioDroppedBlocks(Entry):
 
 
 @dataclass(frozen=True)
-class WorkTimedOut(Entry):
-    kind = "work.timed_out"
+class OffloadTimedOut(Entry):
+    kind = "offload.timed_out"
     log_level = logging.WARNING
-    work: str
+    task: str
     waited_s: float
 
     def message(self) -> str:
         return "Gave up waiting on offloaded work" + detail(
-            work=self.work, waited_s=f"{self.waited_s:.1f}"
+            task=self.task, waited_s=f"{self.waited_s:.1f}"
         )
 
 
@@ -411,25 +411,25 @@ class Failure(Entry):
 
 
 @dataclass(frozen=True, kw_only=True)
-class WorkFailed(Failure):
-    kind = "work.failed"
+class OffloadFailed(Failure):
+    kind = "offload.failed"
     log_level = logging.ERROR
-    work: str
+    task: str
 
     def message(self) -> str:
-        return "Offloaded work failed" + detail(work=self.work, error=self.error)
+        return "Offloaded work failed" + detail(task=self.task, error=self.error)
 
 
 @dataclass(frozen=True)
-class WorkStale(Entry):
-    kind = "work.stale"
+class OffloadStale(Entry):
+    kind = "offload.stale"
     log_level = logging.DEBUG
-    work: str
+    task: str
     reason: str
 
     def message(self) -> str:
         return "Dropped a result the session had moved past" + detail(
-            work=self.work, reason=self.reason
+            task=self.task, reason=self.reason
         )
 
 
@@ -496,14 +496,14 @@ class TurntableWindowClosed(Entry):
 
 
 @dataclass(frozen=True)
-class FloorLearningChanged(Entry):
-    kind = "floor.learning"
+class FloorAdoptionChanged(Entry):
+    kind = "floor.adoption"
     log_level = logging.DEBUG
-    learning: str
+    adoption: str
     """none, quieter or any: what the noise floor may adopt from a quiet block."""
 
     def message(self) -> str:
-        return "Noise floor learning changed" + detail(learning=self.learning)
+        return "What the noise floor may adopt changed" + detail(adoption=self.adoption)
 
 
 @dataclass(frozen=True)
@@ -545,8 +545,8 @@ class GapDropped(Entry):
 
 
 @dataclass(frozen=True)
-class GapFlushed(Entry):
-    kind = "gap.flushed"
+class GapSettled(Entry):
+    kind = "gap.settled"
     log_level = logging.DEBUG
     with_resume: bool
 
@@ -573,8 +573,8 @@ class RunOutDropped(Entry):
 
 
 @dataclass(frozen=True)
-class RunOutConfirmed(Entry):
-    kind = "run_out.confirmed"
+class RunOutSettled(Entry):
+    kind = "run_out.settled"
     log_level = logging.DEBUG
 
     def message(self) -> str:
@@ -644,20 +644,20 @@ class IdentifyRequest(Entry):
 
 
 def _dbfs(level: float | None) -> str:
-    return "unlearned" if level is None else f"{level:.1f} dBFS"
+    return "none adopted" if level is None else f"{level:.1f} dBFS"
 
 
 @dataclass(frozen=True)
-class IdentifyResponse(Entry):
-    kind = "identify.response"
+class IdentifyReturned(Entry):
+    kind = "identify.returned"
     log_level = logging.DEBUG
-    matched: bool
+    recognized: bool
     latency_ms: int
     raw: dict[str, Any]
 
     def message(self) -> str:
-        return "The identifier responded" + detail(
-            matched=self.matched, latency_ms=self.latency_ms
+        return "The identifier returned" + detail(
+            recognized=self.recognized, latency_ms=self.latency_ms
         )
 
 
@@ -667,7 +667,7 @@ class IdentifyUnrecognized(Entry):
     attempt: int
 
     def message(self) -> str:
-        return "No fingerprint match" + detail(attempt=self.attempt)
+        return "The identifier recognized nothing" + detail(attempt=self.attempt)
 
 
 @dataclass(frozen=True)
@@ -684,7 +684,7 @@ class IdentifyBelowMinConfidence(Entry):
 
     def message(self) -> str:
         return (
-            "Reading below the confidence bar: "
+            "Identification below the confidence bar: "
             + _release(self.artist, self.title)
             + detail(
                 confidence=self.confidence,
@@ -696,15 +696,15 @@ class IdentifyBelowMinConfidence(Entry):
 
 
 @dataclass(frozen=True)
-class IdentifyNoCollectionMatch(Entry):
-    kind = "identify.no_collection_match"
+class IdentifyNotInCollection(Entry):
+    kind = "identify.not_in_collection"
     artist: str
     title: str
     confidence: float | None = None
 
     def message(self) -> str:
         return (
-            "No collection match: "
+            "Not in the collection: "
             + _release(self.artist, self.title)
             + detail(confidence=self.confidence)
         )
@@ -738,7 +738,7 @@ class IdentifyCreditWaived(Entry):
 class IdentifyRejectedUnreachable(Entry):
     kind = "identify.rejected_unreachable"
     confidence: float
-    matched: str
+    reading: str
     playhead: str
 
     def message(self) -> str:
@@ -747,7 +747,7 @@ class IdentifyRejectedUnreachable(Entry):
             "playhead; rejected"
             + detail(
                 confidence=self.confidence,
-                matched=self.matched,
+                reading=self.reading,
                 playhead=self.playhead,
             )
         )
@@ -759,14 +759,14 @@ class IdentifyRejectedCredit(Entry):
     log_level = logging.DEBUG
     confidence: float
     identified: str
-    """Who the identifier credits the recording to."""
+    """Who the identifier credits the identification to."""
     credited: str
     """Who the tracklist credits the track to."""
     agreement: float | None = None
     required: float | None = None
 
     def message(self) -> str:
-        return "Dropped a weak match; the credit disagrees" + detail(
+        return "Rejected a weak reading; the credit disagrees" + detail(
             confidence=self.confidence,
             identified=self.identified,
             credited=self.credited,
@@ -784,9 +784,9 @@ class IdentifyAccepted(Entry):
     title: str
     confidence: float | None = None
     play_offset_ms: int | None = None
-    sample_end_ms: int | None = None
-    """How far into the clip the matched region ended, which play_offset_ms is measured
-    against."""
+    clip_end_ms: int | None = None
+    """How far into the clip the region the identifier recognized ended, which
+    play_offset_ms is measured against."""
     medley_part: int | None = None
     """Which part of a medley the identification and the track share, from 0, where one
     names a medley the other is part of."""
@@ -801,7 +801,7 @@ class IdentifyAccepted(Entry):
                 confidence=self.confidence,
                 low_confidence=self.low_confidence,
                 play_offset_ms=self.play_offset_ms,
-                sample_end_ms=self.sample_end_ms,
+                clip_end_ms=self.clip_end_ms,
                 medley_part=self.medley_part,
             )
         )
@@ -826,7 +826,7 @@ class IdentifyRefused(Entry):
     cool_off_s: float
 
     def message(self) -> str:
-        return "The identifier refused the request; pausing identification" + detail(
+        return "The identifier refused the request; cooling off" + detail(
             code=self.code, detail=self.detail, cool_off_s=f"{self.cool_off_s:.0f}"
         )
 
@@ -840,7 +840,7 @@ class PlayheadUnsettled(Entry):
     """Resumes spent waiting for a reading to be ruled out."""
 
     def message(self) -> str:
-        return "Several records answer to this track; holding them" + detail(
+        return "Several readings fit this track; holding them" + detail(
             readings=self.readings, boundaries=self.boundaries
         )
 
@@ -851,7 +851,7 @@ class PlayheadSettled(Entry):
     log_level = logging.DEBUG
 
     def message(self) -> str:
-        return "Took the likeliest record; nothing told them apart"
+        return "Took the likeliest reading; nothing told the readings apart"
 
 
 @dataclass(frozen=True)
@@ -867,7 +867,7 @@ class PlayheadSeeded(Entry):
     """tracklist | fingerprint | learned | none"""
     before_music_ms: int | None = None
     """How far inside the quiet the anchor fell. Absent where it fell on music."""
-    before_quiet_ms: int | None = None
+    before_silence_ms: int | None = None
     """How far before the quiet began the anchor fell, while the track before was still
     playing. Absent where it fell at or after it."""
 
@@ -877,7 +877,7 @@ class PlayheadSeeded(Entry):
             duration_ms=self.duration_ms,
             duration_source=self.duration_source,
             before_music_ms=self.before_music_ms,
-            before_quiet_ms=self.before_quiet_ms,
+            before_silence_ms=self.before_silence_ms,
         )
 
 
@@ -941,8 +941,8 @@ class DurationDiscarded(Entry):
     log_level = logging.DEBUG
     position: str
     reason: str
-    """unanchored | anchor_before_quiet | no_boundary | not_the_next_track | implausible
-    | last_of_side"""
+    """unanchored | anchor_before_silence | no_boundary | not_the_next_track
+    | implausible | last_of_side"""
     observed_ms: int | None = None
 
     def message(self) -> str:
@@ -1051,7 +1051,7 @@ class DurationLearned(Entry):
     release_id: int
     tracks: int
     formats: tuple[str, ...] = ()
-    """The media of the pressing whose lengths were taken."""
+    """The formats of the pressing whose durations were learned."""
 
     def message(self) -> str:
         return "Learned track durations from a pressing filed elsewhere" + detail(
@@ -1161,8 +1161,8 @@ class CollectionAwaitingNew(Entry):
 
     def message(self) -> str:
         return (
-            "Holding an unrecognized identification while the collection "
-            "re-fetches: " + _release(self.artist, self.title)
+            "Holding an identification not in the collection until the "
+            "collection grows: " + _release(self.artist, self.title)
         )
 
 
@@ -1362,8 +1362,8 @@ def track_label(position: str, title: str) -> str:
 
 
 @dataclass(frozen=True)
-class RecommendSuggested(Entry):
-    kind = "recommend.suggested"
+class SuggestSuggested(Entry):
+    kind = "suggest.suggested"
     release_id: int
     artist: str
     title: str
@@ -1388,8 +1388,8 @@ def _release(artist: str, title: str) -> str:
 
 
 @dataclass(frozen=True)
-class RecommendNothing(Entry):
-    kind = "recommend.nothing"
+class SuggestNothing(Entry):
+    kind = "suggest.nothing"
     log_level = logging.DEBUG
 
     def message(self) -> str:
@@ -1464,7 +1464,7 @@ class EinkPainted(Entry):
     kind = "eink.painted"
     log_level = logging.DEBUG
     screen: str
-    """card | status | blank | listening | cover, and a status's kind"""
+    """card, blank, status:<kind>, or an idle screen's slot"""
     refresh: str
     """full | partial: the refresh the panel made, not the one asked for. A panel
     that cannot refresh in part right now flashes instead."""
@@ -1473,7 +1473,7 @@ class EinkPainted(Entry):
     """event | stop | grace | idle | tick | anti_burn_in | bar_completed"""
 
     def message(self) -> str:
-        return "Drew the panel" + detail(
+        return "Painted the panel" + detail(
             screen=self.screen,
             refresh=self.refresh,
             woke=self.woke or None,
@@ -1486,11 +1486,11 @@ class EinkStanding(Entry):
     kind = "eink.standing"
     log_level = logging.DEBUG
     screen: str
-    hold_s: float
+    standing_s: float
 
     def message(self) -> str:
-        return "Holding the panel before the idle rotation" + detail(
-            screen=self.screen, hold_s=self.hold_s
+        return "Leaving the screen standing before the idle rotation" + detail(
+            screen=self.screen, standing_s=self.standing_s
         )
 
 
@@ -1512,7 +1512,7 @@ class EinkSlept(Entry):
     log_level = logging.DEBUG
 
     def message(self) -> str:
-        return "Slept the panel; waking it blanks it before it draws"
+        return "Slept the panel; waking it blanks it before it paints"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1616,12 +1616,12 @@ class HistoryWriteFailed(Failure):
 
 def detail(**items: Any) -> str:
     parts = [
-        f"{key}={_rendered(value)}" for key, value in items.items() if value is not None
+        f"{key}={_written(value)}" for key, value in items.items() if value is not None
     ]
     return f" ({', '.join(parts)})" if parts else ""
 
 
-def _rendered(value: Any) -> Any:
+def _written(value: Any) -> Any:
     if isinstance(value, bool):
         return "true" if value else "false"
     return value

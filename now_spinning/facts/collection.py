@@ -7,7 +7,7 @@ from .fact import MIN_COLLECTION, FactContext, FactGroup, FactShape, named
 
 
 def style_isolate(context: FactContext) -> str | None:
-    if context.albums < MIN_COLLECTION:
+    if context.masters < MIN_COLLECTION:
         return None
     counts = Counter(style for release in context.others for style in release.styles)
     alone = [style for style in context.release.styles if not counts[style]]
@@ -15,7 +15,7 @@ def style_isolate(context: FactContext) -> str | None:
 
 
 def earliest_release(context: FactContext) -> str | None:
-    if context.albums < MIN_COLLECTION:
+    if context.masters < MIN_COLLECTION:
         return None
     made = context.release.original_year
     dated = [

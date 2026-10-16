@@ -74,7 +74,7 @@ def test_a_side_nothing_identified_dates_the_history_and_nothing_else(
     assert history.plays == {}
 
 
-def test_a_torn_last_line_costs_the_line_and_not_the_archive(
+def test_a_torn_last_line_costs_the_line_and_not_the_history(
     tmp_path: Path,
 ) -> None:
     written(
@@ -383,7 +383,7 @@ def test_before_keeps_a_play_that_had_ended(tmp_path: Path) -> None:
     assert release_plays.before(datetime(2026, 9, 6, 20, tzinfo=UTC)) == release_plays
 
 
-def test_a_record_the_archive_saw_only_tonight_has_nothing_before(
+def test_a_record_the_history_saw_only_tonight_has_nothing_before(
     tmp_path: Path,
 ) -> None:
     written(

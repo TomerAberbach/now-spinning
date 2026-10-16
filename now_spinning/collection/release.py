@@ -14,7 +14,7 @@ from .work import WorkFacts
 
 
 @dataclass(frozen=True)
-class Credit:
+class Personnel:
     name: str
     role: str
     uncredited: bool = False
@@ -34,7 +34,7 @@ class Track:
     artists: tuple[str, ...] = ()
     """Who Discogs credits the track to where that differs from the release's credit,
     and empty otherwise."""
-    credits: tuple[Credit, ...] = ()
+    personnel: tuple[Personnel, ...] = ()
     index: int = 0
     """1-based across the whole tracklist, and 0 until a release numbers it."""
     work: WorkFacts | None = None
@@ -68,7 +68,7 @@ class VinylFormat:
 
     sides: int
     diameter_in: int | None = None
-    """None where Discogs lists no size, as it does for most LPs."""
+    """None where Discogs lists no size, as for most records it describes as "LP"."""
     rpm: float | None = None
     """None where Discogs lists no speed."""
 
@@ -97,13 +97,12 @@ class Release:
     year: int | None = None
     """The pressing's."""
     original_year: int | None = None
-    """The year the album was first released: the master's, or the pressing's
-    where Discogs groups it under no master. None where Discogs leaves it
-    undated."""
+    """The year the master was first released, or the pressing's year where
+    Discogs groups it under no master. None where Discogs leaves it undated."""
     companies: tuple[Company, ...] = ()
     master_id: int | None = None
-    """The master Discogs groups the album's pressings under, and None for a
-    release it groups under none."""
+    """The master Discogs groups this pressing and its other pressings under, and
+    None for a release it groups under none."""
     formats: tuple[VinylFormat, ...] = ()
     """In the order Discogs lists them, which is the order of the sides."""
 
@@ -129,8 +128,8 @@ class Release:
         """Discogs credits a compilation to "Various", which reads as a name."""
         return self.artist == VARIOUS
 
-    def same_album(self, other: Release) -> bool:
-        """Another pressing of one album shares its master."""
+    def same_master(self, other: Release) -> bool:
+        """Whether ``other`` is this release or another pressing under its master."""
         if self.master_id is not None and self.master_id == other.master_id:
             return True
         return self.discogs_id == other.discogs_id
@@ -260,20 +259,20 @@ def _track_from(fields: dict[str, Any]) -> Track:
         title=fields["title"],
         duration_ms=fields["duration_ms"],
         artists=tuple(fields.get("artists") or ()),
-        credits=_credits_from_cached(fields.get("credits")),
+        personnel=_personnel_from_cached(fields.get("personnel")),
         work=WorkFacts.from_document(as_object(work)) if work else None,
         duration_learned=bool(fields.get("duration_learned")),
     )
 
 
-def _credits_from_cached(listed: Any) -> tuple[Credit, ...]:
+def _personnel_from_cached(listed: Any) -> tuple[Personnel, ...]:
     return tuple(
-        Credit(
-            name=cached_credit["name"],
-            role=cached_credit["role"],
-            uncredited=cached_credit.get("uncredited", False),
+        Personnel(
+            name=cached_person["name"],
+            role=cached_person["role"],
+            uncredited=cached_person.get("uncredited", False),
         )
-        for cached_credit in as_array(listed)
+        for cached_person in as_array(listed)
     )
 
 
@@ -314,7 +313,7 @@ def as_cached(release: Release) -> dict[str, Any]:
                 "title": track.title,
                 "duration_ms": track.duration_ms,
                 "artists": list(track.artists),
-                "credits": [asdict(credit) for credit in track.credits],
+                "personnel": [asdict(person) for person in track.personnel],
                 "index": track.index,
                 "side": track.side,
             }

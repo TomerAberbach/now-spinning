@@ -65,7 +65,7 @@ class JsonReleaseCache:
 
 
 _CACHE_VERSION = 4
-"""Moved when a field is added that a session must have now rather than once the TTL
+"""Moved when a field is added that a process must have now rather than once the TTL
 expires. A missing field otherwise loads as its default."""
 
 

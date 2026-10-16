@@ -9,7 +9,7 @@ from tests import fakes
 AT = datetime(2026, 10, 14, 20, 0, tzinfo=UTC)
 
 
-def test_an_hour_of_an_lp_is_two_thousand_turns_and_most_of_a_mile() -> None:
+def test_an_hour_of_a_twelve_inch_is_two_thousand_turns_and_most_of_a_mile() -> None:
     groove = groove_traced(
         [fakes.playback_line(AT, hours=1)], lambda _: VinylFormat(sides=2)
     )
@@ -37,7 +37,7 @@ def test_a_record_turns_at_its_listed_speed_or_its_sizes(
 
 
 def test_a_smaller_record_traces_less_groove_a_turn() -> None:
-    lp = groove_traced(
+    twelve_inch = groove_traced(
         [fakes.playback_line(AT, hours=1)], lambda _: VinylFormat(sides=2)
     )
     ten_inch = groove_traced(
@@ -45,7 +45,7 @@ def test_a_smaller_record_traces_less_groove_a_turn() -> None:
         lambda _: VinylFormat(sides=2, diameter_in=10),
     )
 
-    assert ten_inch.km < lp.km
+    assert ten_inch.km < twelve_inch.km
 
 
 def test_each_playback_counts_once() -> None:

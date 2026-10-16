@@ -74,7 +74,7 @@ class PlaybackReporter:
             await self._end_playback(occurred_at, record_ended=stamped.record_ended)
 
     async def begin_after_run_out(self, run_out: StampedTransition) -> None:
-        """Music after a confirmed run-out is another playback, though the
+        """Music after a settled run-out is another playback, though the
         needle never left the record. The run-out ended the track, and whether
         it ended the record is read where the needle reached it."""
         occurred_at = self._wall_clock()

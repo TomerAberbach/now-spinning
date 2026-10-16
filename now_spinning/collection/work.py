@@ -1,5 +1,5 @@
 """What a collection holds about works: the compositions its tracks are
-recordings of, as MusicBrainz files them."""
+performances of, as MusicBrainz files them."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ def _objects(value: object) -> list[dict[str, Any]]:
 
 
 @dataclass(frozen=True)
-class ReleaseListing:
+class FiledRelease:
     """One release a search found."""
 
     release_id: str
@@ -101,5 +101,5 @@ class FiledTrack:
     """One track of a filed release, in tracklist order across its media."""
 
     title: str
-    length_ms: int | None
+    duration_ms: int | None
     """None where the source lists none."""

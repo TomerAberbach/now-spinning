@@ -115,7 +115,7 @@ def _needle_dropped() -> PlaybackEvent:
     return PlaybackStarted(occurred_at=datetime.now(UTC))
 
 
-def _playing(now_playing: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
+def _identified(now_playing: NowPlayingSnapshot, **overrides: Any) -> PlaybackEvent:
     return TrackIdentified(
         occurred_at=datetime.now(UTC),
         now_playing=fakes.snapshot_with(now_playing, **overrides),
@@ -162,7 +162,7 @@ def _fact(text: str) -> PlaybackEnded:
 
 _TOPOGRAPHIC = "Tales from Topographic Oceans"
 _CRIMSON = "King Crimson"
-_COURT_LP = "In the Court of the Crimson King (An Observation by King Crimson)"
+_COURT_RELEASE = "In the Court of the Crimson King (An Observation by King Crimson)"
 _COURT_TRACK = (
     "The Court of the Crimson King (Including The Return of the Fire Witch "
     "and The Dance of the Puppets)"
@@ -173,7 +173,7 @@ _ILLINOIS = "Illinois"
 
 def _now_playing(
     artist: str,
-    album: str,
+    release_title: str,
     position: str,
     index: int,
     title: str,
@@ -183,7 +183,9 @@ def _now_playing(
     play_offset_ms: int = 0,
 ) -> NowPlayingSnapshot:
     return NowPlayingSnapshot(
-        release=ReleaseInfo(discogs_id=1, artist=artist, title=album, cover_image=None),
+        release=ReleaseInfo(
+            discogs_id=1, artist=artist, title=release_title, cover_image=None
+        ),
         track=TrackInfo(
             side=position[:1] if position[:1].isalpha() else "",
             position=position,
@@ -193,7 +195,7 @@ def _now_playing(
         ),
         play_offset_ms=play_offset_ms,
         fingerprint_id=None,
-        match_similarity=None,
+        similarity=None,
         next_track=next_track,
     )
 
@@ -228,7 +230,7 @@ _SOLAR = _now_playing(
 
 _MOONCHILD = _now_playing(
     _CRIMSON,
-    _COURT_LP,
+    _COURT_RELEASE,
     "B1",
     4,
     "Moonchild (Including The Dream and The Illusion)",
@@ -238,7 +240,7 @@ _MOONCHILD = _now_playing(
 )
 _COURT = _now_playing(
     _CRIMSON,
-    _COURT_LP,
+    _COURT_RELEASE,
     "B2",
     5,
     _COURT_TRACK,
@@ -350,14 +352,22 @@ _AGUAS = _now_playing(
 
 _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     ("00__needle_down", _needle_dropped(), None),
-    ("03__run_out", _side_ran_out(), _playing(_SOLAR)),
+    ("03__run_out", _side_ran_out(), _identified(_SOLAR)),
     ("04__run_out__no_last_track", _side_ran_out(), None),
-    ("05__run_out__last_track_wraps", _side_ran_out(), _playing(_COURT)),
-    ("06__run_out__last_track_elided", _side_ran_out(), _playing(_BLACK_HAWK)),
+    ("05__run_out__last_track_wraps", _side_ran_out(), _identified(_COURT)),
+    ("06__run_out__last_track_elided", _side_ran_out(), _identified(_BLACK_HAWK)),
     ("07__playing__unidentified", _unidentified(), None),
-    ("08__playing__unidentified_after_a_track", _unidentified(), _playing(_GLORIA)),
-    ("09__suggestion", _suggestion("Chet Baker", "Chet Baker Sings"), _playing(_SOLAR)),
-    ("09a__suggestion__wraps", _suggestion(_CRIMSON, _COURT_LP), _playing(_SOLAR)),
+    ("08__playing__unidentified_after_a_track", _unidentified(), _identified(_GLORIA)),
+    (
+        "09__suggestion",
+        _suggestion("Chet Baker", "Chet Baker Sings"),
+        _identified(_SOLAR),
+    ),
+    (
+        "09a__suggestion__wraps",
+        _suggestion(_CRIMSON, _COURT_RELEASE),
+        _identified(_SOLAR),
+    ),
     (
         "09b__suggestion__no_last_track",
         _suggestion("Sault", "Untitled (Black Is)"),
@@ -366,7 +376,7 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
     (
         "09c__fact",
         _fact("Side B holds the longest track on the album, at 17:29"),
-        _playing(_SOLAR),
+        _identified(_SOLAR),
     ),
     (
         "09d__fact__wraps",
@@ -374,7 +384,7 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
             '"I Fall In Love Too Easily" is also on '
             'Chet Baker\'s "Chet Baker Sings Vol. 2"'
         ),
-        _playing(_SOLAR),
+        _identified(_SOLAR),
     ),
     (
         "09e__fact__no_last_track",
@@ -388,32 +398,32 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
             "Chet Baker Sings",
             "First released in 1956, pressed in 2023",
         ),
-        _playing(_SOLAR),
+        _identified(_SOLAR),
     ),
-    ("10__playing__bar_empty", _playing(_GLORIA, play_offset_ms=0), None),
-    ("11__playing__bar_full", _playing(_GLORIA, play_offset_ms=376_000), None),
-    ("12__playing__bar_overrun", _playing(_GLORIA, play_offset_ms=999_000), None),
-    ("13__playing__no_duration", _playing(_GLORIA, duration_ms=None), None),
-    ("14__playing__no_next_track", _playing(_RITUAL), None),
-    ("15__playing__next_track_on_other_side", _playing(_REVEALING), None),
-    ("16__playing__next_track_steps_down", _playing(_MARY_TODD), None),
-    ("17__playing__title_wraps", _playing(_MOONCHILD), None),
-    ("18__playing__title_steps_down", _playing(_COURT), None),
-    ("19__playing__title_elided", _playing(_BLACK_HAWK), None),
-    ("20__playing__artist_steps_down", _playing(_FLY_ME), None),
-    ("21__playing__artist_wraps", _playing(_CHEEK), None),
-    ("22__playing__album_wraps", _playing(_KARN_EVIL), None),
-    ("23__playing__album_elided", _playing(_FAST_AS_YOU_CAN), None),
-    ("24__playing__no_artist", _playing(_GLORIA, artist=None), None),
-    ("25__playing__no_album", _playing(_GLORIA, release_title=None), None),
+    ("10__playing__bar_empty", _identified(_GLORIA, play_offset_ms=0), None),
+    ("11__playing__bar_full", _identified(_GLORIA, play_offset_ms=376_000), None),
+    ("12__playing__bar_overrun", _identified(_GLORIA, play_offset_ms=999_000), None),
+    ("13__playing__no_duration", _identified(_GLORIA, duration_ms=None), None),
+    ("14__playing__no_next_track", _identified(_RITUAL), None),
+    ("15__playing__next_track_on_other_side", _identified(_REVEALING), None),
+    ("16__playing__next_track_steps_down", _identified(_MARY_TODD), None),
+    ("17__playing__title_wraps", _identified(_MOONCHILD), None),
+    ("18__playing__title_steps_down", _identified(_COURT), None),
+    ("19__playing__title_elided", _identified(_BLACK_HAWK), None),
+    ("20__playing__artist_steps_down", _identified(_FLY_ME), None),
+    ("21__playing__artist_wraps", _identified(_CHEEK), None),
+    ("22__playing__release_title_wraps", _identified(_KARN_EVIL), None),
+    ("23__playing__release_title_elided", _identified(_FAST_AS_YOU_CAN), None),
+    ("24__playing__no_artist", _identified(_GLORIA, artist=None), None),
+    ("25__playing__no_release_title", _identified(_GLORIA, release_title=None), None),
     (
-        "26__playing__no_artist_or_album",
-        _playing(_GLORIA, artist=None, release_title=None),
+        "26__playing__no_artist_or_release_title",
+        _identified(_GLORIA, artist=None, release_title=None),
         None,
     ),
     (
         "27__playing__no_side",
-        _playing(
+        _identified(
             _GLORIA,
             side="",
             track_position="1",
@@ -422,12 +432,12 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
         ),
         None,
     ),
-    ("28__playing__diacritics", _playing(_AGUAS), None),
+    ("28__playing__diacritics", _identified(_AGUAS), None),
 ]
 
 
 def test_the_straining_releases_are_still_the_long_ones() -> None:
-    assert len(_KARN_EVIL.release.title) > len(_COURT_LP) > len(_VANGUARD)
+    assert len(_KARN_EVIL.release.title) > len(_COURT_RELEASE) > len(_VANGUARD)
     assert len(_CHEEK.release.artist) > len(_FLY_ME.release.artist) > len(_EVANS)
     assert len(_BLACK_HAWK.track.title) > len(_COURT.track.title)
 
@@ -463,7 +473,7 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
             ),
         ),
         (
-            "32b__distance__nothing_spun",
+            "32b__distance__nothing_played",
             DistanceScreen("Nothing spun since August 9", None),
         ),
         (

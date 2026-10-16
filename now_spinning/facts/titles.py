@@ -63,5 +63,5 @@ def same(a: str, b: str) -> bool:
 
 
 _SAME = 0.9
-"""Above the bar matching holds an identification to, because this is a claim that two
-records share a song rather than one reading of one recording."""
+"""Above the bar a find holds an identification to, because this is a claim that two
+records share a work rather than one reading of one identification."""

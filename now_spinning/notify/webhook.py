@@ -41,7 +41,7 @@ class WebhookSink(QueuedSink[_Delivery]):
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
     ):
-        super().__init__(work="webhook")
+        super().__init__(task="webhook")
         self._config = config
         self._client = open_client(timeout_s=config.timeout_s, transport=transport)
         self._previous_event: PlaybackEvent | None = None
@@ -50,27 +50,27 @@ class WebhookSink(QueuedSink[_Delivery]):
         if not await self._deliver(item):
             journal.write(
                 entries.WebhookDropped(
-                    event=item.event_type, attempts=self._config.max_retries
+                    event=item.event_type, attempts=self._config.max_attempts
                 )
             )
 
     def _failed(self, item: _Delivery, error: Exception) -> None:
-        # A refusal a retry would not change, or anything unexpected.
+        # A refusal another attempt would not change, or anything unexpected.
         journal.write(entries.WebhookFailed.of(error, event=item.event_type))
 
     async def _deliver(self, delivery: _Delivery) -> bool:
-        """False where every attempt failed in a way a retry could mend."""
+        """False where every attempt failed in a way another attempt could mend."""
         delay = self._config.backoff_base_s
-        for attempt in range(1, self._config.max_retries + 1):
+        for attempt in range(1, self._config.max_attempts + 1):
             if await self._post(delivery, attempt):
                 return True
-            if attempt < self._config.max_retries:
+            if attempt < self._config.max_attempts:
                 await asyncio.sleep(delay)
                 delay *= 2
         return False
 
     async def _post(self, delivery: _Delivery, attempt: int) -> bool:
-        """False where a retry could mend the failure. A refusal it could
+        """False where another attempt could mend the failure. A refusal it could
         not mend raises."""
         try:
             response = await self._client.post(
@@ -78,7 +78,7 @@ class WebhookSink(QueuedSink[_Delivery]):
             )
             response.raise_for_status()
         except httpx2.HTTPStatusError as error:
-            if not _retryable(error.response.status_code):
+            if not _transient(error.response.status_code):
                 raise
             return False
         except httpx2.TransportError:
@@ -95,7 +95,7 @@ class WebhookSink(QueuedSink[_Delivery]):
         self._previous_event = event
 
 
-def _retryable(status_code: int) -> bool:
+def _transient(status_code: int) -> bool:
     """A server error, a timeout or a rate limit. Any other 4xx refuses the
     payload itself."""
     return status_code >= 500 or status_code in (408, 429)
@@ -139,7 +139,7 @@ def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
         **_track_object(track),
         "play_offset_ms": now_playing.play_offset_ms,
         "fingerprint_id": now_playing.fingerprint_id,
-        "match_similarity": now_playing.match_similarity,
+        "similarity": now_playing.similarity,
         "settled": now_playing.settled,
         "cover_image": release.cover_image,
         "next_track": None if next_track is None else _track_object(next_track),

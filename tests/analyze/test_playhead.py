@@ -88,7 +88,7 @@ def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
     identification = Identification(
         title="Two",
         artist="Artist",
-        album="AlbumSession",
+        release_title="Title",
         fingerprint_id="x",
         duration_ms=180_000,
         play_offset_ms=0,
@@ -118,7 +118,7 @@ def test_local_advance_clears_stale_identification_fields() -> None:
     assert resumed(playhead, now=199.0).advanced
     assert now_playing_of(playhead).track.position == "A2"
     assert now_playing_of(playhead).fingerprint_id is None
-    assert now_playing_of(playhead).match_similarity is None
+    assert now_playing_of(playhead).similarity is None
 
 
 def test_resume_past_a_learned_duration_verifies_instead_of_advancing() -> None:
@@ -180,7 +180,7 @@ def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
     identification = Identification(
         title="One",
         artist="Artist",
-        album="AlbumSession",
+        release_title="Title",
         fingerprint_id="x",
         duration_ms=180_000,
         play_offset_ms=0,
@@ -236,7 +236,7 @@ def test_the_seed_is_journaled_on_the_time_base(tmp_path: Path) -> None:
     assert seeded["started_t"] == 23.0
 
 
-def test_a_quiet_window_measures_a_start_that_fell_inside_it() -> None:
+def test_a_silence_window_measures_a_start_that_fell_inside_it() -> None:
     silence_window = SilenceWindow(since=27.0, until=37.0)
 
     assert silence_window.before_music(30.0) == 7.0
@@ -375,7 +375,7 @@ def playhead_on(release: Release, track_index: int) -> Playhead:
 
 RELEASE = Release(
     discogs_id=1,
-    title="AlbumSession",
+    title="Title",
     artist="Artist",
     tracks=(
         Track(position="A1", title="One", duration_ms=200_000),
@@ -385,7 +385,7 @@ RELEASE = Release(
 IDENTIFICATION = Identification(
     title="Two",
     artist="Artist",
-    album="AlbumSession",
+    release_title="Title",
     fingerprint_id="x",
     duration_ms=200_000,
     play_offset_ms=0,
@@ -502,7 +502,7 @@ def _identification(title: str) -> Identification:
     return Identification(
         title=title,
         artist="I Fight Dragons",
-        album=None,
+        release_title=None,
         fingerprint_id="x",
         duration_ms=219_000,
         play_offset_ms=0,
@@ -612,9 +612,7 @@ def seeded_playhead(track_index: int, duration_ms: int | None = 200_000) -> Play
             )
             for track in RELEASE.tracks
         )
-        release = Release(
-            discogs_id=1, title="AlbumSession", artist="Artist", tracks=tracks
-        )
+        release = Release(discogs_id=1, title="Title", artist="Artist", tracks=tracks)
     track = release.tracks[track_index - 1]
     # The seed adopts the identified duration where the track has none, so a
     # duration-less track stays so only if the identification is too.

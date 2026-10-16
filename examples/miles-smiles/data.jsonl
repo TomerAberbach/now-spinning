@@ -1,7 +1,7 @@
-{"seq": 1, "t": 17.302, "kind": "process.started", "version": "0.1.0", "started_at": "2026-08-09T21:46:33.258766+00:00", "config": {"audio": {"device": "USB Audio", "sample_rate": 44100, "channels": 2, "block_ms": 100, "clip_s": 12.0, "ring_s": 20.0}, "identify": {"timeout_s": 10.0, "min_confidence": 50.0, "min_confidence_in_collection": 25.0, "max_attempts": 6, "max_overrun_s": 10.0}, "discogs": {"usernames": [], "username": null, "cache_path": "/home/pi/now-spinning/discogs_cache.json", "cache_ttl_hours": 24.0, "timeout_s": 15.0, "min_additions_interval_s": 3600.0, "durations_cache_path": "/home/pi/now-spinning/durations_cache.json", "min_match_ratio": 0.8}, "webhook": {"enabled": false, "url": "https://example.com/now-playing", "timeout_s": 5.0, "max_retries": 5, "backoff_base_s": 1.0}, "turntable": {"max_quiet_dbfs": -80.0, "min_music_dbfs": -44.0, "max_groove_noise_dbfs": -66.0, "noise_floor_margin_db": 6.0, "min_needle_down_signal_s": 0.5, "min_playing_music_s": 1.5, "max_music_gap_s": 2.0, "min_gap_silence_s": 0.5, "max_gap_silence_s": 4.0, "min_run_out_silence_s": 6.0, "min_idle_silence_s": 8.0, "max_needle_down_s": 30.0, "max_playing_s": 2700.0}, "eink": {"enabled": true, "driver": "epd13in3k", "rotate": 0, "grayscale": true, "font_path": null, "min_progress_refresh_s": 15.0}, "journal": {"enabled": true, "dir": "/home/pi/now-spinning/journals", "max_sessions": 50, "levels": true, "idle_level_period_s": 1.0}, "history": {"enabled": true, "dir": "/home/pi/now-spinning/history"}, "recommend": {"enabled": true, "min_repeat_interval_days": 14.0}, "facts": {"enabled": true, "latitude": null, "longitude": null, "places_cache": "/home/pi/now-spinning/places_cache.json"}}, "previous": "20260809-205116-lin-manuel-miranda-hamilton-10-shots-highlights.jsonl", "schema": 2}
+{"seq": 1, "t": 17.302, "kind": "process.started", "version": "0.1.0", "started_at": "2026-08-09T21:46:33.258766+00:00", "config": {"audio": {"device": "USB Audio", "sample_rate": 44100, "channels": 2, "block_ms": 100, "clip_s": 12.0, "ring_s": 20.0}, "identify": {"timeout_s": 10.0, "min_confidence": 50.0, "min_confidence_in_collection": 25.0, "max_attempts": 6, "max_overrun_s": 10.0}, "discogs": {"usernames": [], "username": null, "cache_path": "/home/pi/now-spinning/discogs_cache.json", "cache_ttl_hours": 24.0, "timeout_s": 15.0, "min_additions_interval_s": 3600.0, "durations_cache_path": "/home/pi/now-spinning/durations_cache.json", "min_title_similarity": 0.8}, "webhook": {"enabled": false, "url": "https://example.com/now-playing", "timeout_s": 5.0, "max_attempts": 5, "backoff_base_s": 1.0}, "turntable": {"max_quiet_dbfs": -80.0, "min_music_dbfs": -44.0, "max_groove_noise_dbfs": -66.0, "noise_floor_margin_db": 6.0, "min_needle_down_signal_s": 0.5, "min_playing_music_s": 1.5, "max_music_gap_s": 2.0, "min_gap_silence_s": 0.5, "max_gap_silence_s": 4.0, "min_run_out_silence_s": 6.0, "min_idle_silence_s": 8.0, "max_needle_down_s": 30.0, "max_playing_s": 2700.0}, "eink": {"enabled": true, "driver": "epd13in3k", "rotate": 0, "grayscale": true, "font_path": null, "min_progress_refresh_s": 15.0}, "journal": {"enabled": true, "dir": "/home/pi/now-spinning/journals", "max_sessions": 50, "levels": true, "idle_level_period_s": 1.0}, "history": {"enabled": true, "dir": "/home/pi/now-spinning/history"}, "suggest": {"enabled": true, "min_repeat_interval_days": 14.0}, "facts": {"enabled": true, "latitude": null, "longitude": null, "places_cache": "/home/pi/now-spinning/places_cache.json"}}, "previous": "20260809-205116-lin-manuel-miranda-hamilton-10-shots-highlights.jsonl", "schema": 2}
 {"seq": 2, "t": 0.0, "kind": "collection.release", "discogs_id": 6442589, "artist": "The Miles Davis Quintet", "title": "Miles Smiles", "cover_image": "https://i.discogs.com/s-mzhNbohnxpjgm4GLJ8AfIwYsvUx-K-1uD0SGFXnmk/rs:fit/g:sm/q:90/h:596/w:600/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTY0NDI1/ODktMTYyNTIwNTg0/Mi04Mzc5LmpwZWc.jpeg", "genres": ["Jazz"], "styles": ["Hard Bop", "Post Bop", "Modal"], "date_added": "2026-04-04T19:59:50+00:00", "rating": null, "tracklist": [{"position": "A1", "side": "A", "index": 1, "title": "Orbits", "duration_ms": 275000, "artists": [], "work": {"unambiguous": false, "names": []}}, {"position": "A2", "side": "A", "index": 2, "title": "Circle", "duration_ms": 352000, "artists": [], "work": {"unambiguous": false, "names": []}}, {"position": "A3", "side": "A", "index": 3, "title": "Footprints", "duration_ms": 584000, "artists": [], "work": {"unambiguous": false, "names": []}}, {"position": "B1", "side": "B", "index": 4, "title": "Dolores", "duration_ms": 380000, "artists": [], "work": {"unambiguous": false, "names": []}}, {"position": "B2", "side": "B", "index": 5, "title": "Freedom Jazz Dance", "duration_ms": 431000, "artists": [], "work": {"unambiguous": false, "names": []}}, {"position": "B3", "side": "B", "index": 6, "title": "Ginger Bread Boy", "duration_ms": 460000, "artists": [], "work": {"unambiguous": false, "names": []}}]}
 {"seq": 3, "t": 0.0, "kind": "truth.noise_floor", "dbfs": -93.2}
-{"seq": 4, "t": -2.2, "kind": "truth.track_start", "position": "A1", "anchor": "fingerprint"}
+{"seq": 4, "t": -2.2, "kind": "truth.track_start", "position": "A1", "source": "fingerprint"}
 {"seq": 5, "t": 0.0, "kind": "levels", "block_ms": 100, "dbfs": [-23.5, -40.4, -42.4, -22.3, -21.3, -24.8, -23.3, -21.4, -37.1, -37.9]}
 {"seq": 6, "t": 1.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.0, -22.4, -20.4, -22.7, -21.9, -21.0, -21.6, -21.9, -27.2, -39.4]}
 {"seq": 7, "t": 2.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.6, -20.9, -21.6, -22.6, -22.6, -23.6, -26.8, -20.7, -20.4, -20.4]}
@@ -17,7 +17,7 @@
 {"seq": 17, "t": 12.0, "kind": "levels", "block_ms": 100, "dbfs": [-22.4, -24.9, -35.6, -24.9, -35.6, -27.8, -39.0, -22.5, -34.8, -33.0]}
 {"seq": 18, "t": 13.0, "kind": "levels", "block_ms": 100, "dbfs": [-24.4, -27.4, -21.9, -21.6, -21.3, -22.7, -23.1, -26.9, -32.6, -46.9]}
 {"seq": 19, "t": 14.0, "kind": "levels", "block_ms": 100, "dbfs": [-48.3, -50.2, -32.9, -26.5, -21.9, -21.2, -20.2, -21.4, -20.3, -20.4]}
-{"seq": 20, "t": 14.199, "kind": "truth.identification", "position": "A1", "confidence": 94, "matched": true}
+{"seq": 20, "t": 14.199, "kind": "truth.identification", "position": "A1", "confidence": 94, "recognized": true}
 {"seq": 21, "t": 15.0, "kind": "levels", "block_ms": 100, "dbfs": [-20.9, -21.9, -22.9, -20.9, -22.6, -21.5, -23.2, -29.7, -23.3, -24.4]}
 {"seq": 22, "t": 16.0, "kind": "levels", "block_ms": 100, "dbfs": [-26.6, -24.9, -27.8, -26.3, -29.1, -30.5, -31.6, -23.3, -23.1, -25.3]}
 {"seq": 23, "t": 17.0, "kind": "levels", "block_ms": 100, "dbfs": [-21.7, -22.4, -21.9, -21.8, -23.1, -26.8, -32.2, -39.8, -40.9, -41.6]}
@@ -284,7 +284,7 @@
 {"seq": 284, "t": 278.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.9, -84.2, -84.1, -83.0, -83.1, -63.5, -83.6, -84.9, -83.2, -82.5]}
 {"seq": 285, "t": 279.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.4, -83.8, -83.9, -83.0, -83.2, -83.5, -81.4, -81.9, -80.1, -80.5]}
 {"seq": 286, "t": 280.0, "kind": "levels", "block_ms": 100, "dbfs": [-80.1, -80.3, -82.9, -82.3, -80.6, -83.2, -82.6, -83.3, -82.8, -80.2]}
-{"seq": 287, "t": 281.0, "kind": "truth.track_start", "position": "A2", "anchor": "boundary"}
+{"seq": 287, "t": 281.0, "kind": "truth.track_start", "position": "A2", "source": "boundary"}
 {"seq": 288, "t": 281.0, "kind": "levels", "block_ms": 100, "dbfs": [-43.0, -40.6, -30.9, -28.2, -28.3, -29.2, -27.7, -27.5, -26.6, -28.1]}
 {"seq": 289, "t": 282.0, "kind": "levels", "block_ms": 100, "dbfs": [-29.8, -28.1, -27.7, -32.3, -29.3, -28.7, -28.1, -26.2, -26.3, -25.5]}
 {"seq": 290, "t": 283.0, "kind": "levels", "block_ms": 100, "dbfs": [-26.0, -26.4, -27.0, -28.4, -28.6, -28.7, -30.2, -35.6, -42.1, -44.0]}
@@ -646,7 +646,7 @@
 {"seq": 646, "t": 639.0, "kind": "levels", "block_ms": 100, "dbfs": [-53.9, -54.0, -52.4, -54.2, -52.9, -65.0, -73.0, -66.4, -54.8, -49.0]}
 {"seq": 647, "t": 640.0, "kind": "levels", "block_ms": 100, "dbfs": [-51.5, -52.4, -58.1, -57.5, -59.0, -59.5, -58.8, -62.9, -62.5, -57.4]}
 {"seq": 648, "t": 641.0, "kind": "levels", "block_ms": 100, "dbfs": [-59.7, -58.6, -51.8, -54.9, -54.3, -55.8, -58.1, -67.9, -53.4, -53.6]}
-{"seq": 649, "t": 641.8, "kind": "truth.track_start", "position": "A3", "anchor": "boundary"}
+{"seq": 649, "t": 641.8, "kind": "truth.track_start", "position": "A3", "source": "boundary"}
 {"seq": 650, "t": 642.0, "kind": "levels", "block_ms": 100, "dbfs": [-28.5, -30.7, -33.5, -36.2, -37.7, -36.9, -37.5, -39.6, -41.3, -43.1]}
 {"seq": 651, "t": 643.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.0, -43.0, -43.3, -44.5, -45.5, -47.3, -47.1, -48.2, -43.8, -46.6]}
 {"seq": 652, "t": 644.0, "kind": "levels", "block_ms": 100, "dbfs": [-46.0, -38.1, -32.6, -35.9, -37.8, -36.8, -38.7, -42.6, -35.5, -36.8]}
@@ -1616,7 +1616,7 @@
 {"seq": 1616, "t": 1608.0, "kind": "levels", "block_ms": 100, "dbfs": [-80.2, -78.1, -83.5, -72.0, -77.9, -81.1, -81.1, -75.2, -84.2, -76.8]}
 {"seq": 1617, "t": 1609.0, "kind": "levels", "block_ms": 100, "dbfs": [-77.1, -83.8, -80.3, -84.6, -84.6, -82.4, -80.1, -83.8, -81.2, -76.0]}
 {"seq": 1618, "t": 1610.0, "kind": "levels", "block_ms": 100, "dbfs": [-78.8, -71.9, -77.4, -79.9, -80.0, -84.5, -83.5, -83.1, -83.3, -84.0]}
-{"seq": 1619, "t": 1610.1, "kind": "truth.track_start", "position": "B1", "anchor": "fingerprint"}
+{"seq": 1619, "t": 1610.1, "kind": "truth.track_start", "position": "B1", "source": "fingerprint"}
 {"seq": 1620, "t": 1611.0, "kind": "levels", "block_ms": 100, "dbfs": [-65.1, -85.2, -83.3, -80.8, -79.0, -79.6, -50.6, -37.4, -29.6, -30.8]}
 {"seq": 1621, "t": 1612.0, "kind": "levels", "block_ms": 100, "dbfs": [-30.3, -30.7, -33.0, -37.1, -34.0, -34.2, -33.3, -28.1, -27.4, -40.9]}
 {"seq": 1622, "t": 1613.0, "kind": "levels", "block_ms": 100, "dbfs": [-32.5, -32.9, -30.9, -30.7, -28.2, -32.7, -31.9, -32.7, -34.1, -41.0]}
@@ -1632,7 +1632,7 @@
 {"seq": 1632, "t": 1623.0, "kind": "levels", "block_ms": 100, "dbfs": [-36.5, -36.9, -38.0, -39.0, -38.6, -40.5, -39.7, -39.0, -38.7, -35.7]}
 {"seq": 1633, "t": 1624.0, "kind": "levels", "block_ms": 100, "dbfs": [-34.3, -38.3, -42.0, -41.5, -43.3, -43.0, -40.0, -43.8, -41.3, -42.0]}
 {"seq": 1634, "t": 1625.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.0, -42.1, -42.2, -44.4, -34.0, -36.1, -24.9, -34.9, -24.7, -24.5]}
-{"seq": 1635, "t": 1625.8, "kind": "truth.identification", "position": "B1", "confidence": 40, "matched": true}
+{"seq": 1635, "t": 1625.8, "kind": "truth.identification", "position": "B1", "confidence": 40, "recognized": true}
 {"seq": 1636, "t": 1626.0, "kind": "levels", "block_ms": 100, "dbfs": [-26.2, -24.6, -25.1, -24.4, -24.2, -25.8, -29.0, -31.4, -26.1, -25.5]}
 {"seq": 1637, "t": 1627.0, "kind": "levels", "block_ms": 100, "dbfs": [-23.0, -24.8, -23.7, -25.9, -28.1, -24.6, -28.2, -33.3, -26.2, -25.2]}
 {"seq": 1638, "t": 1628.0, "kind": "levels", "block_ms": 100, "dbfs": [-24.7, -25.7, -27.3, -34.9, -38.5, -32.2, -31.6, -28.7, -23.8, -28.9]}
@@ -2006,7 +2006,7 @@
 {"seq": 2006, "t": 1996.0, "kind": "levels", "block_ms": 100, "dbfs": [-84.4, -83.5, -84.7, -82.2, -81.9, -83.9, -81.9, -82.6, -82.0, -83.2]}
 {"seq": 2007, "t": 1997.0, "kind": "levels", "block_ms": 100, "dbfs": [-84.7, -72.8, -83.0, -82.7, -81.3, -83.3, -83.4, -83.0, -84.5, -82.6]}
 {"seq": 2008, "t": 1998.0, "kind": "levels", "block_ms": 100, "dbfs": [-83.1, -81.5, -83.0, -82.1, -77.4, -58.4, -46.5, -43.0, -44.5, -47.5]}
-{"seq": 2009, "t": 1998.5, "kind": "truth.track_start", "position": "B2", "anchor": "boundary"}
+{"seq": 2009, "t": 1998.5, "kind": "truth.track_start", "position": "B2", "source": "boundary"}
 {"seq": 2010, "t": 1999.0, "kind": "levels", "block_ms": 100, "dbfs": [-48.6, -50.5, -50.0, -52.3, -53.3, -51.2, -53.2, -53.4, -48.8, -50.6]}
 {"seq": 2011, "t": 2000.0, "kind": "levels", "block_ms": 100, "dbfs": [-52.4, -47.8, -50.7, -50.2, -46.0, -46.9, -47.3, -48.7, -47.2, -45.3]}
 {"seq": 2012, "t": 2001.0, "kind": "levels", "block_ms": 100, "dbfs": [-40.1, -41.1, -43.8, -43.8, -47.6, -47.2, -48.0, -49.5, -50.1, -50.8]}
@@ -2446,7 +2446,7 @@
 {"seq": 2446, "t": 2435.0, "kind": "levels", "block_ms": 100, "dbfs": [-84.1, -82.6, -85.3, -85.0, -80.9, -83.7, -83.8, -84.8, -83.7, -83.9]}
 {"seq": 2447, "t": 2436.0, "kind": "levels", "block_ms": 100, "dbfs": [-76.8, -82.6, -82.3, -83.6, -82.3, -82.4, -83.1, -82.9, -83.5, -82.3]}
 {"seq": 2448, "t": 2437.0, "kind": "levels", "block_ms": 100, "dbfs": [-82.1, -80.6, -83.7, -31.2, -25.2, -24.2, -23.0, -29.5, -23.9, -22.3]}
-{"seq": 2449, "t": 2437.3, "kind": "truth.track_start", "position": "B3", "anchor": "boundary"}
+{"seq": 2449, "t": 2437.3, "kind": "truth.track_start", "position": "B3", "source": "boundary"}
 {"seq": 2450, "t": 2438.0, "kind": "levels", "block_ms": 100, "dbfs": [-24.0, -30.9, -23.6, -24.1, -27.5, -33.7, -24.4, -43.9, -40.4, -41.2]}
 {"seq": 2451, "t": 2439.0, "kind": "levels", "block_ms": 100, "dbfs": [-42.4, -44.6, -45.1, -46.4, -35.2, -41.4, -45.0, -45.1, -44.7, -45.3]}
 {"seq": 2452, "t": 2440.0, "kind": "levels", "block_ms": 100, "dbfs": [-44.9, -48.1, -42.6, -41.7, -44.6, -34.6, -33.9, -33.0, -33.9, -34.9]}

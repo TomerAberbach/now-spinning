@@ -52,7 +52,7 @@ class Offloaded(Generic[_Value]):
     def take(self) -> Collected[_Value]:
         if not self._session_generation.still_current(self._stamped):
             self._journal_error()
-            journal.write(entries.WorkStale(work=self._label, reason="generation"))
+            journal.write(entries.OffloadStale(task=self._label, reason="generation"))
             return Stale()
         try:
             return Answered(self._task.result())
@@ -75,7 +75,7 @@ class Offloaded(Generic[_Value]):
             return
         error = self._task.exception()
         if error is not None:
-            journal.write(entries.WorkFailed.of(error, work=self._label))
+            journal.write(entries.OffloadFailed.of(error, task=self._label))
 
     async def wait(self) -> None:
         await asyncio.gather(self._task, return_exceptions=True)

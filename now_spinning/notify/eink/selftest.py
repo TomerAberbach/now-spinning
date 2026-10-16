@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ...config import DEFAULT_CONFIG_NAME, EinkConfig
-from .panel import GRAY_LEVELS, MID_GRAY, open_panel
+from .panel import GRAY_SHADES, MID_GRAY, open_panel
 from .render import FrameRenderer
 from .screen import CardScreen, TrackProgress
 
@@ -34,18 +34,18 @@ def selftest(argv: list[str] | None = None) -> int:
         return 0
 
     if args.gray:
-        panel.render_full(_ramp(panel.width, panel.height))
+        panel.paint_full(_ramp(panel.width, panel.height))
         panel.sleep()
         print(
-            "Drew a four-step ramp, labelled 0 to 3 left to right. It should "
+            "Painted a four-step ramp, labelled 0 to 3 left to right. It should "
             "darken to the right, in four distinct steps. If steps 1 and 2 are "
             "swapped, flip _GRAY_NEW/_GRAY_OLD in panel.py."
         )
     else:
-        panel.render_full(_test_frame(config, panel.width, panel.height))
+        panel.paint_full(_test_frame(config, panel.width, panel.height))
         panel.sleep()
-        print("Drew a test frame — check the panel.")
-    print("It stays up until something else draws; --clear blanks it.")
+        print("Painted a test frame. Check the panel.")
+    print("It stays up until something else paints; --clear blanks it.")
     return 0
 
 
@@ -54,7 +54,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
     parser = argparse.ArgumentParser(
         prog="python -m now_spinning.notify.eink",
-        description="Draw a test frame to the configured e-ink panel.",
+        description="Paint a test frame on the configured e-ink panel.",
     )
     parser.add_argument("-c", "--config", default=DEFAULT_CONFIG_NAME)
     parser.add_argument("--driver", help="Override the [eink] driver module")
@@ -62,13 +62,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--clear",
         action="store_true",
         help="Deep-clean retained ghosting (many black/white flushes) instead "
-        "of drawing a test frame",
+        "of painting a test frame",
     )
     parser.add_argument(
         "--gray",
         action="store_true",
-        help="Draw a four-step gray ramp instead of a test frame, to check the "
-        "panel's level order",
+        help="Paint a four-step gray ramp instead of a test frame, to check the "
+        "panel's shade order",
     )
     return parser.parse_args(argv)
 
@@ -98,14 +98,14 @@ def _ramp(width: int, height: int) -> Image:
     image = Image.new("L", (width, height), 255)
     draw = ImageDraw.Draw(image)
     font = ImageFont.load_default(size=round(height * 0.06))
-    step = width // len(GRAY_LEVELS)
-    for i, level in enumerate(reversed(GRAY_LEVELS)):
-        draw.rectangle([i * step, 0, (i + 1) * step, height], fill=level)
+    step = width // len(GRAY_SHADES)
+    for i, shade in enumerate(reversed(GRAY_SHADES)):
+        draw.rectangle([i * step, 0, (i + 1) * step, height], fill=shade)
         draw.text(
             ((i + 0.5) * step, height * 0.5),
             str(i),
             font=font,
-            fill=0 if level >= MID_GRAY else 255,
+            fill=0 if shade >= MID_GRAY else 255,
             anchor="mm",
         )
     return image
@@ -120,7 +120,7 @@ def _test_frame(config: EinkConfig, width: int, height: int) -> Image:
 _SELFTEST_CARD_SCREEN = CardScreen(
     title="If you can read this, the panel works",
     artist="Now Spinning",
-    album="Panel self-test",
+    release_title="Panel self-test",
     side="A",
     number="1",
     progress=TrackProgress(90_000, 240_000),

@@ -66,7 +66,7 @@ async def test_a_slow_first_step_is_not_the_loop_falling_behind(
 
 
 class SlowToStartSource(fakes.FakeSource):
-    """Starts as slowly as a panel opening, and runs out after one block."""
+    """Starts as slowly as a device opening, and runs out after one block."""
 
     def __init__(self, *, start_s: float):
         self._start_s = start_s

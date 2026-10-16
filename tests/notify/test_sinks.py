@@ -42,7 +42,7 @@ async def test_failing_sink_does_not_reach_the_others() -> None:
     assert healthy_sink.seen == ["track_started"]
 
 
-async def test_sink_that_cannot_start_does_not_take_the_session_with_it() -> None:
+async def test_sink_that_cannot_start_does_not_take_the_process_with_it() -> None:
     healthy_sink = CapturingSink()
     dispatcher = EventDispatcher([UnstartableSink(), healthy_sink])
 
@@ -108,7 +108,7 @@ def _identified(*, corrects: bool) -> TrackIdentified:
             ),
             play_offset_ms=0,
             fingerprint_id="x",
-            match_similarity=1.0,
+            similarity=1.0,
             next_track=None,
         ),
         corrects=corrects,
@@ -160,7 +160,7 @@ async def test_the_journal_says_what_a_playback_ending_carried(
     ] == [(False, None, None), (True, 2, "long_side_ahead")]
 
 
-async def test_an_event_dispatched_while_an_ending_is_filled_in_waits_behind_it() -> (
+async def test_an_event_dispatched_while_an_ending_is_enriched_waits_behind_it() -> (
     None
 ):
     sink = CapturingSink()
@@ -177,7 +177,7 @@ async def test_an_event_dispatched_while_an_ending_is_filled_in_waits_behind_it(
     assert sink.seen == ["playback_ended", "playback_started"]
 
 
-async def test_an_ending_whose_fill_in_raises_goes_out_as_it_was() -> None:
+async def test_an_ending_whose_enrichment_raises_goes_out_as_it_was() -> None:
     sink = CapturingSink()
     dispatcher = EventDispatcher([sink], enricher=BrokenEnricher())
 
@@ -202,7 +202,7 @@ def needle_down() -> PlaybackStarted:
 
 class BrokenSink(CapturingSink):
     async def handle(self, event: PlaybackEvent) -> None:
-        raise RuntimeError("display fell off the shelf")
+        raise RuntimeError("the panel came unplugged")
 
 
 class UnstartableSink(CapturingSink):
@@ -222,10 +222,12 @@ class BrokenEnricher(Enricher):
         return self._raise()
 
     async def _raise(self) -> PlaybackEnded:
-        raise RuntimeError("the archive is unreadable")
+        raise RuntimeError("the history is unreadable")
 
 
-async def test_closing_gives_up_on_a_late_fill_in_and_still_stops_the_sinks() -> None:
+async def test_closing_gives_up_on_a_late_enrichment_and_still_stops_the_sinks() -> (
+    None
+):
     sink = StoppableSink()
     dispatcher = EventDispatcher([sink], enricher=HeldEnricher(), stop_deadline_s=0.05)
 
@@ -236,7 +238,7 @@ async def test_closing_gives_up_on_a_late_fill_in_and_still_stops_the_sinks() ->
 
 
 class HeldEnricher(Enricher):
-    """Fills an ending in once ``let`` is set."""
+    """Enriches an ending once ``let`` is set."""
 
     def __init__(self) -> None:
         self.let = asyncio.Event()
@@ -258,7 +260,7 @@ class StoppableSink(CapturingSink):
         self.stopped = True
 
 
-async def test_an_ending_not_filled_in_by_the_deadline_goes_out_as_it_was(
+async def test_an_ending_not_enriched_by_the_deadline_goes_out_as_it_was(
     journal_file: Path,
 ) -> None:
     sink = CapturingSink()
@@ -271,12 +273,12 @@ async def test_an_ending_not_filled_in_by_the_deadline_goes_out_as_it_was(
     await dispatcher.drain()
 
     assert sink.seen == ["playback_ended", "playback_started"]
-    assert [entry["work"] for entry in of_kind(journal_file, "work.timed_out")] == [
+    assert [entry["task"] for entry in of_kind(journal_file, "offload.timed_out")] == [
         "ending"
     ]
 
 
-async def test_two_endings_are_filled_in_one_after_the_other() -> None:
+async def test_two_endings_are_enriched_one_after_the_other() -> None:
     enricher = OverlapNotingEnricher()
     dispatcher = EventDispatcher([CapturingSink()], enricher=enricher)
 

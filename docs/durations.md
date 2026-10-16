@@ -17,10 +17,11 @@ A track takes the first kind it has, in this order:
 | Published | The duration Discogs lists on the tracklist                                                                 | Discogs lists one, and nothing observed contradicts it         |
 | Observed  | One the process measured on this pressing, from one identified track start to the next, and kept in a cache | Discogs lists none, or three contradict its one by over 5%     |
 | Seeded    | The identification's own length, adopted for the rest of that playback                                      | Discogs lists none and nothing was observed                    |
-| Learned   | One MusicBrainz lists for another pressing of the same album                                                | The track has none of the others, with `[musicbrainz] enabled` |
+| Learned   | One MusicBrainz lists for another pressing under the same master                                            | The track has none of the others, with `[musicbrainz] enabled` |
 
-A seeded length is never adopted where the identification was a medley and the
-track one of its parts, because the medley is a longer recording than the track.
+A seeded duration is never adopted where the identification was a medley and the
+track one of its parts, because the medley is a longer performance than the
+track.
 
 ## What a duration proves
 
@@ -61,12 +62,13 @@ A span opens when a track starts, whether an identification seeded it or the
 playhead advanced onto it locally, and closes when the track after it starts, so
 it takes in the gap between them. A local advance starts the next track where
 the music came back. A fingerprint anchor up to five seconds before the music it
-came with is the silence the identifier's recording opens with, so the span
-starts, or closes, at the music instead. That holds where the music followed a
-lead-in: a gap, or a second or more of groove after the needle landed. An anchor
-further back, or one before music the needle dropped straight into, is a drop
-partway into the track, and stands. Only a span that meets every condition is
-observed. Each failed condition is journaled with its reason.
+came with is the silence the identifier's reference track opens with, so the
+span starts, or closes, at the music instead. That holds where the music
+followed a lead-in: a gap, or a second or more of groove after the needle
+landed. An anchor further back, or one before music the needle dropped straight
+into, is a needle drop partway into the track, and stands. Only a span that
+meets every condition is observed. Each failed condition is journaled with its
+reason.
 
 - A [fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) pinned the
   span's start. A start the playhead placed by counting forward from an earlier
@@ -104,10 +106,10 @@ Discogs is corrected. The cache is written crash-safely, like every cache.
 
 With `[musicbrainz] enabled`, the learning pass also looks for a release whose
 tracklist lists no duration for some track. It searches MusicBrainz for a
-pressing of the same album, by the album's title and its first credited artist,
-and takes one that lists the same number of tracks with every title agreeing in
-order. Vinyl pressings are tried first, because a vinyl edit runs shorter than a
-CD's.
+pressing under the same master, by the release's title and its first credited
+artist, and takes one that lists the same number of tracks with every title
+agreeing in order. Vinyl pressings are tried first, because a vinyl edit runs
+shorter than a CD's.
 
 A learned duration fills a track with neither a published nor an observed
 duration. The last track of each side is never learned, for the same reason it
@@ -156,7 +158,7 @@ report.
   good.
 - `now_spinning/analyze/playhead.py`, `DurationSource` and `TrackDuration`: the
   kinds of duration, and `proven`, which only a tracklist duration satisfies.
-  `_Reading.of` adopts the seeded length.
+  `_Reading.of` adopts the seeded duration.
 - `now_spinning/analyze/album_session.py`: opens, re-anchors, closes and
   discards spans at seeds, local advances and playback ends.
 - `now_spinning/collection/durations.py`, `DurationCache`: the cache, the
@@ -165,8 +167,8 @@ report.
 - `now_spinning/collection/live.py`: the observation is written on a thread, and
   the overlay is rebuilt only when a fetch replaces the list or a learning pass
   learns something.
-- `now_spinning/collection/works.py`, `lengths_of`: learning lengths from a
-  pressing filed on MusicBrainz, at most `_MAX_PRESSINGS_FETCHED` per album per
+- `now_spinning/collection/works.py`, `durations_of`: learning durations from a
+  pressing filed on MusicBrainz, at most `_MAX_PRESSINGS_ASKED` per release per
   pass. `Track.duration_learned` marks a learned duration.
 - `now_spinning/collection/matching.py`, `_by_duration`: a learned duration
   ranks no reading.

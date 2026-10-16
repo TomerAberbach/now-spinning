@@ -24,18 +24,18 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
     from PIL.Image import Image
 
-    # One level index per pixel, row-major.
-    Levels = NDArray[np.integer[Any]]
+    # One shade index per pixel, row-major.
+    Shades = NDArray[np.integer[Any]]
 
-GRAY_LEVELS = (0, 85, 170, 255)
-"""Four levels spaced evenly over the byte, so a byte's top two bits are its level."""
-DARK_GRAY, LIGHT_GRAY = GRAY_LEVELS[1:3]
+GRAY_SHADES = (0, 85, 170, 255)
+"""Four shades spaced evenly over the byte, so a byte's top two bits are its shade."""
+DARK_GRAY, LIGHT_GRAY = GRAY_SHADES[1:3]
 
-_PAPER_LEVEL = len(GRAY_LEVELS) // 2
-"""Levels below this flatten to ink, the rest to paper."""
+_PAPER_SHADE = len(GRAY_SHADES) // 2
+"""Shades below this flatten to ink, the rest to paper."""
 
-_LEVEL_BITS = 6
-MID_GRAY = _PAPER_LEVEL << _LEVEL_BITS
+_SHADE_BITS = 6
+MID_GRAY = _PAPER_SHADE << _SHADE_BITS
 
 
 @dataclass(frozen=True)
@@ -60,14 +60,14 @@ class Panel(ABC):
     height: int
 
     @abstractmethod
-    def render_full(self, image: Image) -> None:
+    def paint_full(self, image: Image) -> None:
         """A refresh that raises may leave the panel powered, and the next
         sleep powers it down."""
 
     @abstractmethod
-    def render_partial(self, image: Image, strip: Strip) -> bool:
+    def paint_partial(self, image: Image, strip: Strip) -> bool:
         """Whether the strip alone was refreshed. A panel that cannot refresh
-        in part draws the frame in full and answers False."""
+        in part paints the frame in full and answers False."""
 
     @abstractmethod
     def sleep(self) -> None:
@@ -155,12 +155,12 @@ class WavesharePanel(Panel):
             return None
         return panel
 
-    def render_partial(self, image: Image, strip: Strip) -> bool:
+    def paint_partial(self, image: Image, strip: Strip) -> bool:
         if self._controller is not _Controller.ARMED:
-            self.render_full(image)
+            self.paint_full(image)
             return False
         y0, y1 = strip.top, strip.bottom
-        buffer = _pack_mono(self._levels(image))
+        buffer = _pack_mono(self._shades(image))
         self._wake_bus()
         epd = self._epd
         stride = self.width // 8
@@ -170,8 +170,8 @@ class WavesharePanel(Panel):
         epd.TurnOnDisplay_Part()
         return True
 
-    def render_full(self, image: Image) -> None:
-        levels = self._levels(image)
+    def paint_full(self, image: Image) -> None:
+        shades = self._shades(image)
         self._wake_bus()
         if self._controller is _Controller.ARMED:
             # init loads the full waveform, so a refresh that raises past it
@@ -183,25 +183,25 @@ class WavesharePanel(Panel):
             # The manual: the first refresh after deep sleep may be unclean.
             self._epd.Clear()
             self._controller = _Controller.FULL
-        # Levels 1 and 2 are the midtones, and only they need the 4-gray waveform.
-        if bool((levels % 3).any()):
-            self._render_gray(levels)
+        # Shades 1 and 2 are the midtones, and only they need the 4-gray waveform.
+        if bool((shades % 3).any()):
+            self._paint_gray(shades)
         else:
             # display_Base writes both banks: the base later partials compare to.
-            self._epd.display_Base(_pack_mono(levels))
+            self._epd.display_Base(_pack_mono(shades))
             self._arm_partials()
         self._controller = _Controller.ARMED
 
-    def _levels(self, image: Image) -> Levels:
+    def _shades(self, image: Image) -> Shades:
         if image.size != (self.width, self.height):
             raise ValueError(
                 f"frame is {image.size[0]}x{image.size[1]}, "
                 f"panel is {self.width}x{self.height}"
             )
-        return levels_of(image)
+        return shades_of(image)
 
-    def _render_gray(self, levels: Levels) -> None:
-        """Draw through the 4-gray waveform, then re-arm partials on it.
+    def _paint_gray(self, shades: Shades) -> None:
+        """Paint through the 4-gray waveform, then re-arm partials on it.
 
         A partial refresh drives the whole panel, not the addressed rows, and
         holds a pixel only where both banks agree in the bilevel polarity.
@@ -211,7 +211,7 @@ class WavesharePanel(Panel):
         bit, RAM only, and the partial waveform's held rows are zeroed, or
         the stock drive on an "unchanged" pixel would flatten every gray.
         """
-        new, old = _pack_gray(levels)
+        new, old = _pack_gray(shades)
         self._epd.init_4GRAY()
         _white_border(self._epd)
         self._epd.send_command(0x24)  # new-image RAM
@@ -221,14 +221,14 @@ class WavesharePanel(Panel):
         self._epd.TurnOnDisplay_4GRAY()
         self._arm_partials()
         holding_lut = _holding_lut(self._epd)
-        flattened = _pack_mono(levels)
+        flattened = _pack_mono(shades)
         if holding_lut is not None:
             # init_Part loads the stock table, so this must follow it.
             self._epd.Lut(holding_lut)
-            self._deepen_ink(levels, flattened)
+            self._deepen_ink(shades, flattened)
         self._write_banks(flattened, flattened)
 
-    def _deepen_ink(self, levels: Levels, flattened: bytes) -> None:
+    def _deepen_ink(self, shades: Shades, flattened: bytes) -> None:
         """Drive the black pixels to black again through the partial waveform.
 
         Where much of the frame is a midtone, the 4-gray waveform shows black
@@ -241,7 +241,7 @@ class WavesharePanel(Panel):
         import numpy as np
 
         dark_gray = 1
-        self._write_banks(flattened, np.packbits(levels != dark_gray, axis=1).tobytes())
+        self._write_banks(flattened, np.packbits(shades != dark_gray, axis=1).tobytes())
         self._epd.TurnOnDisplay_Part()
 
     def _write_banks(self, new: bytes, old: bytes) -> None:
@@ -371,27 +371,27 @@ _BORDER_WHITE = 0x60
 A[5:4]=10 makes that level VSL, the pole the waveform's white-holding row drives to."""
 
 
-def _pack_mono(levels: Levels) -> bytes:
+def _pack_mono(shades: Shades) -> bytes:
     import numpy as np
 
-    return np.packbits(levels >= _PAPER_LEVEL, axis=1).tobytes()
+    return np.packbits(shades >= _PAPER_SHADE, axis=1).tobytes()
 
 
-def levels_of(image: Image) -> Levels:
+def shades_of(image: Image) -> Shades:
     import numpy as np
 
-    return np.asarray(image.convert("L"), dtype=np.uint8) >> _LEVEL_BITS
+    return np.asarray(image.convert("L"), dtype=np.uint8) >> _SHADE_BITS
 
 
-def _pack_gray(levels: Levels) -> tuple[bytes, bytes]:
+def _pack_gray(shades: Shades) -> tuple[bytes, bytes]:
     import numpy as np
 
-    new = np.array(_GRAY_NEW, dtype=np.uint8)[levels]
-    old = np.array(_GRAY_OLD, dtype=np.uint8)[levels]
+    new = np.array(_GRAY_NEW, dtype=np.uint8)[shades]
+    old = np.array(_GRAY_OLD, dtype=np.uint8)[shades]
     return np.packbits(new, axis=1).tobytes(), np.packbits(old, axis=1).tobytes()
 
 
-# The 4-gray bank bits per level, darkest first, as the driver's display_4Gray
+# The 4-gray bank bits per shade, darkest first, as the driver's display_4Gray
 # writes them. Only the panel's own lookup table orders the middle two, and the
 # self-test's --gray ramp checks them.
 _GRAY_NEW = (1, 0, 1, 0)
@@ -435,19 +435,19 @@ class RotatedPanel(Panel):
         self.width = panel.height if swapped else panel.width
         self.height = panel.width if swapped else panel.height
 
-    def render_full(self, image: Image) -> None:
-        self._panel.render_full(self._turned(image))
+    def paint_full(self, image: Image) -> None:
+        self._panel.paint_full(self._turned(image))
 
-    def render_partial(self, image: Image, strip: Strip) -> bool:
+    def paint_partial(self, image: Image, strip: Strip) -> bool:
         turned_image = self._turned(image)
         if self._degrees == 0:
-            return self._panel.render_partial(turned_image, strip)
+            return self._panel.paint_partial(turned_image, strip)
         if self._degrees == 180:
-            return self._panel.render_partial(
+            return self._panel.paint_partial(
                 turned_image, Strip(self.height - strip.bottom, self.height - strip.top)
             )
         # A quarter turn puts the strip down one side, and a strip is rows.
-        self._panel.render_full(turned_image)
+        self._panel.paint_full(turned_image)
         return False
 
     def _turned(self, image: Image) -> Image:

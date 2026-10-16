@@ -14,7 +14,7 @@ Resolver: TypeAlias = Callable[
 ]
 
 
-def resolver_over(collection: Collection, min_match_ratio: float) -> Resolver:
+def resolver_over(collection: Collection, min_title_similarity: float) -> Resolver:
     async def resolve(
         identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
     ) -> Resolution | None:
@@ -22,7 +22,7 @@ def resolver_over(collection: Collection, min_match_ratio: float) -> Resolver:
             best_resolution,
             collection,
             identifications,
-            min_match_ratio,
+            min_title_similarity,
             preferred_track_ref,
         )
 
@@ -38,7 +38,7 @@ class Resolution:
 def best_resolution(
     collection: Collection,
     identifications: Sequence[Identification],
-    min_match_ratio: float,
+    min_title_similarity: float,
     preferred_track_ref: TrackRef | None,
 ) -> Resolution | None:
     found = (
@@ -47,7 +47,7 @@ def best_resolution(
             Readings.of(
                 collection.find(
                     _query(identification),
-                    min_match_ratio,
+                    min_title_similarity,
                     preferred_track_ref=preferred_track_ref,
                 )
             ),
@@ -64,7 +64,7 @@ def best_resolution(
 
     def rank(resolution: Resolution) -> tuple[float, bool, float, bool, float]:
         # An identification naming the track outranks one naming a medley it
-        # is part of: the medley is a longer recording, and its length would
+        # is part of: the medley is a longer performance, and its length would
         # be seeded as the track's.
         reading = resolution.readings.likeliest
         return (

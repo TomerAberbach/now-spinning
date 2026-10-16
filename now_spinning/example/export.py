@@ -13,14 +13,14 @@ from ..journal import entries
 from ..journal.entries import (
     IdentifyAccepted,
     IdentifyRequest,
-    IdentifyResponse,
+    IdentifyReturned,
     Levels,
     TurntableTransitioned,
 )
-from ..journal.reader import Line, Span, parsed, trace
+from ..journal.reader import LevelRun, Line, parsed, trace
 from . import (
-    Anchor,
     Example,
+    StartSource,
     TrackStart,
     TruthIdentification,
     by_t,
@@ -44,13 +44,13 @@ def read_journal(raws: list[dict[str, Any]]) -> JournalContents:
     header = [raw for raw in raws if raw.get("kind") == entries.ProcessStarted.kind]
     release = played_release(lines)
     block_ms, levels = trace(
-        Span.ending_at(line.t, line.entry.block_ms, line.entry.dbfs)
+        LevelRun.ending_at(line.t, line.entry.block_ms, line.entry.dbfs)
         for line in lines
         if isinstance(line.entry, Levels)
     )
     if not levels:
         raise ValueError(
-            "no level trace; the session ran with [journal] levels = false"
+            "no level trace; the process ran with [journal] levels = false"
         )
     return JournalContents(lines, header, release, block_ms, levels)
 
@@ -58,7 +58,7 @@ def read_journal(raws: list[dict[str, Any]]) -> JournalContents:
 def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
     origin = min(
         (
-            Span.ending_at(raw["t"], raw["block_ms"], raw["dbfs"]).start_t
+            LevelRun.ending_at(raw["t"], raw["block_ms"], raw["dbfs"]).start_t
             for raw in raws
             if raw.get("kind") == Levels.kind
         ),
@@ -77,7 +77,7 @@ def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 _GROOVE_NOISE_MAX_DBFS = Config().turntable.max_groove_noise_dbfs
 
-_SAME_TITLE = Config().discogs.min_match_ratio
+_SAME_TITLE = Config().discogs.min_title_similarity
 
 _TIME_KEYS = entries.time_base_keys()
 
@@ -155,31 +155,31 @@ def derive(
 
 
 @dataclass(frozen=True)
-class RecordedResponse:
+class RecordedOutcome:
     clip_start_t: float
     clip_end_t: float
     identification: Identification | None
     position: str | None = None
 
 
-def answers(lines: list[Line]) -> list[RecordedResponse]:
-    """Relies on a response being written straight after its own request. An
+def answers(lines: list[Line]) -> list[RecordedOutcome]:
+    """Relies on an outcome being written straight after its own request. An
     answer holds the identification the acceptance took, which need not be the
-    first the identifier ranked, and may be accepted long after its response
+    first the identifier ranked, and may be accepted long after its outcome
     when it was held until the collection grew."""
-    answered: list[tuple[RecordedResponse, tuple[Identification, ...]]] = []
+    answered: list[tuple[RecordedOutcome, tuple[Identification, ...]]] = []
     latest: int | None = None
     identify_request: IdentifyRequest | None = None
     for line in lines:
         match line.entry:
             case IdentifyRequest() as entry:
                 identify_request = entry
-            case IdentifyResponse(raw=raw):
+            case IdentifyReturned(raw=raw):
                 latest = None
                 if identify_request is None:
                     continue
                 identifications = identifications_in(raw)
-                answer = RecordedResponse(
+                answer = RecordedOutcome(
                     clip_start_t=identify_request.clip_start_t,
                     clip_end_t=identify_request.clip_end_t,
                     identification=identifications[0] if identifications else None,
@@ -195,7 +195,7 @@ def answers(lines: list[Line]) -> list[RecordedResponse]:
 
 
 def _apply_acceptance(
-    answered: list[tuple[RecordedResponse, tuple[Identification, ...]]],
+    answered: list[tuple[RecordedOutcome, tuple[Identification, ...]]],
     accepted: IdentifyAccepted,
     latest: int | None,
 ) -> None:
@@ -211,13 +211,13 @@ def _apply_acceptance(
 
 
 def _seeded_from(
-    answered: list[tuple[RecordedResponse, tuple[Identification, ...]]],
+    answered: list[tuple[RecordedOutcome, tuple[Identification, ...]]],
     accepted: IdentifyAccepted,
     latest: int | None,
 ) -> tuple[int, Identification | None] | None:
     """The answer and identification the acceptance seeded from, picked out by
     the offset it recorded. A journal written before the offset was recorded
-    is read as accepting the first ranked in the latest response, which has no
+    is read as accepting the first ranked in the latest outcome, which has no
     answer when its request is missing from the journal."""
     if accepted.play_offset_ms is None:
         return None if latest is None else (latest, answered[latest][0].identification)
@@ -225,14 +225,14 @@ def _seeded_from(
         for identification in answered[index][1]:
             if (
                 identification.play_offset_ms == accepted.play_offset_ms
-                and identification.sample_end_ms == accepted.sample_end_ms
+                and identification.clip_end_ms == accepted.clip_end_ms
             ):
                 return index, identification
     return None
 
 
 def measured_starts(
-    answers: list[RecordedResponse], release: Release
+    answers: list[RecordedOutcome], release: Release
 ) -> tuple[dict[str, float], list[tuple[float, str]]]:
     clusters: dict[tuple[str, str], list[float]] = {}
     for answer in answers:
@@ -256,7 +256,7 @@ def measured_starts(
     return named, sorted(unnamed)
 
 
-def fingerprinted_start(answer: RecordedResponse) -> float | None:
+def fingerprinted_start(answer: RecordedOutcome) -> float | None:
     identification = answer.identification
     if identification is None or identification.play_offset_ms is None:
         return None
@@ -289,17 +289,17 @@ def keep_reviewed_starts(
     reviewed_track_starts = {
         track_start.position: track_start
         for track_start in previous_example.track_starts
-        if track_start.anchor.reviewed
+        if track_start.source.reviewed
     }
     kept_track_starts: dict[str, TrackStart] = {}
     for track_start in track_starts:
         earlier_track_start = reviewed_track_starts.get(track_start.position)
         kept_track_starts[track_start.position] = (
             earlier_track_start
-            # A mismatch is timed by a fingerprint but its identity is an
+            # An unlisted start is timed by a fingerprint but its identity is an
             # assumption, so only a fingerprint overwrites a reviewed start.
             if earlier_track_start is not None
-            and track_start.anchor is not Anchor.FINGERPRINT
+            and track_start.source is not StartSource.FINGERPRINT
             else track_start
         )
     for position, track_start in reviewed_track_starts.items():
@@ -327,8 +327,8 @@ def place_tracks(
             )
             if placed is None:
                 continue
-            start, anchor = placed
-            track_starts.append(TrackStart(start, track.position, anchor))
+            start, source = placed
+            track_starts.append(TrackStart(start, track.position, source))
             placement.advance_past(track, start)
     return sorted(track_starts, key=by_t)
 
@@ -361,21 +361,21 @@ class _Placement:
 
     def start_of(
         self, track: Track, *, opens_side: bool
-    ) -> tuple[float, Anchor] | None:
+    ) -> tuple[float, StartSource] | None:
         start = self.named.get(track.position)
         if start is not None:
-            return start, Anchor.FINGERPRINT
+            return start, StartSource.FINGERPRINT
         onset = self._onset(opens_side=opens_side)
         if onset is not None:
             self.spare_onsets.remove(onset)
-            return onset, Anchor.BOUNDARY
+            return onset, StartSource.BOUNDARY
         unnamed_start = self._unnamed_start()
         if unnamed_start is not None:
             self.spare_unnamed.remove(unnamed_start)
-            return unnamed_start[0], Anchor.MISMATCH
+            return unnamed_start[0], StartSource.UNLISTED
         if self.expected_t is None:
             return None
-        return round(self.expected_t, 1), Anchor.EXTRAPOLATED
+        return round(self.expected_t, 1), StartSource.EXTRAPOLATED
 
     def advance_past(self, track: Track, start: float) -> None:
         self.previous_t = start
@@ -445,7 +445,7 @@ def music_onsets(lines: list[Line], block_ms: int, levels: list[float]) -> list[
 
 
 def identifications(
-    answers: list[RecordedResponse], release: Release, track_starts: list[TrackStart]
+    answers: list[RecordedOutcome], release: Release, track_starts: list[TrackStart]
 ) -> list[tuple[float, TruthIdentification]]:
     truth_identifications: list[tuple[float, TruthIdentification]] = []
     for answer in answers:
@@ -457,7 +457,7 @@ def identifications(
         identification = answer.identification
         if identification is None:
             truth_identifications.append(
-                (answer.clip_end_t, TruthIdentification(position, matched=False))
+                (answer.clip_end_t, TruthIdentification(position, recognized=False))
             )
             continue
         truth_identifications.append(
@@ -470,9 +470,9 @@ def identifications(
                         if identification.title != track.title
                         else None
                     ),
-                    album=(
-                        identification.album
-                        if identification.album != release.title
+                    release_title=(
+                        identification.release_title
+                        if identification.release_title != release.title
                         else None
                     ),
                     duration_ms=(

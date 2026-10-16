@@ -7,7 +7,7 @@ the tracklist when a gap proves a track change, reports what is playing, tells
 [the turntable](turntable.md) when the side is about to end, and determines
 which gaps are real and which are quiet passages inside a track. When it cannot,
 it asks the identifier. Its positions are measured on the time base, the clock
-[the journal](journal.md) records, and its track lengths come from
+[the journal](journal.md) records, and its track durations come from
 [durations](durations.md).
 
 ## The anchor
@@ -18,18 +18,18 @@ is now minus the anchor.
 
 An accepted identification seeds the playhead, and the seed places the anchor
 from what the identifier measured. The identifier answers with a play offset:
-how far into the recording the clip had reached at the end of the region it
-matched. The anchor is that end minus the play offset. The end of the matched
-region is worked out from the moment the clip was captured, never from when the
-reply arrived, because the reply arrives a round trip later. Anchoring to the
-reply would push every track start later, and with it every duration measured
-from one.
+how far into the track the clip had reached at the end of the region it matched.
+The anchor is that end minus the play offset. The end of the matched region is
+worked out from the moment the clip was captured, never from when the reply
+arrived, because the reply arrives a round trip later. Anchoring to the reply
+would push every track start later, and with it every duration measured from
+one.
 
 A seed adopts the identifier's
 [fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) as proof of
 where the track began only when the identification is the track itself, or the
 first part of a medley the track is. A later part of a medley is measured from
-the medley's start, an unknown length away from the track's own start, so it
+the medley's start, an unknown distance from the track's own start, so it
 anchors the playhead and proves nothing about the start.
 
 ## Durations
@@ -39,27 +39,27 @@ The playhead trusts a duration by where it came from.
 - A **published** duration is one the tracklist lists, or one observed on this
   pressing earlier and overlaid on the tracklist. It proves where the track
   ends.
-- A **seeded** duration is the identification's own length, adopted when the
+- A **seeded** duration is the identification's own duration, adopted when the
   tracklist lists none or lists one learned from another pressing.
 - A **learned** duration is one a pressing filed on MusicBrainz lent the
   tracklist.
 
 A seeded or learned duration arms the timing model and proves nothing about
 where this pressing's track ends, because the identifier or the other pressing
-may hold a different edit of the recording. The seeded one displaces a learned
-one on the track the identifier fingerprinted. A medley is never seeded, because
-the medley's length is the recording's, not the track's.
+may hold a different edit of the track. The seeded one displaces a learned one
+on the track the identifier fingerprinted. A medley is never seeded, because the
+medley's duration is the whole medley's, not the track's.
 
 ## Readings
 
 An identification found in the collection yields one reading per release it
-could be on: the same recording on two pressings the user owns, say. The
+could be on: the same performance on two pressings the user owns, say. The
 playhead holds every reading against one anchor and reports the likeliest. Two
 tracks of one record are always one reading.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Several: seeded with alternatives
+    [*] --> Several: seeded with several readings
     Several --> Several: resume, ask to re-identify
     Several --> One: an identification only one reading explains
     Several --> One: a fourth boundary, likeliest stands
@@ -156,11 +156,11 @@ stateDiagram-v2
     [*] --> Held: playing goes quiet
     Held --> Held: quiet again while holding
     Held --> Dropped: resume, spurious
-    Held --> Flushed: resume, real
+    Held --> Settled: resume, real
     Held --> Arbitrating: resume, undecided
-    Held --> Flushed: silence escalates
+    Held --> Settled: silence escalates
     Arbitrating --> Dropped: same track confirmed
-    Arbitrating --> Flushed: different track, or gave up
+    Arbitrating --> Settled: different track, or gave up
 ```
 
 A fresh silence while holding folds into the original gap, so a quiet next track
@@ -212,10 +212,10 @@ agrees.
 
 The playhead is reset when the turntable returns to idle, when the needle drops
 again from stopped without passing through idle, and when music follows a
-confirmed run-out, because what goes on next may be another record. A reset
-drops the anchor, the readings and the boundaries spent, moves the session
-generation on so that any answer still out is dropped as stale, and drops any
-held identification. A gap between tracks resets nothing.
+settled run-out, because what goes on next may be another record. A reset drops
+the anchor, the readings and the boundaries spent, moves the session generation
+on so that any answer still out is dropped as stale, and drops any held
+identification. A gap between tracks resets nothing.
 
 ## Appendix: in the code
 
@@ -235,7 +235,7 @@ held identification. A gap between tracks resets nothing.
 - Journal entry kinds: `playhead.seeded`, `playhead.resume`,
   `playhead.unsettled`, `playhead.settled`, `playhead.overrun`,
   `playhead.reset`, `gap.held`, `gap.continued`, `gap.arbitrating`,
-  `gap.dropped`, `gap.flushed`
+  `gap.dropped`, `gap.settled`
 - Tests: `tests/analyze/test_playhead.py`,
   `tests/analyze/test_album_session.py`,
   `tests/analyze/test_playback_reporter.py`

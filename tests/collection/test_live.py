@@ -77,7 +77,7 @@ async def test_fetch_rewrites_the_cache_for_the_next_startup(
     )
 
 
-async def test_targeted_pass_appends_a_release_bought_since_startup(
+async def test_an_additions_fetch_appends_a_release_bought_since_startup(
     config: DiscogsConfigAt,
 ) -> None:
     collection, asked_about = collection_finding_additions(config, [BOUGHT_LATER])
@@ -88,7 +88,7 @@ async def test_targeted_pass_appends_a_release_bought_since_startup(
     assert asked_about == [{OWNED.discogs_id}]
 
 
-async def test_targeted_pass_leaves_the_collection_alone_when_nothing_is_new(
+async def test_an_additions_fetch_leaves_the_collection_alone_when_nothing_is_new(
     config: DiscogsConfigAt,
 ) -> None:
     collection, _ = collection_finding_additions(config, [])
@@ -99,7 +99,7 @@ async def test_targeted_pass_leaves_the_collection_alone_when_nothing_is_new(
     assert [release.discogs_id for release in collection.releases] == [1]
 
 
-async def test_failed_targeted_pass_keeps_the_collection_it_already_had(
+async def test_a_failed_additions_fetch_keeps_the_collection_it_already_had(
     config: DiscogsConfigAt,
 ) -> None:
     collection, _ = collection_finding_additions(
@@ -112,7 +112,7 @@ async def test_failed_targeted_pass_keeps_the_collection_it_already_had(
     assert [release.discogs_id for release in collection.releases] == [1]
 
 
-async def test_targeted_pass_rewrites_the_cache_for_the_next_startup(
+async def test_an_additions_fetch_rewrites_the_cache_for_the_next_startup(
     config: DiscogsConfigAt,
 ) -> None:
     collection, _ = collection_finding_additions(config, [BOUGHT_LATER])
@@ -125,12 +125,12 @@ async def test_targeted_pass_rewrites_the_cache_for_the_next_startup(
 
 
 @pytest.mark.parametrize(
-    ("fetch_pass", "additions"),
+    ("fetch_method", "additions"),
     [("fetch_full", [OWNED, BOUGHT_LATER]), ("fetch_additions", [BOUGHT_LATER])],
 )
 async def test_a_swapped_collection_announces_a_new_generation(
     config: DiscogsConfigAt,
-    fetch_pass: str,
+    fetch_method: str,
     additions: list[Release],
 ) -> None:
     collection = collection_over(
@@ -138,7 +138,7 @@ async def test_a_swapped_collection_announces_a_new_generation(
     )
     before = collection.generation
 
-    await getattr(collection, fetch_pass)()
+    await getattr(collection, fetch_method)()
 
     assert collection.generation != before
 
@@ -202,7 +202,7 @@ def test_a_ttl_shorter_than_the_retry_is_not_made_less_frequent(
     assert collection.next_full_delay(succeeded=False) == pytest.approx(180.0)
 
 
-def test_the_first_pass_falls_due_on_the_ttl_from_the_cached_fetch(
+def test_the_first_full_fetch_falls_due_on_the_ttl_from_the_cached_fetch(
     config: DiscogsConfigAt,
 ) -> None:
     config.cache_ttl_hours = 24.0

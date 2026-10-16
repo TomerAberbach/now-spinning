@@ -17,7 +17,7 @@ def ratio(na: str, nb: str) -> float:
 
 
 def similar_titles(a: str, b: str) -> float:
-    """Both sides are published titles, so both are scored as tracks rather
+    """Both titles are published ones, so both are scored as tracks rather
     than one as an identification."""
     return best_ratio(Title.parse(a).variants(), Title.parse(b).variants())
 
@@ -57,12 +57,12 @@ class TitleSearch:
         return track.text in self.queries
 
     def medley_part(self, track: Title, similarity: float) -> int | None:
-        """Where ``similarity`` was reached only because one side is a
-        medley and the other one of its parts, which part, counted from the
-        medley's start. Every other string the grammar derives names the
-        same recording under another spelling, but a medley is a longer
-        recording containing the track, so its length is not the track's,
-        and a part after the first starts some way into it."""
+        """Where ``similarity`` was reached only because the searched title or
+        the track's is a medley and the other one of its parts, which part,
+        counted from the medley's start. Every other string the grammar
+        derives names the same performance under another spelling, but a medley
+        is a longer performance containing the track, so its duration is not the
+        track's, and a part after the first starts some way into it."""
         if self.form is TitleForm.QUALIFIER:
             return None
         query = self.title
@@ -124,9 +124,9 @@ class Title:
 
     def unqualified(self) -> Title | None:
         """Searched after the qualified form, and answers only where it scores
-        higher. Without the qualifier, a record with a studio take on one side
-        and a live take on the other matches both, so the qualified form keeps
-        the live take wherever it names it as well."""
+        higher. Without the qualifier, a find on a record with a studio take on
+        one side and a live take on the other admits both, so the qualified
+        form keeps the live take wherever it names it as well."""
         return None if self.base is None else Title.parse(self.base)
 
     @classmethod
@@ -157,9 +157,9 @@ class Title:
         return (*self.undivided(), *self.medley_parts)
 
     def undivided(self) -> tuple[str, ...]:
-        """The title as one recording: as given, without its parentheses,
+        """The title as one performance: as given, without its parentheses,
         without its qualifier, and the works a qualifier credits it to. Two
-        titles agreeing on one of these are the same recording, whatever
+        titles agreeing on one of these are the same performance, whatever
         their medley parts scored."""
         undivided = [self.text, *self._without_parentheses(), *self.source_works()]
         if self.base is not None:
@@ -262,7 +262,7 @@ def _without_marks(text: str) -> str:
 _QUALIFIER_TITLE_MIN_WORDS = 3
 """A qualifier with fewer words is what a dash or parentheses set off ("Live", "Radio
 Edit"), and a track named for one ("Reprise") must not match it. One with this many
-is as likely the piece's own name, which a soundtrack lists as the track ("Main Theme
+is as likely the work's own name, which a soundtrack lists as the track ("Main Theme
 - Nausicaä Of The Valley Of The Wind")."""
 
 _MEDLEY_PART_MIN = 3

@@ -6,17 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from now_spinning import journal, recommend
+from now_spinning import journal, suggest
 from now_spinning.collection.collection import InMemoryCollection
-from now_spinning.config import HistoryConfig, RecommendConfig
+from now_spinning.config import HistoryConfig, SuggestConfig
 from now_spinning.history import History, HistoryReader
 from now_spinning.history.lines import write_fact
 from now_spinning.journal.reader import of_kind
 from now_spinning.notify.endings import EndingEnricher
 from now_spinning.notify.fact_finder import CollectionFactFinder, FactFinder
 from now_spinning.notify.history import HistorySink
-from now_spinning.notify.recommender import HistoryRecommender, Recommender
 from now_spinning.notify.sinks import EventDispatcher
+from now_spinning.notify.suggester import HistorySuggester, Suggester
 from now_spinning.playback import (
     Ending,
     Fact,
@@ -35,29 +35,29 @@ from tests.facts.releases import release
 async def test_a_finished_record_is_reported_with_what_to_play_next(
     tmp_path: Path,
 ) -> None:
-    recommender = ScriptedRecommender(SUGGESTION)
+    suggester = ScriptedSuggester(SUGGESTION)
 
     ending = await ending_with(
-        tmp_path, RecordEnded(release=RELEASE, side="B"), recommender=recommender
+        tmp_path, RecordEnded(release=RELEASE, side="B"), suggester=suggester
     )
 
     assert ending == RecordEnded(
         release=RELEASE, side="B", suggestion=SUGGESTED_RELEASE
     )
-    assert recommender.asked == [RELEASE.discogs_id]
+    assert suggester.asked == [RELEASE.discogs_id]
 
 
 async def test_a_side_ending_is_reported_with_what_to_play_after_the_record(
     tmp_path: Path,
 ) -> None:
-    recommender = ScriptedRecommender(SUGGESTION)
+    suggester = ScriptedSuggester(SUGGESTION)
 
     ending = await ending_with(
-        tmp_path, SideEnded(release=RELEASE, side="A"), recommender=recommender
+        tmp_path, SideEnded(release=RELEASE, side="A"), suggester=suggester
     )
 
     assert ending == SideEnded(release=RELEASE, side="A", suggestion=SUGGESTED_RELEASE)
-    assert recommender.asked == [RELEASE.discogs_id]
+    assert suggester.asked == [RELEASE.discogs_id]
 
 
 async def test_a_side_ending_is_reported_with_a_fact_about_the_record(
@@ -69,7 +69,7 @@ async def test_a_side_ending_is_reported_with_a_fact_about_the_record(
         tmp_path,
         SideEnded(release=RELEASE, side="A"),
         fact_finder,
-        ScriptedRecommender(),
+        ScriptedSuggester(),
     )
 
     assert ending == SideEnded(release=RELEASE, side="A", fact=SIDE_FACT)
@@ -81,7 +81,7 @@ async def test_a_finished_record_is_worth_a_fact_too(tmp_path: Path) -> None:
         tmp_path,
         RecordEnded(release=RELEASE, side="B"),
         ScriptedFactFinder(SIDE_FACT),
-        ScriptedRecommender(SUGGESTION),
+        ScriptedSuggester(SUGGESTION),
     )
 
     assert ending == RecordEnded(
@@ -93,13 +93,13 @@ async def test_a_side_of_a_record_in_doubt_is_asked_about_nothing(
     tmp_path: Path,
 ) -> None:
     fact_finder = ScriptedFactFinder(SIDE_FACT)
-    recommender = ScriptedRecommender(SUGGESTION)
+    suggester = ScriptedSuggester(SUGGESTION)
 
     ending = await ending_with(
         tmp_path,
         SideEnded(release=RELEASE, side="A", settled=False),
         fact_finder,
-        recommender,
+        suggester,
     )
 
     assert fact_finder.asked == []
@@ -110,28 +110,28 @@ async def test_a_record_in_doubt_ends_with_neither_a_fact_nor_a_suggestion(
     tmp_path: Path,
 ) -> None:
     fact_finder = ScriptedFactFinder(SIDE_FACT)
-    recommender = ScriptedRecommender(SUGGESTION)
+    suggester = ScriptedSuggester(SUGGESTION)
 
     ending = await ending_with(
         tmp_path,
         RecordEnded(release=RELEASE, side="B", settled=False),
         fact_finder,
-        recommender,
+        suggester,
     )
 
     assert fact_finder.asked == []
-    assert recommender.asked == []
+    assert suggester.asked == []
     assert ending == RecordEnded(release=RELEASE, side="B", settled=False)
 
 
 async def test_a_lift_asks_for_nothing(tmp_path: Path) -> None:
     fact_finder = ScriptedFactFinder(SIDE_FACT)
-    recommender = ScriptedRecommender(SUGGESTION)
+    suggester = ScriptedSuggester(SUGGESTION)
 
-    ending = await ending_with(tmp_path, Lifted(), fact_finder, recommender)
+    ending = await ending_with(tmp_path, Lifted(), fact_finder, suggester)
 
     assert fact_finder.asked == []
-    assert recommender.asked == []
+    assert suggester.asked == []
     assert ending == Lifted()
 
 
@@ -139,9 +139,9 @@ async def ending_with(
     history_dir: Path,
     ending: Ending,
     fact_finder: FactFinder | None = None,
-    recommender: Recommender | None = None,
+    suggester: Suggester | None = None,
 ) -> Ending:
-    event_dispatcher, sink = dispatching_through(history_dir, fact_finder, recommender)
+    event_dispatcher, sink = dispatching_through(history_dir, fact_finder, suggester)
     await event_dispatcher.dispatch(fakes.ended_playback(AT, ending))
     await event_dispatcher.drain()
     return ended(sink)
@@ -230,9 +230,9 @@ async def test_closing_the_dispatcher_lets_the_ending_out_first(tmp_path: Path) 
 AT = datetime(2026, 1, 1, tzinfo=UTC)
 
 CHET_BAKER_SINGS = release(2, artist="Chet Baker", title="Chet Baker Sings")
-SUGGESTION = recommend.Suggestion(
+SUGGESTION = suggest.Suggestion(
     release=CHET_BAKER_SINGS,
-    last_played=recommend.Undated(),
+    last_played=suggest.Undated(),
     affinity=1.0,
     shared=("Jazz",),
     fits_hour=1.0,
@@ -269,7 +269,7 @@ async def test_a_lookup_that_fails_costs_the_ending_its_fact_and_nothing_else(
     tmp_path: Path,
 ) -> None:
     event_dispatcher, sink = dispatching_through(
-        tmp_path, BrokenFactFinder(), ScriptedRecommender(SUGGESTION)
+        tmp_path, BrokenFactFinder(), ScriptedSuggester(SUGGESTION)
     )
 
     record_ended = RecordEnded(release=RELEASE, side="B")
@@ -294,7 +294,7 @@ async def test_an_ending_out_of_time_leaves_no_fact_in_the_history(
         enricher=EndingEnricher(
             HistoryReader(history_dir),
             fact_finder=fact_finder,
-            recommender=HangingRecommender(),
+            suggester=HangingSuggester(),
         ),
         enrich_deadline_s=0.5,
     )
@@ -311,7 +311,7 @@ LONG_SIDE_B = release(1, tracks=[("A1", "Opener", 300), ("B1", "Sister Ray", 104
 ELLINGTON = release(2, artist="Ellington", tracks=[("A1", "Caravan Nights", 320)])
 
 
-class HangingRecommender(Recommender):
+class HangingSuggester(Suggester):
     async def suggest(
         self,
         after_release_id: int,
@@ -319,13 +319,13 @@ class HangingRecommender(Recommender):
         *,
         history: History,
         side_started_at: datetime | None = None,
-    ) -> recommend.Suggestion | None:
+    ) -> suggest.Suggestion | None:
         await asyncio.Event().wait()
         return None
 
 
-class ScriptedRecommender(Recommender):
-    def __init__(self, answer: recommend.Suggestion | None = None) -> None:
+class ScriptedSuggester(Suggester):
+    def __init__(self, answer: suggest.Suggestion | None = None) -> None:
         self.answer = answer
         self.asked: list[int] = []
 
@@ -336,7 +336,7 @@ class ScriptedRecommender(Recommender):
         *,
         history: History,
         side_started_at: datetime | None = None,
-    ) -> recommend.Suggestion | None:
+    ) -> suggest.Suggestion | None:
         self.asked.append(after_release_id)
         return self.answer
 
@@ -344,11 +344,11 @@ class ScriptedRecommender(Recommender):
 def dispatching_through(
     history_dir: Path,
     fact_finder: FactFinder | None = None,
-    recommender: Recommender | None = None,
+    suggester: Suggester | None = None,
 ) -> tuple[EventDispatcher, fakes.FakeSink]:
     sink = fakes.FakeSink()
     enricher = EndingEnricher(
-        HistoryReader(history_dir), fact_finder=fact_finder, recommender=recommender
+        HistoryReader(history_dir), fact_finder=fact_finder, suggester=suggester
     )
     return EventDispatcher([sink], enricher=enricher), sink
 
@@ -367,19 +367,19 @@ class BrokenFactFinder(FactFinder):
         history: History,
         side_started_at: datetime,
     ) -> list[Fact]:
-        raise RuntimeError("the archive is unreadable")
+        raise RuntimeError("the history is unreadable")
 
 
 async def test_a_record_ending_reads_the_history_once_for_both_lookups(
     tmp_path: Path,
 ) -> None:
     fact_finder = HistoryNotingFactFinder()
-    recommender = HistoryNotingRecommender()
+    suggester = HistoryNotingSuggester()
     sink = fakes.FakeSink()
     event_dispatcher = EventDispatcher(
         [sink],
         enricher=EndingEnricher(
-            HistoryReader(tmp_path), fact_finder=fact_finder, recommender=recommender
+            HistoryReader(tmp_path), fact_finder=fact_finder, suggester=suggester
         ),
     )
 
@@ -389,7 +389,7 @@ async def test_a_record_ending_reads_the_history_once_for_both_lookups(
     await event_dispatcher.drain()
 
     (fact_history,) = fact_finder.histories
-    (suggestion_history,) = recommender.histories
+    (suggestion_history,) = suggester.histories
     assert fact_history is suggestion_history
 
 
@@ -413,7 +413,7 @@ class HistoryNotingFactFinder(FactFinder):
         return []
 
 
-class HistoryNotingRecommender(Recommender):
+class HistoryNotingSuggester(Suggester):
     def __init__(self) -> None:
         self.histories: list[History] = []
 
@@ -424,7 +424,7 @@ class HistoryNotingRecommender(Recommender):
         *,
         history: History,
         side_started_at: datetime | None = None,
-    ) -> recommend.Suggestion | None:
+    ) -> suggest.Suggestion | None:
         self.histories.append(history)
         return None
 
@@ -434,12 +434,12 @@ async def test_an_ending_whose_history_cannot_be_read_goes_out_as_it_was(
 ) -> None:
     (tmp_path / "2026-08.jsonl").mkdir()
     fact_finder = HistoryNotingFactFinder()
-    recommender = HistoryNotingRecommender()
+    suggester = HistoryNotingSuggester()
     sink = fakes.FakeSink()
     event_dispatcher = EventDispatcher(
         [sink],
         enricher=EndingEnricher(
-            HistoryReader(tmp_path), fact_finder=fact_finder, recommender=recommender
+            HistoryReader(tmp_path), fact_finder=fact_finder, suggester=suggester
         ),
     )
     record_ended = RecordEnded(release=RELEASE, side="B")
@@ -448,7 +448,7 @@ async def test_an_ending_whose_history_cannot_be_read_goes_out_as_it_was(
     await event_dispatcher.drain()
 
     assert fact_finder.histories == []
-    assert recommender.histories == []
+    assert suggester.histories == []
     assert ended(sink) == record_ended
 
 
@@ -495,7 +495,7 @@ async def test_a_fact_the_deadline_kept_from_a_record_ending_is_not_journaled(
     tmp_path: Path, journal_file: Path
 ) -> None:
     event_dispatcher = deadlined_dispatcher(
-        tmp_path, ScriptedFactFinder(SIDE_FACT), HangingRecommender()
+        tmp_path, ScriptedFactFinder(SIDE_FACT), HangingSuggester()
     )
 
     async with event_dispatcher:
@@ -511,7 +511,7 @@ async def test_a_suggestion_the_deadline_kept_from_a_record_ending_is_not_journa
     tmp_path: Path, journal_file: Path
 ) -> None:
     event_dispatcher = deadlined_dispatcher(
-        tmp_path, SlowFactFinder(SIDE_FACT), ScriptedRecommender(SUGGESTION)
+        tmp_path, SlowFactFinder(SIDE_FACT), ScriptedSuggester(SUGGESTION)
     )
 
     async with event_dispatcher:
@@ -520,18 +520,18 @@ async def test_a_suggestion_the_deadline_kept_from_a_record_ending_is_not_journa
         )
 
     journal.close()
-    assert of_kind(journal_file, "recommend.suggested") == []
+    assert of_kind(journal_file, "suggest.suggested") == []
 
 
 def deadlined_dispatcher(
-    tmp_path: Path, fact_finder: FactFinder, recommender: Recommender
+    tmp_path: Path, fact_finder: FactFinder, suggester: Suggester
 ) -> EventDispatcher:
     return EventDispatcher(
         [fakes.FakeSink()],
         enricher=EndingEnricher(
             HistoryReader(tmp_path / "history"),
             fact_finder=fact_finder,
-            recommender=recommender,
+            suggester=suggester,
         ),
         enrich_deadline_s=0.05,
     )
@@ -542,13 +542,11 @@ async def test_the_journal_names_the_day_last_played_on_the_listeners_clock(
 ) -> None:
     late_summer = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
     came_home_late = release(2, added="2026-08-08T03:00:00Z")
-    recommender = HistoryRecommender(
-        RecommendConfig(enabled=True),
+    suggester = HistorySuggester(
+        SuggestConfig(enabled=True),
         InMemoryCollection([LONG_SIDE_B, came_home_late]),
     )
-    event_dispatcher, _ = dispatching_through(
-        tmp_path / "history", recommender=recommender
-    )
+    event_dispatcher, _ = dispatching_through(tmp_path / "history", suggester=suggester)
 
     await event_dispatcher.dispatch(
         fakes.ended_playback(
@@ -558,7 +556,7 @@ async def test_the_journal_names_the_day_last_played_on_the_listeners_clock(
     await event_dispatcher.drain()
 
     journal.close()
-    (suggested,) = of_kind(journal_file, "recommend.suggested")
+    (suggested,) = of_kind(journal_file, "suggest.suggested")
     assert suggested["last_played"] == "2026-08-07"
 
 

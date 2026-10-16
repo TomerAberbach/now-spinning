@@ -7,9 +7,9 @@ Writes examples/<name>/ (default: the release's title, slugified):
     data.jsonl     the journal's own entries, plus the truth
     expected.json  the events the current pipeline emits; review it
 
-Each start is printed with its anchor. Check the ones that are not
+Each start is printed with its start source. Check the ones that are not
 `fingerprint`, and correct one by editing its `truth.track_start` line and
-setting its anchor to `manual`. Re-exporting never overwrites a reviewed start.
+setting its source to `manual`. Re-exporting never overwrites a reviewed start.
 """
 
 from __future__ import annotations
@@ -19,9 +19,9 @@ import json
 import sys
 from pathlib import Path
 
-from now_spinning.example import Anchor, load, write
+from now_spinning.example import StartSource, load, write
 from now_spinning.example.export import derive, read_journal
-from now_spinning.example.replay import simulate
+from now_spinning.example.replay import replay_example
 from now_spinning.journal.reader import read
 from now_spinning.journal.segments import slug_or_id
 
@@ -59,12 +59,12 @@ def main() -> int:
     for track_start in example.track_starts:
         print(
             f"  {track_start.t:8.1f}s  {track_start.position}"
-            f"{_NOTES[track_start.anchor]}"
+            f"{_NOTES[track_start.source]}"
         )
 
     if example.noise_floor_dbfs is None:
         print(
-            "\n  no noise floor recorded; the replay learns its own, and "
+            "\n  no noise floor recorded; the replay adopts its own, and "
             "reads the first side's gaps as the needle being lifted"
         )
     else:
@@ -72,9 +72,9 @@ def main() -> int:
 
     write(data_path, example, header=journal_contents.header)
 
-    print("\nSimulating the pipeline for expected.json...")
+    print("\nReplaying the example for expected.json...")
     (out_dir / "expected.json").write_text(
-        json.dumps(asyncio.run(simulate(load(data_path))), indent=2) + "\n"
+        json.dumps(asyncio.run(replay_example(load(data_path))), indent=2) + "\n"
     )
 
     print(f"\nWrote {data_path} and {out_dir}/expected.json")
@@ -84,12 +84,12 @@ def main() -> int:
 
 
 _NOTES = {
-    Anchor.FINGERPRINT: "",
-    Anchor.MISMATCH: "  (timed by a fingerprint given another title; REVIEW)",
-    Anchor.BOUNDARY: "  (music onset after the gap before it; REVIEW)",
-    Anchor.EXTRAPOLATED: "  (extrapolated from durations; REVIEW)",
-    Anchor.MANUAL: "  (reviewed, kept)",
-    Anchor.LEGACY: "  (reviewed before anchors were recorded, kept)",
+    StartSource.FINGERPRINT: "",
+    StartSource.UNLISTED: "  (timed by a fingerprint given another title; REVIEW)",
+    StartSource.BOUNDARY: "  (music onset after the gap before it; REVIEW)",
+    StartSource.EXTRAPOLATED: "  (extrapolated from durations; REVIEW)",
+    StartSource.MANUAL: "  (reviewed, kept)",
+    StartSource.LEGACY: "  (reviewed before start sources were recorded, kept)",
 }
 
 if __name__ == "__main__":

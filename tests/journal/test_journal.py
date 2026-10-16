@@ -35,7 +35,7 @@ def test_every_entry_renders_a_message_in_the_house_style() -> None:
         assert "()" not in message, entry_type.__name__
 
 
-def test_numbers_are_rendered_in_the_trailing_group() -> None:
+def test_numbers_are_written_in_the_trailing_group() -> None:
     message = entries.IdentifyAccepted(
         release_id=1,
         artist="Sault",
@@ -50,9 +50,9 @@ def test_numbers_are_rendered_in_the_trailing_group() -> None:
 
 
 def test_empty_detail_leaves_no_dangling_parentheses() -> None:
-    assert entries.IdentifyNoCollectionMatch(
+    assert entries.IdentifyNotInCollection(
         artist="Sault", title="Wildfires"
-    ).message() == ('No collection match: Sault — "Wildfires"')
+    ).message() == ('Not in the collection: Sault — "Wildfires"')
 
 
 def test_every_kind_parses_back_from_its_own_line() -> None:
@@ -158,29 +158,31 @@ def test_the_journal_is_not_filtered_by_log_level(
     assert [raw["kind"] for raw in body(tmp_path / "s.jsonl")] == ["gap.held"]
 
 
-def test_an_entry_below_the_terminal_level_is_journaled_unrendered(
+def test_an_entry_below_the_terminal_level_is_journaled_without_its_message(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     journal_file = a_journal_file(tmp_path / "s.jsonl")
-    renderings: list[int] = []
+    messages: list[int] = []
 
     with caplog.at_level(logging.INFO, logger="now_spinning"):
-        journal_file.write(_Rendered(renderings=renderings))
+        journal_file.write(_CountsMessages(messages=messages))
     journal_file.close()
 
-    assert renderings == []
-    assert [raw["kind"] for raw in body(tmp_path / "s.jsonl")] == ["test.rendered"]
+    assert messages == []
+    assert [raw["kind"] for raw in body(tmp_path / "s.jsonl")] == [
+        "test.counts_messages"
+    ]
 
 
 @dataclasses.dataclass(frozen=True)
-class _Rendered(entries.Entry):
-    kind = "test.rendered"
+class _CountsMessages(entries.Entry):
+    kind = "test.counts_messages"
     log_level = logging.DEBUG
-    renderings: list[int]
+    messages: list[int]
 
     def message(self) -> str:
-        self.renderings.append(1)
-        return "Rendered"
+        self.messages.append(1)
+        return "Counts messages"
 
 
 def test_an_unconfigured_journal_logs_without_a_file(
@@ -440,7 +442,7 @@ def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
         entries.ProcessStarted(
             version="0.1.0",
             started_at="2026-07-28T00:00:00+00:00",
-            config=config.snapshot(),
+            config=config.dump(),
         )
     )
     journal_file.close()

@@ -2,15 +2,14 @@
 
 Every process writes a journal: one line per thing that happened, timed from
 when the process began, one file per record played. The journal is the account
-of an album session, and the terminal output is a rendering of it: every line
-the terminal shows is one journal entry formatted for a person. When an album
-session misbehaved, the journal is what to read, with the tools in
+of an album session, and every line the terminal shows is one entry's message.
+When an album session misbehaved, the journal is what to read, with the tools in
 [debugging.md](debugging.md). What each kind records is explained in the
 document of what writes it: [the audio signal](audio-signal.md),
 [the turntable](turntable.md), [identification](identification.md),
 [the playhead](playhead.md), [durations](durations.md),
 [the collection](collection.md), [the webhook](webhook.md),
-[the panel](eink.md), [facts](facts.md) and [suggestions](recommend.md).
+[the panel](eink.md), [facts](facts.md) and [suggestions](suggestions.md).
 
 ## Format
 
@@ -21,7 +20,7 @@ fields, and a field left empty is left off the line rather than written as
 `null`.
 
 ```json
-{"seq":412,"t":37.4,"kind":"identify.accepted","release_id":1234567,"position":"A1","title":"Mama Bling","artist":"Sault","confidence":95,"play_offset_ms":11380,"sample_end_ms":10460}
+{"seq":412,"t":37.4,"kind":"identify.accepted","release_id":1234567,"position":"A1","title":"Mama Bling","artist":"Sault","confidence":95,"play_offset_ms":11380,"clip_end_ms":10460}
 ```
 
 - `seq` counts up from 1 within each file. Entries can share a `t`, and more
@@ -126,12 +125,12 @@ entries at info and above, and `-v` adds the debug entries. The files always
 hold every entry, whatever the terminal shows, because an album session nobody
 planned to debug still needs its debug entries.
 
-`[journal] enabled` is about the files alone. With it off, the process renders
-entries to the terminal exactly as before and writes no file.
+`[journal] enabled` is about the files alone. With it off, the process prints
+each entry's message to the terminal exactly as before and writes no file.
 
 ## Message style
 
-Each entry renders to one terminal line, in one shape:
+Each entry's message is one terminal line, in one shape:
 
 ```
 Statement[; consequence] [(key=value, key=value)]
@@ -140,7 +139,7 @@ Statement[; consequence] [(key=value, key=value)]
 - Sentence case, and no trailing period.
 - Numbers, thresholds and flags go in the trailing `(key=value, …)` group, never
   inline in the prose. Keys are lowercase snake case.
-- A release renders as `Artist — "Title"`, and a track as `A1 "Title"`.
+- A message writes a release as `Artist — "Title"`, and a track as `A1 "Title"`.
 - A semicolon joins a consequence to the statement it follows from.
 - Units are explicit and consistent: `dBFS` for levels, `s` for seconds, `ms`
   for milliseconds.
@@ -217,7 +216,7 @@ listening on the socket or it could not be opened. `recording.refused`'s
 `journal_off`, `unwritable`, `stopping` or `malformed`. A recording is renamed
 with its journal, so each `wav.*` entry contains the name at the time it was
 written. A connection that fails in a way the client did not cause is journaled
-as `work.failed` with `work` set to `control`.
+as `offload.failed` with `task` set to `control`.
 
 `wav.first_block` records the `t` of the first block written to the WAV. A
 recording starts partway through the process, so the WAV's first sample is not
@@ -231,13 +230,13 @@ samples stay aligned with the journal's `t`.
 
 Work that takes seconds runs outside the analysis loop's own step.
 
-| Kind             | Level   | Fields                       |
-| ---------------- | ------- | ---------------------------- |
-| `work.timed_out` | warning | `work`, `waited_s`           |
-| `work.failed`    | error   | `work`, `error`, `traceback` |
-| `work.stale`     | debug   | `work`, `reason`             |
+| Kind                | Level   | Fields                       |
+| ------------------- | ------- | ---------------------------- |
+| `offload.timed_out` | warning | `task`, `waited_s`           |
+| `offload.failed`    | error   | `task`, `error`, `traceback` |
+| `offload.stale`     | debug   | `task`, `reason`             |
 
-`work.stale` is a result that arrived after what was playing had changed, and
+`offload.stale` is a result that arrived after what was playing had changed, and
 was dropped for it.
 
 ### Levels and the turntable
@@ -247,20 +246,20 @@ was dropped for it.
 | `levels`                  | debug | `block_ms`, `dbfs[]`, `floor`                           |
 | `turntable.transitioned`  | debug | `from_state`, `to_state`, `level_dbfs`, `floor`, `rule` |
 | `turntable.window_closed` | debug | `off_the_floor`, `level_dbfs`                           |
-| `floor.learning`          | debug | `learning`                                              |
+| `floor.adoption`          | debug | `adoption`                                              |
 | `gap.held`                | debug |                                                         |
 | `gap.continued`           | debug |                                                         |
 | `gap.arbitrating`         | debug |                                                         |
 | `gap.dropped`             | debug | `held`                                                  |
-| `gap.flushed`             | debug | `with_resume`                                           |
+| `gap.settled`             | debug | `with_resume`                                           |
 | `run_out.held`            | debug |                                                         |
 | `run_out.dropped`         | debug |                                                         |
-| `run_out.confirmed`       | debug |                                                         |
+| `run_out.settled`         | debug |                                                         |
 
 `turntable.transitioned` contains the two states and the rule that concluded the
 transition. `turntable.window_closed` records each whole window of silence the
 silence and run-out rules judge, whether or not one concluded on it.
-`floor.learning` records each change in what the noise floor may adopt:
+`floor.adoption` records each change in what the noise floor may adopt:
 `quieter` is the stretch in `idle` or `stopped` after any block louder than
 quiet, the side's music included, when the floor only falls. The `gap.*` and
 `run_out.*` entries record a silence held back until what followed it settled
@@ -274,21 +273,21 @@ lifted.
 | `identify.scheduled`            | debug   | `reason`, `delay_s`                                                                                                                                                                |
 | `identify.deferred`             | debug   | `deferrals`, `delay_s`                                                                                                                                                             |
 | `identify.request`              | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`, `rate`, `samples`, `channel_imbalance_db`, `rms_dbfs`, `peak_dbfs`, `clamped`, `antialias_loss_db`, `above_cutoff_db` |
-| `identify.response`             | debug   | `matched`, `latency_ms`, `raw`                                                                                                                                                     |
+| `identify.returned`             | debug   | `recognized`, `latency_ms`, `raw`                                                                                                                                                  |
 | `identify.unrecognized`         | info    | `attempt`                                                                                                                                                                          |
 | `identify.refused`              | warning | `code`, `detail`, `cool_off_s`                                                                                                                                                     |
 | `identify.below_min_confidence` | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `title_form`                                                                                                   |
-| `identify.no_collection_match`  | info    | `artist`, `title`, `confidence`                                                                                                                                                    |
+| `identify.not_in_collection`    | info    | `artist`, `title`, `confidence`                                                                                                                                                    |
 | `identify.rejected_credit`      | debug   | `confidence`, `identified`, `credited`, `agreement`, `required`                                                                                                                    |
 | `identify.credit_waived`        | info    | `confidence`, `identified`, `credited`, `title`                                                                                                                                    |
-| `identify.rejected_unreachable` | info    | `confidence`, `matched`, `playhead`                                                                                                                                                |
-| `identify.accepted`             | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `sample_end_ms`, `medley_part`, `low_confidence`                                                      |
+| `identify.rejected_unreachable` | info    | `confidence`, `reading`, `playhead`                                                                                                                                                |
+| `identify.accepted`             | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `clip_end_ms`, `medley_part`, `low_confidence`                                                        |
 | `identify.gave_up`              | warning | `attempts`                                                                                                                                                                         |
 
 Every identify call ends in exactly one outcome entry. `identify.unrecognized`
 and `identify.refused` are outcomes in themselves. An answer that contained an
 identification is followed by one of `identify.accepted`,
-`identify.below_min_confidence`, `identify.no_collection_match`,
+`identify.below_min_confidence`, `identify.not_in_collection`,
 `identify.rejected_credit` or `identify.rejected_unreachable`, and that entry
 records why the answer stood or fell. `identify.accepted` sets `low_confidence`
 where the answer was below the full confidence bar and owning the record
@@ -308,36 +307,36 @@ clip this program damaged:
 | `above_cutoff_db`       | What was above the filter's cutoff, absent where no filter ran                                                                      |
 | `rms_dbfs`, `peak_dbfs` | The clip as sent, in a band that differs from the level trace's, so they cannot be compared with the trace                          |
 
-`identify.response` keeps the raw body, which holds every identification the
+`identify.returned` keeps the raw body, which holds every identification the
 identifier ranked, including ones the parser ignores today.
 
-`identify.accepted` records `sample_end_ms` beside `play_offset_ms` because
+`identify.accepted` records `clip_end_ms` beside `play_offset_ms` because
 together they are the anchor, the moment that pins the track's start to the time
 base: the identifier matches a region of the clip and measures the offset
 against the end of that region, so the track started at
-`clip_start_t + sample_end_ms - play_offset_ms`. `medley_part` is set where the
+`clip_start_t + clip_end_ms - play_offset_ms`. `medley_part` is set where the
 identification and the track share only part of a medley.
 
 ### Playhead and durations
 
-| Kind                 | Level | Fields                                                                                                                 |
-| -------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------- |
-| `playhead.seeded`    | debug | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source`, `before_music_ms`, `before_quiet_ms` |
-| `playhead.resume`    | debug | `gap`, `advanced`, `ask`, `offset_ms`, `duration_ms`, `release_id`, `position`                                         |
-| `playhead.overrun`   | info  | `position`, `title`, `offset_ms`, `duration_ms`, `overrun_s`                                                           |
-| `playhead.unsettled` | debug | `readings`, `boundaries`                                                                                               |
-| `playhead.settled`   | debug |                                                                                                                        |
-| `playhead.reset`     | debug |                                                                                                                        |
-| `duration.observed`  | debug | `release_id`, `position`, `observed_ms`, `started_t`, `ended_t`                                                        |
-| `duration.discarded` | debug | `position`, `reason`, `observed_ms`                                                                                    |
+| Kind                 | Level | Fields                                                                                                                   |
+| -------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------ |
+| `playhead.seeded`    | debug | `release_id`, `position`, `title`, `started_t`, `duration_ms`, `duration_source`, `before_music_ms`, `before_silence_ms` |
+| `playhead.resume`    | debug | `gap`, `advanced`, `ask`, `offset_ms`, `duration_ms`, `release_id`, `position`                                           |
+| `playhead.overrun`   | info  | `position`, `title`, `offset_ms`, `duration_ms`, `overrun_s`                                                             |
+| `playhead.unsettled` | debug | `readings`, `boundaries`                                                                                                 |
+| `playhead.settled`   | debug |                                                                                                                          |
+| `playhead.reset`     | debug |                                                                                                                          |
+| `duration.observed`  | debug | `release_id`, `position`, `observed_ms`, `started_t`, `ended_t`                                                          |
+| `duration.discarded` | debug | `position`, `reason`, `observed_ms`                                                                                      |
 
 `duration_source` is `tracklist`, `fingerprint`, `learned` or `none`, and
 records where the duration the playhead is timing against came from: a published
 or observed duration, a seeded one, a learned one, or none. `before_music_ms` is
 how far inside the preceding silence a seed's anchor fell, absent where it fell
-on music, and `before_quiet_ms` how far before that silence began, while the
+on music, and `before_silence_ms` how far before that silence began, while the
 track before was still playing. `duration.discarded`'s `reason` is one of
-`unanchored`, `anchor_before_quiet`, `no_boundary`, `not_the_next_track`,
+`unanchored`, `anchor_before_silence`, `no_boundary`, `not_the_next_track`,
 `implausible` and `last_of_side`. `duration.observed`'s `started_t` and
 `ended_t` are where the span began and closed: the track's anchor and the next
 track's, each moved to the music where it fell in a lead-in. `playhead.resume`'s
@@ -386,11 +385,11 @@ session again without reaching Discogs.
 of the works credited to the artist, in any language, `unambiguous` whether
 every work filed under the title is theirs, and `found` false where nothing is
 filed under it. `duration.learned` is written when a pressing filed on
-MusicBrainz with the same tracklist lends its lengths to a release listing none,
-and `formats` is the media of that pressing. `duration.unlearned`'s `reason` is
-`no_release` where none is filed under the title and `tracklist_differs` where
-none listed the same tracks. A failed title or release is skipped for the pass,
-and `work.pass_failed` is the pass itself stopping.
+MusicBrainz with the same tracklist lends its durations to a release listing
+none, and `formats` lists that pressing's formats. `duration.unlearned`'s
+`reason` is `no_release` where none is filed under the title and
+`tracklist_differs` where none listed the same tracks. A failed title or release
+is skipped for the pass, and `work.pass_failed` is the pass itself stopping.
 
 ### Events and sinks
 
@@ -427,7 +426,7 @@ boundary of its own.
 | -------------------- | ------- | ------------------------------------ |
 | `eink.unavailable`   | warning | `driver`                             |
 | `eink.painted`       | debug   | `screen`, `refresh`, `woke`, `cause` |
-| `eink.standing`      | debug   | `screen`, `hold_s`                   |
+| `eink.standing`      | debug   | `screen`, `standing_s`               |
 | `eink.night`         | debug   | `resumes_in_s`                       |
 | `eink.slept`         | debug   |                                      |
 | `eink.render_failed` | error   | `error`, `traceback`                 |
@@ -437,15 +436,16 @@ boundary of its own.
 | `eink.close_skipped` | warning | `waited_s`                           |
 
 `eink.painted`'s `refresh` is what the panel drove rather than what was asked
-for: a panel woken from sleep, for instance, draws the frame in full. `woke`
+for: a panel woken from sleep, for instance, paints the frame in full. `woke`
 records that the panel was asleep before this frame, so the screen blanked to
-white before it drew. `cause` records what asked for the draw: `event` for an
-event the sinks received, `stop` for the blank painted on shutdown, `request`
+white before it painted. `cause` records what asked for the paint: `event` for
+an event the sinks received, `stop` for the blank painted on shutdown, `request`
 for `now-spinning next-screen`, or one of the sink's own timers (`grace`,
 `idle`, `tick`, `anti_burn_in`, `bar_completed`), which run on the panel's
 schedule. `eink.standing` follows a screen meant to be read, such as the end of
-a side, and records the hold after which the idle rotation takes over.
-`eink.night` records a rotation held for the night, and how long until it moves.
+a side, and records how long the screen stands before the idle rotation takes
+over. `eink.night` records the idle rotation standing still for the night, and
+how long until it moves.
 
 ### History
 
@@ -461,8 +461,8 @@ a side, and records the hold after which the idle rotation takes over.
 
 | Kind                   | Level   | Fields                                                                                        |
 | ---------------------- | ------- | --------------------------------------------------------------------------------------------- |
-| `recommend.suggested`  | info    | `release_id`, `artist`, `title`, `affinity`, `shared`, `last_played`, `observed`, `held_back` |
-| `recommend.nothing`    | debug   |                                                                                               |
+| `suggest.suggested`    | info    | `release_id`, `artist`, `title`, `affinity`, `shared`, `last_played`, `observed`, `held_back` |
+| `suggest.nothing`      | debug   |                                                                                               |
 | `facts.told`           | info    | `text`, `shape`, `group`, `passed_over`, `last_told`                                          |
 | `facts.nothing`        | debug   | `reason`, `shapes`                                                                            |
 | `places.unresolved`    | debug   | `company`                                                                                     |
@@ -476,9 +476,8 @@ first time.
 
 ## Secrets
 
-The `config` snapshot on `process.started` omits the secrets, and
-`identify.request` records the clip's size and window and never the access key
-or the signature.
+The `config` on `process.started` omits the secrets, and `identify.request`
+records the clip's size and window and never the access key or the signature.
 
 ## Appendix: in the code
 
@@ -494,7 +493,7 @@ or the signature.
 - `now_spinning/journal/__init__.py`: what the rest of the program calls:
   `write`, `write_once`, `playback_began`, `identified`, `unidentified`,
   `playback_ended`, `start`, `configure`, `stop`.
-- `now_spinning/journal/reader.py`: `read`, `lines`, `trace`, and `Span`.
+- `now_spinning/journal/reader.py`: `read`, `lines`, `trace`, and `LevelRun`.
 - `now_spinning/analyze/audio_signal.py`: `LevelTrace`, which batches and
   coarsens the level entries.
 - `now_spinning/example/__init__.py`: the `truth.*` entry kinds an example adds.
@@ -502,4 +501,4 @@ or the signature.
 - `tests/journal/test_journal.py` checks the message style of every kind and
   that no secret reaches a file. `test_segments.py` and `test_reader.py` cover
   the file division and reading.
-- `scripts/read_journal.py`: the timeline rendering `scripts/journal` prints.
+- `scripts/read_journal.py`: the timeline `scripts/journal` prints.

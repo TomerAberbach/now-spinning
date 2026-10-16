@@ -9,8 +9,8 @@ import pytest
 from now_spinning import example
 from now_spinning.collection.release import Release, Track
 from now_spinning.example import (
-    Anchor,
     Example,
+    StartSource,
     TrackStart,
     TruthIdentification,
     load,
@@ -39,7 +39,7 @@ def with_floor(noise_floor_dbfs: float | None) -> Example:
         release=RELEASE,
         block_ms=100,
         levels=[-80.0] * 10,
-        track_starts=[TrackStart(0.0, "A1", Anchor.FINGERPRINT)],
+        track_starts=[TrackStart(0.0, "A1", StartSource.FINGERPRINT)],
         noise_floor_dbfs=noise_floor_dbfs,
     )
 
@@ -176,8 +176,8 @@ def an_example(**overrides: Any) -> Example:
         block_ms=100,
         levels=[-52.3, -51.0, -83.1] * 7,
         track_starts=[
-            TrackStart(1.5, "A1", Anchor.FINGERPRINT),
-            TrackStart(2.0, "A2", Anchor.MANUAL),
+            TrackStart(1.5, "A1", StartSource.FINGERPRINT),
+            TrackStart(2.0, "A2", StartSource.MANUAL),
         ],
         identifications=[
             (

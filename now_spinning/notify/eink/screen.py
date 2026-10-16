@@ -49,7 +49,7 @@ class BlankScreen:
 class StatusScreen:
     kind: StatusKind
     last_track_line: LastTrackLine | None = None
-    suggestion_line: RecordLine | None = None
+    suggestion_line: ReleaseLine | None = None
     fact: str | None = None
 
 
@@ -58,7 +58,7 @@ class HeldScreen:
     """The panel keeps what it shows."""
 
     fallback_screen: StatusScreen | None = None
-    """Drawn after a grace unless an event completes the hold first."""
+    """Painted after a grace unless an event completes the hold first."""
 
 
 @dataclass(frozen=True)
@@ -250,7 +250,7 @@ class OriginsScreen:
 class CardScreen:
     title: str
     artist: str | None
-    album: str | None
+    release_title: str | None
     side: str
     """"" on a tracklist numbered straight through"""
     number: str
@@ -283,8 +283,8 @@ def screen_for(event: PlaybackEvent, last_track_line: LastTrackLine | None) -> S
         case TrackStarted():
             return HeldScreen(StatusScreen(StatusKind.UNIDENTIFIED, last_track_line))
         case TrackEnded(side_ended=True):
-            # Held for the playback ending behind it, which arrives once the
-            # run-out settles, with the fact and the suggestion.
+            # Held for the playback ending behind it, which arrives when the
+            # run-out ends, with the fact and the suggestion.
             return HeldScreen(StatusScreen(StatusKind.END_OF_SIDE, last_track_line))
         case TrackEnded():
             return HeldScreen()
@@ -309,9 +309,9 @@ def screen_for(event: PlaybackEvent, last_track_line: LastTrackLine | None) -> S
             raise ValueError(f"no screen for {event.type}")
 
 
-def suggested_line(suggestion: SuggestedRelease) -> RecordLine:
+def suggested_line(suggestion: SuggestedRelease) -> ReleaseLine:
     release = suggestion.release
-    return RecordLine(artist=release.artist, title=release.title)
+    return ReleaseLine(artist=release.artist, title=release.title)
 
 
 def _text(fact: Fact | None) -> str | None:
@@ -342,13 +342,13 @@ class StatusKind(StrEnum):
 
 
 @dataclass(frozen=True)
-class RecordLine:
+class ReleaseLine:
     artist: str
     title: str
 
     @property
     def text(self) -> str:
-        # Record first: that is what to look for on the shelf.
+        # Title first: that is what to look for in the collection.
         return f"{self.title}   ·   {self.artist}" if self.artist else self.title
 
 
@@ -389,7 +389,7 @@ def _card(snapshot: NowPlayingSnapshot) -> CardScreen:
     return CardScreen(
         title=track.title,
         artist=snapshot.release.artist or None,
-        album=snapshot.release.title or None,
+        release_title=snapshot.release.title or None,
         side=track.side,
         number=track.number,
         progress=TrackProgress(snapshot.play_offset_ms, track.duration_ms)

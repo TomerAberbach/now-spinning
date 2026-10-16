@@ -13,7 +13,7 @@ from now_spinning.identify.identification import (
     Unreachable,
     Unrecognized,
 )
-from tests.fakes import FakeAcrEndpoint, acr_client_against
+from tests.fakes import FakeIdentifierEndpoint, identifier_against
 
 
 def test_signature_matches_precomputed_hmac() -> None:
@@ -35,7 +35,7 @@ def test_parse_response_success() -> None:
                 {
                     "title": "Test Track",
                     "artists": [{"name": "Test Artist"}],
-                    "album": {"name": "Test AlbumSession"},
+                    "album": {"name": "Test Album"},
                     "acrid": "abc123",
                     "duration_ms": 222000,
                     "play_offset_ms": 45000,
@@ -77,11 +77,11 @@ def test_parse_response_drops_fields_of_the_wrong_type() -> None:
 
     assert identification.title == ""
     assert identification.artist == "Test Artist"
-    assert identification.album is None
+    assert identification.release_title is None
     assert identification.duration_ms is None
     assert identification.play_offset_ms is None
     assert identification.confidence is None
-    assert identification.sample_end_ms is None
+    assert identification.clip_end_ms is None
 
 
 def test_parse_response_no_result() -> None:
@@ -96,13 +96,13 @@ def test_parse_response_empty_music() -> None:
 @pytest.mark.parametrize(
     "code",
     [
-        0,  # matched
+        0,  # recognized
         1001,  # no result
         2004,  # no fingerprint could be made of the clip
     ],
 )
 async def test_answers_about_the_audio_are_not_refusals(code: int) -> None:
-    identifier, _ = acr_client_against({"status": {"code": code, "msg": "..."}})
+    identifier, _ = identifier_against({"status": {"code": code, "msg": "..."}})
 
     assert not isinstance(await identifier.identify(b"wav"), Refused)
 
@@ -116,14 +116,14 @@ async def test_answers_about_the_audio_are_not_refusals(code: int) -> None:
         3015,  # QPS limit exceeded
     ],
 )
-async def test_service_level_rejections_are_refusals(code: int) -> None:
-    identifier, _ = acr_client_against({"status": {"code": code, "msg": "..."}})
+async def test_a_code_that_turns_the_client_away_is_a_refusal(code: int) -> None:
+    identifier, _ = identifier_against({"status": {"code": code, "msg": "..."}})
 
     assert isinstance(await identifier.identify(b"wav"), Refused)
 
 
 async def test_a_status_code_that_is_a_boolean_is_not_a_refusal() -> None:
-    identifier, _ = acr_client_against({"status": {"code": True, "msg": "..."}})
+    identifier, _ = identifier_against({"status": {"code": True, "msg": "..."}})
 
     assert isinstance(await identifier.identify(b"wav"), Unreachable)
 
@@ -138,7 +138,7 @@ async def test_a_status_code_that_is_a_boolean_is_not_a_refusal() -> None:
 async def test_a_service_error_or_an_undocumented_code_is_worth_trying_again(
     code: int,
 ) -> None:
-    identifier, endpoint = acr_client_against({"status": {"code": code, "msg": "?"}})
+    identifier, endpoint = identifier_against({"status": {"code": code, "msg": "?"}})
 
     outcomes = [await identifier.identify(b"wav") for _ in range(3)]
 
@@ -148,7 +148,7 @@ async def test_a_service_error_or_an_undocumented_code_is_worth_trying_again(
 
 async def test_a_refused_request_stops_further_calls() -> None:
     quota_exceeded = {"status": {"code": 3003, "msg": "limit exceeded"}}
-    identifier, endpoint = acr_client_against(quota_exceeded)
+    identifier, endpoint = identifier_against(quota_exceeded)
 
     outcomes = [await identifier.identify(b"wav") for _ in range(5)]
 
@@ -156,9 +156,9 @@ async def test_a_refused_request_stops_further_calls() -> None:
     assert endpoint.requests == 1
 
 
-async def test_a_no_match_keeps_the_client_calling() -> None:
+async def test_an_unrecognized_clip_keeps_the_client_calling() -> None:
     no_result = {"status": {"code": 1001, "msg": "No result"}}
-    identifier, endpoint = acr_client_against(no_result)
+    identifier, endpoint = identifier_against(no_result)
 
     outcomes = [await identifier.identify(b"wav") for _ in range(5)]
 
@@ -166,8 +166,8 @@ async def test_a_no_match_keeps_the_client_calling() -> None:
     assert endpoint.requests == 5
 
 
-async def test_a_clip_the_service_cannot_use_is_not_a_no_match() -> None:
-    identifier, endpoint = acr_client_against({"status": {"code": 2004, "msg": "bad"}})
+async def test_a_clip_the_service_cannot_use_is_not_unrecognized() -> None:
+    identifier, endpoint = identifier_against({"status": {"code": 2004, "msg": "bad"}})
 
     outcomes = [await identifier.identify(b"wav") for _ in range(2)]
 
@@ -195,12 +195,12 @@ async def test_a_server_error_is_worth_trying_again_sooner(status: int) -> None:
     assert endpoint.requests == 4
 
 
-def _identifier_over(status: int) -> tuple[AcrCloudIdentifier, FakeAcrEndpoint]:
-    return acr_client_against({}, status=status)
+def _identifier_over(status: int) -> tuple[AcrCloudIdentifier, FakeIdentifierEndpoint]:
+    return identifier_against({}, status=status)
 
 
 async def test_a_response_with_no_status_code_is_not_a_refusal() -> None:
-    identifier, endpoint = acr_client_against({"status": {"msg": "???"}})
+    identifier, endpoint = identifier_against({"status": {"msg": "???"}})
 
     outcomes = [await identifier.identify(b"wav") for _ in range(3)]
 
@@ -210,19 +210,19 @@ async def test_a_response_with_no_status_code_is_not_a_refusal() -> None:
 
 @pytest.mark.parametrize("body", [None, [], "ok", 3, {"status": "error"}])
 async def test_a_body_that_is_not_a_status_is_unreachable(body: object) -> None:
-    identifier, _ = acr_client_against(body)
+    identifier, _ = identifier_against(body)
 
     assert isinstance(await identifier.identify(b"wav"), Unreachable)
 
 
 async def test_a_refusal_waits_as_long_as_its_retry_after_asks() -> None:
-    identifier, _ = acr_client_against({}, status=429, headers={"Retry-After": "30"})
+    identifier, _ = identifier_against({}, status=429, headers={"Retry-After": "30"})
 
     assert await identifier.identify(b"wav") == Refused(retry_after_s=30.0)
 
 
-async def test_a_refusal_reports_how_long_identification_is_paused() -> None:
-    identifier, _ = acr_client_against(
+async def test_a_refusal_reports_how_long_identification_cools_off() -> None:
+    identifier, _ = identifier_against(
         {"status": {"code": 3003, "msg": "limit exceeded"}}
     )
 

@@ -9,7 +9,7 @@ year of listening, how much groove the needle has traced, and where the last
 record played was made. Turn it on with `[eink] enabled`. How to pick and wire
 one is in [hardware](hardware.md). The events that select what it shows are
 described in [the webhook](webhook.md), and the suggestion and the fact in
-[recommend](recommend.md) and [facts](facts.md).
+[suggestions](suggestions.md) and [facts](facts.md).
 
 ## The screens
 
@@ -30,7 +30,7 @@ it.
   the track. It contains the last identified track, tagged `LAST`, where one
   played earlier in this playback.
 - *End of side*: shown when a side plays out. It contains the last track tagged
-  `LAST`, the record to put on next tagged `NEXT?` where recommending is on and
+  `LAST`, the record to put on next tagged `NEXT?` where suggestions are on and
   the record ended, and the fact where facts are on.
 
 **The idle screens** are what the panel shows between records, described under
@@ -49,7 +49,7 @@ card, so the panel does not flicker through a status at every track boundary.
 | `playback_started`                     | Needle down.                                                                                                                                                             |
 | `track_started`                        | Held. Falls back to *Playing* after 60 s unless the track is identified first.                                                                                           |
 | `track_identified`                     | The card.                                                                                                                                                                |
-| `track_ended`                          | Held. A bar within 5% of its end is drawn full, because the playhead stops where the gap began, seconds short of the track's duration.                                   |
+| `track_ended`                          | Held. A bar within 5% of its end is painted full, because the playhead stops where the gap began, seconds short of the track's duration.                                 |
 | `track_ended` with `side_ended`        | Held. Falls back to a bare *End of side* after 25 s, though the `playback_ended` behind it, with the fact and the suggestion, arrives sooner when the lookups are quick. |
 | `playback_ended`, needle lifted        | The idle rotation, from its first screen.                                                                                                                                |
 | `playback_ended`, side or record ended | *End of side*, with the fact and the suggestion.                                                                                                                         |
@@ -67,7 +67,7 @@ stateDiagram-v2
     card --> held: track_ended
     held --> card: track_identified
     held --> end_of_side: playback_ended
-    end_of_side --> idle: hold elapsed
+    end_of_side --> idle: standing elapsed
     end_of_side --> needle_down: playback_started
     idle --> idle: 3 h elapsed
     idle --> needle_down: playback_started
@@ -82,9 +82,9 @@ turns.
   by the minutes listened that day: none, under 45, under 90, under 180, and
   more. The panel has four grays, so the lightest shade is
   [dithered](https://en.wikipedia.org/wiki/Ordered_dithering) from white and
-  light gray. Above the grid are the hours spun, the days with a record on and
-  the busiest of them. A history younger than a year is drawn from the day it
-  began. It needs `[history] enabled`.
+  light gray. Above the grid are the hours listened, the days with a record on
+  and the busiest of them. A history younger than a year is drawn from the day
+  it began. It needs `[history] enabled`.
 - **Distance**: the record icon above how much groove the needle has traced
   since the history began, in the `units` the config sets, and how many turns
   the platter made. Where `[home]` is set, a city the distance would reach from
@@ -105,14 +105,14 @@ from [GeoNames](https://www.geonames.org) under
 - **Trace**: the last record's tracks as lines stacked down the panel, each
   rising with its level and hiding the lines above it, after Harold D. Craft
   Jr.'s plot of the pulsar CP 1919 that became the cover of Joy Division's
-  *Unknown Pleasures*. A track is a stretch the turntable held as playing, so
-  two tracks played without a gap read as one, and each is drawn from the
-  journal's level trace, a second at a time and smoothed over seven. The levels
-  are scaled to the record's own, so a quiet record rises as far as a loud one,
-  and the silence at either end of a track is left off. Each track spans the
-  width whatever its length, so the lines stack as a block. It needs
-  `[journal] enabled` with its level trace, and is skipped where none of the
-  last ten journals holds three tracks of a record.
+  *Unknown Pleasures*. A track is a playing stretch, so two tracks played
+  without a gap read as one, and each is drawn from the journal's level trace, a
+  second at a time and smoothed over seven. The levels are scaled to the
+  record's own, so a quiet record rises as far as a loud one, and the silence at
+  either end of a track is left off. Each track spans the width whatever its
+  length, so the lines stack as a block. It needs `[journal] enabled` with its
+  level trace, and is skipped where none of the last ten journals holds three
+  tracks of a record.
 
 - **Clock**: a clock face whose hours are shaded by the minutes listened in them
   over the listening screen's year, the morning hours on the inner ring and the
@@ -127,7 +127,7 @@ from [GeoNames](https://www.geonames.org) under
 
 - **Decades**: a bar for each decade, its height the time listened to records
   that first came out in it, over the listening screen's year. The year is the
-  album's first release that Discogs lists, so a reissue counts toward the
+  master's first release that Discogs lists, so a reissue counts toward the
   decade the music came from. The heading names the decade heard most and the
   subheading the year. A record Discogs leaves undated is left out, and the
   screen is skipped while no listen in the year is of a dated record.
@@ -136,9 +136,9 @@ from [GeoNames](https://www.geonames.org) under
   and an arc from each record a name is credited on to the next one along the
   line it is credited on, after Martin Wattenberg's *The Shape of Song*, whose
   arcs join each passage of a piece to the next place it repeats. A name is a
-  person in a track's credits or a company that did a stage of the record's
+  person in a track's personnel or a company that did a stage of the record's
   making. An arc is thicker for more names shared, and the arcs of the name
-  credited on the most records are black. A credit carries no Discogs ID, so two
+  credited on the most records are black. Discogs gives personnel no ID, so two
   people of one name are taken for one. The screen is skipped where no two
   records share a name.
 
@@ -187,8 +187,8 @@ from [GeoNames](https://www.geonames.org) under
   [Natural Earth](https://www.naturalearthdata.com)'s, in the public domain.
 
 A screen with nothing to show is passed over, as listening is with no history.
-Where every screen is passed over, an end of record is drawn again and anything
-else gives way to a blank.
+Where every screen is passed over, an end of record is painted again and
+anything else gives way to a blank.
 
 A lift starts the rotation at once, and so does a process that starts with the
 history on. `now-spinning next-screen` moves it on at once, even at night, and
@@ -199,7 +199,7 @@ panel as it was.
 
 A rotation due from `night_start_hour` to `night_end_hour` (local time, 00:00 to
 07:00 by default) waits until the end hour, so the panel is not woken for
-nobody. An event at night is still drawn. Set both hours the same to rotate
+nobody. An event at night is still painted. Set both hours the same to rotate
 around the clock.
 
 ## Refreshes
@@ -217,11 +217,10 @@ rows without the flash. Each screen arriving gets one of the following.
 
 A strip is full-width and black and white only. With `grayscale` on, text is
 [antialiased](https://en.wikipedia.org/wiki/Spatial_anti-aliasing) into the
-panel's four gray levels and a full refresh uses the slower 4-gray waveform.
-Where much of a frame is gray, that waveform leaves black looking gray, so a
-partial refresh follows it and drives the black pixels alone to black again. The
-bar's strip is flattened to black and white so its partial refreshes stay
-flash-free.
+panel's four shades and a full refresh uses the slower 4-gray waveform. Where
+much of a frame is gray, that waveform leaves black looking gray, so a partial
+refresh follows it and drives the black pixels alone to black again. The bar's
+strip is flattened to black and white so its partial refreshes stay flash-free.
 
 ### The progress bar
 
@@ -251,7 +250,7 @@ burn-in, because the manual requires a refresh at least every 24 hours. The idle
 rotation paints sooner, so this applies to a screen it leaves alone. The paint
 wakes the panel, and 3 minutes later it sleeps again. A blank is never painted
 again: white is what the manual says to leave an unused panel on, and it holds
-no image to burn in.
+no frame to burn in.
 
 ```mermaid
 stateDiagram-v2

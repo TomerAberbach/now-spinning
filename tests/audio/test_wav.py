@@ -174,7 +174,7 @@ def test_a_looped_replay_before_starting_reads_zeros(tmp_path: Path) -> None:
         pytest.param(0.0505, 0, [], id="zero-frames"),
     ],
 )
-async def test_a_looped_replay_reads_back_from_the_playhead(
+async def test_a_looped_replay_reads_back_from_where_it_has_played_to(
     tmp_path: Path, played_s: float, frames: int, latest: list[int]
 ) -> None:
     clock = fakes.Clock()

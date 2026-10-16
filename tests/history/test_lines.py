@@ -47,7 +47,7 @@ def identity(title: str) -> Identity:
             side="A", position="A1", index=0, title=title, duration_ms=240_000
         ),
         fingerprint=True,
-        match_similarity=None,
+        similarity=None,
     )
 
 
@@ -171,7 +171,7 @@ WRITTEN_LISTEN = (
     '"release": {"discogs_id": 12345, "artist": "Artist", "title": "Record"}, '
     '"track": {"side": "A", "position": "A1", "index": 0, "title": "Exit", '
     '"duration_ms": 240000}, "anchored_by": "fingerprint", '
-    '"match_similarity": null, "corrected": false, "ended_side": false}'
+    '"similarity": null, "corrected": false, "ended_side": false}'
 )
 WRITTEN_PLAYBACK = (
     '{"v": 1, "kind": "playback", "started_at": "2026-08-08T20:14:00Z", '

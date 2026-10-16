@@ -57,10 +57,10 @@ def draw_origins(
     y += typesetter.block_h(artist, artist_font) + typesetter.sp(3)
     caption_h = typesetter.block_h(caption, caption_font)
     bottom = typesetter.height - typesetter.sp(4) - caption_h - typesetter.sp(3)
-    frame = _Frame(typesetter.margin, y, room, bottom - y)
-    if frame.h >= typesetter.height * MIN_MAP_HEIGHT:
+    map_box = _MapBox(typesetter.margin, y, room, bottom - y)
+    if map_box.h >= typesetter.height * MIN_MAP_HEIGHT:
         _draw_map(
-            image, draw, frame, origins_screen, caption_font, typesetter, grayscale
+            image, draw, map_box, origins_screen, caption_font, typesetter, grayscale
         )
     draw_centered(
         typesetter, draw, caption, caption_font, cx, bottom + typesetter.sp(3)
@@ -107,7 +107,7 @@ HOME_LABEL = "Home"
 def _draw_map(
     image: Image,
     draw: ImageDraw,
-    frame: _Frame,
+    map_box: _MapBox,
     origins_screen: OriginsScreen,
     label_font: FreeTypeFont,
     typesetter: Typesetter,
@@ -118,18 +118,18 @@ def _draw_map(
     places = [origin.place for origin in origins_screen.origins]
     home = origins_screen.home
     projection = _Projection.around(
-        [*places, *([] if home is None else [home])], frame.w, frame.h
+        [*places, *([] if home is None else [home])], map_box.w, map_box.h
     )
-    _land(projection, frame).paste(image, (frame.x, frame.y), grayscale=grayscale)
+    _land(projection, map_box).paste(image, (map_box.x, map_box.y), grayscale=grayscale)
     dot = max(3, round(typesetter.height * DOT_R))
     marks = [
-        (frame.at(projection.xy(origin.place)), stage_label(origin), dot)
+        (map_box.at(projection.xy(origin.place)), stage_label(origin), dot)
         for origin in origins_screen.origins
     ]
     if home is not None:
         house = round(dot * HOUSE_SCALE)
         # Drawn before the dots, so a stage done near home shows on the house.
-        xy = frame.at(projection.xy(home))
+        xy = map_box.at(projection.xy(home))
         _draw_house(draw, xy, house)
         marks.append((xy, HOME_LABEL, house))
     for xy, _, r in marks[: len(origins_screen.origins)]:
@@ -137,7 +137,7 @@ def _draw_map(
     taken = [_box_around(xy, r) for xy, _, r in marks]
     gap = typesetter.sp(1)
     for xy, label, r in marks:
-        box = _label_box(draw, label, label_font, xy, r + gap, frame, taken)
+        box = _label_box(draw, label, label_font, xy, r + gap, map_box, taken)
         if box is not None:
             _draw_label(draw, label, label_font, box)
             taken.append(box)
@@ -152,11 +152,11 @@ def _label_box(
     font: FreeTypeFont,
     xy: tuple[float, float],
     clearance: float,
-    frame: _Frame,
+    map_box: _MapBox,
     taken: list[_Box],
 ) -> _Box | None:
     """Right of the point, then left, above and below, wherever the label
-    stays in the frame and overlaps nothing. None where no side has room."""
+    stays in the map box and overlaps nothing. None where no side has room."""
     x, y = xy
     left, top, right, bottom = draw.textbbox((0, 0), label, font=font)
     w, h = right - left + 2 * _LABEL_PAD, bottom - top + 2 * _LABEL_PAD
@@ -168,10 +168,10 @@ def _label_box(
     ):
         box = (bx, by, bx + w, by + h)
         inside = (
-            bx >= frame.x
-            and by >= frame.y
-            and box[2] <= frame.x + frame.w
-            and box[3] <= frame.y + frame.h
+            bx >= map_box.x
+            and by >= map_box.y
+            and box[2] <= map_box.x + map_box.w
+            and box[3] <= map_box.y + map_box.h
         )
         if inside and not any(_overlap(box, other) for other in taken):
             return box
@@ -207,7 +207,7 @@ def _box_around(xy: tuple[float, float], r: float) -> _Box:
     return (x - r, y - r, x + r, y + r)
 
 
-class _Frame(NamedTuple):
+class _MapBox(NamedTuple):
     x: int
     y: int
     w: int
@@ -234,7 +234,7 @@ class _Projection(NamedTuple):
     def around(cls, places: list[Place], w: int, h: int) -> _Projection:
         """Fits ``places`` with a margin around them, spanning at least
         ``MIN_SPAN`` degrees so points close together show the land they are
-        in, and widened to the frame's shape."""
+        in, and widened to the map box's shape."""
         meridian = _middle_longitude([place.longitude for place in places])
         south = min(place.latitude for place in places)
         north = max(place.latitude for place in places)
@@ -264,11 +264,11 @@ class _Projection(NamedTuple):
             for longitude, latitude in line.points
         ]
 
-    def bounds(self, frame: _Frame) -> tuple[float, float, float, float]:
-        """West, east, south and north of the frame, in degrees."""
+    def bounds(self, map_box: _MapBox) -> tuple[float, float, float, float]:
+        """West, east, south and north of the map box, in degrees."""
         west = self.west / self.squeeze
-        east = (self.west + frame.w / self.px_per_degree) / self.squeeze
-        return west, east, self.north - frame.h / self.px_per_degree, self.north
+        east = (self.west + map_box.w / self.px_per_degree) / self.squeeze
+        return west, east, self.north - map_box.h / self.px_per_degree, self.north
 
     def lonlat(self, point: tuple[float, float]) -> tuple[float, float]:
         longitude, latitude = point
@@ -305,24 +305,24 @@ MARGIN = 0.15
 """Of the span, on each side."""
 
 
-def _land(projection: _Projection, frame: _Frame) -> FillSheet:
+def _land(projection: _Projection, map_box: _MapBox) -> FillSheet:
     """The land in gray, with the borders between countries left white."""
-    sheet = FillSheet.blank(frame.w, frame.h)
+    sheet = FillSheet.blank(map_box.w, map_box.h)
     world = land()
-    for outline in _within(projection, frame, world.outlines):
+    for outline in _within(projection, map_box, world.outlines):
         sheet.polygon(outline, fill=LIGHT_GRAY)
-    for border in _within(projection, frame, world.borders):
+    for border in _within(projection, map_box, world.borders):
         sheet.line(border, fill=255, width=1)
     return sheet
 
 
 def _within(
-    projection: _Projection, frame: _Frame, lines: Iterable[Line]
+    projection: _Projection, map_box: _MapBox, lines: Iterable[Line]
 ) -> Iterable[list[tuple[float, float]]]:
-    """Each line projected wherever it falls in the frame, a turn either way
+    """Each line projected wherever it falls in the map box, a turn either way
     included, so a line as wide as the world is drawn whole wherever the
     map is centered."""
-    west, east, south, north = projection.bounds(frame)
+    west, east, south, north = projection.bounds(map_box)
     for line in lines:
         if line.north < south or line.south > north:
             continue
