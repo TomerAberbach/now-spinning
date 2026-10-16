@@ -6,12 +6,23 @@ import pytest
 from now_spinning.collection.geocode import (
     NominatimGeocoder,
     address_queries,
-    postcode_agrees,
+    place_agrees,
 )
 from now_spinning.collection.pacing import Pacer
 from now_spinning.collection.places import Place
 from now_spinning.http import USER_AGENT, open_client
 from tests.collection.fakes import NO_THROTTLE, VirtualTime, paced
+
+
+def test_a_phone_written_ph_and_a_comma_ending_a_line_are_left_out() -> None:
+    contact = (
+        "130 North Sunset Avenue,\r\nCity of Industry, CA 91744-3595\r\n"
+        "ph. 800.961.3678\r\nfax. 626.961.6505\r\nsales@stoughtonprinting.com"
+    )
+
+    assert address_queries(contact)[0] == (
+        "130 North Sunset Avenue, City of Industry, CA 91744-3595"
+    )
 
 
 def test_a_note_and_a_phone_number_are_not_part_of_an_address() -> None:
@@ -27,10 +38,12 @@ def test_the_line_naming_the_company_is_not_part_of_where_it_is() -> None:
 MPO = "MPO International\n6228 Boulevard de l'Europe\n53700 Villaines-la-Juhel\nFrance"
 
 
-def test_a_broader_query_follows_the_precise_one() -> None:
+def test_broader_queries_follow_the_precise_one() -> None:
     assert address_queries(URP) == [
         "453 Allied Drive, Nashville, TN 37211, USA",
+        "453 Allied Drive, 37211",
         "Nashville, TN 37211, USA",
+        "TN 37211, USA",
     ]
 
 
@@ -54,8 +67,64 @@ def test_only_the_first_address_in_a_contact_is_asked() -> None:
     )
 
     assert address_queries(contact) == [
-        "136 Geary Avenue, Unit 217, Toronto, ON, Canada",
+        "136 Geary Avenue, Toronto, ON, Canada",
         "Toronto, ON, Canada",
+        "ON, Canada",
+    ]
+
+
+@pytest.mark.parametrize(
+    "contact,first",
+    [
+        (
+            "Sony Music, 5152 Columbia Drive, Carrollton, Georgia",
+            "5152 Columbia Drive, Carrollton, Georgia",
+        ),
+        (
+            "214 Oxford Street (fourth floor)\r\nLondon\r\nW1C 1DA\r\nUK",
+            "214 Oxford Street, London, W1C 1DA, UK",
+        ),
+        (
+            "3 Abbey Road - St. John's Wood\r\nLondon NW8 9AY UK",
+            "3 Abbey Road, St. John's Wood, London NW8 9AY UK",
+        ),
+        (
+            "8 John Walsh Blvd, Suite 411\r\nPeekskill, NY 10566",
+            "8 John Walsh Blvd, Peekskill, NY 10566",
+        ),
+        (
+            "150 East Providencia Ave.\r\nBurbank, CA 91502\r\n818 842-1855 (Studio)",
+            "150 East Providencia Ave., Burbank, CA 91502",
+        ),
+        (
+            "Lambs Rd. & Woodbury Rd.\r\nPitman, New Jersey 08071\r\n"
+            "+1 (609)  LU9-8000",
+            "Pitman, New Jersey 08071",
+        ),
+        ("New Barnet, London, UK (1963-1980)", "New Barnet, London, UK"),
+        ("Calabasas, CA", "Calabasas, CA"),
+    ],
+    ids=[
+        "a name ahead of the street",
+        "a note in parentheses",
+        "parts set off by dashes",
+        "a suite",
+        "a phone with a note",
+        "an exchange by its letters",
+        "years in parentheses",
+        "a town alone",
+    ],
+)
+def test_only_the_address_is_asked(contact: str, first: str) -> None:
+    assert address_queries(contact)[0] == first
+
+
+def test_the_street_and_the_postcode_are_asked_alone_after_the_whole() -> None:
+    queries = address_queries("1750 North Vine Street\nHollywood, CA 90028")
+
+    assert queries[:2] == [
+        "1750 North Vine Street, Hollywood, CA 90028",
+        "1750 North Vine Street, 90028",
     ]
 
 
@@ -70,10 +139,7 @@ def test_a_web_address_is_not_part_of_an_address() -> None:
 def test_a_country_alone_is_never_asked() -> None:
     contact = "Van Gelder Studio\n25 Prospect Ave.\nHackensack, NJ 07601\nU.S.A."
 
-    assert address_queries(contact) == [
-        "25 Prospect Ave., Hackensack, NJ 07601, USA",
-        "Hackensack, NJ 07601, USA",
-    ]
+    assert "USA" not in address_queries(contact)
 
 
 def test_a_number_from_before_all_digit_dialling_is_not_part_of_an_address() -> None:
@@ -132,8 +198,29 @@ async def test_a_five_digit_house_number_is_not_taken_for_a_postcode() -> None:
 
 
 def test_a_postcode_after_the_street_is_still_checked() -> None:
-    assert not postcode_agrees("Musterstrasse 5, 10115 Berlin", "80331")
-    assert postcode_agrees("Musterstrasse 5, 10115 Berlin", "10115")
+    assert not place_agrees("Musterstrasse 5, 10115 Berlin", {"postcode": "80331"})
+    assert place_agrees("Musterstrasse 5, 10115 Berlin", {"postcode": "10115"})
+
+
+def test_a_place_in_the_next_postcode_area_agrees_where_the_address_names_it() -> None:
+    address = "9245 Swinton Ave, North Hills, CA 91343, USA"
+
+    assert place_agrees(address, {"suburb": "North Hills", "postcode": "91405"})
+    assert not place_agrees(address, {"suburb": "Van Nuys", "postcode": "91405"})
+
+
+def test_a_british_postcode_agrees_by_its_district() -> None:
+    address = "London, England, W1C 1DA, UK"
+
+    assert place_agrees(address, {"postcode": "W1C 2HU"})
+    assert not place_agrees(address, {"city": "London", "postcode": "W8 5SA"})
+
+
+def test_a_place_named_only_by_its_state_does_not_agree() -> None:
+    assert not place_agrees(
+        "799 Seventh Avenue, New York, NY 10019",
+        {"town": "Village of Pelham", "state": "New York", "postcode": "10803"},
+    )
 
 
 async def test_an_address_nominatim_finds_nothing_for_is_unplaced() -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
 
 import httpx2
 
@@ -9,6 +10,9 @@ from ..files import as_array, as_object
 from ..http import open_client
 from .pacing import Pacer, RateLimit
 from .places import Place
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 class Geocoder(ABC):
@@ -55,37 +59,94 @@ block of audio."""
 
 
 def address_queries(contact: str) -> list[str]:
-    """Most precise first: the lines from the first one with a digit, since a
-    street address has a number and the company name above it does not, then
-    the same with the street dropped, and so on while a query still has a
-    comma or a digit in it, because a country or a word alone matches places
-    anywhere. Only the first block of lines with an address in it is read, because a
-    block a blank line divides off is another address, such as a
-    warehouse's."""
+    """Most precise first: the address from its street, then the street and
+    the postcode alone, then the address with a part dropped from the front
+    at a time while a query still has a comma or a digit in it, because a
+    country or a word alone matches places anywhere. The address begins at
+    the first line with a digit, since a street address has a number and
+    the company name above it does not, or where no line has one, at the
+    first line with a comma. Only the first block of lines with an address
+    in it is read, because a block a blank line divides off is another
+    address, such as a warehouse's."""
     for block in re.split(r"\n\s*\n", contact.replace("\r", "")):
-        lines = [
-            _USA_RE.sub("USA", " ".join(line.split()))
-            for raw in block.splitlines()
-            if (line := raw.strip())
-            and not _NOTE_RE.match(line)
-            and not _CONTACT_RE.search(line)
-            and not line.endswith(":")
-        ]
-        while lines and not any(character.isdigit() for character in lines[0]):
-            lines.pop(0)
-        if lines:
-            lines = lines[:_ADDRESS_LINES]
-            queries = (", ".join(lines[start:]) for start in range(len(lines)))
-            return [query for query in queries if _PLACE_LIKE_RE.search(query)]
+        lines = [line for raw in block.splitlines() if (line := _address_line(raw))]
+        parts = _address_parts(lines)
+        if parts:
+            return _queries(parts)
     return []
+
+
+def _address_line(raw: str) -> str | None:
+    """The line without notes in parentheses, or None where it is no part of
+    an address: a note, a phone number, an email or web address, or a
+    heading."""
+    line = raw.strip()
+    if (
+        not line
+        or _NOTE_RE.match(line)
+        or _CONTACT_RE.search(line)
+        or line.endswith(":")
+        or _is_phone(line)
+    ):
+        return None
+    line = _PARENTHESIZED_RE.sub(" ", line).replace(" - ", ", ")
+    return _USA_RE.sub("USA", " ".join(line.split()).strip(", ")) or None
+
+
+def _is_phone(line: str) -> bool:
+    """Seven digits or more and no word, as "818 842-1855 (Studio)" or
+    "+1 (609) LU9-8000", an exchange named by its letters."""
+    digits = sum(character.isdigit() for character in line)
+    return digits >= 7 and not _WORD_RE.search(_PARENTHESIZED_RE.sub(" ", line))
+
+
+def _address_parts(lines: list[str]) -> list[str]:
+    """The comma-separated parts of the address's lines, without a suite or a
+    post office box. A company's name ahead of the street on the street's
+    line, as "Sony Music, 5152 Columbia Drive", is dropped."""
+    start = next((at for at, line in enumerate(lines) if _has_digit(line)), None)
+    if start is None:
+        start = next((at for at, line in enumerate(lines) if "," in line), None)
+    if start is None:
+        return []
+    parts = [
+        part
+        for line in lines[start : start + _ADDRESS_LINES]
+        for part in (piece.strip() for piece in line.split(","))
+        if part and not _UNIT_RE.match(part)
+    ]
+    first_line = len(lines[start].split(","))
+    street = next(
+        (at for at, part in enumerate(parts[:first_line]) if part[0].isdigit()), 0
+    )
+    if not any(_has_digit(part) for part in parts[:street]):
+        parts = parts[street:]
+    return parts
+
+
+def _queries(parts: list[str]) -> list[str]:
+    queries = [", ".join(parts[start:]) for start in range(len(parts))]
+    postcodes = _POSTCODE_RE.findall(", ".join(parts[1:]))
+    if parts[0][0].isdigit() and postcodes and len(parts) > 2:
+        queries.insert(1, f"{parts[0]}, {postcodes[-1]}")
+    return [query for query in queries if _PLACE_LIKE_RE.search(query)]
+
+
+def _has_digit(text: str) -> bool:
+    return any(character.isdigit() for character in text)
 
 
 _NOTE_RE = re.compile(r"^[\[(].*[\])]$")
 _CONTACT_RE = re.compile(
-    r"@|\btel\b|\bfax\b|\bphone\b|^\+?[\d\s().-]{7,}$|^(https?://|www\.)"
+    r"@|\btel\b|\bfax\b|\bphone\b|\bph\b|^(https?://|www\.)"
     # A number from before all-digit dialling, as "IV 5-5066".
     r"|^[A-Z]{2} ?\d-\d{4}$",
     re.I,
+)
+_PARENTHESIZED_RE = re.compile(r"\([^)]*\)")
+_WORD_RE = re.compile(r"[^\W\d_]{3,}")
+_UNIT_RE = re.compile(
+    r"^(?:(?:suite|ste|unit|apt|floor|room|p\.? ?o\.? box)\b|#)", re.I
 )
 _USA_RE = re.compile(r"\bU\.S\.A\.?(?!\w)")
 _PLACE_LIKE_RE = re.compile(r"[,\d]")
@@ -104,7 +165,7 @@ async def _geocode(client: httpx2.AsyncClient, address: str) -> Place | None:
     if not found:
         return None
     first = as_object(found[0])
-    if not postcode_agrees(address, as_object(first.get("address")).get("postcode")):
+    if not place_agrees(address, as_object(first.get("address"))):
         return None
     try:
         return Place(latitude=float(first["lat"]), longitude=float(first["lon"]))
@@ -112,28 +173,57 @@ async def _geocode(client: httpx2.AsyncClient, address: str) -> Place | None:
         return None
 
 
-def postcode_agrees(address: str, postcode: object) -> bool:
-    """Whether a place Nominatim found lies in the area of a five-digit
-    postcode the address names, by its first three digits. Nominatim can
-    match a street of the same name elsewhere in the state and ignore the
-    postcode. A place with no postcode, or an address with none, agrees.
-    The number that opens the street, as "10880 Wilshire Blvd", is a house
-    number, so the first word of the address names no postcode where the
-    rest of its part follows it."""
+def place_agrees(address: str, found: Mapping[str, object]) -> bool:
+    """Whether a place Nominatim found, by the address details it gives, is
+    where ``address`` is. Nominatim can match a street of the same name
+    elsewhere in the state and ignore the postcode, so a place outside the
+    area of a postcode the address names agrees only where the address
+    names its town, suburb or neighbourhood, anything smaller than a city.
+    The area is a five-digit postcode's first three digits, or a British
+    postcode's district, the part before the space. A place with no
+    postcode, or an address with none, agrees. The number that opens the
+    street, as "10880 Wilshire Blvd", is a house number, so the first word
+    of the address names no postcode where the rest of its part follows
+    it."""
+    postcode = found.get("postcode")
     street, _, rest = address.partition(",")
     words = street.split()
     unnumbered = words[1:] if len(words) > 1 else words
-    named = [
-        word
+    named = {
+        _area(word)
         for word in [*unnumbered, *rest.replace(",", " ").split()]
         if _POSTCODE_RE.fullmatch(word)
-    ]
+    } | set(_UK_POSTCODE_RE.findall(address))
     if not named or not isinstance(postcode, str):
         return True
-    return any(postcode.startswith(code[:3]) for code in named)
+    if _area(postcode) in named:
+        return True
+    folded = address.casefold()
+    return any(
+        isinstance(name, str) and name.casefold() in folded
+        for name in (found.get(field) for field in _LOCALITIES)
+    )
 
 
-_POSTCODE_RE = re.compile(r"\d{5}")
+_LOCALITIES = (
+    "town",
+    "village",
+    "hamlet",
+    "suburb",
+    "city_district",
+    "neighbourhood",
+)
+"""The address details that name a place smaller than a city, since the
+city a street is in may run across many postcode areas."""
+
+
+def _area(postcode: str) -> str:
+    british = _UK_POSTCODE_RE.fullmatch(postcode.strip())
+    return british.group(1) if british else postcode[:3]
+
+
+_POSTCODE_RE = re.compile(r"\b\d{5}\b")
+_UK_POSTCODE_RE = re.compile(r"\b([A-Z]{1,2}\d[A-Z\d]?) ?\d[A-Z]{2}\b")
 
 
 _NOMINATIM = "https://nominatim.openstreetmap.org/search"
