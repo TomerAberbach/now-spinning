@@ -95,9 +95,15 @@ def _address_line(raw: str) -> str | None:
 
 def _is_phone(line: str) -> bool:
     """Seven digits or more and no word, as "818 842-1855 (Studio)" or
-    "+1 (609) LU9-8000", an exchange named by its letters."""
+    "+1 (609) LU9-8000", or a number from before all-digit dialling, as
+    "IV 5-5066"."""
+    if _OLD_EXCHANGE_RE.match(line):
+        return True
     digits = sum(character.isdigit() for character in line)
     return digits >= 7 and not _WORD_RE.search(_PARENTHESIZED_RE.sub(" ", line))
+
+
+_OLD_EXCHANGE_RE = re.compile(r"^[A-Z]{2} ?\d-\d{4}$", re.I)
 
 
 def _address_parts(lines: list[str]) -> list[str]:
@@ -153,12 +159,7 @@ def _has_digit(text: str) -> bool:
 
 
 _NOTE_RE = re.compile(r"^[\[(].*[\])]$")
-_CONTACT_RE = re.compile(
-    r"@|\btel\b|\bfax\b|\bphone\b|\bph\b|^(https?://|www\.)"
-    # A number from before all-digit dialling, as "IV 5-5066".
-    r"|^[A-Z]{2} ?\d-\d{4}$",
-    re.I,
-)
+_CONTACT_RE = re.compile(r"@|\btel\b|\bfax\b|\bphone\b|\bph\b|^(https?://|www\.)", re.I)
 _PARENTHESIZED_RE = re.compile(r"\([^)]*\)")
 _WORD_RE = re.compile(r"[^\W\d_]{3,}")
 _UNIT_RE = re.compile(

@@ -309,7 +309,7 @@ def described_place(profile: object) -> str | None:
         place = _CLAUSE_RE.split(found.group(1).rstrip("."), maxsplit=1)[0]
         parts = [
             part.strip()
-            for part in re.sub(r" in ", ", ", place).split(",")
+            for part in place.replace(" in ", ", ").split(",")
             if part.strip() and not _DESCRIPTIVE_RE.match(part.strip())
         ]
         if parts:
@@ -320,11 +320,9 @@ def described_place(profile: object) -> str | None:
 _MARKUP_RE = re.compile(r"\[[^\]]*\]|\([^)]*\)")
 """Discogs's links, as "[a=Max Gordon]", and asides in parentheses."""
 
-_SENTENCE_RE = re.compile(
-    r"(?<=[.!?])(?<!\bSt\.)(?<!\bMt\.)(?<!\bFt\.)(?<!\bDr\.)(?<!\bNo\.)\s+(?=[A-Z])"
-)
-"""A sentence ends at a stop before a capital, but not after an abbreviation a
-place begins with, as "St. Louis"."""
+_SENTENCE_RE = re.compile(r"(?<=[.!?])(?<!\b[A-Z]\.)(?<!\b[A-Z][a-z]\.)\s+(?=[A-Z])")
+"""A sentence ends at a stop before a capital, but not after an initial or
+an abbreviation of one or two letters, as "St. Louis"."""
 _LOCATED_RE = re.compile(
     r"\b(?:located (?:at|in)|based in|studios? in)\s+((?:\d+\w*\s+)*[A-Z].*)"
 )

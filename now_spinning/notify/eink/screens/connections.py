@@ -11,14 +11,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 
 from ..draw.sheets import LineSheet
+from ..draw.text import draw_spaced
 from ..draw.typeset import MONO, Typesetter
+from ..panel import DARK_GRAY
 from ..screen import Arc, ConnectionsScreen
 from .heading import draw_headings
+from .scale import LABEL_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image
     from PIL.ImageDraw import ImageDraw
-    from PIL.ImageFont import FreeTypeFont
 
 
 def draw_connections(
@@ -37,24 +39,21 @@ def draw_connections(
     ) + typesetter.sp(3)
     label_h = typesetter.text_h(label_font)
     baseline = typesetter.height - typesetter.sp(4) - label_h - typesetter.sp(2)
-    line = _Line(typesetter.margin, typesetter.inner_w, connections_screen.releases)
+    line = _Line(typesetter.inner_w, connections_screen.releases)
     _arcs(line, connections_screen, baseline - top).paste(
-        image, (line.x, top), grayscale=grayscale
+        image, (typesetter.margin, top), grayscale=grayscale
     )
-    _draw_decades(
+    draw_spaced(
         typesetter,
         draw,
-        connections_screen,
-        line,
         label_font,
         baseline + typesetter.sp(2),
+        (
+            (typesetter.margin + line.at(at), label)
+            for at, label in connections_screen.decades
+        ),
     )
 
-
-LABEL_SIZE = 0.026
-
-UNMARKED = 85
-"""The panel's dark gray. Its light gray, a pixel wide, dithers into dots."""
 
 ARC_W = 1.5
 """Pixels, for each name two records share, up to three."""
@@ -64,13 +63,13 @@ DOT_R = 2
 
 
 class _Line(NamedTuple):
-    x: int
     w: int
     releases: int
 
     def at(self, place: int) -> float:
-        """A record's place along the line, in the middle of its share."""
-        return self.x + self.w * (place + 0.5) / self.releases
+        """A release's place along the line, from its start, in the middle of
+        its share."""
+        return self.w * (place + 0.5) / self.releases
 
 
 def _arcs(line: _Line, connections_screen: ConnectionsScreen, h: int) -> LineSheet:
@@ -80,9 +79,7 @@ def _arcs(line: _Line, connections_screen: ConnectionsScreen, h: int) -> LineShe
     sheet = LineSheet(line.w, h)
     base = h - DOT_R - 1
 
-    def x(place: int) -> float:
-        return line.at(place) - line.x
-
+    x = line.at
     widest = max(x(arc.end) - x(arc.start) for arc in connections_screen.arcs)
     squash = min(1.0, (base - 1) / (widest / 2))
     for arc in sorted(connections_screen.arcs, key=lambda arc: arc.marked):
@@ -91,7 +88,7 @@ def _arcs(line: _Line, connections_screen: ConnectionsScreen, h: int) -> LineShe
         place for arc in connections_screen.arcs for place in (arc.start, arc.end)
     }
     for place in range(line.releases):
-        fill = 0 if place in linked else UNMARKED
+        fill = 0 if place in linked else DARK_GRAY
         sheet.ellipse(
             (x(place) - DOT_R, base - DOT_R, x(place) + DOT_R, base + DOT_R), fill=fill
         )
@@ -107,25 +104,6 @@ def _draw_arc(
         (left, base - half_h, right, base + half_h),
         start=180,
         end=360,
-        fill=0 if arc.marked else UNMARKED,
+        fill=0 if arc.marked else DARK_GRAY,
         width=min(arc.shared, 3) * ARC_W + (2 if arc.marked else 0),
     )
-
-
-def _draw_decades(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    connections_screen: ConnectionsScreen,
-    line: _Line,
-    font: FreeTypeFont,
-    y: int,
-) -> None:
-    """Each decade under the record it begins at, where the one before it
-    leaves room."""
-    after = float("-inf")
-    for at, label in connections_screen.decades:
-        x = line.at(at)
-        if x < after:
-            continue
-        draw.text((x, y), label, font=font, fill=0)
-        after = x + draw.textlength(label, font=font) + typesetter.sp(1)

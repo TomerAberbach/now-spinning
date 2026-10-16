@@ -15,6 +15,7 @@ from ..draw.text import draw_beside, draw_ink_centered
 from ..draw.typeset import MONO, SERIF_TEXT, Typesetter
 from ..screen import ClockScreen
 from .heading import draw_headings
+from .scale import LABEL_SIZE
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -62,8 +63,6 @@ def draw_clock(
         grayscale=grayscale,
     )
 
-
-LABEL_SIZE = 0.026
 
 NUMBER_SIZE = 0.13
 """Fractions of the face's radius, from here on."""

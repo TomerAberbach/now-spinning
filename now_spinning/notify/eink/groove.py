@@ -26,7 +26,7 @@ def groove_traced(
     for an LP."""
     meters = total_turns = 0.0
     for playback in playbacks:
-        seconds = (playback.ends_at - playback.started_at).total_seconds()
+        seconds = playback.seconds
         speed = _speed(format_of(playback))
         turns = seconds * speed.rpm / 60
         total_turns += turns

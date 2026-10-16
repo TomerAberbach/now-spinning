@@ -11,15 +11,19 @@ Byron and Wattenberg set out in "Stacked Graphs: Geometry & Aesthetics"
 
 from __future__ import annotations
 
-import math
-from datetime import timedelta
+from collections.abc import Iterator
+from datetime import date, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
+import numpy as np
+
 from ..draw.sheets import FillSheet
-from ..draw.text import draw_ink_centered
+from ..draw.text import draw_ink_centered, draw_spaced
 from ..draw.typeset import MONO, SERIF_TEXT, Typesetter
+from ..panel import DARK_GRAY, LIGHT_GRAY
 from ..screen import GenresScreen
 from .heading import draw_headings
+from .scale import CAPTION_SIZE, LABEL_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -38,7 +42,7 @@ def draw_genres(
     """The heading and the subheading above, the bands below them, each
     named at its widest where its name fits, and the months under them."""
     label_font = typesetter.font(MONO, LABEL_SIZE)
-    name_font = typesetter.font(SERIF_TEXT, NAME_SIZE)
+    name_font = typesetter.font(SERIF_TEXT, CAPTION_SIZE)
     top = draw_headings(
         typesetter, draw, genres_screen.heading, genres_screen.subheading
     ) + typesetter.sp(3)
@@ -46,15 +50,12 @@ def draw_genres(
     bottom = typesetter.height - typesetter.sp(4) - month_h
     stream = _Stream.of(genres_screen, typesetter.inner_w, bottom - top)
     stream.sheet().paste(image, (typesetter.margin, top), grayscale=grayscale)
-    for band, shade in zip(stream.bands, _shades(len(stream.bands)), strict=True):
-        _name(typesetter, draw, name_font, band, shade, typesetter.margin, top)
+    for band in stream.bands:
+        _name(typesetter, draw, name_font, band, typesetter.margin, top)
     _draw_months(typesetter, draw, genres_screen, label_font, bottom + typesetter.sp(2))
 
 
-LABEL_SIZE = 0.026
-NAME_SIZE = 0.036
-
-SHADES = (170, 85, 212)
+SHADES = (LIGHT_GRAY, DARK_GRAY, 212)
 """A band's gray, in turn down the stream. White would lose a band against the
 paper, and black its name."""
 
@@ -68,6 +69,7 @@ SEPARATOR_W = 2
 
 class _Band(NamedTuple):
     genre: str
+    shade: int
     top: list[float]
     bottom: list[float]
     """Per pixel column, from the stream's top."""
@@ -84,41 +86,34 @@ class _Stream(NamedTuple):
         by a Gaussian, stacked from a baseline that keeps the stream centered
         on the middle line."""
         weeks = len(genres_screen.bands[0].minutes)
-        thick = [
-            [_spread(band.minutes, (x + 0.5) / w * weeks - 0.5) for x in range(w)]
-            for band in genres_screen.bands
-        ]
+        columns = (np.arange(w) + 0.5) / w * weeks - 0.5
+        spread = np.exp(
+            -((columns[:, None] - np.arange(weeks)) ** 2) / (2 * SMOOTHING_WEEKS**2)
+        )
+        minutes = np.array([band.minutes for band in genres_screen.bands], dtype=float)
+        thick = (minutes @ spread.T).tolist()
         totals = [sum(column) for column in zip(*thick, strict=True)]
         scale = h / max(max(totals), 1e-9)
         bands: list[_Band] = []
         under = [h / 2 - total * scale / 2 for total in totals]
-        for band, column_thickness in zip(genres_screen.bands, thick, strict=True):
+        for at, (band, column_thickness) in enumerate(
+            zip(genres_screen.bands, thick, strict=True)
+        ):
             over = [y + t * scale for y, t in zip(under, column_thickness, strict=True)]
-            bands.append(_Band(band.genre, under, over))
+            bands.append(_Band(band.genre, SHADES[at % len(SHADES)], under, over))
             under = over
         return cls(w, h, bands)
 
     def sheet(self) -> FillSheet:
         """The bands, with a line of paper between them."""
         sheet = FillSheet.blank(self.w, self.h)
-        for band, shade in zip(self.bands, _shades(len(self.bands)), strict=True):
+        for band in self.bands:
             outline = [(x, y) for x, y in enumerate(band.top)]
             outline += [(x, y) for x, y in reversed(list(enumerate(band.bottom)))]
-            sheet.polygon(outline, fill=shade)
+            sheet.polygon(outline, fill=band.shade)
         for band in self.bands[1:]:
             sheet.line(list(enumerate(band.top)), fill=255, width=SEPARATOR_W)
         return sheet
-
-
-def _spread(minutes: tuple[int, ...], at: float) -> float:
-    return sum(
-        week_minutes * math.exp(-((at - week) ** 2) / (2 * SMOOTHING_WEEKS**2))
-        for week, week_minutes in enumerate(minutes)
-    )
-
-
-def _shades(count: int) -> list[int]:
-    return [SHADES[at % len(SHADES)] for at in range(count)]
 
 
 def _name(
@@ -126,7 +121,6 @@ def _name(
     draw: ImageDraw,
     font: FreeTypeFont,
     band: _Band,
-    shade: int,
     x0: int,
     y0: int,
 ) -> None:
@@ -139,7 +133,7 @@ def _name(
         return
     middle = (band.top[x] + band.bottom[x]) / 2
     draw_ink_centered(
-        draw, band.genre, font, x0 + x, y0 + middle, fill=255 if shade < 128 else 0
+        draw, band.genre, font, x0 + x, y0 + middle, fill=255 if band.shade < 128 else 0
     )
 
 
@@ -165,16 +159,27 @@ def _draw_months(
 ) -> None:
     """Each month's name under the day it begins, where the stream covers
     it."""
-    weeks = len(genres_screen.bands[0].minutes)
     first = genres_screen.first_day
-    days = weeks * 7
+    days = len(genres_screen.bands[0].minutes) * 7
+    draw_spaced(
+        typesetter,
+        draw,
+        font,
+        y,
+        (
+            (
+                typesetter.margin + typesetter.inner_w * (day - first).days / days,
+                f"{day:%b}".upper(),
+            )
+            for day in _month_starts(first, first + timedelta(days=days))
+        ),
+    )
+
+
+def _month_starts(first: date, end: date) -> Iterator[date]:
+    """The first of each month from ``first`` to before ``end``."""
     day = first.replace(day=1)
-    after = float("-inf")
-    while day < first + timedelta(days=days):
+    while day < end:
         if day >= first:
-            x = typesetter.margin + typesetter.inner_w * (day - first).days / days
-            label = f"{day:%b}".upper()
-            if x >= after:
-                draw.text((x, y), label, font=font, fill=0)
-                after = x + draw.textlength(label, font=font) + typesetter.sp(1)
+            yield day
         day = (day + timedelta(days=32)).replace(day=1)

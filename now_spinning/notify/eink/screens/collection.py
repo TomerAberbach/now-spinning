@@ -6,11 +6,12 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, NamedTuple
 
-from ..draw.cells import Legend, draw_cell, level_of
+from ..draw.cells import Legend, cell_of, draw_cell, level_of
 from ..draw.sheets import FillSheet
 from ..draw.typeset import MONO, Typesetter
 from ..screen import CollectionScreen
 from .heading import draw_headings
+from .scale import LABEL_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -46,8 +47,6 @@ def draw_collection(
         grayscale=grayscale,
     )
 
-
-LABEL_SIZE = 0.026
 
 PLAY_BOUNDS = (1, 2, 3, 5)
 """The plays each darker shade begins at: once, twice, three or four times, and
@@ -91,7 +90,7 @@ def _grid(typesetter: Typesetter, count: int, room_h: int) -> _Grid:
         columns=columns,
         rows=rows,
         pitch=pitch,
-        cell=pitch - max(2, pitch // 5),
+        cell=cell_of(pitch),
     )
 
 

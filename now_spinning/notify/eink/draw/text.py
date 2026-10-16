@@ -3,6 +3,7 @@ ink rather than by the font's line."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -70,3 +71,20 @@ def draw_ink_hanging(
     """``text``'s ink centered across ``x``, its top at ``top``."""
     left, ink_top, right, _ = draw.textbbox((0, 0), text, font=font)
     draw.text((x - (right - left) / 2 - left, top - ink_top), text, font=font, fill=0)
+
+
+def draw_spaced(
+    typesetter: Typesetter,
+    draw: ImageDraw,
+    font: FreeTypeFont,
+    y: float,
+    labels: Iterable[tuple[float, str]],
+) -> None:
+    """Each label from its x, passing over one that would run into the label
+    before it."""
+    after = float("-inf")
+    for x, label in labels:
+        if x < after:
+            continue
+        draw.text((x, y), label, font=font, fill=0)
+        after = x + draw.textlength(label, font=font) + typesetter.sp(1)

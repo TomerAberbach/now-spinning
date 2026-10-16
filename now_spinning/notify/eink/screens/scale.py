@@ -7,5 +7,11 @@ TEXT_SIZE = 0.05
 HEADING_SIZE = 0.075
 """An idle screen's heading."""
 
+CAPTION_SIZE = 0.036
+"""Short text set small: a caption, a name on a chart, an artist under a title."""
+
+LABEL_SIZE = 0.026
+"""The capitals that mark a grid or a chart's axis."""
+
 ICON_R = 0.17
 """The radius of the record and the sleeve icons."""

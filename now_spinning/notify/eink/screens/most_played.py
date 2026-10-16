@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING, NamedTuple
 from ..draw.sheets import FillSheet
 from ..draw.text import draw_beside
 from ..draw.typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..panel import DARK_GRAY
 from ..screen import MostPlayedRow, MostPlayedScreen
 from .heading import draw_headings
-from .scale import TEXT_SIZE
+from .scale import CAPTION_SIZE, TEXT_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -32,7 +33,7 @@ def draw_most_played(
     fonts = _Fonts(
         rank=typesetter.font(SERIF_DISPLAY, RANK_SIZE),
         title=typesetter.font(SERIF_TEXT, TEXT_SIZE),
-        artist=typesetter.font(SERIF_TEXT, ARTIST_SIZE),
+        artist=typesetter.font(SERIF_TEXT, CAPTION_SIZE),
     )
     top = draw_headings(
         typesetter, draw, most_played_screen.heading, most_played_screen.subheading
@@ -55,7 +56,6 @@ def draw_most_played(
 
 
 RANK_SIZE = 0.07
-ARTIST_SIZE = 0.036
 
 MIN_ROWS = 4
 """Rows are spaced as for this many at least, so a month of one record is not
@@ -66,9 +66,6 @@ BAR_SHARE = 0.36
 
 BAR_HEIGHT = 0.6
 """Of the title's height."""
-
-BAR = 85
-"""The panel's dark gray."""
 
 _MIN_BAR_W = 2
 
@@ -126,7 +123,7 @@ def _bar_sheet(
     half = round(typesetter.text_h(fonts.title) * BAR_HEIGHT) // 2
     for at, bar_w in enumerate(bars):
         middle = layout.middle(at) - layout.top
-        sheet.rectangle((0, middle - half, bar_w - 1, middle + half), fill=BAR)
+        sheet.rectangle((0, middle - half, bar_w - 1, middle + half), fill=DARK_GRAY)
     return sheet
 
 

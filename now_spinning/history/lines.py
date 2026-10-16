@@ -143,6 +143,11 @@ class _Timed:
         """``ended_at``, or ``started_at`` where no end was written."""
         return self.ended_at or self.started_at
 
+    @property
+    def seconds(self) -> float:
+        """How long it ran, nothing where no end was written."""
+        return (self.ends_at - self.started_at).total_seconds()
+
 
 @dataclass(frozen=True)
 class ListenLine(_Timed):

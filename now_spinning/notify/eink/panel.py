@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 GRAY_LEVELS = (0, 85, 170, 255)
 """Four levels spaced evenly over the byte, so a byte's top two bits are its level."""
+DARK_GRAY, LIGHT_GRAY = GRAY_LEVELS[1:3]
 
 _PAPER_LEVEL = len(GRAY_LEVELS) // 2
 """Levels below this flatten to ink, the rest to paper."""

@@ -30,6 +30,12 @@ LESS = "LESS"
 MORE = "MORE"
 
 
+def cell_of(pitch: int) -> int:
+    """A cell's side, leaving a gutter of a fifth of the pitch, two pixels
+    at least, to the next."""
+    return pitch - max(2, pitch // 5)
+
+
 def draw_cell(sheet: FillSheet, x: int, y: int, size: int, level: int) -> None:
     """Level 0 as an outline, so an empty cell still shows."""
     box = (x, y, x + size - 1, y + size - 1)
@@ -48,7 +54,7 @@ class Legend(NamedTuple):
     @classmethod
     def of(cls, typesetter: Typesetter) -> Legend:
         pitch = round(typesetter.height * LEGEND_PITCH)
-        return cls(pitch, pitch - max(2, pitch // 5))
+        return cls(pitch, cell_of(pitch))
 
     @property
     def w(self) -> int:

@@ -23,7 +23,9 @@ from ...collection.release import (
 )
 from ...history import History, HistoryReader
 from ...history.lines import ListenLine, PlaybackLine
-from ...journal.reader import Span, read, trace
+from ...journal.entries import CollectionRelease, Levels, TurntableTransitioned
+from ...journal.reader import Span, trace
+from ...journal.reader import lines as journal_lines
 from ...thread import to_thread
 from ...units import Units
 from .cities import city_as_far
@@ -66,18 +68,8 @@ class IdleSlot(StrEnum):
     ORIGINS = "origins"
 
 
-ROTATION = (
-    IdleSlot.LISTENING,
-    IdleSlot.DISTANCE,
-    IdleSlot.TRACE,
-    IdleSlot.CLOCK,
-    IdleSlot.DECADES,
-    IdleSlot.CONNECTIONS,
-    IdleSlot.COLLECTION,
-    IdleSlot.GENRES,
-    IdleSlot.MOST_PLAYED,
-    IdleSlot.ORIGINS,
-)
+ROTATION = tuple(IdleSlot)
+"""In the order the slots are declared."""
 
 
 def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
@@ -291,6 +283,14 @@ class _Window(NamedTuple):
     text: str
     """As a heading ends: "in the past year"."""
 
+    def listens(self, history: History, zone: tzinfo | None) -> Iterator[ListenLine]:
+        """The listens that began in the window."""
+        return (
+            listen
+            for listen in history.listens
+            if _local_day(listen, zone) >= self.first_day
+        )
+
 
 def _year_window(
     history: History, now: datetime, zone: tzinfo | None
@@ -322,10 +322,10 @@ def decades_screen(
         if release.original_year is not None
     }
     seconds: defaultdict[int, float] = defaultdict(float)
-    for listen in history.listens:
+    for listen in window.listens(history, zone):
         year = years.get(listen.release_id) if listen.release_id else None
-        if year is not None and _local_day(listen, zone) >= window.first_day:
-            seconds[year] += (listen.ends_at - listen.started_at).total_seconds()
+        if year is not None:
+            seconds[year] += listen.seconds
     if not seconds:
         return None
     by_decade: defaultdict[int, float] = defaultdict(float)
@@ -376,24 +376,20 @@ def _traced(path: Path) -> TraceScreen | None:
     playing_since: float | None = None
     named: tuple[str, str] | None = None
     try:
-        for raw in read(path):
-            match raw.get("kind"):
-                case "levels":
-                    spans.append(
-                        Span.ending_at(
-                            float(raw["t"]), int(raw["block_ms"]), tuple(raw["dbfs"])
-                        )
-                    )
-                case "turntable.transitioned" if raw.get("to_state") == "playing":
-                    playing_since = float(raw["t"])
-                case "turntable.transitioned" if playing_since is not None:
-                    stretches.append((playing_since, float(raw["t"])))
+        for line in journal_lines(path):
+            match line.entry:
+                case Levels(block_ms=block_ms, dbfs=dbfs):
+                    spans.append(Span.ending_at(line.t, block_ms, dbfs))
+                case TurntableTransitioned(to_state="playing"):
+                    playing_since = line.t
+                case TurntableTransitioned() if playing_since is not None:
+                    stretches.append((playing_since, line.t))
                     playing_since = None
-                case "collection.release" if named is None:
-                    named = (str(raw["title"]), str(raw["artist"]))
+                case CollectionRelease(title=title, artist=artist) if named is None:
+                    named = (title, artist)
                 case _:
                     pass
-    except (OSError, KeyError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError):
         return None
     tracks = [(start, end) for start, end in stretches if end - start >= MIN_TRACK_S]
     if named is None or len(tracks) < MIN_TRACKS:
@@ -438,11 +434,10 @@ def _seconds(levels: list[float], per_second: int) -> list[float]:
         for at in range(0, len(levels) - per_second + 1, per_second)
     ]
     reach = _SMOOTHING_S // 2
-    return [
-        sum(seconds[max(0, at - reach) : at + reach + 1])
-        / len(seconds[max(0, at - reach) : at + reach + 1])
-        for at in range(len(seconds))
-    ]
+    around = (
+        seconds[max(0, at - reach) : at + reach + 1] for at in range(len(seconds))
+    )
+    return [sum(window) / len(window) for window in around]
 
 
 _SMOOTHING_S = 7
@@ -484,10 +479,9 @@ def clock_screen(
     if window is None:
         return None
     by_minute = [0.0] * _MINUTES_A_DAY
-    for listen in history.listens:
-        if _local_day(listen, zone) >= window.first_day:
-            for minute, minute_seconds in _minutes_of(listen, zone):
-                by_minute[minute] += minute_seconds
+    for listen in window.listens(history, zone):
+        for minute, minute_seconds in _minutes_of(listen, zone):
+            by_minute[minute] += minute_seconds
     seconds = [sum(by_minute[hour * 60 : (hour + 1) * 60]) for hour in range(_HOURS)]
     minutes = tuple(round(hour_seconds / 60) for hour_seconds in seconds)
     if not any(minutes):
@@ -671,9 +665,8 @@ def collection_screen(
     played = sum(1 for count in plays if count)
     return CollectionScreen(
         heading=(
-            f"{played} of {_counted(len(plays), 'record')} played {window.text}"
-            if played
-            else f"None of {_counted(len(plays), 'record')} played {window.text}"
+            f"{played or 'None'} of {_counted(len(plays), 'record')} played "
+            f"{window.text}"
         ),
         subheading=_most_played_text(counted),
         plays=plays,
@@ -697,13 +690,12 @@ def genres_screen(
         release.discogs_id: release.genres for release in releases if release.genres
     }
     seconds: dict[str, list[float]] = {}
-    for listen in history.listens:
+    for listen in window.listens(history, zone):
         genres = genres_of.get(listen.release_id) if listen.release_id else None
-        day = _local_day(listen, zone)
-        if not genres or day < window.first_day:
+        if not genres:
             continue
-        week = (day - window.first_day).days // _WEEK_DAYS
-        share = (listen.ends_at - listen.started_at).total_seconds() / len(genres)
+        week = (_local_day(listen, zone) - window.first_day).days // _WEEK_DAYS
+        share = listen.seconds / len(genres)
         for genre in genres:
             seconds.setdefault(genre, [0.0] * weeks)[week] += share
     if not seconds:
@@ -957,9 +949,9 @@ def _daily_minutes(
     """Minutes listened on each day from ``first_day`` through ``last_day``."""
     seconds = [0.0] * ((last_day - first_day).days + 1)
     for listen in listens:
-        day = (listen.started_at.astimezone(zone).date() - first_day).days
+        day = (_local_day(listen, zone) - first_day).days
         if 0 <= day < len(seconds):
-            seconds[day] += (listen.ends_at - listen.started_at).total_seconds()
+            seconds[day] += listen.seconds
     return tuple(round(day_s / 60) for day_s in seconds)
 
 

@@ -8,8 +8,10 @@ from typing import TYPE_CHECKING, NamedTuple
 from ..draw.sheets import FillSheet
 from ..draw.text import draw_ink_hanging
 from ..draw.typeset import SERIF_TEXT, Typesetter
+from ..panel import DARK_GRAY
 from ..screen import DecadesScreen
 from .heading import draw_headings
+from .scale import CAPTION_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -26,7 +28,7 @@ def draw_decades(
 ) -> None:
     """The heading and the subheading above, and the bars filling what they
     leave, each with its amount above it and its decade below."""
-    label_font = typesetter.font(SERIF_TEXT, LABEL_SIZE)
+    label_font = typesetter.font(SERIF_TEXT, CAPTION_SIZE)
     y = draw_headings(
         typesetter, draw, decades_screen.heading, decades_screen.subheading
     )
@@ -43,11 +45,6 @@ def draw_decades(
         draw_ink_hanging(draw, bar.amount, label_font, middle, bar_top - gap - label_h)
         draw_ink_hanging(draw, bar.decade, label_font, middle, baseline + gap)
 
-
-LABEL_SIZE = 0.036
-
-BAR = 85
-"""The panel's dark gray."""
 
 BAR_SHARE = 0.6
 """Of the room each decade has."""
@@ -93,5 +90,5 @@ def _bar_sheet(chart: _Chart, bars: list[_Bar], bar_w: int) -> FillSheet:
     for bar in bars:
         x, top = bar.middle - chart.x, bar.top - chart.y
         if top < chart.h:
-            sheet.rectangle((x - half, top, x + half, chart.h - 1), fill=BAR)
+            sheet.rectangle((x - half, top, x + half, chart.h - 1), fill=DARK_GRAY)
     return sheet

@@ -6,13 +6,13 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
-from ..draw.cells import LESS, MORE, SHADES, draw_cell, level_of
+from ..draw.cells import Legend, cell_of, draw_cell, level_of
 from ..draw.sheets import FillSheet
 from ..draw.text import draw_beside, draw_centered
 from ..draw.typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
 from ..idle import WEEKS
 from ..screen import ListeningScreen
-from .scale import HEADING_SIZE
+from .scale import HEADING_SIZE, LABEL_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -62,7 +62,6 @@ def _texts(
 
 
 SUBHEADING_SIZE = 0.042
-LABEL_SIZE = 0.026
 
 
 class _Grid(NamedTuple):
@@ -98,7 +97,7 @@ def _grid(typesetter: Typesetter, draw: ImageDraw, label_font: FreeTypeFont) -> 
     return _Grid(
         x=typesetter.margin + typesetter.inner_w - w,
         pitch=pitch,
-        cell=pitch - max(2, pitch // 5),
+        cell=cell_of(pitch),
         month_h=typesetter.text_h(label_font) + typesetter.sp(1),
         legend_gap=typesetter.sp(2),
     )
@@ -118,14 +117,20 @@ def _draw_grid(
     last_day = first_day + timedelta(days=len(listening_screen.minutes) - 1)
     last_monday = _monday(last_day)
     cells_y = y + grid.month_h
-    legend_x = _legend_x(typesetter, draw, grid, label_font)
-
     _draw_month_labels(draw, grid, first_day, last_monday, label_font, y)
     _draw_day_labels(typesetter, draw, grid, label_font, cells_y)
-    _cells(grid, listening_screen, last_monday, legend_x).paste(
+    _cells(grid, listening_screen, last_monday).paste(
         image, (grid.x, cells_y), grayscale=grayscale
     )
-    _draw_legend_labels(typesetter, draw, grid, label_font, legend_x, cells_y)
+    Legend(grid.pitch, grid.cell).draw_ending_at(
+        typesetter,
+        image,
+        draw,
+        label_font,
+        grid.x + grid.w,
+        cells_y + grid.legend_y,
+        grayscale=grayscale,
+    )
 
 
 def _draw_month_labels(
@@ -160,44 +165,15 @@ def _draw_day_labels(
 
 
 def _cells(
-    grid: _Grid, listening_screen: ListeningScreen, last_monday: date, legend_x: int
+    grid: _Grid, listening_screen: ListeningScreen, last_monday: date
 ) -> FillSheet:
-    """The day cells and the legend's."""
-    sheet = FillSheet.blank(grid.w, grid.legend_y + grid.cell)
+    sheet = FillSheet.blank(grid.w, grid.cells_h)
     for offset, minutes in enumerate(listening_screen.minutes):
         day = listening_screen.first_day + timedelta(days=offset)
         column = _COLUMNS - 1 - (last_monday - _monday(day)).days // 7
         x, row_y = column * grid.pitch, day.weekday() * grid.pitch
         draw_cell(sheet, x, row_y, grid.cell, shade(minutes))
-    for level in range(len(SHADES)):
-        draw_cell(sheet, legend_x + level * grid.pitch, grid.legend_y, grid.cell, level)
     return sheet
-
-
-def _legend_x(
-    typesetter: Typesetter, draw: ImageDraw, grid: _Grid, label_font: FreeTypeFont
-) -> int:
-    """Where the legend's first cell is on the cells' sheet, leaving room for
-    the label after the last."""
-    more_w = draw.textlength(MORE, font=label_font)
-    return int(grid.w - more_w) - typesetter.sp(1) - len(SHADES) * grid.pitch
-
-
-def _draw_legend_labels(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    grid: _Grid,
-    label_font: FreeTypeFont,
-    legend_x: int,
-    cells_y: int,
-) -> None:
-    legend_middle = cells_y + grid.legend_y + grid.cell / 2
-    less_x = (
-        grid.x + legend_x - typesetter.sp(1) - draw.textlength(LESS, font=label_font)
-    )
-    more_x = grid.x + grid.w - draw.textlength(MORE, font=label_font)
-    draw_beside(typesetter, draw, less_x, legend_middle, LESS, label_font)
-    draw_beside(typesetter, draw, more_x, legend_middle, MORE, label_font)
 
 
 _COLUMNS = WEEKS + 1

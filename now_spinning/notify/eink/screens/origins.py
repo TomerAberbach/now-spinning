@@ -11,8 +11,9 @@ from ..draw.sheets import FillSheet
 from ..draw.text import draw_centered
 from ..draw.typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
 from ..land import Line, land
+from ..panel import LIGHT_GRAY
 from ..screen import OriginsScreen, origin_texts, stage_label
-from .scale import HEADING_SIZE, TEXT_SIZE
+from .scale import CAPTION_SIZE, HEADING_SIZE, TEXT_SIZE
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -90,8 +91,6 @@ def _caption_lines(
 
 _SEPARATOR = " · "
 
-CAPTION_SIZE = 0.036
-"""Of the caption, and of the labels on the map."""
 DOT_R = 0.012
 """A fraction of the panel's height."""
 
@@ -101,9 +100,6 @@ MIN_MAP_HEIGHT = 0.15
 HOUSE_SCALE = 1.15
 """Half the house's width, in dots' radii. At 1 the house covers a dot's
 area but reads as smaller, because its roof narrows to a point."""
-
-LAND = 170
-"""The panel's light gray."""
 
 HOME_LABEL = "Home"
 
@@ -314,7 +310,7 @@ def _land(projection: _Projection, frame: _Frame) -> FillSheet:
     sheet = FillSheet.blank(frame.w, frame.h)
     world = land()
     for outline in _within(projection, frame, world.outlines):
-        sheet.polygon(outline, fill=LAND)
+        sheet.polygon(outline, fill=LIGHT_GRAY)
     for border in _within(projection, frame, world.borders):
         sheet.line(border, fill=255, width=1)
     return sheet
