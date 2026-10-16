@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
+    from PIL.Image import Image
     from PIL.ImageDraw import ImageDraw
     from PIL.ImageFont import FreeTypeFont
 
@@ -45,3 +46,32 @@ def draw_beside(
 ) -> None:
     """``text``'s capitals centred on ``middle``, level with a cell."""
     draw.text((x, middle - typesetter.band_center(font, "H")), text, font=font, fill=0)
+
+
+class Legend(NamedTuple):
+    """A cell of each shade, at a fixed size whatever the grid's."""
+
+    pitch: int
+    cell: int
+
+    @classmethod
+    def of(cls, typesetter: Typesetter) -> Legend:
+        pitch = round(typesetter.height * LEGEND_PITCH)
+        return cls(pitch, pitch - max(2, pitch // 5))
+
+    @property
+    def w(self) -> int:
+        return len(SHADES) * self.pitch
+
+    def image(self) -> Image:
+        from PIL import Image, ImageDraw
+
+        legend_image = Image.new("L", (self.w, self.cell), 255)
+        legend_draw = ImageDraw.Draw(legend_image)
+        for level in range(len(SHADES)):
+            draw_cell(legend_draw, level * self.pitch, 0, self.cell, level)
+        return legend_image
+
+
+LEGEND_PITCH = 0.026
+"""A fraction of the panel's height."""

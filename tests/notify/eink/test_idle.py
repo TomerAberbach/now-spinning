@@ -26,6 +26,7 @@ from now_spinning.notify.eink.idle import (
     ROTATION,
     IdleScreens,
     IdleSlot,
+    clock_screen,
     collection_screen,
     decades_screen,
     distance_screen,
@@ -37,6 +38,7 @@ from now_spinning.notify.eink.idle import (
 )
 from now_spinning.notify.eink.screen import (
     CardScreen,
+    ClockScreen,
     CollectionScreen,
     DecadeBar,
     DecadesScreen,
@@ -56,6 +58,9 @@ from tests import fakes
 RECORD_LINE = RecordLine(artist="Talk Talk", title="Spirit of Eden")
 LISTENING_SCREEN = ListeningScreen("1 hour", None, date(2026, 1, 1), (60,))
 DISTANCE_SCREEN = DistanceScreen("1 mile of groove since January 1", None)
+CLOCK_SCREEN = ClockScreen(
+    "Mostly at night since January 1", None, (60,) + (0,) * 23, 30
+)
 COLLECTION_SCREEN = CollectionScreen("1 of 1 record played since January 1", None, (1,))
 DECADES_SCREEN = DecadesScreen(
     "All the 1950s since January 1", None, (DecadeBar("1950s", 60, "1 h"),)
@@ -73,8 +78,9 @@ ORIGINS_SCREEN = OriginsScreen(
     [
         (LISTENING_SCREEN, (*ROTATION[1:], IdleSlot.LISTENING)),
         (DISTANCE_SCREEN, (*ROTATION[2:], *ROTATION[:2])),
-        (DECADES_SCREEN, (*ROTATION[3:], *ROTATION[:3])),
-        (COLLECTION_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:4])),
+        (CLOCK_SCREEN, (*ROTATION[3:], *ROTATION[:3])),
+        (DECADES_SCREEN, (*ROTATION[4:], *ROTATION[:4])),
+        (COLLECTION_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:5])),
         (ORIGINS_SCREEN, ROTATION),
         (StatusScreen(StatusKind.END_OF_SIDE), ROTATION),
         (
@@ -86,6 +92,7 @@ ORIGINS_SCREEN = OriginsScreen(
     ids=[
         "listening",
         "distance",
+        "clock",
         "decades",
         "collection",
         "origins",
@@ -341,6 +348,94 @@ def test_nothing_from_a_dated_record_has_no_decades_screen() -> None:
 
     assert decades_screen(history, DATED_RELEASES, NOW, UTC) is None
     assert decades_screen(History(), DATED_RELEASES, NOW, UTC) is None
+
+
+def test_the_clock_is_the_minutes_in_each_hour_a_listen_split_across_them() -> None:
+    evening = datetime(2026, 10, 13, 19, 40, tzinfo=UTC)
+    screen = _clock_screen(fakes.listen_line(evening, minutes=50))
+
+    assert screen.minutes[19] == 20
+    assert screen.minutes[20] == 30
+    assert sum(screen.minutes) == 50
+    assert screen.heading == "Records go on mostly in the evening"
+    assert (
+        screen.subheading
+        == "The busiest hour since October 1 was 8 to 9 pm, with 30 min."
+    )
+
+
+def test_the_hands_show_the_minute_of_the_busiest_hour_played_at_most() -> None:
+    day = datetime(2026, 10, 13, 20, tzinfo=UTC)
+    screen = _clock_screen(
+        fakes.listen_line(day, minutes=50),
+        fakes.listen_line(day.replace(minute=30), minutes=11),
+    )
+
+    assert screen.hands_at == 20 * 60 + 35
+
+
+def test_a_part_of_the_day_short_of_half_is_most_often() -> None:
+    day = datetime(2026, 10, 13, tzinfo=UTC)
+    screen = _clock_screen(
+        fakes.listen_line(day.replace(hour=9), minutes=40),
+        fakes.listen_line(day.replace(hour=14), minutes=30),
+        fakes.listen_line(day.replace(hour=19), minutes=30),
+    )
+
+    assert screen.heading == "Records go on most often in the morning"
+
+
+def test_the_small_hours_are_night() -> None:
+    screen = _clock_screen(
+        fakes.listen_line(datetime(2026, 10, 13, 1, tzinfo=UTC), minutes=40)
+    )
+
+    assert screen.heading == "Records go on mostly at night"
+    assert (
+        screen.subheading
+        == "The busiest hour since October 1 was 1 to 2 am, with 40 min."
+    )
+
+
+@pytest.mark.parametrize(
+    "hour,span",
+    [
+        (0, "midnight to 1 am"),
+        (11, "11 am to noon"),
+        (12, "noon to 1 pm"),
+        (23, "11 pm to midnight"),
+    ],
+)
+def test_an_hour_around_midnight_or_noon_is_named_by_it(hour: int, span: str) -> None:
+    screen = _clock_screen(
+        fakes.listen_line(datetime(2026, 10, 13, hour, tzinfo=UTC), minutes=40)
+    )
+
+    assert (
+        screen.subheading
+        == f"The busiest hour since October 1 was {span}, with 40 min."
+    )
+
+
+def test_nothing_listened_to_in_the_year_has_no_clock_screen() -> None:
+    long_ago = datetime(2024, 1, 1, tzinfo=UTC)
+    history = History(
+        began_at=long_ago, listens=(fakes.listen_line(long_ago, minutes=40),)
+    )
+
+    assert clock_screen(history, NOW, UTC) is None
+    assert clock_screen(History(), NOW, UTC) is None
+    moments = History(
+        began_at=YESTERDAY, listens=(fakes.listen_line(YESTERDAY, minutes=0.2),)
+    )
+    assert clock_screen(moments, NOW, UTC) is None
+
+
+def _clock_screen(*listens: ListenLine) -> ClockScreen:
+    history = History(began_at=datetime(2026, 10, 1, tzinfo=UTC), listens=listens)
+    screen = clock_screen(history, NOW, UTC)
+    assert screen is not None
+    return screen
 
 
 def test_the_collection_is_each_record_by_its_plays_the_most_played_first() -> None:

@@ -102,6 +102,16 @@ class DecadesScreen:
 
 
 @dataclass(frozen=True)
+class ClockScreen:
+    heading: str
+    subheading: str | None
+    minutes: tuple[int, ...]
+    """Minutes listened in each hour of the day, from midnight."""
+    hands_at: int
+    """The minute of the day the hands show, from midnight."""
+
+
+@dataclass(frozen=True)
 class CollectionScreen:
     heading: str
     subheading: str | None
@@ -192,6 +202,7 @@ Drawable = (
     | BlankScreen
     | ListeningScreen
     | DistanceScreen
+    | ClockScreen
     | DecadesScreen
     | CollectionScreen
     | OriginsScreen
@@ -259,6 +270,7 @@ def is_idle(screen: Screen | None) -> bool:
         screen,
         ListeningScreen
         | DistanceScreen
+        | ClockScreen
         | DecadesScreen
         | CollectionScreen
         | OriginsScreen,

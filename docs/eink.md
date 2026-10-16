@@ -102,6 +102,17 @@ record whose size Discogs leaves out is taken for a 12". An hour of an LP is
 from [GeoNames](https://www.geonames.org) under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+- **Clock**: a clock face whose hours are shaded by the minutes listened in them
+  over the listening screen's year, the morning hours on the inner ring and the
+  afternoon and evening hours on the outer. A listen that runs past the hour
+  counts toward each hour it ran through. Each hour is shaded against the
+  busiest, so the face shows the shape of a day whatever the total. The heading
+  names the part of the day listened in most: the morning from 5 am, the
+  afternoon from noon, the evening from 5 pm and the night from 9 pm into the
+  small hours. The subheading names the busiest hour, and the hands show the
+  minute of it a record was playing at most often, each minute taken with the
+  five either side of it so one long sitting does not set it alone.
+
 - **Decades**: a bar for each decade, its height the time listened to records
   that first came out in it, over the listening screen's year. The year is the
   album's first release that Discogs lists, so a reissue counts toward the
@@ -257,12 +268,13 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - `now_spinning/notify/eink/sink.py`: the event sink, its worker task and the
   turn that picks the next screen or the due timer.
 - `now_spinning/notify/eink/screen.py`: the screen types and which event selects
-  which. `card.py`, `status.py`, `listening.py`, `distance.py`, `decades.py`,
-  `collection.py` and `origins.py` draw them, `cells.py` holds the cells the
-  grids share, and `dither.py` makes the grays the panel lacks. `render.py`
-  turns a screen into a frame and its strip.
+  which. `card.py`, `status.py`, `listening.py`, `distance.py`, `clock.py`,
+  `decades.py`, `collection.py` and `origins.py` draw them, `cells.py` holds the
+  cells the grids share, and `dither.py` makes the grays the panel lacks.
+  `render.py` turns a screen into a frame and its strip.
 - `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, the listening
-  tally, the distance, decades and collection screens' text and the night.
+  tally, the distance, clock, decades and collection screens' text and the
+  night.
 - `now_spinning/notify/eink/groove.py`: the groove traced, worked back from each
   playback. `cities.py` names a city as far, from `cities.json`, which
   `scripts/cities.py` copies from GeoNames.

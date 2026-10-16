@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import NamedTuple
@@ -28,6 +28,7 @@ from .cities import city_as_far
 from .groove import groove_traced
 from .screen import (
     BlankScreen,
+    ClockScreen,
     CollectionScreen,
     DecadeBar,
     DecadesScreen,
@@ -45,6 +46,7 @@ from .screen import (
 class IdleSlot(StrEnum):
     LISTENING = "listening"
     DISTANCE = "distance"
+    CLOCK = "clock"
     DECADES = "decades"
     COLLECTION = "collection"
     ORIGINS = "origins"
@@ -53,6 +55,7 @@ class IdleSlot(StrEnum):
 ROTATION = (
     IdleSlot.LISTENING,
     IdleSlot.DISTANCE,
+    IdleSlot.CLOCK,
     IdleSlot.DECADES,
     IdleSlot.COLLECTION,
     IdleSlot.ORIGINS,
@@ -68,6 +71,8 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
             slot = IdleSlot.LISTENING
         case DistanceScreen():
             slot = IdleSlot.DISTANCE
+        case ClockScreen():
+            slot = IdleSlot.CLOCK
         case DecadesScreen():
             slot = IdleSlot.DECADES
         case CollectionScreen():
@@ -158,6 +163,8 @@ class IdleScreens:
                     self._zone,
                     units=self._units,
                 )
+            case IdleSlot.CLOCK:
+                return await to_thread(clock_screen, history, now, self._zone)
             case IdleSlot.DECADES:
                 return await to_thread(
                     decades_screen, history, releases, now, self._zone
@@ -297,6 +304,108 @@ def decades_screen(
             for decade in range(min(by_decade), max(by_decade) + 1, 10)
         ),
     )
+
+
+def clock_screen(
+    history: History, now: datetime, zone: tzinfo | None
+) -> ClockScreen | None:
+    """Minutes listened in each hour of the day over the listening screen's
+    year, a listen split across the minutes it ran through. None where no
+    hour in that year comes to a minute."""
+    window = _year_window(history, now, zone)
+    if window is None:
+        return None
+    by_minute = [0.0] * _MINUTES_A_DAY
+    for listen in history.listens:
+        if _local_day(listen, zone) >= window.first_day:
+            for minute, minute_seconds in _minutes_of(listen, zone):
+                by_minute[minute] += minute_seconds
+    seconds = [sum(by_minute[hour * 60 : (hour + 1) * 60]) for hour in range(_HOURS)]
+    minutes = tuple(round(hour_seconds / 60) for hour_seconds in seconds)
+    if not any(minutes):
+        return None
+    parts = [0.0] * len(_PARTS_OF_DAY)
+    for hour, hour_seconds in enumerate(seconds):
+        parts[_part_of_day(hour)] += hour_seconds
+    top_part = max(range(len(parts)), key=parts.__getitem__)
+    share = parts[top_part] / sum(parts)
+    busiest = max(range(_HOURS), key=seconds.__getitem__)
+    return ClockScreen(
+        heading=(
+            f"Records go on {'mostly' if share > 1 / 2 else 'most often'} "
+            f"{_PARTS_OF_DAY[top_part]}"
+        ),
+        subheading=(
+            f"The busiest hour {window.text} was {_hour_span(busiest)}, with "
+            f"{_length_text(minutes[busiest])}."
+        ),
+        minutes=minutes,
+        hands_at=_likeliest_minute(by_minute, busiest),
+    )
+
+
+_HOURS = 24
+_MINUTES_A_DAY = 24 * 60
+
+
+def _minutes_of(listen: ListenLine, zone: tzinfo | None) -> Iterator[tuple[int, float]]:
+    """The local minutes of the day a listen ran through, with the seconds of
+    it in each."""
+    at, ends_at = listen.started_at, listen.ends_at
+    while at < ends_at:
+        local = at.astimezone(zone)
+        minute_ends = local.replace(second=0, microsecond=0) + timedelta(minutes=1)
+        until = min(ends_at, minute_ends)
+        yield local.hour * 60 + local.minute, (until - at).total_seconds()
+        at = until
+
+
+def _likeliest_minute(by_minute: list[float], hour: int) -> int:
+    """The minute of ``hour``, from midnight, a record was playing at most
+    often, each minute taken with the minutes around it, so one long sitting
+    does not set it alone."""
+    reach = _SMOOTHING_MINUTES // 2
+    return max(
+        range(hour * 60, (hour + 1) * 60),
+        key=lambda minute: sum(
+            by_minute[(minute + offset) % _MINUTES_A_DAY]
+            for offset in range(-reach, reach + 1)
+        ),
+    )
+
+
+_SMOOTHING_MINUTES = 11
+
+
+_PARTS_OF_DAY = ("in the morning", "in the afternoon", "in the evening", "at night")
+
+
+def _part_of_day(hour: int) -> int:
+    """Morning from 5, afternoon from noon, evening from 5 pm and night from
+    9 pm, into the small hours."""
+    if 5 <= hour < 12:
+        return 0
+    if 12 <= hour < 17:
+        return 1
+    if 17 <= hour < 21:
+        return 2
+    return 3
+
+
+def _hour_span(hour: int) -> str:
+    """As "8 to 9 pm", "11 am to noon" or "midnight to 1 am"."""
+    start, end = _clock_hour(hour), _clock_hour((hour + 1) % _HOURS)
+    if start.endswith(end[-2:]) and start[0].isdigit() and end[0].isdigit():
+        return f"{start[:-3]} to {end}"
+    return f"{start} to {end}"
+
+
+def _clock_hour(hour: int) -> str:
+    if hour == 0:
+        return "midnight"
+    if hour == 12:
+        return "noon"
+    return f"{hour % 12} {'am' if hour < 12 else 'pm'}"
 
 
 def collection_screen(

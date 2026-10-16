@@ -19,6 +19,7 @@ from now_spinning.notify.eink.idle import listening_screen
 from now_spinning.notify.eink.render import FrameRenderer
 from now_spinning.notify.eink.screen import (
     BlankScreen,
+    ClockScreen,
     CollectionScreen,
     DecadeBar,
     DecadesScreen,
@@ -481,6 +482,18 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
                 "All the 1970s since October 1",
                 "Music from 1975 was heard most, for 40 min.",
                 (DecadeBar("1970s", 40, "40 min"),),
+            ),
+        ),
+        (
+            "36__clock",
+            ClockScreen(
+                "Records go on mostly in the evening",
+                "The busiest hour since August 9 was 8 to 9 pm, with 6 h 20 min.",
+                (
+                    (0, 0, 0, 0, 0, 0, 0, 0, 25, 40, 30, 0)
+                    + (55, 20, 0, 35, 90, 140, 260, 330, 380, 240, 120, 45)
+                ),
+                20 * 60 + 17,
             ),
         ),
         (

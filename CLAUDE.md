@@ -102,6 +102,7 @@ now-spinning
 │           ├── distance.py   # The groove traced, under the record icon
 │           ├── groove.py     # How far the needle has traced, from each playback
 │           ├── cities.py     # A city as far from home, from cities.json (GeoNames)
+│           ├── clock.py      # A clock face of the hours listened in
 │           ├── decades.py    # The time listened, by the decade the music came out
 │           ├── collection.py # Every record in the collection, shaded by its plays
 │           ├── cells.py      # The shaded cells and legend the grid screens share

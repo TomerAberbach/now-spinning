@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, NamedTuple
 
-from .cells import LESS, MORE, SHADES, draw_beside, draw_cell, level_of
+from .cells import LESS, MORE, Legend, draw_beside, draw_cell, level_of
 from .dither import ordered
 from .screen import CollectionScreen
 from .status import draw_headings
@@ -31,7 +31,7 @@ def draw_collection(
     top = draw_headings(
         typesetter, draw, collection_screen.heading, collection_screen.subheading
     ) + typesetter.sp(3)
-    legend = _Legend.of(typesetter)
+    legend = Legend.of(typesetter)
     bottom = typesetter.height - typesetter.sp(4) - legend.cell - typesetter.sp(3)
     grid = _grid(typesetter, len(collection_screen.plays), bottom - top)
     y = top + (bottom - top - grid.h) // 2
@@ -54,9 +54,6 @@ LABEL_SIZE = 0.026
 PLAY_BOUNDS = (1, 2, 3, 5)
 """The plays each darker shade begins at: once, twice, three or four times, and
 more."""
-
-LEGEND_PITCH = 0.026
-"""A fraction of the panel's height."""
 
 MAX_PITCH = 0.12
 """A fraction of the panel's height, so a small collection is not drawn as tiles."""
@@ -117,28 +114,3 @@ def _cells_image(grid: _Grid, collection_screen: CollectionScreen) -> Image:
             level_of(plays, PLAY_BOUNDS),
         )
     return cells_image
-
-
-class _Legend(NamedTuple):
-    """A cell of each shade, at a fixed size whatever the grid's."""
-
-    pitch: int
-    cell: int
-
-    @classmethod
-    def of(cls, typesetter: Typesetter) -> _Legend:
-        pitch = round(typesetter.height * LEGEND_PITCH)
-        return cls(pitch, pitch - max(2, pitch // 5))
-
-    @property
-    def w(self) -> int:
-        return len(SHADES) * self.pitch
-
-    def image(self) -> Image:
-        from PIL import Image, ImageDraw
-
-        legend_image = Image.new("L", (self.w, self.cell), 255)
-        legend_draw = ImageDraw.Draw(legend_image)
-        for level in range(len(SHADES)):
-            draw_cell(legend_draw, level * self.pitch, 0, self.cell, level)
-        return legend_image
