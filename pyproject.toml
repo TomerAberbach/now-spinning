@@ -122,13 +122,9 @@ version = { attr = "now_spinning.__version__" }
 "now_spinning" = ["templates/*"]
 # GeoNames's cities and Natural Earth's land, which scripts/cities.py and
 # scripts/land.py refresh.
-"now_spinning.notify.eink" = [
-  "fonts/*.ttf",
-  "fonts/*.txt",
-  "images/*.png",
-  "cities.json",
-  "land.json",
-]
+"now_spinning.notify.eink" = ["cities.json", "land.json"]
+# The typefaces and the icons the panel is drawn with.
+"now_spinning.notify.eink.draw" = ["fonts/*.ttf", "fonts/*.txt", "images/*.png"]
 # Discogs's credits list, which scripts/credit_roles.py refreshes.
 "now_spinning.facts" = ["roles.json"]
 

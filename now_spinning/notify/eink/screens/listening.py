@@ -6,12 +6,13 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
-from .cells import LESS, MORE, SHADES, draw_beside, draw_cell, level_of
-from .dither import ordered
-from .idle import WEEKS
-from .screen import ListeningScreen
-from .status import HEADING_SIZE, draw_centered
-from .typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..draw.cells import LESS, MORE, SHADES, draw_cell, level_of
+from ..draw.sheets import FillSheet
+from ..draw.text import draw_beside, draw_centered
+from ..draw.typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..idle import WEEKS
+from ..screen import ListeningScreen
+from .scale import HEADING_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -121,8 +122,9 @@ def _draw_grid(
 
     _draw_month_labels(draw, grid, first_day, last_monday, label_font, y)
     _draw_day_labels(typesetter, draw, grid, label_font, cells_y)
-    cells_image = _cells_image(grid, listening_screen, last_monday, legend_x)
-    image.paste(ordered(cells_image, grayscale=grayscale), (grid.x, cells_y))
+    _cells(grid, listening_screen, last_monday, legend_x).paste(
+        image, (grid.x, cells_y), grayscale=grayscale
+    )
     _draw_legend_labels(typesetter, draw, grid, label_font, legend_x, cells_y)
 
 
@@ -157,26 +159,19 @@ def _draw_day_labels(
         )
 
 
-def _cells_image(
+def _cells(
     grid: _Grid, listening_screen: ListeningScreen, last_monday: date, legend_x: int
-) -> Image:
-    """The day cells and the legend's, drawn in gray on a sheet of their own
-    to be dithered into the levels the frame holds, so the type around them
-    keeps its antialiasing."""
-    from PIL import Image, ImageDraw
-
-    cells_image = Image.new("L", (grid.w, grid.legend_y + grid.cell), 255)
-    cells_draw = ImageDraw.Draw(cells_image)
+) -> FillSheet:
+    """The day cells and the legend's."""
+    sheet = FillSheet.blank(grid.w, grid.legend_y + grid.cell)
     for offset, minutes in enumerate(listening_screen.minutes):
         day = listening_screen.first_day + timedelta(days=offset)
         column = _COLUMNS - 1 - (last_monday - _monday(day)).days // 7
         x, row_y = column * grid.pitch, day.weekday() * grid.pitch
-        draw_cell(cells_draw, x, row_y, grid.cell, shade(minutes))
+        draw_cell(sheet, x, row_y, grid.cell, shade(minutes))
     for level in range(len(SHADES)):
-        draw_cell(
-            cells_draw, legend_x + level * grid.pitch, grid.legend_y, grid.cell, level
-        )
-    return cells_image
+        draw_cell(sheet, legend_x + level * grid.pitch, grid.legend_y, grid.cell, level)
+    return sheet
 
 
 def _legend_x(

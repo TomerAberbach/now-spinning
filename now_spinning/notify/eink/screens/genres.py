@@ -15,10 +15,11 @@ import math
 from datetime import timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
-from .dither import ordered
-from .screen import GenresScreen
-from .status import draw_headings
-from .typeset import MONO, SERIF_TEXT, Typesetter
+from ..draw.sheets import FillSheet
+from ..draw.text import draw_ink_centered
+from ..draw.typeset import MONO, SERIF_TEXT, Typesetter
+from ..screen import GenresScreen
+from .heading import draw_headings
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -44,7 +45,7 @@ def draw_genres(
     month_h = typesetter.text_h(label_font) + typesetter.sp(2)
     bottom = typesetter.height - typesetter.sp(4) - month_h
     stream = _Stream.of(genres_screen, typesetter.inner_w, bottom - top)
-    image.paste(ordered(stream.image(), grayscale=grayscale), (typesetter.margin, top))
+    stream.sheet().paste(image, (typesetter.margin, top), grayscale=grayscale)
     for band, shade in zip(stream.bands, _shades(len(stream.bands)), strict=True):
         _name(typesetter, draw, name_font, band, shade, typesetter.margin, top)
     _draw_months(typesetter, draw, genres_screen, label_font, bottom + typesetter.sp(2))
@@ -97,19 +98,15 @@ class _Stream(NamedTuple):
             under = over
         return cls(w, h, bands)
 
-    def image(self) -> Image:
-        """The bands in gray on a sheet of their own to be dithered, with a
-        line of paper between them."""
-        from PIL import Image, ImageDraw
-
-        sheet = Image.new("L", (self.w, self.h), 255)
-        sheet_draw = ImageDraw.Draw(sheet)
+    def sheet(self) -> FillSheet:
+        """The bands, with a line of paper between them."""
+        sheet = FillSheet.blank(self.w, self.h)
         for band, shade in zip(self.bands, _shades(len(self.bands)), strict=True):
             outline = [(x, y) for x, y in enumerate(band.top)]
             outline += [(x, y) for x, y in reversed(list(enumerate(band.bottom)))]
-            sheet_draw.polygon(outline, fill=shade)
+            sheet.polygon(outline, fill=shade)
         for band in self.bands[1:]:
-            sheet_draw.line(list(enumerate(band.top)), fill=255, width=SEPARATOR_W)
+            sheet.line(list(enumerate(band.top)), fill=255, width=SEPARATOR_W)
         return sheet
 
 
@@ -133,28 +130,30 @@ def _name(
     x0: int,
     y0: int,
 ) -> None:
-    """At the band's widest column, where the band stays thick enough for
-    the name all along it. White on the dark gray, black otherwise."""
+    """At the band's widest column where the band stays thick enough for the
+    name all along it. White on the dark gray, black otherwise."""
     left, top, right, bottom = draw.textbbox((0, 0), band.genre, font=font)
-    w, h = round(right - left), bottom - top
     thickness = [low - high for high, low in zip(band.top, band.bottom, strict=True)]
-    room = h + typesetter.sp(1)
+    x = _name_column(thickness, round(right - left), bottom - top + typesetter.sp(1))
+    if x is None:
+        return
+    middle = (band.top[x] + band.bottom[x]) / 2
+    draw_ink_centered(
+        draw, band.genre, font, x0 + x, y0 + middle, fill=255 if shade < 128 else 0
+    )
+
+
+def _name_column(thickness: list[float], w: int, room: float) -> int | None:
+    """The thickest column with at least ``room`` all along ``w`` around it."""
     for x in sorted(range(len(thickness)), key=thickness.__getitem__, reverse=True):
         if thickness[x] < room:
-            return
+            return None
         span = range(x - w // 2, x + w // 2 + 1)
         if span.start < 0 or span.stop > len(thickness):
             continue
-        if min(thickness[column] for column in span) < room:
-            continue
-        middle = (band.top[x] + band.bottom[x]) / 2
-        draw.text(
-            (x0 + x - w / 2 - left, y0 + middle - h / 2 - top),
-            band.genre,
-            font=font,
-            fill=255 if shade < 128 else 0,
-        )
-        return
+        if min(thickness[column] for column in span) >= room:
+            return x
+    return None
 
 
 def _draw_months(

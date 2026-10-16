@@ -14,6 +14,7 @@ from ...journal import entries
 from ...playback import PlaybackEnded, PlaybackEvent
 from ...thread import to_thread
 from ..sinks import STOP_DEADLINE_S, EventSink
+from .draw.typeset import shaping_available
 from .idle import IdleScreens
 from .panel import Panel, open_panel
 from .render import Frame, FrameRenderer
@@ -52,7 +53,6 @@ from .screen import (
     last_played_after,
     screen_for,
 )
-from .typeset import shaping_available
 
 
 class EinkSink(EventSink, ScreenControl):

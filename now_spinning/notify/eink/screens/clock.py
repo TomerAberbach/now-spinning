@@ -9,11 +9,12 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-from .cells import LESS, MORE, SHADES, Legend, draw_beside
-from .dither import ordered
-from .screen import ClockScreen
-from .status import draw_headings
-from .typeset import MONO, SERIF_TEXT, Typesetter
+from ..draw.cells import SHADES, Legend
+from ..draw.sheets import FillSheet
+from ..draw.text import draw_beside, draw_ink_centered
+from ..draw.typeset import MONO, SERIF_TEXT, Typesetter
+from ..screen import ClockScreen
+from .heading import draw_headings
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -38,22 +39,28 @@ def draw_clock(
     legend = Legend.of(typesetter)
     bottom = typesetter.height - typesetter.sp(4) - legend.cell - typesetter.sp(2)
     face = _Face(typesetter.width // 2, (top + bottom) // 2, (bottom - top) // 2)
-    image.paste(
-        ordered(_face_image(face.r, clock_screen), grayscale=grayscale),
-        (face.cx - face.r, face.cy - face.r),
+    FillSheet(_face_image(face.r, clock_screen)).paste(
+        image, (face.cx - face.r, face.cy - face.r), grayscale=grayscale
     )
     _draw_numbers(typesetter, draw, face)
     legend_y = bottom + typesetter.sp(2)
-    middle = legend_y + legend.cell / 2
-    draw_beside(typesetter, draw, typesetter.margin, middle, _RINGS, label_font)
-    more_x = (
-        typesetter.margin + typesetter.inner_w - draw.textlength(MORE, font=label_font)
+    draw_beside(
+        typesetter,
+        draw,
+        typesetter.margin,
+        legend_y + legend.cell / 2,
+        _RINGS,
+        label_font,
     )
-    legend_x = int(more_x) - typesetter.sp(1) - legend.w
-    less_x = legend_x - typesetter.sp(1) - draw.textlength(LESS, font=label_font)
-    draw_beside(typesetter, draw, less_x, middle, LESS, label_font)
-    draw_beside(typesetter, draw, more_x, middle, MORE, label_font)
-    image.paste(ordered(legend.image(), grayscale=grayscale), (legend_x, legend_y))
+    legend.draw_ending_at(
+        typesetter,
+        image,
+        draw,
+        label_font,
+        typesetter.margin + typesetter.inner_w,
+        legend_y,
+        grayscale=grayscale,
+    )
 
 
 LABEL_SIZE = 0.026
@@ -103,14 +110,7 @@ def _draw_numbers(typesetter: Typesetter, draw: ImageDraw, face: _Face) -> None:
         radians = math.radians(number * _HOUR_DEGREES)
         x = face.cx + face.r * NUMBERS * math.sin(radians)
         y = face.cy - face.r * NUMBERS * math.cos(radians)
-        text = str(number)
-        left, top, right, bottom = draw.textbbox((0, 0), text, font=number_font)
-        draw.text(
-            (x - (right - left) / 2 - left, y - (bottom - top) / 2 - top),
-            text,
-            font=number_font,
-            fill=0,
-        )
+        draw_ink_centered(draw, str(number), number_font, x, y)
 
 
 def _face_image(r: int, clock_screen: ClockScreen) -> Image:

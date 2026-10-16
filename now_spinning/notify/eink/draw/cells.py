@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
+from .sheets import FillSheet
+from .text import draw_beside
+
 if TYPE_CHECKING:
     from PIL.Image import Image
     from PIL.ImageDraw import ImageDraw
@@ -27,25 +30,13 @@ LESS = "LESS"
 MORE = "MORE"
 
 
-def draw_cell(draw: ImageDraw, x: int, y: int, size: int, level: int) -> None:
+def draw_cell(sheet: FillSheet, x: int, y: int, size: int, level: int) -> None:
     """Level 0 as an outline, so an empty cell still shows."""
     box = (x, y, x + size - 1, y + size - 1)
     if level == 0:
-        draw.rectangle(box, outline=SHADES[2], width=1)
+        sheet.rectangle(box, outline=SHADES[2], width=1)
         return
-    draw.rectangle(box, fill=SHADES[level])
-
-
-def draw_beside(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    x: float,
-    middle: float,
-    text: str,
-    font: FreeTypeFont,
-) -> None:
-    """``text``'s capitals centred on ``middle``, level with a cell."""
-    draw.text((x, middle - typesetter.band_center(font, "H")), text, font=font, fill=0)
+    sheet.rectangle(box, fill=SHADES[level])
 
 
 class Legend(NamedTuple):
@@ -63,14 +54,29 @@ class Legend(NamedTuple):
     def w(self) -> int:
         return len(SHADES) * self.pitch
 
-    def image(self) -> Image:
-        from PIL import Image, ImageDraw
-
-        legend_image = Image.new("L", (self.w, self.cell), 255)
-        legend_draw = ImageDraw.Draw(legend_image)
+    def draw_ending_at(
+        self,
+        typesetter: Typesetter,
+        image: Image,
+        draw: ImageDraw,
+        font: FreeTypeFont,
+        right: float,
+        y: int,
+        *,
+        grayscale: bool,
+    ) -> None:
+        """ "LESS", a cell of each shade, and "MORE" ending at ``right``, the
+        cells' top at ``y``."""
+        middle = y + self.cell / 2
+        more_x = right - draw.textlength(MORE, font=font)
+        cells_x = int(more_x) - typesetter.sp(1) - self.w
+        less_x = cells_x - typesetter.sp(1) - draw.textlength(LESS, font=font)
+        draw_beside(typesetter, draw, less_x, middle, LESS, font)
+        draw_beside(typesetter, draw, more_x, middle, MORE, font)
+        sheet = FillSheet.blank(self.w, self.cell)
         for level in range(len(SHADES)):
-            draw_cell(legend_draw, level * self.pitch, 0, self.cell, level)
-        return legend_image
+            draw_cell(sheet, level * self.pitch, 0, self.cell, level)
+        sheet.paste(image, (cells_x, y), grayscale=grayscale)
 
 
 LEGEND_PITCH = 0.026

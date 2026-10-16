@@ -10,14 +10,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from .dither import nearest
-from .screen import Arc, ConnectionsScreen
-from .status import draw_headings
-from .typeset import MONO, Typesetter
+from ..draw.sheets import LineSheet
+from ..draw.typeset import MONO, Typesetter
+from ..screen import Arc, ConnectionsScreen
+from .heading import draw_headings
 
 if TYPE_CHECKING:
     from PIL.Image import Image
     from PIL.ImageDraw import ImageDraw
+    from PIL.ImageFont import FreeTypeFont
 
 
 def draw_connections(
@@ -37,19 +38,17 @@ def draw_connections(
     label_h = typesetter.text_h(label_font)
     baseline = typesetter.height - typesetter.sp(4) - label_h - typesetter.sp(2)
     line = _Line(typesetter.margin, typesetter.inner_w, connections_screen.records)
-    image.paste(
-        nearest(
-            _arcs_image(line, connections_screen, baseline - top), grayscale=grayscale
-        ),
-        (line.x, top),
+    _arcs(line, connections_screen, baseline - top).paste(
+        image, (line.x, top), grayscale=grayscale
     )
-    after = float("-inf")
-    for at, label in connections_screen.decades:
-        x = line.at(at)
-        if x < after:
-            continue
-        draw.text((x, baseline + typesetter.sp(2)), label, font=label_font, fill=0)
-        after = x + draw.textlength(label, font=label_font) + typesetter.sp(1)
+    _draw_decades(
+        typesetter,
+        draw,
+        connections_screen,
+        line,
+        label_font,
+        baseline + typesetter.sp(2),
+    )
 
 
 LABEL_SIZE = 0.026
@@ -63,8 +62,6 @@ ARC_W = 1.5
 DOT_R = 2
 """Pixels."""
 
-_SUPERSAMPLE = 4
-
 
 class _Line(NamedTuple):
     x: int
@@ -76,51 +73,59 @@ class _Line(NamedTuple):
         return self.x + self.w * (place + 0.5) / self.records
 
 
-def _arcs_image(line: _Line, connections_screen: ConnectionsScreen, h: int) -> Image:
+def _arcs(line: _Line, connections_screen: ConnectionsScreen, h: int) -> LineSheet:
     """The arcs over the line's dots, half ellipses as wide as the records
     they join are apart and flattened alike where the widest would not fit.
-    The unmarked go first, so the marked are drawn over them. Drawn larger and
-    shrunk, so a curve is smooth."""
-    from PIL import Image, ImageDraw
-
-    scale = _SUPERSAMPLE
-    sheet = Image.new("L", (line.w * scale, h * scale), 255)
-    sheet_draw = ImageDraw.Draw(sheet)
-    base = (h - DOT_R - 1) * scale
+    The unmarked go first, so the marked are drawn over them."""
+    sheet = LineSheet(line.w, h)
+    base = h - DOT_R - 1
 
     def x(place: int) -> float:
-        return (line.at(place) - line.x) * scale
+        return line.at(place) - line.x
 
     widest = max(x(arc.end) - x(arc.start) for arc in connections_screen.arcs)
-    squash = min(1.0, (base - scale) / (widest / 2))
+    squash = min(1.0, (base - 1) / (widest / 2))
     for arc in sorted(connections_screen.arcs, key=lambda arc: arc.marked):
-        _draw_arc(sheet_draw, x(arc.start), x(arc.end), base, squash, arc, scale)
+        _draw_arc(sheet, x(arc.start), x(arc.end), base, squash, arc)
     linked = {
         place for arc in connections_screen.arcs for place in (arc.start, arc.end)
     }
-    r = DOT_R * scale
     for place in range(line.records):
         fill = 0 if place in linked else UNMARKED
-        sheet_draw.ellipse((x(place) - r, base - r, x(place) + r, base + r), fill=fill)
-    return sheet.resize((line.w, h), Image.Resampling.BOX)
+        sheet.ellipse(
+            (x(place) - DOT_R, base - DOT_R, x(place) + DOT_R, base + DOT_R), fill=fill
+        )
+    return sheet
 
 
 def _draw_arc(
-    sheet_draw: ImageDraw,
-    left: float,
-    right: float,
-    base: float,
-    squash: float,
-    arc: Arc,
-    scale: int,
+    sheet: LineSheet, left: float, right: float, base: float, squash: float, arc: Arc
 ) -> None:
     """Thicker for more names shared, and thicker again where marked."""
     half_h = (right - left) / 2 * squash
-    width = round((min(arc.shared, 3) * ARC_W + (2 if arc.marked else 0)) * scale)
-    sheet_draw.arc(
+    sheet.arc(
         (left, base - half_h, right, base + half_h),
         start=180,
         end=360,
         fill=0 if arc.marked else UNMARKED,
-        width=width,
+        width=min(arc.shared, 3) * ARC_W + (2 if arc.marked else 0),
     )
+
+
+def _draw_decades(
+    typesetter: Typesetter,
+    draw: ImageDraw,
+    connections_screen: ConnectionsScreen,
+    line: _Line,
+    font: FreeTypeFont,
+    y: int,
+) -> None:
+    """Each decade under the record it begins at, where the one before it
+    leaves room."""
+    after = float("-inf")
+    for at, label in connections_screen.decades:
+        x = line.at(at)
+        if x < after:
+            continue
+        draw.text((x, y), label, font=font, fill=0)
+        after = x + draw.textlength(label, font=font) + typesetter.sp(1)

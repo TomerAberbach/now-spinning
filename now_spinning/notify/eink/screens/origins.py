@@ -7,11 +7,12 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, NamedTuple
 
-from .dither import ordered
-from .land import Line, land
-from .screen import OriginsScreen, origin_texts, stage_label
-from .status import HEADING_SIZE, TEXT_SIZE, draw_centered
-from .typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..draw.sheets import FillSheet
+from ..draw.text import draw_centered
+from ..draw.typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..land import Line, land
+from ..screen import OriginsScreen, origin_texts, stage_label
+from .scale import HEADING_SIZE, TEXT_SIZE
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
     from PIL.ImageDraw import ImageDraw
     from PIL.ImageFont import FreeTypeFont
 
-    from ...collection.places import Place
+    from ....collection.places import Place
 
 
 def draw_origins(
@@ -123,9 +124,7 @@ def _draw_map(
     projection = _Projection.around(
         [*places, *([] if home is None else [home])], frame.w, frame.h
     )
-    image.paste(
-        ordered(_land_image(projection, frame), grayscale=grayscale), (frame.x, frame.y)
-    )
+    _land(projection, frame).paste(image, (frame.x, frame.y), grayscale=grayscale)
     dot = max(3, round(typesetter.height * DOT_R))
     marks = [
         (frame.at(projection.xy(origin.place)), stage_label(origin), dot)
@@ -310,19 +309,15 @@ MARGIN = 0.15
 """Of the span, on each side."""
 
 
-def _land_image(projection: _Projection, frame: _Frame) -> Image:
-    """The land in gray, with the borders between countries left white, on a
-    sheet of its own to be dithered."""
-    from PIL import Image, ImageDraw
-
-    land_image = Image.new("L", (frame.w, frame.h), 255)
-    land_draw = ImageDraw.Draw(land_image)
+def _land(projection: _Projection, frame: _Frame) -> FillSheet:
+    """The land in gray, with the borders between countries left white."""
+    sheet = FillSheet.blank(frame.w, frame.h)
     world = land()
     for outline in _within(projection, frame, world.outlines):
-        land_draw.polygon(outline, fill=LAND)
+        sheet.polygon(outline, fill=LAND)
     for border in _within(projection, frame, world.borders):
-        land_draw.line(border, fill=255, width=1)
-    return land_image
+        sheet.line(border, fill=255, width=1)
+    return sheet
 
 
 def _within(

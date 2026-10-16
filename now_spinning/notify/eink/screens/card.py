@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from .icons import ICON_RECORD, paste_icon
-from .panel import Strip
-from .screen import CardScreen, TrackProgress
-from .typeset import MONO, MONO_BOLD, SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..draw.icons import ICON_RECORD, paste_icon
+from ..draw.typeset import MONO, MONO_BOLD, SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..panel import Strip
+from ..screen import CardScreen, TrackProgress
 
 if TYPE_CHECKING:
     from PIL.Image import Image

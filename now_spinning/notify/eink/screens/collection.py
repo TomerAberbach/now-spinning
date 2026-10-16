@@ -6,11 +6,11 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, NamedTuple
 
-from .cells import LESS, MORE, Legend, draw_beside, draw_cell, level_of
-from .dither import ordered
-from .screen import CollectionScreen
-from .status import draw_headings
-from .typeset import MONO, Typesetter
+from ..draw.cells import Legend, draw_cell, level_of
+from ..draw.sheets import FillSheet
+from ..draw.typeset import MONO, Typesetter
+from ..screen import CollectionScreen
+from .heading import draw_headings
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -35,18 +35,16 @@ def draw_collection(
     bottom = typesetter.height - typesetter.sp(4) - legend.cell - typesetter.sp(3)
     grid = _grid(typesetter, len(collection_screen.plays), bottom - top)
     y = top + (bottom - top - grid.h) // 2
-    image.paste(
-        ordered(_cells_image(grid, collection_screen), grayscale=grayscale),
-        (grid.x, y),
+    _cells(grid, collection_screen).paste(image, (grid.x, y), grayscale=grayscale)
+    legend.draw_ending_at(
+        typesetter,
+        image,
+        draw,
+        label_font,
+        grid.x + grid.w,
+        y + grid.h + typesetter.sp(3),
+        grayscale=grayscale,
     )
-    legend_y = y + grid.h + typesetter.sp(3)
-    middle = legend_y + legend.cell / 2
-    more_x = grid.x + grid.w - draw.textlength(MORE, font=label_font)
-    legend_x = int(more_x) - typesetter.sp(1) - legend.w
-    less_x = legend_x - typesetter.sp(1) - draw.textlength(LESS, font=label_font)
-    draw_beside(typesetter, draw, less_x, middle, LESS, label_font)
-    draw_beside(typesetter, draw, more_x, middle, MORE, label_font)
-    image.paste(ordered(legend.image(), grayscale=grayscale), (legend_x, legend_y))
 
 
 LABEL_SIZE = 0.026
@@ -97,20 +95,15 @@ def _grid(typesetter: Typesetter, count: int, room_h: int) -> _Grid:
     )
 
 
-def _cells_image(grid: _Grid, collection_screen: CollectionScreen) -> Image:
-    """The cells in gray on a sheet of their own to be dithered, so the type
-    around them keeps its antialiasing."""
-    from PIL import Image, ImageDraw
-
-    cells_image = Image.new("L", (grid.w, grid.h), 255)
-    cells_draw = ImageDraw.Draw(cells_image)
+def _cells(grid: _Grid, collection_screen: CollectionScreen) -> FillSheet:
+    sheet = FillSheet.blank(grid.w, grid.h)
     for at, plays in enumerate(collection_screen.plays):
         row, column = divmod(at, grid.columns)
         draw_cell(
-            cells_draw,
+            sheet,
             column * grid.pitch,
             row * grid.pitch,
             grid.cell,
             level_of(plays, PLAY_BOUNDS),
         )
-    return cells_image
+    return sheet

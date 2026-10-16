@@ -4,16 +4,7 @@ import random
 from typing import TYPE_CHECKING, NamedTuple
 
 from ...config import EinkConfig
-from .card import draw_card
-from .clock import draw_clock
-from .collection import draw_collection
-from .connections import draw_connections
-from .decades import draw_decades
-from .distance import draw_distance
-from .genres import draw_genres
-from .listening import draw_listening
-from .most_played import draw_most_played
-from .origins import draw_origins
+from .draw.typeset import Typesetter
 from .panel import GRAY_LEVELS, MID_GRAY, Strip
 from .screen import (
     BlankScreen,
@@ -31,9 +22,18 @@ from .screen import (
     StatusScreen,
     TraceScreen,
 )
-from .status import draw_status
-from .trace import draw_trace
-from .typeset import Typesetter
+from .screens.card import draw_card
+from .screens.clock import draw_clock
+from .screens.collection import draw_collection
+from .screens.connections import draw_connections
+from .screens.decades import draw_decades
+from .screens.distance import draw_distance
+from .screens.genres import draw_genres
+from .screens.listening import draw_listening
+from .screens.most_played import draw_most_played
+from .screens.origins import draw_origins
+from .screens.status import draw_status
+from .screens.trace import draw_trace
 
 if TYPE_CHECKING:
     from PIL.Image import Image

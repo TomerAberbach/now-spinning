@@ -11,10 +11,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .dither import nearest
-from .screen import TraceScreen
-from .status import draw_headings
-from .typeset import Typesetter
+from ..draw.sheets import LineSheet
+from ..draw.typeset import Typesetter
+from ..screen import TraceScreen
+from .heading import draw_headings
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -36,12 +36,8 @@ def draw_trace(
         typesetter, draw, trace_screen.heading, trace_screen.subheading
     ) + typesetter.sp(2)
     bottom = typesetter.height - typesetter.sp(4)
-    image.paste(
-        nearest(
-            _lines_image(trace_screen, typesetter.inner_w, bottom - top),
-            grayscale=grayscale,
-        ),
-        (typesetter.margin, top),
+    _lines(trace_screen, typesetter.inner_w, bottom - top).paste(
+        image, (typesetter.margin, top), grayscale=grayscale
     )
 
 
@@ -52,31 +48,23 @@ so a loud passage hides the lines above it."""
 LINE_W = 1.5
 """Pixels."""
 
-_SUPERSAMPLE = 4
-"""Drawn this many times larger and shrunk, so a line's slopes are smooth."""
 
-
-def _lines_image(trace_screen: TraceScreen, w: int, h: int) -> Image:
+def _lines(trace_screen: TraceScreen, w: int, h: int) -> LineSheet:
     """Front to back is bottom to top: each line is filled white beneath it
     before it is drawn, so it hides whatever the lines above it reach down
     to."""
-    from PIL import Image, ImageDraw
-
-    scale = _SUPERSAMPLE
+    sheet = LineSheet(w, h)
     lines = trace_screen.lines
-    spacing = h * scale / (len(lines) - 1 + RISE + 1)
+    spacing = h / (len(lines) - 1 + RISE + 1)
     rise = spacing * RISE
-    sheet = Image.new("L", (w * scale, h * scale), 255)
-    sheet_draw = ImageDraw.Draw(sheet)
+    right = sheet.right
     for at, line in enumerate(lines):
         base = rise + spacing * at
-        per_second = (w * scale - 1.0) / max(len(line) - 1, 1)
+        per_second = right / max(len(line) - 1, 1)
         points = [
             (second * per_second, base - level * rise)
             for second, level in enumerate(line)
         ]
-        sheet_draw.polygon(
-            [*points, (w * scale - 1.0, h * scale), (0.0, h * scale)], fill=255
-        )
-        sheet_draw.line(points, fill=0, width=round(LINE_W * scale), joint="curve")
-    return sheet.resize((w, h), Image.Resampling.BOX)
+        sheet.polygon([*points, (right, h), (0.0, h)], fill=255)
+        sheet.line(points, fill=0, width=LINE_W)
+    return sheet

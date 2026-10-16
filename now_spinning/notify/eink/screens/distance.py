@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .icons import ICON_RECORD, paste_icon
-from .screen import DistanceScreen
-from .status import HEADING_SIZE, ICON_R, TEXT_SIZE, draw_centered
-from .typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..draw.icons import ICON_RECORD, paste_icon
+from ..draw.text import draw_centered
+from ..draw.typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..screen import DistanceScreen
+from .scale import HEADING_SIZE, ICON_R, TEXT_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image

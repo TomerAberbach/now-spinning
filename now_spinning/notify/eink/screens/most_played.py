@@ -5,10 +5,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from .dither import ordered
-from .screen import MostPlayedRow, MostPlayedScreen
-from .status import TEXT_SIZE, draw_headings
-from .typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..draw.sheets import FillSheet
+from ..draw.text import draw_beside
+from ..draw.typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..screen import MostPlayedRow, MostPlayedScreen
+from .heading import draw_headings
+from .scale import TEXT_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -39,18 +41,17 @@ def draw_most_played(
     layout = _Layout.of(typesetter, draw, fonts, top, len(rows))
     most = max(row.plays for row in rows)
     bars = [max(_MIN_BAR_W, round(layout.bar_room * row.plays / most)) for row in rows]
-    image.paste(
-        ordered(_bars_image(typesetter, layout, fonts, bars), grayscale=grayscale),
-        (layout.bar_x, layout.top),
+    _bar_sheet(typesetter, layout, fonts, bars).paste(
+        image, (layout.bar_x, layout.top), grayscale=grayscale
     )
     for at, (row, bar_w) in enumerate(zip(rows, bars, strict=True)):
         middle = layout.middle(at)
-        _draw_middled(
-            typesetter, draw, str(at + 1), fonts.rank, typesetter.margin, middle
+        draw_beside(
+            typesetter, draw, typesetter.margin, middle, str(at + 1), fonts.rank, "0"
         )
         _draw_titles(typesetter, draw, fonts, row, layout, middle)
         count_x = layout.bar_x + bar_w + typesetter.sp(1)
-        _draw_middled(typesetter, draw, str(row.plays), fonts.title, count_x, middle)
+        draw_beside(typesetter, draw, count_x, middle, str(row.plays), fonts.title, "0")
 
 
 RANK_SIZE = 0.07
@@ -118,20 +119,15 @@ class _Layout(NamedTuple):
         return self.top + self.row_h * at + self.row_h // 2
 
 
-def _bars_image(
+def _bar_sheet(
     typesetter: Typesetter, layout: _Layout, fonts: _Fonts, bars: list[int]
-) -> Image:
-    """The bars in gray on a sheet of their own to be dithered, so the type
-    beside them keeps its antialiasing."""
-    from PIL import Image, ImageDraw
-
-    bars_image = Image.new("L", (layout.bar_room, layout.row_h * len(bars)), 255)
-    bars_draw = ImageDraw.Draw(bars_image)
+) -> FillSheet:
+    sheet = FillSheet.blank(layout.bar_room, layout.row_h * len(bars))
     half = round(typesetter.text_h(fonts.title) * BAR_HEIGHT) // 2
     for at, bar_w in enumerate(bars):
         middle = layout.middle(at) - layout.top
-        bars_draw.rectangle((0, middle - half, bar_w - 1, middle + half), fill=BAR)
-    return bars_image
+        sheet.rectangle((0, middle - half, bar_w - 1, middle + half), fill=BAR)
+    return sheet
 
 
 def _draw_titles(
@@ -159,15 +155,3 @@ def _draw_titles(
         )
         draw.text((layout.text_x, y), fitted, font=font, fill=0)
         y += line_h
-
-
-def _draw_middled(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    text: str,
-    font: FreeTypeFont,
-    x: int,
-    middle: int,
-) -> None:
-    """``text`` with its figures centered on ``middle``."""
-    draw.text((x, middle - typesetter.band_center(font, "0")), text, font=font, fill=0)

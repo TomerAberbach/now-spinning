@@ -305,18 +305,19 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - `now_spinning/notify/eink/sink.py`: the event sink, its worker task and the
   turn that picks the next screen or the due timer.
 - `now_spinning/notify/eink/screen.py`: the screen types and which event selects
-  which. `card.py`, `status.py`, `listening.py`, `distance.py`, `trace.py`,
-  `clock.py`, `decades.py`, `connections.py`, `collection.py`, `genres.py`,
-  `most_played.py` and `origins.py` draw them, `cells.py` holds the cells the
-  grids share, and `dither.py` makes the grays the panel lacks. `render.py`
+  which. `screens/` draws each of them, one module a screen, and `render.py`
   turns a screen into a frame and its strip.
+- `now_spinning/notify/eink/draw/`: what the screens are drawn with. `text.py`
+  places type, `sheets.py` holds the grays a screen fills, dithered by
+  `dither.py`, and the fine lines it draws larger and shrinks, `cells.py` holds
+  the cells and the legend the grids share, and `typeset.py` shapes the type.
 - `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, the listening
   tally, the distance, trace, clock, decades, connections, collection, genres
   and most played screens' text and the night.
 - `now_spinning/notify/eink/groove.py`: the groove traced, worked back from each
   playback. `cities.py` names a city as far, from `cities.json`, which
   `scripts/cities.py` copies from GeoNames.
-- `now_spinning/notify/eink/origins.py`: the origins screen's map, its
+- `now_spinning/notify/eink/screens/origins.py`: the origins screen's map, its
   projection and its labels. `land.py` reads `land.json`, which
   `scripts/land.py` copies from Natural Earth. The stages and the roles they
   come from are in `idle.py`, and the companies are placed by

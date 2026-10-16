@@ -22,14 +22,12 @@ from now_spinning.control import ScreenRefused, ScreenReply, ScreenShown
 from now_spinning.history import HistoryReader
 from now_spinning.history.lines import write_playback
 from now_spinning.journal.reader import read
-from now_spinning.notify.eink import card, status
-from now_spinning.notify.eink.card import (
-    ALBUM_SIZES,
-    ARTIST_SIZES,
-    ARTIST_TRACKING,
-    NEXT_SIZES,
-    PAIR_MAX_LINES,
-    TITLE_SIZES,
+from now_spinning.notify.eink.draw.typeset import (
+    MONO,
+    MONO_BOLD,
+    SERIF_DISPLAY,
+    SERIF_TEXT,
+    Typesetter,
 )
 from now_spinning.notify.eink.idle import IdleScreens
 from now_spinning.notify.eink.panel import (
@@ -59,8 +57,16 @@ from now_spinning.notify.eink.screen import (
     last_played_after,
     screen_for,
 )
-from now_spinning.notify.eink.sink import EinkSink, PanelUnavailable
-from now_spinning.notify.eink.status import (
+from now_spinning.notify.eink.screens import card, status
+from now_spinning.notify.eink.screens.card import (
+    ALBUM_SIZES,
+    ARTIST_SIZES,
+    ARTIST_TRACKING,
+    NEXT_SIZES,
+    PAIR_MAX_LINES,
+    TITLE_SIZES,
+)
+from now_spinning.notify.eink.screens.status import (
     HEADLINE_SIZE,
     LAST_TAG,
     NEEDLE_DOWN_VERBS,
@@ -70,13 +76,7 @@ from now_spinning.notify.eink.status import (
     TAGGED_MAX_LINES,
     TEXT_SIZE,
 )
-from now_spinning.notify.eink.typeset import (
-    MONO,
-    MONO_BOLD,
-    SERIF_DISPLAY,
-    SERIF_TEXT,
-    Typesetter,
-)
+from now_spinning.notify.eink.sink import EinkSink, PanelUnavailable
 from now_spinning.playback import (
     Fact,
     NowPlayingSnapshot,

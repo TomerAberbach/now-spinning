@@ -95,32 +95,38 @@ now-spinning
 │       └── eink/             # The Waveshare panel sink
 │           ├── sink.py       # EinkSink: the event sink, its task and its schedule
 │           ├── screen.py     # What should be shown: card, status, blank, held, idle
-│           ├── idle.py       # The idle rotation: its cycle and the night
-│           ├── card.py       # The now-playing screen
-│           ├── status.py     # The status screen
-│           ├── listening.py  # A year of listening as a grid of cells
-│           ├── distance.py   # The groove traced, under the record icon
+│           ├── idle.py       # The idle rotation: its cycle, its screens' data, the night
+│           ├── render.py     # Screen to frame, through screens/
 │           ├── groove.py     # How far the needle has traced, from each playback
 │           ├── cities.py     # A city as far from home, from cities.json (GeoNames)
-│           ├── trace.py      # The last record's tracks as stacked level lines
-│           ├── clock.py      # A clock face of the hours listened in
-│           ├── decades.py    # The time listened, by the decade the music came out
-│           ├── connections.py # The credits records share, as arcs
-│           ├── collection.py # Every record in the collection, shaded by its plays
-│           ├── cells.py      # The shaded cells and legend the grid screens share
-│           ├── genres.py     # The genres listened to week by week, as a streamgraph
-│           ├── most_played.py # The records played most this month, ranked
-│           ├── origins.py    # Where the record played last was made, on a map
 │           ├── land.py       # The world's land and borders, from land.json (Natural Earth)
-│           ├── dither.py     # Grays the panel cannot drive, made of the ones it can
-│           ├── render.py     # Screen to frame
-│           ├── typeset.py    # Shaped type through Raqm; pins fribidi
-│           ├── icons.py      # The record and sleeve icons
 │           ├── schedule.py   # When to refresh, and how
 │           ├── panel.py      # The hardware: waveform and register reasons in its comments
 │           ├── selftest.py   # `python -m now_spinning.notify.eink`: drive the panel by hand
-│           ├── fonts/        # The typefaces, with their licenses
-│           └── images/       # The icon sources, with attribution
+│           ├── screens/      # Each screen drawn: what it shows and where
+│           │   ├── card.py       # The now-playing screen
+│           │   ├── status.py     # The status screen
+│           │   ├── scale.py      # The text and icon sizes the screens share
+│           │   ├── heading.py    # The heading and subheading the idle screens open with
+│           │   ├── listening.py  # A year of listening as a grid of cells
+│           │   ├── distance.py   # The groove traced, under the record icon
+│           │   ├── trace.py      # The last record's tracks as stacked level lines
+│           │   ├── clock.py      # A clock face of the hours listened in
+│           │   ├── decades.py    # The time listened, by the decade the music came out
+│           │   ├── connections.py # The credits records share, as arcs
+│           │   ├── collection.py # Every record in the collection, shaded by its plays
+│           │   ├── genres.py     # The genres listened to week by week, as a streamgraph
+│           │   ├── most_played.py # The records played most this month, ranked
+│           │   └── origins.py    # Where the record played last was made, on a map
+│           └── draw/         # What the screens are drawn with, below the screens
+│               ├── typeset.py    # Shaped type through Raqm; pins fribidi
+│               ├── text.py       # Type centered, or placed by its ink
+│               ├── sheets.py     # Grays dithered, and fine lines supersampled
+│               ├── dither.py     # Grays the panel cannot drive, made of the ones it can
+│               ├── cells.py      # The shaded cells and the legend the grids share
+│               ├── icons.py      # The record and sleeve icons
+│               ├── fonts/        # The typefaces, with their licenses
+│               └── images/       # The icon sources, with attribution
 │
 ├── tests/                    # Mirrors now_spinning/, one test_*.py per module
 │   ├── conftest.py           # Restores the journal

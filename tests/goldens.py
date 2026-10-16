@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from now_spinning.notify.eink.typeset import shaping_available
+from now_spinning.notify.eink.draw.typeset import shaping_available
 
 
 def compare(out_dir: Path, screens: Iterable[tuple[str, Image.Image]]) -> list[str]:

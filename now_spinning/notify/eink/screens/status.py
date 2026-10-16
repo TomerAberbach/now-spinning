@@ -3,9 +3,11 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING, NamedTuple
 
-from .icons import ICON_RECORD, ICON_SLEEVE, paste_icon
-from .screen import StatusKind, StatusScreen
-from .typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..draw.icons import ICON_RECORD, ICON_SLEEVE, paste_icon
+from ..draw.text import draw_centered
+from ..draw.typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..screen import StatusKind, StatusScreen
+from .scale import ICON_R, TEXT_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -69,10 +71,6 @@ def draw_status(
         draw_centered(typesetter, draw, fact_lines, fact_font, cx, y)
 
 
-ICON_R = 0.17
-"""A fraction of the panel's height."""
-
-
 def headline(kind: StatusKind, rng: random.Random) -> str:
     match kind:
         case StatusKind.NEEDLE_DOWN:
@@ -98,9 +96,6 @@ NEEDLE_DOWN_VERBS = (
 """Set centered at a fixed size, so a long verb runs off the panel."""
 
 HEADLINE_SIZE = 0.13
-TEXT_SIZE = 0.05
-HEADING_SIZE = 0.075
-"""An idle screen's heading."""
 
 
 class _Tag(NamedTuple):
@@ -227,40 +222,3 @@ def _draw_tagged(
 
 
 TAG_TRACKING = 4
-
-
-def draw_headings(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    heading: str,
-    subheading: str | None,
-) -> int:
-    """An idle screen's heading and subheading, centered from the top.
-    Answers where they end."""
-    texts = [(heading, typesetter.font(SERIF_DISPLAY, HEADING_SIZE))]
-    if subheading is not None:
-        texts.append((subheading, typesetter.font(SERIF_TEXT, TEXT_SIZE)))
-    y = typesetter.sp(4)
-    for text, font in texts:
-        lines = typesetter.wrap(draw, text, font, typesetter.inner_w)
-        draw_centered(typesetter, draw, lines, font, typesetter.width // 2, y)
-        y += typesetter.block_h(lines, font) + typesetter.sp(1)
-    return y
-
-
-def draw_centered(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    lines: list[str],
-    font: FreeTypeFont,
-    cx: int,
-    y: int,
-) -> None:
-    line_h = typesetter.line_height(font)
-    for n, line in enumerate(lines):
-        draw.text(
-            (cx - draw.textlength(line, font=font) / 2, y + n * line_h),
-            line,
-            font=font,
-            fill=0,
-        )

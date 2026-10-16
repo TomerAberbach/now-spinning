@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .panel import GRAY_LEVELS
+from ..panel import GRAY_LEVELS
 
 if TYPE_CHECKING:
     from PIL.Image import Image

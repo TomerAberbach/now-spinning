@@ -5,15 +5,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from .dither import ordered
-from .screen import DecadesScreen
-from .status import draw_headings
-from .typeset import SERIF_TEXT, Typesetter
+from ..draw.sheets import FillSheet
+from ..draw.text import draw_ink_hanging
+from ..draw.typeset import SERIF_TEXT, Typesetter
+from ..screen import DecadesScreen
+from .heading import draw_headings
 
 if TYPE_CHECKING:
     from PIL.Image import Image
     from PIL.ImageDraw import ImageDraw
-    from PIL.ImageFont import FreeTypeFont
 
 
 def draw_decades(
@@ -37,14 +37,11 @@ def draw_decades(
     bars = _bars(chart, decades_screen)
     pitch = chart.w / len(bars)
     bar_w = round(min(pitch * BAR_SHARE, typesetter.height * MAX_BAR_W))
-    image.paste(
-        ordered(_bars_image(chart, bars, bar_w), grayscale=grayscale),
-        (chart.x, chart.y),
-    )
+    _bar_sheet(chart, bars, bar_w).paste(image, (chart.x, chart.y), grayscale=grayscale)
     gap = typesetter.sp(1)
     for bar, (middle, bar_top) in zip(decades_screen.bars, bars, strict=True):
-        _draw_label(draw, bar.amount, label_font, middle, bar_top - gap - label_h)
-        _draw_label(draw, bar.decade, label_font, middle, baseline + gap)
+        draw_ink_hanging(draw, bar.amount, label_font, middle, bar_top - gap - label_h)
+        draw_ink_hanging(draw, bar.decade, label_font, middle, baseline + gap)
 
 
 LABEL_SIZE = 0.036
@@ -90,24 +87,11 @@ def _bars(chart: _Chart, decades_screen: DecadesScreen) -> list[_Bar]:
     return bars
 
 
-def _bars_image(chart: _Chart, bars: list[_Bar], bar_w: int) -> Image:
-    """The bars in gray on a sheet of their own to be dithered, so the type
-    around them keeps its antialiasing."""
-    from PIL import Image, ImageDraw
-
-    bars_image = Image.new("L", (chart.w, chart.h), 255)
-    bars_draw = ImageDraw.Draw(bars_image)
+def _bar_sheet(chart: _Chart, bars: list[_Bar], bar_w: int) -> FillSheet:
+    sheet = FillSheet.blank(chart.w, chart.h)
     half = bar_w // 2
     for bar in bars:
         x, top = bar.middle - chart.x, bar.top - chart.y
         if top < chart.h:
-            bars_draw.rectangle((x - half, top, x + half, chart.h - 1), fill=BAR)
-    return bars_image
-
-
-def _draw_label(
-    draw: ImageDraw, text: str, font: FreeTypeFont, middle: int, y: int
-) -> None:
-    """Centered on ``middle``, its ink's top at ``y``."""
-    left, top, right, _ = draw.textbbox((0, 0), text, font=font)
-    draw.text((middle - (right - left) / 2 - left, y - top), text, font=font, fill=0)
+            sheet.rectangle((x - half, top, x + half, chart.h - 1), fill=BAR)
+    return sheet
